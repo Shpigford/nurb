@@ -104,6 +104,7 @@ class Site:
                     version["state"] = "gone"
 
     def _end(self, project, state):
+        project["untold"] = state == "removed" or project["state"] == "hidden" or project.get("untold", False)  # taking it down doesn't bring back what was hidden
         project["state"] = state
         for version in project["versions"].values():
             if version["state"] in ("draft", "checking", "held"):
@@ -409,10 +410,21 @@ class Site:
                 continue
             by, open = project["by"], project["state"] == "public" and self.people[project["by"]]["state"] == "fine"
             seen = self._shown({**one, "shown": one["shown"] or {**one["waiting"], "photo": None}})
-            left = self.people[by]["state"] != "fine"
+            left = by != who and self.people[by]["state"] != "fine"
             out.append({**seen, "photo": seen["photo"] if open else None, **{key: self._said(one)[key] for key in ("state", "edit", "waiting")},
-                "project": {"id": project["id"], "title": None if project["state"] in ("hidden", "removed") else self._title(project), "address": f"https://nurb.app/@{by}/{project['id']}" if open else None, "by": {"name": None if left else by, "shown": ""}}})
+                "project": {"id": project["id"], "title": self._title_for(who, project), "address": f"https://nurb.app/@{by}/{project['id']}" if open else None, "by": {"name": None if left else by, "shown": ""}}})
         return 200, {"builds": out, "next": None}
+
+    def everything(self, who, body):
+        """Only the part that the races ask about."""
+        if not who:
+            no(401, "signed_out")
+        return 200, {"made": [{"id": one["id"], "project": one["project"], "title": self._title_for(who, self.projects[one["project"]])} for one in self.builds.values() if one["by"] == who]}
+
+    def _title_for(self, who, project):
+        """Not to others, when it may have been why the project was hidden or removed."""
+        untold = project["state"] == "hidden" or project.get("untold")
+        return None if untold and project["by"] != who else self._title(project)
 
     def _title(self, project):
         return project["versions"][project["public"]]["read"].said["title"]
@@ -542,6 +554,7 @@ ROUTES = {
     ("DELETE", "/me"): Site.leave,
     ("GET", "/me/builds"): Site.my_builds,
     ("GET", "/me/made"): Site.made,
+    ("GET", "/me/everything"): Site.everything,
     ("GET", "/me/projects"): Site.my_projects,
     ("PUT", "/me/picture"): Site.put_picture,
     ("DELETE", "/me/picture"): Site.drop_picture,

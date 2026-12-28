@@ -17,7 +17,7 @@ PIECE = pathlib.Path(nurb.__file__).parent / "ready" / "online"
 SOURCE = (PIECE / "online.py").read_text(encoding="utf-8")
 WARM = going_online.sentences("the freezer alarm", {"too_warm": "The freezer is getting warm."})
 RUNNER = pathlib.Path(__file__).with_name("online_on_a_board.py")
-CASES = ["sends", "silent", "wrong_password", "not_found", "no_wifi", "short_password", "certificate", "no_answer", "letters", "endless", "nonsense", "cut_off", "too_often", "unknown", "no_dog", "get", "get_day", "get_big", "get_many", "a_dead_address", "broken_sensor", "not_so", "enough_for_today", "server_trouble", "left_open", "slow_names", "taken_off"]
+CASES = ["sends", "silent", "wrong_password", "not_found", "no_wifi", "short_password", "certificate", "no_answer", "letters", "endless", "nonsense", "cut_off", "too_often", "unknown", "no_dog", "get", "get_a_town", "get_day", "get_big", "get_many", "a_dead_address", "broken_sensor", "not_so", "enough_for_today", "server_trouble", "left_open", "slow_names", "calm", "get_calm", "taken_off"]
 
 
 @pytest.mark.parametrize("interpreter", ["python", "circuitpython"])
@@ -51,7 +51,7 @@ def test_the_list_beside_the_program():
     text = going_online.list_py("ab" * 16, going_online.sentences("the freezer alarm", {"too_warm": "The freezer is warm.", "wire_loose?": "A wire came loose."}))
     space = {}
     exec(text, space)
-    assert space["LIST"] == "ab" * 16 and space["SAYS"] == ("too warm", "wire loose") and "freezer" not in text
+    assert space["LIST"] == "ab" * 16 and space["MOVES"] is True and space["SAYS"] == ("too warm", "wire loose") and "freezer" not in text
     with pytest.raises(ValueError):
         going_online.list_py("nonsense", WARM)
 

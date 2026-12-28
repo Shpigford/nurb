@@ -1,18 +1,20 @@
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
+
+use crate::kept::KeptFile;
 
 /// The thin app-owned sidecar to the agent's session store: what ACP cannot
 /// tell us about a session, keyed by its sessionId. The agent owns the
 /// transcript, title, and timestamps; this only carries what the app itself
 /// decided (which agent ran it, which part was on screen).
 pub struct SessionStore {
-    file: PathBuf,
+    file: KeptFile,
     sessions: Mutex<HashMap<String, SessionMeta>>,
-    part_chats_file: PathBuf,
+    part_chats_file: KeptFile,
     part_chats: Mutex<Vec<PartChat>>,
 }
 
@@ -64,16 +66,8 @@ struct OldConversation {
 
 impl SessionStore {
     pub fn load(dir: &Path) -> Self {
-        let file = dir.join("sessions.json");
-        let sessions = fs::read_to_string(&file)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
-        let part_chats_file = dir.join("part-chats.json");
-        let part_chats = fs::read_to_string(&part_chats_file)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let (file, sessions) = KeptFile::open(dir.join("sessions.json"));
+        let (part_chats_file, part_chats) = KeptFile::open(dir.join("part-chats.json"));
         Self {
             file,
             sessions: Mutex::new(sessions),
@@ -86,13 +80,13 @@ impl SessionStore {
     /// send so reopening the session can restore the viewer.
     pub fn record(&self, session_id: &str, agent: &str, project: &str, part: Option<String>) {
         {
-            let mut sessions = self.sessions.lock().unwrap();
+            let mut sessions = self.sessions();
             let meta = sessions.entry(session_id.to_string()).or_default();
             meta.agent = agent.to_string();
             if part.is_some() {
                 meta.part = part.clone();
             }
-            self.save_sessions(&sessions);
+            self.file.save(&*sessions);
         }
         if let Some(part) = part {
             self.select_part_chat(project, &part, Some(session_id.to_string()));
@@ -100,16 +94,16 @@ impl SessionStore {
     }
 
     pub fn is_stored(&self, session_id: &str) -> bool {
-        self.sessions.lock().unwrap().get(session_id).is_some_and(|meta| meta.stored)
+        self.sessions().get(session_id).is_some_and(|meta| meta.stored)
     }
 
     /// Only a session already on file: a new entry here would read as one from an
     /// older nurb (see `engine_changed`).
     pub fn mark_stored(&self, session_id: &str) {
-        let mut sessions = self.sessions.lock().unwrap();
+        let mut sessions = self.sessions();
         if let Some(meta) = sessions.get_mut(session_id).filter(|meta| !meta.stored) {
             meta.stored = true;
-            self.save_sessions(&sessions);
+            self.file.save(&*sessions);
         }
     }
 
@@ -119,25 +113,23 @@ impl SessionStore {
     /// version it began on. A session seen for the first time is new and current;
     /// one recorded before versions were kept began on an older nurb.
     pub fn engine_changed(&self, session_id: &str, engine: &str) -> bool {
-        let mut sessions = self.sessions.lock().unwrap();
+        let mut sessions = self.sessions();
         let known = sessions.contains_key(session_id);
         let meta = sessions.entry(session_id.to_string()).or_default();
         if meta.engine.as_deref() == Some(engine) {
             return false;
         }
         meta.engine = Some(engine.to_string());
-        self.save_sessions(&sessions);
+        self.file.save(&*sessions);
         known
     }
 
     pub fn part_of(&self, session_id: &str, project: &str) -> Option<String> {
         let part = self
-            .sessions
-            .lock()
-            .unwrap()
+            .sessions()
             .get(session_id)
             .and_then(|meta| meta.part.clone())?;
-        let part_chats = self.part_chats.lock().unwrap();
+        let part_chats = self.part_chats();
         match part_chats
             .iter()
             .find(|chat| chat.project == project && chat.part == part)
@@ -154,19 +146,17 @@ impl SessionStore {
     /// agent that ran it, since a session only resumes under its own agent.
     pub fn saved_chat(&self, project: &str, part: &str) -> Option<(String, String)> {
         let session_id = self
-            .part_chats
-            .lock()
-            .unwrap()
+            .part_chats()
             .iter()
             .find(|chat| chat.project == project && chat.part == part)?
             .session_id
             .clone()?;
-        let agent = self.sessions.lock().unwrap().get(&session_id)?.agent.clone();
+        let agent = self.sessions().get(&session_id)?.agent.clone();
         Some((session_id, agent))
     }
 
     pub fn select_part_chat(&self, project: &str, part: &str, session_id: Option<String>) {
-        let mut part_chats = self.part_chats.lock().unwrap();
+        let mut part_chats = self.part_chats();
         match part_chats
             .iter_mut()
             .find(|chat| chat.project == project && chat.part == part)
@@ -184,14 +174,14 @@ impl SessionStore {
                 moved_from: None,
             }),
         }
-        self.save_part_chats(&part_chats);
+        self.part_chats_file.save(&*part_chats);
     }
 
     /// Gives a chat its agent's old session back, and nothing else: a chat that ever had
     /// one of its own, or was started over, stays as it is.
     pub fn repair(&self, old: OldConversations) {
-        let sessions = self.sessions.lock().unwrap();
-        let mut part_chats = self.part_chats.lock().unwrap();
+        let sessions = self.sessions();
+        let mut part_chats = self.part_chats();
         let before = part_chats.len();
         part_chats.retain(|entry| {
             entry.moved_from.is_none() || !old.undone.iter().any(|undone| undone.project == entry.project && undone.chat == entry.part)
@@ -216,40 +206,73 @@ impl SessionStore {
             changed = true;
         }
         if changed {
-            self.save_part_chats(&part_chats);
+            self.part_chats_file.save(&*part_chats);
         }
     }
 
-    fn save_sessions(&self, sessions: &HashMap<String, SessionMeta>) {
-        // Write-then-rename so a crash mid-write never eats the store.
-        let tmp = self.file.with_extension("json.tmp");
-        let text = serde_json::to_string_pretty(sessions).expect("session store serializes");
-        if fs::write(&tmp, text)
-            .and_then(|_| fs::rename(&tmp, &self.file))
-            .is_err()
-        {
-            diagnostic!("[sessions] could not save {}", self.file.display());
-        }
+    fn sessions(&self) -> MutexGuard<'_, HashMap<String, SessionMeta>> {
+        let mut sessions = self.sessions.lock().unwrap();
+        self.file.catch_up(&mut *sessions, |now, before| {
+            for (id, was) in before {
+                match now.entry(id) {
+                    Entry::Vacant(place) => _ = place.insert(was),
+                    // It was used since, without what the file knew of it.
+                    Entry::Occupied(mut place) => {
+                        let meta = place.get_mut();
+                        meta.part = meta.part.take().or(was.part);
+                        meta.stored |= was.stored;
+                    }
+                }
+            }
+        });
+        sessions
     }
 
-    fn save_part_chats(&self, part_chats: &[PartChat]) {
-        let tmp = self.part_chats_file.with_extension("json.tmp");
-        let text = serde_json::to_string_pretty(part_chats).expect("part chats serialize");
-        if fs::write(&tmp, text)
-            .and_then(|_| fs::rename(&tmp, &self.part_chats_file))
-            .is_err()
-        {
-            diagnostic!(
-                "[sessions] could not save {}",
-                self.part_chats_file.display()
-            );
-        }
+    fn part_chats(&self) -> MutexGuard<'_, Vec<PartChat>> {
+        let mut part_chats = self.part_chats.lock().unwrap();
+        self.part_chats_file.catch_up(&mut *part_chats, |now, mut before| {
+            before.retain(|was| !now.iter().any(|chat| chat.project == was.project && chat.part == was.part));
+            before.append(now);
+            *now = before;
+        });
+        part_chats
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+
+    /// On Windows a virus scanner can have a file just as the app starts. Which chat belongs to which part is only written there.
+    #[test]
+    fn chats_of_a_file_that_couldnt_be_read_at_the_start_come_back() {
+        let dir = std::env::temp_dir().join(format!("nurb-sessions-held-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let first = SessionStore::load(&dir);
+        first.record("old", "claude", "shelf", Some("bracket".into()));
+        first.mark_stored("old");
+        first.record("older", "codex", "shelf", Some("rail".into()));
+        let files = ["sessions.json", "part-chats.json"].map(|name| dir.join(name));
+        let before = files.clone().map(|file| fs::read(file).unwrap());
+
+        let held = files.clone().map(|file| crate::kept::held::hold(&file));
+        let store = SessionStore::load(&dir);
+        store.record("new", "codex", "shelf", Some("rail".into()));
+        store.record("old", "claude", "shelf", None);
+        drop(held);
+        assert_eq!(files.map(|file| fs::read(file).unwrap()), before, "nothing was written over what nobody could read");
+
+        assert_eq!(store.saved_chat("shelf", "bracket").unwrap().0, "old", "there again as soon as it can be read");
+        store.record("newest", "codex", "lamp", Some("shade".into()));
+        for store in [store, SessionStore::load(&dir)] {
+            assert_eq!(store.saved_chat("shelf", "bracket").unwrap().0, "old");
+            assert_eq!(store.saved_chat("shelf", "rail").unwrap().0, "new", "what the person did since counts");
+            assert_eq!(store.saved_chat("lamp", "shade").unwrap().0, "newest");
+            assert!(store.is_stored("old"));
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn record_and_reload_roundtrip() {

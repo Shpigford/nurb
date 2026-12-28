@@ -21,8 +21,8 @@ _UNITS = {
 UNITS = {word: (kind, size) for kind, words in _UNITS.items() for word, size in words.items()}
 _MEANT = {0xB5: "u", 0x3BC: "u", 0x2126: "ω", 0x3A9: "ω", 0x2010: "-", 0x2011: "-", 0x2012: "-", 0x2013: "-", 0x2014: "-", 0x2212: "-", 0x223C: "~", 0xFF5E: "~"}
 _UNSEEN = dict.fromkeys([0xAD, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x2060, 0xFEFF])
-# 3V3 is a name, a number keeps its sign and its "less than", and the rest is words.
-_PIECE = re.compile(r"(?P<name>\b\d+[vV]\d+\b)|(?:(?P<sign>[<>≤≥±]=?)\s*)?(?P<minus>(?<![\w.)])-)?(?P<number>\d{1,3}(?:,\d{3})+(?!\d)|\d+(?:[.,]\d+)?)(?:\s*(?P<unit>[^\W\d_]+))?|(?P<word>[^\W\d_]+)")
+# 3V3 is a name, a number keeps its sign and its "less than", and the rest is words. Chinese data sheets write （0.35）A.
+_PIECE = re.compile(r"(?P<name>\b\d+[vV]\d+\b)|(?:(?P<sign>[<>≤≥±]=?)\s*)?(?P<minus>(?<![\w.)])-)?(?P<number>\d{1,3}(?:,\d{3})+(?!\d)|\d+(?:[.,]\d+)?)(?:\s*）?\s*(?P<unit>[^\W\d_]+))?|(?P<word>[^\W\d_]+)")
 # Of a range only the last number has its unit: 3-5 V, 3.3 ~ 5.5 VDC, 150 to 370 mA.
 _RANGE = re.compile(r"\s*(?:-|~|/|,|\.\.\.?|…|to|and|or)\s*", re.I)
 FEWEST = 3  # words and numbers: "5 V" stands on every page

@@ -5,8 +5,8 @@ This is the one place where nurb runs a program that was written for a board. It
 (`week_run.py`), started and watched from here. That process gets the program and a few numbers, through a pipe, and
 gives back numbers, which are read like anything a stranger could have written.
 
-Whose program runs: never one of somebody else's before the person said yes to exactly these files (see consent.py). On
-Windows and Linux there are no walls around the process, so there only a program that was written on this computer runs.
+Whose program runs: never one of somebody else's before the person said yes to exactly these files (see consent.py). Where
+there are no walls around the process (`sandbox.walled`), only a program that was written on this computer runs.
 """
 
 import collections
@@ -23,18 +23,19 @@ import tempfile
 import threading
 import time
 
-from . import board_book, circuit, consent, crew, db, programs
+from . import board_book, circuit, consent, crew, db, going_online, programs, rooms, sandbox, sketches
 from .platform_support import patiently
 from .week_run import LEFT
 
-VERSION = 3  # of what is pretended: another one runs everything again
+VERSION = 4  # of what is pretended: another one runs everything again
 RUNNER = pathlib.Path(__file__).with_name("week_run.py")
 WATCHER = pathlib.Path(__file__).with_name("week_watch.py")
 MOST_MEMORY = 400_000_000  # bytes; the plant's own takes 30 MB
 MOST_ANSWER = 1_000_000  # bytes
 MOST_JOB = 1_000_000
 PATIENCE = 1800  # seconds by the clock for one case, on a computer that has better things to do
-DAYS, DAY = 7, 86400
+DAYS, DAY, HOUR = 7, 86400, 3600
+LATE = 120  # seconds that an alarm may come later because of a network
 ENDS = ("over", "hang", "cant")
 
 
@@ -87,7 +88,10 @@ HOLDS = ("/usr/sbin/taskpolicy", "-m")  # in MB of 1024 * 1024
 
 @functools.cache
 def held():
-    """Whether this Mac really does that. Looked at once, with a program that takes 150 MB and may have 50."""
+    """Whether the system itself holds a program to its memory. On Linux it does (`week_run.limits`). A Mac is looked at once,
+    with a program that takes 150 MB and may have 50."""
+    if sys.platform != "darwin":
+        return sys.platform == "linux"
     try:
         return subprocess.run([*HOLDS, "50", sys.executable, "-S", "-E", "-c", "x = bytearray(b'x') * 150_000_000"], env={}, timeout=60,
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == -signal.SIGKILL
@@ -228,10 +232,18 @@ def clean(said, job):
         motors[name] = {**added(runs), "runs": [[round(at), round(long, 2)] for at, long in runs[:60]]}
     need(isinstance(it.get("stops"), list) and len(it["stops"]) <= 20 and all(isinstance(s, list) and len(s) == 3 and s[1] in ("error", "ended", "hang") for s in it["stops"]))
     need(isinstance(it.get("soil"), list) and len(it["soil"]) <= 200 and all(isinstance(row, list) and len(row) == 2 for row in it["soil"]))
+    need(isinstance(it.get("sounds"), list) and len(it["sounds"]) <= 5000 and all(isinstance(s, list) and len(s) == 2 for s in it["sounds"]))
+    sounds = [number(at, longest) for at, long in it["sounds"] if number(long, 70)]
+    need(sounds == sorted(sounds))
+    if "room" in job:
+        motors = {name: {**motors[name], "runs": [[round(at, 2), round(long, 2)] for at, long in runs]} for name, runs in it["motors"].items()}
     soil = it["soil"] if any(job["motors"].values()) else []  # without a pump's ml nothing is known of the water
     return {
+        **({"room": rooms.clean(it.get("room"), job, need, number)} if "room" in job else {}),
         "case": it["case"], "ended": it["ended"], "why": text(it.get("why")), "days": round(until / DAY, 2), "restarts": number(it.get("restarts"), 1e6),
         "motors": motors, "stops": [[number(at, longest), kind, text(why)] for at, kind, why in it["stops"]], "soil": [[number(wet, 1), number(glass, 1e4)] for wet, glass in soil],
+        # When it began to beep: what comes within the hour is still the same alarm.
+        "beeps": [round(at) for n, at in enumerate(sounds) if not n or at - sounds[n - 1] > HOUR][:200],
     }
 
 
@@ -258,14 +270,21 @@ def added(runs):
 
 WITH = {
     "dry": "", "wire": "a loose wire", "fallen": "the sensor out of the soil", "empty": "an empty glass", "refilled": "an empty glass that is filled again", "power": "power cuts", "buttons": "the buttons held down",
+    "net_slow": "a very slow network", "net_none": "no network", "net_flaky": "a network that comes and goes", "net_password": "a wrong Wi-Fi password", "net_silent": "a nurb.app that doesn't answer",
+    "net_night": "a router that restarts at night",
 }
+NETS = tuple(case for case in WITH if case.startswith("net_"))
+KNOWN = {"AHT20": "air", "OLED": "shows", "Qwiic Buzzer": "beeper", "Qwiic Button": "press"}  # what the pretend board can be, by what its maker calls it
 
 
 def plan(record, board):
-    """(what the pretend board needs to know, the cases) for the program on this board, or None when it switches no motor,
-    so there is nothing to go wrong for a week. A ValueError says why nurb can't pretend it."""
+    """(what the pretend board needs to know, the cases) for the program on this board, or None when it switches no motor
+    and doesn't go online, so there is nothing to go wrong for a week. A ValueError says why nurb can't pretend it."""
     w = circuit._Wired(record)
-    pins, chips, motors, buttons, water = {}, {}, {}, set(), False
+    if rooms.motors(w, board):
+        return rooms.plan(w, board, {**of_board(record["devices"][board]["runs"]), "board": record["devices"][board]["runs"]})
+    pins, chips, motors, buttons, water, air = {}, {}, {}, set(), False, False
+    online = going_online.OPEN and board in record.get("talks", {})
     runs = record["devices"][board].get("runs")
     held = board_book.BOARDS.get(runs, {}).get("held_low", ())
     for (d, p), it in w.pins.items():
@@ -280,7 +299,8 @@ def plan(record, board):
             feels = other.get("feels")
             role = str(w.pins[x].get("bus"))
             if role.startswith("i2c.") and "address" in other:
-                chips[str(other["address"])] = {"name": other["name"], **({"water": {"dry": feels[1], "wet": feels[2]}} if feels else {})}
+                chips[str(other["address"])] = {"name": other["name"], **({"water": {"dry": feels[1], "wet": feels[2]}} if feels else {}), **{is_: True for says, is_ in KNOWN.items() if says in other["name"]}}
+                air = air or "air" in chips[str(other["address"])]
                 does.setdefault(role[4:], []).append(other["address"])
                 water = water or bool(feels)
             elif w.pins[x]["does"] == "out":
@@ -296,15 +316,15 @@ def plan(record, board):
                         if w.devices[hung].get("motor"):
                             does.setdefault("switches", []).append(hung)
                             motors[hung] = w.devices[hung].get("pumps", 0)
-    if not motors:
+    if not motors and not online:
         return None
-    if "why_not" in board_book.BOARDS.get(runs, {"why_not": ""}):
+    if "why_not" in board_book.BOARDS.get(runs, {"why_not": ""}) or sketches.on(runs):
         raise ValueError(f"nurb can't pretend to be {w.devices[board]['name']} yet")
     names = board_book.names(runs)
     if gone := [name for name in pins if name not in names]:
         raise ValueError(f"{w.devices[board]['name']} has no pin that its language calls board.{gone[0]}")
     buttons = sorted({names[name] for name in buttons} | {names[name] for name in names if name.startswith("BUTTON_")})
-    cases = ["dry", *(["wire", "fallen"] if water else []), *(["empty", "refilled"] if any(motors.values()) else []), "power", *(["buttons"] if buttons else [])]
+    cases = ["dry", *(["wire"] if water or air else []), *(["fallen"] if water else []), *(["empty", "refilled"] if any(motors.values()) else []), "power", *(["buttons"] if buttons else []), *(NETS if online else [])]
     return {"board": runs, **of_board(runs), "pins": pins, "chips": chips, "motors": motors, "buttons": buttons}, cases
 
 
@@ -312,7 +332,7 @@ def of_board(kind):
     """What the pretend board needs to know of a real one. It loads nothing of nurb's, so it is told."""
     known = board_book.BOARDS[kind]
     return {
-        "names": board_book.names(kind), "measures": sorted(board_book.measures(kind)), "watchdog": known["watchdog"], "dog_most": known.get("dog_most"), "pages": known["pages"],
+        "names": board_book.names(kind), "measures": sorted(board_book.measures(kind)), "watchdog": known.get("watchdog"), "dog_most": known.get("dog_most"), "pages": known.get("pages", 1),
         "adds": known.get("adds", False), "own_cable": known.get("own_cable", False), "sticks": known.get("sticks", False),
     }
 
@@ -374,8 +394,8 @@ def may_run(conn, project_id, name, signals):
     """(the files to run, None), or (None, why nurb doesn't): "yes" when the person has to say yes to them first, "elsewhere"
     when it was written on another computer and this one has no walls to run it in, or holds no program to its memory."""
     said = consent.bundle(conn, project_id, name, signals)
-    files = {path.removesuffix(".py"): text for path, text in said["files"].items()}
-    if not _ours(conn, project_id, {one: text for one, text in files.items() if one != programs.WIRING}) and not (sys.platform == "darwin" and held()):
+    files = {path.rpartition(".")[0]: text for path, text in said["files"].items()}
+    if not _ours(conn, project_id, {one: text for one, text in files.items() if one != programs.WIRING}) and not (sandbox.walled() and held()):
         return None, "elsewhere"  # first, because no yes changes that
     if said["ask"]:
         return None, "yes"
@@ -406,6 +426,28 @@ def _in(case):
 
 def _week(case):
     return f"In a pretend week{f' with {WITH[case]}' if WITH[case] else ''}"
+
+
+def _because(one, first):
+    """[(rule, what went wrong)] in a week with network trouble that didn't in the ordinary one."""
+    out = []
+    if one["restarts"] > first["restarts"]:
+        n = one["restarts"] - first["restarts"]
+        out.append(("net_restarts", f"the board started again {'once' if n == 1 else f'{n} times'}, because its watchdog waited too long"))
+    late = [at for at in first["beeps"] if not any(at - LATE <= now <= at + LATE for now in one["beeps"])]
+    if late:
+        soon = min((now - late[0] for now in one["beeps"] if now > late[0]), default=None)
+        out.append(("net_late", "it never beeped, and without the trouble it did" if soon is None or soon > DAY else f"it beeped {_seconds(soon)} later than without the trouble"))
+    for motor, now in one["motors"].items():
+        before = _gap(first["motors"][motor]["runs"])
+        if (gap := _gap(now["runs"])) < before / 2 and gap < DAY / 2:
+            out.append(("net_twice", f"the {motor.replace('_', ' ')} ran again after {_seconds(gap)}, and without the trouble never within {_seconds(min(before, DAY))}"))
+    return out
+
+
+def _gap(runs):
+    """The shortest time from the end of one run to the next."""
+    return min((after[0] - at - long for (at, long), after in zip(runs, runs[1:])), default=DAY * DAYS)
 
 
 def _dried(one):
@@ -465,6 +507,15 @@ def tell(ran, most):
             said.append(f"{_in(one['case'])}, the soil dried out although there was water in the glass.")
             fail("week_dried", f"{_in(one['case'])}, the soil of the pretend week dried out although there was water in the glass.", "warn")
             dried.append(f"{_week(one['case'])}, the soil dried out although there was water.")
+        first = next((other for other in done if other["case"] == "dry"), None)
+        if one["case"] in NETS and first:
+            for rule, plain in _because(one, first):
+                said.append(f"{_in(one['case'])}, {plain}.")
+                broke.append(f"{_week(one['case'])}, {plain}.")
+                fail(rule, f"{_in(one['case'])} in a pretend week, {plain}. The program has to do its own work whatever the network does.")
+    if beeps := next((one["beeps"] for one in done if one["case"] == "dry"), None):
+        if any(one["case"] in NETS for one in done) and not any(row["rule"] == "net_late" for row in found):
+            said.append(f"It beeped {'once' if len(beeps) == 1 else f'{len(beeps)} times'} in that week, and just as soon in each case with network trouble that I could try.")
     if not_done:
         short = [f"{WITH[one['case']] or 'an ordinary week'} ({one['why']})" for one in not_done]
         said.append(f"I couldn't try {_and(short)}.")
@@ -548,11 +599,15 @@ def _judged(conn, part, record, board, name, signals):
     if files is None:
         return {"state": "waiting", "why": why, "say": WAITS[why], "short": WAITS[why], "findings": []}, None, None
     job, cases = planned
-    job = {**job, "files": files, "main": name, "days": DAYS}
+    if any(case in NETS for case in cases):
+        files = {**files, **going_online.pretended(files.values(), circuit.net(record, board))}
+    job = {"days": DAYS, **job, "files": files, "main": name}
     key = hashlib.sha256(json.dumps([VERSION, job, cases], sort_keys=True).encode()).hexdigest()[:32]
     most = record.get("most", {}).get(board, {})
-    jobs = [{**job, "case": case} for case in cases]
+    jobs = rooms.jobs(job, cases) if "room" in job else [{**job, "case": case} for case in cases]
     if ran := _kept(key, jobs):
+        if "room" in job:
+            return {**rooms.tell(ran, most), "note": rooms.NOTE}, key, jobs
         return {**tell(ran, most), "days": DAYS, "note": NOTE}, key, jobs
     return None, key, jobs
 
@@ -570,10 +625,12 @@ def _kept(key, jobs):
             if one["ended"] == "stopped":
                 ran.append({"case": one["case"], "ended": "stopped", "why": str(one["why"])[:300]})
                 continue
-            row = {k: one[k] for k in ("case", "ended", "why", "days", "restarts", "stops", "soil")}
+            row = {k: one[k] for k in ("case", "ended", "why", "days", "restarts", "stops", "soil", "beeps")}
             row["motors"] = {m: {k: one["motors"][m][k] for k in ("longest", "total", "most_seconds_a_day", "times", "most_times_a_day", "runs")} for m in job["motors"]}
+            if "room" in job:
+                row["room"] = one["room"]
             ran.append(row)
-        tell(ran, {})
+        (rooms.tell if "room" in jobs[0] else tell)(ran, {})
         return ran
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
         return None
@@ -589,7 +646,8 @@ def _want(who, project_id, key, jobs):
             _worker = threading.Thread(target=_work, name="weeks", daemon=True)
             _worker.start()
         done = len(now["ran"])
-    return {"state": "running", "done": done, "of": len(jobs), "say": f"I'm running the code through a pretend week. {done} of {len(jobs)} done.", "short": "I'm running the code through a pretend week.", "findings": []}
+    trying = "I'm trying the code in a pretend room" if "room" in jobs[0] else "I'm running the code through a pretend week"
+    return {"state": "running", "done": done, "of": len(jobs), "say": f"{trying}. {done} of {len(jobs)} done.", "short": f"{trying}.", "findings": []}
 
 
 def _work():

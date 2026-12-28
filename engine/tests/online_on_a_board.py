@@ -50,7 +50,9 @@ SECRET = "correct horse"
 if CASE != "taken_off":
     Module("nurb_private", WIFI_NAME="Home", WIFI_PASSWORD=SECRET, THING_KEY="K" * 43, THING_ROOM="ab" * 16)
 if not CASE.startswith("get"):
-    Module("nurb_list", LIST="c" * 32, SAYS=("too warm", "wire loose"))
+    Module("nurb_list", LIST="c" * 32, SAYS=("too warm", "wire loose"), MOVES=CASE != "calm")
+elif CASE == "get_calm":
+    Module("nurb_list", LIST=None, SAYS=(), MOVES=False)
 
 
 class Net:
@@ -61,6 +63,7 @@ class Net:
     slow = 0                        # seconds for each piece of an answer
     piece = 100
     open = False                    # it leaves the line open after its answer
+    shake = 2                       # seconds until the other side has shown its certificate
     lookup = 0                      # seconds until a name is found
     asked = []
     opened = 0
@@ -90,7 +93,7 @@ class Plain:
         pass
 
     def settimeout(self, seconds):
-        assert 0 < seconds <= 5
+        assert 0 < seconds <= (10 if "calm" in CASE else 5)
         self.wait = seconds
 
 
@@ -101,7 +104,10 @@ class Line:
     def connect(self, address):
         assert address == (self.host, 443)
         Net.hosts.append(self.host)
-        later(2)
+        later(Net.shake)
+        if "calm" in CASE:
+            assert dog_there.mode is None, "it takes longer than a watchdog waits"
+            dog[0] = clock[0]
         if self.host in Net.broken:
             raise OSError(116)
         if Net.connect:
@@ -318,6 +324,12 @@ def get():
     assert online.get("http://api.open-meteo.com/") is None and len(Net.asked) == 2, "never without a certificate"
 
 
+def get_a_town():
+    Net.answer = answer("200 OK", "Content-Type: application/json\r\n", "{}")
+    assert online.get("https://a.example.com/v1/search?name=" + "San José del Cabo") == {}
+    assert Net.asked[0].startswith(b"GET /v1/search?name=San%20Jos%C3%A9%20del%20Cabo HTTP/1.0\r\n"), Net.asked
+
+
 def get_day():
     Net.answer = answer("200 OK", "Content-Type: text/plain\r\n", "rain")
     assert online.get("https://a.example.com") == "rain" and Net.asked[0].startswith(b"GET / HTTP")
@@ -390,6 +402,19 @@ def server_trouble():
     Net.answer = answer("200 OK", text='{"every": 3600}')
     rounds(35, warm=True)
     assert bodies()[-1] != {} and said == ["nurb online no_answer", "nurb online yes"], said
+
+
+def calm():
+    """Nothing in the design moves, so a server may take its time."""
+    Net.shake = 25
+    rounds(30, warm=True)
+    assert said == ["nurb online yes"] and dog_there.mode == "reset" and online._calm
+
+
+def get_calm():
+    Net.shake = 25
+    get()
+    assert not online._waiting and online.nurb_list is None
 
 
 def left_open():

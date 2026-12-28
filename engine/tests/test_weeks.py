@@ -10,12 +10,13 @@ import time
 
 import pytest
 
-from nurb import board_finding, circuit, consent, crew, db, folder, mcp_server, pages, programs, weeks
+from nurb import board_finding, circuit, consent, crew, db, folder, mcp_server, pages, programs, sandbox, weeks
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 CODE = {path.stem: path.read_text(encoding="utf-8") for path in (PLANT / "code").glob("*.py")}
 WIRING = "import board\nPUMP = board.P2\nSOIL = board.P1\n"
-MAC = pytest.mark.skipif(sys.platform != "darwin", reason="the walls are macOS's")
+MAC = pytest.mark.skipif(sys.platform != "darwin", reason="macOS's own")
+WALLED = pytest.mark.skipif(not sandbox.walled(), reason="no walls on this system")
 
 
 def job(source, case="dry", days=1, board="clue_nrf52840_express", **more):
@@ -161,7 +162,7 @@ def test_any_24_hours_and_not_a_calendar_day():
 
 
 def case(name, runs=(), stops=(), soil=(), ended="over", why=""):
-    return {"case": name, "ended": ended, "why": why, "days": 7, "restarts": 0, "motors": {"pump": {**weeks.added([list(r) for r in runs]), "runs": []}}, "stops": list(stops), "soil": list(soil)}
+    return {"case": name, "ended": ended, "why": why, "days": 7, "restarts": 0, "motors": {"pump": {**weeks.added([list(r) for r in runs]), "runs": []}}, "stops": list(stops), "soil": list(soil), "beeps": []}
 
 
 def test_the_sentence_says_what_happened():
@@ -291,7 +292,7 @@ raise Exception(str([there, l.mach_make_memory_entry_64(me, c.byref(got), at, 3,
     assert "[0, True]" in said["stops"][0][2], said
 
 
-@MAC
+@WALLED
 @pytest.mark.parametrize("size", [30, 300, 1000, 5000, 40000])
 def test_the_walls_leave_a_program_the_memory_it_may_have(size):
     said = attack(f"x = [bytearray(b'x') * {size} for _ in range(200_000_000 // ({size} + 60))]\nraise Exception('has it all')")
@@ -304,7 +305,7 @@ def test_it_gets_nothing_of_ours(monkeypatch):
     assert "SECRET" not in said["stops"][0][2]
 
 
-@MAC
+@WALLED
 @pytest.mark.parametrize("body", [
     "g['open'](PATH, 0)", "g['listdir'](HOME)", "g['stat'](PATH)", "g['open'](PATH + 'x', 0x201)", "g['fork']()", "g['posix_spawn']('/bin/ls', ['ls'], {})", "g['kill'](g['getppid'](), 0)",
 ])
@@ -314,6 +315,16 @@ def test_the_walls_hold(tmp_path, body):
     (tmp_path / "mine.txt").write_text("s3cret")
     said = attack("g['close'](2)\n" + body.replace("PATH", repr(str(tmp_path / "mine.txt"))).replace("HOME", repr(str(tmp_path))))
     assert "PermissionError" in said["stops"][0][2], said
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not sandbox.walled(), reason="Linux's own")
+def test_nothing_is_shared_with_other_programs_on_linux():
+    body = """
+g['close'](2)
+l = g['sys'].modules['ctypes'].CDLL(None)
+raise Exception(str([l.shmget(28951, 4096, 0o1600), l.semget(28952, 1, 0o1600), l.msgget(28953, 0o1600), l.socket(1, 1, 0), l.memfd_create(b'x', 0), l.syscall(425, 8, 0), l.prctl(1, 9)]))
+"""
+    assert str([-1] * 7) in attack(body)["stops"][0][2]
 
 
 @MAC
@@ -330,12 +341,12 @@ raise Exception(str([l.shmget(28951, 4096, 0o1600), l.semget(28952, 1, 0o1600), 
 
 
 def test_a_forged_answer_has_to_add_up():
-    good = {"case": "dry", "ended": "over", "why": "", "days": 1, "restarts": 0, "motors": {"pump": [[5, 2]]}, "stops": [], "soil": [[0.1, 300]]}
+    good = {"case": "dry", "ended": "over", "why": "", "days": 1, "restarts": 0, "motors": {"pump": [[5, 2]]}, "stops": [], "soil": [[0.1, 300]], "sounds": [[4, 0.2]]}
     asked = {"case": "dry", "days": 1, "motors": {"pump": 20}}
     assert weeks.clean(json.dumps(good).encode(), asked)["motors"]["pump"]["longest"] == 2
     level = json.dumps({**good, "soil": [[0.0, 300]] * 9}).encode()
     assert weeks._dried(weeks.clean(level, asked)) and not weeks._dried(weeks.clean(level, {**asked, "motors": {"pump": 0}}))
-    for bad in ({"days": 0}, {"days": 9}, {"motors": {}}, {"motors": {"pump": [[5, 2], [6, 2]]}}, {"motors": {"pump": [[86399, 9]]}}, {"motors": {"pump": [[5, float("nan")]]}}, {"ended": "fine"}, {"case": "wire"}, {"restarts": True}, {"soil": [5]}):
+    for bad in ({"days": 0}, {"days": 9}, {"motors": {}}, {"motors": {"pump": [[5, 2], [6, 2]]}}, {"motors": {"pump": [[86399, 9]]}}, {"motors": {"pump": [[5, float("nan")]]}}, {"ended": "fine"}, {"case": "wire"}, {"restarts": True}, {"soil": [5]}, {"sounds": [[9, 1], [5, 1]]}, {"sounds": [[5, 999]]}, {"sounds": None}):
         with pytest.raises(ValueError):
             weeks.clean(json.dumps({**good, **bad}).encode(), asked)
     with pytest.raises(ValueError):
@@ -383,11 +394,13 @@ def save(conn, project_id, name, source, tool="save_code", **more):
     assert not said.is_error, said.content[0].text
 
 
-@pytest.mark.parametrize("platform, held", [("darwin", True), ("darwin", False), ("win32", False), ("linux", False)])
+@pytest.mark.parametrize("platform, held", [("darwin", True), ("darwin", False), ("win32", False), ("linux", True), ("linux", False)])
 def test_nobody_elses_program_runs_before_the_yes(conn, tmp_path, monkeypatch, platform, held):
     """And never where the system itself doesn't hold it. One's own runs everywhere."""
     monkeypatch.setattr(sys, "platform", platform)
-    monkeypatch.setattr(weeks, "held", lambda: held)
+    # What is missing is the hold on its memory on a Mac, and on Linux the walls, on an old kernel.
+    monkeypatch.setattr(weeks, "held", lambda: held or platform == "linux")
+    monkeypatch.setattr(sandbox, "walled", lambda kind="part": platform == "darwin" or platform == "linux" and held)
     may = lambda project_id: weeks.may_run(conn, project_id, "thirsty", SIGNALS)[1]  # noqa: E731
     theirs, _ = folder.import_folder(conn, PLANT)
     walls = held
@@ -436,7 +449,7 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
     assert first["state"] == "running" and first["of"] == 7
     said = finished()
     assert said["say"].startswith("I ran the code through a pretend week, also with a loose wire") and [one["case"] for one in said["cases"]] == ["dry", "wire", "fallen", "empty", "refilled", "power", "buttons"]
-    assert "made up" in said["note"] and sorted(c for c, _ in ran) == sorted(weeks.WITH) and ("project", project_id, project_id) in heard
+    assert "made up" in said["note"] and sorted(c for c, _ in ran) == sorted(set(weeks.WITH) - set(weeks.NETS)) and ("project", project_id, project_id) in heard
     assert look()["state"] == "done" and len(ran) == 7  # what is known isn't run again
     save(conn, project_id, "thirsty", CODE["thirsty"] + "\n# longer\n")
     assert look()["state"] == "running" and finished() and len(ran) == 14
@@ -513,6 +526,7 @@ def test_a_kept_week_that_isnt_one_runs_again(held, spoilt):
 
 
 def test_a_pipe_that_takes_a_little_at_a_time(monkeypatch):
+    weeks.held()  # looked up once in each process, with a program and a pipe of its own
     real = weeks.subprocess.Popen
 
     class Slow:

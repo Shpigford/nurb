@@ -263,7 +263,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
               ) : (
               <AssemblySteps steps={steps} at={at} end={closing} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} own={(step, next, button, picture) => (desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || desk.board.state === "which") && needsBoard(step) ? whichOne(desk, button) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={picture} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={picture} onFault={onFault} onAsk={onAsk} /> } : step.code && circuit ? {
                 body: <CodeStep desk={desk} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />,
-                button: <CodeButton ref={button} desk={desk} onNext={next} onFix={onAsk} />,
+                button: <CodeButton ref={button} desk={desk} circuit={circuit} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
               )}
             </motion.div>

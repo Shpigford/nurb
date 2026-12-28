@@ -17,7 +17,7 @@ const link = "chrome shrink-0 rounded-[2px] text-[13px] leading-5 font-medium te
 /**
  * Publishing a design, or a new version of it: what the person says about it, the page as others would see it, and
  * everything that would go along. Nothing here leaves the computer. "Publish…" opens the last question in the app's own
- * window, and only a yes there makes anything public.
+ * modal, and only a yes there makes anything public.
  */
 export default function PublishScreen({ partId, buildId, picture, unit, by, publication, doing, onAsk, onAgent, onMake, onLeave }: {
   partId: string
@@ -181,7 +181,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
         </div>
         {ready && plan ? null : (
           <p role="status" className="flex h-7 shrink-0 items-center gap-2 text-[13px] leading-5 text-on-stage-muted">
-            {stuck ? null : <><Icon name="loader" className="motion-safe:animate-spin" />{doing ?? (ready ? "Drawing the page" : "Making the files")}. You can type meanwhile.</>}
+            {stuck ? null : <><Icon name="loader" className="motion-safe:animate-spin" />{ready ? doing ?? "Drawing the page" : doing ? `Getting it ready. ${doing}` : "Getting it ready"}. You can type meanwhile.</>}
           </p>
         )}
         <Preview wide={wide}>
@@ -243,10 +243,10 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
           <Button variant="accent" className="h-11! text-[14px]!" disabled={!ready || !words || asking} onClick={() => void press()}>{asking ? "Getting it ready…" : update ? "Update…" : "Publish…"}</Button>
           <p role="status" className={clsx("text-[13px] leading-5 text-pretty", trouble ? "text-fail" : open.length ? "text-ink" : "text-muted")}>
             {trouble ?? (asking
-              ? "Nothing is public yet. nurb asks once more, in a window of its own."
+              ? "Nothing is public yet. nurb asks once more."
               : open.length ? openSaid(open)
               : update ? (since ? `Until then, everybody keeps seeing the one from ${since}.` : "Until then, everybody keeps seeing the old one.")
-              : `nurb asks once more, in a window of its own.${by ? "" : " It’s your first time, so you also pick a name there."}`)}
+              : `nurb asks once more.${by ? "" : " It’s your first time, so you also pick a name then."}`)}
           </p>
         </footer>
       </section>

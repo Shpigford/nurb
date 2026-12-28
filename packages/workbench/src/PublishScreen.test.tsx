@@ -77,7 +77,7 @@ test("a design that asks others first says what to do, and only the agent hears 
   expect(onAgent.mock.calls[0][0]).toContain("- hook: It uses os, which can do more than draw.")
 })
 
-const actions = () => ({ open: vi.fn(), openWithout: vi.fn(async () => {}), callOff: vi.fn(async () => {}), takeDown: vi.fn(async () => {}), copy: vi.fn(async () => {}), visit: vi.fn(), write: vi.fn(), sendLink: vi.fn(), saveFiles: vi.fn(async () => {}), seen: vi.fn() }) satisfies PublishActions
+const actions = () => ({ open: vi.fn(), openWithout: vi.fn(async () => {}), callOff: vi.fn(async () => {}), takeDown: vi.fn(async () => {}), copy: vi.fn(async () => {}), visit: vi.fn(), write: vi.fn(), sendLink: vi.fn(), shared: false, saveFiles: vi.fn(async () => {}), seen: vi.fn() }) satisfies PublishActions
 const project = { id: "a", address: "https://nurb.app/@maya/hall-bench", state: "public" as const, shown: true, latest: 1, versions: [{ version: 1, on: "2026-12-12" }] }
 const button = (publication: Publication | null, failure: { code: string; says: string } | null = null) => {
   const does = actions()
@@ -90,13 +90,29 @@ test("the button opens the screen while nothing is public, and a card once somet
   fireEvent.click(screen.getByRole("button", { name: "Publish…" }))
   expect(does.open).toHaveBeenCalled()
   fireEvent.click(screen.getByRole("button", { name: "More" }))
-  screen.getByText("Send a link")
+  fireEvent.click(screen.getByRole("button", { name: /^Send a link/ }))
+  expect(does.sendLink).toHaveBeenCalled()
   cleanup()
   const up = button({ project })
   fireEvent.click(screen.getByRole("button", { name: "Public" }))
   screen.getByText("Public since December 12")
   fireEvent.click(screen.getByRole("button", { name: "Take it down" }))
   expect([up.takeDown.mock.calls.length, up.open.mock.calls.length]).toEqual([1, 0])
+})
+
+test("a link that is out can be reached wherever the design stands", () => {
+  const link = (publication: Publication | null, shared: boolean) => {
+    cleanup()
+    render(<PublishButton publication={publication} failure={null} here={false} says="Hall bench" actions={{ ...actions(), shared }} />)
+    fireEvent.click(screen.queryByRole("button", { name: "More" }) ?? screen.getByRole("button"))
+    return screen.queryByRole("button", { name: /^(Your shared link|Send a link)/ })?.textContent ?? null
+  }
+  const removed = { project: { ...project, state: "removed" as const, shown: false } }
+  expect(link(null, true)).toBe("Your shared linkCopy it, update it or turn it off.")
+  expect(link({ project }, false)).toBe("Send a link")
+  expect(link({ project: { ...project, latest: 2, waiting: { version: 2, state: "checking" as const, mark: "m" } } } as Publication, true)).toBe("Your shared link")
+  // Nobody is asked to hand around what nurb took away.
+  expect([link(removed, false), link(removed, true)]).toEqual([null, "Your shared link"])
 })
 
 test("a page that nurb took down says why, and goes again without the photo", async () => {
@@ -114,4 +130,13 @@ test("without internet it says that nothing was sent", () => {
   fireEvent.click(screen.getByRole("button", { name: "Try again" }))
   expect(does.seen).toHaveBeenCalled()
   expect(does.open).toHaveBeenCalled()
+})
+
+test("while an old build is built again it says that it is getting ready", async () => {
+  const screenAt = (doing: string | null) => <PublishScreen partId="p" picture={null} unit="in" by={null} publication={null} doing={doing} onAsk={async () => {}} onLeave={() => {}} />
+  const { rerender } = render(screenAt(null))
+  screen.getByText("Getting it ready. You can type meanwhile.")
+  rerender(screenAt("Building Coat hook"))
+  screen.getByText("Getting it ready. Building Coat hook. You can type meanwhile.")
+  await waitFor(() => expect(publish().disabled).toBe(false))
 })

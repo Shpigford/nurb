@@ -192,7 +192,7 @@ pub(crate) mod tests {
                  sent = private_line.ask('PUT', '/projects/a/files/b', b'\\x00\\xff' * 40000)[1]\n    \
                  try: private_line.ask('GET', '/nowhere')\n    \
                  except OSError: return [status, said, sent]\n\
-             line_ = private_line.Line({}, {'state': state})\n\
+             line_ = private_line.Line({}, now={'state': state})\n\
              line_.listen(line)\n\
              line_.write('\\x1enurb guess {\"ask\": {\"path\": \"/projects\"}, \"n\": \"1\"}\\n')",
         );

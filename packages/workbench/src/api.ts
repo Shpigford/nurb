@@ -2270,13 +2270,22 @@ export interface BoardState {
   names?: [string, string]
   /** What the board looks like, so somebody finds it on their desk. */
   color?: string
+  /** Only for a program that goes online: whether somebody's Wi-Fi is on the board. Such a program goes on it from the app's own window alone. */
+  wifi?: boolean
+  /** Its program goes online, so a press on the code opens the app’s window for the Wi-Fi. */
+  connects?: true
+  /** With it, what this design is called in a sentence, whole and short: "freezer alarm", "alarm". */
+  called?: [string, string]
+  /** The last word of nurb's own piece on the board about the internet. */
+  online?: "yes" | "wrong_password" | "not_found" | "no_wifi" | "no_answer" | "refused"
   /** What the program printed last, by name. */
   values?: Record<string, string>
   /** What time its clock says, "14:32", and how many minutes that is away from this computer's. */
   clock?: string
   clock_off?: number
   ended?: boolean
-  trouble?: { is: "error" | "safe_mode"; kind?: string; said: string; why?: string; at?: { file: string; line: number; in: string | null } | null }
+  /** "again" is a program that keeps starting anew, for a reason nurb doesn't know. */
+  trouble?: { is: "error" | "safe_mode" | "again"; kind?: string; said: string; why?: string; at?: { file: string; line: number; in: string | null } | null }
   /** With "working": how much is done, from 0 to 1. It never goes back. */
   progress?: number
   /** What the last test of a wire came to, for ten minutes. `wires` are the ones to look at, the likeliest first; after a motor's test they are for a "no, I heard nothing". */
@@ -2298,6 +2307,8 @@ export interface BoardState {
   /** With "newer_here": the numbers in the code that differ, as [on the board, here]. */
   changes?: [number, number][]
   story?: BoardStory
+  /** The version of the code to go back to on this board: the last one that worked when this one is broken, and otherwise the one before. `at` is when it first went on, `newer` whether that was after the one that is on now, and `fits` whether the design still has its wires. */
+  back?: { rev: string; worked: boolean; failed: boolean; at: number; newer: boolean; fits: boolean }
 }
 
 /** What a board has told lately. Times are in seconds, and a point without a value is where nurb stopped hearing it. */
@@ -2346,6 +2357,8 @@ export const fetchBoard = (projectId: string) => get<BoardAnswer>(projectUrl(pro
 export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(projectUrl(projectId, "board/yes"), { hash })
 /** `copy` is where what was on the board before is kept. An old board is updated first. */
 export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
+/** Brings that version back in the history and on the board. `window` is for one that needs the app's own window for its last press. */
+export const goBackOnBoard = (projectId: string, rev: string) => post<{ rev?: string; copy?: string | null; window?: boolean }>(projectUrl(projectId, "board/back"), { rev })
 /** Whether what somebody just plugged in is the board. After a yes nurb opens its port, and before that none. */
 export const thatOne = (projectId: string, which: number, yes: boolean) => post<unknown>(projectUrl(projectId, "board/which"), { which, yes })
 /** Nobody is at the step with the buttons any more. */
@@ -2369,7 +2382,7 @@ export interface Circuit {
   /** `piece` is its number in the assembly, for one that is drawn. */
   devices: { called: string; name: string; piece?: string; runs?: string | null; /** Of its glass, in mm. */ screen?: [number, number]; pins: { pin: string; does: string }[] }[]
   joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string; /** It turns something on, and brings in nothing a sensor reads. */ drives?: boolean }[]
-  programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek; /** The project’s own sentence for a state, with {names} of numbers in it. A stranger’s design brings a stranger’s: see `own`. */ says?: Record<string, string>; /** What a number in the program’s line is called, and its unit. */ numbers?: Record<string, string[]>; /** How somebody tries it: what to do, what happens, and the state that says so. */ tries?: string[]; /** The person’s own project, and no program in it came from somebody else. */ own?: boolean }[]
+  programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek; /** The project’s own sentence for a state, with {names} of numbers in it. A stranger’s design brings a stranger’s: see `own`. */ says?: Record<string, string>; /** What a number in the program’s line is called, and its unit. */ numbers?: Record<string, string[]>; /** How somebody tries it: what to do, what happens, and the state that says so. */ tries?: string[]; /** The person’s own project, and no program in it came from somebody else. */ own?: boolean; /** What it can say on a phone. */ tells?: { called: string; says: [string, string][] } }[]
 }
 
 /** What the program does in a pretend week, which nurb runs on this computer in the background. */

@@ -9,6 +9,7 @@ mod host;
 mod ops;
 mod relay;
 mod things;
+pub(crate) use things::FAILED;
 
 use std::io::Write;
 use std::path::Path;
@@ -466,6 +467,21 @@ pub async fn open_in_slicer(app: AppHandle, path: String, slicer: String) -> Res
 pub type Things = Arc<Phones>;
 pub fn things(app: &AppHandle) -> Option<Things> {
     if using_remote(app) { None } else { phones(app).ok() }
+}
+
+/// Puts what a design says on a phone up for the phones to be asked about, as the engine has
+/// it now, and gives its number and its list's. None for a design that says nothing there.
+pub async fn offered(app: &AppHandle, project: &str, board: &str) -> Result<Option<(String, String)>, String> {
+    let project: ops::Id = project.to_string().try_into().map_err(|_| "That project is gone.".to_string())?;
+    // A board can have any letters in its name.
+    let board: String = board.bytes().map(|b| format!("%{b:02X}")).collect();
+    let said = act(app, "GET", format!("/api/projects/{}/board/messages?device={board}", project.as_str()), None).await.map_err(|error| error.message)?;
+    let said: Value = serde_json::from_slice(&said).map_err(|error| error.to_string())?;
+    if said["offer"].is_null() {
+        return Ok(None);
+    }
+    let offer = serde_json::from_value(said["offer"].clone()).map_err(|error| error.to_string())?;
+    things(app).ok_or("Open nurb on the computer that your board is plugged into.")?.thing_offer(offer).map(Some)
 }
 
 fn phones(app: &AppHandle) -> Result<Arc<Phones>, String> {

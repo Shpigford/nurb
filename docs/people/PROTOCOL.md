@@ -154,7 +154,7 @@ A project whose design is plain opens with one click. Nearly every design needs 
 - The app checks it **when it packs** and tells the person what is in the way, and **again when it opens a project**, because the site can't read Python and a project can come from an app that somebody changed.
 - A project that isn't plain can be published, and opens like a link does: the app asks "Trust and build" first. The person who publishes it is told so.
 - Which rule counts is the one in the app that opens it. It may get wider with a new nurb, and a newer design asks in an older nurb, which costs a question and nothing else.
-- **On which systems** a plain one opens with one click is one setting in the app (`plain.ONE_CLICK`). Where it is off, every project asks "Trust and build" first, as a link does. The site needs to know nothing of it.
+- **On which systems** a plain one opens with one click goes by whether walls stand around a design's build there (`sandbox.walled("part")`): on a Mac, and on a Linux whose kernel has them. Everywhere else every project asks "Trust and build" first, as a link does. The site needs to know nothing of it.
 - It closes the easy ways and is no wall. Putting a program on a board has a yes of its own, in any case.
 
 ### Notes stay at home
@@ -279,7 +279,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `GET /names/{name}?shown=` | signed in | `{"state": "free"}`, `"taken"` or `"held"`. When it's taken, also `free`, up to three names that aren't. When it's held, `write_to`, an address for somebody it belongs to. `shown` is the name as the person typed it, for better ideas, and may be left out |
 | `GET`, `PATCH`, `DELETE /me` | signed in | own profile. The first `PATCH` with a `name` also needs `"agree": true`, the yes to the rules, and `"is_16": true`, the yes to being 16 or older. The site keeps when that was and no date of birth. `DELETE` ends the account |
 | `PUT`, `DELETE /me/picture` | signed in | the picture beside one's name, see Your picture |
-| `GET /me/everything` | signed in | all that is one's own, with the addresses of the files |
+| `GET /me/everything` | signed in | all that is one's own, with the addresses of the files. What one made is under `made`, each with `id`, `project` (its id) and `title`. What it says of other people's projects and of who designed them follows the rule of `GET /me/made`. The credits in one's own projects stay as they are |
 | `GET /me/everything.zip` | signed in | the same as one ZIP with every file in it, also what others can't see. A file that stayed the same is in it once, in the first version that had it. `everything.json` in it says which file belongs where. The two requests share one limit a day |
 | `GET /me/projects` | signed in | own projects with their states, see Lists of projects |
 | `GET /me/builds?next=` | signed in | what others made from all of one's own projects, see "I made this" |
@@ -291,7 +291,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `DELETE /projects/{id}/versions/{n}` | owner | calls off a version that waits |
 | `GET /projects/{id}`, `GET /projects/{id}/versions/{n}` | all | the project, see below |
 | `DELETE /projects/{id}` | owner | takes it down |
-| `GET /projects?tool=&next=` | all | what others can see, newest first, see Lists of projects. `next` comes from the answer before |
+| `GET /projects?tool=&next=` | all | what others can see, newest first, see Lists of projects. `next` comes from the answer before, and is `null` at the end |
 | `GET /projects/{id}/builds?next=` | all | what people made from it, see "I made this" |
 | `POST /projects/{id}/builds` | signed in | "I made this", see below. Needs an `Idempotency-Key` |
 | `PUT /builds/{id}?after=N`, `PUT /builds/{id}/files/{sha256}`, `DELETE /builds/{id}` | who made it | changes it, sends its photo, takes it down |
@@ -323,9 +323,9 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `picture` and `is_photo` | the address of its first photo, and `true`. Without a photo, the address of its `picture`, and `false`. `null` when the site has hidden those |
 | `on` | the day the project first became public. An update doesn't move it |
 
-`GET /me/projects` answers `{"projects": […]}`, all in one, the one that changed last first. Each has `id`, `address` (`null` before it was ever public), `state`, `shown`, `latest`, `waiting` (`version`, `state` and `reason`, or `null`) and `reason` for one that was hidden or removed. It also has `title`, `picture`, `is_photo` and `on` as in the list above, while others can see the project. While `shown` is false, `is_photo` is `false` and the other three are `null`: the app has the design, and its own words and picture for it.
-
 "Only what I can make with my tools" and words to look for are the app's own work: it goes through the newest projects itself, so the site never hears what somebody owns or looks for.
+
+`GET /me/projects` answers `{"projects": […]}`, all in one, the one that changed last first. Each has `id`, `address` (`null` before it was ever public), `state`, `shown`, `latest`, `waiting` (`version`, `state` and `reason`, or `null`) and `reason` for one that was hidden or removed. It also has `title`, `picture`, `is_photo` and `on` as in the list above, while others can see the project. While `shown` is false, `is_photo` is `false` and the other three are `null`: the app has the design, and its own words and picture for it.
 
 **An address of a file asks each time** whether the file belongs to a public version of a project that is shown, also when it was handed out before. So it stops working with the project, and nobody can keep one. The same is true of `/s/<id>/…` and of small pictures made from a file.
 
@@ -458,7 +458,9 @@ Whoever published the project can report it, and can't change or remove it.
 | `how`, `note`, `photo` | what others see. While it is `new`, the words that wait, and `photo` is `null` |
 | `waiting` | `{"edit", "state", "how", "note", "reason"}` for words that aren't public, or `null`. `state` is `draft` (its photo is missing), `checking`, `held` or `refused` |
 | `edit` | the last one, for `after` when it is changed |
-| `project` | `{"id", "title", "address", "by"}`, with its designer in `by`. While others can't see the project, `address` is `null`, and so is `photo`. Once the designer's account has ended, `name` in `by` is `null` and `shown` is empty. The same goes for a designer who was stopped, and `title` is `null` while the site has hidden the project or once it has removed it, because either may have been the reason. When the designer took the project down, the title stays |
+| `project` | `{"id", "title", "address", "by"}`, with its designer in `by`. While others can't see the project, `address` is `null`, and so is `photo`. Once the designer's account has ended, `name` in `by` is `null` and `shown` is empty. The same goes for a designer who was stopped, and `title` is `null` while the site has hidden the project or once it has removed it, because either may have been the reason. When the designer took the project down, the title stays, unless the site had it hidden at that moment |
+
+What somebody made from their own project keeps its title and their name in this list, whatever happened to it: they are their own words.
 
 ## Your picture
 

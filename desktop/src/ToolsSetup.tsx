@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import clsx from "clsx";
-import { Button, ConfirmDialog, Icon, PRINTER } from "@nurb/ui";
+import { Button, ConfirmDialog, Icon, PRINTER, useModal } from "@nurb/ui";
 import { dismissTools, removePrinter, type Owned, type PrinterProfile } from "@nurb/workbench/api";
 import { parts, saveTools, unsaved, type Draft } from "@nurb/workbench/toolsDraft";
 import { both } from "@nurb/workbench/toolKinds";
@@ -21,7 +21,7 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
   /** `saved` is false when they left without saving. */
   close: (saved: boolean) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const save = useRef<HTMLButtonElement>(null);
   const printerPicker = useRef<HTMLButtonElement | null>(null);
   const [width, setWidth] = useState<number>();
@@ -34,10 +34,7 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
   const count = draft.ticked.length + parts(draft.other).length;
 
   useEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
     if (atPrinter) printerPicker.current?.focus();
-    return () => node.close();
   }, []);
 
   const change = (next: Partial<Draft>) => {
@@ -74,7 +71,7 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
       ref={dialog}
       aria-labelledby="tools-title"
       data-tauri-drag-region="false"
-      className="panel m-auto max-h-[calc(100vh-32px)] w-[720px] max-w-[calc(100vw-32px)] flex-col overflow-hidden p-0 text-ink shadow-[0_2px_6px_#182a4a1f,0_24px_56px_#182a4a33] open:flex in-data-[theme=dark]:shadow-[0_2px_6px_#00000066,0_24px_56px_#00000099] backdrop:bg-scrim/25 in-data-[theme=dark]:backdrop:bg-scrim/50"
+      className="modal panel m-auto max-h-[calc(100vh-32px)] w-[720px] max-w-[calc(100vw-32px)] flex-col overflow-hidden p-0 text-ink shadow-[0_2px_6px_#182a4a1f,0_24px_56px_#182a4a33] open:flex in-data-[theme=dark]:shadow-[0_2px_6px_#00000066,0_24px_56px_#00000099] backdrop:bg-scrim/25 in-data-[theme=dark]:backdrop:bg-scrim/50"
       onCancel={(event) => {
         event.preventDefault();
         leave();

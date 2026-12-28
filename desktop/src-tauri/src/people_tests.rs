@@ -74,7 +74,7 @@ async fn somebody_new_goes_from_an_address_to_a_name() {
     let (screen, step) = press(&people, step, "me", words("maya")).await.unwrap();
     assert_eq!(screen["fields"][1]["seen"]["ideas"], json!(["maya-okafor"]), "only what can be a name");
     assert_eq!((&screen["fields"][0]["value"], &screen["fields"][2]["value"]), (&json!("Maya Okafor"), &json!("yes")), "nothing typed is lost");
-    assert!(press(&people, step, "me", words("maya-okafor")).await.is_none(), "the window closes");
+    assert!(press(&people, step, "me", words("maya-okafor")).await.is_none(), "the modal closes");
     let told = people.told().await.unwrap().unwrap();
     assert_eq!((&told["address"], &told["shown"]), (&json!("nurb.app/@maya-okafor"), &json!("Maya Okafor")));
     assert!(!told.to_string().contains("s3ss10n"), "the page never gets the session");
