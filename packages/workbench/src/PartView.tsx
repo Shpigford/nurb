@@ -2603,7 +2603,13 @@ export default function PartView({
               onAsk={askByHand}
             />
           ) : undefined}
-          problem={wrong ? <Trouble key={part.id} wrong={wrong} onAsk={askForFix} /> : null}
+          problem={
+            build && project?.needs_approval && !viewing ? (
+              <ApproveBuild inCard projectId={project.id} what={spokenName(part)} walled={project.walled} />
+            ) : wrong ? (
+              <Trouble key={part.id} wrong={wrong} onAsk={askForFix} />
+            ) : null
+          }
           print={
             <>
               {viewing ? null : (

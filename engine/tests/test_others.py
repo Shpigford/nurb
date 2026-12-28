@@ -83,7 +83,7 @@ def test_open_makes_a_copy_that_asks_only_when_it_has_to(conn, site, monkeypatch
     id = site.put_up("bench", "ruth", "Ruth Adair")
     made = take({"host": site.host, "id": id, "version": 1})
     project = db.get_project(conn, made["project_id"])
-    assert bool(project["needs_approval"]) is not one_click
+    assert project["needs_approval"] == (db.ONLY_BEHIND_WALLS if one_click else 1)
     part = next(row for row in db.parts_of(conn, made["project_id"]) if row["name"] == made["part"])
     credit = dict(db.origin_of(conn, part["id"]))
     assert (credit["id"], credit["version"], credit["name"], credit["license"]) == (id, 1, "Ruth Adair", "CC-BY-NC-4.0")
