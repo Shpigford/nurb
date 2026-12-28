@@ -14,6 +14,8 @@ covers: the time of day, for anything that happens at a certain hour, also after
 - `clock.weekday()`: 0 on Monday to 6 on Sunday, for the trash or for weekdays only.
 - `clock.battery()`: False when the coin battery is missing or empty. Say so before somebody leaves for a week.
 
+**With it goes something to press,** `known("button")` or the press of `known("knob")`: a press does now what happens at that hour, and the next one puts it back, like the lid after they filled the bowl. That is also how they try it, `tries=("Press the button and keep your hands clear.", "The lid swings open. Press again and it closes.", "open")`. A trial by hand never uses up the day's turn: `clock.due` still comes at its hour. Only what shows the time and moves nothing does without.
+
 Without this part, for something that only counts hours from a press of a button, say plainly what a power cut does.
 
 **A coin battery is dangerous for small children who swallow it.** It sits in a case that is closed with screws. Say so when children live there.
