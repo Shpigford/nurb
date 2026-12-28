@@ -6,7 +6,7 @@ import { exportPublishable, fetchPublishWords, keepPublishWords } from "@nurb/wo
 import type { PublishView } from "@nurb/workbench/PartView";
 import PublishButton from "@nurb/workbench/PublishButton";
 import PublishScreen from "@nurb/workbench/PublishScreen";
-import { standing, type Failure, type Publication } from "@nurb/workbench/publishing";
+import { onlyDown, standing, type Failure, type Publication } from "@nurb/workbench/publishing";
 import AfterMade from "./AfterMade";
 import { onPerson, readPerson, type Person } from "./people";
 import { saveToDownloads } from "./downloads";
@@ -15,8 +15,8 @@ const now = <T,>(kind: "state" | "call-off", about: object) => invoke<T>("people
 /** The last question, in nurb's modal. It comes back once that stands there. */
 const question = (kind: "publish" | "take-down", about: object) => invoke<void>("people_ask", { kind, about });
 
-/** Everything public about the open design, for the header and the stage. `publish` is undefined while there is no site to
- *  publish on, and then nothing of it is shown. */
+/** Everything public about the open design, for the header and the stage. `publish` is undefined while the site takes
+ *  nothing from this nurb and the design isn't on it, and then nothing of it is shown. `person` is null while there is no site. */
 export function usePublishing(): {
   publish: PublishView | undefined;
   person: Person | null;
@@ -36,7 +36,9 @@ export function usePublishing(): {
     if (id !== part) wanted.current = id;
     setHere(id);
   };
-  const publication = at?.part === part ? at.publication : null;
+  const offers = person?.offers === true;
+  const known = at?.part === part ? at.publication : null;
+  const publication = useMemo(() => (offers ? known : onlyDown(known)), [offers, known]);
   const failure = failed?.part === part ? failed.failure : null;
   const signedIn = !!person?.email;
 
@@ -56,9 +58,9 @@ export function usePublishing(): {
       latest.current();
     });
     // No answer counts as closed, and somebody can have been offline when nurb started. So it asks again until it knows.
-    let known = false;
+    let answered = false;
     const ask = () => {
-      if (!known) readPerson().then((next) => { if (live && next) { known = true; setPerson(next); } }, () => {});
+      if (!answered) readPerson().then((next) => { if (live && next) { answered = next.offers !== null; setPerson(next); } }, () => {});
     };
     ask();
     window.addEventListener("focus", ask);
@@ -88,7 +90,7 @@ export function usePublishing(): {
   useEffect(() => { if (stands === "checking") setHere(null); }, [stands]);
 
   const publish = useMemo<PublishView | undefined>(() => {
-    if (!person) return undefined;
+    if (!person || !(offers || publication)) return undefined;
     const project = publication?.project;
     const callOff = async () => {
       if (!project?.waiting) return;
@@ -178,6 +180,6 @@ export function usePublishing(): {
         />
       ),
     };
-  }, [person, part, here, at, publication, failure, look]);
+  }, [person, offers, part, here, at, publication, failure, look]);
   return { publish, person, stands: publication, preview };
 }
