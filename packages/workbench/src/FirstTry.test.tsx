@@ -8,7 +8,8 @@ import type { ShownStep } from "./closing"
 import { asked, begins, useFirstTry, whatNurbDoes } from "./FirstTry"
 
 const arrow = Array.from({ length: 6 }, (_, n) => [n * 10, 50] as [number, number])
-const mark = (side: "left" | "right") => ({ width: 720, height: 600, side, battery: [300, 100] as [number, number], button: [200, 200] as [number, number], arrow })
+let face: api.FirstMark["face"]
+const mark = (side: "left" | "right") => ({ face, width: 720, height: 600, side, battery: [300, 100] as [number, number], button: [200, 200] as [number, number], arrow })
 const step = (is: "stand" | "wheels" | "code" | "drive") => ({ heading: "16", text: { stand: "Put the robot on its stand.", wheels: "Try the wheels.", code: "Give it its own code.", drive: "Let it drive." }[is], first: { is, switch: "The switch is on the battery holder.", marks: is === "wheels" ? [mark("right"), mark("left")] : [mark("right")] }, pictures: [], hardware: [], uses: [] }) as unknown as ShownStep
 const circuit = {
   devices: [
@@ -152,6 +153,21 @@ test("on the floor it is gentle first, and something wrong goes to the chat", as
   expect(ask.mock.calls[0][0]).toContain("something was wrong")
   await press("It drove well")
   says("Full speed this time.")
+})
+
+test("its eyes are only where the design has a face, and go with what happens", async () => {
+  const eyes = () => screen.queryAllByTestId("eyes").map((one) => one.getAttribute("data-mood"))
+  const { unmount } = render(<Page is="drive" start={board("no_board")} />)
+  expect(eyes()).toEqual([])
+  unmount()
+  face = [[100, 100], [160, 130], [100, 150]]
+  render(<Page is="drive" start={board("no_board")} />)
+  expect(eyes()).toEqual(["asleep"])
+  await press("Next")
+  expect(eyes()).toEqual(["awake"])
+  await press("It drove well")
+  expect(eyes()).toEqual(["happy"])
+  face = undefined
 })
 
 test("where a step begins, and which wheel a question is about", () => {

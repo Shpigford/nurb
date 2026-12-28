@@ -7,7 +7,7 @@ covers: its wheel
 
 ## Its program
 
-Only the ready piece turns wheels: `save_code(name="wheels", source="ready")`. It finds the motors by their `called`, `left` and `right`. Never name `wiring.LEFT_A` yourself, and never use the watchdog: the piece needs it. Which way is forward the person says once, after the first try, and nurb keeps it.
+Only the ready piece turns wheels: `save_code(name="wheels", source="ready")`. It finds the motors by their `called`, `left` and `right`: the robot's own left, looking the way it drives, and not yours when it looks at you. Never name `wiring.LEFT_A` yourself, and never use the watchdog: the piece needs it. Which way is forward the person says once, after the first try, and nurb keeps it.
 
 - `wheels.go(left, right)` from -1 to 1, again and again in your loop, at least three times a second. `wheels.go(0.5, -0.5, seconds=0.4)` does it for that long. **False** says that it may not drive now, so do something else and ask again: it sleeps, it is on the cable, or it rests, because after 2 seconds of driving it stands still for 1.
 - `wheels.awake()`: whether somebody woke it with the button, `GP20` on the robot board. Ask in every round of the loop, also while nothing moves. `wheels.sleep()` until the next press, `wheels.stop()` for now.

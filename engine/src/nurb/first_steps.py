@@ -85,7 +85,7 @@ def _on_top(meshes, view, triangles):
 
 def pictures(step, standing, record, leaves):
     """This step with its pictures, and `marks` for each: {"width", "height", and what is where on it: "battery", "button", "usb" and
-    "stand" as [x, y], "arrow" and "tracks" as the points of a line}. `standing` is the finished thing, `leaves` its pieces by place."""
+    "stand" as [x, y], "face" as three corners of a screen that looks ahead, "arrow" and "tracks" as the points of a line}. `standing` is the finished thing, `leaves` its pieces by place."""
     import trimesh
 
     from . import inside
@@ -103,12 +103,25 @@ def pictures(step, standing, record, leaves):
     triangles = np.concatenate([np.asarray(m.triangles, dtype=float) for _, m in whole])
     meshes = {called: leaves[device["piece"]]["meshes"] for called, device in record["devices"].items() if device.get("piece") in leaves}
     board = next(iter(record["programs"]))
-    frames = {}
-    if "front" in record["devices"][board] and board in meshes:
-        piece = inside.Piece(None, board, "bought")
-        piece.parts = [(node, np.asarray(mesh.triangles, dtype=float)) for node, mesh in meshes[board]]
-        frame = inside.Frame(board, record["devices"][board], piece)
-        if frame.face:
+
+
+    def frame_of(called):
+        """Where the face of a thing lies, or None when the design doesn't say."""
+        if "front" not in record["devices"][called] or "face" not in record["devices"][called]:
+            return None
+        piece = inside.Piece(None, called, "bought")
+        piece.parts = [(node, np.asarray(mesh.triangles, dtype=float)) for node, mesh in meshes[called]]
+        frame = inside.Frame(called, record["devices"][called], piece)
+        return frame if frame.face else None
+
+    frames, looks = {}, None
+    for called in meshes:  # a screen that looks where the robot goes is its face
+        for one in record["devices"][called].get("face", {}).get("pieces", ()):
+            if one["piece"] == "screen" and looks is None and (frame := frame_of(called)) and frame.out @ ahead > 0.7:
+                (x, y), (w, h) = one["at"], one["size"]
+                looks = [frame.at(x + w * a, y + h * b, 2) for a, b in ((0, 0), (1, 0), (0, 1), (0.5, 0.5), (0.2, 0.3), (0.8, 0.3), (0.2, 0.7), (0.8, 0.7))]
+    if board in meshes:
+        if frame := frame_of(board):
             for one in frame.face.recipe["pieces"]:
                 if one["piece"] == "usb":
                     frames["usb"] = frame.at(one["at"][0] + one["size"][0] / 2, one["at"][1] + one["size"][1] / 2, 2)
@@ -137,6 +150,8 @@ def pictures(step, standing, record, leaves):
                 at |= {"usb": [round(x, 1), y], "behind": True}
             elif name not in at and seen:
                 at[name] = flat([point])[0]
+        if looks is not None and all(_seen(point, view, triangles, 3.0) for point in looks[3:]):
+            at["face"] = flat(looks[:3])
         if is_ != "drive":
             spots = np.array([[(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, b[5]] for b in stand["boxes"][6:]]) @ np.array([[np.cos(angle), np.sin(angle), 0], [-np.sin(angle), np.cos(angle), 0], [0, 0, 1]])
             if (spot := next((p for p in sorted(spots, key=lambda p: -(p @ view)) if _seen(p, view, triangles, 0.5)), None)) is not None:

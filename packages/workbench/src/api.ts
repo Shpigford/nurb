@@ -1267,6 +1267,8 @@ export interface FirstMark {
   /** The socket is on the other side, and `usb` is where the cable goes behind the robot. */
   behind?: boolean
   stand?: [number, number]
+  /** Its face, where the design has a screen that looks ahead: the left top, right top and left bottom corner. */
+  face?: [[number, number], [number, number], [number, number]]
   /** Over that wheel, the way it turns when it goes forward. */
   arrow: [number, number][]
   /** On the floor, from each wheel back along the way it came. */

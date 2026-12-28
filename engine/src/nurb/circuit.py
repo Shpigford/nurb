@@ -412,6 +412,8 @@ def check(record, names=_Wired, solders=False):
     moving.named(w, signals, say)
     if moving.moves(w) and "stand" not in record and any("piece" in device for device in w.devices.values() if device.get("motor")):
         say(FAIL, "no_stand", robot_stand.NONE if robot_stand.wheels(record) else "The design doesn't show a wheel on each side, so nurb can't make the stand for its first try. Put each wheel in with device() and called=\"left_wheel\" and \"right_wheel\".")
+    if record.get("stand", {}).get("swapped"):
+        say(FAIL, "left_right", robot_stand.SWAPPED)
     for d in record["programs"]:
         _on_board(w, d, budget, say)
     if "own_board" in record:

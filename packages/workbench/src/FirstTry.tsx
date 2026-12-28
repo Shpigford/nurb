@@ -84,6 +84,31 @@ function Arrow({ points, k }: { points: [number, number][]; k: number }) {
   )
 }
 
+type Mood = "asleep" | "awake" | "happy"
+
+/** Its eyes, on the screen that the design has for a face. They are a drawing: nurb doesn't know what the real one shows. */
+function Eyes({ mark, mood }: { mark: FirstMark; mood: Mood }) {
+  if (!mark.face) return null
+  const [[x, y], [rx, ry], [bx, by]] = mark.face
+  // The screen as a sheet 100 wide, laid onto the picture the way the robot stands there.
+  const [w, h] = [Math.hypot(rx - x, ry - y), Math.hypot(bx - x, by - y)]
+  const high = w ? (100 * h) / w : 0
+  if (high < 20 || high > 400) return null
+  const size = Math.min(17, high * 0.3)
+  const eye = (at: number) => {
+    const middle = high / 2
+    if (mood === "awake") return <g key={at}><circle cx={at} cy={middle} r={size} fill="#fff" /><circle cx={at} cy={middle} r={size * 0.44} fill="#0a0c0f" /></g>
+    const down = mood === "asleep"
+    return <path key={at} d={`M${at - size} ${middle}A${size} ${size * (down ? 0.7 : 0.95)} 0 0 ${down ? 0 : 1} ${at + size} ${middle}`} fill="none" stroke="#fff" strokeWidth={size * 0.4} strokeLinecap="round" />
+  }
+  return (
+    <g data-testid="eyes" data-mood={mood} transform={`matrix(${(rx - x) / 100} ${(ry - y) / 100} ${(bx - x) / high} ${(by - y) / high} ${x} ${y})`}>
+      <rect width={100} height={high} fill="#0a0c0f" />
+      {[27, 73].map(eye)}
+    </g>
+  )
+}
+
 /** This computer and its cable, up to the socket on the picture. */
 function Cable({ mark, moves }: { mark: FirstMark; moves: "in" | "out" | "still" }) {
   const dark = useIsDark()
@@ -105,14 +130,14 @@ function Cable({ mark, moves }: { mark: FirstMark; moves: "in" | "out" | "still"
 }
 
 /** The picture of a step with what is drawn over it, and what is said below. */
-function Scene({ picture, mark, big, small, cable, children }: { picture: ReactNode; mark?: FirstMark; big: string; small: string; /** Which way the cable goes, or that it is in. */ cable?: "in" | "out" | "still"; children?: ReactNode }) {
+function Scene({ picture, mark, big, small, cable, mood, children }: { picture: ReactNode; mark?: FirstMark; big: string; small: string; /** Which way the cable goes, or that it is in. */ cable?: "in" | "out" | "still"; mood: Mood; children?: ReactNode }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* The computer needs its room beside the robot. */}
       <div className={clsx("relative min-h-[120px] flex-1", cable && "translate-x-[7%]")}>
         {picture}
         {mark && cable ? <svg viewBox={box(mark)} className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden><Cable mark={mark} moves={cable} /></svg> : null}
-        {mark ? <svg viewBox={box(mark)} className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden>{children}</svg> : null}
+        {mark ? <svg viewBox={box(mark)} className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden><Eyes mark={mark} mood={mood} />{children}</svg> : null}
       </div>
       <div role="status" className="flex min-h-[152px] w-full shrink-0 flex-col items-center gap-1 pt-4 text-center [@media(max-height:760px)]:min-h-[104px]">
         <p className="text-[20px] leading-7 font-semibold text-balance text-ink">{big}</p>
@@ -132,6 +157,7 @@ function Answer({ picture, mark, back = false, disabled, onClick, children }: { 
         <span className="absolute inset-0 block scale-[1.3]">
           {picture}
           <svg viewBox={box(mark)} className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden data-testid={back ? "backward" : "forward"}>
+            <Eyes mark={mark} mood="awake" />
             <Arrow points={back ? [...mark.arrow].reverse() : mark.arrow} k={mark.width / 1200} />
           </svg>
         </span>
@@ -269,10 +295,11 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
         body, button: foot ?? <span className="min-w-20" />,
         first: { title: title ?? step.text, more: words, bare: !!title, back: back ? <Button size="md" className="min-w-20" onClick={() => go(back)}>Back</Button> : undefined },
       })
-      const scene = (big: string, small: string, over: ReactNode = null, cable?: "in" | "out" | "still") => <Scene picture={draw(0)} mark={mark} big={big} small={small} cable={cable}>{over}</Scene>
+      const scene = (big: string, small: string, over: ReactNode = null, cable?: "in" | "out" | "still") => <Scene picture={draw(0)} mark={mark} big={big} small={small} cable={cable} mood={mood}>{over}</Scene>
       const battery = (says: string) => <Pointer mark={mark} to={mark.battery} says={says} side="right" />
       const press = <Pointer mark={mark} to={mark.button} says="Press here" side="left" />
       const again = first.is === "code"
+      const mood: Mood = at.is === "moves" || at.is === "full" || (again && at.is === "off") ? "happy" : at.is === "head" || at.is === "slow" ? "awake" : "asleep"
 
       switch (at.is) {
         case "stand":

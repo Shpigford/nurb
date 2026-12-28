@@ -5,7 +5,7 @@ import pytest
 from build123d import Cylinder
 
 from nurb import Align, Box, Pos, Rot, Sphere, assembly, builder, circuit, moving, robot_stand
-from nurb.electronics import device, known, plug, runs, wire
+from nurb.electronics import chain, device, known, plug, runs, wire
 from test_circuit import HERE  # noqa: F401
 from test_moving import fails
 
@@ -15,7 +15,7 @@ def _open(monkeypatch):
     monkeypatch.setattr(moving, "OPEN", True)
 
 
-def robot(turn=0.0, wide=70, long=100, belly=0.0, foot=True, sides=("left", "right")):
+def robot(turn=0.0, wide=70, long=100, belly=0.0, foot=True, sides=("left", "right"), eyes=None):
     """A plate 20 mm over the floor with a wheel at each side, looking along y, turned round z by `turn`."""
 
     @assembly
@@ -41,6 +41,9 @@ def robot(turn=0.0, wide=70, long=100, belly=0.0, foot=True, sides=("left", "rig
         wire((out[1], "red"), (out[0], "VIN"), "red")
         wire((out[1], "black"), (out[0], "VIN GND"), "black")
         plug(out[2], out[0], {"orange": "GP0", "red": "5V", "brown": "SERVO GND"}, signals={"orange": "head"})
+        if eyes:
+            out.append(device(known("distance"), Pos(0, 60 if eyes == "+Y" else -60, 40) * Box(25.4, 2, 25.4), called="eyes", front=eyes))
+            chain(out[0], out[-1])
         runs(out[0], "drive")
         return [body, *out]
 
@@ -95,6 +98,12 @@ def test_a_wheel_that_isnt_shown_is_said():
     record = circuit.clean(robot(sides=("left",))._nurb_scene.circuit)
     said = next(f for f in circuit.check(record)["findings"] if f["rule"] == "no_stand")
     assert "called=\"left_wheel\"" in said["plain"]
+
+
+def test_left_is_the_robots_own_and_not_that_of_who_looks_at_it():
+    """Three of the first four robots that an AI designed had it the other way round, and forward would have been backward."""
+    assert "left_right" not in fails(circuit.clean(robot(eyes="+Y")._nurb_scene.circuit))
+    assert "left_right" in fails(circuit.clean(robot(eyes="-Y")._nurb_scene.circuit))
 
 
 def test_nothing_of_it_while_it_is_closed(monkeypatch):

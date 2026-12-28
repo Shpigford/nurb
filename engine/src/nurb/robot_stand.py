@@ -6,6 +6,7 @@ Where there are no four such places there is no stand, and the design is told wh
 """
 
 import pathlib
+import re
 
 import numpy as np
 
@@ -29,6 +30,18 @@ def wheels(record):
         if "piece" in device and not device.get("motor") and "wheel" in f"{called} {device['name']}".lower() and len(side) == 1:
             found.setdefault(side.pop(), []).append(device["piece"])
     return (found["left"], found["right"]) if len(found) == 2 else None
+
+
+LOOKS = re.compile(r"distance|screen|display|oled|camera", re.I)
+SWAPPED = "Left and right are the robot's own, and what looks ahead on it shows that they are swapped here: its wheel called left is on its right. Swap the names of both motors and of both wheels, so that wheels.go(1, -1) turns it to its right."
+
+
+def backward(record, turn):
+    """Whether its wheels are named as somebody sees them who stands in front of it. What looks ahead, like a distance sensor or a
+    screen, says where the front is. With nothing that looks to a side nobody can tell, and the names count."""
+    ahead = np.array([-np.sin(np.radians(turn)), np.cos(np.radians(turn))])
+    looks = [np.dot(device["front"][:2], ahead) for device in record["devices"].values() if "front" in device and LOOKS.search(device["name"])]
+    return bool(looks) and min(looks) < -0.7 and max(looks) < 0.7
 
 
 def _below(meshes, low, size):
@@ -141,7 +154,7 @@ def clean(it, need, number):
     signed = lambda v: (need(isinstance(v, (int, float)) and not isinstance(v, bool)), -number(-v, 1e4) if v < 0 else number(v, 1e4))[1]  # noqa: E731
     boxes = [[signed(v) for v in box] for box in it["boxes"]]
     need(all(a < b for box in boxes for a, b in zip(box, box[3:])))
-    return {"boxes": boxes, "turn": signed(it.get("turn"))}
+    return {"boxes": boxes, "turn": signed(it.get("turn")), **({"swapped": True} if it.get("swapped") is True else {})}
 
 
 def of(shape):
@@ -163,5 +176,5 @@ def of(shape):
             pieces[place] = np.asarray(points, dtype=float), np.asarray(faces, dtype=np.int64), making.of(leaf) is None
     if not all(place in pieces for side in rolls for place in side) or (stand := lay(pieces, *rolls)) is None:
         return
-    record["stand"] = stand
+    record["stand"] = {**stand, **({"swapped": True} if backward(record, stand["turn"]) else {})}
     scene.stand = PrintInstance(str(pathlib.Path(scene.uses[0]).with_name("Stand.py") if scene.uses else "Stand.py"), solid=solid(stand))
