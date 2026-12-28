@@ -14,7 +14,7 @@ from starlette.applications import Starlette
 from starlette.testclient import TestClient
 from test_make_export import PLATE, same
 
-from nurb import consent, cutlist, db, engine_run, folder, programs, progress, project_files, project_pages, published, serve, share, starters, typed, wiring_picture, wiring_steps
+from nurb import consent, cutlist, db, engine_run, folder, programs, progress, project_files, project_pages, project_plan, published, published_plan, serve, share, starters, typed, wiring_picture, wiring_steps
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 MIXED = '''from nurb import *
@@ -53,7 +53,8 @@ def publishable(files):
 def drawn(design):
     """The plan for a page, with every picture it names and no other, each clear round its edge and as the site takes it."""
     said, pictures = project_files.as_page(design)
-    json.dumps(said)
+    # What to buy goes into the project's own list.
+    published_plan.check(json.dumps({key: value for key, value in said.items() if key != "buy"}).encode())
     named = [one["picture"] for part in (said.get("steps", ()), said.get("order", ()), said.get("prints", {}).get("rows", ()), *(cut["sheets"] for cut in said.get("cuts", ()))) for one in part]
     named += [said["wiring"][key] for key in ("picture", "closer") if key in said.get("wiring", {})]
     assert sorted(named) == sorted(said["pictures"]) and len(set(named)) == len(named)
@@ -91,6 +92,9 @@ def test_a_bench_with_printed_feet_has_everything_for_saw_and_printer(shop):
     plan, size = drawn(design)
     assert [(r["letter"], r["size"], r["count"]) for r in plan["cuts"][0]["rows"]] == [(p["letter"], p["size"], p["count"]) for p in cutlist.shown(design.plans["cut"])["panels"]], "the sizes of the cut list and no others"
     assert [(b["count"], b["name"]) for b in plan["buy"]] == groups["Material"] + groups["Buy"]
+    assert "chapters" not in plan, "ten steps are one run"
+    each = int(re.search(r"roughly (\d+) g each", plan["prints"]["rows"][0]["say"])[1])
+    assert plan["buy"][1]["note"].startswith(f"Roughly {4 * each} g for 4 prints"), "the list is the sum of the prints"
     assert plan["prints"]["rows"][0]["count"] == 4 and "No supports." in plan["prints"]["rows"][0]["say"]
     assert len(plan["steps"]) == sum(s["heading"].isdigit() or s["heading"] == "Done" for s in design.steps()) and plan["steps"][-1]["careful"]
     assert size < 200_000
@@ -192,9 +196,20 @@ def test_a_wired_thing_goes_together_without_nurb(shop):
     plugs = [("in" if step.get("code") else "out") for step in alone if step.get("code") or step.get("check")]
     assert plugs == ["in", "out"]
     plan, size = drawn(design)
+    starts = {one["title"]: plan["steps"][one["from"] - 1] for one in plan["chapters"]}
+    assert list(starts) == ["The wires", "The code", "Putting it together", "Water and power"] and plan["chapters"][0]["from"] == 1
+    assert starts["The code"]["title"] == "Put the code on the board" and starts["Water and power"]["title"].startswith("Fill ")
+    [know] = [step for step in plan["steps"] if "notes" in step]
+    assert know["notes"][0]["title"] == "What may get wet?" and "say" not in know, "the questions stand by themselves"
     assert "nurb" not in json.dumps({**plan, "nurb": 1}).replace('"nurb": 1', "") and size < 3_000_000
     assert all(its.get("dark") for name, its in plan["pictures"].items() if name.startswith("wiring")) and plan["home"]
     assert any("open this step in nurb" in step.get("on_paper", "") for step in steps), "the ones in nurb stay as they were"
+
+
+def test_a_step_says_once_where_a_pin_is():
+    assert project_plan._once("Hold it up. Push it onto the pin next to GP4.", "GP4, between GP3 and GP5") == "Hold it up. Push it onto the GP4 pin, between GP3 and GP5."
+    assert project_plan._once("Loosen the screw.", "GND, at the left end") == "Loosen the screw. GND, at the left end."
+    assert project_plan._once("Loosen the screw.", "GND") == "Loosen the screw."
 
 
 def test_a_page_without_one_of_its_lines_is_no_page():

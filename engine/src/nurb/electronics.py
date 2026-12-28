@@ -13,11 +13,13 @@ import math
 import re
 from dataclasses import dataclass
 
-from . import circuit, color, going_online, making, own_words, part_face, quotes
+from . import circuit, color, going_online, making, moving, own_words, part_face, quotes
 from .assembly import _recorder
 from .scenery import glass_of_water, potted_plant
 
 __all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "left_out", "servo_arm", "potted_plant", "glass_of_water", "known", "chain", "true_shape"]
+if moving.OPEN:
+    __all__.append("bridge")
 
 SAFE = "nurb doesn't help with mains wiring or anything over 30 V. Use a finished power supply or USB charger that gives a low voltage, and describe only that side"
 LOOSE = re.compile(r"\b(18650|21700|26650|16340)\b|\b(loose|bare|single|raw)\b.*\b(li-?ion|li-?po|lithium)\b|\blithium(-ion)? cells?\b", re.I)
@@ -107,6 +109,15 @@ def switch(limit, by, at=None, *, label=None, end=None, count=None, peak=None, r
     return _pin("switch", limit=limit, by=by, at=at, label=label, end=end, count=count, peak=peak, rests_off=rests_off)
 
 
+def bridge(limit, by, other, fed, at=None, *, label=None, end=None, count=None, peak=None, rests_off=False):
+    """One of the two ends of a driver that turns a motor both ways. The pin `by` of the same thing puts it on plus, and else
+    it is on ground. `other` is the end beside it, and the motor goes between the two. `fed` names the needs of the same thing
+    that its current comes in by. `limit`, `peak` and `rests_off` are those of switch()."""
+    if not moving.OPEN:
+        raise ValueError(moving.NOT_YET)
+    return _pin("bridge", limit=limit, by=by, other=other, fed=fed, at=at, label=label, end=end, count=count, peak=peak, rests_off=rests_off)
+
+
 def pad(at=None, *, label=None, end=None, count=None):
     """Bare metal that only passes a wire on, to the pins `same` names: the plus pins of a servo board, or a cable's ends."""
     return _pin("pad", at=at, label=label, end=end, count=count)
@@ -190,9 +201,11 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs
             has(other, f"{p}'s fed")
             if pins[other]["does"] != "need":
                 raise ValueError(f"{name}: {p} is fed by {other}, so {other} has to be a need()")
-        for k in ("by", "pulls_to"):
+        for k in ("by", "pulls_to", "other"):
             if k in it:
                 has(it[k], f"{p}'s {k}")
+        if it["does"] == "bridge" and (p == it["other"] or pins[it["other"]]["does"] != "bridge" or pins[it["other"]].get("other") != p or pins[it["other"]].get("by") == it["by"]):
+            raise ValueError(f"{name}: {p} and {it['other']} are the two ends of one bridge(), so each names the other one, and each has a pin of its own in by=")
     record = {
         "name": " ".join(name.split()), "pins": {p: dict(it) for p, it in pins.items()}, "sources": [list(one) for one in sources],
         "unsure": [unsure] if isinstance(unsure, str) else list(unsure),
@@ -233,7 +246,7 @@ class Said:
     """What an assembly said about its electronics, while it runs."""
 
     def __init__(self):
-        self.devices, self.joins, self.programs, self.most, self.words, self.talks, self.tells, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, {}, {}, [], [], [], {}
+        self.devices, self.joins, self.programs, self.most, self.words, self.talks, self.tells, self.asks, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, {}, {}, {}, [], [], [], {}
         self.nests = 0  # smaller assemblies with electronics of their own that use() placed
 
 
@@ -474,7 +487,7 @@ def plug(a, b, pins, how=None, through=None, signals=None):
     _join("plug()", "plug", [((a, x), (b, y)) for x, y in pins.items()], through, how=how, signals={p: _word(name, "a signal") for p, name in signals.items()} if signals else None)
 
 
-def runs(board, program, most=None, says=None, numbers=None, tries=None, talks_to=None, called=None, tells=None):
+def runs(board, program, most=None, says=None, numbers=None, tries=None, talks_to=None, called=None, tells=None, asks=None):
     """Say which program of the project runs on this board, by its name.
 
     most: how long what it switches may run: {"pump": (3, 7)} is 3 seconds at a time and 7 times in any 24 hours. nurb holds the
@@ -499,8 +512,12 @@ def runs(board, program, most=None, says=None, numbers=None, tries=None, talks_t
         if lost := [motor for motor in most if motor not in said.devices]:
             raise ValueError(f"runs(): most names {lost[0]!r}, and no device() is called that")
         said.most[on] = {motor: list(two) for motor, two in most.items()}
-    if talks_to is not None or called is not None or tells is not None:
+    if talks_to is not None or called is not None or tells is not None or asks is not None:
         try:
+            if asks is not None:
+                if not talks_to and tells is None:
+                    raise ValueError("asks is for a program that goes online. Say where to, with talks_to= or tells=")
+                said.asks[on] = going_online.questions(asks)
             hosts = going_online.hosts(talks_to or ())
             if called is not None or tells is not None:
                 said.tells[on] = going_online.sentences(called, tells)
@@ -549,6 +566,7 @@ def settled(rec, returned, at):
                 raise ValueError(f"{called!r} is returned twice. Call device() once for each, with a name of its own")
             pieces[called] = str(at[id(solid)])
     devices, joins, programs, prefix, most, words, talks, tells, waters, rooms, left = {}, [], {}, {}, dict(said.most), dict(said.words), dict(said.talks), dict(said.tells), [], [], []
+    asks = dict(said.asks)
 
     def add(called, record):
         if called in devices:
@@ -583,6 +601,7 @@ def settled(rec, returned, at):
         programs.update({before + called: program for called, program in inner["programs"].items()})
         talks.update({before + board: list(row) for board, row in inner.get("talks", {}).items()})
         tells.update({before + board: row for board, row in inner.get("tells", {}).items()})
+        asks.update({before + board: row for board, row in inner.get("asks", {}).items()})
         most.update({before + board: {before + motor: two for motor, two in row.items()} for board, row in inner.get("most", {}).items()})
         words.update({before + board: row for board, row in inner.get("words", {}).items()})
         waters += [{**row, "pump": before + row["pump"]} for row in inner.get("water", ())]
@@ -616,7 +635,7 @@ def settled(rec, returned, at):
     waters += said.waters
     rooms += said.rooms
     left += said.left_out
-    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {})}
 
 
 def _at(point):

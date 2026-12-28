@@ -121,6 +121,14 @@ def _split_sections(text):
     return sections
 
 
+def _now(text):
+    """A page as nurb is today. A line that begins with [open] counts once boards may go online, and one with [closed] until then."""
+    from . import going_online
+
+    mine, other = ("[open]", "[closed]") if going_online.OPEN else ("[closed]", "[open]")
+    return "".join(line.removeprefix(mine) for line in text.splitlines(keepends=True) if not line.startswith(other))
+
+
 def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
     from . import going_online
@@ -129,7 +137,7 @@ def _heads():
     for path in sorted(TOPICS.glob("*.md")):
         if path.stem == "electronics-online" and not going_online.OPEN:
             continue  # what nurb refuses isn't taught
-        head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
+        head, _, body = _now(path.read_text(encoding="utf-8")).partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (fields, body.strip())
     return found
@@ -195,8 +203,12 @@ def index():
 
 def parts():
     """{name: (what it is for, its page)} for every bought part nurb knows, in the order an agent chooses in."""
+    from . import moving
+
     found = {}
     for path in (TOPICS / "parts").glob("*.md"):
+        if path.stem in moving.PARTS and not moving.OPEN:
+            continue
         head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (int(fields["place"]), fields["covers"], body.strip())

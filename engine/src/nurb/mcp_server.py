@@ -3284,7 +3284,9 @@ def _code_answer(conn, project_id, name, **said):
         for program in told["programs"]
         if program["code"] in code and name in programs.group(program["code"], code)
     ]
-    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind, program.get("talks_to", ()), program.get("moves", False), program.get("tells"))] or programs.check(name, code)
+    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind, program.get("talks_to", ()), program.get("moves", False), program.get("tells"), program.get("asks"))]
+    if not boards:
+        found = [{**row, "severity": "warn"} if row["rule"] in going_online.WAITS else row for row in programs.check(name, code)]
     return _ok({
         **said,
         "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program, _ in boards],
@@ -3336,7 +3338,8 @@ def _ready(conn, project, name):
     own = sorted(folder.glob("*.py"), key=lambda path: path.stem == name)
     wanted = {one for path in own for one in programs.imports(path.read_text(encoding="utf-8"))}
     files = [path for path in sorted((folder.parent / "shared").glob("*.py")) if path.stem in wanted] + own
-    if held := [path.stem for path in files if (row := _program(conn, project["id"], path.stem)) and row["source"] != path.read_text(encoding="utf-8")]:
+    # Nobody changes the piece that goes online, so another text there is an older one or a mistake, and stays in its history.
+    if held := [path.stem for path in files if path.stem != going_online.PIECE and (row := _program(conn, project["id"], path.stem)) and row["source"] != path.read_text(encoding="utf-8")]:
         raise Refused(f"This project has its own {' and '.join(held)}, and nurb doesn't write over it. Change it with edit_code.")
     for path in files:
         said = _save_code(conn, project, path.stem, path.read_text(encoding="utf-8"), None, "save_code")

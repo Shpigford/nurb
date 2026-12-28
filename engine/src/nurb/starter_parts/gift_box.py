@@ -67,7 +67,9 @@ def gift_box(
         sample.append(Pos(s*x,0,0)*Rot(0,-90,0)*Pos(-x,0,-c if s==1 else 0)*sheet(side))
         for pts,sign in [(ftab,-1),(btab,1)]:
             sample.append(Pos(s*a,sign*y,0)*Rot(0,0,-sign*90)*Rot(sign*90,0,0)*Pos(-a,-sign*y,0 if s==-1 else -c)*sheet(pts))
-    preview = obstacle(Pos(bounds.max.X+x+45,bounds.center().Y,c)*Compound(children=sample),"Folded gift box")
+    # In the color of the card, so that a picture of the thing shows what it becomes.
+    folded = add_color(Pos(bounds.max.X+x+45,bounds.center().Y,c)*Compound(children=sample),"#1E8C8C")
+    preview = obstacle(folded,"Folded gift box")
     card = made(score(net,*folds),"cutter","Gift box",material="teal 65 lb cardstock")
     glued(card)
     return [card,preview]

@@ -3,13 +3,35 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import clsx from "clsx";
 import { HeaderDivider } from "@nurb/ui";
-import { desktopPlatform } from "./platform";
+import { desktopPlatform, isMac, roomForWindowButtons } from "./platform";
 
 export const drawsWindowControls = desktopPlatform === "windows";
 
 // Segoe Fluent Icons on Windows 11, Segoe MDL2 Assets on Windows 10: the glyphs every
 // Windows app draws its caption buttons with.
 const GLYPH = { minimize: "", maximize: "", restore: "", close: "" };
+
+/** The room the traffic lights take at the left end of the header. In full screen macOS puts them away, and the room goes too. */
+export function TrafficLights() {
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!isMac) return;
+    const win = getCurrentWindow();
+    const check = () => void win.isFullscreen().then(setFull).catch(() => {});
+    check();
+    const off = win.onResized(check);
+    return () => {
+      off.then((fn) => fn()).catch(() => {});
+    };
+  }, []);
+  if (!roomForWindowButtons(desktopPlatform, full)) return null;
+  return (
+    <>
+      <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
+      <HeaderDivider />
+    </>
+  );
+}
 
 /**
  * Minimize, maximize and close at the right end of the header, the way Windows 11

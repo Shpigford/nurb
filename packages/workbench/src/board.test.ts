@@ -28,6 +28,7 @@ it("has one thing to do for every state of the board", () => {
   expect(offers({ state: "ready", last: { why: "busy", says: "The board doesn't answer. Unplug it." } })).toEqual(["The board doesn’t answer.", "Try again"])
   expect(offers({ state: "ready", last: { why: "not_there", says: "Thirsty needs neopixel." } })).toEqual(["The code can’t run on this board yet.", "fix"])
   expect(offers({ state: "ready", blocked: "That is a short circuit." })).toEqual(["This isn’t ready for the board yet.", "fix"])
+  expect(offers({ state: "working", says: "Keeping a copy of what is on the board" })[0]).toBe("Updating the board. Please leave the cable in.")
   expect(offers({ state: "working", says: "Copying the code" })).toEqual(["Copying. Please leave the cable in.", "Putting it on…"])
   expect(offers({ state: "working", says: "Updating the board. Leave it plugged in" })).toEqual(["Updating the board. Please leave the cable in.", "Putting it on…"])
   expect(offers({ state: "newer_here" })).toEqual(["The CLUE still has the code from before.", "Put it on the board"])
@@ -169,4 +170,13 @@ it("keeps what nurb knows of a plant beside the plant's own sentence", () => {
   const own: Circuit = { ...plant, programs: [{ ...plant.programs[0], says: { drinking: "The plant is getting a drink.", "wire loose": "It can’t feel anything." } }] }
   expect(liveWords(running({ state: "drinking", drank: "2.0", wait: "600" }), own)).toMatchObject({ big: ["“The plant is getting a drink.”"], small: "This project’s words for “drinking”. Watering for 2 seconds. Then it waits 10 minutes and feels again." })
   expect(liveWords(running({ state: "wire_loose" }), own)).toMatchObject({ small: "This project’s words for “wire loose”. The yellow wire is probably loose.", wire: 4, offer: "wire" })
+})
+
+it("says a unit once, also when the design wrote it into its sentence", () => {
+  const values = { state: "on", temp_f: "-2.2", full_percent: "40", far_cm: "61", lid_volts: "3", barks: "3" }
+  for (const [sentence, comes] of [
+    ["The freezer is at {temp_f} °F.", "The freezer is at −2.2 °F."], ["The freezer is at {temp_f}.", "The freezer is at −2.2 °F."], ["{temp_f}°F in there.", "−2.2°F in there."],
+    ["{full_percent}% full", "40% full"], ["{temp_f}, {far_cm} cm away.", "−2.2 °F, 61 cm away."], ["{lid_volts} Volts", "3 V Volts"], ["{barks} barks", "3 barks"], ["{temp_f} °C", "−2.2 °F °C"],
+  ])
+    expect(ownWords({ ...plant, programs: [{ ...plant.programs[0], own: true, says: { on: sentence } }] }, values)).toBe(comes)
 })

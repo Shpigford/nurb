@@ -13,6 +13,8 @@ npm run tauri dev      # from this directory
 
 Debug builds run nurb out of this checkout (`uv run --project <repo>/engine python -m nurb.serve`) and the ACP adapters through PATH `npx`, so nothing needs provisioning. `cargo test` inside `src-tauri/` needs `npm run stage` to have run once (the build script wants the uv sidecar); any `tauri dev` or `tauri build` runs it for you.
 
+Start Tauri through `npm run tauri`, never `npx tauri`. It gives a debug build an identifier of its own, `dev.nurb.desktop.debug.<folder of the checkout>`, because the system keeps the open tabs and the last project under the identifier, whatever `HOME` and `NURB_DESKTOP_DATA` say. A debug build with the installed app's identifier refuses to start.
+
 ## Provisioning model
 
 Release builds never touch the dev environment. On first launch the app provisions everything into its platform app data directory (`~/Library/Application Support/dev.nurb.desktop` on macOS):
