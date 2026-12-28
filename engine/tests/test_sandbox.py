@@ -496,10 +496,10 @@ print(json.dumps([
 @pytest.mark.skipif(not sandbox.walled("program"), reason="no walls on this system")
 def test_a_program_behind_walls_starts_only_what_is_in_its_kit(tmp_path):
     """Python stands in for the kit, because it can say what happened."""
-    secret, work, python = tmp_path / "secret", tmp_path / "work", os.path.realpath(sys.executable)
+    secret, work, python = tmp_path / "secret", tmp_path / "work", os.path.realpath(getattr(sys, "_base_executable", None) or sys.executable)
     secret.write_text("PLANTED")
     work.mkdir()
-    done = subprocess.run(sandbox.behind([python, "-I", "-S", "-c", STARTS, str(secret), str(work), python, str(os.getpid())], sys.base_prefix, [], work), cwd=work, env={"TMPDIR": str(work)}, capture_output=True, text=True, timeout=60)
+    done = subprocess.run(sandbox.behind([python, "-I", "-S", "-c", STARTS, str(secret), str(work), python, str(os.getpid())], sys.base_prefix, [], work), cwd=work, env={"TMPDIR": str(work), **{k: v for k, v in os.environ.items() if k == "SYSTEMROOT"}}, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     refused, works = json.loads(done.stdout)
     assert "done" not in refused.values() and "ConnectionRefusedError" not in refused.values(), refused

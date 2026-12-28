@@ -201,11 +201,13 @@ def test_the_kit_starts_nothing_else_and_writes_nowhere_else(folder, tmp_path):
     work = tmp_path / "kept/work"
     work.mkdir(parents=True)
     (work / "a.c").write_text("int main(){}\n")
-    run = lambda *words: subprocess.run(sandbox.behind([*map(str, words)], kit, [core, work.parent], work), cwd=work, capture_output=True, env={"TMPDIR": str(work)}).returncode  # noqa: E731
-    assert run(kit / "bin/avr-gcc", "-mmcu=atmega328p", "-c", "a.c", "-o", work / "a.o") == 0 and (work / "a.o").exists()
-    assert run(kit / "bin/avr-gcc", "-mmcu=atmega328p", "-c", "a.c", "-o", tmp_path / "b.o") and not (tmp_path / "b.o").exists()
-    size = work / "avr-size"
-    size.write_bytes((kit / "bin/avr-size").read_bytes())
+    exe = ".exe" if sys.platform == "win32" else ""
+    system = {k: v for k, v in os.environ.items() if k == "SYSTEMROOT"}
+    run = lambda *words: subprocess.run(sandbox.behind([*map(str, words)], kit, [core, work.parent], work), cwd=work, capture_output=True, env={"TMPDIR": str(work), "TEMP": str(work), "TMP": str(work), **system}).returncode  # noqa: E731
+    assert run(kit / f"bin/avr-gcc{exe}", "-mmcu=atmega328p", "-c", "a.c", "-o", work / "a.o") == 0 and (work / "a.o").exists()
+    assert run(kit / f"bin/avr-gcc{exe}", "-mmcu=atmega328p", "-c", "a.c", "-o", tmp_path / "b.o") and not (tmp_path / "b.o").exists()
+    size = work / f"avr-size{exe}"
+    size.write_bytes((kit / f"bin/avr-size{exe}").read_bytes())
     size.chmod(0o755)
-    assert run(kit / "bin/avr-size", work / "a.o") == 0 and run(size, work / "a.o"), "only from the kit"
-    assert run("/bin/ls", "/") and run(kit / "bin/avr-objcopy", "-I", "binary", "-O", "ihex", "/etc/hosts", work / "hosts.hex")
+    assert run(kit / f"bin/avr-size{exe}", work / "a.o") == 0 and run(size, work / "a.o"), "only from the kit"
+    assert run("/bin/ls", "/") and run(kit / f"bin/avr-objcopy{exe}", "-I", "binary", "-O", "ihex", __file__, work / "hosts.hex")

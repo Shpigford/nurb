@@ -261,7 +261,7 @@ def test_slicing_uses_a_windows_console_wrapper_without_changing_the_gui_handoff
 def test_process_isolation_claims_only_the_walls_that_are_there(monkeypatch):
     monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(sandbox, "_appcontainer", lambda wait: True)
-    assert sandbox.walled() and sandbox.capabilities()["kind"] == "appcontainer" and not sandbox.walled("program")
+    assert sandbox.walled() and sandbox.capabilities()["kind"] == "appcontainer" and sandbox.walled("program")
     monkeypatch.setattr(sandbox, "_appcontainer", lambda wait: False)
     assert sandbox.capabilities() == {"kind": "process", "filesystem": False, "network": False, "programs": False}
     monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="linux"))

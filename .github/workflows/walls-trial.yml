@@ -15,6 +15,7 @@ jobs:
       matrix:
         include:
           - { name: walls, tests: "tests/test_sandbox.py tests/test_weeks.py tests/test_quotes.py tests/test_owned.py tests/test_platform_support.py tests/test_objects.py tests/test_installed_fonts.py" }
+          - { name: arduino, tests: "tests/test_board_arduino.py", kit: fetch }
           - { name: builds, tests: "tests/test_crew.py tests/test_engine_run.py tests/test_starters.py tests/test_print_view.py tests/test_approval.py" }
     steps:
       - uses: actions/checkout@v4
@@ -29,3 +30,4 @@ jobs:
         working-directory: engine
         env:
           PYTHONUTF8: "1"
+          NURB_ARDUINO: ${{ matrix.kit }}
