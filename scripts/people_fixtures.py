@@ -197,7 +197,7 @@ def build(name, source, *, helpers=(), programs=(), kind="part"):
     return conn, next(row for row in db.parts_of(conn, project) if row["id"] == part), run, json.loads(run["stats"]), json.loads(run["findings"])
 
 
-def save(name, title, built, said, files, design=None):
+def save(name, title, built, said, files, design=None, plan=False):
     from nurb import og, published, share
 
     conn, part, run, _, _ = built
@@ -211,6 +211,14 @@ def save(name, title, built, said, files, design=None):
         ({"path": "social.png", "kind": "social"}, og.card(run["glb"], title, size)),
         *files,
     ]
+    if plan:
+        from nurb import project_files
+
+        page, pictures = project_files.as_page(project_files.read(conn, part, run))
+        # What to buy stands in the list, once.
+        said["buy"] = [{"note": "", **row} for row in page.pop("buy", [])]
+        files.append(({"path": "plan.json", "kind": "plan"}, json.dumps(page, ensure_ascii=False, separators=(",", ":")).encode()))
+        files += [({"path": f"steps/{one}.png", "kind": "step"}, data) for one, data in pictures.items()]
     said = {"title": title, "license": "CC-BY-4.0", "from": [], "kind": "whole", "built": False, "size_mm": size, "app": "1.49.0", **said}
     raw = published.write(said, files)
     to = OUT / name
@@ -237,7 +245,7 @@ def bench():
     photo.save(shot, "JPEG", quality=80)
     piece = lambda name, count, size: {"name": name, "how": "sheet", "count": count, "material": "3/4 in plywood", "size": size, "thick": 18}
     said = {
-        "about": "Two people can sit on it and pull their shoes on.\nI had half a sheet of plywood left.", "built": True, "license": "CC-BY-NC-4.0", "tools": ["Circular saw", "Drill"],
+        "about": "Two people can sit on it and pull their shoes on.\nI had half a sheet of plywood left.", "built": True, "license": "CC-BY-NC-4.0", "tools": ["Saw", "Drill"],
         "pieces": [piece("Seat", 1, [700, 280]), piece("Leg", 2, [402, 280]), piece("Rail", 1, [562, 120])],
         "buy": [{"name": "#8 × 2 in flat head wood screw", "count": 8, "note": ""}],
     }
@@ -245,7 +253,7 @@ def bench():
     save("bench", "Hall bench", built, said, [
         ({"path": "photos/1.jpg", "kind": "photo"}, shot.getvalue()), cut("letter", "US Letter"), cut("a4", "A4"),
         ({"path": "files/shopping.txt", "kind": "shopping", "label": "Shopping list"}, "1 sheet of 3/4 in plywood, 4 × 8 ft\n8 #8 × 2 in flat head wood screws\n".encode()),
-    ])
+    ], plan=True)
 
 
 HOOK_SAID = {"tools": ["3D printer"], "pieces": [{"name": "Coat hook", "how": "print", "count": 1, "size": [24, 45, 70]}], "buy": [{"name": "#8 × 1-1/4 in wood screw", "count": 2, "note": "Into a stud"}]}
@@ -258,7 +266,7 @@ def hook():
     identity = engine_run.part_identity(built[0], built[1]["id"])
     save("hook", "Coat hook 🧥", built, {**HOOK_SAID, "about": "Prints on its side, so it doesn’t snap."}, [
         ({"path": f"files/coat-hook.{kind}", "kind": kind, "for": ["Coat hook"], "copies": 1}, engine_run.export_geometry(identity, kind)[0]) for kind in ("stl", "3mf")
-    ])
+    ], plan=True)
 
 
 def fixed():
@@ -327,7 +335,9 @@ def gadget():
         "buy": [{"name": "Raspberry Pi Pico H, with its pins already on", "count": 1, "note": ""}, {"name": "Temperature and humidity sensor, Adafruit AHT20", "count": 1, "note": "4566"}],
     }
     # The programs as they are in the design, without their comments. The wiring says itself who wrote it.
-    save("gadget", "Room air", built, said, [({"path": f"code/{name}.py", "kind": "code"}, (text if name in (programs.WIRING, "code") else published.quiet(text)).encode()) for name, text in files])
+    save("gadget", "Room air", built, said, [({"path": f"code/{name}.py", "kind": "code"}, (text if name in (programs.WIRING, "code") else published.quiet(text)).encode()) for name, text in files] + [
+        ({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses"}, b"room_air.py\n\nMIT No Attribution\n\nCopyright 2026 Ordinary Systems LLC\n")
+    ], plan=True)
 
 
 PROJECTS = {"bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "gadget": gadget}

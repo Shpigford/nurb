@@ -110,3 +110,7 @@ The AI writes each design as a small program, and nurb runs that program on your
 ## License
 
 [FSL-1.1-MIT](LICENSE). Source-available for any purpose except building a competing product, and each release turns into plain MIT after two years. [Third-party notices](THIRD-PARTY.md). Copyright 2026 Ordinary Systems LLC.
+
+The starters, the examples and the ready programs for boards are under MIT-0, so you can use, change and sell them freely. The `LICENSE` file in each of their folders names the few that aren’t.
+
+What nurb makes for you is yours: your designs, the files, the cut lists, the building steps and the code for your board. What you bring in from somebody else stays under their terms.
