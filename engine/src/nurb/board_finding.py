@@ -77,7 +77,7 @@ def fits(kind, board):
 
 def same_loader(kind, found):
     """Whether a board in its loader can be the kind that is meant: a Pico and a Pico W look the same there."""
-    return found.mode == "loader" and found.board in BOARDS and kind in BOARDS and BOARDS[found.board]["loader"] == BOARDS[kind]["loader"]
+    return found.mode == "loader" and found.board in BOARDS and kind in BOARDS and all(BOARDS[found.board].get(key) == BOARDS[kind].get(key) for key in ("loader", "loader_id"))
 
 
 def by_hand(board, what):
@@ -197,13 +197,13 @@ def about(drive):
             version = _number(text, r"CircuitPython (\d+)\.(\d+)\.(\d+)")
             return {"mode": "python", "board": board[1], "version": version, "uid": uid[1].upper() if uid else None}
     if text := _start_of(drive, "INFO_UF2.TXT"):
-        # A loader's drive is made up as it is read, and holds these three. A stick with more on it is somebody's own.
-        if {n.upper() for n in os.listdir(drive) if not n.startswith(".")} - {"INFO_UF2.TXT", "INDEX.HTM", "CURRENT.UF2", "SYSTEM VOLUME INFORMATION"}:
+        # A loader's drive is made up as it is read, and holds these, on some boards with a picture. A stick with more on it is somebody's own.
+        if {n.upper() for n in os.listdir(drive) if not n.startswith(".")} - {"INFO_UF2.TXT", "INDEX.HTM", "CURRENT.UF2", "AUTORUN.INF", "FAVICON.ICO", "SYSTEM VOLUME INFORMATION"}:
             return None
         its = re.search(r"^Board-ID:\s*(\S{1,80})\s*$", text, re.M)
-        if its and text.startswith("UF2 Bootloader"):
+        if its and text.startswith(("UF2 Bootloader", "TinyUF2 Bootloader")):  # the second is an ESP32's
             board = next((b for b, known in BOARDS.items() if known.get("loader_id") == its[1]), None)
-            return {"mode": "loader", "board": board, "version": _number(text, r"^UF2 Bootloader v?(\d+)\.(\d+)(?:\.(\d+))?"), "uid": None}
+            return {"mode": "loader", "board": board, "loader_id": its[1], "version": _number(text, r"^(?:Tiny)?UF2 Bootloader v?(\d+)\.(\d+)(?:\.(\d+))?"), "uid": None}
     return None
 
 
@@ -225,8 +225,10 @@ def boards(seen=None, drives=None):
     for port in seen:
         board, mode = next(((b, m) for b, k in BOARDS.items() for m, ids in (("python", k["runs"]), ("loader", k["loader"]), ("other", k["sketch"])) if port.usb in ids), (None, None))
         if mode == "loader":
-            # It gives no number, so it counts only while there is one of each.
-            mine = [(m, it) for m, it in told if it["mode"] == "loader" and it["board"] == board]
+            # It gives no number, so it counts only while there is one of each. Two kinds can have the same number on USB, or
+            # the same name on the drive, and only both together say which it is.
+            kinds = {k.get("loader_id"): b for b, k in BOARDS.items() if port.usb in k["loader"]}
+            mine = [(m, {**it, "board": kinds[it["loader_id"]]}) for m, it in told if it["mode"] == "loader" and it["loader_id"] in kinds]
             if sum(p.usb == port.usb for p in seen) != 1:
                 mine = []
         else:
