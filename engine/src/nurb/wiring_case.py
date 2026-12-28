@@ -23,6 +23,7 @@ TOUCH = 1.5  # mm
 TAPED = 4.0  # mm, and with foam tape in between
 PLUG = 9.0, 4.5  # mm, the least room a small USB plug needs
 TIP = 7.4, 3.2  # and its metal end, for a port with something close beside it
+PULLED = 20.0  # mm: how far out of its port an unplugged USB cable is drawn
 UP = np.array([0, 0, 1.0])
 
 
@@ -178,7 +179,11 @@ class _Case:
         page = lambda said: {"ids": [], "ways": {}, "page": said}  # noqa: E731
         points = f"It points {way}, exactly as in the picture." if way else "Turn it exactly as in the picture."
         turn = page({**wiring_words.turned(self.table.map, it["called"], it["at"]), **({"pictures": [(instructions._scene([*(m for i in (*there, *self.bowls()) for m in self.meshes(i)), *self.power["cable"]]), self.power["eye"], "")]} if self.power and "eye" in self.power else {})})
-        out = page({**{k: v for k, v in self.table._unplug(len(self.table.record["joins"]), None).items()}, "more": "The arm stays where it is now. Never turn it by hand."})
+        pulled = {**self.table._unplug(len(self.table.record["joins"]), None), "more": "The arm stays where it is now. Never turn it by hand."}
+        if self.power and "eye" in self.power:
+            shots = [(instructions._scene([*self.power["scene"], *cable]), self.power["eye"], "") for cable in (self.power["cable"], instructions._moved(self.power["cable"], self.power["out"] * PULLED))]
+            pulled.update(pictures=shots, printed=shots[-1:])
+        out = page(pulled)
 
         def close(blocks, extra, side):
             """What is right round the shaft, seen from the side the hand comes from."""
@@ -337,7 +342,11 @@ class _Case:
             return []
         cable = self.power["cable"] if self.power and self.power["inside"] is None else []
         unplug = {**self.table._unplug(len(record["joins"]), None), "more": "It works, so now the box can be closed."}
-        return [{"ids": [], "ways": {}, "from": way, "only": cable, "board": self.meshes(self.boards)[0][1], "page": wiring_words.early(self.table.map)}, {"ids": [], "ways": {}, "page": unplug}]
+        seen = {"ids": [], "ways": {}, "from": way, "only": cable, "board": self.meshes(self.boards)[0][1]}
+        if not cable:
+            return [{**seen, "page": wiring_words.early(self.table.map)}, {"ids": [], "ways": {}, "page": unplug}]
+        # The same box in both, and only the plug moves.
+        return [{**seen, "page": wiring_words.early(self.table.map)}, {**seen, "page": {k: v for k, v in unplug.items() if k not in ("pictures", "printed")}, "pulls": self.power["out"] * PULLED}]
 
     def lay(self, steps):
         """The wires while the box fills: one hangs from its thing until the other end is in too, and then it lies in its place."""
@@ -523,9 +532,10 @@ class _Case:
         flat = np.eye(3)[int(np.argmin(np.ptp(_span(board), axis=0)))]
         # A hollow stand that the plug goes into would hide it.
         seen = [i for i in case if not ((self.span(i)[0] < at + out * 14).all() and (at + out * 14 < self.span(i)[1]).all())]
-        scene = [m for i in (self.boards, *seen, *within) for m in self.meshes(i)]
+        scene = [m for i in (self.boards, *seen, *within, *self.turns, *self.bowls()) for m in self.meshes(i)]
+        scene += [m for it in self.arms.values() for m in [*it["arm"].arm(), *(it["arm"].screw() if it["arm"].through else [])]]
         eye = max(self.table.corners, key=lambda c: (float(c @ out) > 0.3, abs(way[2]) < 0.5 or c[2] > 0, float(c @ -way)))
-        self.power = {**said, "inside": None, "at": at, "out": out, "eye": eye, "shot": (instructions._scene([*scene, *(m for i in (*self.turns, *self.bowls()) for m in self.meshes(i)), *_usb(at, out, flat)]), eye),
+        self.power = {**said, "inside": None, "at": at, "out": out, "eye": eye, "scene": scene, "shot": (instructions._scene([*scene, *_usb(at, out, flat)]), eye),
                       "cable": _usb(at - out * 9, out, flat)}
 
     def reached(self, board, case):

@@ -115,11 +115,13 @@ class Scene:
         if not view.flat:
             for wire in (*self.done, *self.now):
                 self._shade(c, view, wire)
-        late = []
+        near, late = [], []
         for p in places:
             for item in p.face.items[1:]:
                 if (item.kind in ("socket", "clamp", "terminal") and self._away(view, p, item)):
                     late.append((p, item))
+                elif item.mouths:
+                    near.append((p, item))  # its holes face the eye, so it stands in front of the rows behind it
                 elif item.kind != "stand" or not any(q.base > p.base for q in places):
                     # A post under another board is out of sight.
                     self._item(c, view, p, item)
@@ -129,6 +131,8 @@ class Scene:
             if p.called not in self.bare:
                 self._cable(c, view, p)
             self._name(c, view, p)
+        for p, item in near:
+            self._item(c, view, p, item)
         if self.later:
             with c.faded(LOOSE):
                 for wire in self.later:
@@ -143,15 +147,30 @@ class Scene:
             self._wire(c, view, wire, 1.9, halo=ground if view.flat else None)
         for p, item in late:
             self._item(c, view, p, item)
+        if view.flat:
+            with c.faded(self.strength):
+                for wire in self.done:
+                    self._into(c, view, wire, 1.5)
+            for wire in self.now if not self.slack else ():
+                self._into(c, view, wire, 1.9)
         for p in places:
             if p.screwed:
                 for i, (pin, kind) in enumerate(p.face.ends.items()):
                     if kind == "edge":
                         self._item(c, view, p, _screw(*p.face.pins[pin], p.face.thick, 20 + 31 * i))
 
+    def _into(self, c, view, wire, k):
+        """The last bit of a wire in the hole of a terminal, seen from above, or the hole looks empty."""
+        for called, pin in (wire.tail, wire.head):
+            place = self.map.places[called]
+            if place.kind(pin) in ("clamp", "terminal"):
+                (x, y), (ox, oy) = place.pin(pin), place.leaves(pin)
+                self._tube(c, view, [(x + ox * t, y + oy * t, place.height(pin)) for t in (0.4, -1.4)], wire.colors[0], k)
+
     def _away(self, view, p, item):
-        pins = [q for q, kind in p.face.ends.items() if kind == item.kind]
-        return view.flat or view.way(*p.leaves(pins[0]))[1] < 0
+        """Does its opening look away from the eye, so that it hides the end of its wire? A board can have one on each side."""
+        out = item.mouths[0] if item.mouths else next(p.face.outs[q] for q, kind in p.face.ends.items() if kind == item.kind and _inside(p.face.pins[q], item.points))
+        return view.flat or view.way(*p.away(*out))[1] < 0
 
     # ---- parts
 
@@ -495,7 +514,8 @@ def way(map_, step, width, height):
     if len(wires) != 1:
         return None
     view, k, *_ = _layout(map_, width, height)
-    wire, points = wires[0], wires[0].way()
+    wire = unplugged(map_, step).wires[step][0]
+    points = wire.way()
     path = lambda pts: "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in (view.at(*p) for p in pts))  # noqa: E731
     many = len(wire.colors)
     big = 1.9 / 1.5
@@ -503,11 +523,26 @@ def way(map_, step, width, height):
     return {"lines": lines, "width": round((0.98 * big if many > 1 else 1.9) * k, 2)}
 
 
+def in_hand(map_, wire):
+    """What is at the end of this wire, where the small close-up shows that end as it lies in the hand, or None."""
+    end, place = wiring_words.own_end(map_, wire) if not wire.flat else None, map_.places[wire.tail[0]]
+    return None if end == "bare" and place.kind(wire.tail[1]) != "socket" and place.face.around != "none" else end
+
+
+def circled(map_, wire):
+    """The two places on the map that the close-ups belong to: where the wire goes, and where it comes from. The end in the
+    hand is the one that goes there, and never the one at the part it came with. Only a block of sockets stays at its part."""
+    head, (called, pin) = _spot(map_, wire, True), wire.tail
+    if in_hand(map_, wire) not in (None, "block"):
+        return head, head
+    return head, _spot(map_, wire, False) if map_.places[called].kind(pin) == "lead" else map_.places[called].pin(pin)
+
+
 def picture(map_, step, width, height, dark=False, words=True, bare=False):
     """The picture of one step on a clear ground, `width` by `height` points. `words` are the ones under the close-ups.
     `bare` is the map as it was before this step's wire, for the page to draw the wire onto."""
     captions = wiring_words.captions(map_, step) if words else ("", "")
-    map_ = usb_free(map_) if step in map_.cords or step > len(map_.record["joins"]) else map_
+    map_ = usb_free(map_) if step in map_.cords or step > len(map_.record["joins"]) else unplugged(map_, step)
     c = Canvas(width, height)
     scene = Scene(map_, step, dark)
     look = scene.look
@@ -534,10 +569,12 @@ def picture(map_, step, width, height, dark=False, words=True, bare=False):
     view, k, tall, spots, big, small = _layout(map_, width, height)
     place_h, place_t = map_.places[wire.head[0]], map_.places[wire.tail[0]]
     head, tail = _spot(map_, wire, True), _spot(map_, wire, False)
-    a, b = view.at(*head), view.at(*(tail if place_t.kind(wire.tail[1]) == "lead" else place_t.pin(wire.tail[1])))
+    end = in_hand(map_, wire)
+    a, b = (view.at(*spot) for spot in circled(map_, wire))
     if tall and a[0] > b[0]:
         spots = [(width - spots[0][0], spots[0][1]), (width - spots[1][0], spots[1][1])]
     ra, rb = max(8, (3.8 if not wire.flat else 6) * k), max(7, 2.9 * k)
+    rb = ra if a == b else rb
     lens = [(place_h, wire.head[1], head, a, ra, spots[0], big, captions[0]), (place_t, wire.tail[1], tail, b, rb, spots[1], small, captions[1])]
     for _, _, _, p, r, to, R, _ in lens:
         c.fill(poly(_hull([*flattened(ring(*p, r)), *flattened(ring(*to, R))])), look["ink"], look["cone"])
@@ -550,8 +587,7 @@ def picture(map_, step, width, height, dark=False, words=True, bare=False):
         kind = place.kind(pin)
         high, turn = _seen(place, pin)
         scale = R / ACROSS[kind]
-        end = wiring_words.own_end(map_, wire) if place is place_t and not wire.flat else None
-        if end in ("pin", "socket", "block", "plug") or end == "bare" and (kind == "socket" or place.face.around == "none"):
+        if end and place is place_t:
             _into_block(c, scene, wire, to, R) if end == "block" else _plug_end(c, scene, wires, to, R) if end == "plug" else _loose_end(c, scene, wire, to, R, end)
             c.line(ring(*to, R), look["ink"], 2)
             _caption(c, look, words, to, R, width)
@@ -752,6 +788,45 @@ def _faint_ends(c, view, scene, wires):
 
 
 PEEK = 5.6  # mm
+APART = 9.0  # mm: how far a plug lies from its socket while its step hasn't come
+
+
+def _eased(points, dx, dy):
+    """A way whose first point has moved: it comes back to where it was over the next bit."""
+    (x0, y0, *_), long, much, out = points[0], math.hypot(dx, dy), 1.0, []
+    for x, y, *rest in points:
+        much = min(much, max(0.0, 1 - abs((x - x0) * dx + (y - y0) * dy) / long / 26))
+        out.append((x + dx * much, y + dy * much, *rest))
+    return out
+
+
+def unplugged(map_, step):
+    """The map while this step is on: a cable whose plug goes in later lies in front of its socket, and not in it."""
+    later = [(n, plug, into) for n, (plug, into) in map_.docked.items() if n > step and not any(plug == low for _, low in map_.stacked.values())]
+    if not later:
+        return map_
+    out = copy.copy(map_)
+    out.places, out.wires = dict(map_.places), dict(map_.wires)
+    for n, plug, into in later:
+        ox, oy = map_.places[into].leaves(dict(map_.pairs[n][0])[into])
+        dx, dy = ox * APART, oy * APART
+        place = out.places[plug] = copy.copy(map_.places[plug])
+        place.x, place.y = place.x + dx, place.y + dy
+        for m, wires in out.wires.items():
+            out.wires[m] = [_from(wire, dx, dy, wire.tail[0] == plug, wire.head[0] == plug) for wire in wires]
+    return out
+
+
+def _from(wire, dx, dy, first, last):
+    """This wire with one of its ends moved, or the wire itself."""
+    if not (first or last) or not wire.points:
+        return wire
+    out = copy.copy(wire)
+    if first:
+        out.points = _eased(out.points, dx, dy)
+    if last:
+        out.points = _eased(out.points[::-1], dx, dy)[::-1]
+    return out
 
 
 def under_usb(map_):
@@ -794,13 +869,7 @@ def usb_free(map_):
         face.items = [moved if one is item else one for one in face.items]
         out.places[below.called] = place
         for n, wire, first in ends:
-            new = copy.copy(wire)
-            points = list(wire.points) if first else list(wire.points)[::-1]
-            x0, much, way = points[0][0], 1.0, []
-            for x, *rest in points:  # it comes back to its own way over the next bit
-                much = min(much, max(0.0, 1 - abs(x - x0) / 26))
-                way.append((x + by * much, *rest))
-            new.points = way if first else way[::-1]
+            new = _from(wire, by, 0.0, first, not first)
             out.wires[n] = [new if one is wire else one for one in out.wires[n]]
     return out
 
