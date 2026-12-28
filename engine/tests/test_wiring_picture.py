@@ -970,7 +970,7 @@ def test_the_glass_is_empty_until_somebody_fills_it():
     _, things = instructions._leaves(built(PLANT, "thirsty_plant")["glb_bytes"])
     volume = lambda s: [round(abs(m.volume)) for _, m in s["pictures"][0][0].meshes]  # noqa: E731
     much = next(round(abs(m.volume)) for t in things if t["name"] == "Water" for _, m in t["meshes"])
-    assert [s["text"] for s in steps if isinstance(s["pictures"][0][0], raster.Shot) and much in volume(s)] == ["Fill the drinking glass with water.", "Watch the first drink.", "That is the whole thirsty plant."]
+    assert [s["text"] for s in steps if isinstance(s["pictures"][0][0], raster.Shot) and much in volume(s)] == ["Fill the drinking glass with water.", "Watch the first drink.", "Compare yours with this picture."]
 
 
 def test_the_free_end_of_a_tube_stands_up_from_the_pump():
