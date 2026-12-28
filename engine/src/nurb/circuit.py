@@ -1144,7 +1144,7 @@ def brief(circuit, opening=0):
     if any(week["state"] == "running" for week in weeks):
         open_.append("The code is still being tried on a pretend board. Call read_findings again until it is done, and only then answer.")
     if circuit.get("looking"):
-        open_.append("nurb is still looking whether a screwdriver gets to every screw and something holds every board. Call read_findings once more in a few seconds, and only then answer.")
+        open_.append("nurb is still looking whether a screwdriver gets to every screw and something holds every board. That can take a minute. Call read_findings: it waits for the answer. Only then answer.")
     not_ready = [*open_, *circuit.get("to_do", ())]
     return {
         **({"not_ready": not_ready, "before_you_answer": NOT_READY} if not_ready else {}),

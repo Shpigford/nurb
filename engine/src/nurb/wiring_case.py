@@ -713,11 +713,12 @@ class _Case:
 
     def blocked(self, i, j, way, much=0.02):
         """Does j stand in i's way when it moves this way, with more than this share of it?"""
-        from .instructions import _in_the_way
+        from .instructions import _in_the_way, once
 
         key = i, j, tuple(way)
         if key not in self.kept:
-            self.kept[key] = _in_the_way({k: self.blocks[k] for k in (i, j)}, [way])[0][i, j]
+            two = {k: self.blocks[k] for k in (i, j)}
+            self.kept[key] = once("blocked", lambda: _in_the_way(two, [way])[0][i, j], two[i]["meshes"], two[j]["meshes"], key[2])
         return self.kept[key] > much
 
     # ---- what stands round it
