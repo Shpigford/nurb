@@ -89,7 +89,7 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
 }
 
 /** The engine writes plain apostrophes. */
-const curly = (text: string) => text.replace(/(\p{L})'(\p{L})/gu, "$1’$2")
+export const curly = (text: string) => text.replace(/(\p{L})'(\p{L})/gu, "$1’$2")
 
 /** "The CLUE has locked its drive. Press the button." as what is said large and what is said below it. */
 export function split(said: string): [string, string] {
@@ -239,7 +239,7 @@ export function measured(name: string, value = "", circuit?: Circuit): { name: s
 }
 
 /** As `own_words.plain` in the engine. */
-const plain = (state: string) => state.replace(/[_\s]+/g, " ").replace(/^[ ?!.]+|[ ?!.]+$/g, "").toLowerCase()
+export const plain = (state: string) => state.replace(/[_\s]+/g, " ").replace(/^[ ?!.]+|[ ?!.]+$/g, "").toLowerCase()
 
 /** The project's own sentence for what its board says right now, in quotes when somebody else wrote it, or null. A number in it is the board's, and without that number it isn't said. */
 export function ownWords(circuit: Circuit, values: Record<string, string>): string | null {

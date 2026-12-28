@@ -298,7 +298,8 @@ class Table:
                 plugs[0]["more"] = plugs[0]["more"].removeprefix("Wipe up any drops first. ").removeprefix("Wipe up any drops first.")
             elif plugs:
                 plugs[0]["more"] = " ".join(filter(None, [plugs[0]["more"], wiring_words.begins(self.record)]))
-        return out + plugs
+        tried = wiring_words.tried(self.record)
+        return out + plugs + ([{**tried, "pictures": None}] if tried and not any("watch" in step for step in out) else [])
 
     def _watch(self):
         """The first drink, with the board on the computer once more so that nurb hears it, or None where no pump of ours
