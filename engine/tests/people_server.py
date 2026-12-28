@@ -121,7 +121,7 @@ class Accounts(Site):
         """A test project, public at once. Returns its id. With `clear` its picture has no ground, as nurb sends it today."""
         self.users.setdefault(f"{by}@example.com", {"name": by, "shown": shown})
         self.person(by, by)
-        raw, files = listed(FIXTURES, folder, **changes)
+        raw, files = listed(FIXTURES, folder, **{"from": [], **changes})  # what they name as a source isn't here
         if clear:
             said, drawn = json.loads(raw), share.cutout((FIXTURES / folder / "view.glb").read_bytes())
             entry = next(one for one in said["files"] if one["kind"] == "picture")

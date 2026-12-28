@@ -2031,12 +2031,9 @@ export default function PartView({
               loose={notSaved.length ? looseSaid(settled, values, notSaved) : null}
               onCopy={onCopyText}
               onOpenLink={onOpenLink}
-              shown={linking}
-              onShown={setLinking}
               onModel={making?.printed === 0 && sheetTabs(making).length ? () => runExport("step") : undefined}
             />
           ) : null}
-          {publishable && publish ? <div className="flex h-full shrink-0 items-center pr-2 sm:pr-3">{publish.button(publishable)}</div> : null}
           {header?.end}
         </>
       }
