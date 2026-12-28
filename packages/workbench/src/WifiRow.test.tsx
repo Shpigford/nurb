@@ -150,7 +150,7 @@ it("says why the window didn't come, and offers it again", async () => {
   expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
 })
 
-it("has no window in a browser, and says where there is one", async () => {
+it("takes no password in a browser, and says where to type it", async () => {
   answer.board = board({ state: "running", wifi: true, online: "no_wifi", values: { state: "cold" } })
   const { unmount } = render(<Page at={null} />)
   expect((await screen.findAllByText("Your alarm didn’t get online.")).length).toBeGreaterThan(0)
@@ -159,7 +159,7 @@ it("has no window in a browser, and says where there is one", async () => {
   unmount()
   answer.board = board()
   render(<Page at={null} />)
-  expect(await screen.findByText(/only the nurb app has one/)).toBeInTheDocument()
+  expect(await screen.findByText(/can only be typed in the nurb app/)).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Put it on the board" })).toBeDisabled()
 })
 

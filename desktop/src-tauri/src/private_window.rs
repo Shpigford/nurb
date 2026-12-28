@@ -121,7 +121,7 @@ fn put(app: &AppHandle, by: By, shows: Value) -> Result<(), String> {
     *private.high.lock().unwrap() = 320.0;
     // A test must not take the screen from the person who works on this computer.
     let testing = cfg!(debug_assertions) && std::env::var_os("NURB_TEST_HOOK_PORT").is_some();
-    let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("private.html".into()))
+    let modal = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("private.html".into()))
         // Nobody sees it, and a screen reader says it.
         .title(title)
         .inner_size(WIDE + 2.0 * ROOM, 320.0 + 2.0 * ROOM)
@@ -137,9 +137,15 @@ fn put(app: &AppHandle, by: By, shows: Value) -> Result<(), String> {
         .incognito(true)
         .on_navigation(|url| url.path() == "/private.html")
         // Light or dark as the app is, which can differ from the system.
-        .theme(main.theme().ok())
-        .parent(&main)
-        .and_then(|window| window.build());
+        .theme(main.theme().ok());
+    // Tauri tells the web views of one store only once what nurb's own address is, and on Linux a view that keeps nothing starts
+    // without it. Under a name of its own it is told again. Nothing is written there.
+    #[cfg(target_os = "linux")]
+    let modal = match app.path().app_cache_dir() {
+        Ok(folder) => modal.data_directory(folder.join("private")),
+        Err(_) => modal,
+    };
+    let built = modal.parent(&main).and_then(|window| window.build());
     match built {
         Ok(modal) => {
             as_a_modal(&modal);
