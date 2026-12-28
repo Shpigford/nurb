@@ -51,7 +51,7 @@ Done: editing and deleting a waiting message, messages that wait for the compute
 Left, for after the public version: alerts when a part is ready (first), pointing at a spot on the part, scanning an object and measuring with the camera.
 
 ### Phase 3: Release
-**Status:** In progress. Testers have 0.1.4 (5), which passed Google's review. 1.0.0 (6) is ready for them and is meant to be the public version too, so what testers try is what everybody gets. Google's 12 testers for 14 days are done, and nobody has applied for production yet
+**Status:** In progress. 1.0.0 (6) went to the closed testing track on 2026-12-27 with new pictures and corrected data safety answers, and is in Google's review. Testers have 0.1.4 (5) until it passes. The same build is meant to become the public version. Google's conditions for production are met, and nobody has applied yet
 
 #### Tasks completed
 - `android/bin/release` builds the signed bundle for Play and an APK from the same build. The upload key is `~/.android/nurb-upload.jks` on the release machine, never in the repo, and its password is the Keychain item `nurb-android-upload`. Play App Signing holds the key that signs what people install.
@@ -66,7 +66,8 @@ Left, for after the public version: alerts when a part is ready (first), pointin
 
 #### Left
 - The service that takes reports about a reply (#1008). Google asks for one in apps that make things with AI. The app offers Report by itself as soon as the service answers, so it has to run before the public version.
-- The application for production, the public store page and a `/release-android` skill.
+- The application for production, and the new texts for the public store page (`android/Play/listing.toml`). `android/bin/play status` shows that they differ until then.
+- Data safety names public links and Google's code scanner. When the report service runs, "Messages: Other in-app messages" has to be added.
 
 #### What 1.0.0 fixed
 - A part came one 65 KB piece at a time with 95 seconds in all, so a 5 MB project never opened. Eight pieces are on the way at once now, as the protocol allows. On a busy Mac the same project took 4 to 17 seconds.
@@ -81,10 +82,4 @@ An emulator without a window (`-no-window -gpu host`) runs everything but the co
 #### Releasing a version
 1.0.0 (6) needs nurb 1.43 on the computer for most things, and works with 1.46.0 and with the electronics projects on main. Its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. The next version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
 
-1. On the merged main, with nothing uncommitted: `cd android && ./gradlew testDebugUnitTest lintDebug`, then `ANDROID_SERIAL=<device> ./gradlew connectedDebugAndroidTest -Pfresh`.
-2. To try the release build on a phone first: `bin/release -Pfresh`, then `adb install -r app/build/outputs/apk/release/app-release.apk`. It installs beside the copy from Play.
-3. `bin/release`, always after any `-Pfresh` build, which writes to the same file. It needs the upload key and its Keychain password, and writes `app/build/outputs/bundle/release/app-release.aab`.
-4. Check that the bundle is the real one: `unzip -p app/build/outputs/bundle/release/app-release.aab base/manifest/AndroidManifest.xml | strings | grep app.nurb.android` must not say `app.nurb.android.fresh`.
-5. In Play Console, open nurb, then Test and release, Testing, Closed testing, Manage track on the current track, Create new release. Upload the bundle. It has to read 6 (1.0.0).
-6. Paste `android/Play/whats_new.txt` between the `<en-US>` tags, then Next, and Save and publish. Google reviews it before testers get it.
-7. For new pictures, open Grow users, Store presence, Main store listing, and replace the phone screenshots with the four in `android/Play`, in the order of their names. The title and both descriptions on that page are kept in `android/Play/listing.toml`.
+The `/release-android` skill has the steps, and `android/bin/play` talks to Google: `status` changes nothing, and the others send only with `--send`.

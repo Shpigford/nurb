@@ -139,11 +139,13 @@ def check(record, looked=None):
                 "rule": "no_quote", "severity": WARN, "where": [f"{d}.{pins[0]}" for pins in missing.values() if pins[0] in kind["pins"]],
                 "plain": f"Nobody quotes where these numbers of {kind['name']} come from: {', '.join(rows[:6])}{f' and {len(rows) - 6} more' if len(rows) > 6 else ''}.",
             })
+        closed = set()  # said once for each page, however many numbers are from it
         for _, link, *quote in kind["sources"]:
             state = (looked or {}).get((link, *quote)) if quote else None
             where = {"where": [d]}
             if state == "missing":
                 found.append({"rule": "not_in_source", "severity": FAIL, "plain": f"The page doesn't say \"{quote[0]}\", which {kind['name']} quotes from {link}. Look again.", **where})
-            elif state == "closed":
+            elif state == "closed" and link not in closed:
+                closed.add(link)
                 found.append({"rule": "source_closed", "severity": WARN, "plain": f"nurb couldn't read {link}, where numbers of {kind['name']} are from. Some sites don't let programs in. Take another page of the maker's, like the datasheet.", **where})
     return found

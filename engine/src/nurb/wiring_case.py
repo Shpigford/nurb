@@ -518,7 +518,8 @@ class _Case:
         low = min(float(self.span(i)[0][2]) for i in inside)
         tops = {t: self.span(t) for t in self.things if not re.search(r"\b(saucer|tray)\b", self.things[t]["name"], re.I) and not WATER.search(self.things[t]["name"])}
         tops = {t: span for t, span in tops.items() if np.linalg.norm(np.ptp(span, axis=0)) > self.big / 2}  # nobody stands a box on its own cable
-        if not tops or abs(low - min(float(l[2]) for l, _ in tops.values())) < 3:
+        on = any(abs(low - float(h[2])) < 1 for _, h in tops.values())  # a desk can be drawn as thin as a sheet
+        if not tops or not on and abs(low - min(float(l[2]) for l, _ in tops.values())) < 3:
             return []
         # A clip can be a piece of its own that tape or a screw holds to the box.
         clips = [i for i in self.blocks if i not in inside and self.printed(i) and any(self.touch(i, t) for t in tops) and any(_gap(_closed(self.meshes(i)), _closed(self.meshes(j)), self.meshes(i), self.meshes(j)) < TAPED for j in inside)]
