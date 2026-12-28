@@ -274,3 +274,19 @@ def box():
     leaves, _ = instructions._leaves(build(tmp_path, source=source)["glb_bytes"])
     instructions._called(leaves.values(), str, "Box")
     assert [item["way"].round(3).tolist() for item in instructions._in_reach(leaves).values()] == [[1, 0, 0]] * 2
+
+
+def test_a_screw_in_a_box_that_leans_goes_in_along_itself_too(tmp_path):
+    """Leaned back by 15 degrees, a straight line beside the screw has its head at one end as well, and a screwdriver can't come along that."""
+    source = """from nurb import *
+
+@assembly
+def box():
+    lean = Rot(15, 0, 0)
+    case, back = Box(66, 40, 60) - Pos(0, 2, 0) * Box(60, 40, 54), Pos(0, 21, 0) * Box(66, 2, 60)
+    screws = [Pos(x, 22, 28.5) * Rot(-90, 0, 0) * (Pos(0, 0, 0.9) * Cylinder(2.3, 1.8) + Pos(0, 0, -3) * Cylinder(1.25, 6)) for x in (-27, 27)]
+    return [made(lean * case, "sheet", "Case", material="Card"), made(lean * back, "sheet", "Back", material="Card"), *(made(lean * one, "bought", "M2.5 screw") for one in screws)]
+"""
+    leaves, _ = instructions._leaves(build(tmp_path, source=source)["glb_bytes"])
+    instructions._called(leaves.values(), str, "Box")
+    assert [item["way"].round(3).tolist() for item in instructions._in_reach(leaves).values()] == [[0, -0.966, -0.259]] * 2

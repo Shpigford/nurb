@@ -209,7 +209,7 @@ def parts():
     for path in (TOPICS / "parts").glob("*.md"):
         if path.stem in moving.PARTS and not moving.OPEN:
             continue
-        head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
+        head, _, body = _now(path.read_text(encoding="utf-8")).partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (int(fields["place"]), fields["covers"], body.strip())
     return {name: (covers, body) for name, (_, covers, body) in sorted(found.items(), key=lambda one: one[1][0])}
@@ -219,7 +219,9 @@ def _parts_text(names):
     from . import known_parts, learned
 
     known = parts()
-    wanted = list(dict.fromkeys(name.strip() for name in names.split(",") if name.strip()))
+    # A cable or a charger is on the page of what it belongs to.
+    on = lambda name: next((page for page, (_, body) in known.items() if f'known("{name}")' in body), name) if name in known_parts.KNOWN and name not in known else name  # noqa: E731
+    wanted = list(dict.fromkeys(on(name.strip()) for name in names.split(",") if name.strip()))
     # Every board of the book has a page too, by its id or by what somebody calls it.
     boards = {name: page for name in wanted if name not in known and (page := known_parts.board_page(name))}
     # And what somebody looked up for this person comes first.

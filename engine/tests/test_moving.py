@@ -244,18 +244,18 @@ def test_new_code_is_new_to_the_wheels_and_the_same_code_isnt(tmp_path, monkeypa
     save = lambda name, source: mcp_server.dispatch(conn, "save_code", {"project_id": project, "name": name, "source": source}, "http://x")  # noqa: E731
     save("wheels", "ready"), save("look", "ready"), save("drive", DRIVES)
     assert {row["name"] for row in db.programs_of(conn, project)} == {"wheels", "look", "drive"}
-    line = lambda signals=SIGNALS: consent.bundle(conn, project, "drive", signals)["files"]["wiring.py"].splitlines()[-1]  # noqa: E731
+    line = lambda signals=SIGNALS: moving.new(consent.bundle(conn, project, "drive", signals)["files"]).strip()  # noqa: E731
     first = line()
     assert first.startswith("NEW = b") and len(eval(first.removeprefix("NEW = "))) == 4 and line() == first
     assert line({**SIGNALS, "left_a": "board.GP9", "left_b": "board.GP8"}) != first
-    assert not line({"pump": "board.GP15"}).startswith("NEW")
+    assert moving.drives(SIGNALS) and not moving.drives({"pump": "board.GP15"})
     save("drive", DRIVES.replace("1, 1", "1, 0.5"))
     assert line() != first
     # Another text under its name is replaced, and stays in its history.
     save("wheels", "x = 1\n"), save("wheels", "ready")
     assert next(row["source"] for row in db.programs_of(conn, project) if row["name"] == "wheels") == WHEELS
     monkeypatch.setattr(moving, "OPEN", False)
-    assert not line().startswith("NEW")
+    assert not moving.drives(SIGNALS)
     with pytest.raises(mcp_server.Refused, match="no ready program wheels") as wrong:
         mcp_server._ready(conn, None, "wheels")
     assert "look" not in str(wrong.value).partition("It has")[2]

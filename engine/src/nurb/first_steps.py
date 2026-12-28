@@ -41,7 +41,8 @@ def words(record):
     """What the steps say on paper and in a list, and what the page needs to know besides: `is` names the step."""
     button = _signal(record, "button")
     board = next(iter(record["programs"]))
-    where = f"Its button is the one marked {moving.PRESS[record['devices'][board]['runs']]} on the board." if button is None and record["devices"][board].get("runs") in moving.PRESS else ""
+    on_it = moving.press(record["devices"][board].get("runs"))
+    where = f"Its button is the one marked {on_it} on the board." if button is None and on_it else ""
     plug = "Open this step in nurb on your computer: it goes through this with you."
     head = any(join.get("signal") == "head" or "head" in join.get("signals", {}).values() for join in record["joins"])
     said = {"switch": _switch(record), "button": where}
@@ -111,7 +112,7 @@ def pictures(step, standing, record, leaves):
             for one in frame.face.recipe["pieces"]:
                 if one["piece"] == "usb":
                     frames["usb"] = frame.at(one["at"][0] + one["size"][0] / 2, one["at"][1] + one["size"][1] / 2, 2)
-                if one["piece"] == "button" and one.get("name") == moving.PRESS.get(record["devices"][board].get("runs")):
+                if one["piece"] == "button" and one.get("name") == moving.press(record["devices"][board].get("runs")):
                     frames["button"] = frame.at(*one["at"], 3)
     sides = dict(zip(("left", "right"), robot_stand.wheels(record)))
     views = ("right", "left") if is_ == "wheels" else ("right",)

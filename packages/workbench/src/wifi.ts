@@ -57,7 +57,8 @@ export function wifiWords(board: BoardState, wifi: Wifi): WifiWords | null {
   if (wifi.messages && !wifi.door.phones) return { big: "Connect your phone first.", small: `Your ${whole} sends its messages to nurb on your phone.`, offer: { do: "phone", label: "Connect my phone" } }
   if (wifi.at === "phone" && wifi.said === "no") return { big: "Your phone said not now.", small: "To say yes, open nurb there, tap this computer’s name, then Messages from your things.", offer: { do: "wait", label: "Waiting for your phone…" }, goOn: true }
   if (wifi.at === "phone") return { big: "Your phone has a question for you.", small: `Open nurb on it. It asks whether your ${whole} may send you messages.`, offer: { do: "wait", label: "Waiting for your phone…" }, goOn: true }
-  if (wifi.why) return { big: "That didn’t work.", small: wifi.why, offer: { do: "put", label: "Try again" } }
+  // The window says that itself for what nobody expected, and there is nothing here to close.
+  if (wifi.why) return { big: "That didn’t work.", small: /^That didn[’']t work/.test(wifi.why) ? "Leave the cable in and try it once more." : wifi.why, offer: { do: "put", label: "Try again" } }
   return null
 }
 

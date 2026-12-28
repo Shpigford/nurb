@@ -114,6 +114,8 @@ def wants(conn, project, device=None):
             if name not in code:
                 return {**out, "blocked": f"The program {name} isn't written yet."}
             goes = consent.bundle(conn, project, name, signals)
+            if moving.drives(signals):  # not in what consent and the pretend room have: it says nothing but which code this is
+                goes["files"]["wiring.py"] += moving.new(goes["files"])
             files = {path: text.encode() for path, text in goes["files"].items()}
             wrong = _wrong(told, program, code, out["board"])
             out["code"] = {rows[one]["id"]: rows[one]["current_revision_id"] for one in programs.group(name, code)}

@@ -160,6 +160,39 @@
   box-shadow: var(--shadow-panel);
 }
 
+/* How every modal comes: a <dialog> with `modal`, or an overlay of its own with `modal-over`. How it goes is useModal. */
+@utility modal {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: modal-comes var(--modal-in);
+    &::backdrop {
+      animation: scrim-comes var(--modal-in);
+    }
+  }
+}
+@utility modal-over {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: scrim-comes var(--modal-in);
+    & > * {
+      animation: modal-comes var(--modal-in);
+    }
+  }
+}
+:root {
+  --modal-in: 240ms cubic-bezier(0.23, 1, 0.32, 1);
+  --modal-out: 140ms ease-out;
+}
+@keyframes modal-comes {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes scrim-comes {
+  from {
+    background-color: transparent;
+  }
+}
+
 /* Label: 13px / 500. The name of a control, a panel or a row. Sentence case. */
 @utility text-label {
   font-size: 13px;
