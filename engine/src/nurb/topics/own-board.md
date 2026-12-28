@@ -17,10 +17,14 @@ Only a design that takes more than 2 A in all keeps its wires, and `no_board` sa
 ### In the design
 
 ```python
+from nurb import *
 from nurb.electronics import *
 
 BOARD = (60.0, 46.0)   # its length and width
 
+
+@assembly
+def thirsty_plant():
     pico = device(PICO, Pos(0, 0, 2.6) * Rot(0, 0, -90) * over_board(BOARD, 6) * true_shape(PICO), called="pico", front="+Z", top="+Y")
     ...                 # every device, and every wire() and plug() as without a board
     board = own_board(pico, soil, cable, size=BOARD)

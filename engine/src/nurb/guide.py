@@ -222,7 +222,7 @@ def _parts_text(names):
 
     known = parts()
     # A cable or a charger is on the page of what it belongs to.
-    on = lambda name: next((page for page, (_, body) in known.items() if f'known("{name}")' in body), name) if name in known_parts.KNOWN and name not in known else name  # noqa: E731
+    on = lambda name: next((page for page, (_, body) in known.items() if f'known("{name}"' in body), name) if name in known_parts.KNOWN and name not in known else name  # noqa: E731
     wanted = list(dict.fromkeys(on(name.strip()) for name in names.split(",") if name.strip()))
     # Every board of the book has a page too, by its id or by what somebody calls it.
     boards = {name: page for name in wanted if name not in known and (page := known_parts.board_page(name))}

@@ -161,9 +161,10 @@ def _modules(name):
 
 @functools.cache
 def _inner():
-    """What a star import from nurb or build123d brings that is not for a design: nurb's own modules, and what writes files."""
+    """What a star import from nurb or build123d brings that is not for a design: nurb's own modules, and what writes files.
+    `own_board` is a module's name too, and in a design always the word of `nurb.electronics`: a star import brings no module."""
     brought = {*_modules("nurb"), *importlib.import_module("nurb").__all__, *importlib.import_module("build123d").__all__}
-    return {one for one in brought if not one.startswith("_")} - _vocabulary("nurb") - _vocabulary("build123d")
+    return {one for one in brought if not one.startswith("_")} - _vocabulary("nurb") - _vocabulary("build123d") - _vocabulary("nurb.electronics")
 
 
 @functools.cache
