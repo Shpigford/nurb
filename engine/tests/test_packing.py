@@ -5,6 +5,7 @@ import io
 import json
 import pathlib
 import re
+import threading
 
 import people_site
 import pytest
@@ -287,7 +288,8 @@ def test_published_with_every_answer_lost_once(conn, site):
     ask = Lossy(site, "laptop")
     project = patiently(lambda: packing.project_of(conn, ask, HOST, part["id"]))
     told = patiently(lambda: packing.offer(conn, ask, HOST, part["id"], out, project["id"], project["latest"]))
-    assert (told["version"], told["mark"], told["missing"]) == (1, out.mark, [])
+    assert (told["version"], told["mark"]) == (1, out.mark) and told["missing"]
+    patiently(lambda: packing.send(ask, out, project["id"], 1, threading.Event()))
     assert patiently(lambda: packing.publish(conn, ask, HOST, part["id"], project["id"], 1, out.mark))["state"] == "checking"
     site.look(project["id"], 1, "fine")
     now = patiently(lambda: packing.project_of(conn, ask, HOST, part["id"]))
@@ -303,6 +305,7 @@ def test_an_update_sends_only_what_is_new_and_a_held_one_is_replaced(conn, site)
     first, _ = packed(conn, part, run, photos=[packing.photo(shot((300, 200)))])
     project = packing.project_of(conn, ask, HOST, part["id"])["id"]
     packing.offer(conn, ask, HOST, part["id"], first, project, 0)
+    packing.send(ask, first, project, 1, threading.Event())
     packing.publish(conn, ask, HOST, part["id"], project, 1, first.mark)
     site.look(project, 1, "hold", {"code": "child", "where": "photos/1.jpg"})
     second, _ = packed(conn, part, run)
@@ -313,7 +316,7 @@ def test_an_update_sends_only_what_is_new_and_a_held_one_is_replaced(conn, site)
     ask.asked.clear()
     told = packing.offer(conn, ask, HOST, part["id"], second, project, 0)
     # The files were made anew, and none of them is another one.
-    assert told["version"] == 2 and not any(asked.startswith("PUT") for asked in ask.asked)
+    assert (told["version"], told["missing"]) == (2, [])
 
 
 def test_called_off_on_the_other_computer_is_not_sent_again_by_itself(conn, site):

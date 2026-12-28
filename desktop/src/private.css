@@ -73,7 +73,7 @@ footer .plain { border: 1px solid var(--color-line); font-weight: 500; }
 footer .plain:hover { border-color: var(--color-panel-edge); }
 .ink { background: var(--color-ink); color: var(--color-ground); }
 .accent { background: var(--color-accent); color: var(--color-on-accent); }
-.accent:hover { background: var(--color-accent-hover); }
+.accent:hover:enabled { background: var(--color-accent-hover); }
 button:disabled { background: var(--color-raised); color: var(--color-muted); }
 @keyframes wave { 0%, 100% { opacity: 0.28; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: no-preference) { .moves path { animation: wave 1.5s ease-in-out infinite; } }

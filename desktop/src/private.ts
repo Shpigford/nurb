@@ -49,8 +49,9 @@ interface Screen {
   problem?: string | null;
 }
 interface Shows extends Screen {
-  /** The last one is what Enter does. `leave` closes the modal, `open:` opens a page, and `empty` needs nothing typed. */
-  buttons: { act: string; label: string; look: "plain" | "ink" | "accent"; empty?: boolean }[];
+  /** The last one is what Enter does. `leave` closes the modal, `open:` opens a page, and `empty` needs nothing typed.
+   *  `busy` is what it says once it was pressed: that can take a while, so the modal can still be left. */
+  buttons: { act: string; label: string; busy?: string; look: "plain" | "ink" | "accent"; empty?: boolean }[];
   /** What it shows while the engine is at it. */
   working?: Screen;
 }
@@ -294,7 +295,9 @@ function press(shows: Shows, act: string) {
   // Signing in is a matter of a second, so its screen stays, and only takes no more.
   let slow = 0;
   if (shows.account) {
-    for (const one of form.elements) (one as HTMLInputElement | HTMLButtonElement).disabled = true;
+    const busy = shows.buttons.find((button) => button.act === act)?.busy;
+    for (const one of form.elements) (one as HTMLInputElement | HTMLButtonElement).disabled = !busy || (one as HTMLButtonElement).type === "submit";
+    if (busy) form.querySelector<HTMLButtonElement>("[type=submit]")!.textContent = busy;
     if (shows.working) slow = window.setTimeout(() => put(shows.working!, [closing("Stop")]), 1500);
   }
   // The fields go with their screen: this one can stay for minutes, and nothing needs them here any more.

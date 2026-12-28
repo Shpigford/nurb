@@ -13,6 +13,9 @@ goes, stays out.
 
 A press can lead to another screen, with a ticket of its own: a password that doesn't seem right is asked for again.
 
+What takes long and needs no yes can go on behind a question that is being read. It ends with the question, whether that is
+answered or closed.
+
 Work here can need nurb.app, and only the app has the session for that. So while a request runs, `ask` sends the app a
 request of its own, under the same word, and waits for what the site said.
 
@@ -63,7 +66,7 @@ def ask(method, path, body=None, key=None):
 
 
 def together(work, each):
-    """`work` done with every one of `each`, a few at a time, all for the request that this thread runs. The first error ends it,
+    """`work` done with every one of `each`, eight at a time, all for the request that this thread runs. The first error ends it,
     once what is on its way has come back."""
     on = getattr(_asking, "on", None)
 
@@ -71,7 +74,7 @@ def together(work, each):
         _asking.on = on
         return work(it)
 
-    pool = ThreadPoolExecutor(4)
+    pool = ThreadPoolExecutor(8)
     try:
         return list(pool.map(one, each))
     finally:
@@ -101,7 +104,8 @@ class Thing:
 class Line:
     """`kinds` is what the app may ask for: {kind: (look, do)}. `look(about)` gives (what the modal shows, or a function
     that finds it out when that takes a while and a press needn't do it again, all that it would be done with), and `do(that, act, words, stop, thing)` does it, with a Thing or None. `act` is the button's, `stop` is an event for somebody who doesn't want
-    to wait any longer. It may take minutes, and returns what the modal shows next, or None to close it."""
+    to wait any longer. It may take minutes, and returns what the modal shows next, or None to close it. A third one is
+    `behind(that, stop)`, for what goes on while the question is read. `do` may come before it is through, with the same `stop`."""
 
     def __init__(self, kinds, write=None, now=None):
         """`now` is what the app may have done or told without the modal, {kind: do(about)}: nothing in it makes anything public."""
@@ -129,7 +133,7 @@ class Line:
                 with self.lock:
                     waits = self.asked.get(asked["n"])
                 return waits.put(asked) if waits else None
-            back, what = asked["back"], {"look": self._look, "do": self._do, "stop": self._stop, "now": self._now}[asked["what"]]
+            back, what = asked["back"], {"look": self._look, "do": self._do, "behind": self._behind, "stop": self._stop, "now": self._now}[asked["what"]]
             if not (isinstance(back, str) and back.isalnum()):
                 return
         except (ValueError, KeyError, TypeError, RecursionError):
@@ -190,15 +194,24 @@ class Line:
         ticket, now = secrets.token_hex(16), time.monotonic()
         with self.lock:
             self.tickets = {t: one for t, one in self.tickets.items() if one[4] > now}
-            self.tickets[ticket] = kind, about, shows, exactly, now + VALID
+            self.tickets[ticket] = kind, about, shows, exactly, now + VALID, threading.Event()
         return {"shows": shows, "ticket": ticket}
 
     def _do(self, asked):
         with self.lock:
-            kind, about, shows, exactly, until = self.tickets.pop(ticket := asked.get("ticket"), (None, None, None, None, 0))
+            kind, about, shows, exactly, until, stop = self.tickets.pop(ticket := asked.get("ticket"), (None, None, None, None, 0, threading.Event()))
+            self.running[ticket] = stop
+        try:
+            return self._pressed(asked, kind, about, shows, exactly, until, stop)
+        finally:
+            stop.set()  # nobody reads that question any more
+            with self.lock:
+                self.running.pop(ticket, None)
+
+    def _pressed(self, asked, kind, about, shows, exactly, until, stop):
         if time.monotonic() > until:
             raise No("This took too long. Start again.")
-        look, do = self.kinds[kind]
+        look, do = self.kinds[kind][:2]
         button = next((one for one in shows["buttons"] if one["act"] == asked.get("act")), None)
         if button is None:
             raise No(FAILED)
@@ -207,19 +220,22 @@ class Line:
         words, wanted = asked.get("words"), {field["name"] for field in shows.get("fields", ())}
         if not isinstance(words, dict) or set(words) != wanted or not all(isinstance(word, str) and (word or button.get("empty")) for word in words.values()):
             raise No("Something is still empty.")
-        stop = threading.Event()
-        with self.lock:
-            self.running[ticket] = stop
-        try:
-            then = do(exactly, button["act"], words, stop, asked["thing"])
-        finally:
-            with self.lock:
-                del self.running[ticket]
+        then = do(exactly, button["act"], words, stop, asked["thing"])
         return {"done": True} if then is None else self._shown(kind, about, then, exactly)
 
-    def _stop(self, asked):
+    def _behind(self, asked):
         with self.lock:
-            stop = self.running.get(asked.get("ticket"))
+            kind, _, _, exactly, _, stop = self.tickets.get(asked.get("ticket"), (None,) * 6)
+        behind = self.kinds[kind][2:] if kind else ()
+        for work in behind:
+            work(exactly, stop)
+        return {"done": True}
+
+    def _stop(self, asked):
+        """The modal is closed, with a press on its way or without one."""
+        with self.lock:
+            one = self.tickets.pop(asked.get("ticket"), None)
+            stop = one[-1] if one else self.running.get(asked.get("ticket"))
         if stop:
             stop.set()
         return {"done": True}

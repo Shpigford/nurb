@@ -83,11 +83,11 @@ def test_a_kind_nobody_offers_is_refused(line):
 
 
 def test_several_requests_go_at_once_for_the_one_that_runs(monkeypatch):
-    here, meet = object(), threading.Barrier(4, timeout=10)
+    here, meet = object(), threading.Barrier(8, timeout=10)
     monkeypatch.setattr(private_line._asking, "on", here, raising=False)
 
     def work(one):
-        meet.wait()  # only when four are at it together
+        meet.wait()  # only when eight are at it together
         return one, private_line._asking.on is here
 
     assert private_line.together(work, range(8)) == [(one, True) for one in range(8)]
