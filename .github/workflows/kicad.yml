@@ -15,18 +15,21 @@ on:
       - "engine/tests/test_board_kicad.py"
       - ".github/workflows/kicad.yml"
   pull_request:
+    types: [opened, reopened, synchronize, closed]
     paths: *paths
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Closing or merging a pull request starts a run that only ends the one before it.
 concurrency:
   group: kicad-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   kicad:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
