@@ -51,7 +51,7 @@ Done: editing and deleting a waiting message, messages that wait for the compute
 Left, for after the public version: alerts when a part is ready (first), pointing at a spot on the part, scanning an object and measuring with the camera.
 
 ### Phase 3: Release
-**Status:** In progress. 1.0.0 (6) went to the closed testing track on 2026-12-27 with new pictures and corrected data safety answers, and is in Google's review. Testers have 0.1.4 (5) until it passes. The same build is meant to become the public version. Google's conditions for production are met, and nobody has applied yet
+**Status:** In progress. Testers have 1.0.0 (6) since 2026-12-27, and the application for production went to Google on 2026-12-28. Google usually answers within 7 days. The same build is meant to become the public version
 
 #### Tasks completed
 - `android/bin/release` builds the signed bundle for Play and an APK from the same build. The upload key is `~/.android/nurb-upload.jks` on the release machine, never in the repo, and its password is the Keychain item `nurb-android-upload`. Play App Signing holds the key that signs what people install.
@@ -65,9 +65,9 @@ Left, for after the public version: alerts when a part is ready (first), pointin
 - A release build paired with a real Mac, loaded the library and drew a part.
 
 #### Left
-- The service that takes reports about a reply (#1008). Google asks for one in apps that make things with AI. The app offers Report by itself as soon as the service answers, so it has to run before the public version.
-- The application for production, and the new texts for the public store page (`android/Play/listing.toml`). `android/bin/play status` shows that they differ until then.
-- Data safety names public links and Google's code scanner. When the report service runs, "Messages: Other in-app messages" has to be added.
+- Done on 2026-12-28: the service that takes reports about a reply (#1008) runs, and 1.0.0 shows Report under each reply by itself. `relay/README.md` says how to read them and how to turn them off.
+- Google's answer to the application, then the owner's OK for the public version. The new texts for the public store page (`android/Play/listing.toml`) go up with it. `android/bin/play status` shows that they differ until then.
+- Data safety names public links, Google's code scanner and, since 2026-12-28, reports as "Messages: Other in-app messages". That last change is in Google's review.
 
 #### What 1.0.0 fixed
 - A part came one 65 KB piece at a time with 95 seconds in all, so a 5 MB project never opened. Eight pieces are on the way at once now, as the protocol allows. On a busy Mac the same project took 4 to 17 seconds.
