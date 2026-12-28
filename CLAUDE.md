@@ -101,7 +101,7 @@ A release is a version bump merged to main: `uv version X.Y.Z` in `engine/`, plu
 ```
 engine/src/nurb/registry.py      @part, signature introspection
 engine/src/nurb/builder.py       load, build, tessellate, GLB
-engine/src/nurb/sandbox.py       the walls around the build worker on macOS and Linux: closed by default, so a part reads nurb, the system and its own project, and nothing else. `walled()` is the one place that says whether there are any
+engine/src/nurb/sandbox.py       the walls around the build worker on macOS and Linux: closed by default, so a part reads nurb, the system and its own project, and nothing else. `walled()` is the one place that says whether there are any, `walled("program")` for the second kind (`behind`), around programs that build code for an Uno or Nano
 engine/src/nurb/answers.py       what the serve takes from that worker, which part code may be speaking for: plain values, never objects, programs or paths
 engine/src/nurb/checks.py        printability rules, convexity, Finding/Context, variants
 engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbers
@@ -131,6 +131,7 @@ engine/src/nurb/electronics.py   the words for electronics, an import of their o
 engine/src/nurb/known_parts.py   the bought parts nurb knows by name, `known("motion")`: numbers in their makers' words, pictures, true shapes and the one cable most of them share; each has a page in topics/parts and a tried program in ready/ under the same name
 engine/src/nurb/circuit.py       that record read, checked and told, outside the build and without the kernel
 engine/src/nurb/own_board.py     a circuit board of the person's own in a design: own_board() moves the wires between a Pico and what plugs in onto it, and the record then has it like a screw board that was bought, so every check, step and picture works as it is. OPEN is the one switch for all of it, and it is closed
+engine/src/nurb/board_traces.py  its traces, found by itself on two layers: as wide as their current asks, a pump's ground never a sensor's, or an honest no with the size that would do
 engine/src/nurb/footprints.py    where each pin of a module sits on a circuit board of the person's own, from above, with its source. Never take a place from a picture in known_parts: the Pico is drawn from below there
 engine/src/nurb/moving.py        things that drive: a motor between the two ends of a bridge, what may not be joined to it, and a supply that holds out when every motor is stuck. OPEN is the one switch for all of it, and it is closed
 engine/src/nurb/programs.py      the programs a project keeps for its boards: their names, a check of their text against the wires, and the wiring.py nurb writes; it never runs one, and `db.parts_of` never returns one
@@ -192,6 +193,7 @@ engine/src/nurb/board_wifi.py    nurb's own lines for a board's Wi-Fi: which net
 engine/src/nurb/board_which.py   which port is a board's that has only a USB chip, by the cable a person pulls and pushes in again. Printers use the same chips, and opening the port of one can restart it, so none is ever opened before a yes, and the yes ends with the cable
 engine/src/nurb/board_wire.py    the serial line to a board
 engine/src/nurb/board_arduino.py  programs for the Uno and Nano, from their text to the chip's bytes, built by nurb itself with Arduino's kit and inside walls of their own; closed (`OPEN`) until they can be tried and put on a board
+engine/src/nurb/sketches.py      those programs by their text: which language one is in, what is wrong with it, a password, a wait while a motor is on, and what it can do; closed with the same switch
 engine/src/nurb/board_copy.py    a program onto a board: a folder for each version, checked by the board itself, and `code.py` switched over last, so a failed copy leaves the version before running
 engine/src/nurb/board_drive.py   how those files get onto a board's drive
 engine/src/nurb/board_serial.py  the same over the serial line, for a board without a drive: small pieces with a checksum, because any byte can get lost there

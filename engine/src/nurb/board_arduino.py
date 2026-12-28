@@ -2,9 +2,9 @@
 
 - What builds them comes from Arduino, or is the same built by nurb, and nurb knows each file by its hash (board_tools.py).
   nurb starts those programs itself, with the words Arduino's own tools use, so the same program comes out, to the last byte.
-- `#include` can name any file, and what is wrong with a file is printed. So on a Mac they run inside walls of their own: they
+- `#include` can name any file, and what is wrong with a file is printed. So they run inside walls of their own (`sandbox.behind`): they
   read the kit, the system's libraries and the program, write into one folder, start only each other and reach no network.
-  Where there are no such walls, only what was written on this computer is built without asking (`walled`).
+  Where there are no such walls, only what was written on this computer is built without asking (`sandbox.walled("program")`).
 - What comes back is the bytes, or the lines about the program itself, for whoever wrote it. Never a path of the person's.
 """
 
@@ -34,6 +34,8 @@ _CHIP = {
     # After a reset each pin is let go. Left out: 0 and 1 are the cable, and what runs before the program blinks 13.
     "motor_ok": tuple(f"PD{n}" for n in range(2, 8)) + tuple(f"PB{n}" for n in range(5)) + tuple(f"PC{n}" for n in range(6)),
     "install": "arduino", "carry": "build", "maker": "Arduino", "language": "arduino",
+    # What the board book asks of every board. CircuitPython runs on none of these, so they have none of its modules.
+    "tried": False, "runs": (), "loader": (), "modules": frozenset(),
 }
 BOARDS = {
     # `room` is what the program that takes new ones leaves of the memory. `sketch` are Arduino's own numbers on USB. Copies have those of a USB chip.
@@ -42,7 +44,9 @@ BOARDS = {
     "arduino_nano": {**_CHIP, "name": "Arduino Nano", "pins": {**_DIGITAL, **_ANALOG, "A6": ("ADC6",), "A7": ("ADC7",)}, "room": 30720, "speed": 115200, "define": "AVR_NANO", "variant": "eightanaloginputs",
                      "sketch": ()},
 }
+PARTS = frozenset({"uno", "nano"})  # what known() calls them
 LIBRARIES = {"EEPROM.h": "EEPROM", "SPI.h": "SPI", "SoftwareSerial.h": "SoftwareSerial", "Wire.h": "Wire"}  # what Arduino's own part brings
+PIN = re.compile(r"board\.(D([0-9]|1[0-3])|A[0-7])")  # as a design names one
 NAME = re.compile(r"[a-z][a-z0-9_]{0,59}")
 MOST = 200_000  # characters of a program
 SECONDS = 60  # for one step. The whole takes one or two
@@ -69,20 +73,13 @@ class Built:
     memory: int  # what the program keeps for itself from the start, of the chip's 2048 bytes
 
 
-def walled():
-    """Whether these programs are built inside walls here. It goes with the walls around a part's code, and needs its own beside
-    them: a part starts no program, and this has to start several."""
-    return sys.platform == "darwin" and sandbox.walled()
-
-
 def wiring_h(signals):
     """The file nurb puts beside a program, so that it never has to name a pin. `signals` is {signal: "board.D9"}, as circuit.told says it."""
     lines = []
     for signal, pin in sorted(signals.items()):
-        name = pin.removeprefix("board.")
-        if not NAME.fullmatch(signal) or not re.fullmatch(r"D([0-9]|1[0-3])|A[0-7]", name):
+        if not NAME.fullmatch(signal) or not PIN.fullmatch(pin):
             raise ValueError(f"not a pin: {signal!r} {pin!r}")
-        lines.append(f"const uint8_t {signal.upper()}_PIN = {name.removeprefix('D')};\n")
+        lines.append(f"const uint8_t {signal.upper()}_PIN = {pin.removeprefix('board.').removeprefix('D')};\n")
     return "// Written by nurb from the wires in the design. A change here is lost.\n#pragma once\n#include <Arduino.h>\n\n" + "".join(lines)
 
 
@@ -92,7 +89,7 @@ def build(board, name, source, signals, folder, ours):
     known = BOARDS[board]
     if not NAME.fullmatch(name) or len(source) > MOST:
         raise ValueError(f"not a program nurb can build: {name[:60]!r}")
-    if not ours and not walled():
+    if not ours and not sandbox.walled("program"):
         raise PermissionError("somebody else's program is built here only after the person said yes")
     kit, core = board_tools.kit("avr-gcc", folder), board_tools.kit("arduino-core", folder)
     wanted = [LIBRARIES[one] for one in dict.fromkeys(re.findall(r'^[ \t]*#[ \t]*include[ \t]*[<"]([\w.]+)[>"]', source, re.M)) if one in LIBRARIES]
@@ -157,8 +154,8 @@ class _Steps:
         env = {"TMPDIR": str(self.work), "TEMP": str(self.work), "TMP": str(self.work), "LC_ALL": "C", "PATH": str(self.kit / "bin")}
         if sys.platform == "win32":
             env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", "C:\\Windows")
-        if walled():
-            line = ["/usr/bin/sandbox-exec", "-p", _walls(self.kit, self.core, self.work), *line]
+        if sandbox.walled("program"):
+            line = sandbox.behind(line, self.kit, read=[self.core, self.work.parent], write=self.work)
         try:
             with tempfile.TemporaryFile() as heard:  # a file, because a pipe can stay open in a child that is left over
                 process = subprocess.Popen(line, cwd=self.work, env=env, stdin=subprocess.DEVNULL, stdout=heard, stderr=subprocess.STDOUT, start_new_session=sys.platform != "win32", creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
@@ -172,7 +169,7 @@ class _Steps:
         except OSError:
             raise Trouble("no_tool", "This computer didn't let nurb run what it needs for this board.") from None
         if code:
-            if program is None:
+            if program is None or code == sandbox.NOT_STARTED:
                 raise Trouble("no_tool", "nurb couldn't get ready what it needs for this board. Try again.")
             raise Mistake(_mistakes(said, program))
         return said
@@ -187,31 +184,6 @@ def _end(process):
             os.killpg(process.pid, 9)
     process.kill()
     process.wait()
-
-
-def _walls(kit, core, work):
-    """What sandbox.py gives a part, without nurb's own code, and with the kit's programs to start."""
-    quoted = lambda path: '"' + str(path).replace("\\", "\\\\").replace('"', '\\"') + '"'  # noqa: E731
-    kit, core, work = (pathlib.Path(os.path.realpath(path)) for path in (kit, core, work))
-    above = " ".join(f"(literal {quoted(path)})" for path in sorted({*kit.parents, *core.parents, *work.parents, *map(pathlib.Path, ("/dev", "/etc", "/tmp", "/var"))}))
-    system = " ".join(f"(subpath {quoted(path)})" for path in sandbox.SYSTEM)
-    kit, core, kept, work = quoted(kit), quoted(core), quoted(work.parent), quoted(work)
-    return "\n".join([
-        "(version 1)",
-        "(deny default)",
-        f'(allow file-read* (subpath {kit}) (subpath {core}) (subpath {kept}) {system} (literal "/dev/null") (literal "/dev/urandom"))',
-        f"(allow file-read-metadata {above})",
-        '(allow file-read-data (literal "/"))',  # macOS reads the names in there as it starts any program
-        f"(allow file-map-executable (subpath {kit}) {system})",
-        f'(allow file-write* (require-all (subpath {work}) (require-not (literal {work}))) (literal "/dev/null"))',
-        "(allow process-fork)",
-        f"(allow process-exec* (subpath {kit}))",
-        "(allow sysctl-read)",
-        '(deny sysctl-read (sysctl-name-regex #"^kern[.]proc"))',
-        "(deny process-info*)",
-        "(allow process-info* (target self))",
-        "(allow signal (target same-sandbox))",
-    ])
 
 
 def _mistakes(said, program):

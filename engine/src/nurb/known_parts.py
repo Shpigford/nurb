@@ -13,7 +13,7 @@ import json
 import pathlib
 import re
 
-from . import board_book, board_press, circuit, going_online, moving, part_face
+from . import board_arduino, board_book, board_press, circuit, going_online, moving, part_face
 from .electronics import Component, _join, back, bridge, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
@@ -81,6 +81,66 @@ def _pico_w():
 
 def _pico_2_w():
     return _pico("Raspberry Pi Pico 2 WH, with Wi-Fi and its pins already on (6315)", "raspberry_pi_pico2_w", SHEET_2_W, "RP2350")
+
+
+def _arduino(name, kind, face, link, board_file, *, usb, end, printed, fuse, extra=(), count=2):
+    """An Uno or a Nano: 5 V on every pin, where all else nurb knows by name takes 3.3 V."""
+    sheet = "https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7810-Automotive-Microcontrollers-ATmega328P_Datasheet.pdf"
+    analog = {f"A{n}": n for n in range(8 if kind == "arduino_nano" else 6)}
+    return component(
+        name,
+        pins={
+            "USB": need(5.0, low=4.5, high=5.5, end=usb), "USB GND": ground(end=usb),
+            "5V": supply(5.0, gives=400, fed=["USB"], end=end), "3V3": supply(3.3, gives=50, fed=["USB"], end=end, label=printed), "GND": ground(end=end, count=count),
+            # Each reads as on from 0.6 of 5 V. The first two are the cable's.
+            **{f"D{n}": io(5.0, gives=20, reads=3.0, code=f"board.D{n}", end=end, label=str(n) if kind == "arduino_uno" else None, busy="the cable to the computer" if n < 2 else None) for n in range(14)},
+            **{pin: io(5.0, gives=None if n > 5 else 20, reads=3.0, code=f"board.{pin}", analog=True, bus={4: "i2c.sda", 5: "i2c.scl"}.get(n), end=end, busy="reading volts, and it can do nothing else" if n > 5 else None) for pin, n in analog.items()},
+        },
+        runs=kind,
+        sources=[
+            ("Its pins and what is printed there", link), ("How big it is, its holes and where its pins are", board_file),
+            ("What a pin gives", sheet, "Although each I/O port can source more than the test conditions (20mA at VCC = 5V"), *extra,
+        ],
+        unsure=[fuse, "From how many volts its pins count a signal as on. Its data sheet says 0.6 of what the chip runs on, which is 3 V here", f"How much {printed} gives. nurb plans with 50 mA", "How far USB may be from 5 V. nurb plans with 4.5 to 5.5 V", "Whether theirs is one of the many copies. Most have the same pins in the same places"],
+        face=face,
+    )
+
+
+def _uno():
+    """Seen from above, its USB plug to the left, as its names are read."""
+    row = lambda names, x, y, go: {"piece": "pins", "names": names, "pins": [f"D{p}" if p.isdigit() else "3V3" if p == "3.3V" else p if p in ("5V", "GND", *(f"A{n}" for n in range(6))) else "" for p in names],  # noqa: E731
+                                   "from": [x, y], "to": [round(x + 2.54 * (len(names) - 1), 2), y], "header": True, "names_go": go}
+    return _arduino(
+        "Arduino Uno R3, or a copy of it", "arduino_uno",
+        {"name": "Uno", "size": [68.6, 53.3], "color": "blue", "corner": 1, "pieces": [
+            row(["SCL", "SDA", "AREF", "GND", "13", "12", "11", "10", "9", "8"], 18.8, 2.54, "below"), row(["7", "6", "5", "4", "3", "2", "1", "0"], 45.72, 2.54, "below"),
+            row(["", "IOREF", "RESET", "3.3V", "5V", "GND", "GND", "VIN"], 27.94, 50.8, "above"), row(["A0", "A1", "A2", "A3", "A4", "A5"], 50.8, 50.8, "above"),
+            {"piece": "usb", "at": [-6.2, 9.2], "size": [16, 12], "side": "left"}, {"piece": "box", "at": [-1.8, 40.4], "size": [14, 9], "color": "black", "high": 11},
+            {"piece": "chip", "at": [28.6, 33], "size": [35.5, 8]}, {"piece": "button", "at": [6.4, 3.9], "size": 4, "name": "RESET"}, {"piece": "word", "at": [46, 22], "says": "UNO", "high": 4},
+            {"piece": "hole", "at": [[15.24, 2.54], [66.04, 17.78], [66.04, 45.72], [13.97, 50.8]], "across": 3.2},
+        ]},
+        "https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf", "https://content.arduino.cc/assets/UNO-TH_Rev3e-reference.zip", usb="usb-b", end="socket", printed="3.3V", count=3,
+        fuse="How much 5V gives. Its fuse lets 500 mA through for everything, and nurb plans with 400 mA",
+        extra=[("It runs on the plug's 5 V", "https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf", "Reference for digital logic V - connected to 5V")],
+    )
+
+
+def _nano():
+    """Seen from above, its USB plug up. Its pins point down and its names are on this side."""
+    left = ["D13", "3V3", "REF", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "5V", "RST", "GND", "VIN"]
+    right = ["D12", "D11", "D10", "D9", "D8", "D7", "D6", "D5", "D4", "D3", "D2", "GND", "RST", "RX0", "TX1"]
+    pins = lambda names: [{"RX0": "D0", "TX1": "D1", "REF": "", "RST": "", "VIN": ""}.get(p, p) for p in names]  # noqa: E731
+    return _arduino(
+        "Arduino Nano, or a copy of it, with its pins already on", "arduino_nano",
+        {"name": "Nano", "size": [17.8, 43.2], "color": "blue", "corner": 0.5, "pieces": [
+            *({"piece": "pins", "names": names, "pins": pins(names), "from": [x, 3.81], "to": [x, 39.37], "high": 1} for names, x in ((left, 1.27), (right, 16.51))),
+            {"piece": "usb", "at": [5.0, -1.4], "size": [7.8, 9], "side": "top"}, {"piece": "chip", "at": [5.4, 11.8], "size": [7, 7]}, {"piece": "button", "at": [6.9, 22.6], "size": 3.4, "name": "RST"},
+            {"piece": "hole", "at": [[1.27, 1.27], [16.51, 1.27], [1.27, 41.91], [16.51, 41.91]], "across": 1.65},
+        ]},
+        "https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf", "https://content.arduino.cc/assets/Nano-reference.zip", usb="usb-mini", end="pin", printed="3V3",
+        fuse="How much 5V gives. Its fuse is for 500 mA, and nurb plans with 400 mA",
+        extra=[("Its logic is 5 V", "https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf", "supported by the chip with UART TTL (5V), I2C (TWI) and SPI.")],
+    )
 
 
 def _pico_on_batteries():
@@ -688,7 +748,7 @@ def _batteries_4():
     )
 
 
-KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.startswith("_") and getattr(make, "__module__", None) == __name__ and name not in ("_on_cable", "_corners", "_order", "_once")}
+KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.startswith("_") and getattr(make, "__module__", None) == __name__ and name not in ("_on_cable", "_corners", "_order", "_once", "_arduino")}
 
 
 # What each costs, in US dollars without shipping, read in the shops on the day below. nurb never asks a shop.
@@ -703,7 +763,7 @@ PRICES = {
 
 def names():
     """The parts nurb knows now: KNOWN without what is still closed."""
-    return [name for name in KNOWN if moving.OPEN or name not in moving.PARTS]
+    return [name for name in KNOWN if (moving.OPEN or name not in moving.PARTS) and (board_arduino.OPEN or name not in board_arduino.PARTS)]
 
 
 NUMBER = r"(?:\b|(?<=SEN)|(?<=FIT))\d{3,}\b(?! ?mm)"
@@ -724,7 +784,7 @@ LONG = {"17261": 150, "17912": 150, "5515": 170, "SG92R": 190}
 
 
 # These are described by hand, with their power, their size and their holes.
-BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspberry_pi_pico_w": "pico_w", "raspberry_pi_pico2": "pico_2", "raspberry_pi_pico2_w": "pico_2_w"}
+BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspberry_pi_pico_w": "pico_w", "raspberry_pi_pico2": "pico_2", "raspberry_pi_pico2_w": "pico_2_w", "arduino_uno": "uno", "arduino_nano": "nano"}
 RADIO = {"pico_w": "pico", "pico_2_w": "pico_2"}  # while nothing may go online, the one with a radio is only another Pico
 
 
@@ -872,7 +932,7 @@ def _pins(piece):
 
 # How far each kind of piece stands out of its board, in mm, and what a part has that differs.
 TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, "usb": 2.7, "shield": 3.3}
-OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Gear motor": {"round": 10.0}, "Wheel": {"round": 0}, "Robot board": {"pins": 8.5, "usb": 3.3}, "Lights": {"box": 1.6}}
+OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Gear motor": {"round": 10.0}, "Wheel": {"round": 0}, "Robot board": {"pins": 8.5, "usb": 3.3}, "Lights": {"box": 1.6}, "Uno": {"usb": 10.9}}
 
 
 # What a body seen from the front has only at its back: the rest of that spot is free, from this height over its back on.

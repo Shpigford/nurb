@@ -475,6 +475,42 @@ def test_a_worker_has_one_thread_when_it_settles_in(shut):
     assert result["error"] is None and engine_run._WORKER.process.pid == pid
 
 
+STARTS = """
+import json, os, socket, subprocess, sys
+secret, work, python, parent = sys.argv[1:]
+def tried(do):
+    try:
+        do()
+        return "done"
+    except OSError as exc:
+        return type(exc).__name__
+print(json.dumps([
+    {"read": tried(lambda: open(secret).read()), "write": tried(lambda: open(secret, "a")), "in a child": subprocess.run([python, "-I", "-S", "-c", f"open({secret!r})"], stderr=subprocess.DEVNULL).returncode and "refused" or "done",
+     "another program": tried(lambda: subprocess.run(["/bin/ls"])), "internet": tried(lambda: socket.create_connection(("127.0.0.1", 9), 1)), "signal": tried(lambda: os.kill(int(parent), 0))},
+    {"its own": tried(lambda: subprocess.run([python, "-I", "-S", "-c", ""], check=True)), "write": tried(lambda: open(work + "/x", "w").close())},
+]))
+"""
+
+
+@pytest.mark.skipif(not sandbox.walled("program"), reason="no walls on this system")
+def test_a_program_behind_walls_starts_only_what_is_in_its_kit(tmp_path):
+    """Python stands in for the kit, because it can say what happened."""
+    secret, work, python = tmp_path / "secret", tmp_path / "work", os.path.realpath(sys.executable)
+    secret.write_text("PLANTED")
+    work.mkdir()
+    done = subprocess.run(sandbox.behind([python, "-I", "-S", "-c", STARTS, str(secret), str(work), python, str(os.getpid())], sys.base_prefix, [], work), cwd=work, env={"TMPDIR": str(work)}, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    refused, works = json.loads(done.stdout)
+    assert "done" not in refused.values() and "ConnectionRefusedError" not in refused.values(), refused
+    assert set(works.values()) == {"done"}, works
+    assert secret.read_text() == "PLANTED"
+
+
+def test_nobody_asks_for_walls_of_a_kind_there_is_none_of():
+    with pytest.raises(ValueError):
+        sandbox.walled("anything")
+
+
 AGENTS = pathlib.Path(__file__).parents[2] / "desktop/src-tauri/src/acp/shut.sb"
 
 

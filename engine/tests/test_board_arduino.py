@@ -134,19 +134,9 @@ def test_a_mac_with_an_apple_chip_has_no_kit_yet(monkeypatch, tmp_path):
 
 def test_somebody_elses_program_is_built_only_inside_walls(monkeypatch, tmp_path):
     monkeypatch.setattr(board_tools, "kit", lambda *a: pytest.fail("nothing is fetched for it"))
-    monkeypatch.setattr(board_arduino, "walled", lambda: False)
+    monkeypatch.setattr(sandbox, "walled", lambda kind: False)
     with pytest.raises(PermissionError):
         build(tmp_path, ours=False)
-
-
-def test_the_walls_go_with_the_ones_around_a_part(monkeypatch):
-    assert board_arduino.walled() == (sys.platform == "darwin")
-    monkeypatch.setattr(sandbox, "walled", lambda: False)
-    assert not board_arduino.walled()
-    # Walls around a part alone aren't enough: this has to start programs, inside walls of its own.
-    monkeypatch.setattr(sandbox, "walled", lambda: True)
-    monkeypatch.setattr(sys, "platform", "linux")
-    assert not board_arduino.walled()
 
 
 def test_mistakes_come_with_their_line_and_without_a_path():
@@ -191,7 +181,7 @@ def test_what_is_wrong_is_said_with_its_line(folder, source, line, says):
     assert said.value.says[0][0] == line and str(folder) not in str(said.value)
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac has these walls yet")
+@pytest.mark.skipif(not sandbox.walled("program"), reason="no walls on this system")
 def test_a_program_cant_read_the_persons_files(folder, tmp_path, monkeypatch):
     secret, rest = tmp_path / "secret.h", "\nvoid setup() {}\nvoid loop() {}\n"
     secret.write_text("// hunter2\n")
@@ -201,18 +191,21 @@ def test_a_program_cant_read_the_persons_files(folder, tmp_path, monkeypatch):
             build(folder, how + rest, ours=False)
         assert "hunter2" not in str(said.value) and str(tmp_path) not in str(said.value)
     # It is the walls that stop it, and nothing else that is wrong with these programs.
-    monkeypatch.setattr(board_arduino, "walled", lambda: False)
+    monkeypatch.setattr(sandbox, "walled", lambda kind: False)
     assert build(folder, ways[0] + rest).image and build(folder, ways[1] + rest).image
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac has these walls yet")
+@pytest.mark.skipif(not sandbox.walled("program"), reason="no walls on this system")
 def test_the_kit_starts_nothing_else_and_writes_nowhere_else(folder, tmp_path):
     kit, core = board_tools.kit("avr-gcc", folder), board_tools.kit("arduino-core", folder)
     work = tmp_path / "kept/work"
     work.mkdir(parents=True)
-    walls = ["/usr/bin/sandbox-exec", "-p", board_arduino._walls(kit, core, work)]
     (work / "a.c").write_text("int main(){}\n")
-    run = lambda *words: subprocess.run([*walls, *map(str, words)], cwd=work, capture_output=True, env={"TMPDIR": str(work)}).returncode  # noqa: E731
+    run = lambda *words: subprocess.run(sandbox.behind([*map(str, words)], kit, [core, work.parent], work), cwd=work, capture_output=True, env={"TMPDIR": str(work)}).returncode  # noqa: E731
     assert run(kit / "bin/avr-gcc", "-mmcu=atmega328p", "-c", "a.c", "-o", work / "a.o") == 0 and (work / "a.o").exists()
     assert run(kit / "bin/avr-gcc", "-mmcu=atmega328p", "-c", "a.c", "-o", tmp_path / "b.o") and not (tmp_path / "b.o").exists()
+    size = work / "avr-size"
+    size.write_bytes((kit / "bin/avr-size").read_bytes())
+    size.chmod(0o755)
+    assert run(kit / "bin/avr-size", work / "a.o") == 0 and run(size, work / "a.o"), "only from the kit"
     assert run("/bin/ls", "/") and run(kit / "bin/avr-objcopy", "-I", "binary", "-O", "ihex", "/etc/hosts", work / "hosts.hex")
