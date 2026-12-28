@@ -23,18 +23,22 @@ on:
       - "engine/tests/test_ready_parts.py"
       - ".github/workflows/boards.yml"
   pull_request:
+    types: [opened, reopened, synchronize, closed]
     paths: *paths
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
+# ref of a merged pull request is main.
 concurrency:
-  group: boards-${{ github.ref }}
-  cancel-in-progress: true
+  group: boards-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plants:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

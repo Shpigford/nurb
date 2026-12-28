@@ -1,6 +1,6 @@
 name: windows
 
-# A pull request runs the Windows checks only, about five minutes. The installer (signing tool install plus a release build, another seven) is built on main, where release.sh picks it up, or by hand.
+# Windows machines are few, so our own pull requests run this only with the label full-round. The installer (signing tool install plus a release build, another seven minutes) is built by hand, and on main while its version isn't released yet. release.sh picks it up there.
 on:
   push:
     branches: [main]
@@ -11,7 +11,9 @@ on:
       - "package*.json"
       - "site/can-do.json"
       - ".github/workflows/windows.yml"
+      - ".github/scripts/plan.sh"
   pull_request:
+    types: [opened, reopened, synchronize, labeled, closed]
     paths:
       - "desktop/**"
       - "engine/**"
@@ -19,19 +21,43 @@ on:
       - "package*.json"
       - "site/can-do.json"
       - ".github/workflows/windows.yml"
+      - ".github/scripts/plan.sh"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
+# ref of a merged pull request is main.
 concurrency:
-  group: windows-${{ github.ref }}
-  # Never on main: release.sh ships the installer a main push built, so a later
-  # push must not cancel the build of a version bump.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: windows-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      bundle: ${{ steps.plan.outputs.bundle }}
+      native: ${{ steps.plan.outputs.native }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: .github/scripts/plan.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          FULL: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round') }}
+
   windows:
+    needs: plan
+    # Main's checks one at a time, the newest next. A build for a release has a place of its own, so nothing replaces it.
+    concurrency:
+      group: windows-${{ github.event_name == 'pull_request' && github.run_id || needs.plan.outputs.bundle == 'true' && github.sha || 'main' }}
+      cancel-in-progress: false
     runs-on: windows-2022
     timeout-minutes: 60
     env:
@@ -81,11 +107,6 @@ jobs:
       - name: Install the locked Windows Python environment
         working-directory: engine
         run: uv sync --locked --dev --python 3.13
-      # engine.yml runs these, and the rest of the suite, on Windows for every pull request.
-      - name: Test native Windows file locks, worker, serving and exports
-        if: github.event_name != 'pull_request'
-        working-directory: engine
-        run: uv run --no-sync pytest -q tests/test_platform_support.py tests/test_desktop_portability.py tests/test_approval.py tests/test_serve.py::test_second_serve_prints_first_url tests/test_serve.py::test_a_home_keeps_its_token_and_port_across_serves tests/test_serve_read_only.py::test_health_names_the_running_version
       - name: Stage the locked engine and verified uv sidecar
         run: npm run stage --workspace desktop
       - name: Test the native Rust desktop core
@@ -98,7 +119,7 @@ jobs:
         working-directory: desktop/src-tauri
         run: cargo test --locked --target x86_64-pc-windows-msvc credentials::tests::windows_credentials_round_trip_and_delete -- --ignored --exact
       - name: Prepare signing
-        if: github.event_name != 'pull_request' && env.AZURE_CLIENT_ID != ''
+        if: needs.plan.outputs.bundle == 'true' && env.AZURE_CLIENT_ID != ''
         shell: pwsh
         run: |
           cargo install artifact-signing-cli --locked
@@ -114,7 +135,7 @@ jobs:
         run: ./desktop/scripts/signed-copy.test.ps1 -Signed "$env:RUNNER_TEMP/cad/pinned"
       # Nothing to sign is the usual case: the pinned release already signed the same files.
       - name: Sign unsigned CAD binaries
-        if: github.event_name != 'pull_request' && env.NURB_SIGNING != '' && env.NURB_FILES_TO_SIGN != '0'
+        if: needs.plan.outputs.bundle == 'true' && env.NURB_SIGNING != '' && env.NURB_FILES_TO_SIGN != '0'
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
         with:
           azure-tenant-id: ${{ env.AZURE_TENANT_ID }}
@@ -127,7 +148,7 @@ jobs:
       - name: Verify and package the CAD runtime
         shell: pwsh
         run: |
-          $release = "${{ github.event_name }}" -ne "pull_request"
+          $release = "${{ needs.plan.outputs.bundle }}" -eq "true"
           ./desktop/scripts/windows-runtime.ps1 -Step pack -OutputDir "$env:RUNNER_TEMP/cad" -RequireSignatures:$release
       - name: Exercise the desktop runtime installer
         working-directory: desktop/src-tauri
@@ -137,7 +158,7 @@ jobs:
           $env:NURB_HOME = "$env:RUNNER_TEMP/cad/home"
           cargo test --locked --target x86_64-pc-windows-msvc --lib provision::windows_runtime::tests::install_staged_runtime -- --ignored --exact
       - name: Upload Windows CAD runtime
-        if: github.event_name != 'pull_request'
+        if: needs.plan.outputs.bundle == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: nurb-windows-runtime
@@ -145,7 +166,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
       - name: Build Windows installer
-        if: github.event_name != 'pull_request'
+        if: needs.plan.outputs.bundle == 'true'
         working-directory: desktop
         shell: pwsh
         run: |
@@ -155,7 +176,7 @@ jobs:
       # Without the signing secrets too: the reused files are signed already, so nothing
       # before this step would stop an unsigned installer from reaching a release.
       - name: Check the installer is signed
-        if: github.event_name != 'pull_request'
+        if: needs.plan.outputs.bundle == 'true'
         shell: pwsh
         run: |
           $installer = Get-Item desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
@@ -163,7 +184,7 @@ jobs:
           if ($signature.Status -ne "Valid") { throw "$($installer.Name) is not signed: $($signature.StatusMessage)" }
           "Signed by $($signature.SignerCertificate.Subject)"
       - name: Upload Windows installer
-        if: github.event_name != 'pull_request'
+        if: needs.plan.outputs.bundle == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: nurb-windows-x64
