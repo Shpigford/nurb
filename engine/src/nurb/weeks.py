@@ -10,6 +10,7 @@ there are no walls around the process (`sandbox.walled`), only a program that wa
 """
 
 import collections
+import contextlib
 import ctypes
 import functools
 import hashlib

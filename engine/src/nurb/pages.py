@@ -8,6 +8,7 @@ name of anybody. What it reads is kept on this computer for a month, so a maker'
 """
 
 import collections
+import contextlib
 import hashlib
 import http.client
 import ipaddress
