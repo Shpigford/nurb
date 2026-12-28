@@ -27,13 +27,13 @@ The GitHub Actions `android` workflow builds, tests and lints the same target an
 ## Connect
 
 1. Open nurb on your computer and select **Settings > Devices**.
-2. Choose **Connect a phone or computer** and copy its `https://nurb.app/pair#...` link to Android.
-3. Open the link with the Android app or paste it into the connection screen.
+2. Choose **Connect a phone or computer**, which shows squares and a six-letter code under them.
+3. In the app, choose **Connect my computer** and scan the squares, or type the code.
 4. Wait for the computer's name and library to appear on the phone.
 
 Pairing links contain a temporary secret. The Android app validates the complete link and uses the same Noise IK protocol and relay contract as iOS. The relay carries encrypted messages; the paired computer retains the CAD files and AI credentials. Android stores the saved pairing encrypted with a key held by Android Keystore, and backup and device transfer are disabled for app data. Remove the phone in desktop Settings to revoke it.
 
-Android opens a pairing link straight in the app only when `https://nurb.app/.well-known/assetlinks.json` lists the certificate that signed it. An APK you build yourself is signed with your own debug key, which isn't on that list. Pasting a pairing link still works, and supported Android versions can offer the app through the link chooser.
+Android opens a pairing link straight in the app only when `https://nurb.app/.well-known/assetlinks.json` lists the certificate that signed it. An APK you build yourself is signed with your own debug key, which isn't on that list. Scanning in the app and typing the code still work.
 
 ## Tests and device checks
 

@@ -452,7 +452,7 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 40,
-        "description": "What to ask for in the shop, short: \"Soft tube, 30 cm\", \"4 screws, M3 \u00d7 12\"."
+        "description": "What to ask for in the shop, short: \"Soft tube, 6 mm inside\", \"Small screws\". No length and no count that the design still has to decide."
        },
        "note": {
         "type": "string",

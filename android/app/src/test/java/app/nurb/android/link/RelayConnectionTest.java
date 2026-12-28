@@ -80,6 +80,39 @@ public class RelayConnectionTest {
             } finally { connection.close(); }
         }
     }
+    private static PairingCode find(String answer, java.util.concurrent.atomic.AtomicReference<String> request) throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            CompletableFuture<PairingCode> found = CompletableFuture.supplyAsync(() -> {
+                try { return PairingCode.find(new okhttp3.OkHttpClient(), "ws://127.0.0.1:" + server.getLocalPort(), " 7rk-m4q "); }
+                catch (IOException e) { throw new java.util.concurrent.CompletionException(e); }
+            });
+            try (Socket accepted = server.accept()) {
+                accepted.setSoTimeout(5000); request.set(headers(accepted.getInputStream()));
+                accepted.getOutputStream().write(answer.getBytes(StandardCharsets.US_ASCII)); accepted.getOutputStream().flush();
+                return found.get(5, TimeUnit.SECONDS);
+            }
+        }
+    }
+    private static String http(int code, String body) { return "HTTP/1.1 " + code + " X\r\nContent-Length: " + body.length() + "\r\nConnection: close\r\n\r\n" + body; }
+    @Test(timeout = 15000) public void sixLettersFindTheComputerAndOnlyTheirHashIsSent() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<String> asked = new java.util.concurrent.atomic.AtomicReference<>();
+        byte[] key = new byte[32]; key[0] = 9;
+        PairingCode code = find(http(200, "{\"room\":\"" + "0a".repeat(32) + "\",\"key\":\"" + PairingCode.encode(key) + "\"}"), asked);
+        assertTrue(asked.get().startsWith("GET /v1/code HTTP/1.1\r\n"));
+        StringBuilder hash = new StringBuilder();
+        for (byte b : Noise.sha256("nurb-find-17RKM4Q".getBytes(StandardCharsets.US_ASCII))) hash.append(String.format("%02x", b & 255));
+        assertTrue(asked.get().contains("X-Nurb-Code: " + hash)); assertFalse(asked.get().toUpperCase(Locale.ROOT).contains("7RK"));
+        assertEquals(10, code.room[31]); assertArrayEquals(key, code.computerKey);
+        byte[] secret = Noise.sha256("nurb-code-17RKM4Q".getBytes(StandardCharsets.US_ASCII));
+        assertEquals(PairingCode.encode(Noise.sha256("nurb-join-1".getBytes(StandardCharsets.US_ASCII), secret)), code.joinToken());
+    }
+    @Test(timeout = 15000) public void aWrongOrOldCodeSaysSo() {
+        java.util.concurrent.atomic.AtomicReference<String> asked = new java.util.concurrent.atomic.AtomicReference<>();
+        assertTrue(assertThrows(ExecutionException.class, () -> find(http(404, ""), asked)).getCause().getMessage().contains("isn't right"));
+        assertTrue(assertThrows(ExecutionException.class, () -> find(http(429, ""), asked)).getCause().getMessage().contains("Too many tries"));
+        assertTrue(assertThrows(ExecutionException.class, () -> find(http(200, "{\"room\":\"x\"}"), asked)).getCause().getMessage().contains("Can't reach"));
+        for (String no : new String[]{"", "7RKM4", "7RKM4QQ", "O0I1LU", "https://nurb.app/pair#1"}) assertNull(no, PairingCode.tidy(no));
+    }
     private static String headers(InputStream input) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(); int state = 0;
         while (bytes.size() < 16_384) {

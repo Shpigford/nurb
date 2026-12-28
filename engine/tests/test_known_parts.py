@@ -286,3 +286,14 @@ def test_a_step_says_on_which_of_two_the_hole_is_and_names_a_cable_well():
     map_ = Map(circuit.clean(together("pico", ("microphone",))()._nurb_scene.circuit))
     said = [wiring_words.title(map_, n) for n in range(1, len(map_.record["joins"]) + 1)]
     assert "Push the plug of the cable with four pins into the microphone." in said and not any("the hole number" in one for one in said), said
+
+
+def test_the_cable_to_a_far_sensor_is_the_longer_one():
+    @assembly
+    def freezer():
+        pico, button, air = (device(known(name), Box(21, 2, 51), called=name) for name in ("pico", "button", "air"))
+        chain(pico, button, air, far=[air])
+        return [pico, button, air]
+
+    names = [it["name"] for it in circuit.clean(freezer()._nurb_scene.circuit)["devices"].values()]
+    assert [name for name in names if "Small 4-pin cable" in name] == ["Small 4-pin cable, Qwiic or STEMMA QT, 500 mm (SparkFun PRT-17257)"]
