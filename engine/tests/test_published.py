@@ -139,7 +139,7 @@ def within(wanted, got):
         return all(key in got and within(one, got[key]) for key, one in wanted.items())
     if isinstance(wanted, list) and isinstance(got, list):
         return len(wanted) == len(got) and all(map(within, wanted, got))
-    return wanted == got
+    return wanted == got or wanted == "https://" and str(got).startswith(wanted)
 
 
 @pytest.mark.parametrize("race", RACES, ids=[race["race"] for race in RACES])

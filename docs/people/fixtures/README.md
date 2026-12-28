@@ -43,7 +43,7 @@ A list that is refused by itself never gets to its files, so a site can check th
 
 What happens in which order when two things happen at once, and who wins. `who_wins` says it in words. Everybody starts with nothing published. `laptop` and `studio` are two computers of `ann`, `friend` belongs to `tom`, `stranger` isn't signed in, and `older nurb` is one from before projects. There is one old link, `oldLink234`, with the token `secret`.
 
-- `ask` is a request by `by`, `answer` its status, and `has` what the answer has at least (a list in it is as long as the one in the answer). `send` is its body. `list` sends that project's list with the fields in `change`. `yes_to` sends the mark of such a list. `keep` remembers the `id` in the answer, and `{P}` stands for it afterwards. `without` is a path that may not be in the answer's list.
+- `ask` is a request by `by`, `answer` its status, and `has` what the answer has at least (a list in it is as long as the one in the answer, and `"https://"` stands for any address). `send` is its body. `list` sends that project's list with the fields in `change`. `yes_to` sends the mark of such a list. `keep` remembers the `id` in the answer, and `{P}` stands for it afterwards. `without` is a path that may not be in the answer's list.
 - `key` is the `Idempotency-Key`. `as` changes entries of the list by their path. `file` asks for a file of the project `from` at the address it had while it was public.
 - `photo` sends the photo of that project for an "I made this".
 - `my_picture` sends a picture of the project `of` to `PUT /me/picture`, with `answer` and `has` as in `ask`. `keep_picture` in `ask` remembers the `picture` in the answer, and `{F}` stands for it afterwards.

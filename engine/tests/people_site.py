@@ -275,7 +275,7 @@ class Site:
                 no(410, "gone")
             if project["state"] == "hidden" or self.people[project["by"]]["state"] != "fine":
                 no(404, "hidden")
-        out = {"id": project["id"], "state": project["state"], "by": project["by"], "latest": project["public"], "yours": mine, "shown": project["state"] == "public" and self.people[project["by"]]["state"] == "fine"}
+        out = {"id": project["id"], "state": project["state"], "by": {"name": project["by"], "shown": ""}, "latest": project["public"], "yours": mine, "shown": project["state"] == "public" and self.people[project["by"]]["state"] == "fine"}
         if mine:
             waiting = self._waiting(project)
             last = list(project["versions"].values())[-1:] if not waiting else []
@@ -389,7 +389,7 @@ class Site:
         if self.people[project["by"]]["state"] != "fine":
             no(404, "hidden")
         fine = [one for one in self.builds.values() if one["project"] == id and one["state"] == "public" and self.people[one["by"]]["state"] == "fine"]
-        return 200, {"builds": [{"id": one["id"], "by": one["by"], "version": one["version"], "how": one["shown"]["how"], "note": one["shown"]["note"], "shown": "", "photo": bool(photo := one["shown"]["photo"]), "address": photo and f"https://files.example.com/b/{one['id']}/{photo['sha256']}", "on": "2027-01-04"} for one in fine], "next": None}
+        return 200, {"builds": [{"id": one["id"], "by": {"name": one["by"], "shown": ""}, "version": one["version"], "how": one["shown"]["how"], "note": one["shown"]["note"], "photo": (photo := one["shown"]["photo"]) and f"https://files.example.com/b/{one['id']}/{photo['sha256']}", "on": "2027-01-04"} for one in fine], "next": None}
 
     def report(self, who, body, key):
         """From anybody. What it does to a picture is the site's own business, and the answer says whether it can still be seen."""

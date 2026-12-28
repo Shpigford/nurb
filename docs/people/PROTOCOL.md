@@ -270,7 +270,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | Request | Who | Does |
 | :-- | :-- | :-- |
 | `GET /hello` | all | `{"open": true, "publish": true, "min_app": "1.49.0", "say": null}`. The app shows Publish only when `open` is true. No answer counts as not open. `say` is a sentence for a pause |
-| `POST /sign-in/code` | all | `{email}`. A code by email. The answer is the same whether there is an account or not |
+| `POST /sign-in/code` | all | `{email}`. A code by email. The answer is the same whether there is an account or not, only `not_sent` may come when no email can go out. While the site isn't open, the answer is the same for everybody in that case too |
 | `POST /sign-in` | all | `{email, code}`, answers `{session, name}`. `name` is `null` for somebody new |
 | `POST /sign-out` | signed in | `{everywhere}`, true or false |
 | `POST /me/email/codes` | signed in | `{email}`. A code to the new address and one to the old |
@@ -302,7 +302,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 
 | | |
 | :-- | :-- |
-| `id`, `address`, `by` | `by` has the name and the shown name |
+| `id`, `address`, `by` | `by` is `{"name", "shown"}`, the name and the shown name, which can be empty. It is the same wherever somebody is named |
 | `state` and `shown` | `shown` is true only when others can see it right now. The app says "Public" by `shown` and never by `state`: a stopped person's project is `public` and not shown |
 | `version` and `latest` | the version this answer is about, and the newest public one. `origins` and `from` take `version` |
 | `list` | that version's list, with only what the site knows |
@@ -423,8 +423,8 @@ Whoever published the project can report it, and can't change or remove it.
 | Field | |
 | :-- | :-- |
 | `id`, `version`, `how`, `note` | as above, in the words that passed last |
-| `by` and `shown` | the name of whoever made it, and the name they show, which can be empty. Both are texts here |
-| `photo` and `address` | whether there is a photo to see, true or false, and the address of that photo, or `null`. When the site has hidden the photo, the words stay |
+| `by` | whoever made it, `{"name", "shown"}` as in a project |
+| `photo` | the address of the photo, or `null`. When the site has hidden the photo, the words stay |
 | `on` | the day it was first said, like `2027-01-04`. A change doesn't move it |
 
 `next` leads to the ones after these and is `null` at the end.
