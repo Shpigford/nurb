@@ -123,7 +123,7 @@ def _runs(tree):
     """Each runs(board, name) in a design, as the node that names the program."""
     for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
         if (call.func.id if isinstance(call.func, ast.Name) else getattr(call.func, "attr", None)) == "runs":
-            yield from [*call.args[1:2], *(k.value for k in call.keywords if k.arg not in ("board", "device"))]
+            yield from [*call.args[1:2], *(k.value for k in call.keywords if k.arg in ("program", None))]
 
 
 def run_by(source, name):
@@ -180,6 +180,14 @@ def set_apart(name, row_id):
 def twins(name, names):
     """The other versions of this program that another computer made under the same name."""
     return sorted(n for n in names if re.fullmatch(rf"{re.escape(name)}_[0-9a-f]{{8}}", n))
+
+
+def _only_looks(tree):
+    """Whether all it wants from `supervisor` is to know if a computer is there, as what drives has to. Any other way to write it counts as more."""
+    said = ast.unparse(tree)
+    for fine, left in ((r"from supervisor import runtime$", ""), (r"^(\s*import (?:.*, )?)supervisor(?=,|$)", r"\1"), (r"\b(supervisor\.)?runtime\.(usb|serial)_connected\b", "")):
+        said = re.sub(fine, left, said, flags=re.M)
+    return not re.search(r"\b(supervisor|runtime)\b", said)
 
 
 def imports(source):
@@ -401,7 +409,7 @@ def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=
             trees.append(tree)
         if piece and "wifi" in absent:
             say("fail", "no_radio", f"A {called(board)} has no Wi-Fi. Take a board that has it, like a Pico W.")
-        if brings & {"storage", "supervisor"}:
+        if "storage" in brings or "supervisor" in brings and not _only_looks(tree):
             say("warn", "touches_drive", f"{one}.py can lock or restart the board.")
         modes = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and "WatchDogMode" in {getattr(n.value, "id", None), getattr(n.value, "attr", None)}}
         if can == "RAISE" and "RESET" in modes:

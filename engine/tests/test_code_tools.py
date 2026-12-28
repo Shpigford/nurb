@@ -64,6 +64,12 @@ def test_the_plant_fits_its_wires():
     ("def color(value):", "def color(value:", [("fail", "code_broken")]),
     ("import wiring", "import usb_hid\nimport wiring", [("fail", "acts_as_keyboard")]),
     ("import wiring", "import storage, wiring", [("warn", "touches_drive")]),
+    ("import wiring", "import supervisor, wiring\nplugged = supervisor.runtime.usb_connected", []),
+    ("import wiring", "from supervisor import runtime\nimport wiring\nplugged = runtime.usb_connected", []),
+    ("import wiring", "import supervisor, wiring\nplugged = supervisor.runtime.usb_connected\nsupervisor.reload()", [("warn", "touches_drive")]),
+    ("import wiring", "import supervisor, wiring\nother = supervisor.runtime", [("warn", "touches_drive")]),
+    ("import wiring", "from supervisor import reload\nimport wiring", [("warn", "touches_drive")]),
+    ("import wiring", "import supervisor as s, wiring\ns.reload()", [("warn", "touches_drive")]),
     ("WatchDogMode.RAISE", "WatchDogMode.RESET", [("fail", "watchdog_reset")]),
     ("import wiring", "from wiring import *", [("fail", "not_wired")]),
 ])

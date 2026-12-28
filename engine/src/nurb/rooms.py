@@ -138,7 +138,7 @@ def tell(ran, most):
         if case == "quiet" and room["quiet"] is not None:
             until = max((at + long for runs in turned.values() for at, long in runs), default=0)
             if until > room["quiet"] + LETS:
-                wrong("drove_blind", f"it still drove {_seconds(until - room['quiet'])} after its sensor went silent. Without it, it has to stand still.")
+                wrong("drove_blind", f"it drove {_seconds(until - room['quiet'])} after its sensor had gone silent. Without it, it has to stand still.")
         if room["senses"] and case in ("open", "wall") and room["into"] > 0.2:
             wrong("into_wall", f"{_in(case)}, it drove against the wall, and its sensor had seen it.", "warn")
         for at, kind, why in one["stops"][:1]:
