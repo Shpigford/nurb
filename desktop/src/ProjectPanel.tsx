@@ -1,12 +1,10 @@
-import { useState } from "react";
-import WindowControls, { drawsWindowControls } from "./WindowControls";
-import { isMac } from "./platform";
+import { useState, type ReactNode } from "react";
+import WindowControls, { drawsWindowControls, TrafficLights } from "./WindowControls";
 import {
   Button,
   FloatingHeader,
   HeaderCell,
   HeaderDivider,
-  HeaderStack,
   Icon,
   PanelStrip,
   Stage,
@@ -46,12 +44,15 @@ export default function ProjectPanel({
   projectId,
   name,
   onHome,
+  tabs,
   onClose,
   onAsk,
 }: {
   projectId: string;
   name: string;
   onHome: () => void;
+  /** What is open, the same cells as on every other screen. */
+  tabs: ReactNode;
   onClose: () => void;
   /** Opens `part` with `text` waiting in its chat's composer, never sent for the person. */
   onAsk: (part: string, text: string) => void;
@@ -81,21 +82,12 @@ export default function ProjectPanel({
           end={drawsWindowControls ? <WindowControls /> : undefined}
           cells={
             <>
-              {isMac ? <><div className="h-full w-[92px] shrink-0" data-tauri-drag-region /><HeaderDivider /></> : null}
+              <TrafficLights />
               <HeaderCell>
                 <Lockup onNavigate={onHome} />
               </HeaderCell>
               <HeaderDivider />
-              <button
-                type="button"
-                onClick={onClose}
-                className="chrome text-label flex h-full items-center gap-2 px-4 text-muted transition-colors hover:text-ink"
-              >
-                <Icon name="chevron-left" />
-                Back
-              </button>
-              <HeaderDivider />
-              <HeaderStack label="Project" value={name} />
+              {tabs}
             </>
           }
         />
@@ -104,7 +96,19 @@ export default function ProjectPanel({
       <div className="flex min-h-0 flex-1">
         <div className="panel mx-auto flex max-h-full w-full max-w-[640px] flex-col overflow-hidden">
           <PanelStrip
-            label="Project"
+            label={
+              <span className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="-ml-1.5 flex h-7 items-center gap-2 rounded-[3px] px-1.5 font-medium text-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+                >
+                  <Icon name="chevron-left" />
+                  Back
+                </button>
+                {`${name}, settings`}
+              </span>
+            }
             trailing={
               system ? `${partsLabel(partCount)} · ${files.length === 1 ? "1 shared file" : `${files.length} shared files`}` : undefined
             }

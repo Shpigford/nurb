@@ -22,24 +22,23 @@ export type TabView = {
 
 export type HeaderTabsProps = {
   tabs: TabView[];
-  // The tab on screen, or null while the library is.
+  // The tab on screen, or null while no part or project is.
   active: number | null;
-  onLibrary: () => void;
   onSelect: (index: number) => void;
   onClose: (index: number) => void;
   onNewPart: () => void;
   onRename: (index: number, name: string) => void;
 };
 
-// The active cell carries the same accent rule the library cell always has.
+// The accent rule under the tab on screen.
 const Rule = () => <span className="absolute inset-x-0 bottom-0 h-0.5 bg-accent" />;
 
 /**
- * What is open, as cells of the floating header: the library, one cell per part on
+ * What is open, as cells of the floating header: one cell per part on
  * its own or per project, then a new part. Each cell ends in a divider, like every other header cell. Tabs
  * past the bar's width scroll, and a fade marks each side that has more.
  */
-export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose, onNewPart, onRename }: HeaderTabsProps) {
+export default function HeaderTabs({ tabs, active, onSelect, onClose, onNewPart, onRename }: HeaderTabsProps) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const dark = useIsDark();
   const strip = useRef<HTMLDivElement>(null);
@@ -70,8 +69,21 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
   }, []);
   useEffect(measure, [tabs.length]);
 
-  // The tab on screen is never the one scrolled out of sight.
-  useEffect(() => showActive.current(), [active, tabs.length]);
+  // The tab on screen is never the one scrolled out of sight, until somebody scrolls the tabs themselves.
+  const byHand = useRef(false);
+  useEffect(() => {
+    byHand.current = false;
+    showActive.current();
+  }, [active, tabs.length]);
+  const onHand = () => {
+    byHand.current = true;
+  };
+  const onScroll = () => {
+    measure();
+    // While a part loads, the buttons beside the tabs go and come back, sometimes within one frame. The
+    // tabs lose their place in it, and no size has changed for the observer to see.
+    if (!byHand.current) showActive.current();
+  };
 
   const fade = (edge: string) => `transparent, black ${edge}`;
   const mask =
@@ -81,24 +93,11 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
 
   return (
     <div role="tablist" aria-label="Open parts and projects" className="flex h-full min-w-0 shrink items-stretch">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={active === null}
-        title={`Library (${shortcut("[")})`}
-        onClick={onLibrary}
-        className={clsx(
-          "chrome relative flex h-full shrink-0 items-center px-4 transition-colors",
-          active === null ? "text-ink" : "text-muted hover:text-ink",
-        )}
-      >
-        <span className="text-label">Library</span>
-        {active === null ? <Rule /> : null}
-      </button>
-      <HeaderDivider />
       <div
         ref={strip}
-        onScroll={measure}
+        onScroll={onScroll}
+        onWheel={onHand}
+        onTouchMove={onHand}
         style={{ maskImage: mask }}
         className="flex min-w-0 items-stretch overflow-x-auto [scrollbar-width:none]"
       >

@@ -27,7 +27,8 @@ export default function Stage({ header, children, className, style, topInset, dr
           the part. 84 is the 16 above the header, its 52 and the 16 below. */}
       {dragRegion ? <div className="fixed inset-x-0 top-0 z-[1] h-[84px]" data-tauri-drag-region /> : null}
       {header}
-      <div className="relative flex min-h-0 flex-1 gap-4">{children}</div>
+      {/* The desktop has a bar on the left of every page and says here how much room it takes. */}
+      <div className="relative ml-[var(--side-bar,0px)] flex min-h-0 flex-1 gap-4">{children}</div>
     </div>
   )
 }

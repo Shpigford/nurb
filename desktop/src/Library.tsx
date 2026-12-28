@@ -3,8 +3,8 @@ import { libraryIdeas, type LibraryIdeas } from "@nurb/workbench/libraryIdeas";
 import { ConnectDialog } from "./Printers";
 import Tools from "./Tools";
 import { useOwned } from "@nurb/workbench/useOwned";
-import { isMac, shortcut } from "./platform";
-import WindowControls from "./WindowControls";
+import { shortcut } from "./platform";
+import WindowControls, { TrafficLights } from "./WindowControls";
 import { haveOf, knownOf, reachOf, tickedOf, tickedReach } from "@nurb/workbench/starterPicks";
 import { usePrinters } from "@nurb/workbench/printerStatus";
 import { answered, NOTHING, saveTools, unsaved } from "@nurb/workbench/toolsDraft";
@@ -130,8 +130,6 @@ type Props = {
   onOpenProject: (id: string, name: string) => void;
   /** The library and the open parts, the same cells the workspace header carries. */
   tabs: ReactNode;
-  syncProblem?: boolean;
-  onSettings: () => void;
   /** Opens Settings on the printers. */
   onPrinters: () => void;
 };
@@ -166,8 +164,6 @@ export default function Library({
   onPartRenamed,
   onOpenProject,
   tabs,
-  syncProblem = false,
-  onSettings,
   onPrinters,
 }: Props) {
   const [confirm, setConfirm] = useState<Removal | null>(null);
@@ -419,7 +415,7 @@ export default function Library({
       dragRegion
       start={
         <>
-          {isMac ? <><div className="h-full w-[92px] shrink-0" data-tauri-drag-region /><HeaderDivider /></> : null}
+          <TrafficLights />
           <HeaderCell>
             <Lockup onNavigate={onHome} />
           </HeaderCell>
@@ -428,9 +424,10 @@ export default function Library({
         </>
       }
       end={
-        <div className="flex h-full items-center">
+        // The tabs scroll, so they are what gives way in a narrow window.
+        <div className="flex h-full shrink-0 items-center">
           <div className="flex h-full items-center gap-2 px-3">
-          <label className="flex h-9 w-[230px] items-center gap-2 rounded-[3px] border border-line bg-ground px-2.5 focus-within:border-panel-edge">
+          <label className="flex h-9 w-[200px] items-center gap-2 rounded-[3px] border border-line bg-ground px-2.5 focus-within:border-panel-edge">
             <Icon name="search" className="shrink-0 text-faint" />
             <input
               ref={searchRef}
@@ -463,19 +460,6 @@ export default function Library({
           >
             <span className="min-w-0 truncate">New part</span>
           </Button>
-          </div>
-          <div className="flex h-full w-[53px] items-center justify-center border-l border-line">
-            <div className="relative">
-              <IconButton
-                icon="gear"
-                label={syncProblem ? "Settings, sync needs attention" : "Settings"}
-                title={syncProblem ? `Sync needs attention (${shortcut(",")})` : `Settings (${shortcut(",")})`}
-                onClick={onSettings}
-              />
-              {syncProblem ? (
-                <span className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-fail" />
-              ) : null}
-            </div>
           </div>
           <WindowControls />
         </div>
@@ -733,14 +717,14 @@ export default function Library({
               onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
               // Scrolled, the cards fade out under the count instead of being cut on a line.
               className={clsx(
-                "min-h-0 flex-1 overflow-y-auto pt-1 pr-4 pb-4",
+                "@container min-h-0 flex-1 overflow-y-auto pt-1 pr-4 pb-4",
                 scrolled && "[mask-image:linear-gradient(to_bottom,transparent,black_20px)]",
               )}
             >
               {shown.length === 0 ? (
                 <NothingMatches query={query} onAsk={ask} />
               ) : (
-                <div className="grid grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 gap-4 @min-[640px]:grid-cols-3 @min-[1000px]:grid-cols-4">
                   {/* A deleted card leaves a hole its neighbours close, so the grid
                       is the same grid before and after rather than a new one. */}
                   <AnimatePresence initial={false}>
