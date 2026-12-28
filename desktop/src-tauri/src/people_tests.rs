@@ -155,6 +155,24 @@ async fn only_a_clear_yes_counts_as_open() {
     assert_eq!(screen["fields"][0]["name"], "email", "no code is on its way");
 }
 
+/// What the site says about a code that it doesn't send stands on the screen as it came.
+#[tokio::test]
+async fn a_code_that_is_not_sent_says_why() {
+    let sentences = [
+        (403, "not_listed", "This is a test site. It only knows a few addresses."),
+        (503, "not_sent", "The email couldn't be sent. Please try again in a few minutes."),
+        (429, "too_many", "That's a lot of codes over one connection. It works again at 3:40 PM."),
+    ];
+    for (status, code, says) in sentences {
+        let no = || (status, json!({ "code": code, "error": says }));
+        let (people, _, _dir) = site(vec![no(), no()]);
+        let (screen, step) = press(&people, Step::Email, "send", json!({ "email": "maya@example.com" })).await.unwrap();
+        assert!(matches!(step, Step::Email) && screen["problem"] == says && screen["fields"][0]["value"] == "maya@example.com", "{code}");
+        let (screen, _) = press(&people, Step::Code { email: "maya@example.com".into() }, "again", json!({})).await.unwrap();
+        assert_eq!(screen["problem"], says);
+    }
+}
+
 #[tokio::test]
 async fn a_session_goes_to_its_own_site_only_and_ends_when_the_site_says_so() {
     let (people, heard, dir) = site(vec![(302, json!({})), (401, json!({ "code": "signed_out" }))]);

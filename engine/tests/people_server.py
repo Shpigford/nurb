@@ -22,6 +22,12 @@ from urllib.parse import parse_qs, urlsplit
 from people_site import Answer, Site, no
 
 NAME = re.compile(r"(?=.{3,20}$)[a-z][a-z0-9]*(-[a-z0-9]+)*")
+# An address that starts like this gets that answer instead of a code.
+NOT_SENT = {
+    "listed": (403, "not_listed", "This is a test site. It only knows a few addresses."),
+    "sent": (503, "not_sent", "The email couldn't be sent. Please try again in a few minutes."),
+    "many": (429, "too_many", "That's a lot of codes over one connection. It works again at 3:40 PM."),
+}
 HELD = {"nasa", "nurb", "admin"}
 
 
@@ -41,6 +47,9 @@ class Accounts(Site):
             case "POST", "/sign-in/code":
                 if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", to := body["email"].lower()):
                     no(400, "email", error="That doesn't look like an email address.")
+                for name, (status, code, says) in NOT_SENT.items():
+                    if to.startswith(name + "@"):
+                        no(status, code, error=says)
                 self.codes[to] = {"code": f"{secrets.randbelow(10**6):06}", "tries": 5}
                 print(f"code for {to}: {self.codes[to]['code']}", flush=True)
                 return 200, {"ok": True}

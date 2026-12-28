@@ -1,7 +1,7 @@
 import clsx from "clsx"
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { Button, formatBbox, Icon, SegmentedControl } from "@nurb/ui"
+import { Button, formatBbox, Icon, SegmentedControl, useIsDark } from "@nurb/ui"
 import {
   addPublishPhoto, fetchPagePlan, fetchPublishable, fetchPublishWords, keepPublishWords, lookInto, packPublication, publicPicture, publishPhoto,
   type Exposed, type PagePlan, type Publishable, type PublishFile, type PublishWords,
@@ -39,6 +39,9 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
   onMake?: () => void
   onLeave: () => void
 }) {
+  // The library's drawing has a pool of shade under it, which is another one on a dark page.
+  const shade = useIsDark() ? "&theme=dark" : ""
+  const drawing = picture && picture + shade
   const [words, setWords] = useState<PublishWords | null>(null)
   const [found, setFound] = useState<Exposed[]>([])
   const [ready, setReady] = useState<Publishable | null>(null)
@@ -166,7 +169,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
           <button type="button" onClick={onLeave} className="chrome flex items-center gap-1.5 rounded-[2px] text-[13px] leading-5 text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"><Icon name="xmark" />Leave</button>
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3.5">
-          {before && words ? <Compared partId={partId} before={before} words={words} ready={ready} picture={picture} size={size} onNews={(news) => change({ news })}>{fields}</Compared> : fields}
+          {before && words ? <Compared partId={partId} before={before} words={words} ready={ready} picture={drawing} size={size} onNews={(news) => change({ news })}>{fields}</Compared> : fields}
         </div>
       </section>
 
@@ -181,7 +184,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
           </p>
         )}
         <Preview wide={wide}>
-          <PublishedPage partId={partId} wide={wide} words={words ?? {}} by={by} ready={ready} plan={plan} unit={unit} picture={picture ? <img src={picture} alt="" className="max-h-[260px] max-w-full object-contain" /> : null} />
+          <PublishedPage partId={partId} wide={wide} words={words ?? {}} by={by} ready={ready} plan={plan} unit={unit} picture={drawing ? <img src={drawing} alt="" className="max-h-[260px] max-w-full object-contain" /> : null} />
         </Preview>
       </section>
 

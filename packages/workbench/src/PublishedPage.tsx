@@ -50,7 +50,7 @@ export default function PublishedPage({ partId, wide, words, by, ready, plan, pi
       <div className="my-6 grid min-h-[200px] place-items-center">{photo ? <img src={publishPhoto(partId, photo)} alt="" className="w-full rounded-[8px]" /> : picture}</div>
       {words.about?.trim() ? <p className="text-[17px] leading-[26px] break-words whitespace-pre-wrap text-ink-soft">{words.about.trim()}</p> : null}
       <div className="mt-6 grid grid-cols-2 gap-2.5">
-        <span className="grid h-[52px] place-items-center rounded-[4px] bg-accent text-[16px] font-semibold text-on-accent">Download the files</span>
+        <span className={clsx("grid h-[52px] place-items-center rounded-[4px] bg-accent", wide ? "text-[14px]" : "text-[16px]", "font-semibold text-on-accent")}>Download the files</span>
         <span className="grid h-[52px] place-items-center rounded-[4px] border border-panel-edge bg-ground text-[16px] font-semibold text-ink">Open in nurb</span>
         <p className="text-[14px] leading-5 text-ink-soft">{pdfs ? `${pdfs === 1 ? "One PDF" : `${pdfs} PDFs`} to print. ` : ""}Free, and no account.</p>
         <p className="text-[14px] leading-5 text-ink-soft">{ready?.kind === "fixed" ? "As a fixed shape, in a free app for your computer." : "To change it first, in a free app for your computer."}</p>
