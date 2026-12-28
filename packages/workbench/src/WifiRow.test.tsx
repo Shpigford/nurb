@@ -52,7 +52,7 @@ const press = (name: string) => userEvent.click(screen.getByRole("button", { nam
 it("asks the phone first, and the window comes by itself once it said yes", async () => {
   const { rerender } = render(<Page />)
   expect(await screen.findByText("Your alarm is plugged in.")).toBeInTheDocument()
-  expect(screen.getByText("nurb asks for your Wi-Fi in a window of its own.")).toBeInTheDocument()
+  expect(screen.getByText("nurb asks for your Wi-Fi next.")).toBeInTheDocument()
   await press("Put it on the board")
   expect(await screen.findByText("Your phone has a question for you.")).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Waiting for your phone…" })).toBeDisabled()
@@ -63,7 +63,8 @@ it("asks the phone first, and the window comes by itself once it said yes", asyn
   rerender(<Page at={door({ things: [thing({ project: "p2", yes: ["Sam’s iPhone"] })] })} />)
   expect(did).toHaveLength(1)
   rerender(<Page at={door({ things: [thing({ yes: ["Sam’s iPhone"] })] })} />)
-  expect(await screen.findByText("Look at the small window.")).toBeInTheDocument()
+  // The app's modal lies over the page, and the step behind it is as it was.
+  expect(await screen.findByText("Your alarm is plugged in.")).toBeInTheDocument()
   expect(did).toEqual(["ask p1 pico", "wifi p1 pico"])
   await act(async () => close())
   await waitFor(() => expect(screen.getByRole("button", { name: "Put it on the board" })).toBeEnabled())
@@ -78,7 +79,7 @@ it("goes back to the one that worked, and opens the window for its last press", 
   expect(await card.findByText("Your phone has a question for you.")).toBeInTheDocument()
   expect(card.queryByRole("button", { name: "Go back to the one that worked" })).toBeNull()
   rerender(<Page at={door({ things: [thing({ yes: ["Sam’s iPhone"] })] })} />)
-  expect(await card.findByText("Look at the small window.")).toBeInTheDocument()
+  expect(await card.findByRole("button", { name: "Go back to the one that worked" })).toBeInTheDocument()
   expect(did).toEqual(["/back", "ask p1 pico", "wifi p1 pico"])
   await act(async () => close())
 })

@@ -12,7 +12,7 @@ import base64
 import re
 
 AGAIN = "nurb didn’t keep what you typed, so please type all of it again."
-UNPLUG = [["Unplug it when you’re done:", True], [" while it’s plugged in, other programs on this computer could read the password.", False]]
+UNPLUG = [["Unplug it when you’re done:", True], [" programs here could read it.", False]]
 OF = re.compile(r"\b(for|with|of|that|which|in|on|at|by|to|from|and)\b", re.I)
 SMALL = re.compile(r"[A-Z]?[a-z’'-]+")
 FAST = re.compile(r"[ _-]*\(?(5|5\s*g|5\s*ghz)\)?$", re.I)
@@ -84,10 +84,15 @@ def ask(title, hosts, network="", heard=(), messages=False, stranger=False, boar
         "title": f"Connect your {whole} to your Wi-Fi", "picture": _picture(title, "to_board", board),
         "fields": [name, _password("Its password", (wrong or {}).get("password")), *(_own(word, question, (wrong or {}).get(word)) for word, question in (asks or {}).items())],
         "after": [
-            _line(_bold("Somebody else wrote its program."), " It can read the password and send it on.") if stranger else _line(_bold(f"{'All of this' if asks else 'The password'} stays on the {it},"), " not in nurb or the chat."),
-            _goes(it, hosts, only and not stranger),
+            *([_line(_bold("Somebody else wrote its program."), " It can read the password and send it on."), _goes(it, hosts, False)] if stranger else [_stays(it, hosts, only, asks)]),
             UNPLUG],
         "buttons": [NOT_NOW, _button("connect", "Connect it to my Wi-Fi", "accent")], "working": _trying(title, board)}
+
+
+def _stays(it, hosts, only, asks):
+    """Where the password is and whom the thing talks to. What else it asks for, like a town for its weather, is there to be sent."""
+    more = f" and sends {'your answer' if len(asks) == 1 else 'your answers'} there" if asks else ""
+    return _line(_bold(f"The password stays on the {it},"), f" which {'only ' if only else ''}talks to {_listed(hosts)}{more}.")
 
 
 def _goes(it, hosts, only):

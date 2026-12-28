@@ -326,7 +326,7 @@ function onTheDesk(board: BoardState | null, putting: boolean, circuit: Circuit 
     case "old_python":
       return { big: `The ${name} needs an update first.`, small: board.loses ? `${GONE} Make sure that it really is a ${name}.` : "nurb first saves a copy of what is on it. It restarts in between.", ...put(goesOnline(board) ? PUT : "Update, then put it on") }
     case "ready":
-      if (goesOnline(board) && !board.theirs) return { big: `Your ${board.called?.[1] ?? "board"} is plugged in.`, small: "nurb asks for your Wi-Fi in a window of its own.", ...put() }
+      if (goesOnline(board) && !board.theirs) return { big: `Your ${board.called?.[1] ?? "board"} is plugged in.`, small: "nurb asks for your Wi-Fi next.", ...put() }
       if (board.theirs) return { big: "There’s other code on this board.", small: "nurb first saves a copy of it on this computer.", ...put("Save it, then put mine on") }
       return { big: `The ${name} is here.`, small: "There’s nothing to install.", ...put() }
     case "other_project":

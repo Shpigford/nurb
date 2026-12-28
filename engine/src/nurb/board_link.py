@@ -960,7 +960,7 @@ class Desk:
         if typed and program != typed.program:
             raise Trouble("changed", "The program has changed since you said yes to it, so nurb kept it off the board. Close this and start again.")
         if program["private"] and not typed:
-            raise Trouble("private", "This goes on a Wi-Fi, so nurb asks for that in a window of its own.")
+            raise Trouble("private", "This goes on a Wi-Fi, so only the nurb app can put it on, where the person types the password.")
         return program
 
     def _put(self, project, device, board, program, kind, backup, say, heard, typed):

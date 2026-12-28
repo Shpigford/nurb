@@ -235,9 +235,9 @@ const typed = () => Object.fromEntries([...new FormData(form)].map(([name, value
 
 /** Puts a screen up. The window becomes as high as it is. */
 function put(screen: Screen, buttons: HTMLButtonElement[], moves = false) {
-  form.className = screen.account ? "account" : "";
+  form.className = screen.account ? "panel account" : "panel";
   form.replaceChildren(
-    el("h1", {}, screen.title),
+    el("h1", { id: "title" }, screen.title),
     ...(screen.picture ? [pictured(screen.picture, moves)] : []),
     ...(screen.card ? [who()] : []),
     ...(screen.before?.length ? [lines(screen.before)] : []),
@@ -250,19 +250,8 @@ function put(screen: Screen, buttons: HTMLButtonElement[], moves = false) {
   ready();
 }
 
-/** What a system counts in besides the page, like its title bar: found once, by what the page really got. */
-let besides = 0;
-async function fit() {
-  const high = () => Math.ceil(form.getBoundingClientRect().height);
-  for (let tries = 0; tries < 2; tries++) {
-    await invoke("private_high", { high: high() + besides });
-    await new Promise((done) => setTimeout(done, 60));
-    if (innerHeight === high()) return;
-    besides += high() - innerHeight;
-  }
-}
-// Its words can take another line once the font is there, which is after the first look.
-new ResizeObserver(() => void fit()).observe(form);
+// The window is as high as the card would like to be. Its words can take another line once the font is there.
+new ResizeObserver(() => void invoke("private_high", { high: form.scrollHeight + 2 })).observe(form);
 function ready() {
   const words = typed();
   const empty = inputs().some((field) => !words[field.name]?.trim() || (field.inputMode === "numeric" && words[field.name].length < field.maxLength));
@@ -312,7 +301,15 @@ const theme = () => (document.documentElement.dataset.theme = dark.matches ? "da
 dark.addEventListener("change", theme);
 theme();
 form.addEventListener("submit", (event) => event.preventDefault());
-document.addEventListener("keydown", (event) => event.key === "Escape" && leave());
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") return leave();
+  if (event.key !== "Tab") return;
+  // Tab goes round in here, as in every other modal.
+  const stops = [...form.querySelectorAll<HTMLElement>("input, button, [tabindex]")].filter((one) => !(one as HTMLInputElement).disabled && one.offsetParent);
+  const at = stops.indexOf(document.activeElement as HTMLElement);
+  const last = event.shiftKey ? 0 : stops.length - 1;
+  if (stops.length && (at < 0 || at === last)) (event.preventDefault(), stops[event.shiftKey ? stops.length - 1 : 0].focus());
+});
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 
 invoke<Shows>("private_shows").then(show, over);
