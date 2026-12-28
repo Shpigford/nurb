@@ -56,6 +56,14 @@ def no_real_boards(monkeypatch):
     monkeypatch.setattr(board_finding, "ports", lambda: [])
 
 
+@pytest.fixture(autouse=True)
+def no_real_pages(monkeypatch):
+    """A design names the pages its numbers come from, and nurb opens them. The suite never goes online."""
+    from nurb import pages
+
+    monkeypatch.setattr(pages, "_bytes", lambda url: (_ for _ in ()).throw(OSError("no page is opened in a test")))
+
+
 def pytest_addoption(parser):
     parser.addoption("--installed-slicers", action="store_true", help="Run integration tests that launch installed slicers")
 

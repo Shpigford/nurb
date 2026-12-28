@@ -167,7 +167,6 @@ def test_a_build_that_fails_keeps_the_wiring_of_the_shape_on_screen(conn, tmp_pa
 
 def test_links_are_opened_only_when_somebody_here_wrote_or_approved_them(conn, tmp_path, monkeypatch):
     opened, heard = [], []
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     monkeypatch.setattr(pages, "read", lambda url: opened.append(url) or "It needs 3 V and draws 100 mA. " * 9)
     monkeypatch.setattr(db, "listeners", [lambda *event: heard.append(event)])
     design = """from nurb import *
@@ -214,15 +213,11 @@ def test_a_design_without_electronics_says_nothing(tmp_path):
     assert found["error"] is None and not {"_circuit", "circuit", "making"} & found["stats"].keys()
 
 
-def test_agents_hear_of_it_only_when_it_is_on(conn, monkeypatch):
+def test_agents_hear_of_it_and_the_words_for_it_stay_an_import_of_their_own():
     import nurb
     from nurb import electronics
 
-    monkeypatch.delenv("NURB_ELECTRONICS", raising=False)
-    assert "electronics" not in guide.topics() and "nurb.electronics" not in guide.text()
-    assert mcp_server.dispatch(conn, "read_guide", {"topic": "electronics"}, BASE).is_error
     assert not {"device", "io", "out", "back", "need"} & set(nurb.__all__)
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     assert "- electronics:" in guide.index()
     text = guide.topic_text("electronics")
     assert "wire(a, b, color" in text  # its own, and not the wire of build123d

@@ -18,11 +18,6 @@ FINE = {"peak"}  # what a small motor asks for in the moment it starts
 CLUES_OWN = {0x1C, 0x39, 0x44, 0x6A, 0x77}  # what already answers on a CLUE's cable
 
 
-@pytest.fixture(autouse=True)
-def on(monkeypatch):
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
-
-
 def found(design, but=FINE):
     record = circuit.clean(design()._nurb_scene.circuit)
     return [f"{f['severity']} {f['rule']}: {f['plain']}" for f in circuit.check(record)["findings"] if f["rule"] not in but]

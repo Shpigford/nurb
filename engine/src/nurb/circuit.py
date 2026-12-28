@@ -11,7 +11,6 @@ The record: {"devices": {called: {"name", "pins": {pin: {"does", ...}}, "sources
 
 import json
 import math
-import os
 import re
 
 from . import own_words, part_face, programs, quotes
@@ -50,12 +49,6 @@ EFFICIENT = 0.85  # of the power that goes into a converter comes out
 FEWEST_OHMS, MOST_OHMS = 700, 20000
 WARM = 0.5  # W a small regulator turns into heat for what is wired to it, when its maker gives no limit
 STARTS = 5  # times its running current, for a motor whose start nobody measured
-
-
-def on():
-    """Whether agents are told that nurb does electronics. Off until its screens are in. A design that
-    has a circuit already works the same either way."""
-    return os.environ.get("NURB_ELECTRONICS") == "1"
 
 
 # ---------------------------------------------------------------- reading what the worker sent

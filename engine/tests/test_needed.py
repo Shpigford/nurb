@@ -16,7 +16,6 @@ SCREEN = {"name": "Screen", "size": [27, 27], "color": "blue", "pieces": [{"piec
 def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     conn = db.connect(tmp_path / "x.db", check_same_thread=False)
     yield conn
     conn.close()
@@ -104,11 +103,6 @@ def test_every_drawing_an_agent_can_name_is_drawn_and_as_big_as_it_says():
             assert image.size == (2 * width, 2 * height)
             left, top, right, bottom = image.getchannel("A").getbbox()
             assert left > 0 and top > 0 and right < image.width and bottom < image.height, row["name"]
-
-
-def test_without_the_switch_there_is_no_such_tool(conn, basil, monkeypatch):
-    monkeypatch.delenv("NURB_ELECTRONICS")
-    assert "unknown tool" in call(conn, "show_things_needed", project_id=basil, things=[thing("Board")])[0]
 
 
 def test_a_page_that_asks_for_all_the_pictures_at_once_gets_them():

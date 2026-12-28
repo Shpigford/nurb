@@ -38,7 +38,6 @@ def page(tmp_path, monkeypatch, built):
     home, project = built
     shutil.copytree(home, tmp_path / "home")
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     table = Table(tmp_path)
     monkeypatch.setattr(board_finding, "boards", table.look)
     monkeypatch.setattr(board_wire, "Wire", lambda device: table.board.wire())
@@ -150,12 +149,3 @@ def test_its_wires_are_tested_one_by_one(page):
         assert page.post(f"{page.at}/test", json=bad).status_code == 400
     assert page.post(f"{page.at}/test", json={"wire": 1}).json()["why"] == "no_test"
     assert page.post(f"{page.at}/rest", json={}).status_code == 200
-
-
-def test_nobody_sees_any_of_it_yet(page, monkeypatch, tmp_path):
-    monkeypatch.delenv("NURB_ELECTRONICS")
-    page.table.board = Board(fill(tmp_path / "other"))
-    assert page.get(page.at + "/picture.png").status_code == 404
-    for path in ("", "/load", "/update", "/yes", "/test", "/rest"):
-        sent = {"hash": "x", "wire": 4}
-        assert (page.post(page.at + path, json=sent) if path else page.get(page.at)).status_code == 404

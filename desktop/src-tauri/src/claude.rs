@@ -544,7 +544,7 @@ pub(crate) fn spawn_args(
     args.push(session.to_string());
     args.push("--append-system-prompt".into());
     if project_id == crate::turns::LIBRARY {
-        args.push(format!("{}{}{}{}", crate::acp::LIBRARY_CONTEXT, crate::acp::first_word(), crate::acp::SMALL_CHANGE, crate::acp::IN_CHAT));
+        args.push(format!("{}{}{}{}", crate::acp::LIBRARY_CONTEXT, crate::acp::FIRST_WORD, crate::acp::SMALL_CHANGE, crate::acp::IN_CHAT));
         return args;
     }
     args.push(format!(
@@ -552,7 +552,7 @@ pub(crate) fn spawn_args(
          Everything goes through the nurb tools; there are no files to edit. \
          Call read_guide once before writing or redesigning a part. \
          The user is a hobbyist who makes things with the tools on their list: plain words, no code and no file names unless asked.{}{}{}",
-        crate::acp::first_word(), crate::acp::SMALL_CHANGE, crate::acp::IN_CHAT
+        crate::acp::FIRST_WORD, crate::acp::SMALL_CHANGE, crate::acp::IN_CHAT
     ));
     args
 }

@@ -22,7 +22,7 @@ import threading
 import time
 import urllib.parse
 
-from . import circuit, db, quotes
+from . import db, quotes
 
 MOST_BYTES = 40_000_000
 SECONDS = 20  # for all of it
@@ -213,7 +213,7 @@ def allow_project(conn, project_id):
 def looked(record, project_id):
     """{(link, quote): "found", "missing" or "closed"} for what is known, and asks for the rest in the background."""
     wanted = {(link, quote[0]) for kind in record["devices"].values() for _, link, *quote in kind["sources"] if quote and quotes.web(link)}
-    if not wanted or not circuit.on():
+    if not wanted:
         return {}
     allowed, out = None, {}
     for link, quote in wanted:

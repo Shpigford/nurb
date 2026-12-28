@@ -20,11 +20,9 @@ def conn(tmp_path, monkeypatch):
     conn.close()
 
 
-@pytest.mark.parametrize("electronics", ["", "1"])
-def test_the_core_fits_in_a_single_tool_result_with_room_to_grow(monkeypatch, electronics):
+def test_the_core_fits_in_a_single_tool_result_with_room_to_grow():
     """100k is what an agent takes in from one tool result; the core stays well under it
     so a new feature adds a topic rather than pushing the core over."""
-    monkeypatch.setenv("NURB_ELECTRONICS", electronics)
     assert len(guide.text()) < 60000
 
 

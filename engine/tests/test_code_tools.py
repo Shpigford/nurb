@@ -20,7 +20,6 @@ BUILD = engine_run.run_build
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     # A program is only ever read: a build would be a mistake too.
     monkeypatch.setattr(engine_run, "run_build", lambda *_, **__: pytest.fail("a program was built"))
     conn = db.connect(tmp_path / "x.db", check_same_thread=False)
@@ -138,13 +137,12 @@ def test_only_a_watchdogs_own_time_counts():
     assert pico("dog = microcontroller.watchdog\ndog.timeout = 30") == [("fail", "watchdog_long")]
 
 
-def test_what_the_guide_shows_is_heard(monkeypatch):
+def test_what_the_guide_shows_is_heard():
     import re
 
     from nurb import guide
     from nurb.board_listen import Listener
 
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     line = re.search(r'`print\("(nurb [^"]+)"\)`', guide.topic_text("electronics"))[1]
     assert Listener().feed(line.encode() + b"\r\n") == [{"is": "values", "values": {"soil": "1.42", "state": "happy"}}]
 
@@ -255,14 +253,6 @@ def test_nothing_runs(conn, project, tmp_path):
     ran = tmp_path / "ran"
     said = call(conn, "save_code", project, name="thirsty", source=f"open({str(ran)!r}, 'w').write('x')\n")
     assert said["passed"] and "only read it" in said["note"] and not ran.exists()
-
-
-def test_agents_hear_nothing_of_it_until_electronics_is_on(conn, project, monkeypatch):
-    call(conn, "save_code", project, name="thirsty", source="X = 1\n")
-    monkeypatch.delenv("NURB_ELECTRONICS")
-    assert "programs" not in call(conn, "get_project", project)
-    assert call(conn, "save_code", project, name="other", source="X = 1\n") == "unknown tool save_code"
-    assert len(db.programs_of(conn, project)) == 1
 
 
 def test_the_whole_plant(conn, tmp_path, monkeypatch):

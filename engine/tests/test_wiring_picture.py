@@ -902,7 +902,6 @@ def page(tmp_path, monkeypatch):
 
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     conn = db.connect(tmp_path / "x.db", check_same_thread=False)
     project, _ = folder.import_folder(conn, PLANT)
     conn.execute("UPDATE projects SET needs_approval = 0")
@@ -911,7 +910,7 @@ def page(tmp_path, monkeypatch):
     conn.close()
 
 
-def test_the_page_gets_the_wires_and_their_pictures(page, monkeypatch):
+def test_the_page_gets_the_wires_and_their_pictures(page):
     parts, client, conn = page
     url = f"/api/parts/{parts['thirsty_plant']}/steps"
     said = client.post(url, json={}).json()
@@ -931,10 +930,6 @@ def test_the_page_gets_the_wires_and_their_pictures(page, monkeypatch):
     x, y = points[len(points) // 2]
     assert np.abs(whole[int(2 * y), int(2 * x)] - bare[int(2 * y), int(2 * x)]).max() > 60
     assert client.get(said["steps"][0]["pictures"][0]["url"].rsplit("/", 1)[0] + "/way").status_code == 404
-    # With the switch off, the same design has the steps it always had.
-    monkeypatch.delenv("NURB_ELECTRONICS")
-    off = client.post(url, json={}).json()
-    assert "wires" not in off and not any("wire" in s for s in off["steps"])
 
 
 def test_a_loose_wire_has_a_picture_of_its_own(page):
@@ -954,7 +949,7 @@ def test_a_loose_wire_has_a_picture_of_its_own(page):
     assert client.get(said["url"].replace("5-6", "5-x-99")).status_code == 404
 
 
-def test_a_fault_in_the_wiring_stands_where_the_steps_were_and_on_the_design(page, monkeypatch):
+def test_a_fault_in_the_wiring_stands_where_the_steps_were_and_on_the_design(page):
     parts, client, conn = page
     url = f"/api/parts/{parts['thirsty_plant']}/steps"
     assert client.post(url, json={}).json()["steps"]
@@ -972,8 +967,6 @@ def test_a_fault_in_the_wiring_stands_where_the_steps_were_and_on_the_design(pag
     assert found["message"] == said["trouble"] and design["build"]["passed"]
     assert found["message"] in next(step["say"] for step in design["next_steps"] if step["id"] == "fix")
     assert client.post(url.replace("steps", "instructions"), json={}).status_code == 409
-    monkeypatch.delenv("NURB_ELECTRONICS")
-    assert not [f for f in shown()["build"]["findings"] if f["severity"] == "fail"]
 
 
 def test_the_plants_usb_plug_needs_its_cable_in_before_the_case_closes():
