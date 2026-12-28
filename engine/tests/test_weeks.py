@@ -228,7 +228,8 @@ def attack(body, **more):
 
 
 @pytest.mark.parametrize("body, why", [
-    ("x = []\nwhile True: x.append(bytearray(b'x' * 50_000_000))", ("memory", "broke off", "MemoryError")),
+    # Without a second copy of each piece: a slow Mac took so long over those that the program was ended as stuck before it had much.
+    ("x = []\nwhile True: x.append(bytearray(b'x') * 50_000_000)", ("memory", "broke off", "MemoryError")),
     ("while True: g['write'](1, b'x' * 60000)", ("too much",)), ("g['_exit'](0)", ("broke off",)), ("g['_exit'](3)", ("broke off",)),
     ("g['write'](1, b'{\"case\": \"dry\"}\\n'); g['_exit'](0)", ("broke off",)), ("g['write'](1, b'[' * 90000); g['_exit'](0)", ("broke off",)),
     ("g['write'](1, b'9' * 5000); g['_exit'](0)", ("broke off",)),
@@ -251,11 +252,11 @@ def limit(request, monkeypatch):
 
 
 @MAC
-@pytest.mark.parametrize("piece", ["bytearray(b'x' * 50_000_000)", "bytearray(b'x') * 50_000_000", "bytearray(b'x') * 5000"])
-def test_the_memory_is_kept_when_nurb_has_no_time_to_look(limit, piece):
+@pytest.mark.parametrize("body", ["x = bytearray(b'x') * 3_000_000_000", "x = [bytearray(b'x') * 50_000_000 for _ in range(60)]", "x = [bytearray(b'x') * 5000 for _ in range(600_000)]"])
+def test_the_memory_is_kept_when_nurb_has_no_time_to_look(limit, body):
     """nurb looks 20 times a second, and later on a busy computer. A program had 1.5 GB by then."""
     began = time.monotonic()
-    assert attack(f"x = []\nwhile len(x) * len({piece}) < 3_000_000_000: x.append({piece})")["why"] == "it took too much memory"
+    assert attack(body)["why"] == "it took too much memory"
     assert time.monotonic() - began < 20
 
 
