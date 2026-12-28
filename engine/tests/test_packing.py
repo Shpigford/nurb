@@ -93,6 +93,14 @@ def test_a_stool_has_its_pieces_and_what_to_buy(conn):
     assert {"cut-list", "steps", "shopping", "3mf", "stl"} <= kinds
 
 
+def test_a_missing_machine_is_said_with_the_way_to_pick_it(conn):
+    source = starters.source("pencil_cup")
+    _, told = packed(conn, *built(conn, db.create_part(conn, db.create_project(conn, "Cup"), "pencil_cup", source)))
+    (lost,) = told["lost"]
+    assert lost["what"] == "Laser files" and lost["in_make"] and "which laser" in lost["why"]
+    assert not [one for one in told["files"] if one["kind"] == "svg"] and {piece["how"] for piece in told["pieces"]} == {"laser"}
+
+
 def test_a_wired_thing_carries_its_code_without_comments(conn):
     project, _ = importing.import_folder(conn, ENGINE / "examples" / "electronics" / "pico_plant")
     out, told = packed(conn, *built(conn, next(row["id"] for row in db.parts_of(conn, project) if row["name"] == "thirsty_plant")), {**SAID, "title": "Thirsty plant"})
