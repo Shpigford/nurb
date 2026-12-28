@@ -1,7 +1,7 @@
 /**
  * The side a design opens on, when what stands around it would hide it. A light on a wall whose design faces backward
  * opened on a bare wall. The same rule with the same numbers is in `engine/src/nurb/facing.py`, for the pictures and
- * for Assemble, and in `functions/s/[id]/index.js`, for a shared link: change all three together.
+ * for Assemble: change both together. A shared link's view (share/view.js) uses this one, once it is built again.
  */
 const RAYS = 120
 const HIDDEN = 0.35
