@@ -662,7 +662,7 @@ def _soil():
     )
 
 
-# ---------------------------------------------------------------- what drives, closed for now: moving.OPEN
+# ---------------------------------------------------------------- what drives, behind moving.OPEN
 
 
 def _robot_board():

@@ -15,7 +15,7 @@ import hashlib
 
 from . import board_book
 
-OPEN = False  # until the first try of such a thing is safe: on a stand, still while the cable is in, and stopped by itself
+OPEN = True  # before anybody built one. The first try is on a stand, and nurb says that it was only tried on a pretend floor
 
 PARTS = frozenset({"robot_board", "gear_motor", "wheel", "batteries_4"})
 NOT_YET = "nurb can't help with something that drives yet"

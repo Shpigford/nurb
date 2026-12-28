@@ -205,7 +205,7 @@ def test_the_head_counts_apart_only_while_nurbs_own_piece_turns_it():
     assert "look.py isn't the one" in wrong(look=code["look"].replace("    rest()\n    return True", "    return True"))[0]
 
 
-def test_it_is_closed_for_everybody_else(monkeypatch):
+def test_the_switch_can_close_it_again(monkeypatch):
     monkeypatch.setattr(moving, "OPEN", False)
     for name in moving.PARTS:
         with pytest.raises(ValueError, match="doesn't know a part called") as said:
@@ -217,7 +217,6 @@ def test_it_is_closed_for_everybody_else(monkeypatch):
     assert "4639" not in known_parts.by_number() and "robot_board" not in guide.topic_text("electronics-parts")
     [thing], _ = needed.checked([{"name": "Small motor (4639)", "note": "For a wheel", "where": "get"}], [], False, [])
     assert "known" not in thing
-    assert "bridge" not in __import__("nurb.electronics").electronics.__all__
 
 
 READY = pathlib.Path(moving.__file__).parent / "ready"
