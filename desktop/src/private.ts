@@ -123,7 +123,19 @@ function put(screen: Screen, buttons: HTMLButtonElement[], moves = false) {
   );
   form.querySelector(".lines")?.setAttribute("role", "status");
   ready();
-  void invoke("private_high", { high: Math.ceil(form.getBoundingClientRect().height) });
+  void fit();
+}
+
+/** What a system counts in besides the page, like its title bar: found once, by what the page really got. */
+let besides = 0;
+async function fit() {
+  const high = () => Math.ceil(form.getBoundingClientRect().height);
+  for (let tries = 0; tries < 2; tries++) {
+    await invoke("private_high", { high: high() + besides });
+    await new Promise((done) => setTimeout(done, 60));
+    if (innerHeight === high()) return;
+    besides += high() - innerHeight;
+  }
 }
 function ready() {
   const empty = inputs().some((field) => !field.value);
