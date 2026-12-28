@@ -3,8 +3,10 @@ covers: the motor behind a wheel
 
 ## The gear motor
 
-`known("gear_motor")`, the yellow one most small robots have (Adafruit 3777), $2.95, with `known("wheel")`. For 3 to 6 V, about 200 turns a minute at 6 V, and it goes on `known("robot_board")` with both wires. It draws 160 mA when it turns freely and 1500 mA when it is stuck.
+`known("gear_motor")`, a small one of metal (Adafruit 4639), $12.50, with `known("wheel")`. For 4.5 to 6 V, about 100 turns a minute at 6 V, which is a walk of 30 cm a second. It draws 350 mA at most when it is stuck. **The cheap yellow ones draw 1500,** and then two of them and a servo are more than nurb trusts a battery holder with. When somebody has yellow ones, describe them with component() and see what nurb says.
 
-It lies on its side with its shaft across. The shaft looks out 9 mm at both sides, and the shape has the front one: `true_shape()` ends at the back of the body, so leave 9 mm free there too or cut a hole of 7 mm for it. Two holes of 3 mm go right through, 17.6 mm apart, for two screws M3 x 25 and nuts. Don't screw into it.
+Two of its six wires turn it: `wire((left, "red"), (robot, "M1A"), "red")` and `wire((left, "white"), (robot, "M1B"), "white")`. **Not the black one.** Black, yellow, green and blue count its turns, and nurb doesn't use them yet: say in the design's own words that each gets a piece of tape round its end and is tucked away.
 
-Two motors that stand face to face turn against each other when both go "forward". The program settles that once and remembers it.
+`true_shape()` stands on its back with the shaft up. The motor is 12.2 x 10 x 31 mm and the shaft 3 mm thick and 10 mm long, flat on one side, in the middle of the 12.2 x 10. At its back a small board reaches 7.5 mm further, on the side its wires come out, so a seat for it is open there. Hold it round its body between two printed halves, with the shaft through a hole of 5 mm. The two holes in its front are for M1.6 screws, 9 mm apart, and hardly anybody has those.
+
+Held still with the power on it burns out within a minute, so a program that drives stops by itself after some seconds. Two motors that stand face to face turn against each other when both go "forward". The program settles that once and remembers it.

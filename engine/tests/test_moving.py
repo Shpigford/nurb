@@ -15,7 +15,7 @@ def _open(monkeypatch):
 def robot(*more, cells="batteries_4", leave=(), motors=("left", "right"), program="drive", **others):
     """Two wheels, a head and batteries on a table, without the wires in `leave` and with `more`."""
     joins = [
-        "left.red > robot.M1A", "left.black > robot.M1B", "right.red > robot.M2A", "right.black > robot.M2B",
+        "left.red > robot.M1A", "left.white > robot.M1B", "right.red > robot.M2A", "right.white > robot.M2B",
         "cells.red > robot.VIN", "cells.black > robot.VIN GND", "head.orange > robot.GP0, head.red > robot.5V, head.brown > robot.SERVO GND",
     ]
     things = {"robot": known("robot_board"), "cells": known(cells) if isinstance(cells, str) else cells, "head": known("servo"), "left": known("gear_motor"), "right": known("gear_motor"), **others}
@@ -35,12 +35,12 @@ def test_a_small_robot_is_right_and_its_motors_have_two_names_each():
     assert [f for f in said["findings"] if f["severity"] == "fail"] == []
     assert {k: v for k, v in said["programs"][0]["signals"].items()} == {"left_a": "board.GP8", "left_b": "board.GP9", "right_a": "board.GP10", "right_b": "board.GP11"}
     # Two motors stuck, the servo as it starts, and 250 kept free for the board.
-    assert said["budget"]["cells.red"] == {"draws": 790, "peak": 3950, "gives": 4000}
-    assert said["budget"]["robot.M1A"] == said["budget"]["robot.M1B"] == {"draws": 160, "peak": 1500, "gives": 3000}
+    assert said["budget"]["cells.red"] == {"draws": 770, "peak": 1650, "gives": 2000}
+    assert said["budget"]["robot.M1A"] == said["budget"]["robot.M1B"] == {"draws": 150, "peak": 350, "gives": 3000}
 
 
 def test_a_motor_may_be_plugged_in_the_other_way_round():
-    record = robot("left.red > robot.M1B", "left.black > robot.M1A", leave=("left.red > robot.M1A", "left.black > robot.M1B"))
+    record = robot("left.red > robot.M1B", "left.white > robot.M1A", leave=("left.red > robot.M1A", "left.white > robot.M1B"))
     assert fails(record) == []
     assert circuit.check(record)["signals"]["robot"]["left_a"] == "board.GP8"
 
@@ -54,13 +54,13 @@ def test_an_end_of_a_bridge_meets_nothing_but_its_motor(more, rule):
 
 @pytest.mark.parametrize("to", ["robot.M2B", "cells.black", "cells.red"])
 def test_a_motor_with_one_wire_somewhere_else_is_said(to):
-    said = found(robot(f"left.black > {to}", leave=("left.black > robot.M1B",)))
+    said = found(robot(f"left.white > {to}", leave=("left.white > robot.M1B",)))
     assert "half_bridge" in said and "always_on" not in said
     assert "doesn't go to M1B beside it" in said["half_bridge"] or "doesn't go to M2A beside it" in said["half_bridge"]
 
 
 def test_a_motor_with_one_wire_in_the_air_has_no_way_back():
-    assert fails(robot(leave=("left.black > robot.M1B",))) == ["no_ground"]
+    assert fails(robot(leave=("left.white > robot.M1B",))) == ["no_ground"]
 
 
 def test_what_is_only_a_warning_for_a_pump_is_a_fail_for_what_drives():
@@ -69,6 +69,17 @@ def test_what_is_only_a_warning_for_a_pump_is_a_fail_for_what_drives():
     assert [(f["rule"], f["severity"], f["where"]) for f in said] == [("too_weak_to_drive", "fail", ["cells.red"])]
     brief = circuit.brief(circuit.told(robot(cells="batteries_with_wires")))
     assert any("With every motor stuck at once" in line for line in brief["not_ready"]) and "too_weak_to_drive" in brief["ways_out"]
+
+
+def test_two_of_the_strong_yellow_motors_ask_too_much_of_a_holder():
+    yellow = component("Yellow gear motor", pins={"red": need(low=3, high=6, takes=160, peak=1500), "white": back()}, motor=True, sources=HERE)
+    record = robot(left=yellow, right=yellow)
+    assert circuit.check(record)["budget"]["cells.red"]["peak"] == 3950 and fails(record) == ["too_weak_to_drive"]
+
+
+def test_the_holder_that_nobody_gives_a_number_for_is_never_trusted_with_what_its_cells_can():
+    record = known("batteries_4").record
+    assert record["pins"]["red"]["gives"] <= 2000 and any("contacts and its switch" in one for one in record["unsure"])
 
 
 def test_batteries_nobody_says_the_current_of_are_a_fail_too():
@@ -81,26 +92,27 @@ def test_eight_servos_are_too_much_for_this_board():
     legs = {f"leg_{n}": known("servo") for n in range(8)}
     record = table({"robot": known("robot_board"), "cells": known("batteries_4"), **legs}, [
         "cells.red > robot.VIN", "cells.black > robot.VIN GND", *(f"leg_{n}.orange > robot.GP{n}, leg_{n}.red > robot.5V, leg_{n}.brown > robot.SERVO GND" for n in range(8))], {"robot": "walk"})
-    weak = [f for f in circuit.check(record)["findings"] if f["rule"] == "too_weak_to_drive"]
-    assert [f["where"] for f in weak] == [["robot.5V"], ["cells.red"]] or [f["where"] for f in weak] == [["cells.red"], ["robot.5V"]]
+    said = {(f["rule"], *f["where"][:1]) for f in circuit.check(record)["findings"] if f["severity"] == "fail"}
+    # The holder doesn't even give what they draw while they only move.
+    assert said == {("too_weak_to_drive", "robot.5V"), ("too_much_current", "cells.red")}
     assert circuit.check(record)["budget"]["robot.5V"]["peak"] == 5600
 
 
 def test_a_strong_motor_is_too_much_for_the_bridge():
-    big = component("Big motor", pins={"red": need(low=3, high=6, takes=2000, peak=9000), "black": back()}, motor=True, sources=HERE)
+    big = component("Big motor", pins={"red": need(low=3, high=6, takes=2000, peak=9000), "white": back()}, motor=True, sources=HERE)
     assert "robot.M1A" in next(f for f in circuit.check(robot(left=big))["findings"] if f["rule"] == "too_much_current")["where"]
-    unknown = component("Motor from a toy", pins={"red": need(low=3, high=6), "black": back()}, motor=True, sources=HERE)
+    unknown = component("Motor from a toy", pins={"red": need(low=3, high=6), "white": back()}, motor=True, sources=HERE)
     assert "current_unknown" in fails(robot(left=unknown))
-    small = component("Motor for 3 V", pins={"red": need(3.0, high=3.3, takes=100, peak=300), "black": back()}, motor=True, sources=HERE)
+    small = component("Motor for 3 V", pins={"red": need(3.0, high=3.3, takes=100, peak=300), "white": back()}, motor=True, sources=HERE)
     assert "gets 5.2 V from pin M1A" in found(robot(left=small))["too_many_volts"]
 
 
 def test_two_motors_on_one_bridge_count_together_and_need_a_name():
-    both = ("left_back.red > robot.M1A", "left_back.black > robot.M1B")
+    both = ("left_back.red > robot.M1A", "left_back.white > robot.M1B")
     record = robot(*both, left_back=known("gear_motor"))
-    assert circuit.check(record)["budget"]["robot.M1A"]["peak"] == 3000
-    assert {"name_it", "too_weak_to_drive"} <= set(fails(record))
-    named = robot(("left.red > robot.M1A", "left_a"), ("left.black > robot.M1B", "left_b"), *both, leave=("left.red > robot.M1A", "left.black > robot.M1B"), left_back=known("gear_motor"))
+    assert circuit.check(record)["budget"]["robot.M1A"]["peak"] == 700
+    assert "name_it" in fails(record)
+    named = robot(("left.red > robot.M1A", "left_a"), ("left.white > robot.M1B", "left_b"), *both, leave=("left.red > robot.M1A", "left.white > robot.M1B"), left_back=known("gear_motor"))
     assert "name_it" not in fails(named) and circuit.check(named)["signals"]["robot"]["left_b"] == "board.GP9"
 
 
@@ -114,7 +126,7 @@ def driver(**more):
 def on_a_pico(pins, kind="pico", **more):
     return table({"pico": known(kind), "driver": driver(**more), "left": known("gear_motor"), "cells": known("batteries_4"), "charger": known("charger")}, [
         "charger.USB > pico.USB, charger.GND > pico.USB GND", "cells.red > driver.VM", "cells.black > driver.GND", "driver.GND > pico.GND",
-        f"driver.IN1 > pico.{pins[0]}", f"driver.IN2 > pico.{pins[1]}", "left.red > driver.OUT1", "left.black > driver.OUT2"], {"pico": "drive"})
+        f"driver.IN1 > pico.{pins[0]}", f"driver.IN2 > pico.{pins[1]}", "left.red > driver.OUT1", "left.white > driver.OUT2"], {"pico": "drive"})
 
 
 def test_a_driver_with_wires_to_a_pico_works_the_same():
@@ -126,7 +138,7 @@ def test_a_driver_with_wires_to_a_pico_works_the_same():
 def test_the_board_with_its_own_driver_needs_no_resistor_and_another_one_does():
     # Nothing holds an outside driver still on a board that nurb hasn't tried.
     assert "not_held_off" not in fails(robot())
-    joins = ["cells.red > robot.VIN", "cells.black > robot.VIN GND", "driver.VM > robot.VIN", "driver.GND > robot.VIN GND", "driver.IN1 > robot.GP18", "driver.IN2 > robot.GP19", "left.red > driver.OUT1", "left.black > driver.OUT2"]
+    joins = ["cells.red > robot.VIN", "cells.black > robot.VIN GND", "driver.VM > robot.VIN", "driver.GND > robot.VIN GND", "driver.IN1 > robot.GP18", "driver.IN2 > robot.GP19", "left.red > driver.OUT1", "left.white > driver.OUT2"]
     things = {"robot": known("robot_board"), "cells": known("batteries_4"), "left": known("gear_motor")}
     assert "not_held_off" in fails(table({**things, "driver": driver()}, joins, {"robot": "drive"}))
     assert fails(table({**things, "driver": driver(rests_off=True)}, joins, {"robot": "drive"})) == []
@@ -156,7 +168,7 @@ def test_a_whole_robot_is_an_assembly_with_steps():
             ("robot", "robot_board"), ("cells", "batteries_4"), ("left", "gear_motor"), ("right", "gear_motor"), ("head", "servo"), ("eyes", "distance"), ("left_wheel", "wheel")))
         for motor, n in ((left, 1), (right, 2)):
             wire((motor, "red"), (board, f"M{n}A"), "red")
-            wire((motor, "black"), (board, f"M{n}B"), "black")
+            wire((motor, "white"), (board, f"M{n}B"), "white")
         wire((cells, "red"), (board, "VIN"), "red")
         wire((cells, "black"), (board, "VIN GND"), "black")
         plug(head, board, {"orange": "GP0", "red": "5V", "brown": "SERVO GND"}, signals={"orange": "head"})
@@ -168,7 +180,7 @@ def test_a_whole_robot_is_an_assembly_with_steps():
     assert fails(record) == []
     map_ = Map(record)
     said = [wiring_words.title(map_, n) for n in range(1, len(record["joins"]) + 1)]
-    assert said == ["Red left wire: into M1A.", "Black left wire: into M1B.", "Red right wire: into M2A.", "Black right wire: into M2B.", "Red batteries wire: into the lower hole, marked +.",
+    assert said == ["Red left wire: into M1A.", "White left wire: into M1B.", "Red right wire: into M2A.", "White right wire: into M2B.", "Red batteries wire: into the lower hole, marked +.",
                     "Black batteries wire: into the upper hole, marked −.", "Push the servo’s plug onto the pins marked GP0.", said[-1]] and said[-1].startswith("Connect the robot board and the distance sensor")
     # All eight places have the same GND, so a servo's goes by the name that code moves it with.
     assert wiring_words.sentence(map_, 7) == "Orange at the edge of the board, beside that name, and brown on the inside."
@@ -183,7 +195,7 @@ def test_it_is_closed_for_everybody_else(monkeypatch):
         assert name not in guide.parts()
     with pytest.raises(ValueError, match="something that drives yet"):
         bridge(1000, by="A", other="B", fed="VM")
-    assert "3777" not in known_parts.by_number() and "robot_board" not in guide.topic_text("electronics-parts")
-    [thing], _ = needed.checked([{"name": "Yellow motor (3777)", "note": "For a wheel", "where": "get"}], [], False, [])
+    assert "4639" not in known_parts.by_number() and "robot_board" not in guide.topic_text("electronics-parts")
+    [thing], _ = needed.checked([{"name": "Small motor (4639)", "note": "For a wheel", "where": "get"}], [], False, [])
     assert "known" not in thing
     assert "bridge" not in __import__("nurb.electronics").electronics.__all__
