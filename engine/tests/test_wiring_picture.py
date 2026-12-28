@@ -18,7 +18,7 @@ import pytest
 from PIL import Image
 
 from nurb import board_bench, board_story, circuit, db, electronics, engine_run, inside, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
-from nurb.canvas import Canvas, box
+from nurb.canvas import Canvas, box, wide
 from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map, Place
 from nurb.wiring_picture import Scene, View, picture
@@ -502,6 +502,24 @@ def test_a_picture_fits_every_room(name, size):
     for step in (1, len(m.record["joins"])):
         pixels = picture(m, step, *size, dark=size[0] < 700).pixels(1)
         assert pixels.shape == (size[1], size[0], 4) and pixels[..., 3].any() and not pixels[0, 0, 3]
+
+
+def test_the_names_on_a_screw_board_never_lie_on_each_other(monkeypatch):
+    """Twenty names stand close together there, and the one that counts is always one of them."""
+    from nurb.electronics import known
+
+    record = {"devices": {"screws": dict(known("screws").record), "switch": dict(known("door").record)}, "joins": [], "programs": {}}
+    real = Canvas.text
+    for pin in ("GP0 screw", "GND screw", "GP14 screw", "GP9 screw", "VSYS screw", "GP16 screw", "GP22 screw"):
+        said = []
+        monkeypatch.setattr(Canvas, "text", lambda c, x, y, text, high, *more, **how: (said.append((x, y, text)) if high == 15 else None, real(c, x, y, text, high, *more, **how))[1])
+        map_ = Map(circuit.clean(json.loads(json.dumps({**record, "joins": [{"kind": "wire", "pairs": [[["switch", "A"], ["screws", pin]]], "color": "white"}]}))))
+        for size in ((700, 520), (716, 620), (420, 760)):
+            said.clear()
+            picture(map_, 1, *size)
+            assert wiring_words.printed(map_, ("screws", pin)) in [text for *_, text in said] and len(said) > 1, (pin, said)
+            for (x, y, a), (u, v, b) in itertools.combinations(said, 2):
+                assert abs(x - u) >= (wide(a, 15) + wide(b, 15)) / 2 + 6 or abs(y - v) >= 20, (pin, size, a, b)
 
 
 def test_a_canvas_turns_and_fades():
