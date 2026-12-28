@@ -1112,6 +1112,8 @@ export interface OwnBoard {
   thick?: number
   rows?: string[]
   pins?: number[]
+  /** The places where a thing's own wires are soldered in, by the word printed there. */
+  wires?: string[]
   missing?: string | null
   makers?: { name: string; url: string; color: "green" | "purple"; count: string; choose: string; us: { time: string; way: string; tax: string; price: string } }[]
 }

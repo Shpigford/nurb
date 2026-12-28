@@ -99,7 +99,7 @@ def bought(rows):
             left.append(STRIP - many)
         else:
             left[n] -= many
-    return {SOCKETS: 2, PINS: len(left)}
+    return {SOCKETS: 2, **({PINS: len(left)} if left else {})}
 
 
 def row(pins, *sources):

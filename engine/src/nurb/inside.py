@@ -245,7 +245,7 @@ def _pushed_on(record, frames):
     wall looks right on the screen, and nobody gets the board into it."""
     asked, out = {(one["device"], one["side"]) for one in record.get("rooms", ())}, []
     if "own_board" in record and (f := frames.get("board")) and f.face and ("board", "in front") not in asked:
-        for pin in (f"{row['called']} {pin}" for row in record["own_board"]["rows"] for pin, _, _ in row["pins"]):
+        for pin in (f"{row['called']} {pin}" for row in record["own_board"]["rows"] if "solder" not in row for pin, _, _ in row["pins"]):
             out.append({"device": "board", "side": "in front", "needs": round(ON_ROWS, 1), "why": "For the plugs on its pins and the bend of their wires", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
     for join in record["joins"]:
         for called, pin in (end for pair in join["pairs"] for end in pair if join["kind"] == "wire"):

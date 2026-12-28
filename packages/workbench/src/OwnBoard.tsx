@@ -49,7 +49,7 @@ function Pins({ x, many }: { x: number; many: number }) {
   )
 }
 
-function ToBuy({ pins }: { pins: number[] }) {
+function ToBuy({ pins, wires = [] }: { pins: number[]; /** What is soldered in by its own wires. */ wires?: string[] }) {
   let x = 0
   const drawn = pins.map((many) => ((x += 6.2 * many + 14), { many, x: x - 6.2 * many - 14 }))
   const kinds = [...new Set(pins)].map((many) => `${count(pins.filter((n) => n === many).length, "row")} of ${many} pins`)
@@ -61,11 +61,12 @@ function ToBuy({ pins }: { pins: number[] }) {
           <svg aria-hidden width={262} height={43}><Sockets x={1} /><Sockets x={137} /></svg>
           <figcaption className="text-[13px] leading-[18px] text-ink-soft">2 rows of 20 sockets, for the Pico</figcaption>
         </figure>
-        <figure>
+        {pins.length ? <figure>
           <svg aria-hidden width={x} height={43}>{drawn.map((it) => <Pins key={it.x} x={it.x + 1} many={it.many} />)}</svg>
           <figcaption className="text-[13px] leading-[18px] text-ink-soft">{listed(kinds)}</figcaption>
-        </figure>
+        </figure> : null}
       </div>
+      {wires.length ? <p className="mt-3 text-[13px] leading-[18px] text-ink-soft">{`${listed(wires)}: the wires go straight into the board.`}</p> : null}
     </div>
   )
 }
@@ -267,7 +268,7 @@ export function useOwnBoard({ part, values, on, onKeepFile, onShowFile, onOpenLi
           <Envelope src={picture("front", colorOf(board.ordered || place.company))} size={board.size} />
           <ul className="shrink-0 divide-y divide-line-soft">
             <Thing title="Print the box." text="It’s ready before the mail comes.">{onMake ? <Button size="md" onClick={onMake}>Open Make</Button> : null}</Thing>
-            <Thing title="Get the sockets and the pins." text="The company sends only the bare board.">{onShopping ? <Button size="md" onClick={onShopping}>Shopping list</Button> : null}</Thing>
+            <Thing title={board.pins?.length ? "Get the sockets and the pins." : "Get the sockets."} text="The company sends only the bare board.">{onShopping ? <Button size="md" onClick={onShopping}>Shopping list</Button> : null}</Thing>
           </ul>
         </>
       ), <Button ref={button} variant="ink" size="md" onClick={next}>It’s here</Button>)
@@ -309,7 +310,7 @@ export function useOwnBoard({ part, values, on, onKeepFile, onShowFile, onOpenLi
       return said("Order your board.", us ? "A company makes it from one file. It comes by mail in one to three weeks." : "A company makes it from one file. It comes by mail.", (
         <>
           <Measured src={picture("front")} size={board.size} alt={alt} />
-          <ToBuy pins={board.pins!} />
+          <ToBuy pins={board.pins!} wires={board.wires} />
         </>
       ), <Button ref={button} variant="accent" size="md" disabled={busy} onClick={() => void save()}>{busy ? "Checking the files…" : "Save the board files"}</Button>)
     }

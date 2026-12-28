@@ -155,6 +155,11 @@ class Refused(ValueError):
 STRONG = 100  # mA: what asks for more than this, if only as it starts, gets a ground of its own
 
 
+def pins(record):
+    """How many pins each row has that something plugs onto. Into the others go the wires themselves."""
+    return [len(row["pins"]) for row in record["own_board"]["rows"] if "solder" not in row]
+
+
 def loud(record):
     """The rows whose thing drinks a lot of current, or switches something that does: {what it is called: mA while it runs}."""
     own = record["own_board"]
@@ -170,6 +175,9 @@ def loud(record):
             if (one := todo.pop()) not in behind and one not in shut:
                 behind.add(one)
                 todo += near.get(one, ())
+        # What feeds the Pico carries what everything takes.
+        if any(record["devices"][own["module"]]["pins"][to]["does"] == "need" for _, _, to in row["pins"] if to) and any(it["does"] == "supply" for one in behind for it in record["devices"][one]["pins"].values()):
+            behind = set(record["devices"])
         pins = [it for one in behind for it in record["devices"][one]["pins"].values()]
         takes = sum(it.get("takes", 0) for it in pins if it["does"] == "need")
         if any(record["devices"][one].get("motor") for one in behind) or any(it["does"] in ("switch", "bridge") for it in pins) or max((it.get("peak", it.get("takes", 0)) for it in pins), default=0) >= STRONG:
@@ -231,7 +239,7 @@ def _short(kind):
     return "Pico" + (" 2" if "pico2" in kind else "") + (" W" if kind.endswith("_w") else "")
 
 
-def face(laid, module):
+def face(laid, module, solder=()):
     """The picture of it from above, for the steps and the look inside: `part_face` counts down from the upper edge."""
     from .known_parts import USED
 
@@ -246,7 +254,7 @@ def face(laid, module):
         mine = part == module
         pieces.append({
             "piece": "pins", "names": ["" if mine else hole.name for hole in line], "pins": [(hole.pin if hole.pin in USED else "") if mine else pin_of(part, hole.pin) for hole in line],
-            "from": down(line[0].at), "to": down(line[-1].at), "header": True, **({} if mine else {"names_go": "below"}),
+            "from": down(line[0].at), "to": down(line[-1].at), **({} if part in solder else {"header": True}), **({} if mine else {"names_go": "below"}),
         })
     pieces += [{"piece": "word", "at": down((word.at[0], word.at[1] - CAPITAL / 2 * word.size)), "says": word.says, "high": word.size * CAPITAL} for word in laid.words if not word.turned]
     return {"name": "Circuit board", "size": [w, h], "color": "green", "corner": CORNER, "thick": THICK, "pieces": pieces}
@@ -284,7 +292,7 @@ def pin_of(part, pin):
     return f"{part} {pin}"
 
 
-def solid(laid, module):
+def solid(laid, module, solder=()):
     """The board itself, its upper side at z = 0, with the sockets, the pins and the ends that are soldered below."""
     from build123d import Align, Box, Cylinder, Pos, RectangleRounded, extrude
 
@@ -300,8 +308,10 @@ def solid(laid, module):
         lines.setdefault((hole.part, hole.at[1]), []).append(hole.at[0])
     for (part, y), xs in lines.items():
         middle, long = (min(xs) + max(xs)) / 2, len(xs) * footprints.APART
-        black.append(Pos(middle, y, 0) * Box(long, footprints.APART, footprints.SOCKET if part == module else footprints.SPACER, align=up))
         metal.append(Pos(middle, y, -THICK) * Box(long - 1.5, 1.2, 1.6, align=down))
+        if part in solder:
+            continue
+        black.append(Pos(middle, y, 0) * Box(long, footprints.APART, footprints.SOCKET if part == module else footprints.SPACER, align=up))
         if part != module:
             metal += [Pos(x, y, footprints.SPACER) * Box(0.64, 0.64, 5.84, align=up) for x in xs]
     out = add_color(plate + [*black, *metal], "#1f7a4d")
