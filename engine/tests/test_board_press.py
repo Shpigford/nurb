@@ -10,7 +10,7 @@ from test_board_esp import OPEN, Tool, image
 from test_board_link import library  # noqa: F401
 from test_board_which import PRUSA, THING, until
 
-from nurb import board_esp, board_link, board_press, board_tools
+from nurb import board_esp, board_link, board_tools, known_parts
 from nurb.board_book import BOARDS
 from nurb.board_finding import Found, Port, Trouble
 from nurb.board_press import JTAG, Press, by_press
@@ -57,7 +57,6 @@ def test_what_the_page_says_when_it_doesnt_work():
 @pytest.fixture
 def desk(library, tmp_path, monkeypatch):  # noqa: F811
     library[3]["devices"][0].update(name="S2 Mini", runs=S2)
-    monkeypatch.setattr(board_link, "PRESSES", True)
     monkeypatch.setattr(board_link, "PATIENT", 0.2)
     monkeypatch.setattr(board_link, "_circuit", lambda conn, project: (None, None))
     monkeypatch.setattr(board_tools, "fetch", lambda it, folder, what: image("esp32s2"))
@@ -144,6 +143,7 @@ def test_going_back_ends_the_waiting(desk):
     with pytest.raises(Trouble) as wrong:
         desk.load(desk.project, "person")
     assert wrong.value.why == "left" and not desk.words and THING in desk.plugged, "only its own page ends it"
+    assert "last" not in until(desk, lambda now: now["state"] == "press")
 
 
 def test_an_s3_whose_number_says_nothing_yet(desk):
@@ -156,6 +156,6 @@ def test_an_s3_whose_number_says_nothing_yet(desk):
     assert wrong.value.why == "left" and not desk.tool.wrote
 
 
-def test_it_is_closed_until_the_page_can_show_it():
-    assert board_link.PRESSES is False and board_press.TRIES == 3
-    assert Found("other", MINE, S3).name
+def test_an_agent_hears_that_somebody_presses_it_once():
+    said = known_parts.board_page(S2)
+    assert "holds its BOOT button" in said and "website" not in said

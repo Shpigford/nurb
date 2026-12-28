@@ -678,7 +678,7 @@
       "properties": {
        "what": {
         "type": "string",
-        "maxLength": 30,
+        "maxLength": 40,
         "description": "\"Its screen\""
        },
        "value": {
@@ -715,7 +715,7 @@
       "properties": {
        "what": {
         "type": "string",
-        "maxLength": 40,
+        "maxLength": 60,
         "description": "\"Two holes at the top left\", \"How long it is\""
        },
        "why": {

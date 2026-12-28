@@ -91,7 +91,7 @@ class NurbModel(private val context: Context) {
     @Volatile private var generation = 0
     val outbox = Outbox(store.read("outbox"))
 
-    val client = CompanionClient(context, object : CompanionClient.Listener {
+    val client: CompanionClient = CompanionClient(context, object : CompanionClient.Listener {
         override fun onStatus(state: CompanionClient.State, message: String) {
             if (demo || !alive) return
             status = message
@@ -102,16 +102,27 @@ class NurbModel(private val context: Context) {
                 else -> away = null
             }
             if (!ready) { clearPrinters(); needsWholeHistory = true; chatNow = null }
+            when (state) {
+                CompanionClient.State.REFUSED -> refused = paired
+                CompanionClient.State.READY, CompanionClient.State.UNPAIRED -> refused = false
+                else -> {}
+            }
             if (state == CompanionClient.State.REFUSED) {
                 generation++; surfaceRevision++
                 parts = emptyList(); history = JSONObject(); chatNow = null; detail = null
                 io.execute { store.clear(keepOutbox = true) }
+                // The relay dropped each yes with the phone, so none may look as if it still counts. Paired again, the phone asks again.
+                offered = emptyList()
+                if (things.all().isNotEmpty()) { things.leave(); settleThings() }
             }
             emit()
         }
         override fun onReady(hello: JSONObject) {
             if (demo || !alive) return
             ready = true
+            // What waits here was written for the computer before this one.
+            if (cameFrom != null && cameFrom != client.room()) { outbox.messages.clear(); persistOutbox(); pruneOutboxFiles() }
+            cameFrom = null
             defaultAgent = hello.optJSONObject("agent")
             reached = hello.optJSONArray("alerts")?.strings() ?: emptyList(); toldAlerts = null
             ops = hello.optJSONArray("ops")?.strings()?.toSet() ?: emptySet()
@@ -146,7 +157,13 @@ class NurbModel(private val context: Context) {
     private val alertsChanged: () -> Unit = { tellAlerts(); settleThings(); emit() }
     private val thingsChanged: () -> Unit = { main.post { emit() } }
     init { things.changed = thingsChanged; Alerts.changed = alertsChanged; runCatching { network.registerDefaultNetworkCallback(networkBack) } }
-    val paired get() = client.isPaired
+    val paired: Boolean get() = client.isPaired
+    /** The computer took this phone off, so only a new code helps. */
+    var refused = false
+        private set
+    /** Pairing starts from nothing, or in place of a computer that took this phone off. */
+    val pairable get() = demo || !paired || refused
+    private var cameFrom: String? = null
 
     /** The kinds of app an alert can reach, as the computer has it from the relay. */
     private var reached = emptyList<String>()
@@ -164,6 +181,7 @@ class NurbModel(private val context: Context) {
         val said = if (answer == Alerts.Answer.YES) id!! else ""
         if (toldAlerts == said) return
         toldAlerts = said
+        if (said.isNotEmpty()) Alerts.told(context)
         client.request("alerts.set", if (said.isEmpty()) JSONObject() else json("token" to said, "env" to "android")).whenComplete { _, failure ->
             if (failure != null) main.post { if (toldAlerts == said) toldAlerts = null }
         }
@@ -206,7 +224,7 @@ class NurbModel(private val context: Context) {
         val stop = things.find(thing.id)?.stop ?: Follow.key()
         return CompletableFuture.supplyAsync({
             when (client.follow(thing.id, thing.list, address, stop)) {
-                204 -> { things.agree(thing, room, stop, address); null }
+                204 -> { things.agree(thing, room, stop, address); Alerts.told(context); null }
                 404, 409 -> { main.post { refreshThings() }; "This has changed on your computer. Look at the sentences once more." }
                 429 -> "That was too often. Try again in a minute."
                 0 -> "There is no internet. Try again when it’s back."
@@ -263,7 +281,7 @@ class NurbModel(private val context: Context) {
     fun retryConnection() { if (!demo) { client.disconnect(); client.connect() } }
 
     fun pair(link: String): CompletableFuture<JSONObject> {
-        demo = false; status = "Connecting securely…"; emit()
+        demo = false; status = "Connecting securely…"; cameFrom = client.room(); emit()
         return client.pair(link)
     }
     fun forget() {

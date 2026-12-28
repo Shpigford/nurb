@@ -84,6 +84,8 @@ def install(kind, port, backup, files, say=lambda words, press=None, done=None: 
         program.unlink()
     elif not _starts(old, known["chip"]):
         raise Trouble("locked_chip", f"nurb can't read what is on this {name}. It may be locked by whoever sold it, and then an update could break it for good. So nurb changed nothing.")
+    elif board_kept.holds_words(old):
+        program.unlink()
     board_kept.close(backup)
 
     new = backup / "new.bin"

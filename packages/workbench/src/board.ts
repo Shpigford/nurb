@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, fetchBoard, putOnBoard, sayYesToCode, thatOne, type BoardAnswer, type BoardState, type BoardTests, type Circuit, type Making } from "./api"
+import { ApiError, fetchBoard, leaveBoard, putOnBoard, sayYesToCode, thatOne, updateBoard, type BoardAnswer, type BoardState, type BoardTests, type Circuit, type Making } from "./api"
 import type { Dot, Flow, Piece, Screen } from "@nurb/ui"
 import { subscribe } from "./live"
 
@@ -13,6 +13,10 @@ export interface Desk extends BoardAnswer {
   /** Where what was on the board before is kept, right after it went. */
   copy: string | null
   put: () => void
+  /** nurb waits for somebody to press the buttons on the board. Then its first software goes on, and with `code` the code too. */
+  press: (code: boolean) => void
+  /** They went away from it. */
+  leave: () => void
   /** Whether what was just plugged in is the board. */
   that: (yes: boolean) => void
   /** The question as it was when somebody said yes, while nurb connects. */
@@ -91,6 +95,18 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     setPutting(false)
   }, [of, asked, shown, refresh])
 
+  const press = useCallback(async (code: boolean) => {
+    if (code) return put()
+    if (!of) return
+    setPutting(true)
+    await updateBoard(of).catch(() => {})
+    await refresh()
+    setPutting(false)
+  }, [of, put, refresh])
+  const leave = useCallback(() => {
+    if (of) void leaveBoard(of).catch(() => {})
+  }, [of])
+
   const which = board?.which
   const that = useCallback(async (yes: boolean) => {
     if (!of || !board || which === undefined) return
@@ -101,7 +117,7 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     setConnecting(null)
   }, [of, board, which, refresh])
 
-  return it && board ? { ...it, board, putting, copy, connecting, that: (yes) => void that(yes), put: () => void put(), refresh: () => void refresh() } : null
+  return it && board ? { ...it, board, putting, copy, connecting, that: (yes) => void that(yes), put: () => void put(), press: (code) => void press(code), leave, refresh: () => void refresh() } : null
 }
 
 /** The engine writes plain apostrophes. */
@@ -159,6 +175,9 @@ export function codeScreen(board: BoardState | null, putting = false, circuit?: 
         : { big: `Plug the ${name} into this computer.`, small: "nurb sees it by itself.", ...missing }
     case "which":
       return { big: "nurb doesn’t know which cable it is.", small: `Show it at the step that puts the code on the ${name}.`, ...missing }
+    case "press":
+      if (board.ask || board.blocked) break
+      return { big: `The ${name} needs its first software.`, small: "You press two small buttons on it, at the step that puts the code on.", ...still }
     case "two_boards":
       return { big: "Two boards are plugged in.", small: "Unplug the one you don’t mean.", ...still }
     case "other_board":

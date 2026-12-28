@@ -21,6 +21,9 @@ NOTE = 400  # characters, as docs/people/PROTOCOL.md has it
 PAPERS = {"letter": "US Letter", "a4": "A4"}
 
 
+NOT_PICKED = "Pick it in Make first."  # how every refusal ends that only waits for the name of a machine
+
+
 class Miswired(Refused):
     """A check of the wiring fails, so there are no steps to follow."""
 
@@ -401,7 +404,9 @@ def as_page(design):
     """(what `plan.json` says, {the name of a picture: its PNG}): the same plan as in the files, for a page that shows it."""
     from . import project_plan
 
-    return project_plan.plan(design)
+    waiting = {"project_id": design.part["project_id"], "part_name": design.part["name"]}
+    with progress.heard(engine_run._telling(waiting)):
+        return project_plan.plan(design)
 
 
 def _slug(text):
@@ -459,7 +464,7 @@ def _sheets(design, add, tool, plan, kind_of_sheet, says):
 
 def _unknown(machine, what):
     if machine["models"]:
-        raise Refused(f"nurb doesn't know which {what} this is for. Pick it in Make first.")
+        raise Refused(f"nurb doesn't know which {what} this is for. {NOT_PICKED}")
 
 
 def _laser_files(design, add, lose):

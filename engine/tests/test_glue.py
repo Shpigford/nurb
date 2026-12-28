@@ -222,3 +222,20 @@ def box():
     print(words(found), found["error"], found["findings"])
     assert not [f for f in found["findings"] if f["rule"] == "glue"]
     assert sum("Glue it" in text for text in words(found)) == 3
+
+
+def test_a_screw_goes_in_along_itself_however_near_its_side_is_to_an_edge(tmp_path):
+    """The way out across it is shorter than the way out along it, and nobody can put a screw in sideways."""
+    source = """from nurb import *
+
+@assembly
+def box():
+    side, rail = Pos(-109, 0, 70) * Box(18, 60, 140), Pos(0, 0, 115) * Box(200, 18, 50)
+    screws = [Pos(-118, 0, z) * Rot(0, 90, 0) * (Pos(0, 0, 25) * Cylinder(2, 50) + Pos(0, 0, 1) * Cylinder(4, 2)) for z in (105, 134)]
+    for screw in screws:
+        side, rail = side - screw, rail - screw
+    return [made(side, "sheet", "Side", material="3/4 in plywood"), made(rail, "sheet", "Rail", material="3/4 in plywood"), *(made(one, "bought", "#8 × 2 in wood screw") for one in screws)]
+"""
+    leaves, _ = instructions._leaves(build(tmp_path, source=source)["glb_bytes"])
+    instructions._called(leaves.values(), str, "Box")
+    assert [item["way"].round(3).tolist() for item in instructions._in_reach(leaves).values()] == [[1, 0, 0]] * 2
