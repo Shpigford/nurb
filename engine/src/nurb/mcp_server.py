@@ -2678,8 +2678,7 @@ ASKED_TOOLS_NOTE = (
 )
 
 
-CAN_SOLDER_NOTE = "They can solder. For something with electronics, read_guide(topic=\"soldering\") says when a soldered joint is better than a plug, and how much flatter the case then has to be: work that out before you describe it. If they say they don't want it, that counts for this project."
-NO_SOLDERING_NOTE = "They have a soldering iron, and said that they don't want to solder in this project. So everything plugs in or goes under a screw."
+NO_SOLDERING_NOTE = "They said in this project that they don't want to solder, or asked for a breadboard. That counts for all of it: read_guide(topic=\"electronics-parts/no_solder\")."
 
 
 def _can_use(have, looking=False, project=True, said=()):
@@ -2698,7 +2697,7 @@ def _can_use(have, looking=False, project=True, said=()):
         "printers": [row["name"] for row in machines.read().values()] or [owned.PRINTER] * (printer is True),
         "has_3d_printer": "not known" if printer is None else printer,
         **owned.for_agent(have),
-        **({"soldering": CAN_SOLDER_NOTE} if owned.solders(have, said) else {"soldering": NO_SOLDERING_NOTE} if owned.solders(have) else {}),
+        **({} if owned.solders(said) else {"soldering": NO_SOLDERING_NOTE}),
         "note": f"{PRINTER_NOTES[printer]} {note}",
     }
 

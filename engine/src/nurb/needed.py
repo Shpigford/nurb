@@ -80,7 +80,6 @@ def _tools(things, saved):
     takes = [
         (step_tools.PHILLIPS, "For the small screws", any(re.search(r"\bscrews?\b(?! (board|terminal))", name, re.I) for name in listed) or any(one.get("known") == "buckaroo" for one in things)),
         (step_tools.FLAT, "For the screws that hold the wires", any(piece["piece"] == "terminal" and piece.get("kind") == "screw" for one in things if one.get("known") for piece in electronics.known(one["known"]).record.get("face", {}).get("pieces", ()))),
-        (step_tools.IRON, "For the solder joints", any(re.search(SOLDER, name, re.I) for name in listed)),
         (step_tools.CUTTER, "To cut the wires", any(re.search(rf"{SOLDER}|\bhook-?up wire\b", name, re.I) for name in listed)),
         (step_tools.STRIPPER, "To bare the ends of the wires", any(re.search(r"\bhook-?up wire\b", name, re.I) for name in listed)),
     ]

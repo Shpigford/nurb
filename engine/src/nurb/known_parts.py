@@ -1,9 +1,9 @@
 """The bought parts nurb knows by name, so nobody has to look them up or copy them: `known("air")`.
 
 Every number was read at the maker's, and stands there in the words quoted beside it. Every size, hole and plug is from the
-maker's own board file, and what is in the bag and how each cable ends from the maker's own photo, December 2026. Nothing
-here has to be soldered, and `known(name, soldered=True)` is the same part for somebody who can. What an agent reads about each is its page in topics/parts, and what a program does with it is in
-ready/ under the same name.
+maker's own board file, and what is in the bag and how each cable ends from the maker's own photo, December 2026. A design takes
+them with `known(name, soldered=True)`, and without it only for somebody who doesn't want to solder. What an agent reads about
+each is its page in topics/parts, and what a program does with it is in ready/ under the same name.
 
 A design keeps the name, so a name that was here once stays, with the same pins.
 """
@@ -212,6 +212,26 @@ def _screws():
             *({"piece": "pins", "names": [""] * 20, "pins": names(side), "from": [x, 1.9], "to": [x, 50.2], "header": True} for side, x in ((LEFT, 12.7), (RIGHT, 30.5))),
             {"piece": "plug", "at": [18.6, 0], "size": [6, 5], "names": list(CABLE[::-1]), "printed": False},
             {"piece": "hole", "at": [[2.5, 2.5], [40.7, 2.5], [2.5, 49.5], [40.7, 49.5]], "across": 2.5},
+        ]},
+    )
+
+
+def _breadboard():
+    """With a Pico over its middle, its USB port at row 1. Then two holes of each row are left beside it: a and b, i and j."""
+    down = lambda n: round(4.47 + 2.54 * n, 2)  # noqa: E731
+    pins = lambda side: [f"{p} row" if p in USED else "" for p in side]  # noqa: E731
+    columns = [("a", 13.66, LEFT), ("b", 16.2, LEFT), ("i", 38.8, RIGHT), ("j", 41.34, RIGHT)]
+    return component(
+        "Breadboard with 400 holes, Adafruit half size (64)",
+        pins={**{p: pad(end="socket", count=8 if p == "GND" else 1) for p in USED}, **{f"{p} row": pad(end="socket", count=16 if p == "GND" else 2) for p in USED}},
+        same=[(p, f"{p} row") for p in USED],
+        sources=[("How big it is, and that nothing is soldered", "https://www.adafruit.com/product/64", "Dimensions: 82.6mm x 55mm"), ("The five holes beside each other in a half row are one piece of metal", "seen on every breadboard")],
+        face={"name": "Breadboard", "size": [55, 82.6], "color": "white", "corner": 1, "thick": 9.3, "pieces": [
+            *({"piece": "pins", "names": [f"{letter}{n}" for n in range(1, 21)], "pins": pins(side), "from": [x, down(0)], "to": [x, down(19)], "quiet": True} for letter, x, side in columns),
+            *({"piece": "pins", "names": [""] * 20, "pins": [p if p in USED else "" for p in side], "from": [x, down(0)], "to": [x, down(19)], "quiet": True} for x, side in ((18.61, LEFT), (36.39, RIGHT))),
+            *({"piece": "pins", "names": [""] * 10, "from": [x, down(20)], "to": [x, down(29)], "quiet": True} for x in (13.66, 16.2, 18.74, 21.28, 23.82, 31.18, 33.72, 36.26, 38.8, 41.34)),
+            *({"piece": "word", "at": [x, down(n - 1) + 0.6], "says": str(n), "high": 1.6} for n in (1, 5, 10, 15, 20, 25, 30) for x in (10.6, 44.4)),
+            *({"piece": "word", "at": [x, 2.4], "says": letter, "high": 1.6} for letter, x, _ in columns),
         ]},
     )
 
@@ -754,7 +774,7 @@ KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.starts
 # What each costs, in US dollars without shipping, read in the shops on the day below. nurb never asks a shop.
 READ = "December 27, 2026"
 PRICES = {
-    "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
+    "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "breadboard": 4.95, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
     "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
     "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
     "robot_board": 31.25, "gear_motor": 12.50, "wheel": 1.95, "batteries_4": 4.34,
@@ -789,6 +809,7 @@ BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspbe
 WITHOUT_PINS = {
     "pico": ("Raspberry Pi Pico, without pins (4864)", 4.00), "pico_2": ("Raspberry Pi Pico 2, without pins (6006)", 6.25),
     "pico_w": ("Raspberry Pi Pico W, with Wi-Fi and without pins (5526)", 6.00), "pico_2_w": ("Raspberry Pi Pico 2 W, with Wi-Fi and without pins (6087)", 7.00),
+    "pico_on_batteries": ("Raspberry Pi Pico, without pins (4864)", 4.00),
 }
 BARE = {f"{name}_bare": price for name, (_, price) in WITHOUT_PINS.items()}
 # The holes at the edge of a board with the small plug: (the first and the last one, in mm from the left upper corner of its
@@ -808,7 +829,7 @@ HOLES_FROM = {
 }
 ON_LINE = {"VIN": "QT 3V", "3V3": "QT 3V", "GND": "QT GND", "SDA": "QT SDA", "SCL": "QT SCL"}  # what each hole is one piece of metal with
 # What sits at the end of a part's own cable and has to come off before its wires are soldered.
-CUT = {"soil": "the black block", "fan": "the little plug", "cable_to_sockets": "the four black sockets"}
+CUT = {"soil": "the black block", "fan": "the little plug", "driver_cable": "the three black sockets", "cable_to_sockets": "the four black sockets"}
 RADIO = {"pico_w": "pico", "pico_2_w": "pico_2"}  # while nothing may go online, the one with a radio is only another Pico
 
 
@@ -967,16 +988,23 @@ def chain(*boards, far=()):
     if len(boards) < 2:
         raise ValueError("chain() needs the board with the program first, and at least one thing with the small plug: chain(pico, air)")
     first, second = (_pins(piece) for piece in boards[:2])
-    if "GP4" in first and "GP4 screw" in second:
+    if "GP4" in first and ("GP4 screw" in second or "GP4 row" in second):
         from .electronics import _said
 
         _, said = _said("chain()")
-        plug(boards[0], boards[1], {p: p for p in USED if p in first}, how="Its USB port goes over the small white socket, and all forty pins into the two black rows")
+        how = "Its USB port goes over the small white socket, and all forty pins into the two black rows" if "GP4 screw" in second else "Its USB port looks out at row 1, and its pins go into the columns c and h"
+        plug(boards[0], boards[1], {p: p for p in USED if p in first}, how=how)
         said.devices[boards[0]._nurb_called]["face"] = part_face.clean(FROM_ABOVE)
         boards = boards[1:]
     for n, (a, b) in enumerate(zip(boards, boards[1:]), 1):
         called = f"cable_{n}"
         if n == 1 and "QT SDA" not in (pins := _pins(a)):
+            if "GP4 row" in pins:
+                cable = device(known("cable_to_pins"), called=called)
+                for color, pin, signal in (("red", "3V3", None), ("black", "GND", None), ("blue", "GP4", "sda"), ("yellow", "GP5", "scl")):
+                    wire((cable, color), (a, f"{pin} row"), color, signal=signal)
+                plug(cable, b, {f"{COLORS[p]} plug": p for p in CABLE})
+                continue
             bus = {it.get("bus"): pin for pin, it in pins.items()}
             if not {"i2c.sda", "i2c.scl"} <= set(bus):
                 raise ValueError("chain(): this board has no pins that nurb knows as SDA and SCL. Take a Pico, or join each wire with wire()")

@@ -1,4 +1,4 @@
-"""Soldered joints: only for somebody who can, checked as strictly as a plug, with what they use up on the list and what the hands do in the steps."""
+"""Soldered joints: in every design, until the person says otherwise, checked as strictly as a plug, with what they use up on the list and what the hands do in the steps."""
 
 import pytest
 from test_circuit import HERE, table
@@ -8,18 +8,28 @@ from nurb import circuit, footprints, inside, known_parts, needed, owned, part_f
 from nurb.electronics import back, component, ground, io, need, pad, supply
 from nurb.wiring_steps import Table
 
-NONE, IRON = {"tools": [{"name": "Drill"}]}, {"tools": [{"name": "Soldering station"}]}
-
-
-@pytest.mark.parametrize("said, have, can", [
-    ([], NONE, False), ([], IRON, True),
-    (["I can solder"], NONE, True), (["I have a soldering iron, so go for it."], NONE, True), (["Soldering is fine."], NONE, True), (["I don't mind soldering"], NONE, True), (["No problem, I can solder."], NONE, True), (["Solder it, please"], NONE, True),
-    (["no soldering, please"], IRON, False), (["Can you make it without soldering?"], IRON, False), (["I can't solder"], IRON, False), (["I don’t want to solder"], IRON, False), (["I have no soldering iron"], NONE, False),
-    (["uh why no soldering?"], IRON, True), (["uh why no soldering?"], NONE, False), (["Do I have to solder this?"], NONE, False), (["What is solder?"], NONE, False), (["a soldering iron holder for my desk"], NONE, False),
-    (["No soldering please", "OK, I can solder after all"], NONE, True), (["I can solder", "but this time no soldering"], NONE, False),
+@pytest.mark.parametrize("said, solders", [
+    ([], True), (["I want my basil to water itself"], True), (["I can solder"], True), (["I don't mind soldering"], True), (["why no soldering?"], True), (["Do I have to solder this?"], True), (["What is a breadboard?"], True),
+    (["Should I use a breadboard?"], True), (["Not on a breadboard, please"], True), (["Take it off the breadboard and make it nice"], True), (["a box for my breadboards"], True),
+    (["no soldering, please"], False), (["Can you make it without soldering?"], False), (["I don’t want to solder"], False), (["I have no soldering iron"], False),
+    (["Put it on a breadboard"], False), (["Can you do that with a breadboard first?"], False), (["breadboard please"], False), (["I'd rather use a small breadboard."], False),
+    (["on a breadboard", "looks good, make it blue"], False), (["on a breadboard", "It works! Now solder it"], True), (["I can solder", "but this time no soldering"], False),
 ])
-def test_their_last_word_wins_over_their_tools(said, have, can):
-    assert owned.solders(have, said) is can
+def test_it_is_soldered_until_they_say_otherwise(said, solders):
+    assert owned.solders(said) is solders
+
+
+def test_an_iron_is_no_tool_to_add_and_one_that_is_saved_does_no_harm(tmp_path, monkeypatch):
+    """Test builds had it as a tile. It stays there like anything somebody typed, and nothing goes by it."""
+    from nurb import mcp_server
+
+    assert not any("solder" in tool["name"].lower() for tool in owned.common())
+    monkeypatch.setattr(owned, "_file", lambda: tmp_path / "workshop.json")
+    (tmp_path / "workshop.json").write_text('{"tools": [{"name": "Soldering iron"}, {"name": "Drill"}], "materials": [], "asked": true}')
+    have = owned.read()
+    assert [row["name"] for row in have["tools"]] == ["Soldering iron", "Drill"]
+    assert "soldering" not in mcp_server._can_use(have) and "no_solder" in mcp_server._can_use(have, said=["on a breadboard, please"])["soldering"]
+    assert [row["name"] for row in owned.add([], [], ["Soldering iron"])["tools"]] == ["Drill"]
 
 
 def joined(a, b, solder=True):

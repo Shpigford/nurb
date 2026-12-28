@@ -281,7 +281,7 @@ SIDES = ("above", "below", "left", "right", "in front", "behind")
 def known(name, soldered=False, **size):
     """One of the bought parts nurb knows, as component() would return it: `known("air")`. Its page has the names:
     read_guide(topic="electronics-parts"). A load cell comes in sizes: known("load_cell", kg=1), and a board by its id
-    in the size somebody measured. soldered=True is the same part with its holes in place of pins, for somebody who can solder:
+    in the size somebody measured. soldered=True is the same part with its holes in place of pins, as every design has it unless the person doesn't want to solder:
     read_guide(topic="soldering")."""
     from . import known_parts
 
@@ -471,7 +471,7 @@ def wire(a, b, color, signal=None, how=None, through=None, solder=False):
     how: how it is held at the end, "under the screw".
     through: the printed piece it is pushed through first, as you return it.
     solder: True to solder two ends that don't hold each other by themselves, like the bare wires of a pump and of a battery
-        holder. A wire to a "hole" is always soldered. Only for somebody who can: read_guide(topic="soldering").
+        holder. A wire to a "hole" is always soldered: read_guide(topic="soldering").
     """
     if not isinstance(color, str) or not color.strip():
         raise ValueError('wire() needs the color of the wire, like "red"')

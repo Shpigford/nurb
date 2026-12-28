@@ -255,6 +255,9 @@ def _pushed_on(record, frames):
             if f.device["pins"].get(pin, {}).get("end") == "hole" and pin in f.face.pins:
                 out.append({"device": called, "side": "in front", "needs": BENDS, "why": "For its soldered wires, which stand up before they bend", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
                 continue
+            if f.device["pins"].get(pin, {}).get("end") == "socket" and f.face.ends.get(pin) == "hole":  # a breadboard
+                out.append({"device": called, "side": "in front", "needs": SOCKETS, "why": "For the wires in its holes", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
+                continue
             if "runs" not in f.device or f.face.ends.get(pin) != "post":
                 continue
             out.append({"device": called, "side": "in front", "needs": SOCKETS, "why": "For the sockets on its pins", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
