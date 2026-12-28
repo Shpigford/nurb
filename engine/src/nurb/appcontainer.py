@@ -2,8 +2,8 @@
 name it, the internet and other programs' things. `sandbox.py` says when they are used. Only whoever starts such a process
 needs this file. What runs inside is there from its first moment and puts nothing up itself.
 
-- Nothing is registered and no administrator is needed. An identity is only a number made from a name, and each process gets
-  a fresh one, so nothing one of them could open is open to the next.
+- No administrator is needed. Each process gets a fresh identity, so nothing one of them could open is open to the next.
+  Windows starts only one it has registered, so it is for that moment, and nothing is left of it afterwards.
 - nurb's own files name one shared right, `ENGINE`, which every such process carries (`open_engine`). A project's folders name
   the one process that works on it, from when it settles in until it ends (`share`, `unshare`).
 """
@@ -63,7 +63,8 @@ def _windows():
     kernel.GetExitCodeProcess.argtypes = [w.HANDLE, p]
     kernel.CloseHandle.argtypes = [w.HANDLE]
     base.DeriveCapabilitySidsFromName.argtypes = [w.LPCWSTR, p, p, p, p]
-    userenv.DeriveAppContainerSidFromAppContainerName.argtypes = [w.LPCWSTR, p]
+    userenv.CreateAppContainerProfile.argtypes = [w.LPCWSTR, w.LPCWSTR, w.LPCWSTR, p, d, p]
+    userenv.DeleteAppContainerProfile.argtypes = [w.LPCWSTR]
     advapi.GetNamedSecurityInfoW.argtypes = [w.LPCWSTR, d, d, p, p, p, p, p]
     advapi.SetNamedSecurityInfoW.argtypes = [w.LPCWSTR, d, d, p, p, p, p]
     advapi.SetEntriesInAclW.argtypes = [w.ULONG, p, p, p]
@@ -85,13 +86,22 @@ def _engine_right():
     return rights[0]  # kept as long as this process lives
 
 
-def identity():
-    """A new one, that no file names yet."""
-    *_, userenv = _windows()
-    sid = ctypes.c_void_p()
-    if userenv.DeriveAppContainerSidFromAppContainerName(f"nurb.{uuid.uuid4().hex}", ctypes.byref(sid)):
-        raise OSError("Windows made no identity for the build")
-    return sid.value
+PREFIX = "nurb.build."
+
+
+class Identity:
+    """A new one, that no file names yet. Good for one start."""
+
+    def __init__(self):
+        *_, userenv = _windows()
+        self.name, sid = f"{PREFIX}{uuid.uuid4().hex}", ctypes.c_void_p()
+        if wrong := userenv.CreateAppContainerProfile(self.name, "nurb", "Builds a design", None, 0, ctypes.byref(sid)):
+            raise OSError(f"Windows made no identity for the build: {wrong & 0xFFFFFFFF:#x}")
+        self.sid = sid.value
+
+    def forget(self):
+        """Take it out of Windows' list. What runs with it goes on."""
+        return _windows()[-1].DeleteAppContainerProfile(self.name)
 
 
 def _name(folder, sid, mode, may=0):
@@ -111,26 +121,26 @@ def _name(folder, sid, mode, may=0):
         kernel.LocalFree(whole)
 
 
-def share(folder, sid, change=False):
+def share(folder, who, change=False):
     """Let this identity read a folder and all in it, or change it too."""
-    _name(folder, sid, 2, CHANGE if change else READ)
+    _name(folder, who.sid, 2, CHANGE if change else READ)
 
 
-def unshare(folder, sid):
-    _name(folder, sid, 4)
+def unshare(folder, who):
+    _name(folder, who.sid, 4)
 
 
 def open_engine(folders):
     """Let every such process read nurb, its Python and its packages. Takes seconds, once after each install."""
     for folder in dict.fromkeys(os.path.realpath(f) for f in folders):
-        share(folder, _engine_right())
+        _name(folder, _engine_right(), 2, READ)
 
 
 class Program:
     """`line` started inside, with what a `subprocess.Popen` answers to. `handles` are the ones it gets, and `most` how many
     processes it may be. It ends when this process does."""
 
-    def __init__(self, line, sid, env, cwd, handles=(), pipes=False, most=1, memory=0):
+    def __init__(self, line, identity, env, cwd, handles=(), pipes=False, most=1, memory=0):
         import msvcrt
 
         kernel, *_ = _windows()
@@ -153,7 +163,7 @@ class Program:
             limits = _Limits(flags=0x8 | 0x2000 | (0x100 if memory else 0), processes=most, process_memory=memory)
             _sure(kernel.SetInformationJobObject(self._job, 9, ctypes.byref(limits), ctypes.sizeof(limits)))
             right = _Right(sid=_engine_right(), on=4)
-            who = _Identity(sid=sid, rights=ctypes.addressof(right), count=1)
+            who = _Identity(sid=identity.sid, rights=ctypes.addressof(right), count=1)
             passed, jobs, size = (w.HANDLE * len(given))(*given), (w.HANDLE * 1)(self._job), ctypes.c_size_t()
             kernel.InitializeProcThreadAttributeList(None, 3, 0, ctypes.byref(size))
             room = ctypes.create_string_buffer(size.value)

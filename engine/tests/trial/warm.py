@@ -54,10 +54,15 @@ def main():
     def worker(name):
         ours, theirs = multiprocessing.Pipe()
         env = {"SYSTEMROOT": os.environ["SYSTEMROOT"], "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "USERPROFILE": str(top), **extra}
-        sid = walls.identity()
+        t = time.monotonic()
+        sid = walls.Identity()
+        print("IDENTITY", round((time.monotonic() - t) * 1000, 1), "ms", flush=True)
         t = time.monotonic()
         process = walls.Program([python, "-P", "-c", WORKER, str(theirs.fileno())], sid, env, os.environ["SYSTEMROOT"], handles=[theirs.fileno()])
         theirs.close()
+        if name == "a":
+            u = time.monotonic()
+            print("FORGOTTEN at once", hex(sid.forget() & 0xFFFFFFFF), round((time.monotonic() - u) * 1000, 1), "ms", flush=True)
 
         def ask(*what, wait=90):
             ours.send(what)
@@ -103,10 +108,11 @@ def main():
     except (EOFError, OSError) as exc:
         print("CRASH", type(exc).__name__, hex(b.wait(10) & 0xFFFFFFFF))
     # Started and heard through pipes, as the page reader and the week are.
-    it = walls.Program([python, "-P", "-S", "-E", "-c", "import sys; sys.stdout.write(sys.stdin.read().upper())"], walls.identity(), {"SYSTEMROOT": os.environ["SYSTEMROOT"]}, os.environ["SYSTEMROOT"], pipes=True)
+    it = walls.Program([python, "-P", "-S", "-E", "-c", "import sys; sys.stdout.write(sys.stdin.read().upper())"], walls.Identity(), {"SYSTEMROOT": os.environ["SYSTEMROOT"]}, os.environ["SYSTEMROOT"], pipes=True)
     it.stdin.write(b"heard"), it.stdin.close()
     print("PIPES", it.stdout.read(), it.wait(10))
-    # What an uninstall finds.
+    print("FORGOTTEN after its end", hex(b_sid.forget() & 0xFFFFFFFF))
+    # What an uninstall finds. The one of PIPES is still there.
     print("LEFT", [p.name for p in pathlib.Path(os.environ["LOCALAPPDATA"], "Packages").glob("nurb*")] if pathlib.Path(os.environ["LOCALAPPDATA"], "Packages").is_dir() else "no folder",
           subprocess.run(["reg", "query", r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings", "/s", "/f", "nurb."], capture_output=True, text=True).stdout.strip()[-60:])
     shutil.rmtree(top)
