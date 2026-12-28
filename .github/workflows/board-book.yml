@@ -1,0 +1,33 @@
+name: board book
+
+# Reads what the open projects say of every board, and fetches each CircuitPython once to know its size and hash: over a
+# gigabyte, so here and on nobody's own computer. The result is an artifact, and somebody looks at it before it goes in.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "scripts/gather_boards.py"
+      - ".github/workflows/board-book.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  gather:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: The sources
+        run: |
+          mkdir sources
+          git clone -q --depth 1 --branch 11.0.1 https://github.com/adafruit/circuitpython sources/circuitpython
+          git clone -q --depth 1 https://github.com/adafruit/tinyuf2 sources/tinyuf2
+          git clone -q --depth 1 https://github.com/adafruit/Adafruit_nRF52_Bootloader sources/nrf52-bootloader
+          git clone -q --depth 1 https://github.com/adafruit/uf2-samdx1 sources/uf2-samdx1
+      - run: python3 scripts/gather_boards.py sources --fetch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boards
+          path: engine/src/nurb/board_data/boards.json
