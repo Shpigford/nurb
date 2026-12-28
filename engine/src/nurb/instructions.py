@@ -15,7 +15,7 @@ import re
 
 import numpy as np
 
-from . import facing, making, ordered, progress, raster
+from . import facing, making, ordered, progress, raster, seat
 from .document import page
 from .lettered import letter
 
@@ -128,7 +128,7 @@ def _in_reach(leaves, own=()):
     order, and the screws that hold it wait for it."""
     sizes = {place: _size(leaf["meshes"]) for place, leaf in leaves.items()}
     fastener = {place: bool(FASTENS.search(leaf["label"].lower())) for place, leaf in leaves.items()}
-    held = {place: on for place, on in _touched(leaves, sizes).items() if place not in own and (fastener[place] or len(on) == 1 or SITS.search(leaves[place]["label"].lower()))}
+    held = {place: on for place, on in _touched(leaves, sizes, own).items() if place not in own and (fastener[place] or len(on) == 1 or SITS.search(leaves[place]["label"].lower()))}
 
     def standing(place):
         """The pieces it is really on: a nut on a bolt is where the bolt is."""
@@ -152,9 +152,9 @@ def _in_reach(leaves, own=()):
     return out
 
 
-def _touched(leaves, sizes):
+def _touched(leaves, sizes, own=()):
     """{place: the bigger ones it touches} for everything bought, or the nearest when it stands just
-    off. Left out when there is none."""
+    off. Left out when there is none. Tape is often as big as the sensor it holds, one of `own`."""
     import manifold3d
     import trimesh
 
@@ -183,7 +183,7 @@ def _touched(leaves, sizes):
         low, high = boxes[place]
         # A screw drawn in a drawer holds the drawer together, however close the case it runs in comes.
         inside = place.split(".")[0] + "." if "." in place else ""
-        by = [p for p in leaves if p.startswith(inside) and sizes[p] > sizes[place] * 1.05 and (boxes[p][0] < high + NEAR).all() and (boxes[p][1] > low - NEAR).all()]
+        by = [p for p in leaves if p.startswith(inside) and (sizes[p] > sizes[place] * 1.05 or p in own and TAPE.search(leaves[place]["label"])) and (boxes[p][0] < high + NEAR).all() and (boxes[p][1] > low - NEAR).all()]
         touched = [p for p in by if gap(place, p, TOUCH) < TOUCH]
         if not touched and by:
             gaps = {p: gap(place, p, NEAR) for p in by}
@@ -774,8 +774,10 @@ def _hardware_views(standing, items, leaves, size, corners=CORNERS):
     return out
 
 
-def _many(items):
-    """"4 screws", or "2 magnets and 1 nut": what to pick up, the box beside it saying which."""
+def _many(items, wired=False):
+    """"4 screws", or "2 magnets and 1 nut": what to pick up, the box beside it saying which. `wired` is a step of a thing with electronics."""
+    if wired:  # "#2 × 1/4 in (2.2 mm) pan-head screw" is no "in", and two "screw for plastic" are screws
+        items = [{**item, "name": re.sub(r"\s+for plastics?\b", "", re.sub(r"\s*\([^)]*\)", "", item["name"]))} for item in items]
     counts = {}
     for item in items:
         noun = _noun(item["name"]) if item["kind"] == "bought" else plain(item["name"]) if item["kind"] == "board" else NOUNS.get(item["kind"], item["kind"].replace("_", " "))
@@ -916,6 +918,8 @@ def picture(step, n, width, height, dark=False, bare=False):
     glb, view, shadow = shots[n]
     if hasattr(glb, "pixels"):  # the wiring, drawn to the page's own size
         return glb.pixels(width / 2, height / 2, dark, **({"bare": True} if bare else {}))
+    if hasattr(glb, "drawn"):  # a look into a box
+        return glb.drawn(width, height, dark)
     if not isinstance(glb, tuple):
         return raster.frame(glb, view, width, height, shadow=shadow)
     return raster.pointed_out(*glb, view, width, height, dark=dark)
@@ -1096,8 +1100,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             pages.append(page_)
             continue
         heading, text, pictures, boxed, uses = page_
-        text, more, shut = (*text, None)[:3] if isinstance(text, tuple) else (text, None, None)
-        pages += [{"heading": heading, "text": text, "pictures": pictures[at:at + 12], "hardware": boxed, "uses": list(uses), **({"more": more} if more else {}), **({"shut": shut} if shut else {})} for at in range(0, len(pictures), 12)]
+        text, more, shut, loose = (*text, None, None)[:4] if isinstance(text, tuple) else (text, None, None, None)
+        pages += [{"heading": heading, "text": text, "pictures": pictures[at:at + 12], "hardware": boxed, "uses": list(uses), **({"more": more} if more else {}), **({"shut": shut} if shut else {}), **({"loose": loose} if loose else {})} for at in range(0, len(pictures), 12)]
     numbers = itertools.count(1)
     plan = [{"hardware": (), "uses": [], **page_, "heading": page_.get("heading") or str(next(numbers))} for page_ in pages]
     plan[0]["needs"] = needs
@@ -1438,8 +1442,15 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             sides = [step["from"]] if "from" in step else list(step["ways"].values())
             if sides and all(way @ looking < -0.1 for way in sides):
                 looking = max(corners, key=lambda c: sum(way @ c > 0 for way in sides))
+        into = "eye" in step and not first
         if "shots" in step:
             pictures += step["shots"]
+        elif into:
+            # The wires that hang from it come along, and so does the tape between it and the box.
+            hanging = [m for meshes in looks.values() for m in meshes]
+            thing = [m for m in added if not any(m[1] is mesh for _, mesh in hanging)]
+            under = [item for item in joins if when(item) == n and TAPE.search(item["name"]) and any(home[p] in step["names"] if "names" in step else home[p] in ids for p in item["through"])]
+            pictures.append((seat.Spot(step["eye"], standing, thing, hanging + _of(under)), None, "Where it goes"))
         elif not alone:
             # A wire that is fastened at both ends already hangs between what stands there and what comes.
             between = step["between"](_span(apart)[0] - _span(added)[0]) if "between" in step and not first else []
@@ -1451,8 +1462,12 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         text = " ".join([text, *said])
         kept = [i for i in _keeps(blocks, ids, there, joins) if i not in shut]
         shut.update(kept)
-        standing, there = standing + added + step.get("then", []) + walls, there + ids
+        before, standing, there = standing, standing + added + step.get("then", []) + walls, there + ids
         mine = [item for item in joins if when(item) == n]
+        if into:
+            # Screws that go in from the side somebody looks in from are in the second picture, and any other has one of its own.
+            front = [item for item in _driven(mine) if not TAPE.search(item["name"]) and -item["way"] @ step["eye"].way > 0.5]
+            pictures.append((seat.Spot(step["eye"], before + step.get("then", []) + hanging, thing, screws=front), None, "In its place" + (f", with its screw{'s' * (len(front) > 1)}" if front else "")))
         shut_off = None
         if mine:
             them = "them" if len(ids) > 1 or ids and blocks[ids[0]].get("wired") else "it"
@@ -1460,15 +1475,15 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             it = _the(alone) if alone else them
             sits, holds = ([i for i in mine if i["kind"] == "bought" and i["fastens"] == fastens] for fastens in (False, True))
             said = [f"{'Put' if alone or first else 'Then add'} {_many(sits)}{f' on {it}' if alone or first else ''}."] * bool(sits)
-            said += [f"Fasten {it if alone or not sits else 'everything' if not first else 'them'} with {_many(holds)}."] * bool(holds)
-            said += [f"Fasten {it} with {_many(screws)}."] * bool(screws) + [f"Push in {_many(pins)}."] * bool(pins) + [f"Screw {it} to the wall with {_many(wall)}."] * bool(wall)
+            said += [f"Fasten {it if alone or not sits else 'everything' if not first else 'them'} with {_many(holds, bool(order))}."] * bool(holds)
+            said += [f"Fasten {it} with {_many(screws, bool(order))}."] * bool(screws) + [f"Push in {_many(pins)}."] * bool(pins) + [f"Screw {it} to the wall with {_many(wall)}."] * bool(wall)
             for name, them in _by_glue((row, item) for item in mine for row in item.get("glued") or ()).items():
                 nouns = [_noun(item["name"]) for item in them]
                 said.append(f"Glue the {_listed([_plural(noun) if nouns.count(noun) > 1 else noun for noun in dict.fromkeys(nouns)])} in place{name}.")
             glues += [row["glue"] for item in mine for row in item.get("glued") or ()]
             text = " ".join(([] if alone else [text]) + said)
             text = re.sub(r"^(Fasten .+ to the box)\. Fasten it with", r"\1 with", text)
-            pictures += _labelled(_hardware_views(standing, mine, leaves, _size(standing), eyes), eyes[0])
+            pictures += _labelled(_hardware_views(standing, [item for item in mine if not into or not any(item is one for one in (*front, *under))], leaves, _size(standing), eyes), eyes[0])
             if order and (hidden := [item for item in _driven(mine) if not TAPE.search(item["name"]) and _shut_off(item, standing)]):
                 step["more"] = " ".join(filter(None, [step.get("more"), f"nurb sees no straight way for a screwdriver to {'this screw' if len(hidden) == 1 else 'these screws' if len(hidden) == len(mine) else f'{len(hidden)} of these screws'}. Ask for a change in the chat before you print."]))
                 by = [b["label"] for i, b in blocks.items() if i in there and any(_shut_off(item, [m for m in standing if any(m[1] is one for _, one in now[i])]) for item in hidden)]
@@ -1478,7 +1493,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             text = f"{text} That holds {_some(blocks, kept, there)} in place."
         uses = [_spoken(leaf["name"]) if blocks[i]["thing"] else leaf["label"] for i in step.get("names", ids) for leaf in blocks[i]["leaves"].values()]
         glue = {"pins": ["1.75 mm filament", "Glue"], None: []}.get(step.get("joint"), ["Glue"])
-        plan.append((None, (text, step["more"], shut_off) if "more" in step else text, pictures, _boxed(mine), [*dict.fromkeys([*uses, *step.get("uses", ())]), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
+        plan.append((None, (text, step["more"], shut_off, step.get("loose")) if "more" in step else text, pictures, _boxed(mine), [*dict.fromkeys([*uses, *step.get("uses", ())]), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
     return plan, standing
 
 

@@ -27,5 +27,5 @@ def street_light():
     charger = device(known("charger"), called="charger")
     plug(charger, pico, {"USB": "USB", "GND": "USB GND"})
     runs(pico, "mail")
-    return [counter, mailbox, use("tub"), screws, pico, Pos(0, 0, 42.4) * Rot(180, 0, 0) * use("lid"), tape(Pos(260, -60, 189.5), 40, 30), under * use("street_case"),
+    return [counter, mailbox, use("tub"), made(Pos(30, 0, 3.4) * Box(12, 40, 2), "bought", "Removable mounting strip"), screws, pico, Pos(0, 0, 42.4) * Rot(180, 0, 0) * use("lid"), tape(Pos(260, -60, 189.5), 40, 30), under * use("street_case"),
             tape(under * Pos(0, -17, 2.8), 30, 12), door, *levers, under * Pos(0, 0, 14) * use("street_lid"), *(screw(under * Pos(x, 0, 16.4)) for x in (-24.5, 24.5))]
