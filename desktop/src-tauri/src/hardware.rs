@@ -102,7 +102,7 @@ async fn claude(launcher: &Launcher, cwd: &Path, images: Vec<ImageContent>, ask:
         bin.to_string_lossy().into_owned(),
         args,
         cwd,
-        &launcher.engine_root(),
+        launcher,
     );
     std::fs::create_dir_all(cwd).ok()?;
     let mut command = crate::process::async_command(program);

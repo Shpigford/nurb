@@ -50,7 +50,7 @@ def window(desk, library, monkeypatch):  # noqa: F811
         return it.said.get("shows") or it.said.get("no")
 
     it.look, it.press = look, press
-    it.words = lambda: (table.board.folder / PRIVATE).read_text() if (table.board.folder / PRIVATE).exists() else None
+    it.words = lambda: (table.board.folder / PRIVATE).read_text(encoding="utf-8") if (table.board.folder / PRIVATE).exists() else None
     yield it
 
 

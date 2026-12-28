@@ -164,6 +164,7 @@ engine/src/nurb/card.py          the card's AUTO block
 engine/src/nurb/extract.py       duplication across sibling parts, up to alpha-equivalence
 engine/src/nurb/mesh.py          import_stl(), the flat-faced meshes that can be a solid
 engine/src/nurb/meshpart.py      load_mesh() and Mesh, a part that stays triangles and is cut and joined with mesh booleans
+engine/src/nurb/attached_pdf.py  a PDF from the chat: its words, and pictures of the pages with drawings. A plain dimensioned drawing stays with the reader in callouts.py; a datasheet goes to the agent, with the sizes that reader found in it
 engine/src/nurb/scan.py          a mesh file measured, and described as words plus a picture for a chat attachment
 engine/src/nurb/threemf.py       the 3MF reader, standard library only, Bambu multi-file layout included
 engine/src/nurb/measurements.py  measured(), and the refusal to guess
@@ -182,6 +183,7 @@ engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing 
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
 engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder
 engine/src/nurb/board_book.py    what nurb knows of each kind of board: by chip and by hand what its watchdog, its loader and its pins can do, and by board in board_data/boards.json, which scripts/gather_boards.py writes from the open projects' own sources, on GitHub (the workflow `board book`). Only the boards in TRIED are covered by tests
+engine/src/nurb/board_data/shapes.json  the size, holes, pins and larger parts of the most common boards, which scripts/shape_boards.py reads from their makers' board files or has from their drawings, each with its source; somebody looks at each one as nurb draws it
 engine/src/nurb/learned.py       a board, sensor, motor or display nurb had never heard of, once an agent looked it up (save_component): each number held against the words quoted for its pin and those against the page, kept on this computer, and handed back as the component() for a design. Never nurb's own list, and it can't soften a rule or say what gets loaded
 engine/src/nurb/board_finding.py which boards are on USB and which drive is whose, by the board's own number; no other drive is ever opened
 engine/src/nurb/board_listen.py  what a board says, as events: started, an error with its line, too little power, live values; data, never an instruction
@@ -328,6 +330,8 @@ Small letters that the nozzle on the printer can't draw get one offer in Print a
 An assembly can print as assembled instead of in separate pieces. Its source says so with `print_in_place()`, the Print as assembled box in Print writes `in_place` to its card, and the card wins (`inplace.settle`). `builder.printing` then hands out one object in place of the pieces, so everything that lays out, counts, prices or writes prints follows without knowing. That object stays as drawn unless another side needs no support at all, because support between moving pieces never comes out. Nothing may tell somebody to turn supports on for it.
 
 A part with something to put together also has an Assemble view (`AssembleView.tsx`): the steps one at a time, beside the pieces and hardware the job takes. The switch in the header reads Design, Print, Assemble, and it decides on the third from `stats.assembles`, which comes with the shape and never from the steps, so the header never shifts. That stat has to answer what `assembly_plan` would: several pieces, a joint, or hardware. The person's place is kept per part on this computer, and holds only while that step still says the same. Use the name Assemble for it everywhere.
+
+Soldered joints are only for somebody who can solder: `owned.solders` goes by what they said last in the project, and then by an iron among their tools. Nobody is asked. The design says which joints are soldered, a bare hole or `wire(..., solder=True)`, so its record is the same for everybody, and only the warning `needs_soldering` depends on the person. The wire's length comes from `inside.lengths`, never from the agent.
 
 A design with electronics can be looked into (`useInside.tsx`, `inside.ts` in the viewer): its case turns see-through and only what is in it stays, with up to three distances. It opens when somebody asks whether it all fits or clicks a board, and Done, Escape or a tool closes it. Every number comes from `inside.py`, which measures the finished shape. Where a design doesn't say which way a board looks (`front`), or its shape isn't the size of its face, nothing is drawn, because a guess there would be believed.
 

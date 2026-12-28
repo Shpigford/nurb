@@ -678,7 +678,7 @@ fn home_override(_data: PathBuf) -> Option<PathBuf> {
 }
 
 /// Where the serve keeps serve.json, mirroring the engine's own rule.
-fn default_home() -> PathBuf {
+pub(crate) fn default_home() -> PathBuf {
     if let Some(home) = std::env::var_os("NURB_HOME").filter(|value| !value.is_empty()) {
         return PathBuf::from(home);
     }
