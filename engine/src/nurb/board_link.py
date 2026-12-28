@@ -89,7 +89,7 @@ def wants(conn, project, device=None):
                 continue
             name, signals = program["code"], program["signals"]
             code = {row["name"]: row["source"] for row in db.programs_of(conn, project) if row["source"] is not None}
-            out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}, "drivers": [], "talks_to": program.get("talks_to", []), "private": None}
+            out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}, "drivers": [], "talks_to": program.get("talks_to", []), "tells": program.get("tells"), "private": None}
             if on_a_line(out["board"]):
                 # Somebody has to find it among other things on the desk, so nurb says what it looks like.
                 _, record = _circuit(conn, project)
@@ -113,9 +113,10 @@ def wants(conn, project, device=None):
 
 
 def _asks_for(files, talks_to):
-    """The names of the private words these programs need. One that can't be read is refused for that already."""
+    """The names of the private words these programs need, besides what nurb's own piece reads. One that can't be read is refused
+    for that already."""
     try:
-        return going_online.private([text for text in files.values() if going_online.PRIVATE in text], talks_to)
+        return going_online.private([text for path, text in files.items() if going_online.PRIVATE in text and path != f"{going_online.PIECE}.py"], talks_to)
     except SyntaxError:
         return []
 
@@ -166,8 +167,8 @@ def _off(at, said):
 
 def _rev(program, private):
     """The version of nurb's that this program comes to on a board, with the list of sentences that went on beside it."""
-    listed = (private or {}).get("list") if program["private"] else None
-    return board_copy.revision(program["files"] | board_wifi.sentences(listed)) if listed else program["rev"]
+    listed = (private or {}).get("list") if program["private"] and program["tells"] else None
+    return board_copy.revision(program["files"] | board_wifi.sentences(listed, program["tells"])) if listed else program["rev"]
 
 
 def _words_on(on):

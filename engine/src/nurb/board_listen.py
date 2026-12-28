@@ -103,6 +103,8 @@ def only(event, may):
     is never handed on: only that it started, ended or failed, and what `may` names, as the design has it: {"rev", "files" of the
     program, "numbers" by name, "says": its states}."""
     kind = event["is"]
+    if kind == "online":
+        return event  # one of six words of nurb's own piece
     if kind == "values":
         states = may.get("says", ())
         values = {k: v for k, v in event["values"].items() if k in may.get("numbers", ()) and NUMBER.fullmatch(v) or k == "state" and own_words.plain(v) in states}

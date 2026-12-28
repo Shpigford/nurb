@@ -38,7 +38,7 @@ class Typed:
 
     def __init__(self, exactly, words, stop, there):
         self.program, self.uid, self.words, self.stop, self.there = exactly["program"], exactly["uid"], words, stop, there
-        self.files = board_wifi.sentences(exactly["list"]) if exactly["list"] else {}
+        self.files = board_wifi.sentences(exactly["list"], exactly["program"]["tells"]) if exactly["list"] else {}
         self.project, self.thing, self.list = exactly["project"], exactly["thing"], exactly["list"]
 
     def told(self, program):
@@ -64,7 +64,7 @@ class Online:
             raise No("Its program doesn’t go online, so there is nothing to type.")
         if more := [name for name in private["names"] if name not in (*going_online.WIFI, *going_online.THING)]:
             raise No(f"Its program asks for more than your Wi-Fi ({', '.join(more)}), and nurb can’t ask for that yet.")
-        messages = going_online.RELAY in program["talks_to"]
+        messages = going_online.RELAY in program["talks_to"] and bool(program["tells"])
         if messages and not (thing and listed):
             raise No("Set up its messages to your phone first.")
         board = self.desk.plugged(program["board"])

@@ -24,7 +24,7 @@ def window(desk, library, monkeypatch):  # noqa: F811
     monkeypatch.setattr(going_online, "OPEN", True)
     conn, project, _, told = library
     told["part"] = "Freezer Alarm"
-    told["programs"][0] |= {"talks_to": ["relay.nurb.app"], "says": {"happy": "It is cold: {soil}."}, "numbers": {"soil": ["Cold", "V"]}}
+    told["programs"][0] |= {"talks_to": ["relay.nurb.app"], "tells": {"called": "the freezer alarm", "says": [["happy", "The freezer is cold again."]]}, "says": {"happy": "It is cold: {soil}."}, "numbers": {"soil": ["Cold", "V"]}}
     monkeypatch.setattr(board_link, "_circuit", lambda conn, project: (told, None))
     monkeypatch.setattr(board_link, "circuit_lines", lambda told: [])
     said, table = [], desk.table
@@ -61,7 +61,9 @@ def test_from_the_password_to_online_and_the_next_version_without_typing(window,
     assert window.press("connect", **GOOD)["title"] == "Your freezer alarm is online" and window.said["key"] is True
     assert "right horse" in window.words() and KEY in window.words()
     folder = next(p for p in desk.table.board.folder.iterdir() if p.name.startswith("nurb_") and p.is_dir())
-    assert LIST in (folder / "nurb_list.py").read_text()
+    listed = {}
+    exec((folder / "nurb_list.py").read_text(), listed)
+    assert listed["LIST"] == LIST and listed["SAYS"] == ("happy",)
     assert window.press("test", tested={"came": "sent", "phones": 2})["title"] == "The test message is on its way"
     assert until(desk, project, "running")["wifi"] is True, "with its list of sentences it is still this version"
     # A newer version: a press, and nobody types.
@@ -221,6 +223,7 @@ def test_what_may_be_told_is_a_number_or_a_word_of_the_design():
     assert only({"is": "running", "rev": "1" * 8}) == {"is": "running"} and only({"is": "running", "rev": "0" * 8})["rev"] == "0" * 8
     at = {"file": "alarm.py", "line": 3, "in": "secret"}
     assert only({"is": "error", "kind": "OSError", "said": "x", "at": at, "frames": [at]}) == {"is": "error", "kind": "OSError", "said": "", "at": {**at, "in": None}, "frames": []}
+    assert only({"is": "online", "how": "no_wifi"}) == {"is": "online", "how": "no_wifi"}
     assert only({"is": "said", "line": "x"}) is None and only({"is": "clock", "time": "12:34"}) is None
     assert only({"is": "safe_mode", "why": "hang", "said": "x"}) == {"is": "safe_mode", "why": "hang", "said": ""}
 
