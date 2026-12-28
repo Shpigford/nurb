@@ -110,12 +110,10 @@ export function openSaid(open: Open[]): string {
   return `${COUNT[said.length] ?? `${said.length} things are`} open: ${list}.`
 }
 
-/** "It uses os, …" as the reason why others are asked first. */
-export function asksSaid(asks: Publishable["asks"]): string | null {
-  const [first, ...more] = new Set(asks.map((one) => one.what))
-  if (!first) return null
-  return `Others are asked before this opens, because ${first[0].toLowerCase()}${first.slice(1).replace(/\.$/, "")}${more.length ? ", among other things" : ""}.`
-}
+/** What the agent is asked to change, so that a design opens for others without a question. The names in the code are for the
+ *  agent: they say nothing to somebody who designed a bench. */
+export const askPlainer = (asks: Publishable["asks"]) =>
+  `Change the code of this design so that it only draws, and keep the shape the same. I want to publish it, and others are asked before it opens because of this:\n${asks.map((one) => `- ${one.where}: ${one.what}`).join("\n")}`
 
 /** Takes a text out of what somebody wrote, and the room it leaves. */
 export const takeOut = (text: string, what: string) => text.split(what).join("").replace(/[ \t]{2,}/g, " ").replace(/ +([.,!?])/g, "$1").trim()

@@ -7,7 +7,7 @@ import {
   publishPicture, type Exposed, type PagePlan, type Publishable, type PublishFile, type PublishWords,
 } from "./api"
 import PublishedPage from "./PublishedPage"
-import { asksSaid, changes, exposedSaid, fileRows, openSaid, publicSince, stillOpen, takeOut, type Failure, type Open, type Publication } from "./publishing"
+import { askPlainer, changes, exposedSaid, fileRows, openSaid, publicSince, stillOpen, takeOut, type Failure, type Open, type Publication } from "./publishing"
 
 const said = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
 const MOST_PHOTOS = 8
@@ -201,7 +201,12 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
             <div className="flex flex-col gap-3">
               <h3 className="text-[14px] leading-5 font-semibold text-ink">Everybody can take these</h3>
               <Row title={update ? "The new design" : "The design"} note={ready?.fixed ? `Only its shape. ${ready.fixed}` : "So they can change a copy of their own"} onLook={ready ? () => setLooking({ kind: "design", title: "The design" }) : undefined} />
-              {ready?.asks.length ? <p className="text-[13px] leading-5 text-pretty text-muted">{asksSaid(ready.asks)}</p> : null}
+              {ready?.asks.length ? (
+                <p className="text-[13px] leading-5 text-pretty text-muted">
+                  Others are asked before this opens, because its code can do more than draw a design.{" "}
+                  {onAgent ? <button type="button" className={link} onClick={() => onAgent(askPlainer(ready.asks))}>Ask your AI to change that</button> : "Ask your AI to change that"}, and it opens with one click.
+                </p>
+              ) : null}
               {exposed.length ? (
                 <div data-open="design" className="flex flex-col gap-2 rounded-[6px] bg-warn-wash px-3 py-2.5 text-[13px] leading-5 text-ink">
                   <p>There’s {exposedSaid(exposed[0].what)} in the design, in {exposed[0].where}: <b className="font-semibold break-all">{exposed[0].text}</b>. Everybody could read it.</p>

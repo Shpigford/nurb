@@ -6,9 +6,11 @@ import type { Publication } from "./publishing"
 
 const asked: string[] = []
 let kept: Record<string, unknown> = {}
+let asks: { where: string; what: string }[] = []
 beforeEach(() => {
   asked.length = 0
   kept = {}
+  asks = []
   Element.prototype.scrollIntoView = () => {}
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} })
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -20,7 +22,7 @@ beforeEach(() => {
       return say({ found: /555/.test(String(kept.about)) ? [{ what: "phone", text: "555-0134", where: "about" }] : [] })
     }
     if (path === "/words") return say({ title: "Hall bench", words: {}, found: [] })
-    if (path === "") return say({ run_id: "r1", kind: "whole", size_mm: [700, 280, 420], pieces: [], files: [], lost: [], design: [], notes: [], exposed: [], fixed: null, buy: [], sources: [], asks: [] })
+    if (path === "") return say({ run_id: "r1", kind: "whole", size_mm: [700, 280, 420], pieces: [], files: [], lost: [], design: [], notes: [], exposed: [], fixed: null, buy: [], sources: [], asks })
     if (path === "/r1/plan") return say({ pictures: {} })
     if (path === "/r1/pack") return say({ mark: `mark of ${kept.title}` })
     return new Response("{}", { status: 404 })
@@ -63,6 +65,16 @@ test("why it wasn't sent is said at the button, and everything typed is still th
   fireEvent.click(publish())
   await screen.findByText("That's a lot for one day. Try again tomorrow.")
   expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Hall bench")
+})
+
+test("a design that asks others first says what to do, and only the agent hears the names in the code", async () => {
+  asks = [{ where: "hook", what: "It uses os, which can do more than draw." }]
+  const onAgent = vi.fn()
+  render(<PublishScreen partId="p" picture={null} unit="in" by={null} publication={null} doing={null} onAsk={async () => {}} onAgent={onAgent} onLeave={() => {}} />)
+  const link = await screen.findByRole("button", { name: "Ask your AI to change that" })
+  expect(link.parentElement!.textContent).toBe("Others are asked before this opens, because its code can do more than draw a design. Ask your AI to change that, and it opens with one click.")
+  fireEvent.click(link)
+  expect(onAgent.mock.calls[0][0]).toContain("- hook: It uses os, which can do more than draw.")
 })
 
 const actions = () => ({ open: vi.fn(), openWithout: vi.fn(async () => {}), callOff: vi.fn(async () => {}), takeDown: vi.fn(async () => {}), copy: vi.fn(async () => {}), visit: vi.fn(), write: vi.fn(), sendLink: vi.fn(), saveFiles: vi.fn(async () => {}), seen: vi.fn() }) satisfies PublishActions
