@@ -35,6 +35,14 @@ def nothing_asks_before_building(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def every_build_is_quick(monkeypatch):
+    """nurb makes a picture by itself only of a design that builds fast, and a slow machine of GitHub's takes longer than that for a tile."""
+    from nurb import saved_sizes
+
+    monkeypatch.setattr(saved_sizes, "QUICK", 120)
+
+
+@pytest.fixture(autouse=True)
 def hermetic_global_config(monkeypatch, tmp_path_factory):
     """The developer's real ~/.config/nurb/config.toml must never leak into the
     suite: it names their printer, and every default-context assertion would
