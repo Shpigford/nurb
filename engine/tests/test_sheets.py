@@ -948,7 +948,7 @@ def test_the_steps_use_the_letters_and_the_right_drill(bench):
     client, part, _ = bench
     told = client.post(f"/api/parts/{part}/steps", json={"values": {}}).json()
     assert "Write each letter on its panel" in told["steps"][0]["groups"][0]["text"]
-    assert any(re.search(r"the (left|right) side, [A-Z]\b", step["text"]) for step in told["steps"])
+    assert any(re.search(r"the (left|right) side \([A-Z]\)", step["text"]) for step in told["steps"])
     assert any(step.get("use") == "Drill, 7/64 in bit, screwdriver" for step in told["steps"])
     assert [row["letter"] for row in told["needs"]["pieces"]] == list("ABCDEF")
 

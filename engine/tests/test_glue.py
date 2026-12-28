@@ -250,7 +250,7 @@ def rack():
     found = build(tmp_path, source=source.replace("def rack", "def box"))
     assert found["error"] is None
     said = words(found)
-    assert "Glue and screw the two rails (B) between the sides with 8 wood screws. They go through the sides into the rails." in said
+    assert "Glue and screw the two rails (B) between the sides with 8 wood screws, 4 on each side. They go through the sides into the rails." in said
     # Its ends are level with both sides, and it lies in front of them.
     assert "Glue the front strip (A) to the sides." in said
 

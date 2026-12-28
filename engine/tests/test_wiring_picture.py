@@ -1000,7 +1000,7 @@ def test_many_of_the_same_get_a_name_first_and_no_case_is_made_up():
     steps = instructions.assembly_plan(found["glb_bytes"], "Robot", str, hardware=[], wired=wiring_steps.of(DESIGNS["robot"]()))
     texts = [s["text"] for s in steps]
     assert texts[2] == "Give each micro servo a name." and len(steps[2]["pictures"]) == 12 and "front left hip" in steps[2]["more"]
-    assert texts[-1] == "That is all the wiring of the robot." and texts[-2] == "Try it." and steps[-3]["wire"] == 15
+    assert texts[-1] == "Compare your wires with this picture." and texts[-2] == "Try it." and steps[-3]["wire"] == 15
 
 
 def test_the_screws_from_a_package_are_on_the_list_and_in_their_step():

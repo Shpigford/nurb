@@ -1063,8 +1063,12 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     else:
         plan = _with_hardware(plan[0], hardware, items, inside, shown, bring)
     plan += _readied(leaves, inside)
+    chapters = {}  # {where one begins: its name}
     if wired:
+        chapters[len(plan)] = "The wires"
         plan += wired.before(leaves)
+        chapters.update({n: "The code" for n, step in enumerate(plan) if isinstance(step, dict) and step.get("code")})
+        chapters[len(plan)] = "Putting it together"
     fitted = {place: leaf["meshes"] + painted.get(place, []) + [item["mesh"] for item in inside.get(place, ())] for place, leaf in leaves.items()}
 
     # A smaller assembly is built by itself first, once however many of it there are.
@@ -1120,6 +1124,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if hung:
         plan.append((None, f"Hold the {title} in its place and fasten it there with {_many(hung)}.", _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
         standing = standing + _of(hung)
+    if wired:
+        chapters[len(plan)] = "Water and power" if any("submersible" in device["name"].lower() for device in wired.record["devices"].values()) else "Power"
     for step in wired.after() if wired else ():
         standing = standing + step.pop("with", [])
         up = {id(mesh) for place in step.pop("raises", ()) for _, mesh in fitted[place]}
@@ -1133,13 +1139,14 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
 
     # A crowded page is one nobody can tell the parts on.
     pages = []
-    for page_ in plan:
+    for n, page_ in enumerate(plan):
+        begins = {"chapter": chapters[n]} if n in chapters else {}
         if isinstance(page_, dict):
-            pages.append(page_)
+            pages.append({**page_, **begins})
             continue
         heading, text, pictures, boxed, uses = page_
         text, more, shut, loose, tools = (*text, None, None, None)[:5] if isinstance(text, tuple) else (text, None, None, None, None)
-        pages += [{"heading": heading, "text": text, "pictures": pictures[at:at + 12], "hardware": boxed, "uses": list(uses), **({"more": more} if more else {}), **({"shut": shut} if shut else {}), **({"loose": loose} if loose else {}), **({"tools": tools} if tools else {})} for at in range(0, len(pictures), 12)]
+        pages += [{"heading": heading, "text": text, "pictures": pictures[at:at + 12], "hardware": boxed, "uses": list(uses), **({"more": more} if more else {}), **({"shut": shut} if shut else {}), **({"loose": loose} if loose else {}), **({"tools": tools} if tools else {}), **(begins if at == 0 else {})} for at in range(0, len(pictures), 12)]
     numbers = itertools.count(1)
     plan = [{"hardware": (), "uses": [], **page_, "heading": page_.get("heading") or str(next(numbers))} for page_ in pages]
     plan[0]["needs"] = needs
@@ -1651,6 +1658,8 @@ def _in_one(blocks, step, there, mine, home, glued):
     text = [f"{verb.capitalize()} {what}{comma} {where}{comes}{f' with {using}' if using else ''}{', one at a time' if step.get('stack') else ''}."]
     if turned and (path := _path(blocks, turned, home, everyone)):
         text.append(f"{'They go' if len(turned) > 1 else 'It goes'} {path}.")
+    if sides := _on_each(turned):
+        text[0] = f"{text[0][:-1]}, {sides}."
     if glued and stands != on:
         text.append(f"Glue goes everywhere {'they touch' if many else 'it touches'} {among(stands)}.")
     return " ".join(text), bool(turned)
@@ -1659,6 +1668,20 @@ def _in_one(blocks, step, there, mine, home, glued):
 def _from(step):
     ways = list(step["ways"].values())
     return " from below" if all(w[2] < -0.7 for w in ways) else " from the side" if all(abs(w[2]) <= 0.7 for w in ways) else ""
+
+
+def _on_each(screws):
+    """"4 on each side" or "10 from below and 4 on each side", or None for screws that all come from one side or from
+    sides nobody can say in a few words. A picture shows only the ones that face it, and nobody should stop at those."""
+    ways = {}
+    for item in screws:
+        way = tuple(int(n) for n in item["way"].round())
+        ways[way] = ways.get(way, 0) + 1
+    said = [f"{many} from {where}" for way, where in (((0, 0, 1), "below"), ((0, 0, -1), "above")) if (many := ways.pop(way, 0))]
+    if len(ways) == 2 and tuple(-n for n in min(ways)) == max(ways) and len({*ways.values()}) == 1:
+        said.append(f"{ways.popitem()[1]} on each side")
+        ways = {}
+    return None if ways or len(said) == 1 and "each" not in said[0] else _listed(said) or None
 
 
 def _path(blocks, screws, home, everyone):
@@ -1726,6 +1749,8 @@ def _rests(blocks, ids, there):
     (low, high), (its_low, its_high) = _span([m for i in ids for m in blocks[i]["meshes"]]), _span(around)
     how = ("in" if all(_share_inside(blocks[i], around) > 0.5 for i in ids) else "on" if low[2] > its_high[2] - TOUCH or all(_shop(blocks[i]) for i in ids)
            else "under" if high[2] < its_low[2] + TOUCH else "against")
+    if how == "against" and all(_share_inside(blocks[i], [m for q in there for m in blocks[q]["meshes"]]) > 0.9 for i in ids):
+        return None  # a drawer goes into its case, whichever side of it is the one it touches
     return f"{how} {_some(blocks, on, there)}"
 
 
