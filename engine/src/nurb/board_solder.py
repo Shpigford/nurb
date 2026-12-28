@@ -45,7 +45,7 @@ class Board:
         self.record, self.dark, self.look, self.color, self.paper = record, dark, DARK if dark else LIGHT, color, color == "paper"
         self.ink = "#15181c" if self.paper else "#ffffff"  # of what is printed on it
         made = own_board.made(record)
-        self.laid, self.hub, self.rows = made.laid, made.module, record["own_board"]["rows"]
+        self.laid, self.hub, self.rows = made.laid, made.module, [row for row in record["own_board"]["rows"] if "solder" not in row]
         self.w, self.h = self.laid.size
         self.data = board_files.packed(board_files.write(made, title, number))
         self.name = board_files.name_of(self.laid, title, number)
@@ -381,15 +381,15 @@ def _step(record, draw, **said):
 
 def after_the_mail(record):
     """From the envelope to a board with everything soldered on, as steps for Assemble."""
-    rows = sorted(record["own_board"]["rows"], key=lambda row: min(hole.at[0] for hole in own_board.laid(record).holes if hole.part == row["called"]))
+    rows = sorted((row for row in record["own_board"]["rows"] if "solder" not in row), key=lambda row: min(hole.at[0] for hole in own_board.laid(record).holes if hole.part == row["called"]))
     many = sum(len(row["pins"]) for row in rows)
     compare = {"text": "Compare it with these.", "more": "Loose and too much can both be done again. Nothing has to come out."}
     tools = {"tools": [step_tools.IRON], "use": step_tools.said([step_tools.IRON, "Solder", "Tape"])}
-    places = _listed([f"{number(len(row['pins']))} at {row['title']}" for row in rows])
+    places = rows and _listed([f"{number(len(row['pins']))} at {row['title']}" for row in rows])
     steps = [
         _step(record, _apart, text="Push the Pico into its sockets, then set it on the board.", more="It goes on the side with the words, its USB plug to the end marked “USB here”. You see the Pico’s chips and those words at the same time. All 40 metal tails go through the holes.", says="The Pico over its two rows of sockets, over the board.", arrived=True),
         _step(record, _long_rows, text="Turn it over and solder the two long rows.", more="Tape the Pico to the board first, so nothing slips. Then 40 joints: the four ends first, look that everything lies flat, then the rest. Only the sockets get solder, so the Pico comes out again.", says="The iron on the ring and the tail, then the solder. Done is a small shiny hill.", joints=2 * 20, compare=compare, **tools),
-        _step(record, _short_rows, text=f"Put in the {number(many)} pins and solder them.", more=f"{_big(places)}, the short ends into the holes, from the side with the words. Tape holds them while you turn the board over.", says="The long ends stand up, and tape holds them.", joints=many, compare=compare, **tools),
+        *([] if not rows else [_step(record, _short_rows, text=f"Put in the {number(many)} pins and solder them.", more=f"{_big(places)}, the short ends into the holes, from the side with the words. Tape holds them while you turn the board over.", says="The long ends stand up, and tape holds them.", joints=many, compare=compare, **tools)]),
     ]
     for step in steps[1:]:
         step["pictures"].append((_Compare(), None, ""))

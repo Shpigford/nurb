@@ -352,8 +352,8 @@ def compare(width, height, dark=False):
 # ---------------------------------------------------------------- two loose wires
 
 
-def join(colors, width, height, dark=False):
-    """Two bare ends become one wire, for one pair of them or two: the tube goes on first."""
+def join(colors, width, height, dark=False, onto=None):
+    """Two bare ends become one wire, for one pair of them or two: the tube goes on first. With `onto` all of them meet at one short wire of that color."""
     look = DARK if dark else LIGHT
     tube, rim = "#23282f", "#97a3b1" if dark else "#000000"
 
@@ -381,8 +381,27 @@ def join(colors, width, height, dark=False):
             c.line(box(a, high - thick / 2, b - a, thick, 3 * k), rim, 1.5)
             c.line(poly([(a + 6 * k, high - thick * 0.24), (b - 6 * k, high - thick * 0.24)], False), "#6f7b88", 2.4 * k)
 
+        if onto:
+            joint, y = -q * 0.05, h / 2
+            rows = [y + (i - (len(colors) - 1) / 2) * 30 * k for i in range(len(colors))]
+
+            back = (joint + 52 * k, joint + 112 * k)
+            line(joint + (44 * k if n == 0 else e if n < 3 else 0), q + 30, onto, y)
+            if n == 0:
+                bare(joint + 12 * k, joint + 46 * k, y)
+            for i, high in enumerate(rows):
+                core, edge = wire_colors(colors[i])
+                edge = look["wire"] if dark and colors[i] == "black" else edge
+                stop = joint - (62 if n == 0 else 30 if n < 3 else 10) * k
+                for ink, thick in ((edge, 15 * k + max(1.0, 1.9 * k)), (core, 15 * k)):
+                    c.line(shape(f"M{-q - 20} {high}L{stop - 60 * k} {high}C{stop - 25 * k} {high} {stop - 25 * k} {y + (high - y) * 0.35} {stop} {y + (high - y) * 0.35}"), ink, thick)
+                if n == 0:
+                    bare(stop, stop + 34 * k, y + (high - y) * 0.35)
+            if n in (1, 2):
+                twist(y, False)
+            sleeve(*(back if n < 3 else (joint - 48 * k, joint + 48 * k)), (25 if n < 3 else 22) * k, y)
         far = -q + 14 * k, -q + 84 * k
-        for i, color in enumerate(colors):
+        for i, color in enumerate(() if onto else colors):
             y = h / 2 + (i - (len(colors) - 1) / 2) * 60 * h / 150
             if n == 0:
                 bare(joint - 46 * k, joint - 20 * k, y)
@@ -397,7 +416,7 @@ def join(colors, width, height, dark=False):
                 line(-q - 20, q + 30, color, y)
             sleeve(*(far if n < 3 else (joint - 48 * k, joint + 48 * k)), (25 if n < 3 else 19) * k, y)
         if n == 2:
-            y = h / 2 + (len(colors) - 1) / 2 * 60 * h / 150
+            y = h / 2 + (0 if onto else (len(colors) - 1) / 2 * 60 * h / 150)
             way = shape(f"M{joint + 6 * k} {y - 4 * k}C{joint + 14 * k} {y - 31 * k} {joint + 34 * k} {y - 57 * k} {joint + 40 * k} {min(-10, y - 147 * k)}")
             c.line(way, TIN_EDGE, 6.4 * k)
             c.line(way, TIN, 4.4 * k)
@@ -407,9 +426,9 @@ def join(colors, width, height, dark=False):
                 c.line(tip, STEEL_EDGE, 1.4 * k)
                 c.fill(box(-17 * k, -190 * k, 34 * k, 140 * k, 4 * k), GRIP)
 
-    tubes = "Tubes" if len(colors) > 1 else "Tube"
-    joints = "joints" if len(colors) > 1 else "joint"
-    return _panels(width, height, (f"1. {tubes} on first, far from the ends", "2. Twist the ends together", "3. Solder", f"4. {tubes} over the {joints}, then heat"), dark, draw, look["lens"])
+    many = len(colors) > 1 and not onto
+    tubes, joints = ("Tubes", "joints") if many else ("Tube", "joint")
+    return _panels(width, height, ("1. Tube on the short wire first" if onto else f"1. {tubes} on first, far from the ends", "2. Twist all of them together" if onto else "2. Twist the ends together", "3. Solder", f"4. {tubes} over the {joints}, then heat"), dark, draw, look["lens"])
 
 
 # ---------------------------------------------------------------- the wires on the table

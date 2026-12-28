@@ -58,7 +58,7 @@ def _at(point):
 def _drills(tools):
     """Excellon, its numbers with a point in them, so nobody has to guess what a zero means. All holes are in one file, because
     a manufacturer's page can overlook a second one, and a screw goes through a hole with metal in it just as well."""
-    rows = ["M48", "; #@! TF.FileFunction,MixedPlating,1,2", "FMAT,2", "METRIC", *(f"T{n}C{across:.3f}" for n, (across, _) in enumerate(tools, 1)), "%", "G90", "G05"]
+    rows = ["M48", "; #@! TF.FileFunction,Plated,1,2,PTH", "FMAT,2", "METRIC", *(f"T{n}C{across:.3f}" for n, (across, _) in enumerate(tools, 1)), "%", "G90", "G05"]
     for n, (_, holes) in enumerate(tools, 1):
         rows += [f"T{n}", *(f"X{x:.3f}Y{y:.3f}" for x, y in holes)]
     return "\n".join([*rows, "M30", ""])
