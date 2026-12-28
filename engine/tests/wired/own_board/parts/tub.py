@@ -19,6 +19,6 @@ def tub(color: FilamentColor = "#4a90d9"):
     for cx, cy in CORNERS:
         post = Pos(cx, cy, FLOOR) * Box(9, 9, HEIGHT - FLOOR, align=SEAT)
         body += post - Pos(cx, cy, HEIGHT - 10) * Cylinder(1.05, 20, align=SEAT)
-    body -= Pos(-5.8, Y1 + WALL / 2, FLOOR + POST + 1.6 + 11 + 3.2) * Box(12, 3 * WALL, 9)  # the USB plug
+    body -= Pos(-5.8, Y1 + WALL / 2, FLOOR + POST + 1.6 + 11 + 3.2) * Box(14, 3 * WALL, 11)  # the USB plug
     body -= Pos(15, Y0 - WALL / 2, HEIGHT - 5) * Box(16, 3 * WALL, 12)  # the cables, laid in from above
     return add_color(body, color)

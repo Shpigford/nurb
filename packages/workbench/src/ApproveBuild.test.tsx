@@ -43,6 +43,16 @@ describe("someone else's part", () => {
     expect(screen.queryByText(/keeps it away/)).toBeNull()
   })
 
+  it("asks beside a part that is there already, once nothing keeps its code in any more", async () => {
+    const there = project("p1", "Bracket", [{ ...part("bracket", "/glb/b.glb"), id: "part-b" }])
+    const { rerender } = render(<PartView project={{ ...there, needs_approval: true, walled: false }} partName="bracket" />)
+    expect(screen.getByRole("region", { name: "Made by someone else" })).toHaveTextContent(/the same access to your files/)
+    fireEvent.click(screen.getByRole("button", { name: "Trust and build" }))
+    await waitFor(() => expect(calls).toContain("POST /api/projects/p1/approve"))
+    rerender(<PartView project={{ ...there, needs_approval: false, walled: false }} partName="bracket" />)
+    expect(screen.queryByRole("region", { name: "Made by someone else" })).toBeNull()
+  })
+
   it("asks on a folder's overview too", () => {
     const shelf = { ...project("p1", "Shelf", [unbuilt, { ...unbuilt, id: "part-c", name: "clip" }]), folder: true, needs_approval: true }
     render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)

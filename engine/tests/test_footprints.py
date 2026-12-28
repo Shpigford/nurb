@@ -104,3 +104,10 @@ def test_the_hole_takes_a_square_pin_and_leaves_a_ring():
 def test_every_footprint_says_where_its_numbers_are_from():
     for footprint in (*footprints.MODULES.values(), *map(footprints.block, footprints.BLOCKS)):
         assert footprint.sources and all(link.startswith("https://") for _, link in footprint.sources)
+    for _, *sources in footprints.BLOCKS.values():
+        assert len(set(sources)) >= 2, "somebody pays for the board before the plug is on it"
+
+
+def test_what_to_buy_says_the_height():
+    assert footprints.bought([3, 3]) == {"Female header, 1 × 20, 2.54 mm, 8.5 mm tall": 2, "Pin header, 1 × 3, 2.54 mm": 2}
+    assert footprints.bought([3, 4])["Pin header, 1 × 4, 2.54 mm"] == 1

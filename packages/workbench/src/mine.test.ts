@@ -1,7 +1,7 @@
 import { expect, test } from "vitest"
 import type { LibraryPart } from "./api"
 import type { Publication, SiteProject } from "./publishing"
-import { buildSaid, couldPublish, lineOf, madeSaid, markOf, type Build, type Made, type OwnProject } from "./mine"
+import { buildSaid, couldPublish, goesOnPage, lineOf, madeLine, madeSaid, markOf, printedLately, type Build, type Made, type OwnProject } from "./mine"
 
 const assertSame = (is: unknown, wanted: unknown) => expect(is).toEqual(wanted)
 const at = (project: Partial<SiteProject>, changed = false): Publication => ({ project: { id: "a", address: null, state: "public", shown: true, latest: 1, waiting: null, ...project }, changed })
@@ -49,4 +49,21 @@ test("only a finished design of their own is offered for the page, the last buil
   const part = (id: string, day: string, more: object = {}) => ({ id, name: id, project_id: `p-${id}`, build: { status: "ok", started_at: day, finished_at: day }, ...more }) as unknown as LibraryPart
   const parts = [part("old", "2026-10-01"), part("theirs", "2026-12-20", { opened: true }), part("piece", "2026-12-20", { assembly: "x" }), part("away", "2026-12-20", { archived: true }), part("draft", "2026-12-20", { source: null }), part("broken", "2026-12-20", { build: { status: "ok", passed: false, started_at: "2026-12-20", finished_at: "2026-12-20" } }), part("new", "2026-12-01"), part("beside", "2026-11-30", { project_id: "p-new" }), part("b", "2026-11-01"), part("c", "2026-10-20")]
   assertSame(couldPublish(parts).map(({ id }) => id), ["new", "b", "c"])
+})
+
+test("what they made for real comes first, and says so", () => {
+  const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString()
+  const part = (id: string, more: object) => ({ id, name: id, project_id: id, build: { status: "ok", started_at: day(1), finished_at: day(1) }, ...more }) as unknown as LibraryPart
+  const bench = part("bench", { finished: { steps: { count: 4, on: day(9) } } })
+  const bowl = part("bowl", { finished: { printed: day(2) } })
+  assertSame(couldPublish([part("a", {}), bench, bowl]).map(({ id }) => id), ["bowl", "bench", "a"])
+  assertSame([bench, bowl, part("a", {})].map(madeLine), ["All 4 steps done", "Printed 2d ago", "Built 1d ago"])
+  assertSame([printedLately(day(2)), printedLately(day(8)), printedLately(undefined)], [true, false, false])
+})
+
+test("the question names only what would be on the page", () => {
+  const of = (making?: object) => goesOnPage({ build: { stats: { making } } } as never, "steps")
+  assertSame(of({ rows: [{ how: "sheet" }], printed: 0 }), ", the cut list and the steps")
+  assertSame(of(), ", the print files and the steps")
+  assertSame(of({ rows: [{ how: "ordered" }], printed: 0 }), " and the steps")
 })

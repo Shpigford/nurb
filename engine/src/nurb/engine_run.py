@@ -2354,19 +2354,19 @@ class NeedsApproval(ValueError):
     """A build of someone else's code that the person has not said yes to yet."""
 
 
-NEEDS_APPROVAL = (
-    "this part came from someone else, and building it runs their code on this computer, "
-    + ("where nurb keeps it away from the person's files and the internet" if sandbox.walled() else "with the person's access to their files")
-    + ". The person has to press Trust and build in the app first."
-)
+def ask_first():
+    """The refusal, in words for an agent. Said anew each time, because walls can come and go."""
+    reach = "where nurb keeps it away from the person's files and the internet" if sandbox.walled() else "with the person's access to their files"
+    return NeedsApproval(f"this part came from someone else, and building it runs their code on this computer, {reach}. The person has to press Trust and build in the app first.")
 
 
 def needs_approval(conn, project_id):
     """True while a project that arrived with someone else's code waits for the person
     to say yes. A part the person made, and anything their own agent writes, never waits:
-    the flag is set only where someone else's code comes in (a shared link, an import)."""
+    the flag is set only where someone else's code comes in (a shared link, an import, a
+    published project). One opened with a click waits only where no walls stand around it."""
     row = conn.execute("SELECT needs_approval FROM projects WHERE id = ?", (project_id,)).fetchone()
-    return bool(row and row[0])
+    return bool(row and row[0]) and not (row[0] == db.ONLY_BEHIND_WALLS and sandbox.walled("part"))
 
 
 def _check_approved(request):
@@ -2377,7 +2377,7 @@ def _check_approved(request):
     conn = sqlite3.connect(request["database_path"])
     try:
         if needs_approval(conn, request["project_id"]):
-            raise NeedsApproval(NEEDS_APPROVAL)
+            raise ask_first()
     finally:
         conn.close()
 
@@ -2583,7 +2583,7 @@ _REBUILD_LOCK = threading.Lock()
 def by_hand(conn, part, step, seconds=HAND_SECONDS, attempt=None, **asked):
     """One step of a change made by hand on a part: see `hand_plan`. Its answer, or `refused` with why not."""
     if needs_approval(conn, part["project_id"]):
-        raise NeedsApproval(NEEDS_APPROVAL)
+        raise ask_first()
     with materialize.trial_folder(part["project_id"]) as folder:
         root = materialize.materialize(conn, part["project_id"], into=folder)
         with _worker_for(dict(op="hand", scratch_root=str(root), step=step, seconds=seconds, attempt=attempt, **asked)) as run:
