@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use crate::crash;
 use crate::engine_files::{patiently, FileFault, Held};
+use crate::private_line::Line;
 
 const DEFAULT_PORT: u16 = 7373;
 // The first request absorbs the cold OCCT import, which alone takes ~45 seconds
@@ -102,6 +103,7 @@ struct Running {
 
 struct ManagedChild {
     state: Mutex<ChildState>,
+    line: Option<Arc<Line>>,
 }
 
 struct ChildState {
@@ -406,7 +408,6 @@ impl Supervisor {
             .args(["--port", &port.to_string()])
             // The engine writes it into serve.json, for `left_behind`.
             .env("NURB_APP_PID", std::process::id().to_string())
-            .stdin(Stdio::null())
             // Python's first print aborts startup if it inherits a broken pipe.
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -415,16 +416,14 @@ impl Supervisor {
                 .map_err(|e| format!("could not create {}: {e}", home.display()))?;
             command.env("NURB_HOME", home);
         }
+        let end = crate::private_line::attach(&mut command).map_err(|e| format!("could not start the serve: {e}"))?;
         let mut process = command
             .spawn()
             .map_err(|e| format!("could not start the serve: {e}"))?;
-        if let Some(mut stdout) = process.stdout.take() {
-            thread::spawn(move || {
-                // Keep dev output visible, and keep draining if the terminal goes away.
-                if std::io::copy(&mut stdout, &mut std::io::stdout()).is_err() {
-                    let _ = std::io::copy(&mut stdout, &mut std::io::sink());
-                }
-            });
+        let line = Arc::new(end.line(&mut process));
+        if let Some(stdout) = process.stdout.take() {
+            let line = line.clone();
+            thread::spawn(move || line.hear(stdout, &mut std::io::stdout()));
         }
         if let Some(stderr) = process.stderr.take() {
             watch_stderr(stderr, Arc::clone(&self.tail));
@@ -434,7 +433,22 @@ impl Supervisor {
                 process,
                 stopped: false,
             }),
+            line: Some(line),
         }))
+    }
+
+    /// The private line to our own engine. One that something else started has none, and
+    /// neither has another computer's.
+    pub fn private_line(&self) -> Result<Arc<Line>, String> {
+        if self.remote.lock().unwrap().is_some() {
+            return Err("Do this in nurb on the computer that makes the parts.".into());
+        }
+        let state = self.state.lock().unwrap();
+        let line = match &state.phase {
+            Phase::Running(running) => running.child.as_ref().and_then(|child| child.line.clone()),
+            _ => None,
+        };
+        line.ok_or_else(|| "Restart nurb first, then try again.".into())
     }
 
     /// Hand the new child to the shared state so shutdown can reach it.
@@ -1426,6 +1440,7 @@ server.serve_forever()
                 process,
                 stopped: false,
             }),
+            line: None,
         });
         let running = Running {
             info: info(pid, port),
@@ -1469,6 +1484,7 @@ server.serve_forever()
                 process,
                 stopped: false,
             }),
+            line: None,
         });
         let home = std::env::temp_dir().join(format!("nurb-slow-serve-{}", std::process::id()));
         let supervisor = Supervisor {
@@ -1499,6 +1515,7 @@ server.serve_forever()
                 process,
                 stopped: false,
             }),
+            line: None,
         })
     }
 
@@ -1537,7 +1554,7 @@ server.serve_forever()
         let pid = process.id();
         let tail = Arc::<Mutex<Tail>>::default();
         watch_stderr(process.stderr.take().unwrap(), Arc::clone(&tail));
-        let child = ManagedChild { state: Mutex::new(ChildState { process, stopped: false }) };
+        let child = ManagedChild { state: Mutex::new(ChildState { process, stopped: false }), line: None };
         let deadline = Instant::now() + Duration::from_secs(10);
         while !tail.lock().unwrap().lines.contains(&"ready".to_string()) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(20));
@@ -1605,6 +1622,7 @@ server.serve_forever()
                 process,
                 stopped: false,
             }),
+            line: None,
         });
         let supervisor = supervisor();
         supervisor.state.lock().unwrap().phase = Phase::Starting(Some(Arc::clone(&child)));
@@ -1636,6 +1654,7 @@ mod windows_termination_tests {
                 process,
                 stopped: false,
             }),
+            line: None,
         });
         let deadline = Instant::now() + Duration::from_secs(5);
         let status = loop {

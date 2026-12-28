@@ -1,0 +1,35 @@
+/* The app's own window (private.ts). nurb's colors and type, and nothing else of the app's page. */
+@import "tailwindcss";
+@import "@nurb/ui/tokens.css";
+@source "./private.ts";
+
+body { background: var(--color-ground); color: var(--color-ink); font: 400 13px/19px var(--font-sans); -webkit-user-select: none; user-select: none; cursor: default; }
+form { display: flex; flex-direction: column; gap: 16px; padding: 20px 24px 22px; }
+h1 { font-size: 20px; line-height: 28px; font-weight: 600; text-wrap: pretty; overflow-wrap: anywhere; }
+.picture { height: 92px; border-radius: 6px; background: var(--color-raised); color: var(--color-ink); }
+.picture text { font-size: 11.5px; font-weight: 600; fill: currentColor; }
+.lines { display: flex; flex-direction: column; gap: 16px; color: var(--color-ink-soft); }
+.after { gap: 8px; line-height: 18px; }
+.lines p { text-wrap: pretty; overflow-wrap: anywhere; }
+b { font-weight: 600; color: var(--color-ink); }
+label { display: block; font-weight: 500; line-height: 18px; }
+.field { position: relative; margin-top: 5px; }
+input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--color-panel-edge); border-radius: 3px; background: var(--color-ground); color: var(--color-ink); font-size: 14px; font-weight: 400; -webkit-user-select: text; user-select: text; }
+.secret input { padding-right: 58px; }
+input:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 1px var(--color-accent); }
+.wrong input:not(:focus) { border-color: var(--color-fail); }
+.show { position: absolute; right: 1px; top: 1px; height: 34px; padding: 0 10px; font-size: 12px; font-weight: 500; color: var(--color-muted); border-radius: 2px; }
+.show:hover { color: var(--color-ink); }
+.hint { display: flex; align-items: center; gap: 6px; margin-top: 5px; min-height: 16px; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--color-ink-soft); }
+.wrong .hint { color: var(--color-fail); }
+footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 2px; }
+footer button { height: 36px; padding: 0 16px; border-radius: 3px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+footer .plain { border: 1px solid var(--color-line); font-weight: 500; }
+footer .plain:hover { border-color: var(--color-panel-edge); }
+.ink { background: var(--color-ink); color: var(--color-ground); }
+.accent { background: var(--color-accent); color: var(--color-on-accent); }
+.accent:hover { background: var(--color-accent-hover); }
+button:disabled { background: var(--color-raised); color: var(--color-muted); }
+@keyframes wave { 0%, 100% { opacity: 0.28; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) { .moves path { animation: wave 1.5s ease-in-out infinite; } }

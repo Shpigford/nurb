@@ -3281,7 +3281,7 @@ def _code_answer(conn, project_id, name, **said):
         for program in told["programs"]
         if program["code"] in code and name in programs.group(program["code"], code)
     ]
-    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind)] or programs.check(name, code)
+    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind, program.get("talks_to", ()), program.get("moves", False))] or programs.check(name, code)
     return _ok({
         **said,
         "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program, _ in boards],
@@ -3301,7 +3301,7 @@ def _save_code(conn, project, name, source, note, tool, was=None):
         raise Refused(f"Not saved. {name} does not parse: {exc}") from None
     if line := programs.password_in(source):
         # Once it is saved, it is in the history and on every computer that syncs.
-        raise Refused(f"Not saved. Line {line} has a password in it. {programs.NO_WIFI}. Leave it out, and tell the person that plainly.")
+        raise Refused(f"Not saved. Line {line} has a password in it. {programs.no_password()}. Leave it out, and tell the person that plainly.")
     row, change = _program(conn, project["id"], name), {}
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):

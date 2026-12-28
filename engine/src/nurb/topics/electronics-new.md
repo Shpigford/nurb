@@ -54,4 +54,4 @@ A size you didn't read at its maker is a guess: put it into the face with `"gues
 
 **When you can't search the web,** say so in one sentence and never fill in from memory. Ask for the words printed on it, look with those, and plan with a part nurb knows meanwhile.
 
-`saved` brings `source`: copy it into `parts_used.py` as it is. On the first list it is `"known": "<the name in saved>"`. No ready program comes with it, so write one from what the maker says, for the modules its board has, and say once that nurb hasn't tried this part.
+`saved` brings `source`: copy it into `parts_used.py` as it is. On the first list it is `"known": "<the name in saved>"`. For a sensor, a screen or lights look for its driver by the name of its chip, `read_guide(topic="electronics-drivers/bme280")`. Without one, write the program from what the maker says. Say once that nurb hasn't tried this part.

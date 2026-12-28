@@ -41,6 +41,9 @@ export default defineConfig(async () => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
+
+  // The app's own window has a page of its own (src/private.ts).
+  build: { rollupOptions: { input: ["index.html", "private.html"] } },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

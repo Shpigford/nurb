@@ -12,6 +12,7 @@ on:
       - "site/shared-view.js"
       - ".github/workflows/ui.yml"
   pull_request:
+    types: [opened, reopened, synchronize, closed]
     paths:
       - "package.json"
       - "package-lock.json"
@@ -21,14 +22,17 @@ on:
       - "site/shared-view.js"
       - ".github/workflows/ui.yml"
 
+# Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
+# ref of a merged pull request is main.
 concurrency:
-  group: ui-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ui-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The npm workspace: the React package and the desktop shell's TypeScript. The
 # Tauri build itself is the release script's job, not CI's.
 jobs:
   ui:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

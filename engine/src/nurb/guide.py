@@ -20,6 +20,8 @@ DOCTRINE = pathlib.Path(__file__).with_name("doctrine.md")
 TOPICS = pathlib.Path(__file__).with_name("topics")
 # One bought part to a page, read by the name known() has for it: "electronics-parts/air", or several at once with commas.
 PARTS = "electronics-parts"
+# One of CircuitPython's drivers to a page, or the ones that some words can mean: "electronics-drivers/bme280".
+DRIVERS = "electronics-drivers"
 
 # Cards describe work this contract has no tool for, so they would read as instructions
 # the model cannot follow. Assemblies stay: they are written with write_part_source.
@@ -226,6 +228,13 @@ def topic_text(slug):
 
     if slug.startswith(f"{PARTS}/"):
         return _parts_text(slug.partition("/")[2])
+    if slug.startswith(f"{DRIVERS}/"):
+        from . import board_drivers, board_finding, db
+
+        try:
+            return f"# nurb {__version__} guide: {DRIVERS}\n\n{board_drivers.page(slug.partition('/')[2], db.home() / 'board-files')}"
+        except board_finding.Trouble as wrong:
+            raise LookupError(wrong.plain) from None
     functions, _, body = topics()[slug]
     if slug == PARTS:
         body = body.replace("PAGES", "\n".join(f"- `{name}`: {covers}" for name, (covers, _) in parts().items()))

@@ -1,6 +1,7 @@
 name: linux
 
-# A pull request compiles and tests the desktop core on Linux. A push to main also
+# Compiles and tests the desktop core on Linux: on main, and on a pull request that touches
+# it or has the label full-round. While main's version isn't released yet, and by hand, it also
 # builds the AppImage and .deb, which release.sh picks up and signs. Ubuntu 22.04,
 # because a build only runs on systems with its glibc or newer: built on 26.04, it
 # would not start on 24.04.
@@ -14,7 +15,9 @@ on:
       - "package*.json"
       - "site/can-do.json"
       - ".github/workflows/linux.yml"
+      - ".github/scripts/plan.sh"
   pull_request:
+    types: [opened, reopened, synchronize, labeled, closed]
     paths:
       - "desktop/**"
       - "engine/**"
@@ -22,18 +25,44 @@ on:
       - "package*.json"
       - "site/can-do.json"
       - ".github/workflows/linux.yml"
+      - ".github/scripts/plan.sh"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
+# ref of a merged pull request is main.
 concurrency:
-  group: linux-${{ github.ref }}
-  # Never on main: release.sh ships the bundles a main push built.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: linux-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      bundle: ${{ steps.plan.outputs.bundle }}
+      native: ${{ steps.plan.outputs.native }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: .github/scripts/plan.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          FULL: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round') }}
+
   linux:
+    needs: plan
+    if: needs.plan.outputs.native == 'true'
+    # Main's checks one at a time, the newest next. A build for a release has a place of its own, so nothing replaces it.
+    concurrency:
+      group: linux-${{ github.event_name == 'pull_request' && github.run_id || needs.plan.outputs.bundle == 'true' && github.sha || 'main' }}
+      cancel-in-progress: false
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     env:
@@ -72,10 +101,10 @@ jobs:
         working-directory: desktop/src-tauri
         run: cargo test --locked
       - name: Build the AppImage and .deb
-        if: github.event_name != 'pull_request'
+        if: needs.plan.outputs.bundle == 'true'
         run: npm run tauri --workspace desktop -- build --bundles deb,appimage
       - name: Upload the Linux bundles
-        if: github.event_name != 'pull_request'
+        if: needs.plan.outputs.bundle == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: nurb-linux-x64

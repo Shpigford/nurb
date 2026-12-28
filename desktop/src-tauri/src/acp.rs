@@ -890,7 +890,7 @@ pub(crate) const LIBRARY_CONTEXT: &str = "Context: nurb library. You are in the 
 /// part can always build in nurb and be continued by another agent.
 fn acp_context(project_name: &str, has_mcp_tools: bool, updated: Option<&str>) -> String {
     if project_name == crate::turns::LIBRARY {
-        return format!("{LIBRARY_CONTEXT}{}{SMALL_CHANGE}{IN_CHAT} {}", FIRST_WORD, updated.unwrap_or_default());
+        return format!("{LIBRARY_CONTEXT}{}{SMALL_CHANGE}{IN_CHAT}{} {}", FIRST_WORD, sandbox::OPENS_NOTHING, updated.unwrap_or_default());
     }
     let tools_rule = if has_mcp_tools {
         " Everything goes through the nurb tools; do not run shell commands, edit files on disk, \
@@ -908,8 +908,9 @@ fn acp_context(project_name: &str, has_mcp_tools: bool, updated: Option<&str>) -
         tell the user to open one.{tools_rule} Parts build inside nurb's own sandboxed Python with \
         only the packages nurb ships (nurb/build123d, numpy, Pillow, trimesh, and the Python \
         standard library), so never depend on extra libraries or outside scripts that nurb and \
-        other agents cannot run.{}{SMALL_CHANGE}{IN_CHAT}{}",
+        other agents cannot run.{}{SMALL_CHANGE}{IN_CHAT}{}{}",
         FIRST_WORD,
+        sandbox::OPENS_NOTHING,
         updated.map(|note| format!(" {note}")).unwrap_or_default()
     )
 }

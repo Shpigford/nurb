@@ -10,6 +10,7 @@ on:
       - "packages/ui/tokens.css"
       - ".github/workflows/ios.yml"
   pull_request:
+    types: [opened, reopened, synchronize, labeled, closed]
     paths:
       - "ios/**"
       # What the app's tests hold it to: the engine's GLB and the desktop's colors.
@@ -19,8 +20,16 @@ on:
 
 # Builds the way a fresh clone does: no team, no signing and no secrets, so a fork's pull
 # request runs the same.
+# Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
+# ref of a merged pull request is main.
+concurrency:
+  group: ios-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   ios:
+    # Macs are few: main, other people's pull requests and the label full-round.
+    if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
     runs-on: xcode-27
     timeout-minutes: 30
     steps:

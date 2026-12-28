@@ -590,34 +590,7 @@
     },
     "pins": {
      "type": "object",
-     "maxProperties": 100,
-     "additionalProperties": {
-      "type": [
-       "object",
-       "null"
-      ],
-      "required": [
-       "does"
-      ],
-      "properties": {
-       "does": {
-        "type": "string",
-        "enum": [
-         "supply",
-         "need",
-         "ground",
-         "io",
-         "out",
-         "back",
-         "switch",
-         "pad",
-         "select"
-        ]
-       }
-      },
-      "description": "What the pin does, and its numbers under the names electronics.component uses: {\"does\": \"need\", \"low\": 3.0, \"high\": 5.5, \"takes\": 20}."
-     },
-     "description": "By the names printed on it, only the ones whose names you know, and none when nobody says what they take. In a later call only those that change: null takes one out."
+     "description": "{name printed on it: what the pin does, and its numbers under the names component() uses}, only for the pins whose names you know: {\"VCC\": {\"does\": \"need\", \"low\": 3.0, \"high\": 5.5, \"takes\": 20}, \"GND\": {\"does\": \"ground\"}}. does is supply, need, ground, io, out, back, switch, pad or select. None when nobody says what they take. In a later call only those that change: null takes one out."
     },
     "sources": {
      "type": "array",

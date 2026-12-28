@@ -109,6 +109,8 @@ def test_a_number_counts_only_for_the_pin_it_is_said_about(conn, home):
     (pins(BOARD, **{"8": {"does": "io", "volts": 3.3, "code": "board.GP8", "analog": True}}), "can't measure a voltage"),
     (without(BOARD, chip="ESP32-S3"), "has another chip"),
     (without(BOARD, runs_like="https://somewhere.example/evil.uf2"), "is none"),
+    (pins(BOARD, **{"8": {"does": "true_shape"}}), "say what the pin does"),
+    (pins(BOARD, **{"8": "ground"}), "say what the pin does"),
     (without(BOARD, "runs_like"), "Leave `code` out"),
     (without(BOARD, sources=[{"says": "Runs on 5 V", "from": "maker", "about": ["5V"]}]), "needs its link"),
 ])

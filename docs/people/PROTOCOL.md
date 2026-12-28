@@ -77,11 +77,11 @@ A field that may be left out may also be `null`.
 
 `<name>` is 1 to 80 small letters, digits, `-` and `_`, and starts with a letter or digit. `<program>` starts with a letter and has no `-`, because programs import each other by it.
 
-Each entry has `path`, `kind`, `bytes` and `sha256`. It can say what it is for: `label` (100 characters), `note` (200 characters, what the file assumes), `for` (names from `pieces`), `number` and `of` together (sheet 2 of 3), `unit` (`mm` or `in`), `paper` (`letter` or `a4`), `copies`.
+Each entry has `path`, `kind`, `bytes` and `sha256`. It can say what it is for: `label` (100 characters), `note` (200 characters, what the file assumes), `more` (1,000 characters, what the note has no room for), `for` (names from `pieces`), `number` and `of` together (sheet 2 of 3), `unit` (`mm` or `in`), `paper` (`letter` or `a4`), `copies`.
 
 **A file that was sent for an earlier version** isn't sent again, and still is looked at again under its new path and kind. When the yes comes, the site looks at the whole version together, with every file in it.
 
-**Limits:** 40 MB for a file, 5 MB for a photo, 100 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
+**Limits:** 40 MB for a file, 20 MB for `design.json`, 5 MB for a photo, 100 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
 
 No two entries share a path. Two entries may have the same bytes, and then they have the same kind.
 
@@ -102,7 +102,7 @@ No two entries share a path. Two entries may have the same bytes, and then they 
 | PDF | one table of objects that points only at objects found by reading the file from front to back. Every stream has its length as a number. No packed objects, no encryption, no attached files, no forms, no `#` in a name. `/S` is followed by `/URI` or `/Transparency` and nothing else, so the only action there is goes to an address, and the only address is `https://nurb.app` |
 | TXT, code | UTF-8 without a zero byte. Code at most 200,000 characters |
 
-Each program under `code/` is, letter for letter, the program of that name in the design. The exception is what nurb writes from the wires, `code/wiring.py` or `code/wiring_<board>.py`: its first line, `import board`, and names for pins (`SOIL_DATA = board.GP4`), nothing else. Whether they are the right pins only a build can say. So nurb never puts this file on a board: it writes its own from the design.
+Each program under `code/` is, letter for letter, the program of that name in the design. There are two exceptions, both written by nurb. What a board starts with, `code/code.py` or `code/code_<board>.py`, is exactly `# Starts <program>.py, which is the program.` and `import <program>`, a line each, and that program is in the design. And what comes from the wires, `code/wiring.py` or `code/wiring_<board>.py`: its first line, `import board`, and names for pins (`SOIL_DATA = board.GP4`), nothing else. Whether they are the right pins only a build can say. So nurb never puts this file on a board: it writes its own from the design.
 
 ### Inside `design.json`
 
@@ -130,7 +130,7 @@ What a person or their agent wrote down for themselves is not published. `publis
 
 A card that goes along is one block and nothing around it: ` ```toml `, then lines, then ` ``` ` and a line break. A line is `[printer]`, `[part]` or `[accepted]`, each at most once and in this order, or `name = value`. A name is small letters and `_`. A value is a JSON number, and outside `[accepted]` also `true`, `false` or a list of numbers. `material` alone is a text, and one of `"pla"`, `"petg"`, `"tpu"`, `"abs"`, `"asa"`, `"pc"` and `"pp"`. No comments and no other table.
 
-If the notes can't be taken out without changing what the code does, for example because it reads its own explanations, the project isn't published. The site checks the card and `how`, which needs no Python. The app checks the code too, and that the names in a card are ones nurb knows.
+If the notes can't be taken out without changing what the code does, for example because it reads its own explanations, the project isn't published. The site checks the card and `how`, which needs no Python, so it skips the cases in `refused.json` that say `"by": "app"`. The app checks the code too, and that the names in a card are ones nurb knows.
 
 What nurb can't tell from a note is a text the code keeps or uses: `reason = "for Anna"` stays. So the app shows the code before the yes, too.
 
@@ -199,7 +199,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `POST /me/email/codes` | signed in | `{email}`. A code to the new address and one to the old |
 | `POST /me/email` | signed in | `{email, new_code, old_code?}`. With both codes the address changes now, answered with `{"changed": true}`. Without the old one it changes after a wait: `{"changed": false, "id": "…", "on": "2027-01-04"}`, and the old address is told |
 | `DELETE /me/email?change=<id>` | signed in | keeps the old address: calls off that change and no other |
-| `GET /names/{name}` | signed in | `free`, `taken` or `held` |
+| `GET /names/{name}?shown=` | signed in | `{"state": "free"}`, `"taken"` or `"held"`. When it's taken, also `free`, up to three names that aren't. When it's held, `write_to`, an address for somebody it belongs to. `shown` is the name as the person typed it, for better ideas, and may be left out |
 | `GET`, `PATCH`, `DELETE /me` | signed in | own profile. The first `PATCH` with a `name` also needs `"agree": true`, the yes to the rules, and `"is_16": true`, the yes to being 16 or older. The site keeps when that was and no date of birth. `DELETE` ends the account |
 | `GET /me/everything` | signed in | all that is one's own, with the addresses of the files |
 | `GET /me/projects` | signed in | own projects with their states |
@@ -267,7 +267,7 @@ The site makes `address` from the first title. It never changes with a title, bu
 | 401 `signed_out` | no session, or one that ended |
 | 403 `not_yours` | it belongs to somebody else, for example because this computer is signed in as another person |
 | 403 `not_your_link` | the token isn't the link's, or the link is gone |
-| 403 `wrong_code` | the code by email is wrong, used or too old. The app offers a new one |
+| 403 `wrong_code` | the code by email is wrong, used or too old. `tries` says how many are left. At 0 the app offers a new code |
 | 403 `no_name` | publishing and "I made this" need a name first |
 | 422 `agree`, `is_16`, `name` | a yes is missing, or the name can't be used |
 | 409 `name_taken` | somebody was faster |
