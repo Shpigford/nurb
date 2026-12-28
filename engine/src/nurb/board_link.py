@@ -733,7 +733,7 @@ class Desk:
                 return {
                     "2": {"why": "down", "says": "It feels a magnet before you bring one. Take the magnet away, or two of its wires touch."},
                     "1": {"why": "works", "says": "The switch works."},
-                }.get(said.strip(), {"why": "same", "says": "It didn't feel the magnet. Hold the magnet closer, along its long side. If that changes nothing, one of its wires is loose."})
+                }.get(said.strip(), {"why": "same", "says": "It felt no magnet. Hold it closer, along the long side. If that changes nothing, one of its wires is loose."})
             if said.strip() == "2":
                 return {"why": "down", "says": "It reads as pressed before you touch it. Two of its wires touch, or it needs another pair of its pins."}
             return {"why": "works", "says": "The button works."} if said.strip() == "1" else {"why": "same", "says": "I saw no press. One of its wires is loose, or it needs another pin."}
