@@ -441,7 +441,7 @@ def test_a_pin_the_design_does_not_use_is_still_counted():
 def test_a_cable_between_two_parts_is_no_charger():
     made = water()
     steps = wiring_steps.of(made)
-    assert list(steps.map.cords) == [10] and "plug into the motor driver" in wiring_words.title(steps.map, 1)
+    assert list(steps.map.cords) == [10] and "into the motor driver" in wiring_words.title(steps.map, 1)
 
 
 def test_what_nobody_sees_is_bought_too():
@@ -663,12 +663,82 @@ def test_a_box_whose_wires_come_out_at_the_front_is_closed_from_behind():
     assert {"Sensor cable, three wires, 200 mm", "Soil sensor, with a plug"} <= {*next(s for s in steps if "into the soil." in s["text"])["uses"]}
 
 
+def test_what_comes_with_another_thing_is_on_no_list_to_buy():
+    from nurb import making as making_words
+
+    found = built(HERE / "wired" / "front", "planter")
+    tube = "Tube, 5 mm inside, cut from the meter that comes with the pump"
+    making = found["stats"]["making"]
+    assert tube not in [row["name"] for row in making["rows"]] and making["along"] == [tube]
+    assert making_words.ALONG.search("Drawer slide, comes with screws") is None
+    steps = instructions.assembly_plan(found["glb_bytes"], "Planter", lambda n: n, hardware=[], wired=wiring_steps.of(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))))
+    ready = " ".join(group["text"] for group in steps[0]["groups"])
+    assert "pump with a meter of tube" in ready and "cut from" not in ready
+    assert any("the tube onto the pump" in step["text"] for step in steps)
+
+
 def test_a_box_on_a_clip_goes_onto_the_desk_and_never_beside_it():
     found = built(HERE / "wired" / "clipped", "nudger")
     steps = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Nudger", str.capitalize, hardware=[], wired=wiring_steps.of(record(HERE / "wired" / "clipped", "nudger")))]
     at = steps.index("Close it with the lid.")
     assert steps[at + 1:at + 4] == ["Fasten the clip to the box.", "Clip the box onto the edge of your desk.", "Plug the USB charger into the small board."], steps
     assert not any("water" in s or "Good to know" in s for s in steps), "nothing here has to do with water"
+
+
+def test_a_printed_piece_that_only_comes_in_from_the_open_side_is_in_before_the_box_closes():
+    found = built(HERE / "wired" / "covered", "lamp")
+    steps = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Lamp", str.capitalize, hardware=[], wired=wiring_steps.of(record(HERE / "wired" / "covered", "lamp")))]
+    # The screws go in with what they hold, and the box is taped onto the table it stands on, not hung on the jar it touches.
+    order = [steps.index(text) for text in ("Put the window into the tub.", "Put the button board into the tub. Fasten it with 2 screws.", "Put the small board into the tub.", "Close it with the lid.", "Put the box on your table. Fasten it with double-sided tape.")]
+    assert order == sorted(order), steps
+
+
+def backed(**sizes):
+    """The steps of a box whose board hangs under its lid."""
+    found = engine_run._build_in_process(HERE / "wired" / "backed", "counter", sizes, defer_render=True)
+    assert found["error"] is None, found["error"]
+    made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    return [s for s in instructions.assembly_plan(found["glb_bytes"], "Counter", str.capitalize, hardware=[], wired=wiring_steps.of(made)) if s["heading"].isdigit()]
+
+
+def test_each_screw_goes_in_while_somebody_can_still_reach_it():
+    steps = backed()
+    said = [s["text"] for s in steps]
+    at = said.index("Take the bar.")
+    assert said[at:at + 7] == [
+        "Take the bar.", "Put the button board on the bar. Fasten it with 2 screws.",
+        "Take the lid, its inner side towards you.", "Put the small board on the lid. Fasten it with 2 screws.",
+        "Take the tub, its open side towards you.", "Put the bar into the tub. Fasten it with 2 screws.",
+        "Close it with the lid.",
+    ], said
+    assert steps[at + 4]["more"] == "Put it right beside the lid, so that no wire pulls."
+    assert not any("no straight way" in (s.get("more") or "") for s in steps)
+    # Each half alone on its page, and the lid brings its board along.
+    seen = lambda s: {id(mesh) for _, mesh in s["pictures"][0][0].meshes}  # noqa: E731
+    assert len(steps[at + 4]["pictures"][0][0].meshes) == 1 and len(seen(steps[at + 6])) > 6
+
+
+def test_a_screw_that_nobody_can_reach_is_said():
+    said = {s["text"]: s.get("more") or "" for s in backed(shelf=True)}
+    warned = [text for text, more in said.items() if "nurb sees no straight way for a screwdriver to these screws. Ask for a change in the chat before you print." in more]
+    assert len(warned) == 1 and "small board" in warned[0], said
+
+
+@pytest.mark.parametrize("folder, name", [(PLANT, "thirsty_plant"), (PICO, "thirsty_plant"), (HERE / "wired" / "front", "planter"), (HERE / "wired" / "covered", "lamp"), (HERE / "wired" / "clipped", "nudger")])
+def test_a_screwdriver_reaches_every_screw_of_these(folder, name):
+    found = built(folder, name)
+    plan = instructions.assembly_plan(found["glb_bytes"], name, str.capitalize, hardware=found["stats"].get("hardware") or [], wired=wiring_steps.of(record(folder, name)))
+    assert not [s["text"] for s in plan if "no straight way" in (s.get("more") or "")]
+
+
+def test_a_screwdriver_needs_a_way_as_wide_as_itself():
+    import trimesh
+
+    item = {"mouth": np.array([0, 0, 10.0]), "way": np.array([0, 0, -1.0])}
+    wall = lambda hole: [("wall", trimesh.creation.annulus(r_min=hole, r_max=30, height=3, transform=trimesh.transformations.translation_matrix([0, 0, 40])))]  # noqa: E731
+    assert instructions._shut_off(item, wall(0.5)) and not instructions._shut_off(item, wall(2.5))
+    under = [("floor", trimesh.creation.box([50, 50, 5]))]
+    assert not instructions._shut_off(item, under), "what lies behind the screw is in nobody's way"
 
 
 @pytest.mark.parametrize("name", ["plant", "pico"])

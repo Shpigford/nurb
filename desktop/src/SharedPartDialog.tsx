@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button } from "@nurb/ui";
 import type { SharedPeek } from "@nurb/workbench/api";
+import { reach } from "@nurb/workbench/ApproveBuild";
 
 /** What a nurb:// link opens, shown before anything lands in the library. */
 export function LinkDialog({ picture, reading, kind, title, busy, onCancel, actions, children }: {
@@ -54,8 +55,8 @@ export function LinkDialog({ picture, reading, kind, title, busy, onCancel, acti
 }
 
 // A link from someone's share page, before anything lands in the library. The part
-// is shown so the person knows what they are opening; the one line under it is there
-// because opening builds the part, and building runs the code that came with it.
+// is shown so the person knows what they are opening, and this is the one question about
+// its code: a yes here covers the build too.
 export default function SharedPartDialog({
   peek,
   error,
@@ -87,7 +88,7 @@ export default function SharedPartDialog({
           </Button>
           {error ? null : (
             <Button variant="accent" disabled={!peek || busy} onClick={onOpen}>
-              {busy ? "Opening…" : "Add to my library"}
+              {busy ? "Opening…" : peek && !peek.mark ? "Add to my library" : "Trust and add"}
             </Button>
           )}
         </>
@@ -101,7 +102,7 @@ export default function SharedPartDialog({
           {error}
         </p>
       ) : (
-        <p className="text-[13px] leading-[19px] text-muted">Only open parts from people you trust. Opening runs its code.</p>
+        <p className="text-[13px] leading-[19px] text-muted">Someone else made it, and adding it runs their code on your computer. {peek ? reach(peek.walled) : ""} Add it only if you trust where it came from.</p>
       )}
     </LinkDialog>
   );

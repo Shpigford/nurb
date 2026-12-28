@@ -9,6 +9,7 @@ or delete the link, and it stays in the sharer's database.
 
 import ast
 import base64
+import hashlib
 import io
 import json
 import math
@@ -18,7 +19,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import db, fit_tests, making, programs, share_dependencies
+from . import db, fit_tests, making, programs, sandbox, share_dependencies
 from .platform_support import portable_component, relative_file
 
 # Overridable so a test, or a local copy of the site, can stand in for nurb.app.
@@ -237,6 +238,11 @@ def fetch(link):
         raise
 
 
+def mark(shared):
+    """This exact bundle, for a yes that is to it and to nothing the link holds later."""
+    return hashlib.sha256(json.dumps(shared, sort_keys=True).encode()).hexdigest()
+
+
 def peek(link):
     """What the app shows before opening a link: the part's name, its picture, and how
     many numbers come with it. Nothing is copied or built yet."""
@@ -250,6 +256,8 @@ def peek(link):
         "fixed": shared.get("fixed") is True,
         "params": len(shared.get("params") or []),
         "size_mm": shared.get("size_mm"),
+        "mark": mark(shared),
+        "walled": sandbox.walled(),
         "picture": "data:image/png;base64," + base64.b64encode(png).decode(),
     }
 
