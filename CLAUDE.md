@@ -101,7 +101,7 @@ A release is a version bump merged to main: `uv version X.Y.Z` in `engine/`, plu
 ```
 engine/src/nurb/registry.py      @part, signature introspection
 engine/src/nurb/builder.py       load, build, tessellate, GLB
-engine/src/nurb/sandbox.py       the walls around the build worker on macOS and Linux: closed by default, so a part reads nurb, the system and its own project, and nothing else. `walled()` is the one place that says whether there are any
+engine/src/nurb/sandbox.py       the walls around the build worker on macOS and Linux: closed by default, so a part reads nurb, the system and its own project, and nothing else. `walled()` is the one place that says whether there are any, `walled("program")` for the second kind (`behind`), around programs that build code for an Uno or Nano
 engine/src/nurb/answers.py       what the serve takes from that worker, which part code may be speaking for: plain values, never objects, programs or paths
 engine/src/nurb/checks.py        printability rules, convexity, Finding/Context, variants
 engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbers

@@ -400,7 +400,7 @@ def test_nobody_elses_program_runs_before_the_yes(conn, tmp_path, monkeypatch, p
     monkeypatch.setattr(sys, "platform", platform)
     # What is missing is the hold on its memory on a Mac, and on Linux the walls, on an old kernel.
     monkeypatch.setattr(weeks, "held", lambda: held or platform == "linux")
-    monkeypatch.setattr(sandbox, "walled", lambda: platform == "darwin" or platform == "linux" and held)
+    monkeypatch.setattr(sandbox, "walled", lambda kind="part": platform == "darwin" or platform == "linux" and held)
     may = lambda project_id: weeks.may_run(conn, project_id, "thirsty", SIGNALS)[1]  # noqa: E731
     theirs, _ = folder.import_folder(conn, PLANT)
     walls = held
