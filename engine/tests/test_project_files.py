@@ -14,7 +14,7 @@ from starlette.applications import Starlette
 from starlette.testclient import TestClient
 from test_make_export import PLATE, same
 
-from nurb import consent, cutlist, db, engine_run, folder, programs, project_files, project_pages, published, serve, starters, typed, wiring_picture, wiring_steps
+from nurb import consent, cutlist, db, engine_run, folder, programs, progress, project_files, project_pages, published, serve, starters, typed, wiring_picture, wiring_steps
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 MIXED = '''from nurb import *
@@ -114,7 +114,7 @@ def test_no_file_for_a_machine_nobody_named_and_the_buttons_own_one_after(shop, 
     client, conn, project = shop
     part, run = built(conn, project, name)
     files, lost = project_files.collect(conn, part, run)
-    assert "svg" not in {f.kind for f in files} and "Pick it in Make first." in lost[0][1]
+    assert "svg" not in {f.kind for f in files} and lost[0][1].endswith(project_files.NOT_PICKED)
     machine = {"cutter": "Cricut Maker 3", "cnc": "Shapeoko 4 XL", "laser": "xTool S1"}[tool]
     have = {**project_files.owned.read(), "tools": [{"name": machine}]}
     monkeypatch.setattr(project_files.owned, "read", lambda **_: have)
@@ -201,6 +201,16 @@ def test_a_page_without_one_of_its_lines_is_no_page():
         assert len(pages) == 2
     with pytest.raises(project_files.Refused, match="without “Bolt 7”"):
         project_pages._verify(data, ["Screw 7", "Bolt 7"])
+
+
+def test_work_inside_of_work_leaves_the_outer_one_heard():
+    said = []
+    with progress.heard(lambda what: said.append(("plan", what and what["doing"]))):
+        with progress.heard(lambda what: said.append(("steps", what and what["doing"]))):
+            progress.say("ordering")
+        progress.say("picturing", None, 1, 2)
+    progress.say("picturing", None, 2, 2)
+    assert said == [("steps", "ordering"), ("steps", None), ("plan", "picturing"), ("plan", None)]
 
 
 def test_a_long_note_keeps_whole_sentences():
