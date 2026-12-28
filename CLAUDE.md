@@ -184,6 +184,7 @@ engine/src/nurb/board_drive.py   how those files get onto a board's drive
 engine/src/nurb/board_serial.py  the same over the serial line, for a board without a drive: small pieces with a checksum, because any byte can get lost there
 engine/src/nurb/board_kept.py    where the copies of somebody's board go, which can hold a Wi-Fi password: closed to other accounts, left out of backups, and never in the library
 engine/src/nurb/board_update.py  CircuitPython onto a board that has none or an old one, through its loader, with a copy of what was there; the maker's files by hash
+engine/src/nurb/board_esp.py     CircuitPython onto an ESP32 over its serial line, with espflash: the chip has to fit and not be locked, and all of its memory is kept first
 engine/src/nurb/board_tools.py   what nurb fetches for a board from its maker, files and programs, each by its hash, and how it runs such a program
 engine/src/nurb/board_link.py    the board on the desk: its state for the page, live values, and the one way code gets onto it, from `consent.bundle` alone
 engine/src/nurb/board_story.py   what a board told lately: the curve, the last things that happened, and the two that nurb writes in the chat

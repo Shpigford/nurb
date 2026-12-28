@@ -420,7 +420,7 @@ def test_a_copy_of_somebodys_board_is_theirs_alone(desk, library):
 def test_nothing_that_goes_out_knows_of_the_copies():
     """A share, a sync, an export, a crash report and the agent's tools: none of them may even name the folder."""
     where = {p.name for p in pathlib.Path(nurb.__file__).parent.rglob("*") if p.suffix in (".py", ".json", ".md") and any(w in p.read_text(encoding="utf-8") for w in ("board_kept", "board-copies"))}
-    assert where == {"board_kept.py", "board_copy.py", "board_update.py", "board_link.py"}
+    assert where == {"board_kept.py", "board_copy.py", "board_esp.py", "board_update.py", "board_link.py"}
 
 
 def test_what_nurb_says_of_a_pico(desk, library):

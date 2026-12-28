@@ -168,7 +168,7 @@ def _record(kind, it, now, modules):
     if "sha256" in it:
         url = _FILE.format(kind, now, "uf2" if it["install"] == "uf2" else "bin")
         out["python"] = {"version": tuple(map(int, now.split("."))), "url": url, "size": it["size"], "sha256": it["sha256"]}
-    if it["chip"] not in CHIPS or it["carry"] != "drive":
+    if it["chip"] not in CHIPS or it["carry"] != "drive" and it["install"] != "esp":
         out["why_not"] = NOT_YET
     return out
 
@@ -223,6 +223,12 @@ def motor_pins(kind):
 def lacks(kind):
     """The modules that CircuitPython has on other boards and not on this one."""
     return frozenset().union(*(known["modules"] for known in BOARDS.values())) - BOARDS[kind]["modules"] if kind in BOARDS else frozenset()
+
+
+def by_line(kind):
+    """Whether nurb puts CircuitPython on this kind over its serial line (board_esp.py)."""
+    known = BOARDS.get(kind, {})
+    return known.get("install") == "esp" and known["carry"] == "serial" and "python" in known
 
 
 def find(words):

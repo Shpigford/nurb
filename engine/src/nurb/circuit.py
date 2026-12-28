@@ -382,7 +382,7 @@ def _on_board(w, d, budget, say):
     """What a board with a program can take on its pins, by its chip."""
     kind = w.devices[d].get("runs")
     if "why_not" in (known := board_book.BOARDS.get(kind, {"why_not": ""})):
-        say(FAIL, "other_board", f"nurb can't put a program on {'this board' if kind is None else w.name(d)} yet. It can on a Pico, a CLUE and many other boards that show up as a drive.")
+        say(FAIL, "other_board", f"nurb can't put a program on {'this board' if kind is None else w.name(d)} yet. It can on a Pico, a CLUE and many other boards, also with an ESP32.")
         return
     names, good = board_book.names(kind), board_book.motor_pins(kind)
     coded = {x: names.get(it["code"].removeprefix("board.")) for x, it in w.pins.items() if x[0] == d and "code" in it and x in w.net_of}
