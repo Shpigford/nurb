@@ -146,6 +146,49 @@ class SameOrigin:
         await self.app(scope, receive, send)
 
 
+class HearsOut:
+    """Take in the rest of a request before hanging up.
+
+    A refusal is often sent before all of the request has arrived. Uvicorn then closes the connection when it wasn't
+    to be kept, and closing one with something unread resets it: the caller reads "connection reset" and never the
+    answer. On Windows two bytes at the wrong moment are enough. So the answer goes out at once, and its end waits.
+    """
+
+    PATIENT = 5  # seconds for a caller that never sends the rest
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        # One that asks before it sends (Expect) has nothing on its way.
+        if scope["type"] != "http" or _header(scope, b"content-length") in ("", "0") and not _header(scope, b"transfer-encoding") or _header(scope, b"expect"):
+            return await self.app(scope, receive, send)
+        heard, asking = False, 0
+
+        async def listen():
+            nonlocal heard, asking
+            asking += 1
+            try:
+                message = await receive()
+            finally:
+                asking -= 1
+            heard = heard or message["type"] != "http.request" or not message.get("more_body", False)
+            return message
+
+        async def answer(message):
+            if message["type"] != "http.response.body" or message.get("more_body", False) or heard or asking:
+                return await send(message)
+            import anyio
+
+            await send({**message, "more_body": True})
+            with anyio.move_on_after(self.PATIENT):
+                while not heard:
+                    await listen()
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+        await self.app(scope, listen, answer)
+
+
 class AlreadyServing(Exception):
     """Another engine process holds the database. It answers at `url`."""
 
@@ -6005,6 +6048,7 @@ def run(port=None):
         routes=routes,
         lifespan=lifespan,
         middleware=[
+            Middleware(HearsOut),
             Middleware(
                 TrustedHostMiddleware,
                 allowed_hosts=["127.0.0.1", "localhost"],

@@ -130,7 +130,7 @@ MANY = re.compile(r"^(\d+)\s+(?!mm|cm|m\b)")
 DRAW_IT = (
     "The person has seen that list and may order from it. Make the design match it where that does the job. What holds or feeds something belongs in the design, so that it has a step and stays on the list: "
     'made(Pos(...) * Box(40, 20, 1), "bought", "Double-sided tape") between the two it joins, a screw or a battery the same way. '
-    'What still differs, say in your last message, plainly and with the reason: "The cable is longer now: 300 mm instead of 100, because the sensor sits outside." Never drop a thing silently.'
+    'What still differs, say in your last message, plainly and with the reason: "The cable is longer now: 300 mm instead of 100, because the sensor sits outside." A thing that only the first list has stays open, and nobody is sent shopping, until the design has it or says left_out("its name on the list", "the reason, for the person").'
 )
 
 
@@ -173,9 +173,31 @@ def changes(first, stats):
         said = [MANY.match(one["name"]) for one in ones]
         if said and all(said) and (was := sum(int(it[1]) for it in said)) != count:
             other.append(f"{ones[0]['name']}: the design takes {count}, not {was}")
-    new = [name for name, _ in rows if name not in met]
+    new = [name for name, _ in rows if not any(_alike(one, name) for one in first)]  # "Small screws" may be two kinds
     found = {key: value for key, value in (("only_on_the_first_list", gone), ("only_in_the_design", new), ("different", other)) if value}
     return {**found, "note": DRAW_IT} if found else None
+
+
+def list_of(conn, part):
+    """The list that was shown for this design, or None: its own, or the last one before it was begun. The agent often
+    makes the whole thing as another part than the one it showed the list for."""
+    row = conn.execute(
+        "SELECT json_extract(payload, '$.things') AS things FROM messages WHERE project_id = ? AND json_extract(payload, '$.tool') = ? AND json_extract(payload, '$.things') IS NOT NULL"
+        " AND (json_extract(payload, '$.for_part') = ? OR created_at <= ?) ORDER BY sequence_number DESC LIMIT 1",
+        (part["project_id"], TOOL, part["id"], part["created_at"]),
+    ).fetchone()
+    return json.loads(row["things"]) if row else None
+
+
+def lost(conn, part, stats, record):
+    """A finding for each thing of the first list that is nowhere in the design, unless the design says why not."""
+    first = list_of(conn, part)
+    found = changes(first, stats) if first else None
+    told = [one["name"] for one in record.get("left_out", ())]
+    return [
+        {"rule": "list_lost", "severity": "warn", "where": [], "plain": f"{one['name']} ({one['note']}): it was on the first list, and the design has no place for it."}
+        for one in first or () if found and one["name"] in found.get("only_on_the_first_list", ()) and not any(_alike(one, name) for name in told)
+    ]
 
 
 def _wrong_length(thing):

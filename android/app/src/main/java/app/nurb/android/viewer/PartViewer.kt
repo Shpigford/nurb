@@ -108,14 +108,16 @@ private fun floats(values: FloatArray): FloatBuffer = ByteBuffer.allocateDirect(
     .order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(values); position(0) }
 
 private class PreparedBody(body: Body) {
-    val scenery = body.scenery
     val vertexCount = body.indices.size
     val triangles: FloatBuffer
     val lines: FloatBuffer
     val lineCount: Int
+    /** Seen through, so it is drawn last and hides nothing. */
+    val clear: Boolean
 
     init {
-        val material = Paint.of(body.name)
+        val material = Paint.of(body.name, body.look)
+        clear = material.alpha < 1f
         val vertices = FloatArray(vertexCount * 7)
         for (t in body.indices.indices step 3) {
             val a = body.position(body.indices[t])
@@ -135,7 +137,7 @@ private class PreparedBody(body: Body) {
         }
         triangles = floats(vertices)
         // Dense imported meshes stay interactive without retaining an enormous edge map.
-        val edges = if (!scenery && vertexCount <= 300_000) body.creases() else FloatArray(0)
+        val edges = if (!clear && vertexCount <= 300_000) body.creases() else FloatArray(0)
         lineCount = edges.size / 3
         val edgeColor = Paint.channels(material.edge)
         lines = floats(FloatArray(lineCount * 7) { i ->
@@ -251,14 +253,14 @@ private class SceneRenderer(private val dark: Boolean) : GLSurfaceView.Renderer 
         draw(grid, gridCount, GLES20.GL_LINES)
         GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
         GLES20.glPolygonOffset(1f, 1f)
-        for (body in bodies) if (!body.scenery) draw(body.triangles, body.vertexCount, GLES20.GL_TRIANGLES)
+        for (body in bodies) if (!body.clear) draw(body.triangles, body.vertexCount, GLES20.GL_TRIANGLES)
         GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
         GLES20.glLineWidth(1.5f)
-        for (body in bodies) if (!body.scenery) draw(body.lines, body.lineCount, GLES20.GL_LINES)
+        for (body in bodies) if (!body.clear) draw(body.lines, body.lineCount, GLES20.GL_LINES)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glDepthMask(false)
-        for (body in bodies) if (body.scenery) draw(body.triangles, body.vertexCount, GLES20.GL_TRIANGLES)
+        for (body in bodies) if (body.clear) draw(body.triangles, body.vertexCount, GLES20.GL_TRIANGLES)
         GLES20.glDepthMask(true)
     }
 

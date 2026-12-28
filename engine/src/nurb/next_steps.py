@@ -63,7 +63,7 @@ def journey(circuit, printed):
     weeks = [row["week"] for row in circuit["programs"] if "week" in row]
     # The moment a pump starts is fine as it is. With anything else open, nobody should order parts yet.
     wrong = [f["plain"] for f in circuit["findings"] if f["rule"] != "peak"]
-    return {"wrong": wrong, "waits": any(week["state"] == "running" for week in weeks), "printed": printed}
+    return {"wrong": wrong, "waits": bool(circuit.get("looking")) or any(week["state"] == "running" for week in weeks), "printed": printed}
 
 
 def _on_the_way(part, wired, inside):

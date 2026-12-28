@@ -1,6 +1,8 @@
 package app.nurb.android.model
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import app.nurb.android.link.CompanionClient
@@ -10,7 +12,6 @@ import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 /** Session state survives Activity recreation. UI-observed mutations run on main. */
 class NurbModel(private val context: Context) {
@@ -61,13 +62,13 @@ class NurbModel(private val context: Context) {
         private set
     var draft = ""
     val photos = mutableListOf<String>()
-    private data class PhotoJob(val chat: String, val bytes: ByteArray, val generation: Int)
+    private class PhotoJob(val id: String, val chat: String, val bytes: ByteArray, val generation: Int)
     private val photoJobs = mutableListOf<PhotoJob>()
     private var uploadingPhoto = false
     val waitingPhotos get() = photoJobs.size
     data class AttachedFile(val id: String, val name: String)
     val files = mutableListOf<AttachedFile>()
-    private data class FileJob(val chat: String, val name: String, val bytes: ByteArray, val generation: Int)
+    private class FileJob(val id: String, val chat: String, val name: String, val bytes: ByteArray, val generation: Int)
     private val fileJobs = mutableListOf<FileJob>()
     private var uploadingFile = false
     val waitingFiles get() = fileJobs.size
@@ -121,7 +122,7 @@ class NurbModel(private val context: Context) {
                     if (it.optBoolean("reset")) { refreshLibrary(); requestHistory(full = true) }
                     emit()
                 }
-                "library" -> { refreshPrinters(); refreshLibrary(); requestHistory(); settleSent() }
+                "library" -> { refreshPrinters(); refreshLibrary(); requestHistory() }
                 "chat" -> event.optJSONObject("data")?.let {
                     if (it.optString("chat") == chat) {
                         rememberNow(it)
@@ -133,6 +134,9 @@ class NurbModel(private val context: Context) {
             }
         }
     })
+    private val network = context.getSystemService(ConnectivityManager::class.java)
+    private val networkBack = object : ConnectivityManager.NetworkCallback() { override fun onAvailable(network: Network) = client.networkBack() }
+    init { runCatching { network.registerDefaultNetworkCallback(networkBack) } }
     val paired get() = client.isPaired
     val selectedPart get() = parts.find { it.id == selectedPartId }
     val agent: JSONObject? get() = chatNow?.optJSONObject("agent") ?: history.optJSONObject("agent") ?: defaultAgent
@@ -340,10 +344,8 @@ class NurbModel(private val context: Context) {
         // Connected, what is still uploading finishes first. Out of reach, it goes along with the message later.
         val uploading = photoJobs.isNotEmpty() || fileJobs.isNotEmpty()
         if ((words.isEmpty() && photos.isEmpty() && files.isEmpty() && !uploading) || !writes || !hasConsent(who) || (ready && uploading)) return
-        val laterPhotos = photoJobs.map { PendingMessage.id().also { name -> saveOutboxFile(name, it.bytes) } }
-        val laterFiles = fileJobs.map { PendingMessage.id().also { name -> saveOutboxFile(name, it.bytes) } to it.name }
-        val message = PendingMessage(PendingMessage.id(), id, words, who.getString("id"), newChat, selectedPartId, photos + laterPhotos,
-            files.map { it.id } + laterFiles.map { it.first }, files.map { it.name } + laterFiles.map { it.second })
+        val message = PendingMessage(PendingMessage.id(), id, words, who.getString("id"), newChat, selectedPartId, photos + photoJobs.map { it.id },
+            files.map { it.id } + fileJobs.map { it.id }, files.map { it.name } + fileJobs.map { it.name })
         val first = ready && outbox.next() == null
         outbox.messages.add(message); draft = ""; photos.clear(); files.clear(); photoJobs.clear(); fileJobs.clear()
         if (first) saveThenDeliver(message) else { persistOutbox(); sendWaiting(); emit() }
@@ -355,93 +357,96 @@ class NurbModel(private val context: Context) {
         resend(message)
     }
     /** Sends a message whose photos and files the computer may not have any more. */
-    private fun resend(base: PendingMessage) {
-        if (base.files.isEmpty() && base.photos.isEmpty()) { saveThenDeliver(base); return }
+    private fun resend(message: PendingMessage) {
+        if (message.files.isEmpty() && message.photos.isEmpty()) { saveThenDeliver(message); return }
         val current = generation
-        busyMessages.add(base.id); emit()
-        reupload(base).whenComplete { fresh, failure -> main.post {
-            busyMessages.remove(base.id)
+        busyMessages.add(message.id); emit()
+        reupload(message).whenComplete { _, failure -> main.post {
+            busyMessages.remove(message.id)
             if (!alive || current != generation) return@post
-            val at = outbox.messages.indexOfFirst { it.id == base.id }
-            if (at < 0) return@post
-            if (failure != null) { cameBack(base, failure); return@post }
-            outbox.messages[at] = fresh
-            saveThenDeliver(fresh)
+            if (message !in outbox.messages) sendWaiting() // the computer had it after all
+            else if (failure != null) cameBack(message, failure)
+            else saveThenDeliver(message)
+            emit()
         } }
     }
-    /** A message the computer refused waits for the person. One the connection lost goes again by itself. */
+    /** One the connection lost goes again by itself. Any other that did not go out waits for the person and says why, so it never holds up the rest. */
     private fun cameBack(message: PendingMessage, failure: Throwable) {
-        when (CompanionClient.refusal(failure)) {
-            null -> {}
+        when {
+            CompanionClient.lost(failure) -> {}
             // The engine on the computer is still starting, and nothing says when it is up.
-            "starting" -> main.postDelayed({ if (alive) sendWaiting() }, 3000)
+            CompanionClient.refusal(failure) == "starting" -> main.postDelayed({ if (alive) sendWaiting() }, 3000)
             else -> { message.state = "returned"; message.why = errorText(failure); sendWaiting() }
         }
         persistOutbox(); emit()
     }
-    fun retry(message: PendingMessage) {
-        if (!ready || message.id in busyMessages) return
-        if (message.state == "accepted") { requestHistory(); return }
-        val who = agent ?: return
-        if (!hasConsent(who)) { edit(message); return }
-        if (message.state == "returned") client.request("chat.unsend", json("chat" to message.chat, "msg" to message.id)).whenComplete { _, failure -> main.post {
-            if (!alive) return@post
-            if (failure != null) { fail(failure); return@post }
-            outbox.messages.remove(message)
-            val replacement = message.copy(id = PendingMessage.id(), state = "waiting", why = null, agent = who.getString("id"))
-            outbox.messages.add(replacement); resend(replacement)
-        } } else resend(message)
-    }
-    /** Puts a message that did not go out back into the message box, with its photos and files. */
-    fun edit(message: PendingMessage) {
-        if (message.id in busyMessages || message.state == "accepted") return
-        val target = message.chat; val current = generation
-        CompletableFuture.supplyAsync({ (message.photos + message.files).map { id -> File(outboxFilesDir, id).takeIf { it.exists() }?.readBytes() } }, io).whenComplete { bytes, _ -> main.post {
-            if (!alive || chat != target || current != generation) return@post
-            deletePending(message)
-            draft = listOf(message.text, draft).filter { it.isNotBlank() }.joinToString("\n")
-            message.photos.indices.forEach { i -> bytes?.get(i)?.let { photoJobs.add(PhotoJob(target, it, generation)) } }
-            message.files.indices.forEach { i -> bytes?.get(message.photos.size + i)?.let { fileJobs.add(FileJob(target, message.fileNames.getOrElse(i) { "file" }, it, generation)) } }
-            if (message.newPart) newChat = true
-            tryUploadPhoto(); tryUploadFile(); emit()
+    /**
+     * Takes a message off the line, to change, drop or repeat it. One that may have reached the computer only when the computer
+     * says it will not run, because otherwise it would run as it was and as it becomes.
+     */
+    private fun take(message: PendingMessage, taken: () -> Unit) {
+        if (message.id in busyMessages || message.state == "accepted" || message !in outbox.messages) return
+        if (message.state == "waiting") { taken(); return }
+        if (!ready) { if (message.state == "returned") taken(); return }
+        busyMessages.add(message.id); emit()
+        client.request("chat.unsend", json("chat" to message.chat, "msg" to message.id)).whenComplete { answer, failure -> main.post {
+            busyMessages.remove(message.id)
+            if (!alive || message !in outbox.messages) return@post
+            when {
+                message.state == "returned" || answer?.optBoolean("taken") == true -> taken()
+                failure == null -> { message.state = "accepted"; notice?.invoke("Your computer already has this message."); persistOutbox(); requestHistory(); sendWaiting() }
+                else -> fail(failure)
+            }
+            emit()
         } }
     }
-    fun deletePending(message: PendingMessage) {
-        if (message.id in busyMessages || message.state == "accepted") return
-        val drop = {
+    fun retry(message: PendingMessage) {
+        if (!ready) return
+        val who = agent ?: return
+        if (!hasConsent(who)) { edit(message); return }
+        take(message) {
             outbox.messages.remove(message)
-            persistOutbox()
-            pruneOutboxFiles()
-            sendWaiting()
-            emit()
+            outbox.messages.add(message.copy(id = PendingMessage.id(), state = "waiting", why = null, agent = who.getString("id")))
+            persistOutbox(); sendWaiting()
         }
-        if (message.state == "returned" && ready) {
-            busyMessages.add(message.id); emit()
-            client.request("chat.unsend", json("chat" to message.chat, "msg" to message.id)).whenComplete { _, _ -> main.post {
-                busyMessages.remove(message.id)
-                if (!alive) return@post
-                drop()
-            } }
-        } else drop()
     }
-    private fun reupload(message: PendingMessage): CompletableFuture<PendingMessage> {
-        fun each(ids: List<String>, upload: (Int, ByteArray) -> CompletableFuture<String>): CompletableFuture<List<String>> =
-            ids.foldIndexed(CompletableFuture.completedFuture(emptyList<String>())) { i, before, old ->
-                before.thenCompose { done ->
-                    CompletableFuture.supplyAsync({ File(outboxFilesDir, old).takeIf { it.exists() }?.readBytes() }, io).thenCompose { bytes ->
-                        // Without its bytes, the computer may still have it from before.
-                        if (bytes == null) CompletableFuture.completedFuture(done + old)
-                        else upload(i, bytes).thenApply { fresh -> saveOutboxFile(fresh, bytes); done + fresh }
-                    }
-                }
+    /** Puts a message that did not go out back into the message box, with its photos and files. */
+    fun edit(message: PendingMessage) = take(message) {
+        val target = message.chat; val current = generation
+        // Busy while its files are read, so it doesn't leave in the meantime.
+        busyMessages.add(message.id)
+        CompletableFuture.supplyAsync({ (message.photos + message.files).map { id -> File(outboxFilesDir, id).takeIf { it.exists() }?.readBytes() } }, io).whenComplete { bytes, _ -> main.post {
+            busyMessages.remove(message.id)
+            if (!alive) return@post
+            if (chat == target && current == generation) {
+                outbox.messages.remove(message)
+                draft = listOf(message.text, draft).filter { it.isNotBlank() }.joinToString("\n")
+                message.photos.forEachIndexed { i, id -> bytes?.get(i)?.let { photoJobs.add(PhotoJob(id, target, it, generation)) } }
+                message.files.forEachIndexed { i, id -> bytes?.get(message.photos.size + i)?.let { fileJobs.add(FileJob(id, target, message.fileNames.getOrElse(i) { "file" }, it, generation)) } }
+                if (message.newPart) newChat = true
+                persistOutbox(); tryUploadPhoto(); tryUploadFile()
             }
-        return each(message.photos) { _, bytes -> client.uploadPhoto(bytes) }.thenCompose { photos ->
-            each(message.files) { i, bytes -> client.uploadFile(message.fileNames.getOrElse(i) { "file" }, bytes) }.thenApply { files -> message.copy(photos = photos, files = files) }
+            sendWaiting(); emit()
+        } }
+    }
+    fun deletePending(message: PendingMessage) = take(message) {
+        outbox.messages.remove(message)
+        persistOutbox(); pruneOutboxFiles(); sendWaiting(); emit()
+    }
+    private fun reupload(message: PendingMessage): CompletableFuture<Void> {
+        val sends = message.photos.map { id -> id to { bytes: ByteArray -> client.uploadPhoto(id, bytes) } } +
+            message.files.mapIndexed { i, id -> id to { bytes: ByteArray -> client.uploadFile(id, message.fileNames.getOrElse(i) { "file" }, bytes) } }
+        return sends.fold(CompletableFuture.completedFuture<Void>(null)) { before, (id, upload) ->
+            before.thenCompose { CompletableFuture.supplyAsync({ File(outboxFilesDir, id).takeIf { it.exists() }?.readBytes() }, io) }
+                // Without its bytes, the computer may still have it from before.
+                .thenCompose { bytes -> if (bytes == null) CompletableFuture.completedFuture<Void>(null) else upload(bytes).thenApply { null } }
         }
     }
     fun isSending(message: PendingMessage) = message.id in busyMessages
     private fun saveThenDeliver(message: PendingMessage) {
         val current = generation; busyMessages.add(message.id); emit()
+        // From here on the computer may have it, also when its answer never comes.
+        if (ready) message.state = "handing"
         // One IO queue preserves snapshot order. No message leaves before its id is durable.
         persistOutbox().whenComplete { _, failure -> main.post {
             busyMessages.remove(message.id)
@@ -457,12 +462,13 @@ class NurbModel(private val context: Context) {
         client.request("chat.send", message.request()).whenComplete { _, failure -> main.post {
             if (!alive) return@post
             busyMessages.remove(message.id)
-            if (current != generation || message !in outbox.messages) return@post
+            if (current != generation) return@post
+            if (message !in outbox.messages) { sendWaiting(); return@post }
             if (failure == null) {
                 message.state = "accepted"
                 if (chat == message.chat) { newChat = false; openRemoteChat(message.chat) }
                 refreshLibrary()
-                persistOutbox(); sendWaiting(); emit()
+                persistOutbox(); sendWaiting()
             } else cameBack(message, failure)
         } }
     }
@@ -482,32 +488,33 @@ class NurbModel(private val context: Context) {
     }
     fun loadBlob(name: String): CompletableFuture<ByteArray> {
         val isDemo = demo; val current = generation; val key = "$current:$isDemo:$name"
-        val future = blobRequests.computeIfAbsent(key) {
+        val gone = "The connection changed. Open the part again."
+        val shared = blobRequests.computeIfAbsent(key) {
             CompletableFuture.supplyAsync({
-                check(alive && current == generation) { "The connection changed. Open the part again." }
+                check(alive && current == generation) { gone }
                 if (isDemo) {
                     require(name.matches(Regex("[A-Za-z0-9_.-]+"))) { "This example file is unavailable." }
                     context.assets.open("demo/blobs/$name").use { it.readBytes() }
-                } else store.blob(name) ?: run {
-                    check(ready && !demo) { "This part isn’t on this phone yet. It loads when your computer is in reach." }
-                    val bytes = client.blob(name).get(10, TimeUnit.MINUTES)
-                    check(alive && current == generation) { "The connection changed. Open the part again." }
-                    store.keepBlob(name, bytes); bytes
-                }
-            }, blobWorkers)
+                } else store.blob(name) ?: ByteArray(0).also { check(ready && !demo) { "This part isn’t on this phone yet. It loads when your computer is in reach." } }
+            }, blobWorkers).thenCompose { kept ->
+                if (kept.isNotEmpty()) CompletableFuture.completedFuture(kept)
+                else client.blob(name).thenApplyAsync({ bytes -> check(alive && current == generation) { gone }; store.keepBlob(name, bytes); bytes }, blobWorkers)
+            }
         }
-        future.whenComplete { _, _ -> blobRequests.remove(key, future) }; return future
+        shared.whenComplete { _, _ -> blobRequests.remove(key, shared) }
+        // A copy for each caller, because giving up on it cancels it.
+        return shared.thenApply { it }
     }
     fun attachPhoto(jpeg: ByteArray) {
         val target = chat ?: return
         if (photos.size + photoJobs.size >= 3) { notice?.invoke("Send up to three photos with one message."); return }
-        photoJobs.add(PhotoJob(target, jpeg, generation)); emit(); tryUploadPhoto()
+        photoJobs.add(PhotoJob(PendingMessage.id(), target, jpeg, generation).also { saveOutboxFile(it.id, jpeg) }); emit(); tryUploadPhoto()
     }
     fun clearPhotos() { photos.clear(); photoJobs.clear(); pruneOutboxFiles(); emit() }
     fun attachFile(name: String, bytes: ByteArray) {
         val target = chat ?: return
         if (files.size + fileJobs.size >= 5) { notice?.invoke("Send up to five files with one message."); return }
-        fileJobs.add(FileJob(target, name, bytes, generation)); emit(); tryUploadFile()
+        fileJobs.add(FileJob(PendingMessage.id(), target, name, bytes, generation).also { saveOutboxFile(it.id, bytes) }); emit(); tryUploadFile()
     }
     fun removeFile(id: String) {
         files.removeAll { it.id == id }
@@ -529,7 +536,7 @@ class NurbModel(private val context: Context) {
         }
     }
     private fun pruneOutboxFiles() {
-        val kept = outbox.kept() + files.map { it.id } + photos
+        val kept = outbox.kept() + files.map { it.id } + photos + photoJobs.map { it.id } + fileJobs.map { it.id }
         io.execute {
             outboxFilesDir.listFiles()?.forEach { file -> if (file.name !in kept) file.delete() }
         }
@@ -537,30 +544,29 @@ class NurbModel(private val context: Context) {
     private fun tryUploadPhoto() {
         if (!ready || uploadingPhoto || demo || photoJobs.isEmpty()) return
         val job = photoJobs.first(); uploadingPhoto = true
-        client.uploadPhoto(job.bytes).whenComplete { id, failure -> main.post {
+        client.uploadPhoto(job.id, job.bytes).whenComplete { id, failure -> main.post {
             if (!alive) return@post
             uploadingPhoto = false
             val wanted = job.generation == generation && job.chat == chat && job in photoJobs
             // One the connection lost stays, and goes when the computer is back.
-            if (wanted && failure != null && CompanionClient.refusal(failure) == null && !client.isReady) { emit(); return@post }
+            if (wanted && failure != null && CompanionClient.lost(failure)) { emit(); return@post }
             photoJobs.remove(job)
-            if (wanted) { if (failure != null) fail(failure) else { saveOutboxFile(id, job.bytes); photos.add(id) } }
+            if (wanted) { if (failure != null) fail(failure) else photos.add(id) }
             emit(); tryUploadPhoto()
         } }
     }
     private fun tryUploadFile() {
         if (!ready || uploadingFile || demo || fileJobs.isEmpty()) return
         val job = fileJobs.first(); uploadingFile = true
-        client.uploadFile(job.name, job.bytes).whenComplete { id, failure -> main.post {
+        client.uploadFile(job.id, job.name, job.bytes).whenComplete { id, failure -> main.post {
             if (!alive) return@post
             uploadingFile = false
             val wanted = job.generation == generation && job.chat == chat && job in fileJobs
-            if (wanted && failure != null && CompanionClient.refusal(failure) == null && !client.isReady) { emit(); return@post }
+            if (wanted && failure != null && CompanionClient.lost(failure)) { emit(); return@post }
             fileJobs.remove(job)
             if (wanted) {
                 if (failure != null) fail(failure)
                 else {
-                    saveOutboxFile(id, job.bytes)
                     files.add(AttachedFile(id, job.name))
                 }
             }
@@ -572,12 +578,13 @@ class NurbModel(private val context: Context) {
     }
     private fun emit() { if (alive) changed?.invoke() }
     private fun fail(error: Throwable) { if (alive) notice?.invoke(errorText(error)) }
-    fun close() { alive = false; client.close(); io.shutdown(); blobWorkers.shutdownNow(); changed = null; notice = null }
+    fun close() { alive = false; runCatching { network.unregisterNetworkCallback(networkBack) }; client.close(); io.shutdown(); blobWorkers.shutdownNow(); changed = null; notice = null }
     companion object {
+        /** The first sentence written for a person, and never the system's own reason underneath it. */
         fun errorText(error: Throwable): String {
-            var cause = error
-            while (cause.cause != null && cause.cause !== cause) cause = cause.cause!!
-            return cause.message ?: "The computer could not finish that request. Reconnect and try again."
+            var cause: Throwable? = error
+            while (cause is java.util.concurrent.CompletionException || cause is java.util.concurrent.ExecutionException) cause = cause.cause
+            return cause?.message ?: "The computer could not finish that request. Reconnect and try again."
         }
     }
 }

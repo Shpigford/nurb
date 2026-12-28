@@ -18,7 +18,7 @@ import pytest
 from PIL import Image
 
 from nurb import board_bench, board_story, circuit, db, electronics, engine_run, inside, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
-from nurb.canvas import Canvas, box
+from nurb.canvas import Canvas, box, wide
 from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map, Place
 from nurb.wiring_picture import Scene, View, picture
@@ -504,6 +504,24 @@ def test_a_picture_fits_every_room(name, size):
         assert pixels.shape == (size[1], size[0], 4) and pixels[..., 3].any() and not pixels[0, 0, 3]
 
 
+def test_the_names_on_a_screw_board_never_lie_on_each_other(monkeypatch):
+    """Twenty names stand close together there, and the one that counts is always one of them."""
+    from nurb.electronics import known
+
+    record = {"devices": {"screws": dict(known("screws").record), "switch": dict(known("door").record)}, "joins": [], "programs": {}}
+    real = Canvas.text
+    for pin in ("GP0 screw", "GND screw", "GP14 screw", "GP9 screw", "VSYS screw", "GP16 screw", "GP22 screw"):
+        said = []
+        monkeypatch.setattr(Canvas, "text", lambda c, x, y, text, high, *more, **how: (said.append((x, y, text)) if high == 15 else None, real(c, x, y, text, high, *more, **how))[1])
+        map_ = Map(circuit.clean(json.loads(json.dumps({**record, "joins": [{"kind": "wire", "pairs": [[["switch", "A"], ["screws", pin]]], "color": "white"}]}))))
+        for size in ((700, 520), (716, 620), (420, 760)):
+            said.clear()
+            picture(map_, 1, *size)
+            assert wiring_words.printed(map_, ("screws", pin)) in [text for *_, text in said] and len(said) > 1, (pin, said)
+            for (x, y, a), (u, v, b) in itertools.combinations(said, 2):
+                assert abs(x - u) >= (wide(a, 15) + wide(b, 15)) / 2 + 6 or abs(y - v) >= 20, (pin, size, a, b)
+
+
 def test_a_canvas_turns_and_fades():
     c = Canvas(20, 20)
     with c.faded(0.5):
@@ -722,6 +740,18 @@ def test_a_screw_that_nobody_can_reach_is_said():
     said = {s["text"]: s.get("more") or "" for s in backed(shelf=True)}
     warned = [text for text, more in said.items() if "nurb sees no straight way for a screwdriver to these screws. Ask for a change in the chat before you print." in more]
     assert len(warned) == 1 and "small board" in warned[0], said
+
+
+def test_the_agent_hears_of_it_with_what_is_in_the_way():
+    from nurb import reach
+
+    def shut(**sizes):
+        found = engine_run._build_in_process(HERE / "wired" / "backed", "counter", sizes, defer_render=True)
+        return reach.shut(found["glb_bytes"], [], circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
+
+    [said] = shut(shelf=True)
+    assert said["rule"] == "screw_shut" and said["plain"].startswith("No screwdriver gets to") and "small board" in said["plain"] and "in the way" in said["plain"], said
+    assert shut() == []
 
 
 @pytest.mark.parametrize("folder, name", [(PLANT, "thirsty_plant"), (PICO, "thirsty_plant"), (HERE / "wired" / "front", "planter"), (HERE / "wired" / "covered", "lamp"), (HERE / "wired" / "clipped", "nudger")])
@@ -1001,6 +1031,13 @@ def test_a_plug_never_goes_through_the_closed_end_of_a_wide_box():
     table = wiring_steps.of(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
     instructions.assembly_plan(found["glb_bytes"], "Hallway light", str, hardware=[], wired=table)
     assert table.power["out"].tolist() == [0, 0, 1]
+
+
+def test_a_box_stands_on_a_floor_however_thin_it_is_drawn():
+    found = engine_run._build_in_process(HERE / "wired" / "wide", "hallway_light", {"floor_thick": 2.0}, defer_render=True)
+    table = wiring_steps.of(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
+    said = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Hallway light", str, hardware=[], wired=table)]
+    assert "Put the box on the hallway floor." in said and not any(s.startswith("Add") for s in said), said
 
 
 def test_a_magnetic_switch_is_never_pressed_and_nobody_puts_down_a_freezer():
