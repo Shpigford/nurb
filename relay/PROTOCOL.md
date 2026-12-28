@@ -50,9 +50,10 @@ Text frames are between one side and the relay. They never carry anything betwee
 computer -> relay   {"t":"phones","allow":[{"join":"<hex H(joinToken)>","ttl":300,"find":"<find>","key":"<b64 hostKey.public>"}]}
                     {"t":"drop","conn":N}
                     {"t":"push","id":N,"token":"<hex>","env":"production|sandbox","kind":"…","ref":"<32 hex>"}
+                    {"t":"senders","id":N,"things":[…]}      only when `phones` said `things`, see below
 relay -> computer   {"t":"phones","push":["production"]}   the list is in force
                     {"t":"open","conn":N,"join":"<hex>"}   {"t":"close","conn":N}
-                    {"t":"pushed","id":N,"status":200}
+                    {"t":"pushed","id":N,"status":200}   {"t":"senders","id":N,"status":200}
 relay -> phone      {"t":"host","up":true}
 ```
 
@@ -204,6 +205,65 @@ For a print, the host sends to every phone with alerts enabled, independent of c
 
 `ref` is the first 16 bytes of `H("nurb-alert-1" || id)`, in hex, where `id` is the part's id, the conversation's id or a fresh random id for each print. For a chat alert the phone works out the same for every id it knows, so a tap finds the part with no computer in reach. Ids are random, so the relay cannot go back from one. It does see when two alerts are about the same thing, which is also how a later alert takes the place of an earlier one.
 
+## Things somebody made
+
+A thing is something a person built with nurb that is on their Wi-Fi, like an alarm for a freezer. It can tell their phone one of its sentences, also when the computer is off. The board sends a number, the phone has the sentences, and neither the relay nor Apple learns them.
+
+```
+thingKey  = b64(random 32), for one board      stopKey = b64(random 32), for one yes
+thing     = 32 hex, random                     list    = 32 hex, a new one whenever a sentence, its number or the thing's name changes
+```
+
+The relay offers this only when its answer to `phones` carries `things: true`. A computer sends nothing of it to another relay, and a phone doesn't offer it there.
+
+**The computer** tells the relay which things it has, after `phones`, on each connection and each change:
+
+```
+{"t":"senders","id":N,"things":[{"thing":"<32 hex>","key":"<hex H(thingKey)>","list":"<32 hex>","says":3,"most":20}]}
+```
+
+This replaces the whole list. A thing that is no longer on it is gone, with every phone's yes to it. `says` is how many sentences there are, 1 to 20, and `most` how many the thing may send in a day, 20 at most and without the field. A computer has at most 10 things. The answer has `status` 200 once the list is in force, 502 when it isn't and should be sent again, and 503 when this is off.
+
+A new list goes to the relay before the new program goes on the board. What the board says is marked with the list the relay has at that moment, so a phone never reads a number off the wrong one.
+
+**The phone** gets the thing's name and all its sentences from the computer, encrypted as everything else. It shows them and asks. Only then it tells the relay, itself:
+
+```
+PUT /v1/follow      Authorization: Bearer <joinToken>    X-Nurb-Room: <hex room>
+                    {"thing":"…","list":"…","token":"<hex>","env":"production|sandbox","stop":"<b64 stopKey>"}
+                    204 | 400 | 403 not a paired phone | 404 no such thing | 409 other sentences by now | 429 | 503
+DELETE /v1/follow   Authorization: Bearer <stopKey>      X-Nurb-Room: <hex room>
+                    204, also when there was nothing to end
+```
+
+A phone makes a `stopKey` for each yes and keeps it, because it is what ends that yes when the computer is gone. It sends the same yes again when Apple gives it a new token, which works without the computer too. When a phone disconnects from a computer it ends its yeses there first. A phone the computer removes loses them by itself.
+
+**The board** says it is there every `every` seconds, and one of its sentences when it has something to say:
+
+```
+POST /v1/thing      Authorization: Bearer <thingKey>     X-Nurb-Room: <hex room>
+                    {}   or   {"say":2}
+                    200 {"every":3600,"phones":1} | 400 | 401 | 413 | 429 | 503
+```
+
+It says that it is there only when its sensors gave sensible values. The body needs a `Content-Length`. `200` means the relay has it and tries Apple by itself for as long as the sentence is of use, so a board never sends one twice. `phones` is how many said yes. `429` and `503` carry `Retry-After` in seconds. The same sentence goes out once an hour, a thing sends `most` a day, all things of a computer together make 100 alerts a day, and an address gets 30 requests a minute for `/v1/thing` and `/v1/follow` together. These are counted apart from everything above, so a thing never uses up the alerts for parts and prints.
+
+**What the phone receives:**
+
+```
+{"aps":{"alert":{…},"sound":"default","mutable-content":1},"kind":"thing_says","thing":"…","list":"…","say":2}
+
+thing_says    a sentence, `say`. Of use for an hour
+thing_quiet   nothing was heard from the thing for `hours`. Sent once
+thing_back    it was silent and is heard again
+```
+
+The relay's own words are plain and true for any thing: "Something you made has news". The phone puts the thing's name and its sentence there when it said yes to exactly that `list`, and leaves the plain words when it didn't. The words for silence are the phone's own and never the project's. It says "hasn't been heard from" and never "is off", because it can be the Wi-Fi as well.
+
+Silence is watched from the first time a thing speaks, and its phones hear of it at most twice a day. Sentences can't use up these alerts. No alert is certain to arrive, and an app that offers this has to say that it is a help and not a safety device.
+
+For this the relay keeps, for each room and apart from it: the things with the hash of each key, when each was last heard and what it sent that day, and for each yes the phone's push token, the hash of its `joinToken` and the hash of its `stopKey`. A yes goes when the phone ends it, the computer removes the phone or the thing, Apple says the token is no use any more, or the thing hasn't been heard from for 180 days.
+
 ## What this does not do
 
-The relay sees addresses, times, sizes and which phone slot is connecting, and for an alert the push token and the kind. It can drop traffic. Someone who photographs a live code before its owner uses it can pair with it, and then shows up in the computer's list of phones. A phone or computer that is itself broken into is outside this.
+The relay sees addresses, times, sizes and which phone slot is connecting, and for an alert the push token and the kind. For a thing it also sees when it speaks and the number it says. It can drop traffic. A computer that is broken into can send its own phones alerts, because it has their push tokens. Somebody who holds a board can send its sentences to the phones that said yes to it, or say that it is there when it isn't, until the thing is taken off. Someone who photographs a live code before its owner uses it can pair with it, and then shows up in the computer's list of phones. A phone or computer that is itself broken into is outside this.
