@@ -3587,7 +3587,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL]
         if bad:
             raise _Miswired(409, bad[0]["message"])  # the words Design has for it
-        return weeks.with_dry(told, stats["_circuit"])
+        return {**weeks.with_dry(told, stats["_circuit"]), "own": all(row["own"] for row in told["programs"])}
 
     def sheets_of(run, *, say=False):
         """The checked cut plan of a build: None when nothing in it is cut from sheet, and False, or
@@ -3637,6 +3637,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
                 **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch") if step.get(k)},
+                **({"try": step["try"]} if "try" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],
                 "hardware": [

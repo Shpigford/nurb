@@ -68,6 +68,8 @@ fun NurbTheme(content: @Composable () -> Unit) {
     val typography = Typography(
         displaySmall = heading.copy(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.03).em),
         headlineMedium = heading.copy(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.022).em),
+        // The titles of questions in the middle of the screen.
+        headlineSmall = heading.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.011).em),
         titleLarge = heading.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.011).em),
         titleMedium = heading.copy(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
         bodyLarge = base.copy(fontSize = 16.sp, lineHeight = 24.sp),
