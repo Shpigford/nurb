@@ -140,15 +140,15 @@ mod tests {
     #[test]
     fn a_press_reaches_the_engine_and_nothing_it_says_is_logged() {
         let (line, mut child, log) = engine(
-            "shows = {'title': 'Put it on?', 'fields': [{'name': 'WIFI', 'label': 'Password'}]}\n\
-             def do(about, words):\n    assert words == {'WIFI': 'corr\\u00e9ct \"horse\"'}, 'not that'\n\
+            "shows = {'title': 'Put it on?', 'fields': [{'name': 'WIFI', 'label': 'Password'}], 'buttons': [{'act': 'go'}]}\n\
+             def do(exactly, act, words, stop):\n    assert words == {'WIFI': 'corr\\u00e9ct \"horse\"'}, 'not that'\n\
              private_line.Line({'load': (lambda about: ({**shows, 'about': about}, None), do)}).listen(line)\n\
              print('an ordinary line'); print('half a line', end='', flush=True)",
         );
         let look = || line.ask(json!({ "what": "look", "kind": "load", "about": "freezer" }), PATIENCE).unwrap();
         let seen = look();
         assert_eq!(seen["shows"]["about"], "freezer");
-        let press = |ticket: &Value, word: &str| line.ask(json!({ "what": "do", "ticket": ticket, "words": { "WIFI": word } }), PATIENCE);
+        let press = |ticket: &Value, word: &str| line.ask(json!({ "what": "do", "act": "go", "ticket": ticket, "words": { "WIFI": word } }), PATIENCE);
         assert_eq!(press(&seen["ticket"], "corréct \"horse\"").unwrap()["done"], true);
         assert!(press(&seen["ticket"], "corréct \"horse\"").unwrap_err().contains("Start again"), "a ticket works once");
         // What goes wrong inside is said without the word.
