@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { identifyPlatform, shortcut, shortcutAction, osLabel, credentialStore, applicationFolder } from "../src/platform.ts";
+import { identifyPlatform, shortcut, shortcutAction, osLabel, credentialStore, applicationFolder, roomForWindowButtons } from "../src/platform.ts";
 
 test("desktop platform identifies Windows and preserves macOS shortcuts", () => {
   assert.equal(identifyPlatform("Win32"), "windows");
@@ -40,4 +40,11 @@ test("Windows answers the menu bar's shortcuts from the keyboard", () => {
 
 test("a Flatpak slicer is shown as Flatpak", () => {
   assert.equal(applicationFolder("/usr/bin/flatpak run com.prusa3d.PrusaSlicer"), "Flatpak");
+});
+
+test("the header leaves room for the window buttons only where macOS draws them over it", () => {
+  assert.equal(roomForWindowButtons("macos", false), true);
+  assert.equal(roomForWindowButtons("macos", true), false);
+  assert.equal(roomForWindowButtons("windows", false), false);
+  assert.equal(roomForWindowButtons("linux", false), false);
 });

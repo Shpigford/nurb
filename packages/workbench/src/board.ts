@@ -395,9 +395,13 @@ export function ownWords(circuit: Circuit, values: Record<string, string>): stri
   const state = plain(values.state ?? "")
   if (!says || !has(says, state)) return null
   let whole = true
-  const said = says[state].replace(/\{([a-z0-9_]+)\}/g, (_, name: string) => {
+  const said = says[state].replace(/\{([a-z0-9_]+)\}/g, (slot, name: string, at: number) => {
     if (!values[name] || number(values[name]) === null) whole = false
-    return measured(name, values[name] ?? "", circuit).value
+    const { value } = measured(name, values[name] ?? "", circuit)
+    const [bare, unit] = [value.split(" ")[0], value.split(" ").slice(1).join(" ")]
+    // The design may have written the unit into its sentence.
+    const after = says[state].slice(at + slot.length).trimStart()
+    return unit && after.startsWith(unit) && !/^\p{L}/u.test(after.slice(unit.length)) ? bare : value
   })
   if (!whole) return null
   return circuit.programs[0].own ? curly(said) : `“${curly(said)}”`

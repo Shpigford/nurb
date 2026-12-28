@@ -551,8 +551,25 @@ fn press_with_windows_key(letter: u8) {
     unsafe { SendInput(inputs.len() as u32, inputs.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32) };
 }
 
+/// The page's storage lies under the identifier, wherever the data home is. A debug build
+/// with the installed app's would write over the tabs and the last project of whoever runs it.
+#[cfg(debug_assertions)]
+fn own_identity(identifier: &str) -> Result<(), String> {
+    const INSTALLED: &str = "dev.nurb.desktop";
+    if identifier != INSTALLED {
+        return Ok(());
+    }
+    Err("This debug build has the identifier of the installed nurb and would write over its open tabs. Build it with \"npm run tauri -- build --debug\" or \"npm run tauri dev\" in desktop/, which gives it one of its own.".into())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    #[cfg(debug_assertions)]
+    if let Err(why) = own_identity(&context.config().identifier) {
+        eprintln!("{why}");
+        std::process::exit(1);
+    }
     // Before any thread starts, so no reader races the change.
     #[cfg(target_os = "linux")]
     linux::use_system_look();
@@ -772,7 +789,7 @@ pub fn run() {
             provision::provision,
             provision::about_info
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app, event| {
             #[cfg(target_os = "macos")]
@@ -844,6 +861,12 @@ pub(crate) fn relaunch(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::{log_tail, write_pasted_image};
+
+    #[test]
+    fn a_debug_build_never_runs_as_the_installed_app() {
+        assert!(super::own_identity("dev.nurb.desktop").is_err());
+        assert!(super::own_identity("dev.nurb.desktop.debug.moab").is_ok());
+    }
 
     #[test]
     fn log_tail_never_splits_utf8() {

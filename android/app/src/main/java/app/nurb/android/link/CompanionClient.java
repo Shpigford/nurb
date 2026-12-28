@@ -229,10 +229,13 @@ public final class CompanionClient implements AutoCloseable {
                 connection = null; cancel(heartbeat);
                 if (pairResult != null && !pairResult.isDone()) {
                     pairResult.completeExceptionally(new IOException(ending.message)); cancel(pairTimeout); pairing = null;
-                    status(ending.kind == RelayConnection.Ending.Kind.REFUSED ? State.REFUSED : State.AWAY, ending.message);
+                    // A code that didn't work says nothing about the computer this phone has.
+                    status(State.AWAY, ending.message);
                     return;
                 }
-                status(ending.kind == RelayConnection.Ending.Kind.REFUSED ? State.REFUSED : State.AWAY, ending.message);
+                // The one place that says removed, and with it the saved parts go.
+                if (ending.kind == RelayConnection.Ending.Kind.REFUSED) status(State.REFUSED, target.name + " doesn't let this phone in any more. To connect again, create a new code there in Settings > Devices.");
+                else status(State.AWAY, ending.message);
                 if (foreground && computer != null) {
                     // A relay restart briefly loses its allowlist until the host reconnects.
                     long delay = ending.kind == RelayConnection.Ending.Kind.REFUSED ? 30
@@ -253,7 +256,7 @@ public final class CompanionClient implements AutoCloseable {
             if (!acceptHello(answer)) {
                 IOException error = new IOException("Update nurb on this phone to connect to this computer.");
                 if (pairResult != null) pairFailed(pairResult, error);
-                else { stopConnection(error.getMessage()); status(State.REFUSED, error.getMessage()); }
+                else { stopConnection(error.getMessage()); status(State.AWAY, error.getMessage()); }
                 return;
             }
             retry = 0;

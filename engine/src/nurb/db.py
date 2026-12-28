@@ -1646,6 +1646,30 @@ def delete_view(conn, part_id, name, by):
     changed("part", part_id, found["project_id"])
 
 
+def add_origin(conn, part_id, source):
+    """Remember what this part was opened from: `host` and `id`, which mean nothing without each other, and as far as
+    it's known `version`, `title`, `name` (who made it) and `license`. All of it is somebody else's words."""
+
+    def said(key):
+        value = source.get(key)
+        return " ".join(value.split())[:NAME_LIMIT] or None if isinstance(value, str) else None
+
+    if not said("host") or not said("id"):
+        return
+    version = source.get("version")
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO origins (part_id, host, source_id, version, title, name, license, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (part_id, said("host"), said("id"), version if type(version) is int and 0 < version < 2**31 else None,
+             said("title"), said("name"), said("license"), now()),
+        )
+
+
+def origin_of(conn, part_id):
+    """What to credit for this part, or None."""
+    return conn.execute("SELECT host, source_id AS id, version, title, name, license FROM origins WHERE part_id = ?", (part_id,)).fetchone()
+
+
 def publication_of(conn, part_id, host):
     """The id of the project this design is on that host, or None."""
     row = conn.execute("SELECT project FROM publications WHERE part_id = ? AND host = ?", (part_id, host)).fetchone()
