@@ -11,6 +11,7 @@ covers: the time of day, for anything that happens at a certain hour, also after
 
 - `clock.due(12, 0)`: True once a day at noon. After a power cut also up to 12 hours late, `late=` says how many minutes, and never twice on one day. For a second time of the day `clock.due(18, 30, which=1)`.
 - `clock.now()`: `(year, month, day, hour, minute, second)`. **None means it doesn't know the time:** its plug is loose, or the battery was out. Then show it or beep, and say in the live line `state=time_lost`: putting the code on again sets it. Never act on a guess.
+- `clock.weekday()`: 0 on Monday to 6 on Sunday, for the trash or for weekdays only.
 - `clock.battery()`: False when the coin battery is missing or empty. Say so before somebody leaves for a week.
 
 Without this part, for something that only counts hours from a press of a button, say plainly what a power cut does.

@@ -81,6 +81,8 @@ export interface MadeRow {
 
 /** How a build's pieces are made, when they are not all printed. Without it, they are. */
 export interface Making {
+  /** What to look at before buying, where a maker doesn't publish it. */
+  check?: string
   /** How many of the pieces are prints. */
   printed: number
   rows: MadeRow[]

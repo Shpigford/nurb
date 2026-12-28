@@ -175,7 +175,7 @@ OTHER_ENDS = re.compile(r"\b(sockets?|pins?|headers?|jumpers?|usb)\b", re.I)
 MANY = re.compile(r"^(\d+)\s+(?!mm|cm|m\b)")
 DRAW_IT = (
     "The person has seen that list and may order from it. Make the design match it where that does the job. What holds or feeds something belongs in the design, so that it has a step and stays on the list: "
-    'made(Pos(...) * Box(40, 20, 1), "bought", "Double-sided tape") between the two it joins, a screw or a battery the same way. '
+    'made(Pos(...) * Box(40, 20, 1), "bought", "Double-sided tape") between the two it joins, a screw or a battery the same way, each one by itself and with the name of one: eight times "AA battery" and never "8 AA batteries". '
     'What still differs, say in your last message, plainly and with the reason: "The cable is longer now: 300 mm instead of 100, because the sensor sits outside." A thing that only the first list has stays open, and nobody is sent shopping, until the design has it or says left_out("its name on the list", "the reason, for the person").'
 )
 
