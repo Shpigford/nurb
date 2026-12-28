@@ -51,10 +51,11 @@ def take():
 
 class Thing:
     """What lets a thing send its owner messages, made by the app for this one press. As private as what somebody types. Whoever
-    puts it on the board sets `there` once it is, and the answer says so, also when something else went wrong after that."""
+    puts it on the board sets `there` once it is, and the answer says so, also when something else went wrong after that.
+    With "Send a test message" it has no key: the app has sent that itself, and `came` and `phones` are for `wifi_words.tested`."""
 
-    def __init__(self, key, room):
-        self.key, self.room, self.there = key, room, False
+    def __init__(self, key=None, room=None, came=None, phones=0):
+        self.key, self.room, self.there, self.came, self.phones = key, room, False, came, phones
 
 
 class Line:
@@ -86,7 +87,7 @@ class Line:
                 return
         except (ValueError, KeyError, TypeError, RecursionError):
             return  # nobody to answer
-        asked["thing"] = thing = _thing(asked.get("thing"))
+        asked["thing"] = thing = _thing(asked.get("thing")) or _tested(asked.get("tested"))
         try:
             said = what(asked)
         except No as why:
@@ -96,7 +97,7 @@ class Line:
         except Exception as wrong:  # its words can hold what somebody typed
             print(f"private line: {asked['what']} failed: {type(wrong).__name__}", file=sys.stderr, flush=True)
             said = {"no": FAILED}
-        if thing:
+        if thing and thing.key:
             said["key"] = thing.there
         self.write(f"{MARK} {back} {json.dumps(said)}\n")
 
@@ -148,13 +149,20 @@ class Line:
 
 def _typed(asked):
     words, thing = asked.get("words"), asked.get("thing")
-    return [*([word for word in words.values() if isinstance(word, str) and word] if isinstance(words, dict) else []), *([thing.key, thing.room] if thing else [])]
+    return [*([word for word in words.values() if isinstance(word, str) and word] if isinstance(words, dict) else []), *([thing.key, thing.room] if thing and thing.key else [])]
 
 
 def _thing(it):
     """Anything but a key and a room as the app makes them is none."""
     if isinstance(it, dict) and all(isinstance(it.get(k), str) and re.fullmatch(form, it[k]) for k, form in (("key", r"[A-Za-z0-9_-]{43}"), ("room", "[0-9a-f]{64}"))):
         return Thing(it["key"], it["room"])
+    return None
+
+
+def _tested(it):
+    """What came of a test message: "sent" to so many phones, "nobody", "quiet" or "failed"."""
+    if isinstance(it, dict) and it.get("came") in ("sent", "nobody", "quiet", "failed") and type(it.get("phones")) is int:
+        return Thing(came=it["came"], phones=it["phones"])
     return None
 
 

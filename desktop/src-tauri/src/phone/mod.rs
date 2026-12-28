@@ -460,6 +460,13 @@ pub async fn open_in_slicer(app: AppHandle, path: String, slicer: String) -> Res
     }
 }
 
+/// What sends messages from here to a phone. None while this computer uses another one's
+/// engine, because the boards are at that one.
+pub type Things = Arc<Phones>;
+pub fn things(app: &AppHandle) -> Option<Things> {
+    if using_remote(app) { None } else { phones(app).ok() }
+}
+
 fn phones(app: &AppHandle) -> Result<Arc<Phones>, String> {
     app.try_state::<Arc<Phones>>().map(|phones| phones.inner().clone()).ok_or("Phones are not available yet.".into())
 }

@@ -7,12 +7,14 @@
 //! Tauri lets every window of the app call every command of the app, so each command here
 //! looks at who calls.
 
+use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::phone::Things;
 use crate::private_line::Line;
 
 pub const LABEL: &str = "private";
@@ -35,22 +37,26 @@ struct Open {
     line: Arc<Line>,
     shows: Value,
     ticket: Value,
+    /// The thing it is about, when that sends messages to a phone.
+    thing: Option<String>,
     /// When its page was first there to be read. No press counts before that.
     seen: Option<Instant>,
 }
 
-/// Asks the engine what a press would do, and shows that. `kind` is one of `serve.PRIVATE`.
+/// Asks the engine what a press would do, and shows that. `kind` is one of `serve.PRIVATE`,
+/// and `about` names the thing with its number, when it sends messages.
 /// Blocks, so never on the main thread.
 #[cfg_attr(not(debug_assertions), allow(dead_code))] // nothing uses it yet
 pub fn open(app: &AppHandle, kind: &str, about: Value) -> Result<(), String> {
     let line = app.state::<crate::supervisor::Supervisor>().private_line()?;
+    let thing = about["thing"].as_str().map(str::to_string);
     let said = line.ask(json!({ "what": "look", "kind": kind, "about": about }), LOOK)?;
     if let Some(before) = app.get_webview_window(LABEL) {
         // What stands there may be about something else, or on its way.
         let _ = before.set_focus();
         return Err("Finish the other question first.".into());
     }
-    *app.state::<Private>().open.lock().unwrap() = Some(Open { line, shows: said["shows"].clone(), ticket: said["ticket"].clone(), seen: None });
+    *app.state::<Private>().open.lock().unwrap() = Some(Open { line, shows: said["shows"].clone(), ticket: said["ticket"].clone(), thing, seen: None });
     let mut window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("private.html".into()))
         .title("nurb")
         .inner_size(WIDE, 420.0)
@@ -103,28 +109,68 @@ pub fn private_high(window: WebviewWindow, high: f64) -> Result<(), String> {
 #[tauri::command]
 pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, act: String, words: Value) -> Result<Value, String> {
     own(&window)?;
-    let (line, ticket) = {
+    let (line, ticket, thing) = {
         let mut held = private.open.lock().unwrap();
         let open = held.as_ref().ok_or("Start again.")?;
         if open.seen.is_none_or(|seen| seen.elapsed() < SETTLE) {
             return Ok(json!({ "soon": true }));
         }
         let open = held.take().expect("looked at above");
-        (open.line, open.ticket)
+        (open.line, open.ticket, open.thing)
     };
     *private.doing.lock().unwrap() = Some((line.clone(), ticket.clone()));
-    let asked = line.clone();
-    let said = tauri::async_runtime::spawn_blocking(move || asked.ask(json!({ "what": "do", "ticket": ticket, "act": act, "words": words }), DO)).await;
+    let things = thing.clone().and_then(|id| Some((crate::phone::things(window.app_handle())?, id)));
+    let wanted = || private.doing.lock().unwrap().is_some();
+    let said = pressed(&line, things, json!({ "what": "do", "ticket": ticket, "act": act, "words": words }), wanted).await;
     let stopped = private.doing.lock().unwrap().take().is_none();
-    let said = said.map_err(|_| "That didn’t work. Close this and try again.".to_string())??;
+    let said = said?;
     let next = !stopped && said.get("shows").is_some();
     if next {
         // Its first moment: the person has been looking at this window all along.
-        *private.open.lock().unwrap() = Some(Open { line, shows: said["shows"].clone(), ticket: said["ticket"].clone(), seen: Some(Instant::now()) });
+        *private.open.lock().unwrap() = Some(Open { line, shows: said["shows"].clone(), ticket: said["ticket"].clone(), thing, seen: Some(Instant::now()) });
     } else {
         let _ = window.close();
     }
     Ok(json!({ "shows": if next { said["shows"].clone() } else { Value::Null } }))
+}
+
+/// Sends the press to the engine. A thing that sends messages needs more: its board gets a key
+/// with the password, a test goes out from here, and one whose Wi-Fi is off is taken off.
+/// `wanted` is false once the window was closed, and then nothing reaches the engine.
+pub(crate) async fn pressed(line: &Arc<Line>, thing: Option<(Things, String)>, mut asked: Value, wanted: impl Fn() -> bool) -> Result<Value, String> {
+    let mut gives = false;
+    if let Some((things, id)) = &thing {
+        if asked["act"] == "test" {
+            asked["tested"] = json!(things.things.test(id).await);
+        // Whatever holds the password on the board is written anew then, and the key with it.
+        } else if asked["act"] != "off" && asked["words"].get("password").is_some() {
+            asked["thing"] = json!(things.thing_key(id).await?);
+            gives = true;
+        }
+        if !wanted() {
+            things.things.settle(id, false);
+            return Err("Stopped.".into());
+        }
+    }
+    let (asks, off) = (line.clone(), asked["act"] == "off");
+    let said = tauri::async_runtime::spawn_blocking(move || asks.answer(asked, DO)).await.map_err(|_| "That didn’t work. Close this and try again.".to_string())?;
+    // Without an answer nobody knows which key the board has. Then the new one counts, because
+    // the old one is off the board before anything else is on it.
+    let said = said?;
+    if let Some((things, id)) = &thing {
+        if gives {
+            things.things.settle(id, said["key"] == true);
+        }
+        if off && said.get("no").is_none() {
+            if let Err(error) = things.thing_off(id) {
+                let _ = writeln!(std::io::stderr(), "[things] {error}");
+            }
+        }
+    }
+    match said["no"].as_str() {
+        Some(why) => Err(why.into()),
+        None => Ok(said),
+    }
 }
 
 #[tauri::command]
