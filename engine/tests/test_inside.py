@@ -376,3 +376,55 @@ def test_the_pins_of_a_pico_need_their_room_whether_the_design_asks_or_not(turne
     record["rooms"] = inside.measured(record, to_glb(made))
     short = [f["plain"] for f in circuit.check(record)["findings"] if f["rule"] == "no_room"]
     assert (len(short) == 1 and "in front of" in short[0] and "sockets on its pins" in short[0]) if turned else short == []
+
+
+# From the maker's own 3D model of the Pico (Pico-R3.step): the board is 1.0 mm thick, and its port stands on the chips' side, from
+# the board to 2.52 mm. The data sheet's Figure 4 has the test points, which lie among the names, "on reverse side".
+PICO_PORT = 2.52 / 2
+
+
+@pytest.mark.parametrize("turned", [False, True])
+@pytest.mark.parametrize("shape", ["true", 1.6, 1.0])
+def test_the_usb_port_of_a_pico_is_on_the_side_of_its_chips(shape, turned):
+    """nurb once wanted the opening on the side with the names, about 4 mm from the port, and a printed case took no plug."""
+    pico, charger = known("pico"), known("charger")  # noqa: F405
+    solid = true_shape(pico) if shape == "true" else Pos(0, 0, shape / 2) * Box(21, 51, shape)  # noqa: F405
+    thick = 1.6 if shape == "true" else shape
+
+    def said(opening):
+        @assembly  # noqa: F405
+        def case():
+            turn = Rot(0, 180, 0) if turned else Rot(0, 0, 0)  # noqa: F405
+            shell = Box(60, 70, 60) - Box(56, 66, 56) - turn * Pos(0, 34, opening) * Box(11.5, 10, 7)  # noqa: F405
+            board = device(pico, turn * Pos(0, 7, 0) * solid, called="pico", front="-Z" if turned else "+Z", top="+Y")  # noqa: F405
+            plug(device(charger, called="charger"), board, {"USB": "USB", "GND": "USB GND"})  # noqa: F405
+            return [shell, board]
+
+        made = case()
+        record = circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit)))
+        record["ports"] = inside.ports(record, to_glb(made))
+        return [f["rule"] for f in inside.blocked(record)]
+
+    assert said(-PICO_PORT) == []  # under the board, whose names look up
+    assert said(thick + 1.3) == ["plug_blocked"]
+
+
+def test_a_pico_in_its_screw_board_is_seen_from_above_with_its_port():
+    pico, screws, charger = known("pico"), known("screws"), known("charger")  # noqa: F405
+
+    def said(opening):
+        @assembly  # noqa: F405
+        def case():
+            shell = Box(60, 70, 60) - Box(56, 66, 56) - Pos(0, 34, opening) * Box(11.5, 10, 7)  # noqa: F405
+            sits = device(screws, Pos(0, 5, -10.1) * true_shape(screws), called="screws", front="+Z", top="+Y")  # noqa: F405
+            board = device(pico, Pos(0, 5, 0) * Box(21, 51, 1.6), called="pico", front="+Z", top="+Y")  # noqa: F405
+            chain(board, sits)  # noqa: F405
+            plug(device(charger, called="charger"), board, {"USB": "USB", "GND": "USB GND"})  # noqa: F405
+            return [shell, sits, board]
+
+        made = case()
+        record = circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit)))
+        record["ports"] = inside.ports(record, to_glb(made))
+        return [f["rule"] for f in inside.blocked(record)]
+
+    assert said(0.8 + PICO_PORT) == [] and said(-0.8 - PICO_PORT) == ["plug_blocked"]
