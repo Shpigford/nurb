@@ -7,6 +7,7 @@ import AssemblySteps from "./AssemblySteps"
 import type { Desk } from "./board"
 import { withClosing, type ShownStep } from "./closing"
 import CodeStep, { CodeButton } from "./CodeStep"
+import { whichOne } from "./WhichOne"
 import FirstDrink from "./FirstDrink"
 import TryIt from "./TryIt"
 import Fault from "./Fault"
@@ -211,7 +212,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
                   onSilent={onAsk && (() => onAsk("The motor still doesn’t run. I tugged its wires, and they are tight. What else can it be?"))}
                 />
               ) : (
-              <AssemblySteps steps={steps} at={at} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} own={(step, next, button, picture) => (step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={picture} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={picture} onFault={onFault} onAsk={onAsk} /> } : step.code && circuit ? {
+              <AssemblySteps steps={steps} at={at} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} own={(step, next, button, picture) => (desk?.board.state === "which" && (step.code || step.try || step.watch || step.turn || (step.check && step.check.test !== "unplug")) ? whichOne(desk, button) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={picture} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={picture} onFault={onFault} onAsk={onAsk} /> } : step.code && circuit ? {
                 body: <CodeStep desk={desk} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />,
                 button: <CodeButton ref={button} desk={desk} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />

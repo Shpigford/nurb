@@ -57,7 +57,8 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
     setLate(false)
     setRefused(null)
   }
-  const plugged = board !== null && !AWAY.includes(board.state)
+  // Of a board behind a USB chip nurb knows that it is out when it saw the cable go. Before somebody showed which one it is, it can't tell.
+  const plugged = board !== null && !AWAY.includes(board.state) && (board.state !== "which" || (check?.test === "unplug" && board.step !== "push"))
   const fresh = check?.test !== "unplug" && (updating || (board !== null && NEW.includes(board.state)))
   const here = plugged && !fresh
   const tested = useRef(false)

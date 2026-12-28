@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, fetchBoard, putOnBoard, sayYesToCode, type BoardAnswer, type BoardState, type BoardTests, type Circuit, type Making } from "./api"
+import { ApiError, fetchBoard, putOnBoard, sayYesToCode, thatOne, type BoardAnswer, type BoardState, type BoardTests, type Circuit, type Making } from "./api"
 import type { Dot, Flow, Piece, Screen } from "@nurb/ui"
 import { subscribe } from "./live"
 
@@ -13,6 +13,8 @@ export interface Desk extends BoardAnswer {
   /** Where what was on the board before is kept, right after it went. */
   copy: string | null
   put: () => void
+  /** Whether what was just plugged in is the board. */
+  that: (yes: boolean) => void
   refresh: () => void
 }
 
@@ -85,7 +87,15 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     setPutting(false)
   }, [of, asked, shown, refresh])
 
-  return it && board ? { ...it, board, putting, copy, put: () => void put(), refresh: () => void refresh() } : null
+  const which = board?.which
+  const that = useCallback(async (yes: boolean) => {
+    if (!of || which === undefined) return
+    // Why it didn't work comes with the state.
+    await thatOne(of, which, yes).catch(() => {})
+    await refresh()
+  }, [of, which, refresh])
+
+  return it && board ? { ...it, board, putting, copy, that: (yes) => void that(yes), put: () => void put(), refresh: () => void refresh() } : null
 }
 
 /** The engine writes plain apostrophes. */
@@ -126,6 +136,7 @@ export function codeScreen(board: BoardState | null, putting = false, circuit?: 
   const put = (label = PUT) => ({ cable: "in", offer: { do: "put", label } }) as const
   if (!board) return { big: "Looking for the board.", small: "", ...missing }
   if (board.state === "working" || (putting && board.state !== "running")) {
+    if (/^Connecting/.test(board.says)) return { big: `${board.says}.`, small: "Please leave the cable in.", ...still, offer: { do: "wait", label: "Connecting…" } }
     const updating = /CircuitPython|updat|loader|ready$/i.test(board.says) || !!board.press
     const step = board.state === "working" ? board.says : ""
     const label = { ...still, offer: { do: "wait", label: "Putting it on…" }, progress: board.progress } as const
@@ -140,6 +151,8 @@ export function codeScreen(board: BoardState | null, putting = false, circuit?: 
       return board.waited
         ? { big: "nurb doesn’t see the board.", small: "Is its light or screen on? Then the cable carries no data. Take another one.\nIs it dark? Push the plug in all the way, or try another USB port.", ...missing }
         : { big: `Plug the ${name} into this computer.`, small: "nurb sees it by itself.", ...missing }
+    case "which":
+      return { big: "nurb doesn’t know which cable it is.", small: `Show it at the step that puts the code on the ${name}.`, ...missing }
     case "two_boards":
       return { big: "Two boards are plugged in.", small: "Unplug the one you don’t mean.", ...still }
     case "other_board":

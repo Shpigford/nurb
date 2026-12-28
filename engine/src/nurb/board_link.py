@@ -13,8 +13,10 @@ Who may put code on a board:
 """
 
 import contextlib
+import dataclasses
 import json
 import os
+import re
 import threading
 import time
 from collections import deque
@@ -22,11 +24,14 @@ from datetime import datetime
 
 from . import board_bench, board_copy, board_finding, board_kept, board_story, board_update, db, own_words
 from .board_drive import Drive, closed
-from .board_finding import BOARDS, OLDEST, Trouble, by_hand, fits, same_loader
+from .board_finding import BOARDS, OLDEST, Found, Trouble, by_hand, fits, same_loader
 from .board_listen import Listener, plain
+from .board_serial import Files
+from .board_which import Which, on_a_line, still
 from .platform_support import patiently
 
 LEASE = 30
+HOLDS = 600  # seconds longer for a board that somebody showed with its cable: letting go of it means that they do it again
 PATIENT = 15  # seconds until "no board" also says what to try
 LINES = 500
 REST = 20  # seconds after the last test until the program on the board runs again
@@ -34,6 +39,7 @@ UNPLUGS = 60  # and after a servo was let go: the program would turn it, so the 
 HEARS = 12  # seconds: a program says something every ten
 SENT = {}  # project id -> the state as it was last sent to the pages
 
+NOT_BY_NURB = "The {} needs CircuitPython first, and nurb can't put that on it yet. Its maker's website says how."
 NO_BOARD = "Plug the {} into this computer with its USB cable."
 STILL_NO_BOARD = "nurb doesn't see the {} yet. If its light is on, the cable probably only charges: try another one. Some cables have no wires for data."
 
@@ -73,6 +79,10 @@ def wants(conn, project, device=None):
             name, signals = program["code"], program["signals"]
             code = {row["name"]: row["source"] for row in db.programs_of(conn, project) if row["source"] is not None}
             out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}}
+            if on_a_line(out["board"]):
+                # Somebody has to find it among other things on the desk, so nurb says what it looks like.
+                _, record = _circuit(conn, project)
+                out["color"] = ((record or {}).get("devices", {}).get(out["device"], {}).get("face") or {}).get("color")
             if name not in code:
                 return {**out, "blocked": f"The program {name} isn't written yet."}
             goes = consent.bundle(conn, project, name, signals)
@@ -112,6 +122,12 @@ def _circuit(conn, project):
         part = next(row for row in db.parts_of(conn, project) if row["name"] == told["part"])
         return told, json.loads(db.latest_ok_run(conn, part["id"])["stats"])["_circuit"]
     return None, None
+
+
+def _shortly(kind):
+    """What to call a board under its picture: its name, or its chip when that is long."""
+    name, chip = board_finding.called(kind), BOARDS[kind]["chip"].upper()
+    return name if len(name) <= 16 else re.sub(r"^ESP32(?=.)", "ESP32-", chip)
 
 
 def _copy(backup):
@@ -164,16 +180,20 @@ class _Heard:
 class Desk:
     """`read` gives the library for a moment: a context manager with its connection. A copy takes longer than anybody may hold that."""
 
-    def __init__(self, read, tell=lambda project: None, look=None, wire=None, news=lambda project, what, values: None):
+    def __init__(self, read, tell=lambda project: None, look=None, wire=None, ports=None, news=lambda project, what, values: None):
         from .board_wire import Wire
 
         self.read = read
-        self.tell, self.find, self.wire_to = tell, look or board_finding.boards, wire or (lambda port: Wire(port.device))
+        self.tell, self.find, self.wire_to = tell, look or board_finding.boards, wire or (lambda port: Wire(port.device, port.still))
         self.hands = threading.RLock()  # whoever talks to the board
         self.lock = threading.Lock()  # the fields below
         self.wanted = {}  # project -> (program, when it was last asked for, since when)
         self.found, self.wire, self.on, self.heard = [], None, None, _Heard()
         self.has = {}  # board number -> the version of nurb's on it, as `board_copy.running` says it, or the Trouble with its drive
+        self.ports = ports or (lambda: board_finding.ports())
+        self.which = Which()
+        self.met = None  # the board behind a USB chip that somebody showed and said yes to, as Found
+        self.met_has = None, False  # what `has` and `theirs` are for it. It was asked once, because asking stops its program
         self.job = None  # {"project", "step", "press"} while nurb works on the board
         self.last = {}  # project -> what the last attempt ended with
         self.tested, self.nudged, self.rests = 0, -60, REST
@@ -225,6 +245,9 @@ class Desk:
             busy = {"state": "working", "says": job["step"], **({"press": job["press"]} if job["press"] else {}), **({"progress": job["progress"]} if job["progress"] is not None else {})}
             return busy if job["project"] == project else {"state": "busy", "says": "nurb is working on a board for another project."}
         mine = [f for f in found if fits(program["board"], f.board) or same_loader(program["board"], f)]
+        if on_a_line(program["board"]) and self.met is None and (asks := self.which.told()):
+            last = {"last": last} if last and last["why"] != "gone" else {}  # that the cable came out, they know
+            return {"state": "which", "says": f"nurb can't tell which cable goes to the {name}, and what hangs on another one could be a 3D printer. So it opens none until a person shows it: in Assemble, at the step for the code, they pull the cable out of the {name} and push it in again.", "board": _shortly(program["board"]), **asks, **({"color": program["color"]} if program.get("color") else {}), **last}
         extra = {"last": last} if last else {}
         if (tried := self.tried.get(project)) and time.monotonic() - tried[0] < 600:
             extra["tried"] = tried[1]
@@ -252,7 +275,7 @@ class Desk:
             return {"state": "needs_python", "says": f"{first}, and keeps a copy of what is there now.", **out}
         if board.closed:
             return {"state": "closed", "says": closed().plain, **out}
-        if board.drive is None:
+        if board.drive is None and board is not self.met:
             return {"state": "no_drive", "says": f"nurb sees the {name}, and not its drive yet. If this stays, unplug it and plug it in again.", **out}
         if board.version is None or board.version < OLDEST:
             return {"state": "old_python", "says": f"The {name} has an old version of CircuitPython. nurb updates it first, and keeps a copy of what is on it.", **out}
@@ -300,7 +323,7 @@ class Desk:
         key = board.uid, was, program["rev"]
         if key not in self.differs:
             self.differs.clear()
-            self.differs[key] = board_copy.numbers_changed(Drive(board.drive), was, program["files"])
+            self.differs[key] = board_copy.numbers_changed(Drive(board.drive), was, program["files"]) if board.drive else []
         return self.differs[key]
 
     def _story(self, uid, project):
@@ -367,13 +390,13 @@ class Desk:
                     self.last.pop(project, None)
                     SENT.pop(project, None)
                 wanted = list(self.wanted)
-                over = not wanted and now > self.until
+                over = not wanted and now > self.until + (HOLDS if self.met else 0)
             if over and self.stopped:
                 self.rest()
             if over and self.hands.acquire(blocking=False):
                 try:
                     with self.lock:
-                        if self.wanted or time.monotonic() <= self.until:
+                        if self.wanted or time.monotonic() <= self.until + (HOLDS if self.met else 0):
                             continue
                         self.thread = None  # the next one who asks starts another
                     self._let_go()
@@ -428,6 +451,13 @@ class Desk:
                 except Trouble as wrong:
                     has[board.uid] = wrong
         with self.lock:
+            line = self.met is not None or any(on_a_line(program["board"]) for program, _, _ in self.wanted.values())
+        if line:
+            self._see()
+            if self.met:
+                found = [*found, self.met]
+                has[self.met.uid], theirs[self.met.uid] = self.met_has
+        with self.lock:
             self.looks += 1
             self.found, self.has, self.theirs = found, has, theirs
             if found:
@@ -450,8 +480,16 @@ class Desk:
     def _let_go(self):
         with self.lock:
             wire, self.wire, self.on, self.holds = self.wire, None, None, None
+            self.found = [b for b in self.found if b is not self.met]
+            self.met = self.which.mine = None
         if wire:
             wire.close()
+
+    def _see(self):
+        """Look which ports there are. The board that somebody showed is let go of when its cable is out."""
+        self.which.look(self.ports())
+        if self.met and self.which.mine is None:
+            self._let_go()
 
     def _listen(self):
         """Hear what the board says. Whether it said something."""
@@ -495,6 +533,11 @@ class Desk:
 
     def _one(self, kind):
         """The one board of this kind that is plugged in, right now."""
+        if on_a_line(kind):
+            self._see()
+            if self.met is None or not fits(kind, self.met.board):
+                raise Trouble("which", f"nurb doesn't know yet which cable goes to the {board_finding.called(kind)}. A person shows it in Assemble, at the step for the code.")
+            return self.met
         mine = [f for f in self.find() if fits(kind, f.board) or same_loader(kind, f)]
         name = board_finding.called(kind)
         if not mine:
@@ -552,6 +595,77 @@ class Desk:
 
         return reopen
 
+    def connect(self, project, n, device=None):
+        """The person said that what they just plugged in is the board: question `n`. Only now its port is opened. Its program
+        stops for a moment, because the board says what it is and what it has only then."""
+        with self.read() as conn:
+            program = wants(conn, project, device)
+        if program is None or not on_a_line(program["board"]):
+            raise Trouble("no_program", "This design has no program for such a board.")
+        with self._working(project, f"Connecting to the {board_finding.called(program['board'])}"):
+            self._see()
+            port = self.which.yes(n)
+            wire = None
+            try:
+                wire = self.wire_to(still(port))
+                met, has = self._meet(wire, port, program["board"])
+            except Trouble:
+                if wire:
+                    wire.close()
+                self.which.mine = None
+                raise
+            if self.wire:
+                self.wire.close()
+            self._take(wire, met.uid)
+            with self.lock:
+                self.met, self.met_has, self.found = met, has, [*self.found, met]
+                self.has, self.theirs = {**self.has, met.uid: has[0]}, {**self.theirs, met.uid: has[1]}
+        self._stay()
+        return {"ok": True}
+
+    def _meet(self, wire, port, kind):
+        """(the board on this line as Found, (the version of nurb's on it, whether somebody else's code is on it))."""
+        try:
+            board_copy.quiet(wire, kind)
+        except Trouble as wrong:
+            if wrong.why != "busy":
+                raise
+            return Found("other", port, kind), (None, False)  # something else runs on it, and it doesn't answer to CircuitPython's keys
+        it, on = board_copy.who(wire, kind), Files(wire, kind)
+        said, _ = board_copy.ask(wire, "import os\nprint(os.uname().release)")
+        version = tuple(map(int, said.strip().split("-")[0].split("."))) if re.fullmatch(r"\d+\.\d+\.\d+\S*\s*", said) else None
+        has = board_copy.running(on)
+        theirs = has is None and board_copy.somebodys(on)
+        board_copy.run(wire)
+        return Found("python", dataclasses.replace(port, serial=it["uid"]), it["board"], version=version), (has, theirs)
+
+    def not_that(self, project):
+        """It wasn't the one that was just plugged in."""
+        with self.hands:
+            self.which.again()
+        self.tell(project)
+        return {"ok": True}
+
+    def _restarted(self, wire, seconds):
+        """`reopen` for a board behind a USB chip. The chip stays when the board restarts, so the line does too, and the board's
+        first words say that it did. One that is its own USB chip goes and comes back, with the same number."""
+        port, got, end = self.which.mine, b"", time.monotonic() + seconds
+        try:
+            while time.monotonic() < end and b"rst:" not in got:
+                got = (got + wire.read(0.1))[-200:]
+            return wire
+        except Trouble:
+            wire.close()
+        end = time.monotonic() + 20
+        while port.serial and time.monotonic() < end:
+            if back := next((p for p in self.ports() if (p.usb, p.serial) == (port.usb, port.serial)), None):
+                with contextlib.suppress(Trouble):
+                    wire = self.wire_to(still(back))
+                    self.which.moved(back)
+                    return wire
+            time.sleep(0.3)
+        raise Trouble("gone", "The board didn't come back. Unplug it and plug it in again.")
+
     def _backup(self, name):
         at = datetime.now().strftime("%Y-%m-%d %H.%M.%S")
         try:
@@ -567,14 +681,17 @@ class Desk:
         kind = self._goes(project, device)["board"]
         name = board_finding.called(kind)
         with self._working(project, f"Looking for the {name}") as say:
-            self._let_go()
             board = self._one(kind)
+            if board is not self.met:
+                self._let_go()
             if by != "person" and project not in _known().get(board.uid, {"projects": []})["projects"]:
                 raise Trouble("press", f"This is the first time for this {name}, so a person presses the button in nurb.")
             backup, heard = self._backup(name), _Heard()
             if board.mode != "python" or not board.version or board.version < OLDEST:
                 if by != "person":
                     raise Trouble("old", f"The {name} needs a newer CircuitPython first, and a person presses the button for that.")
+                if board is self.met:
+                    raise Trouble("old", NOT_BY_NURB.format(name))
                 # The update is by far the longer half.
                 was, board = board, self._updated(kind, backup, lambda words, press=None, done=None: say(words, press, None if done is None else 0.8 * done))
                 last = say
@@ -589,6 +706,8 @@ class Desk:
             with self.lock:
                 self.wire, self.on, self.heard = wire, board.uid, heard
                 self.stopped = None
+                if board is self.met:
+                    self.met_has = (rev, True), False
             self.tried.pop(project, None)
             self._stay()
             before = _known().get(board.uid, {})
@@ -612,7 +731,16 @@ class Desk:
 
     def _put(self, board, program, kind, backup, say, heard):
         name = board_finding.called(kind)
+        on, uid = (Files(self.wire, kind) if board is self.met else None), board.uid
         for last in (False, True):
+            if on:
+                try:
+                    wire, rev, _ = board_copy.put(self.wire, on, program["files"], program["name"], kind, uid, backup, self._restarted, say, heard.feed)
+                    return wire, rev
+                except Trouble as wrong:
+                    if wrong.why == "gone":
+                        self._let_go()
+                    raise
             if board.drive is None:
                 raise closed() if board.closed else Trouble("no_drive", f"The drive of the {name} isn't there. Unplug the {name}, plug it in again and try once more.")
             if board.read_only:
@@ -659,8 +787,9 @@ class Desk:
         kind = program["board"]
         name = board_finding.called(kind)
         with self._working(project, f"Looking for the {name}") as say:
+            if self._one(kind) is self.met:
+                raise Trouble("old", NOT_BY_NURB.format(name))
             self._let_go()
-            self._one(kind)
             backup = self._backup(name)
             self._updated(kind, backup, say)
         return {"copy": _copy(backup)}

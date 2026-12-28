@@ -5620,6 +5620,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         return await on_desk(desk.say_yes, request.path_params["project_id"], word(sent, "hash", "Say which code this yes is to."), word(sent, "device", "device is a word") or None)
 
+    async def project_board_which(request):
+        """The person answers whether what they just plugged in is the board."""
+        sent, project_id = await body_of(request), request.path_params["project_id"]
+        if type(sent.get("which")) is not int or type(sent.get("yes")) is not bool:
+            raise _Refused(400, "which is the number of the question, and yes is true or false")
+        return await on_desk(desk.connect, project_id, sent["which"], word(sent, "device", "device is a word") or None) if sent["yes"] else await on_desk(desk.not_that, project_id)
+
     async def project_board_load(request):
         sent = await body_of(request)
         return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None)
@@ -5767,6 +5774,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board", endpoint=answering(project_board)),
         Route("/api/projects/{project_id}/board/picture.png", endpoint=answering(project_board_picture)),
         Route("/api/projects/{project_id}/board/yes", endpoint=answering(project_board_yes), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/which", endpoint=answering(project_board_which), methods=["POST"]),
         Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
