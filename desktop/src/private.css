@@ -16,15 +16,53 @@ label { display: block; font-weight: 500; line-height: 18px; }
 .field { position: relative; margin-top: 5px; }
 input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--color-panel-edge); border-radius: 3px; background: var(--color-ground); color: var(--color-ink); font-size: 14px; font-weight: 400; -webkit-user-select: text; user-select: text; }
 .secret input { padding-right: 58px; }
+.prefixed { display: flex; align-items: center; border: 1px solid var(--color-panel-edge); border-radius: 3px; padding-left: 10px; color: var(--color-muted); font-size: 14px; font-weight: 400; white-space: nowrap; }
+.prefixed input { height: 34px; padding-left: 0; border: 0; box-shadow: none !important; }
+.prefixed:focus-within { border-color: var(--color-accent); box-shadow: 0 0 0 1px var(--color-accent); }
+.wrong .prefixed { border-color: var(--color-fail); box-shadow: none; }
 input:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 1px var(--color-accent); }
 .wrong input:not(:focus) { border-color: var(--color-fail); }
 .show { position: absolute; right: 1px; top: 1px; height: 34px; padding: 0 10px; font-size: 12px; font-weight: 500; color: var(--color-muted); border-radius: 2px; }
 .show:hover { color: var(--color-ink); }
 .hint { display: flex; align-items: center; gap: 6px; margin-top: 5px; min-height: 16px; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--color-ink-soft); }
 .wrong .hint { color: var(--color-fail); }
+.problem { color: var(--color-fail); text-wrap: pretty; }
+.link { cursor: default; color: var(--color-ink); text-decoration: underline; text-underline-offset: 3px; }
+.tick { flex: none; color: var(--color-pass); }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.digits { position: relative; display: flex; gap: 9px; }
+.digits > span:not(.unseen) { display: grid; place-items: center; width: 54px; height: 60px; border: 1px solid var(--color-panel-edge); border-radius: 4px; color: var(--color-ink); font-size: 24px; line-height: 30px; font-weight: 600; }
+.digits > .here { border-color: var(--color-accent) !important; box-shadow: 0 0 0 1px var(--color-accent); }
+.digits.wrong > span { border-color: var(--color-fail); }
+.digits input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 8px; }
+legend { margin-bottom: 7px; font-weight: 600; line-height: 20px; }
+fieldset label { position: relative; font-weight: 400; }
+fieldset input { position: absolute; inset: 0; height: 100%; opacity: 0; }
+fieldset span { display: grid; place-items: center; height: 36px; border: 1px solid var(--color-panel-edge); border-radius: 4px; }
+fieldset :checked + span { border-color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-ink); font-weight: 500; }
+fieldset :focus-visible + span { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.card { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 6px; background: var(--color-stage); }
+.card svg { flex: none; border-radius: 6px; background: var(--color-ground); }
+.card div { min-width: 0; }
+.card b, .card i { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card b { font-size: 16px; line-height: 24px; }
+.card i { font-style: normal; font-size: 14px; line-height: 20px; color: var(--color-ink-soft); }
+.card.gone { display: none; }
+.ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -4px; }
+.ideas:empty { display: none; }
+.ideas button { height: 34px; padding: 0 12px; border: 1px solid var(--color-panel-edge); border-radius: 4px; font-size: 14px; font-weight: 500; }
+.ideas button:hover { border-color: var(--color-ink); }
+.account { font-size: 14px; line-height: 21px; }
+.account h1 { line-height: 26px; }
+.account label { font-weight: 600; line-height: 20px; }
+.account fieldset label { font-weight: 400; }
+.account .hint { font-size: 13px; line-height: 19px; color: var(--color-muted); }
+.account .wrong .hint { color: var(--color-fail); }
+.account .after { font-size: 13px; line-height: 19px; color: var(--color-muted); }
 footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 2px; }
 footer button { height: 36px; padding: 0 16px; border-radius: 3px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+button:focus-visible, .link:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 footer .plain { border: 1px solid var(--color-line); font-weight: 500; }
 footer .plain:hover { border-color: var(--color-panel-edge); }
 .ink { background: var(--color-ink); color: var(--color-ground); }

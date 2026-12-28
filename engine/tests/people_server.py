@@ -1,0 +1,141 @@
+"""The pretend nurb.app of people_site.py over HTTP, with signing in and names, for trying the app by hand:
+
+    uv run python tests/people_server.py 7399
+
+Codes don't go out by email. They are printed, and a mailbox's newest is at GET /codes/<email>."""
+
+import json
+import re
+import secrets
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Lock
+from urllib.parse import parse_qs, urlsplit
+
+from people_site import Answer, Site, no
+
+NAME = re.compile(r"(?=.{3,20}$)[a-z][a-z0-9]*(-[a-z0-9]+)*")
+HELD = {"nasa", "nurb", "admin"}
+
+
+class Accounts(Site):
+    """`users` is {email: {name, shown}}. Somebody has a row in `people` only once they have a name."""
+
+    def __init__(self):
+        super().__init__()
+        self.users, self.codes, self.tokens = {}, {}, {}
+
+    def account(self, method, path, query, token, body):
+        """(status, answer), or None when it isn't about accounts."""
+        email = self.tokens.get(token)
+        match method, path:
+            case "GET", "/hello":
+                return 200, {"open": True, "publish": self.open, "min_app": "1.0.0", "say": None}
+            case "POST", "/sign-in/code":
+                if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", to := body["email"].lower()):
+                    no(400, "email", error="That doesn't look like an email address.")
+                self.codes[to] = {"code": f"{secrets.randbelow(10**6):06}", "tries": 5}
+                print(f"code for {to}: {self.codes[to]['code']}", flush=True)
+                return 200, {"ok": True}
+            case "POST", "/sign-in":
+                made = self.codes.get(to := body["email"].lower(), {"code": None, "tries": 0})
+                if not made["tries"] or made["code"] != body["code"]:
+                    made["tries"] = max(0, made["tries"] - 1)
+                    no(403, "wrong_code", error="That's not the code, or it's too old.", tries=made["tries"])
+                del self.codes[to]
+                user = self.users.setdefault(to, {"name": None, "shown": ""})
+                self.tokens[new := secrets.token_urlsafe(24)] = to
+                if user["name"]:
+                    self.sessions[new] = user["name"]
+                return 200, {"session": new, "name": user["name"]}
+        if not path.startswith(("/sign-out", "/names/", "/me")) or path == "/me/projects":
+            return None
+        if not email:
+            no(401, "signed_out", error="You're signed out.")
+        user = self.users[email]
+        if method == "POST" and path == "/sign-out":
+            for one in [t for t, whose in self.tokens.items() if t == token or body.get("everywhere") and whose == email]:
+                self.tokens.pop(one)
+                self.sessions.pop(one, None)
+            return 200, {"ok": True}
+        if method == "GET" and path.startswith("/names/"):
+            return 200, self._name(path.removeprefix("/names/"), query.get("shown", ""))
+        if path == "/me" and method == "PATCH":
+            self._change(user, email, body)
+        if path == "/me" and method == "DELETE":
+            if user["name"]:
+                self.leave(user["name"], b"")
+            del self.users[email]
+            self.tokens = {t: whose for t, whose in self.tokens.items() if whose != email}
+            return 200, {}
+        return 200, {"email": email, "email_change": None, **user}
+
+    def _name(self, name, shown):
+        if not NAME.fullmatch(name):
+            no(422, "name", error="A name has 3 to 20 small letters, digits and single hyphens, and starts with a letter.")
+        if name in HELD:
+            return {"name": name, "state": "held", "write_to": "hello@example.com"}
+        if name not in self.people:
+            return {"name": name, "state": "free"}
+        ideas = ["-".join(re.findall("[a-z0-9]+", shown.lower())), f"{name}makes", f"{name}-o", f"{name}builds"]
+        return {"name": name, "state": "taken", "free": [one for one in dict.fromkeys(ideas) if NAME.fullmatch(one) and one not in self.people][:3]}
+
+    def _change(self, user, email, body):
+        if (name := body.get("name")) and name != user["name"]:
+            known = self._name(name, body.get("shown", ""))
+            if known["state"] == "held":
+                no(422, "name", error="We hold this name.", state="held", write_to=known["write_to"])
+            if not user["name"] and body.get("agree") is not True:
+                no(422, "agree", error="Please agree to the rules first.")
+            if not user["name"] and body.get("is_16") is not True:
+                no(422, "is_16", error="Please answer: Are you 16 or older?")
+            if known["state"] == "taken":
+                no(409, "name_taken", error="Somebody has this name.", free=known["free"])
+            user["name"] = name
+            self.person(name, *(t for t, whose in self.tokens.items() if whose == email))
+        user["shown"] = body.get("shown", user["shown"])
+
+
+class Handler(BaseHTTPRequestHandler):
+    site, lock = Accounts(), Lock()
+
+    def answer(self):
+        url = urlsplit(self.path)
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if url.path.startswith("/codes/"):
+            return self.say(200, {"code": self.site.codes.get(url.path.removeprefix("/codes/"), {}).get("code")})
+        path, query = url.path.removeprefix("/api/v1"), {key: all[0] for key, all in parse_qs(url.query).items()}
+        token = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
+        plain = self.headers.get("Content-Type", "").startswith("application/json") and not path.endswith("/versions")
+        body = json.loads(body) if plain and body else body
+        try:
+            with self.lock:
+                said = self.site.account(self.command, path, query, token, body)
+                if said is None:
+                    if key := self.headers.get("Idempotency-Key"):
+                        query["key"] = key
+                    said = self.site.ask(token, f"{self.command} {path}?" + "&".join(f"{k}={v}" for k, v in query.items()), body)
+        except Answer as answer:
+            said = answer.status, answer.said
+        except AssertionError as why:
+            said = 404, {"code": "not_found", "error": str(why)}
+        self.say(*said)
+
+    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = answer
+
+    def say(self, status, body):
+        out = json.dumps({"error": f"The pretend site says {body['code']}.", **body} if status > 399 else body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *said):
+        pass
+
+
+if __name__ == "__main__":
+    Handler.site.person("maya")
+    print(f"the pretend nurb.app is at http://127.0.0.1:{sys.argv[1]}", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
