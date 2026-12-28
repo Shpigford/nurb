@@ -68,7 +68,7 @@ def start(line, env, cwd, sid):
     heard = []
     listener = threading.Thread(target=lambda: heard.append(os.fdopen(r, "rb").read()), daemon=True)
     listener.start()
-    if kernel.WaitForSingleObject(info.process, 150_000):
+    if kernel.WaitForSingleObject(info.process, 70_000):
         kernel.TerminateJobObject(w.HANDLE(job), 9)
     listener.join(5)
     code = w.DWORD()
@@ -85,7 +85,8 @@ def main():
         found = next((p for p in parts.rglob("*.py") if p.stem == name), None) or sorted(parts.rglob("*.py"))[0]
         shutil.copy(found, room)
     server = socket.create_server(("127.0.0.1", 0))
-    python = sys._base_executable
+    python = os.path.realpath(sys._base_executable)
+    kernel.SetErrorMode(0x8007)  # a program that can't start says so and shows no window
     line = [python, "-P", str(HERE / "inside.py"), str(room), str(work), str(secret), str(pathlib.Path.home()), str(server.getsockname()[1])]
     env = {"SYSTEMROOT": os.environ["SYSTEMROOT"], "TEMP": str(work), "TMP": str(work), "USERPROFILE": str(pathlib.Path.home()), "LOCALAPPDATA": os.environ["LOCALAPPDATA"], "__PYVENV_LAUNCHER__": sys.executable, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "OPENBLAS_NUM_THREADS": "4"}
     print("base", python, "venv", sys.prefix)
@@ -95,7 +96,7 @@ def main():
     sid, text = container()
     print("ordinary account:", not ctypes.windll.shell32.IsUserAnAdmin(), text[:12])
     site = pathlib.Path(sys.prefix)
-    for folder, may in ((pathlib.Path(sys.base_prefix), "RX"), (site, "RX"), (site.parent / "src", "RX"), (HERE, "RX"), (room, "RX"), (work, "M")):
+    for folder, may in ((pathlib.Path(os.path.realpath(sys.base_prefix)), "RX"), (site, "RX"), (site.parent / "src", "RX"), (HERE, "RX"), (room, "RX"), (work, "M")):
         t = time.monotonic()
         done = subprocess.run(["icacls", str(folder), "/grant", f"*{text}:(OI)(CI){may}", "/Q"], capture_output=True, text=True)
         files = sum(len(f) for _, _, f in os.walk(folder))
@@ -104,6 +105,9 @@ def main():
         print("RULE", folder.name, may, done.returncode, f"{time.monotonic() - t:.2f} s", files, "files; a file inside has it:", its, done.stdout.strip()[-120:], flush=True)
     linked = [p for p in (site / "Lib/site-packages").rglob("*.py")][:400]
     print("LINKED", sum(p.stat().st_nlink > 1 for p in linked), "of", len(linked))
+    for name, code in (("starts", "print(1)"), ("path", "import os,sys;print(sys.prefix, os.path.realpath(sys.prefix), os.path.exists(os.path.expanduser('~')))"), ("numpy", "import numpy;print(numpy.__version__)"), ("kernel", "import build123d;print('ok')")):
+        t = time.monotonic()
+        print("STEP", name, start([python, "-P", "-X", "faulthandler", "-c", code], env, work, sid), round(time.monotonic() - t, 2), flush=True)
     for n in range(3):
         t = time.monotonic()
         said, code = start(line, env, work, sid)
