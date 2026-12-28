@@ -16,6 +16,7 @@ import math
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -170,6 +171,25 @@ def picture(glb):
     out = io.BytesIO()
     ground.convert("RGB").save(out, "PNG", optimize=True)
     return out.getvalue()
+
+
+LONG = 1600  # pixels of a cutout's longer side, at least
+
+
+def cutout(glb):
+    """The thing by itself, for a page with a ground of its own, light or dark: nothing behind it and nothing under it,
+    seen as every other, and cropped to it. A shown thing whose color the design gives belongs to it, like the pot of a plant
+    that is watered. A plain one is only there to check against, and a desk or a wall is where it goes."""
+    from . import raster
+    from .instructions import PLACES
+
+    def drawn(side):
+        shot = raster.frame(glb, "iso", side, side, ghost=False, shadow=None, scene=lambda name: not PLACES.search(name))
+        rows, columns = (shot[..., 3].any(axis=axis).nonzero()[0] for axis in (1, 0))
+        return shot[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
+
+    # Small once, to see how much of the frame it fills.
+    return raster.encode_png(drawn(round(400 * (LONG + 60) / max(drawn(400).shape[:2]))))
 
 
 def _request(method, url, body=None, headers=None, raw=False):
@@ -358,8 +378,14 @@ def checked(shared):
     return name, modules, parts, code, files, rows
 
 
-def land(conn, shared):
-    """A shared bundle as a new part in this library. Returns (project id, part name)."""
+def host():
+    """Where links live. An id means something only together with it."""
+    return urllib.parse.urlsplit(HOST).netloc.lower()
+
+
+def land(conn, shared, origin=None):
+    """A shared bundle as a new part in this library. `origin` is what is known of where it is from (see
+    `db.add_origin`). Returns (project id, part name)."""
     name, modules, parts, code, files, rows = checked(shared)
     with db.transaction(conn):
         project_id = db.create_project(conn, name, needs_approval=True)
@@ -381,9 +407,9 @@ def land(conn, shared):
                 unit=str(row.get("unit") or "mm"),
                 provisional=provisional,
             )
-        for placed in parts:
-            _add_part(conn, project_id, placed)
-        _add_part(conn, project_id, shared)
+        source = {"title": shared.get("title") or name, **(origin or {})}
+        for entry in [*parts, shared]:
+            db.add_origin(conn, _add_part(conn, project_id, entry), source)
     return project_id, name
 
 
@@ -393,3 +419,4 @@ def _add_part(conn, project_id, entry):
     title = entry.get("title")
     if isinstance(title, str) and title.strip():
         conn.execute("UPDATE parts SET title = ? WHERE id = ?", (title.strip()[: db.NAME_LIMIT], part_id))
+    return part_id

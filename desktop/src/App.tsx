@@ -58,6 +58,7 @@ import SharedPartDialog from "./SharedPartDialog";
 import { isStarterLink, starterNamed } from "./starterLink";
 import StarterLinkDialog, { type Ticked } from "./StarterLinkDialog";
 import Setup from "./Setup";
+import { usePublishing } from "./usePublishing";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
 import SideBar from "./SideBar";
 import WindowControls, { TrafficLights } from "./WindowControls";
@@ -203,6 +204,7 @@ function App() {
     void invoke("set_default_agent", { agent: defaultAgent }).catch(() => {});
   }, [defaultAgent]);
 
+  const publish = usePublishing();
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsLink | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -1414,6 +1416,7 @@ function App() {
           onShowFolder={ownEngine ? showFolder : undefined}
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
+          publish={publish}
           dragRegion
           header={{
             before: <TrafficLights />,

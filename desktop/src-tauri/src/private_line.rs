@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, Read, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -20,9 +20,15 @@ const ASKED: &str = "NURB_PRIVATE_LINE";
 /// Begins each answer among the engine's other output.
 const MARK: &[u8] = b"\x1enurb ";
 
+/// What the site said to a request of the engine's, with its status. None without an answer.
+pub type Site = Arc<dyn Fn(&Value) -> Option<(u16, Value)> + Send + Sync>;
+
 pub struct Line {
     /// Taken from the child once it runs. `None` after a write failed.
-    to: Mutex<Option<Box<dyn Write + Send>>>,
+    to: Arc<Mutex<Option<Box<dyn Write + Send>>>>,
+    /// Who asks nurb.app for the engine, which has no session. It may only while a request
+    /// of the app's own runs.
+    pub site: Mutex<Option<Site>>,
     /// Who waits, by the word only that request and its answer know.
     waiting: Mutex<HashMap<String, mpsc::Sender<Value>>>,
 }
@@ -53,7 +59,7 @@ impl End {
         let to: Option<Box<dyn Write + Send>> = Some(Box::new(self.0));
         #[cfg(not(unix))]
         let to = child.stdin.take().map(|stdin| Box::new(stdin) as Box<dyn Write + Send>);
-        Line { to: Mutex::new(to), waiting: Mutex::default() }
+        Line { to: Arc::new(Mutex::new(to)), site: Mutex::default(), waiting: Mutex::default() }
     }
 }
 
@@ -73,15 +79,7 @@ impl Line {
         request["back"] = json!(back);
         let (answered, answer) = mpsc::channel();
         self.waiting.lock().unwrap().insert(back.clone(), answered);
-        let sent = {
-            let mut to = self.to.lock().unwrap();
-            let sent = to.as_mut().is_some_and(|to| to.write_all(format!("{request}\n").as_bytes()).and_then(|()| to.flush()).is_ok());
-            if !sent {
-                *to = None;
-            }
-            sent
-        };
-        let said = if sent { answer.recv_timeout(patience).ok() } else { None };
+        let said = if send(&self.to, &request) { answer.recv_timeout(patience).ok() } else { None };
         self.waiting.lock().unwrap().remove(&back);
         said.ok_or_else(|| "nurb’s engine didn’t answer. Restart nurb and try again.".into())
     }
@@ -108,11 +106,31 @@ impl Line {
 
     fn answered(&self, answer: &[u8]) {
         let Some((back, said)) = std::str::from_utf8(answer).ok().and_then(|answer| answer.split_once(' ')) else { return };
-        let Ok(said) = serde_json::from_str(said) else { return };
+        let Ok(said) = serde_json::from_str::<Value>(said) else { return };
+        if said["ask"].is_object() {
+            let site = self.site.lock().unwrap().clone().filter(|_| self.waiting.lock().unwrap().contains_key(back));
+            let to = self.to.clone();
+            // On its own: what the engine says meanwhile has to be heard.
+            std::thread::spawn(move || {
+                let answer = site.and_then(|site| site(&said["ask"]));
+                let (status, answer) = answer.unzip();
+                send(&to, &json!({ "what": "answer", "n": said["n"], "status": status, "answer": answer }));
+            });
+            return;
+        }
         if let Some(waiting) = self.waiting.lock().unwrap().remove(back) {
             let _ = waiting.send(said);
         }
     }
+}
+
+fn send(to: &Mutex<Option<Box<dyn Write + Send>>>, said: &Value) -> bool {
+    let mut to = to.lock().unwrap();
+    let sent = to.as_mut().is_some_and(|to| to.write_all(format!("{said}\n").as_bytes()).and_then(|()| to.flush()).is_ok());
+    if !sent {
+        *to = None;
+    }
+    sent
 }
 
 #[cfg(test)]
@@ -164,6 +182,35 @@ pub(crate) mod tests {
         let log = String::from_utf8(log.join().unwrap()).unwrap();
         assert!(log.contains("an ordinary line") && log.contains("half a line"), "{log}");
         assert!(!log.contains("freezer") && !log.contains("ticket") && !log.contains('\u{1e}'), "{log}");
+    }
+
+    #[test]
+    fn the_engine_asks_the_site_through_the_app_and_only_while_it_was_asked() {
+        let (line, mut child, _log) = engine(
+            "def state(about):\n    \
+                 status, said = private_line.ask('POST', '/projects', {'design': 'x'}, 'key')\n    \
+                 sent = private_line.ask('PUT', '/projects/a/files/b', b'\\x00\\xff' * 40000)[1]\n    \
+                 try: private_line.ask('GET', '/nowhere')\n    \
+                 except OSError: return [status, said, sent]\n\
+             line_ = private_line.Line({}, {'state': state})\n\
+             line_.listen(line)\n\
+             line_.write('\\x1enurb guess {\"ask\": {\"path\": \"/projects\"}, \"n\": \"1\"}\\n')",
+        );
+        let asked = Arc::new(Mutex::new(0));
+        let counts = asked.clone();
+        *line.site.lock().unwrap() = Some(Arc::new(move |asks: &Value| {
+            *counts.lock().unwrap() += 1;
+            match asks["path"].as_str()? {
+                "/projects" => Some((201, json!({ "id": asks["json"]["design"], "key": asks["key"] }))),
+                "/nowhere" => None,
+                _ => Some((200, json!({ "long": std::fs::read(asks["file"].as_str()?).ok()?.len() }))),
+            }
+        }));
+        let said = line.ask(json!({ "what": "now", "kind": "state", "about": {} }), PATIENCE).unwrap();
+        assert_eq!(said["said"], json!([201, { "id": "x", "key": "key" }, { "long": 80000 }]));
+        assert_eq!(*asked.lock().unwrap(), 3, "nothing is asked for a word nobody waits for");
+        child.kill().unwrap();
+        child.wait().unwrap();
     }
 
     #[test]

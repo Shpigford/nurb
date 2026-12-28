@@ -18,7 +18,7 @@ HERE = pathlib.Path(private_line.__file__).parent
 def line():
     """A line whose one question can change under it, and what was done."""
     said, done, files, now = [], [], {"code.py": "beep"}, {"title": "Put it on?", "fields": [{"name": "WIFI", "label": "Password"}], "buttons": [{"act": "leave", "empty": True}, {"act": "go"}]}
-    it = private_line.Line({"load": (lambda about: ({**now, "about": about}, dict(files)), lambda exactly, act, words, stop, thing: done.append((exactly, words)))}, said.append)
+    it = private_line.Line({"load": (lambda about: ({**now, "about": about}, dict(files)), lambda exactly, act, words, stop, thing: done.append((exactly, words)))}, write=said.append)
 
     def ask(**request):
         it.answer(json.dumps({"back": "abc", "act": "go", **request}))
@@ -76,9 +76,16 @@ def test_nonsense_is_not_answered(line, request_):
     assert line.said == []
 
 
-def test_a_kind_nobody_offers_is_refused_and_today_nothing_is_offered(line):
+def test_a_kind_nobody_offers_is_refused(line):
     assert "can't do that yet" in line(what="look", kind="other", about=1)["no"] and "can't" in line(what="look", kind=["load"], about=1)["no"]
-    assert serve.PRIVATE == {}
+    assert set(serve.PRIVATE) <= {"wifi", "wifi_off"}
+
+
+def test_what_takes_a_while_to_find_out_is_found_out_once(line):
+    looked = []
+    line.line.kinds["slow"] = lambda about: (lambda: looked.append(1) or {"title": "Heard", "buttons": [{"act": "go"}]}, "this"), lambda *given: None
+    seen = line(what="look", kind="slow", about=1)
+    assert seen["shows"]["title"] == "Heard" and line(what="do", ticket=seen["ticket"], act="go", words={}) == {"done": True} and looked == [1]
 
 
 CHILD = "import sys; print('heard', repr(sys.stdin.read()))"

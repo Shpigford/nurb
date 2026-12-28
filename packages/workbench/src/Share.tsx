@@ -20,6 +20,8 @@ export function ShareMenu({
   onCopy,
   onOpenLink,
   onModel,
+  shown,
+  onShown,
 }: {
   /** Nothing in the header leads up to it, so it brings the line that divides it from what is before. */
   cell?: boolean
@@ -35,8 +37,13 @@ export function ShareMenu({
   onOpenLink?: (url: string) => void
   /** Saves the design as a STEP file, for a part that is cut from files and has no print menu with it. */
   onModel?: () => Promise<void>
+  /** Open from somewhere else too, like the menu beside Publish. */
+  shown?: boolean
+  onShown?: (open: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [own, setOwn] = useState(false)
+  const open = shown ?? own
+  const setOpen = (next: boolean) => (onShown ?? setOwn)(next)
   const [busy, setBusy] = useState<"share" | "stop" | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -123,7 +130,7 @@ export function ShareMenu({
         aria-expanded={open}
         aria-label={share ? "Shared" : "Share"}
         title={share ? "Shared. This part has a public link" : "Share this part with a public link"}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(!open)}
         className={clsx(
           "chrome btn-label flex h-9 items-center gap-2 rounded-[3px] border px-3 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
           open ? "border-panel-edge bg-raised text-ink" : "border-line bg-ground text-ink-soft hover:border-panel-edge hover:text-ink"

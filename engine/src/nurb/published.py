@@ -43,6 +43,9 @@ FILES = {
     "true-size": (r"files/{name}\.pdf", 60),
     "shopping": (r"files/{name}\.(pdf|txt)", 60),
     "wiring": (r"files/{name}\.(pdf|png)", 60),
+    "licenses": (r"code/LICENSES\.txt", 1),
+    "plan": (r"plan\.json", 1),
+    "step": (r"steps/[a-z0-9][a-z0-9-]{0,64}\.png", 250),
     "code": (r"code/[a-z][a-z0-9_]{0,79}\.py", 60),
 }
 NEEDED = ("design", "view", "picture", "social")
@@ -85,6 +88,7 @@ CODES = {
     "photo": "A photo still says where or with what it was taken.",
     "code": "The code isn't the code in the design.",
     "notes": "The design still has notes in it.",
+    "plan": "The plan has something in it that can't be shown.",
 }
 
 
@@ -227,7 +231,7 @@ def _read(raw, sent):
     said["tools"] = [_text(one, f"tools[{n}]", 60) for n, one in enumerate(take.list(said.get("tools"), "tools", 30))]
     said["pieces"] = [_piece(take, one, f"pieces[{n}]", sent) for n, one in enumerate(take.list(said.get("pieces"), "pieces", 300))]
     said["buy"] = [_bought(take, one, f"buy[{n}]") for n, one in enumerate(take.list(said.get("buy"), "buy", 300))]
-    entries = [_entry(take, one, f"files[{n}]", sent) for n, one in enumerate(take.list(said.get("files"), "files", MOST))]
+    entries = [_entry(take, one, f"files[{n}]", sent) for n, one in enumerate(take.list(said.get("files"), "files", MOST + 1 + FILES["step"][1]))]
     said["files"] = [one for one in entries if one is not None]
     _together(said, sent)
     return Read(said, tuple(take.ignored), fingerprint(raw))
@@ -259,12 +263,14 @@ def _piece(take, value, where, sent):
 def _bought(take, value, where):
     one = take.object(value, where, ("name", "count", "note"))
     one["name"] = _text(one.get("name"), f"{where}.name", 200)
-    one["count"] = _number(one.get("count"), f"{where}.count", 1, 10_000, whole=True)
+    one["count"] = _number(one.get("count"), f"{where}.count", 0, 10_000, whole=True)  # 0 is "some", like glue
     one["note"] = _text(one.get("note", ""), f"{where}.note", 200, empty=True)
     return one
 
 
 def _entry(take, value, where, sent):
+    from . import published_plan
+
     if isinstance(value, dict) and not (isinstance(value.get("kind"), str) and value["kind"] in FILES):
         if sent or not isinstance(value.get("kind"), str):
             raise Refused("kind", where)
@@ -276,7 +282,7 @@ def _entry(take, value, where, sent):
     if not isinstance(one.get("sha256"), str) or not SHA.fullmatch(one["sha256"]):
         raise Refused("field", f"{where}.sha256")
     one["bytes"] = _number(one.get("bytes"), f"{where}.bytes", 1, 2**53 - 1, whole=True)
-    if one["bytes"] > {"photo": PHOTO, "design": DESIGN}.get(one["kind"], FILE):
+    if one["bytes"] > {"photo": PHOTO, "design": DESIGN, "plan": published_plan.MOST, "step": published_plan.PICTURE}.get(one["kind"], FILE):
         raise Refused("big", one["path"])
     for key, most in (("label", 100), ("note", 400)):
         if key in one:
@@ -297,7 +303,13 @@ def _entry(take, value, where, sent):
 
 def _together(said, sent):
     """What no entry can say by itself."""
+    from . import published_plan
+
     files = said["files"]
+    if sum(one["kind"] not in ("plan", "step") for one in files) > MOST or sum(one["kind"] == "step" for one in files) > FILES["step"][1]:
+        raise Refused("many", "files")
+    if sum(one["bytes"] for one in files if one["kind"] == "step") > published_plan.ALL:
+        raise Refused("big", "steps")
     paths = [one["path"] for one in files]
     if len(set(paths)) != len(paths):
         raise Refused("twice", next(path for path in paths if paths.count(path) > 1))
@@ -313,6 +325,10 @@ def _together(said, sent):
         if kind not in have:
             raise Refused("missing", kind)
     names = {piece["name"] for piece in said["pieces"]}
+    if sent and "step" in have and "plan" not in have:
+        raise Refused("missing", "plan")
+    if sent and "licenses" in have and "code" not in have:
+        raise Refused("missing", "code")
     for one in files:
         if not set(one.get("for", ())) <= names:
             raise Refused("piece", one["path"])
@@ -341,18 +357,26 @@ def same(entry, data):
 
 def look(kind, path, data):
     """One file by itself: is it what its name says, and is there nothing in it that has no business there?"""
+    from . import published_plan
+
     if kind == "design":
         _design(data)
     elif kind == "photo":
         _photo(data, path)
     elif kind == "code":
         _code(data, path)
+    elif kind == "plan":
+        published_plan.check(data)
+    elif kind == "step":
+        published_plan.picture(data, path)
     else:
         LOOKS[path.rsplit(".", 1)[1]](data, path)
 
 
 def agree(said, files):
     """What only the whole says: the design is of the kind the list names, and the code is the code in the design."""
+    from . import published_plan
+
     design = json.loads(files["design.json"])
     if (design.get("fixed") is True) != (said["kind"] == "fixed"):
         raise Refused("design", "kind")
@@ -366,6 +390,8 @@ def agree(said, files):
             ours = f"code/{starts[1]}.py" in programs
         if not ours and programs.get(one["path"]) != source:
             raise Refused("code", one["path"])
+    if "plan.json" in files:
+        published_plan.agree(said, published_plan.check(files["plan.json"]), {one["path"]: struct.unpack(">II", files[one["path"]][16:24]) for one in said["files"] if one["kind"] == "step"})
 
 
 # What `programs.wiring_py` writes: names for pins, and nothing that does anything.
@@ -488,6 +514,53 @@ def without_notes(design):
     return out
 
 
+def notes(design):
+    """[{"what", "where", "text"}]: what `without_notes` leaves at home, for the person to see. `what` is "comment", "card",
+    "sizes" or "measured", and `where` the part or file it is in."""
+    from . import checks
+
+    out = []
+    for one in (design, *(design.get("modules") or ()), *(design.get("parts") or ()), *(design.get("programs") or ())):
+        out += [{"what": "comment", "where": one["name"], "text": text} for text in _taken(one["source"])]
+        card = one.get("card_md") or ""
+        said = re.sub(r"<!-- AUTO.*?<!-- /AUTO -->|```toml.*?```", "", card, flags=re.S)
+        if any(line.strip() and not line.startswith("#") for line in said.splitlines()):
+            out.append({"what": "card", "where": one["name"], "text": re.sub(r"\n{3,}", "\n\n", said).strip()})
+        try:
+            saved = checks.settings_of(card).get("variants")
+        except ValueError:
+            saved = None
+        if isinstance(saved, dict) and saved:
+            out.append({"what": "sizes", "where": one["name"], "text": ", ".join(name.replace("_", " ") for name in saved)})
+    for one in design.get("files") or ():
+        if one["path"].lower().endswith(".py"):
+            out += [{"what": "comment", "where": one["path"], "text": text} for text in _taken(base64.b64decode(one["content"]).decode())]
+    return out + [{"what": "measured", "where": row["name"], "text": row["how"]} for row in design.get("measurements") or () if row.get("how") not in (None, "", MEASURED)]
+
+
+def _taken(source):
+    """The notes in Python, as they stand there. Comments on lines right after each other are one note."""
+    source, spans = _marked(source)
+    out, end = [], None  # where the last comment ended
+    for first, last, kept in sorted(spans):
+        text = source[first:last]
+        if text.startswith("#"):
+            if end is not None and not source[end:first].strip() and source[end:first].count("\n") == 1:
+                out[-1] += "\n" + text
+            else:
+                out.append(text)
+            end = last
+            continue
+        end = None
+        if kept not in ("", "pass"):
+            # The lines about sizes go along, so only the others are a note.
+            stays = " ".join(kept.split())
+            text = "\n".join(line for line in inspect.cleandoc(ast.literal_eval(text)).splitlines() if " ".join(line.split()) not in stays).strip()
+        if text:
+            out.append(text)
+    return out
+
+
 def _noted(shared, files):
     rows = [shared, *(shared.get("modules") or ()), *(shared.get("parts") or ()), *(shared.get("programs") or ())]
     if any(one.get("card_md") is not None and _card(one["card_md"]) != one["card_md"] for one in rows):
@@ -499,6 +572,29 @@ def _noted(shared, files):
 
 def quiet(source):
     """Python without its comments and explanations, line by line as it was. Refused when that would change what it does."""
+    source, spans = _marked(source)
+    out = source
+    for first, last, kept in sorted(spans, reverse=True):
+        line, end = out.rfind("\n", 0, first) + 1, out.find("\n", last)
+        end = len(out) if end < 0 else end
+        if kept:
+            out = out[:first] + kept + out[last:]
+        elif not out[line:first].strip() and not out[last:end].strip():
+            out = out[:line] + out[end + 1 :]
+        else:
+            out = out[:first].rstrip(" \t") + out[last:]
+    out = out.lstrip("\n")
+    try:
+        same = _does(ast.parse(out)) == _does(ast.parse(source))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        same = False
+    if not same or out != source and READS_ITSELF.search(source):
+        raise Refused("notes")
+    return out
+
+
+def _marked(source):
+    """(the source with plain line ends, [(where a note starts, where it ends, what stays of it)])."""
     source = source.replace("\r\n", "\n").replace("\r", "\n")
     try:
         tree = ast.parse(source)
@@ -507,24 +603,32 @@ def quiet(source):
             starts.append(starts[-1] + len(line) + 1)
         # The tree counts in UTF-8 bytes, and the tokens in characters.
         at = lambda row, col: starts[row - 1] + len(source[starts[row - 1] : starts[row] - 1].encode()[:col].decode())
-        spans = [(starts[one.start[0] - 1] + one.start[1], starts[one.end[0] - 1] + one.end[1], "") for one in tokenize.generate_tokens(io.StringIO(source).readline) if one.type == tokenize.COMMENT]
+        comments = [one for one in tokenize.generate_tokens(io.StringIO(source).readline) if one.type == tokenize.COMMENT]
+        stays = _notices(comments)
+        spans = [(starts[one.start[0] - 1] + one.start[1], starts[one.end[0] - 1] + one.end[1], "") for one in comments if one.start[0] not in stays]
         spans += [(at(node.lineno, node.col_offset), at(node.end_lineno, node.end_col_offset), kept) for node, kept in _explained(tree)]
-        out = source
-        for first, last, kept in sorted(spans, reverse=True):
-            line, end = out.rfind("\n", 0, first) + 1, out.find("\n", last)
-            end = len(out) if end < 0 else end
-            if kept:
-                out = out[:first] + kept + out[last:]
-            elif not out[line:first].strip() and not out[last:end].strip():
-                out = out[:line] + out[end + 1 :]
-            else:
-                out = out[:first].rstrip(" \t") + out[last:]
-        out = out.lstrip("\n")
-        if out != source and READS_ITSELF.search(source) or _does(ast.parse(out)) != _does(tree):
-            raise ValueError
-        return out
+        return source, spans
     except (SyntaxError, ValueError, IndexError, tokenize.TokenError, RecursionError, MemoryError):
         raise Refused("notes") from None
+
+
+# Somebody else's code comes with whose it is and what may be done with it, and that has to stay with it.
+WHOSE = re.compile(r"copyright|\(c\)|©", re.IGNORECASE)
+TERMS = re.compile(r"licen[sc]e", re.IGNORECASE)
+
+
+def _notices(comments):
+    """The lines of every comment that names a copyright and a license: lines at the edge of the file, one right after the other."""
+    blocks = []
+    for one in comments:
+        if one.start[1]:
+            continue
+        if blocks and blocks[-1][-1].start[0] == one.start[0] - 1:
+            blocks[-1].append(one)
+        else:
+            blocks.append([one])
+    said = lambda block: "\n".join(one.string for one in block)
+    return {one.start[0] for block in blocks if WHOSE.search(said(block)) and TERMS.search(said(block)) for one in block}
 
 
 def _bodies(tree):
@@ -665,6 +769,7 @@ def _png(data, path):
         raise Refused("photo", path)
     if max(struct.unpack(">II", data[16:24])) > SIDE:
         raise Refused("big", path)
+    return set(chunks)
 
 
 def _jpeg(data):

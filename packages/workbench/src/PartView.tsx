@@ -192,6 +192,29 @@ function saveHidden(key: string, hidden: boolean) {
   }
 }
 
+/** The design the publish button and its screen are about. */
+export interface PublishDesign {
+  partId: string
+  title: string
+  buildId?: string
+  picture: string | null
+  unit: "in" | "mm"
+  /** What the engine is busy with, in a line. */
+  doing: string | null
+  sendLink?: () => void
+  onAgent?: (text: string) => void
+  onMake?: () => void
+}
+/** Publishing, which only the desktop can do: it has the session and the window for the last yes. */
+export interface PublishView {
+  onPart: (id: string | null) => void
+  look: () => void
+  open: boolean
+  leave: () => void
+  button: (design: PublishDesign) => ReactNode
+  screen: (design: PublishDesign) => ReactNode
+}
+
 export function conversationHidden(): boolean {
   return readHidden(CONVERSATION_HIDDEN_KEY)
 }
@@ -306,6 +329,7 @@ export default function PartView({
   onShowFolder,
   onCopyText,
   onOpenLink,
+  publish,
   onStartFrom,
 }: {
   project: Project | null
@@ -390,6 +414,7 @@ export default function PartView({
   /** The desktop's clipboard and browser; a page in a browser uses its own. */
   onCopyText?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
+  publish?: PublishView
 }) {
   const projectId = project?.id ?? null
   const [localPartHidden, setLocalPartHidden] = useState(conversationHidden)
@@ -553,6 +578,11 @@ export default function PartView({
   const [toCode, setToCode] = useState(false)
   const [fillFor, setFillFor] = useState<string | null>(null)
   useEffect(() => setOpen("design"), [projectId, libraryOpen])
+  const [linking, setLinking] = useState(false)
+  const publishPart = part && !libraryOpen ? part.id : null
+  useEffect(() => publish?.onPart(publishPart), [publishPart])
+  // A new build is another design than the one that was sent.
+  useEffect(() => { if (publishPart) publish?.look() }, [part?.build?.id, part?.revision_id])
   const openPrint = (fill?: string) => {
     stopShowing.current()
     setFillFor(fill ?? null)
@@ -1834,6 +1864,21 @@ export default function PartView({
     <ProjectStrip key={project.id} project={project.name} parts={parts} view={folderView} lit={lit} size={viewing ? viewing.variant?.name ?? null : currentPicked?.name ?? standing.current} lone={stripShown ? undefined : inFolder ? "project" : "part"} plate={plateNote} added={partAdded} actions={stripActions} />
   ) : null
 
+  const publishable: PublishDesign | null = publish && part && build?.glb_url && !viewing && !isFitTest(part.name)
+    ? {
+        partId: part.id,
+        title: spokenName(part),
+        buildId: build.id,
+        picture: part.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
+        unit: part.unit === "in" ? "in" : "mm",
+        doing: progress ? progressLine(progress, nameOf) : null,
+        sendLink: () => setLinking(true),
+        onAgent: ask ? (text) => { publish.leave(); ask(text) } : undefined,
+        onMake: canPrint ? () => { publish.leave(); openPrint() } : undefined,
+      }
+    : null
+  const publishing = !!publish?.open && !!publishable && !libraryOpen
+
   const headerEl = (
     <FloatingHeader
       dragRegion={dragRegion}
@@ -1950,8 +1995,8 @@ export default function PartView({
                 fit
                 tall
                 label="What to do with the part"
-                value={onPrint ? "print" : onAssemble ? "assemble" : "design"}
-                onValueChange={(next) => (next === "print" ? openPrint() : next === "assemble" ? openAssemble() : setOpen("design"))}
+                value={publishing ? "" : onPrint ? "print" : onAssemble ? "assemble" : "design"}
+                onValueChange={(next) => (publish?.leave(), next === "print" ? openPrint() : next === "assemble" ? openAssemble() : setOpen("design"))}
                 options={[
                   { value: "design", label: "Design" },
                   { value: "print", label: mixed ? "Make" : "Print" },
@@ -1971,14 +2016,21 @@ export default function PartView({
               loose={notSaved.length ? looseSaid(settled, values, notSaved) : null}
               onCopy={onCopyText}
               onOpenLink={onOpenLink}
+              shown={linking}
+              onShown={setLinking}
               onModel={making?.printed === 0 && sheetTabs(making).length ? () => runExport("step") : undefined}
             />
           ) : null}
+          {publishable && publish ? <div className="flex h-full shrink-0 items-center pr-2 sm:pr-3">{publish.button(publishable)}</div> : null}
           {header?.end}
         </>
       }
     />
   )
+
+  if (publishing) {
+    return <Stage header={headerEl} topInset={topInset} dragRegion={dragRegion}>{publish.screen(publishable)}</Stage>
+  }
 
   const working = viewing ? null : (
     <StageWorking

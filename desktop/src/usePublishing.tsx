@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { exportPublishable, fetchPublishWords, keepPublishWords } from "@nurb/workbench/api";
+import type { PublishView } from "@nurb/workbench/PartView";
+import PublishButton from "@nurb/workbench/PublishButton";
+import PublishScreen from "@nurb/workbench/PublishScreen";
+import { standing, type Failure, type Publication } from "@nurb/workbench/publishing";
+import { onPerson, readPerson, type Person } from "./people";
+import { saveToDownloads } from "./downloads";
+
+const now = <T,>(kind: "state" | "call-off", about: object) => invoke<T>("people_now", { kind, about });
+/** The last question, in the app's own window. It comes back once the window stands there. */
+const question = (kind: "publish" | "take-down", about: object) => invoke<void>("people_ask", { kind, about });
+
+/** Everything public about the open design, for the header and the stage. Undefined while there is no site to publish on,
+ *  and then nothing of it is shown. */
+export function usePublishing(): PublishView | undefined {
+  const [person, setPerson] = useState<Person | null>(null);
+  const [part, setPart] = useState<string | null>(null);
+  const [at, setAt] = useState<{ part: string; publication: Publication } | null>(null);
+  const [failed, setFailed] = useState<{ part: string; failure: Failure } | null>(null);
+  const [here, setHere] = useState<string | null>(null);
+  const publication = at?.part === part ? at.publication : null;
+  const failure = failed?.part === part ? failed.failure : null;
+  const signedIn = !!person?.email;
+
+  const asked = useRef(0);
+  const look = useCallback(() => {
+    if (!part || !signedIn) return setAt(null);
+    const mine = ++asked.current;
+    // Without an answer the button says what it said: nurb never guesses.
+    now<Publication>("state", { part }).then((publication) => mine === asked.current && setAt({ part, publication }), () => {});
+  }, [part, signedIn]);
+
+  useEffect(() => {
+    let live = true;
+    const off = onPerson((next) => {
+      if (!live) return;
+      setPerson(next);
+      latest.current();
+    });
+    // No answer counts as closed, and somebody can have been offline when nurb started. So it asks again until it knows.
+    let known = false;
+    const ask = () => {
+      if (!known) readPerson().then((next) => { if (live && next) { known = true; setPerson(next); } }, () => {});
+    };
+    ask();
+    window.addEventListener("focus", ask);
+    const again = setInterval(ask, 60_000);
+    return () => {
+      live = false;
+      clearInterval(again);
+      window.removeEventListener("focus", ask);
+      void off.then((stop) => stop());
+    };
+  }, []);
+  // The app's own window says when it closes, and a yes there changes where the design stands.
+  const latest = useRef(look);
+  latest.current = look;
+  useEffect(look, [look]);
+  useEffect(() => {
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [look]);
+  const stands = standing(publication);
+  useEffect(() => {
+    if (stands !== "checking" && stands !== "held") return;
+    const timer = setInterval(look, stands === "checking" ? 5_000 : 60_000);
+    return () => clearInterval(timer);
+  }, [stands, look]);
+  // What was sent is not on the screen any more.
+  useEffect(() => { if (stands === "checking") setHere(null); }, [stands]);
+
+  return useMemo(() => {
+    if (!person) return undefined;
+    const project = publication?.project;
+    const callOff = async () => {
+      if (!project?.waiting) return;
+      await now("call-off", { part, project: project.id, version: project.waiting.version });
+      look();
+    };
+    return {
+      onPart: (id) => { setPart(id); setHere((was) => (was === id ? was : null)); },
+      look,
+      open: here !== null && here === part,
+      leave: () => setHere(null),
+      button: (design) => (
+        <PublishButton
+          publication={publication}
+          failure={failure}
+          here={here === design.partId}
+          says={design.title}
+          actions={{
+            open: () => setHere(design.partId),
+            openWithout: async (photo) => {
+              await callOff();
+              const { words } = await fetchPublishWords(design.partId);
+              await keepPublishWords(design.partId, { ...words, photos: words.photos?.filter((_, n) => n !== photo) });
+              setFailed(null);
+              setHere(design.partId);
+            },
+            callOff,
+            takeDown: () => question("take-down", { part: design.partId }),
+            copy: writeText,
+            visit: (address) => void openUrl(address).catch(() => {}),
+            write: (about) => void openUrl(`mailto:hello@nurb.app?subject=${encodeURIComponent(about)}`).catch(() => {}),
+            sendLink: design.sendLink,
+            saveFiles: async () => {
+              const { blob, filename } = await exportPublishable(design.partId);
+              await saveToDownloads(filename, blob);
+            },
+            seen: () => setFailed(null),
+          }}
+        />
+      ),
+      screen: (design) => (
+        <PublishScreen
+          partId={design.partId}
+          buildId={design.buildId}
+          picture={design.picture}
+          unit={design.unit}
+          by={person.email !== null && person.name ? person.shown || person.name : null}
+          publication={publication}
+          doing={design.doing}
+          onAsk={async (mark) => {
+            setFailed(null);
+            try {
+              await question("publish", { part: design.partId, mark });
+            } catch (e) {
+              const failure = e as Failure;
+              setFailed({ part: design.partId, failure });
+              if (failure.code === "paused") setHere(null);
+              look();
+              throw failure;
+            }
+          }}
+          onAgent={design.onAgent}
+          onMake={design.onMake}
+          onLeave={() => setHere(null)}
+        />
+      ),
+    };
+  }, [person, part, here, publication, failure, look]);
+}

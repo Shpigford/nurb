@@ -456,13 +456,13 @@ def _write_all(on, folder, files, say):
     on.settle(folder)
 
 
-def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, press=None, done=None: None, hear=lambda data: None, drivers=None, private=None, last=lambda: None):
+def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, press=None, done=None: None, hear=lambda data: None, drivers=None, private=None, last=lambda: None, placed=lambda: None):
     """Put {name: bytes} on the board and start `entry`. `drivers` is the same for the drivers it needs, with their folders.
 
     `board` is the kind the design is for, `uid` the number of the very board that is meant, `backup` a folder that doesn't exist yet, `reopen(wire, seconds)` waits
     until the board has restarted and gives its new wire, and `hear` gets what the new program says. `private` is what `nurb_private.py` holds, KEEP for the one that is there, or None for a program
     without one, and then one that is there goes. `last` looks once more whether all of it is still what the person said yes to, and raises
-    a Trouble when it isn't: nothing private is on the board before that. Returns
+    a Trouble when it isn't: nothing private is on the board before that. `placed` is called once it is. Returns
     (the wire, the revision, how many files of the person's were kept in `backup`)."""
     if f"{entry}.py" not in files or any(not OURS.fullmatch(n) for n in files):
         raise ValueError(f"not files for a board: {sorted(files)}")
@@ -477,7 +477,7 @@ def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, pr
         if not fits(board, it["board"]):
             raise Trouble("other_board", "This is another board than the one in the design.")
         with _writing(wire, on):
-            code, part, words = on.read("code.py"), on.read(PART), any(on.read(n) is not None for n in (PRIVATE, PRIVATE_PART))
+            code, part, words = on.read("code.py"), on.read(PART), private_on(on)
             if private is KEEP and on.read(PRIVATE) is None:
                 raise Trouble("private", "The password isn't on the board any more. Type it once more.")
             others = [n for n in (*STARTS, *(FALLS_BACK if private or words else ())) if on.read(n) is not None]
@@ -503,6 +503,7 @@ def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, pr
         importable(wire, files, {n.split("/")[0].rpartition(".")[0] or n.split("/")[0] for n in drivers or {}} | ({PRIVATE.removesuffix(".py")} if private is not None else set()))
         say("Checking that it arrived", done=0.8)
         if private is not KEEP and (private or words):
+            last()  # a no here leaves the version before running
             with _writing(wire, on):
                 _empty(on, others)
             arrived(wire, {"code.py": NOTHING, PRIVATE: None, PRIVATE_PART: None, **dict.fromkeys(others)})
@@ -515,6 +516,8 @@ def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, pr
                 on.write(PART, starter)
                 on.settle()
             arrived(wire, {PRIVATE: private, PART: starter})
+            if private:
+                placed()
         else:
             last()
             if falls := [n for n in others if n in FALLS_BACK]:
@@ -577,6 +580,26 @@ def take_off(wire, on, uid, backup):
     finally:
         with contextlib.suppress(Trouble):
             run(wire)
+
+
+def private_on(on):
+    """Whether somebody's private words are on the board."""
+    return any(on.read(name) is not None for name in (PRIVATE, PRIVATE_PART))
+
+
+def reword(wire, on, rev, change):
+    """Change the private words beside the version `rev` of nurb's, which is on the board already: `change(words)` gives the new ones."""
+    try:
+        if (has := running(on)) is None or has != (rev, True) or (words := on.read(PRIVATE)) is None:
+            raise Trouble("changed", "Something else is on the board now. Put the code on it again.")
+        new = change(words)
+        with _writing(wire, on):
+            on.write(PRIVATE_PART, new)
+            on.rename(PRIVATE_PART, PRIVATE)
+            on.settle()
+        arrived(wire, {PRIVATE: new, PRIVATE_PART: None})
+    except OSError as wrong:
+        raise on_drive(wrong) from None
 
 
 def _empty(on, others):
