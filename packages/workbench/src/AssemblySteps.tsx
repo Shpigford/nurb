@@ -59,7 +59,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   /** Works the steps out again, and gives new `steps`. */
   onRetry: () => void
   /** What a step shows under its title and its button at the right, in place of pictures and Next. */
-  own?: (step: ShownStep, next: () => void, button: Ref<HTMLButtonElement>) => { body: ReactNode; button: ReactNode } | null
+  own?: (step: ShownStep, next: () => void, button: Ref<HTMLButtonElement>, picture: ReactNode) => { body: ReactNode; button?: ReactNode } | null
   className?: string
 }) {
   const dark = useIsDark()
@@ -148,7 +148,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   const closing = step.closing
   const last = at >= steps.length - 1
   const several = step.pictures.length > 1
-  const mine = own?.(step, () => go(1), next)
+  const mine = own?.(step, () => go(1), next, step.pictures[0] && <Picture key={`${version.current.n}:${step.pictures[0].url}`} src={picture(step.pictures[0].url)} alt={step.text} failed={failed} onError={onLost} />)
   return (
     <section
       ref={panel}
@@ -257,7 +257,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
         )}
         <span className="text-label font-normal text-muted tabular-nums">{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
-        {mine ? mine.button : trying && motor ? (
+        {mine?.button ? mine.button : trying && motor ? (
           <MotorButton ref={next} trying={trying} motor={motor} onHums={() => onStep(at + 1)} />
         ) : checking?.update ? (
           <Button ref={next} variant="accent" size="md" onClick={checking.update}>Update the board</Button>

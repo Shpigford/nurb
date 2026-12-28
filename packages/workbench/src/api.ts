@@ -1199,6 +1199,8 @@ export interface AssemblyStep {
   code?: boolean
   /** What nurb checks on the real board before the next step. */
   check?: WireCheck
+  /** The step where somebody sees the first drink. */
+  watch?: WatchStep
   hardware: { url: string; count: number; name: string }[]
   /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
   uses: string[]
@@ -1210,6 +1212,15 @@ export interface AssemblyStep {
   use?: string
   /** It says what to try before somebody uses the thing, so it stays a page of its own. */
   careful?: boolean
+}
+
+/** What the page needs to show a drink: the wire that tests the pump, the words on its button, and the way of the water on the step's picture. */
+export interface WatchStep {
+  wire: number
+  run: string
+  /** What starts it again once the glass is full. */
+  again?: string
+  flow?: { d: string; width: number; height: number }
 }
 
 /** A thing the job takes. A count of 0 is "some". */

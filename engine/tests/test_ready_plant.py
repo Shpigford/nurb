@@ -96,7 +96,7 @@ def test_a_beginner_hears_of_pins_and_water_before_the_first_of_each(built):
     # What nobody saw the code do isn't said of it.
     unknown = " ".join(n["text"] for s in plan() for n in s.get("notes", ()))
     assert "by itself" not in unknown
-    assert steps[-2]["more"].endswith("the first drink comes after about 11 minutes.")
+    assert steps[-3]["text"] == "Watch the first drink." and "the first drink comes after about 11 minutes." in steps[-3]["on_paper"]
     assert "Hold the Pico as in the picture, its pins and their names towards you and its USB socket at the top." in steps[pin + 1]["more"]
     # The pump is in its cup, although the driver is in between.
     cup = steps[said.index("Try the pump in a cup of water.")]

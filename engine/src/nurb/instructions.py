@@ -55,6 +55,7 @@ PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door|(wall )?stu
 PRINTED_PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door)$")
 UP = np.array([0.0, 0.0, 1.0])
 # The four corners above, then the four below: the first that shows the most wins.
+STEP_PICTURE = 1200, 900  # pixels, of a step with one picture on the page
 CORNERS = [np.array([x, y, z]) for z in (0.6, -0.6) for x, y in ((0.7, -0.75), (-0.7, -0.75), (0.7, 0.75), (-0.7, 0.75))]
 # Things a part holds or hangs on, light grey beside the plastic.
 THING = "color-C6CBD3-0"
@@ -1035,7 +1036,10 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         standing = standing + step.pop("with", [])
         up = {id(mesh) for place in step.pop("raises", ()) for _, mesh in fitted[place]}
         seen = [m for m in standing if id(m[1]) not in up] + _moved([m for m in standing if id(m[1]) in up], UP * 45)
-        plan.append({**step, "pictures": step["pictures"] or [(_scene(seen), _corners(blocks)[0], "")]})
+        step = {**step, "pictures": step["pictures"] or [(_scene(seen), _corners(blocks)[0], "")]}
+        if "watch" in step and (flow := _flowing(step["pictures"][0], wired, leaves)):
+            step["watch"] = {**step["watch"], "flow": flow}
+        plan.append(step)
     careful = _try_it(title, every) if mixed else ""
     plan.append(("Done", (f"That is all the wiring of the {title[:1].lower() + title[1:]}." if wired_only else f"That is the whole {title[:1].lower() + title[1:] if wired else title}.") + careful, [(wired.whole(), None, "")] if wired_only else [(_scene(standing), _corners(blocks)[0], "")], (), ()))
 
@@ -1071,6 +1075,22 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             if step["heading"] in PAPER:
                 step["paper"] = True
     return plan
+
+
+def _flowing(picture_, wired, leaves):
+    """The way of the water through its tube on this picture, for the page to let it run: an SVG path, with the size it is for."""
+    from . import wiring_case
+
+    tube = next((leaf["meshes"] for place, leaf in leaves.items() if place not in wired.devices and wiring_case.TUBE.search(leaf["label"])), None)
+    pump = next((leaves[place]["meshes"] for place, called in wired.devices.items() if place in leaves and "submersible" in wired.record["devices"][called]["name"].lower()), None)
+    if not tube or not pump:
+        return None
+    points = wiring_case.stream(tube, pump, wired.rim)
+    if len(points) < 3:
+        return None
+    (width, height), (shot, view, _) = STEP_PICTURE, picture_
+    line = raster.along(shot, view, width, height, points)
+    return {"d": "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in line), "width": width, "height": height}
 
 
 def _try_it(title, leaves):
