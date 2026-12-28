@@ -898,7 +898,7 @@ class Desk:
             if test:
                 first_moves.began(project, program["device"], kind, program["wired"], board.uid)
             with self.lock:
-                self._story(board.uid, project).loaded(before.get("project") == project and before.get("rev") != rev)
+                self._story(board.uid, project).loaded(before.get("project") == project and before.get("rev") != rev and ("wired" not in program or bool(self.again[board.uid])))  # nurb's test for the wheels is no change of theirs
                 self._tell_story(board.uid, list(heard.lines))
         return {"rev": rev, "copy": _copy(backup), "stopped": plain(heard.trouble, name) if heard.trouble else None}
 
