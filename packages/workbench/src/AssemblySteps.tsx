@@ -7,6 +7,7 @@ import { stageOnTop } from "./stageOnTop"
 import Readings from "./Readings"
 import { MotorButton, SilentButton, useMotor } from "./TryMotor"
 import WiringPicture, { sized } from "./WiringPicture"
+import { heldAt, TURN, useServo } from "./useServo"
 import { useWireCheck } from "./useWireCheck"
 
 /** One picture, which says that it is being drawn until it is. A page of twenty parts takes a few seconds. */
@@ -88,10 +89,14 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   }, [])
   const step = steps[Math.min(at, steps.length - 1)]
   const picture = (url: string) => `${absolute(url)}?theme=${dark ? "dark" : "light"}`
-  const checking = useWireCheck(step.check, projectId)
-  const motor = step.check?.test === "nudge" ? { wire: step.check.wire!, run: step.check.run ?? "Run it", states: step.check.states } : undefined
+  const checking = useWireCheck(step.turn ? TURN : step.check, projectId)
+  const letGo = useServo(heldAt(steps, at), !!step.turn, projectId)
+  const motor = step.turn ? { wire: 0, servo: step.turn.device, run: "Turn the servo", states: TURN.states } : step.check?.test === "nudge" ? { wire: step.check.wire!, run: step.check.run ?? "Run it", states: step.check.states } : undefined
   const motorHere = useMotor(projectId, motor)
-  const trying = checking?.here || motorHere?.phase === "asked" ? motorHere : null
+  // A servo that lost its board may stand anywhere, so it is turned once more.
+  const strayed = !!step.turn && !checking?.here && motorHere?.phase === "asked"
+  useEffect(() => void (strayed && motorHere.again()), [strayed])
+  const trying = !strayed && (checking?.here || motorHere?.phase === "asked") ? motorHere : null
   const line = trying?.line ?? checking?.line
   const shut = !!checking && !checking.done && !checking.skip
   const go = (by: number) => {
@@ -269,10 +274,17 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
             </div>
           </div>
         ) : null}
+        {letGo ? (
+          <div role="alert" className="flex shrink-0 flex-col items-center gap-2 pb-2 text-center">
+            <p className="text-[20px] leading-7 font-semibold text-balance text-ink">{letGo.line[0]}</p>
+            <p className="text-[13px] leading-[18px] text-balance text-ink-soft">{letGo.line[1]}</p>
+            {letGo.again ? <Button variant="accent" size="md" onClick={letGo.again}>Turn it again</Button> : null}
+          </div>
+        ) : null}
       </div>
       <footer className="flex h-14 shrink-0 items-center justify-between border-t border-line-soft px-3">
         {trying?.phase === "asked" ? (
-          <SilentButton trying={trying} onSilent={() => onFault?.(step.check?.wires ?? [])} />
+          <SilentButton trying={trying} onSilent={() => onFault?.(trying.wires ?? step.check?.wires ?? [])} />
         ) : (
           <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
         )}

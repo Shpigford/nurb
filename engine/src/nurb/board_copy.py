@@ -270,6 +270,18 @@ def held(wire):
         _answer(wire, got, 5)
 
 
+def begin(wire, code, word, seconds=5):
+    """Start lines that go on by themselves, and come back as soon as they say `word`. `quiet` ends them. Returns the error of
+    lines that ended before that, and otherwise nothing."""
+    wire.write(code.encode() + b"\x04")
+    got = _until(wire, [f"{word}\r\n".encode(), b"\x04>"], seconds)
+    if f"{word}\r\n".encode() in got:
+        return ""
+    if not got.endswith(b"\x04>"):
+        raise Trouble("busy", STOPPED)
+    return got.split(b"\x04")[1].decode(errors="replace") or "ended"
+
+
 def arrived(wire, want):
     """Wait until the board itself has every file: {name: bytes}, or None for one that has to be gone."""
     want = {n: (-1, 0) if data is None else (len(data), zlib.crc32(data)) for n, data in want.items()}
