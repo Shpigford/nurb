@@ -139,8 +139,11 @@ class _Case:
             self.lead(shut, _span([m for i in shut for m in self.meshes(i)]), first, inside)
         on_it = self.on_the_box(rest, shut)
         rest = {i: b for i, b in rest.items() if not any(i in step["ids"] for step in on_it)}
-        on_it += [{"ids": [], "ways": {}, "tilt": False, "said": f"Stand {self.name(t)} on {self.name(i)}.", "also": self.show(self.with_it(t))} for t, i in self.standing(shut).items() if t not in self.seen]
-        then = on_it + ([] if not rest else self.around(rest, bool(carried)) or self.way_of(rest))
+        stand = lambda pieces: [{"ids": [], "ways": {}, "tilt": False, "said": f"Stand {self.name(t)} on {self.name(i)}.", "also": self.show(self.with_it(t))} for t, i in self.standing(pieces).items() if t not in self.seen]  # noqa: E731
+        on_it += stand(shut)
+        later = [i for i, b in rest.items() if not b["thing"] and self.printed(i)]
+        # A tray that something stands on goes on like any piece, with its screws, before the jar is in the way.
+        then = on_it + ([] if not rest else (None if self.standing(later) else self.around(rest, bool(carried))) or self.way_of(rest)) + stand(later)
         then += self.magnets(then)
         self.nowhere(inside)
         for base, (ids, _) in small.items():
@@ -712,7 +715,9 @@ class _Case:
         door or sits on a shelf. None of them when it stands on its own."""
         inside = [i for i in self.blocks if i in inside and i != self.boards]
         low = min(float(self.span(i)[0][2]) for i in inside)
-        tops = {t: self.span(t) for t in self.things if t not in self.standing(inside) and not MAGNET.search(self.things[t]["name"]) and not re.search(r"\b(saucer|tray)\b", self.things[t]["name"], re.I) and not WATER.search(self.things[t]["name"])}
+        # What stands on a piece, also on one that comes later like the tray of a scale, is nothing to clip the box to.
+        carries = self.standing([i for i, b in self.blocks.items() if not b["thing"] and self.printed(i)])
+        tops = {t: self.span(t) for t in self.things if t not in carries and not MAGNET.search(self.things[t]["name"]) and not re.search(r"\b(saucer|tray)\b", self.things[t]["name"], re.I) and not WATER.search(self.things[t]["name"])}
         tops = {t: span for t, span in tops.items() if np.linalg.norm(np.ptp(span, axis=0)) > self.big / 2}  # nobody stands a box on its own cable
         on = any(abs(low - float(h[2])) < 1 for _, h in tops.values())  # a desk can be drawn as thin as a sheet
         taped = [(i, t) for i in inside for t in tops if self.stuck(i, t)]
@@ -776,10 +781,12 @@ class _Case:
 
     def standing(self, box):
         """{somebody's own thing that stands on a piece of the box, like a jar on its foot: that piece}. The box is under it, and never on it."""
+        from .instructions import PLACES
+
         out, down = {}, (0.0, 0.0, -TOUCH)
         for t in self.things:
             low = float(self.span(t)[0][2])
-            if t in self.bowls() or MAGNET.search(self.things[t]["name"]) or np.linalg.norm(np.ptp(self.span(t), axis=0)) < self.big / 2 or (whole := self.whole(t)) is None:
+            if PLACES.search(self.things[t]["name"].lower()) or t in self.bowls() or MAGNET.search(self.things[t]["name"]) or np.linalg.norm(np.ptp(self.span(t), axis=0)) < self.big / 2 or (whole := self.whole(t)) is None:
                 continue
             for i in box:
                 if self.printed(i) and low > self.span(i)[0][2] + 0.5 and self.touch(i, t) and (under := self.whole(i)) and (whole.translate(down) ^ under).volume() > (whole ^ under).volume() + 100:

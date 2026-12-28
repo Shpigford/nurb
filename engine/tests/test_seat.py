@@ -185,3 +185,14 @@ def test_a_jar_that_stands_on_the_foot_of_the_box():
     at = said.index("Put the box on your table.")
     assert said[at + 1:at + 4] == ["Stand your cookie jar on the guard base.", "Stick the magnet on the wooden lid, right beside the door switch, with double-sided tape.", "Plug the USB charger into the Pico."]
     assert open_ == [] and not any("the its" in text for text in said)
+
+
+def test_a_jar_stands_on_the_tray_and_the_tray_waits_for_what_is_under_it():
+    """The tray of a scale touched the jar and passed for a clip that holds the box to it: it came before the spacer under it, and the jar before its screws."""
+    found, record = built("scale_tray", "scale")
+    plan = instructions.assembly_plan(found["glb_bytes"], "scale_tray", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))
+    said = [step["text"] for step in plan]
+    at = lambda start: next(n for n, text in enumerate(said) if text.startswith(start))  # noqa: E731
+    order = [at("Put the box on your table"), at("Add the spacer"), at("Add the tray. Fasten it with 2"), at("Stand your cookie jar on the tray")]
+    assert order == sorted(order) and not any("to the box" in text or "Hang the box" in text for text in said), said
+    assert not [one for one in reach.shut(found["glb_bytes"], [], record)[0] if one["rule"] == "screw_shut"]
