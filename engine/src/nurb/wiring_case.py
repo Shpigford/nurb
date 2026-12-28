@@ -446,6 +446,7 @@ class _Case:
             front = self.table.record["devices"].get(self.device(j), {}).get("front")
             if front and what.endswith(" lights"):  # from behind they are a plain board
                 step["more"] = " ".join(filter(None, [step.get("more"), seat.facing(front, from_)]))
+                step["shines"] = front
             steps.append(step)
         return steps
 
