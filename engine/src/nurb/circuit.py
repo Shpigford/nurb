@@ -188,7 +188,7 @@ def clean(record):
     most = {board: {motor: [number(two[0], 86400), number(two[1], 86400)] for motor, two in row.items()} for board, row in most.items()}
     words = record.get("words", {})
     need(isinstance(words, dict) and all(board in programs and isinstance(row, dict) for board, row in words.items()))
-    words = {board: own_words.kept(row.get("says", {}), row.get("numbers", {})) for board, row in words.items()}
+    words = {board: own_words.kept(row.get("says", {}), row.get("numbers", {}), row.get("tries")) for board, row in words.items()}
     waters = record.get("water", [])
     need(isinstance(waters, list) and len(waters) <= MOST_DEVICES and all(isinstance(row, dict) and isinstance(row.get("pump"), str) and row["pump"] in devices for row in waters))
     waters = [{"pump": row["pump"], **{k: [text(what, 40), number(ml, 1e6)] for k in ("holds", "catches") for what, ml in [pair(row.get(k))]}} for row in waters]
@@ -778,6 +778,9 @@ def unfinished(record):
         out.append("The printed pieces have no color. Choose one or two that suit the thing, and add_color() them in their own files.")
     if lost := [called for called, kind in record["devices"].items() if "piece" in kind and "face" in kind and "front" not in kind and not kind.get("motor")]:
         out.append(f"nurb can't show the printed side of {_and(lost)}: say which way it looks, front= in its device().")
+    # A plant that drinks has a last step of its own.
+    if record["programs"] and not any("submersible" in kind["name"].lower() for kind in record["devices"].values()) and not any("tries" in row for row in record.get("words", {}).values()):
+        out.append('Nobody can tell at the end whether it works. You wrote the program, so say in runs() what somebody does and what happens then: tries=("Cover the small window with your hand and walk past.", "The front glows.", "glowing"). Topic `live-board`.')
     return out
 
 

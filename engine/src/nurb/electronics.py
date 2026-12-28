@@ -418,7 +418,7 @@ def plug(a, b, pins, how=None, through=None, signals=None):
     _join("plug()", "plug", [((a, x), (b, y)) for x, y in pins.items()], through, how=how, signals={p: _word(name, "a signal") for p, name in signals.items()} if signals else None)
 
 
-def runs(board, program, most=None, says=None, numbers=None):
+def runs(board, program, most=None, says=None, numbers=None, tries=None):
     """Say which program of the project runs on this board, by its name.
 
     most: how long what it switches may run: {"pump": (3, 7)} is 3 seconds at a time and 7 times in any 24 hours. nurb holds the
@@ -426,6 +426,8 @@ def runs(board, program, most=None, says=None, numbers=None):
     says: a sentence for people for each state the program prints, like {"guarding": "The fox is watching the cookies."}. The page
         shows it in place of the word. A number in it is one of the program's line: "It heard {barks} barks."
     numbers: what a number in that line is called, and its unit: {"temp_c": ("Freezer", "°C")}.
+    tries: the last step of Assemble. What somebody does to see it work, what happens then, and the state the program prints
+        for it: ("Cover the small window with your hand and walk past.", "The front glows.", "glowing").
     """
     rec, said = _said("runs()")
     if rec.missing is not None:
@@ -442,9 +444,9 @@ def runs(board, program, most=None, says=None, numbers=None):
         if lost := [motor for motor in most if motor not in said.devices]:
             raise ValueError(f"runs(): most names {lost[0]!r}, and no device() is called that")
         said.most[called] = {motor: list(two) for motor, two in most.items()}
-    if says is not None or numbers is not None:
+    if says is not None or numbers is not None or tries is not None:
         try:
-            said.words[called] = own_words.kept(says or {}, numbers or {})
+            said.words[called] = own_words.kept(says or {}, numbers or {}, tries)
         except ValueError as why:
             raise ValueError(f"runs(): {why}") from None
 
