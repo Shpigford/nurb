@@ -45,7 +45,12 @@ const press = async (name: string) => act(async () => void fireEvent.click(scree
 const says = (text: string) => expect(screen.getByRole("main").textContent).toContain(text)
 
 beforeEach(() => {
-  vi.spyOn(api, "sawWheel").mockResolvedValue({ board: board("no_board") })
+  // As the engine: it keeps the answer and says all of them.
+  let seen: FirstTurn[] = TURNS
+  vi.spyOn(api, "sawWheel").mockImplementation(async (_, turn, wheel, forward) => {
+    seen = seen.map((one) => (one.motor === turn ? { motor: turn, wheel, forward } : one))
+    return { board: board("no_board", { turns: seen, head: true, passed: seen.every((one) => one.wheel) }) }
+  })
   vi.spyOn(api, "testOnBoard").mockResolvedValue({ rev: "1" })
 })
 afterEach(() => {
@@ -77,12 +82,10 @@ test("from the batteries off to both wheels, by what the person says and what nu
   expect(screen.getAllByAltText("picture 1")).toHaveLength(2)
   await press("No, backward")
   expect(api.sawWheel).toHaveBeenLastCalledWith("p", "left", "left", false)
-  act(() => now(board("no_board", { turns: [{ motor: "left", wheel: "left", forward: false }, { motor: "right" }], head: true, passed: false })))
   says("Did the right wheel go forward?")
   says("It turns second.")
   await press("Yes")
   expect(api.sawWheel).toHaveBeenLastCalledWith("p", "right", "right", true)
-  act(() => now(board("no_board", { turns: [{ motor: "left", wheel: "left", forward: false }, { motor: "right", wheel: "right", forward: true }], head: true, passed: true })))
   says("Did its head look to both sides?")
   await press("Yes")
   says("The left wheel ran backward, so nurb turns it round in the code. You don’t have to move a wire.")
@@ -98,7 +101,6 @@ test("the other wheel turned: the question is about that one, and then the one t
   says("nurb swaps left and right for you.")
   await press("Yes")
   expect(api.sawWheel).toHaveBeenLastCalledWith("p", "left", "right", true)
-  act(() => now(board("no_board", { turns: [{ motor: "left", wheel: "right", forward: true }, { motor: "right" }], head: true, passed: false })))
   says("Did the left wheel go forward?")
 })
 

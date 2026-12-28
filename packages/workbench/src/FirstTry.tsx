@@ -41,7 +41,7 @@ export function asked(turns: FirstTurn[], n: number, other = false): string {
 /** What nurb does about the answers, in the words of the last screen of the test. */
 export function whatNurbDoes(turns: FirstTurn[]): string {
   const back = turns.filter(({ forward }) => forward === false).map(({ wheel }) => say(wheel!))
-  const swapped = turns.some(({ motor, wheel }) => wheel !== motor)
+  const swapped = turns.some(({ motor, wheel }) => wheel !== undefined && wheel !== motor)
   if (!back.length && !swapped) return "Both wheels go forward."
   const turned = back.length > 1 ? "Both wheels ran backward, so nurb turns them round in the code." : back.length ? `The ${back[0]} wheel ran backward, so nurb turns it round in the code.` : ""
   return [swapped ? "Left and right were swapped, so nurb swaps them in the code." : "", turned, "You don’t have to move a wire."].filter(Boolean).join(" ")
@@ -54,7 +54,7 @@ function Pointer({ mark, to, says, side }: { mark: FirstMark; to?: [number, numb
   if (!to) return null
   const k = mark.width / 1200
   const way = side === "right" ? 1 : -1
-  const end = [Math.min(Math.max(to[0] + way * 230 * k, 190 * k), mark.width - 190 * k), Math.max(to[1] - 70 * k, 40 * k)]
+  const end = [Math.min(Math.max(to[0] + way * 290 * k, 190 * k), mark.width - 190 * k), Math.max(to[1] - 120 * k, 40 * k)]
   return (
     <g>
       <path d={`M${to[0]} ${to[1]}L${end[0]} ${end[1]}`} stroke="var(--color-ground)" strokeWidth={9 * k} />
@@ -150,7 +150,7 @@ function Scene({ picture, mark, big, small, cable, mood, children }: { picture: 
 /** One of the two answers: the wheel with an arrow that way, and the word under it. */
 function Answer({ picture, mark, back = false, disabled, onClick, children }: { picture: ReactNode; mark: FirstMark; back?: boolean; disabled: boolean; onClick: () => void; children: string }) {
   return (
-    <button type="button" disabled={disabled} onClick={onClick} className="flex h-[430px] max-h-full min-h-[240px] min-w-0 flex-1 cursor-pointer flex-col overflow-hidden rounded-content border border-panel-edge text-ink hover:border-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default [@media(max-height:760px)]:h-[292px]">
+    <button type="button" disabled={disabled} onClick={onClick} className="flex h-full min-w-0 flex-1 cursor-pointer flex-col overflow-hidden rounded-content border border-panel-edge text-ink hover:border-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default">
       {/* The word is the whole answer: a picture's own name in front of it would be read out first. */}
       <span aria-hidden className="relative block min-h-0 w-full flex-1 overflow-hidden bg-raised">
         {/* A step's picture has room around it for words, and here are none. */}
@@ -215,11 +215,14 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
   const [more, setMore] = useState(false)
   const [busy, setBusy] = useState(false)
   const [wrong, setWrong] = useState<string | null>(null)
+  // The answers as nurb kept them just now. The board's own state says them a little later, and until then a screen would tell of the old ones.
+  const [kept, setKept] = useState<FirstTurn[] | null>(null)
   if (was !== is) {
     setWas(is)
     if (is) setAt(begins(is, board))
     setMore(false)
     setWrong(null)
+    setKept(null)
   }
   const go = (to: At) => {
     setAt(to)
@@ -237,7 +240,7 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
 
   if (!step?.first || !circuit) return null
   const { first } = step
-  const turns = board?.first?.turns ?? []
+  const turns = kept ?? board?.first?.turns ?? []
   const named = (what: number | "head" | "batteries") => (typeof what === "number" ? turns[what]?.motor : what === "head" ? "head" : circuit.devices.find((d) => /batter/i.test(d.name) && d.pins.some(({ does }) => does === "supply"))?.called) ?? ""
   const headOf = circuit.joins.find(({ pairs }) => pairs.some(([from, to]) => [from, to].some((end) => `board.${end.split(".")[1]}` === circuit.programs[0]?.signals.head)))?.pairs.flat().map((end) => end.split(".")[0]).find((one) => one !== circuit.programs[0]?.device)
   const still = at.is === "still" ? wiresOf(at.what === "head" ? (headOf ?? "head") : named(at.what), circuit, wires) : null
@@ -245,6 +248,7 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
   const test = async () => {
     setBusy(true)
     setWrong(null)
+    setKept(null)
     // Why it didn't work comes with the state too, and this says it at once.
     await testOnBoard(projectId).catch((failure) => setWrong(failure instanceof Error ? curly(failure.message) : "That didn’t work. Try once more."))
     desk?.refresh()
@@ -253,7 +257,8 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
   const saw = async (n: number, wheel: string, forward: boolean) => {
     setBusy(true)
     try {
-      await sawWheel(projectId, turns[n].motor, wheel, forward)
+      const { board: now } = await sawWheel(projectId, turns[n].motor, wheel, forward)
+      setKept(now.first?.turns ?? null)
       desk?.refresh()
       go(n + 1 < turns.length ? { is: "turn", n: n + 1 } : board?.first?.head ? { is: "head" } : { is: "moves" })
     } catch (failure) {
@@ -334,7 +339,7 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
           const answer = (forward: boolean) => () => void saw(at.n, wheel, forward)
           return shown(
             <div className="flex min-h-0 flex-1 flex-col items-center gap-3">
-              <div className="flex min-h-0 w-full gap-3">
+              <div className="flex h-[430px] min-h-[200px] w-full shrink gap-3 [@media(max-height:760px)]:h-[292px]">
                 <Answer picture={draw(n)} mark={first.marks[n]} disabled={busy} onClick={answer(true)}>Yes</Answer>
                 <Answer picture={draw(n)} mark={first.marks[n]} back disabled={busy} onClick={answer(false)}>No, backward</Answer>
               </div>
