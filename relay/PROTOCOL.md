@@ -284,6 +284,10 @@ Silence is watched from the first time a thing speaks. The relay keeps what each
 
 For this the relay keeps, for each room and apart from it: the things with the hash of each key, when each was last heard, what it sent that day and when each number last went out, and for each yes what the phone was last told, its push token, the hash of its `joinToken` and the hash of its `stopKey`. A yes goes when the phone ends it, the computer removes the phone or the thing, Apple says the token is no use any more, or the thing hasn't been heard from for 180 days.
 
+## On Android
+
+Alerts for Android go through Google, as data and with no words: `kind` and `ref` for parts and prints, and `kind`, `thing`, `list`, `say` and `at` for things, all as text. The app writes the words itself, the same as above. `token` is what Google calls the installed app, and `env` is `android`. The relay speaks of it only when it has a key from Google, with `android: true` in its answer to `phones`, and a `push` or a `/v1/follow` with `env` `android` is refused before that.
+
 ## What this does not do
 
 The relay sees addresses, times, sizes and which phone slot is connecting, and for an alert the push token and the kind. For a thing it also sees when it speaks and the number it says. It can drop traffic. A computer that is broken into can send its own phones alerts, because it has their push tokens. Somebody who holds a board can send its sentences to the phones that said yes to it, or say that it is there when it isn't, until the thing is taken off. Someone who photographs a live code before its owner uses it can pair with it, and then shows up in the computer's list of phones. A phone or computer that is itself broken into is outside this.
