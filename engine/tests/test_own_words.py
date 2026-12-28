@@ -133,3 +133,12 @@ def test_what_goes_by_the_clock_has_something_to_press():
         assert not lacks(clock, servo, part(pressed))
     # Only shown, or by no hour at all.
     assert not lacks(clock, part("Small screen, Adafruit OLED (326)"), part("Light sensor, Adafruit VEML7700 (4162)")) and not lacks(servo)
+
+
+@pytest.mark.parametrize("sentence, comes", [
+    ("The freezer is at {temp_f} °F.", "The freezer is at −2.2 °F."), ("The freezer is at {temp_f}.", "The freezer is at −2.2 °F."), ("{temp_f}°F in there.", "−2.2°F in there."),
+    ("{full_percent}% full", "40% full"), ("{temp_f}, {far_cm} cm away.", "−2.2 °F, 61 cm away."), ("{lid_volts} Volts", "3 V Volts"), ("{barks} barks", "3 barks"), ("{temp_f} °C", "−2.2 °F °C"),
+])
+def test_a_unit_is_said_once(sentence, comes):
+    """`ownWords` in the page holds the same."""
+    assert own_words.said({"says": {"on": sentence}}, {"state": "on", "temp_f": "-2.2", "full_percent": "40", "far_cm": "61", "lid_volts": "3", "barks": "3"}) == comes
