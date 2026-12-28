@@ -212,7 +212,7 @@ const LOST_SESSION: &str = "No conversation found";
 const RESTORE_FAILED: &str = "Couldn't restore this conversation, so this is a fresh one.";
 
 /// More text than this would crowd out the conversation it was attached to.
-const TEXT_LIMIT: usize = 100 * 1024;
+pub(crate) const TEXT_LIMIT: usize = 100 * 1024;
 
 /// What one turn says: the user's words, then each file as a block the model
 /// reads itself. Every built-in tool is off, so a link to a path would be a
@@ -567,13 +567,13 @@ pub(crate) fn spawn(
     bin: &Path,
     args: Vec<String>,
     project: &Path,
-    engine_root: &Path,
+    launcher: &crate::env::Launcher,
 ) -> Result<Child, String> {
     let (program, args) = sandbox::wrap(
         bin.to_string_lossy().into_owned(),
         args,
         project,
-        engine_root,
+        launcher,
     );
     let mut command = crate::process::async_command(program);
     #[cfg(unix)]
@@ -646,7 +646,7 @@ pub(crate) async fn start(
         .map_err(|e| e.to_string())??
     };
     let project_id = crate::acp::project_key(&project);
-    let engine_root = app.state::<crate::env::Launcher>().engine_root();
+    let launcher = app.state::<crate::env::Launcher>().inner().clone();
     // The picks are read per spawn: one made since the last child still counts.
     let launch = {
         let app = app.clone();
@@ -669,7 +669,7 @@ pub(crate) async fn start(
                 session,
                 resume,
             );
-            let child = spawn(&bin, args, &project, &engine_root)?;
+            let child = spawn(&bin, args, &project, &launcher)?;
             let picks = chosen.into_iter().filter(|(key, _)| key == "model" || key == "fast").collect();
             Ok::<_, String>((child, picks))
         }
@@ -1183,7 +1183,7 @@ mod tests {
             move |resume: bool| {
                 let model = if resume { "opus" } else { "sonnet" };
                 let args = spawn_args("http://x", "t", "box", Some(model), None, false, "sid", resume);
-                spawn(&bin, args, &dir, &dir).map(|child| (child, vec![("model".into(), model.into())]))
+                spawn(&bin, args, &dir, &crate::env::Launcher::Checkout { repo: dir.clone() }).map(|child| (child, vec![("model".into(), model.into())]))
             }
         };
         let (mut child, picks) = launch(resumed).unwrap();
@@ -1360,7 +1360,7 @@ mod tests {
         #[cfg(not(unix))]
         std::fs::write(&script, body).unwrap();
         let args = spawn_args("http://127.0.0.1:7373", "t", "box", None, None, false, "sid", false);
-        let mut child = spawn(&script, args, &dir, &dir).unwrap();
+        let mut child = spawn(&script, args, &dir, &crate::env::Launcher::Checkout { repo: dir.clone() }).unwrap();
         let mut stdin = child.stdin.take().unwrap();
         stdin.write_all(b"{\"type\":\"user\"}\n").await.unwrap();
         stdin.flush().await.unwrap();

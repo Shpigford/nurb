@@ -18,7 +18,7 @@ HERE = pathlib.Path(private_line.__file__).parent
 def line():
     """A line whose one question can change under it, and what was done."""
     said, done, files, now = [], [], {"code.py": "beep"}, {"title": "Put it on?", "fields": [{"name": "WIFI", "label": "Password"}], "buttons": [{"act": "leave", "empty": True}, {"act": "go"}]}
-    it = private_line.Line({"load": (lambda about: ({**now, "about": about}, dict(files)), lambda exactly, act, words, stop, thing: done.append((exactly, words)))}, said.append)
+    it = private_line.Line({"load": (lambda about: ({**now, "about": about}, dict(files)), lambda exactly, act, words, stop, thing: done.append((exactly, words)))}, write=said.append)
 
     def ask(**request):
         it.answer(json.dumps({"back": "abc", "act": "go", **request}))
@@ -78,7 +78,7 @@ def test_nonsense_is_not_answered(line, request_):
 
 def test_a_kind_nobody_offers_is_refused(line):
     assert "can't do that yet" in line(what="look", kind="other", about=1)["no"] and "can't" in line(what="look", kind=["load"], about=1)["no"]
-    assert set(serve.PRIVATE) <= {"wifi", "wifi_off", "wifi_online"}
+    assert set(serve.PRIVATE) <= {"wifi", "wifi_off", "wifi_online", "publish", "take-down"}
 
 
 def test_what_takes_a_while_to_find_out_is_found_out_once(line):

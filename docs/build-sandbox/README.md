@@ -22,6 +22,8 @@ The same three things hold, with the same folders, in the same file. Landlock cl
 - **Calls by number.** `CALLS` has the number of each call on x86_64 and aarch64, and a test compares them with the system's own headers. A call newer than the list is answered as an older kernel would.
 - **Copying a file** also copies its rights and its times. Those calls do nothing and say it went well, because Python would fail the whole copy otherwise.
 
+**The second kind** is for the programs that build code for an Uno or a Nano (`sandbox.behind`, `walled("program")`). They have to start each other, so they may start what is in their kit and nothing else. A small Python with one thread puts these walls up and then becomes the program, so whatever that starts is inside them too.
+
 The pretend week and the reader for makers' pages use the same file. The week has everything loaded before it starts, so it gets a short list of calls and no file at all.
 
 What was compared before building it:

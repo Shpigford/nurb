@@ -150,6 +150,11 @@ def checked(result, kits):
                 stats["_circuit"]["ports"] = ports
                 if isinstance(result.get("findings"), list):
                     result["findings"] = [f for f in result["findings"] if f.get("rule") != "plug_blocked"] + inside.blocked(stats["_circuit"])
+            before = circuit.supplies(stats["_circuit"])
+            for n, long in inside.lengths(stats["_circuit"], result["glb_bytes"]).items():
+                stats["_circuit"]["joins"][n - 1]["long"] = long
+            if before and isinstance(stats.get("making"), dict) and isinstance(rows := stats["making"].get("rows"), list):
+                rows[:] = [row for row in rows if row["name"] not in before] + [{"how": "bought", "name": name, "count": count} for name, count in circuit.supplies(stats["_circuit"]).items()]
     if result.get("tuned"):
         _settings(result["tuned"]["settings"])
     if finish := result.get("finish"):
