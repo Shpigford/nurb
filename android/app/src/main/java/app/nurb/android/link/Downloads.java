@@ -44,7 +44,7 @@ final class Downloads {
             });
         }
     }
-    private static IOException closed() { return new IOException("The connection is closed."); }
+    private static IOException closed() { return new RelayConnection.Lost("The connection is closed."); }
 
     /** Pieces can arrive in any order, and one shorter than the rest is the last. */
     private static final class Download {
