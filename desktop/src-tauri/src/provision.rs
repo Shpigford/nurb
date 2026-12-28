@@ -34,6 +34,9 @@ const PYTHON_VERSION: &str = "3.13";
 // binary can stall for seconds while macOS assesses it (Gatekeeper/XProtect).
 // A healthy check returns as soon as the process exits; only a hung one waits.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
+/// macOS translates a whole Intel program before its first start on an Apple chip. Codex is 307 MB and
+/// took 35 s on a slow one, and every Try again installs it anew, so it is translated from the start again.
+const TRANSLATED_TIMEOUT: Duration = Duration::from_secs(300);
 const NPM_CI_ARGS: &[&str] = &["ci", "--include=optional", "--no-fund", "--no-audit"];
 // Import `nurb` before `build123d` so its Windows font guard runs before
 // build123d 0.11.1 scans the system font folders at import time.
@@ -306,7 +309,8 @@ fn chat_runtime_check(paths: &Paths) -> Result<(), String> {
         command
     };
     codex.arg("--version");
-    probe_output(codex, paths.data(), HEALTH_TIMEOUT)
+    let patience = if crate::translated() { TRANSLATED_TIMEOUT } else { HEALTH_TIMEOUT };
+    probe_output(codex, paths.data(), patience)
         .map_err(|why| format!("the Codex CLI check failed: {why}"))?;
     Ok(())
 }
