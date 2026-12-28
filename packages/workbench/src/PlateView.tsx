@@ -3,6 +3,7 @@ import { Fragment, useEffect, useId, useRef, useState, type ReactNode, type RefO
 import { Button, EmptyProject, Icon, Menu, PanelStrip, StageColumn, ViewerIsland } from "@nurb/ui"
 import { absolute, exportPlate, fetchPlate, fetchProjectFiner, setPlate, slicerName, type Part, type PlateChoice, type PlateItem, type PlateLayout } from "./api"
 import { FinerNozzleOffer, TwoNozzles, useFinerOffer } from "./FinerNozzle"
+import { TowerNote } from "./PrintView"
 import { progressText, usePrinters } from "./printerStatus"
 import { useLive } from "./live"
 import { activity } from "./activity"
@@ -222,10 +223,12 @@ export default function PlateView({
                         free={free}
                         glbUrl={absolute(plate.glb_url!)}
                         bed={size ?? null}
+                        tower={plate.tower}
                         viewCube={!side}
                         className={clsx("transition-opacity duration-300", busy && "opacity-45")}
                       />
                     ) : null}
+                    note={<TowerNote {...plate} />}
                     action={side && opener && onOpenInSlicer ? (
                       <Button variant="outline" size="md" className="pointer-events-auto relative" disabled={busy || (!arrange && plate.pieces.some((p) => !p.on))}
                         onClick={() => void exportOne(plate, true, arrange)}>
@@ -417,10 +420,11 @@ export default function PlateView({
 
 /** One plate in 3D, with what names it on top and the plate itself in the room under that. One printer has the
  * whole window, under the header and the panels, the same as the part's page. Beside another, each has a frame. */
-function PlateStage({ label, framed, viewer, action, children }: {
+function PlateStage({ label, framed, viewer, note, action, children }: {
   label: string
   framed: boolean
   viewer: ((free: RefObject<HTMLDivElement | null>) => ReactNode) | null
+  note: ReactNode
   action: ReactNode
   children: ReactNode
 }) {
@@ -430,6 +434,7 @@ function PlateStage({ label, framed, viewer, action, children }: {
       {viewer ? <div className={clsx("pointer-events-auto inset-0", framed ? "absolute -z-10" : "fixed z-0")}>{viewer(free)}</div> : null}
       <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5">{children}</div>
       <div ref={free} className="min-h-0 w-full flex-1" />
+      <div className="text-caption relative text-on-stage-muted empty:hidden">{note}</div>
       {action}
     </section>
   )

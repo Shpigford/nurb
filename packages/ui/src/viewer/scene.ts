@@ -177,6 +177,15 @@ export function keptClear(areas: [number, number, number, number][]): Group {
   return group
 }
 
+/** Where a slicer will stand the tower it purges into, [x0, y0, x1, y1, height] from the bed's middle: a block of the bed's own shade, because it is no part. */
+export function purgeTower([x0, y0, x1, y1, height]: PurgeTower): Mesh {
+  const tall = Math.max(height, 1)
+  const block = new Mesh(new BoxGeometry(x1 - x0, y1 - y0, tall), new MeshBasicMaterial({ color: stageColors().gridBorder, transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false }))
+  block.position.set((x0 + x1) / 2, (y0 + y1) / 2, tall / 2)
+  return block
+}
+export type PurgeTower = [number, number, number, number, number]
+
 /** The purge line is one first-layer bead wide, the way a printer actually lays it. */
 export const PURGE_WIDTH = 1.2
 

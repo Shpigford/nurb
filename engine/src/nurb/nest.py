@@ -32,7 +32,6 @@ GAP = 1.0
 SUPPORTED_GAP = 5.0
 MAX_GAP = 10.0
 EDGE = 1.0  # what stays empty along the bed's edge
-TOWER_FOOT = 10.0  # clear around a prime tower for the brim it spreads into, and a nozzle past it
 # Past this a slicer takes minutes to open the file, and the screen cannot draw it.
 MOST = 400
 SECONDS = 90  # for the whole search
@@ -84,9 +83,9 @@ class Bed:
     tower: tuple = ()  # where the prime tower of a multi-color plate goes, in the slicer's coordinates
 
 
-def bed_of(size, machine=None, filaments=1):
-    """The `Bed` for a printer: its size, and the slicer profile that knows the rest. More
-    than one filament keeps a back corner for the tower the slicer purges them into."""
+def bed_of(size, machine=None, tower=None):
+    """The `Bed` for a printer: its size, and the slicer profile that knows the rest. `tower`,
+    from `tower.size`, keeps a back corner for what the slicer purges into, where every nozzle reaches."""
     from . import slicing
 
     width, depth = float(size[0]), float(size[1])
@@ -133,20 +132,18 @@ def bed_of(size, machine=None, filaments=1):
         else:
             corners.append((x0, y0, x1, y1))
     room = [max(room[0], plate[0] + EDGE), max(room[1], plate[1] + EDGE), min(room[2], plate[2] - EDGE), min(room[3], plate[3] - EDGE)]
-    tower = ()
-    if filaments > 1:
-        # Bambu Studio's tower measured 18 mm and 6 more per extra filament, and spreads up
-        # to 8 at its foot when it is tall.
-        side = 18 + 6 * (filaments - 1) + 2 * TOWER_FOOT
-        corners.append((room[0], room[3] - side, room[0] + side, room[3]))
+    spot = ()
+    if tower:
+        wide, deep, x, y = tower
+        corners.append((room[0], room[3] - deep, room[0] + wide, room[3]))
         kept.append(corners[-1])
-        tower = (room[0] + TOWER_FOOT + origin[0], room[3] - side + TOWER_FOOT + origin[1])
+        spot = (room[0] + x + origin[0], room[3] - deep + y + origin[1])
     edge = ()
     if len(area) > 4:
         edge = tuple((x - origin[0], y - origin[1]) for x, y in area)
         if _area(edge) < 0:
             edge = edge[::-1]
-    return Bed((width, depth), tuple(room), tuple(corners), edge, tuple(kept), origin, tower)
+    return Bed((width, depth), tuple(room), tuple(corners), edge, tuple(kept), origin, spot)
 
 
 def _turned(points, degrees):

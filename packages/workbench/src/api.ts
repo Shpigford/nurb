@@ -1089,7 +1089,7 @@ export interface PrintBed {
   in_place?: boolean
   /** How many sets of plates one color each comes to. */
   colors: number
-  plates: { pieces: number[]; colors: (string | null)[]; nozzle?: string | null; glb_url: string }[]
+  plates: (Purging & { pieces: number[]; colors: (string | null)[]; nozzle?: string | null; glb_url: string })[]
   /** How many files the plates come to when they go out apart: one for each color or nozzle. */
   files?: number
   /** The pieces a finer nozzle prints sharper. Null when it would change nothing. */
@@ -1353,6 +1353,14 @@ export interface PlatePiece {
 
 export type PlateChoice = { count?: number; on?: boolean; machine_id?: string | null }
 
+/** The tower a slicer purges into on a plate in several colors, as the engine lays the parts around it. */
+export interface Purging {
+  /** Where it will stand, [x0, y0, x1, y1, height] from the bed's middle. */
+  tower?: [number, number, number, number, number] | null
+  /** The plate needs one and has no room for it. */
+  crowded?: boolean
+}
+
 export interface PlateLayout {
   printers?: { id: string; name: string }[]
   project_machine_id?: string
@@ -1370,7 +1378,7 @@ export interface PlateLayout {
   /** How many plates the set takes once split. */
   needed: number
   items: PlateItem[]
-  plates: {
+  plates: (Purging & {
     pieces: PlatePiece[]
     glb_url: string | null
     machine_id?: string
@@ -1379,7 +1387,7 @@ export interface PlateLayout {
     bed?: [number, number]
     arranger?: string | null
     opener?: Slicer | null
-  }[]
+  })[]
 }
 
 export function fetchPlate(projectId: string): Promise<PlateLayout> {

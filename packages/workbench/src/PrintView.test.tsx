@@ -74,6 +74,23 @@ const show = (over: Partial<ComponentProps<typeof PrintView>> = {}) =>
 const bambu = { slicer: { name: "Bambu Studio", app: "BambuStudio" }, onOpenInSlicer: openIn }
 
 describe("Print", () => {
+  it("shows where the purge tower will stand, and nothing on a plate in one color", async () => {
+    const plate = { pieces: [0], colors: ["#111111", "#eeeeee"], glb_url: "/whole.glb" }
+    bed = laid({ plates: [{ ...plate, tower: [-137, 118, -100, 155, 8] }, { ...plate, glb_url: "/last.glb", colors: ["#111111"], tower: null }] })
+    show()
+    expect(await screen.findByText("Purge tower, for changing colors")).toBeVisible()
+    expect(viewer.props.tower).toEqual([-137, 118, -100, 155, 8])
+    await userEvent.click(screen.getByRole("tab", { name: "Plate 2" }))
+    expect(screen.queryByText(/Purge tower/)).toBeNull()
+    expect(viewer.props.tower).toBeNull()
+  })
+
+  it("says when a plate has no room for the purge tower", async () => {
+    bed = laid({ plates: [{ pieces: [0], colors: ["#111111", "#eeeeee"], glb_url: "/whole.glb", tower: null, crowded: true }] })
+    show()
+    expect(await screen.findByText("No room for a purge tower on this plate")).toBeVisible()
+  })
+
   it("lists the pieces and says what the engine is on while the plates are made", async () => {
     let answer: (r: Response) => void = () => {}
     const rest = fetch

@@ -3228,7 +3228,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             "finer": {**bed.made["finer"], "offered": offered} if bed.made.get("finer") else None,
             "files": len(bed.files()),
             "plates": [
-                {"pieces": p["pieces"], "colors": p["colors"], "nozzle": p.get("nozzle"), "glb_url": f"/api/parts/{part_id}/print/{bed.version}/{i}.glb"}
+                {"pieces": p["pieces"], "colors": p["colors"], "nozzle": p.get("nozzle"), "tower": p.get("tower"), "crowded": p.get("crowded", False), "glb_url": f"/api/parts/{part_id}/print/{bed.version}/{i}.glb"}
                 for i, p in enumerate(bed.made["plates"])
             ],
         }, headers={"Cache-Control": "no-store"})
@@ -4631,9 +4631,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
                         except slicing.Unavailable:
                             if not colors:
                                 raise
-                            # Bambu Studio refuses some multi-filament slices from the command
-                            # line, every one on a two-nozzle H2C. One filament still prices
-                            # the part, without the purge, which beats no estimate at all.
+                            # A slicer refuses some multi-filament slices from the command
+                            # line. One filament still prices the part, without the purge,
+                            # which beats no estimate at all.
                             data, filename, colors, tuned = geometry(False)
                             model = pathlib.Path(scratch) / filename
                             model.write_bytes(data)
