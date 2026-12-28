@@ -59,7 +59,16 @@ impl End {
 
 impl Line {
     /// Sends one request and waits for its answer. The sentence in an error is for the person.
-    pub fn ask(&self, mut request: Value, patience: Duration) -> Result<Value, String> {
+    pub fn ask(&self, request: Value, patience: Duration) -> Result<Value, String> {
+        let said = self.answer(request, patience)?;
+        match said.get("no").and_then(Value::as_str) {
+            Some(why) => Err(why.into()),
+            None => Ok(said),
+        }
+    }
+
+    /// The same with the engine's whole answer: also beside a "no" it says what is true by now.
+    pub fn answer(&self, mut request: Value, patience: Duration) -> Result<Value, String> {
         let back = uuid::Uuid::new_v4().simple().to_string();
         request["back"] = json!(back);
         let (answered, answer) = mpsc::channel();
@@ -74,11 +83,7 @@ impl Line {
         };
         let said = if sent { answer.recv_timeout(patience).ok() } else { None };
         self.waiting.lock().unwrap().remove(&back);
-        let said = said.ok_or("nurb’s engine didn’t answer. Restart nurb and try again.")?;
-        match said.get("no").and_then(Value::as_str) {
-            Some(why) => Err(why.into()),
-            None => Ok(said),
-        }
+        said.ok_or_else(|| "nurb’s engine didn’t answer. Restart nurb and try again.".into())
     }
 
     /// Passes the engine's output on to `log`, and keeps every answer out of it.
@@ -111,12 +116,12 @@ impl Line {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::Arc;
 
     /// The engine's own half, without the engine: its file needs nothing but Python.
-    fn engine(script: &str) -> (Arc<Line>, Child, std::thread::JoinHandle<Vec<u8>>) {
+    pub(crate) fn engine(script: &str) -> (Arc<Line>, Child, std::thread::JoinHandle<Vec<u8>>) {
         let nurb = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engine/src/nurb");
         let python = if cfg!(windows) { "python" } else { "python3" };
         let mut command = crate::process::command(python);
@@ -140,15 +145,15 @@ mod tests {
     #[test]
     fn a_press_reaches_the_engine_and_nothing_it_says_is_logged() {
         let (line, mut child, log) = engine(
-            "shows = {'title': 'Put it on?', 'fields': [{'name': 'WIFI', 'label': 'Password'}]}\n\
-             def do(about, words):\n    assert words == {'WIFI': 'corr\\u00e9ct \"horse\"'}, 'not that'\n\
+            "shows = {'title': 'Put it on?', 'fields': [{'name': 'WIFI', 'label': 'Password'}], 'buttons': [{'act': 'go'}]}\n\
+             def do(exactly, act, words, stop, thing):\n    assert words == {'WIFI': 'corr\\u00e9ct \"horse\"'}, 'not that'\n\
              private_line.Line({'load': (lambda about: ({**shows, 'about': about}, None), do)}).listen(line)\n\
              print('an ordinary line'); print('half a line', end='', flush=True)",
         );
         let look = || line.ask(json!({ "what": "look", "kind": "load", "about": "freezer" }), PATIENCE).unwrap();
         let seen = look();
         assert_eq!(seen["shows"]["about"], "freezer");
-        let press = |ticket: &Value, word: &str| line.ask(json!({ "what": "do", "ticket": ticket, "words": { "WIFI": word } }), PATIENCE);
+        let press = |ticket: &Value, word: &str| line.ask(json!({ "what": "do", "act": "go", "ticket": ticket, "words": { "WIFI": word } }), PATIENCE);
         assert_eq!(press(&seen["ticket"], "corréct \"horse\"").unwrap()["done"], true);
         assert!(press(&seen["ticket"], "corréct \"horse\"").unwrap_err().contains("Start again"), "a ticket works once");
         // What goes wrong inside is said without the word.

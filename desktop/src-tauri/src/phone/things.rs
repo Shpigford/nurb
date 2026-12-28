@@ -215,6 +215,11 @@ impl Things {
         self.inner().due == Some(0)
     }
 
+    #[cfg(test)]
+    pub fn inner_asks(&self) -> bool {
+        !self.inner().asks.is_empty()
+    }
+
     pub async fn moved(&self) {
         self.moved.notified().await;
     }
