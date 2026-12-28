@@ -40,6 +40,20 @@ def fill(folder, version="11.0.1", board="clue_nrf52840_express", uid=UID, **fil
     return folder
 
 
+RUNNING = []  # every thread that a pretend board has started since the last `end`, with its board
+
+
+def end():
+    """Take the power from every pretend board, and wait for what ran on it. Returns the threads that run on all the same."""
+    for board, _ in RUNNING:
+        board.over = True
+    for _, thread in RUNNING:
+        thread.join(5)
+    left = [thread for _, thread in RUNNING if thread.is_alive()]
+    RUNNING.clear()
+    return left
+
+
 class Reset(BaseException):
     pass
 
@@ -68,6 +82,7 @@ class Board:
         self.serial, self.lost, self.came = serial, set(lost), 0  # which bytes of all that are sent to it get lost
         self.card = card  # somebody's own, in /sd
         self.steps, self.cut, self.locked, self.room = 0, None, False, None  # its power goes at change number `cut` of its storage
+        self.over = False  # its test is over
         self.lock = threading.RLock()
         self.seen = [(0.0, self._disk())]
         self.first = self._program()[1]
@@ -176,7 +191,8 @@ class Board:
                 code, self.line = self.line, b""
                 self.out += b"OK"
                 self.stop = False
-                self.job = threading.Thread(target=self._run, args=(code.decode(), self.life), daemon=True)
+                self.job = threading.Thread(target=self._run, args=(code.decode(), self.life), name="pretend-board", daemon=True)
+                RUNNING.append((self, self.job))
                 self.job.start()
                 if b"while True:\n try:" not in code and b"nurb-there" not in code:  # those go on until somebody stops them
                     job = self.job
@@ -219,7 +235,7 @@ class Board:
             end = time.monotonic() + seconds
             self.motor_ran += seconds if self.motor else 0
             while time.monotonic() < end:
-                if self.stop or self.life != life:
+                if self.stop or self.over or not self.plugged or self.life != life:
                     raise KeyboardInterrupt
                 time.sleep(0.002)
 

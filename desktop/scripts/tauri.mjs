@@ -1,0 +1,36 @@
+// What `npm run tauri` starts: Tauri's own command, where a debug build gets an identifier of its own.
+//
+// macOS and Windows keep the page's storage (the open tabs, the last project) by the app's identifier, whatever
+// HOME and NURB_DESKTOP_DATA say. With the installed app's identifier, a debug build writes over that app's.
+// `own_identity` in src-tauri/src/lib.rs refuses to start a debug build that was built another way.
+import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const INSTALLED = "dev.nurb.desktop";
+
+/** One for each checkout, because several can have a debug app open at once. */
+export function identifier(checkout) {
+  const name = path.basename(checkout).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return `${INSTALLED}.debug.${name || "nurb"}`;
+}
+
+/** The arguments with that identifier in them, before any --config of the person's own, which wins. */
+export function withIdentity(args, checkout) {
+  const [command, ...rest] = args;
+  const own = rest.includes("--") ? rest.slice(0, rest.indexOf("--")) : rest;
+  const debug = command === "dev" ? !own.includes("--release") : command === "build" && (own.includes("--debug") || own.includes("-d"));
+  if (!debug) return args;
+  // A debug build never ships an update either, and signing one needs the release key.
+  const config = { identifier: identifier(checkout), bundle: { createUpdaterArtifacts: false } };
+  return [command, "--config", JSON.stringify(config), ...rest];
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const checkout = fileURLToPath(new URL("../..", import.meta.url));
+  const tauri = createRequire(import.meta.url).resolve("@tauri-apps/cli/tauri.js");
+  const run = spawn(process.execPath, [tauri, ...withIdentity(process.argv.slice(2), checkout)], { stdio: "inherit" });
+  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => run.kill(signal));
+  run.on("exit", (code, signal) => process.exit(signal ? 1 : code ?? 1));
+}

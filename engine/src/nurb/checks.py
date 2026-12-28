@@ -61,6 +61,7 @@ LABELS = {
     "build_volume": "too big",
     # Covers both states of the rule: letters too small, and raised letters on the bed face.
     "text": "lettering",
+    "words_turned": "words turned",
     "object": "cuts into it",
     "opening": "pocket fit",
     "in_place": "pieces fuse",
@@ -195,6 +196,7 @@ WOOD = ("panel_flat", "cnc_flat", "laser_flat", "cutter_flat", "panel_overlap", 
 ACROSS = (
     "opening",  # A pocket and the real sizes that pass through it.
     "motion",
+    "words_turned",  # Words that stand on their head or are mirrored in the finished thing: `reading`.
     "pieces_overlap",  # Two pieces of an assembly that stand in one place.
     "plug_blocked",  # A USB plug that can't get to its board once the case is closed: `inside.ports`.
     "how_made",  # A piece of a mixed assembly nobody will print, cut or buy.
@@ -311,6 +313,10 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         found.extend(_pieces_print(scene, only))
         if not only or "text" in only:
             found.extend(_small_letters(scene))
+        if not only or "words_turned" in only:
+            from .reading import findings as words_turned
+
+            found.extend(words_turned(scene, (ctx or Context()).accepted.get("words_turned", 0)))
         if not only or {"how_made", "glue"} & set(only):
             found.extend(f for f in making.findings(shape) if not only or f.rule in only)
         found.extend(_wood(shape, only))

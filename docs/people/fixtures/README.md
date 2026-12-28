@@ -16,7 +16,7 @@ One folder each, with `list.json` as it is sent, byte for byte, and the files un
 | `plate` | ordered as a DXF, with a page at true size |
 | `gadget` | a wired one with its programs |
 
-`bench`, `hook` and `gadget` have a plan with its pictures, and `gadget` has dark ones. The others have none, which is fine too.
+`bench`, `hook` and `gadget` have a plan with its pictures, and `gadget` has dark ones, chapters and a note in a step. The others have none, which is fine too.
 
 `uv run python ../scripts/people_fixtures.py [name]` in `engine/` writes them anew. The bytes change each time, so do it only when the format does.
 

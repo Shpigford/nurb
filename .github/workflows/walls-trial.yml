@@ -38,11 +38,11 @@ jobs:
         working-directory: engine
         env:
           PYTHONUTF8: "1"
-      - if: matrix.name == 'speed' || matrix.name == 'arm'
+      - if: always() && (matrix.name == 'speed' || matrix.name == 'arm')
         run: |
           git fetch -q --depth 1 origin main && git worktree add -q ../before FETCH_HEAD
           (cd ../before/engine && uv sync -q --locked --all-extras --dev)
-      - if: matrix.name == 'arm'
+      - if: always() && matrix.name == 'arm'
         run: cd ../before/engine && uv run pytest -q "tests/test_engine_run.py" -k exports_carry_the_bytes 2>&1 | tail -5 || true
       - if: matrix.name == 'speed'
         run: |
