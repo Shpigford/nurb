@@ -228,4 +228,6 @@ def python():
 
 
 def engine():
-    return [pathlib.Path(__file__).parent, sys.prefix, sys.base_prefix]
+    """The folders all of nurb is in. In a checkout its own is beside the environment, and Python looks for it by its folder."""
+    own, home = pathlib.Path(__file__).resolve().parents[1], pathlib.Path(sys.prefix).resolve()
+    return [*([] if own.is_relative_to(home) else [own]), home, pathlib.Path(sys.base_prefix)]
