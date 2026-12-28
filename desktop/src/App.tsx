@@ -1182,8 +1182,11 @@ function App() {
   // says the part is being designed.
   const closeTabAt = (index: number) => {
     const next = closeTab(tabs, index);
-    if (screen === "workspace" && index === tabs.active) showTabs(next);
-    else setTabs(next);
+    if (screen === "workspace" && index === tabs.active) {
+      // The settings of the project that was in it go too.
+      setProjectPanel(null);
+      showTabs(next);
+    } else setTabs(next);
   };
 
   const tabParts = tabs.open.map((tab) =>
