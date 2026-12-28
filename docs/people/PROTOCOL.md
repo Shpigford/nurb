@@ -194,12 +194,13 @@ A plan is optional. A page without one shows `pieces`, `buy`, `tools` and the fi
 | `cuts[].rows[]` | `letter` (4 characters), `name`, `count`, `size`, and `drawing` when the PDF has one to drill from |
 | `order` | up to 100 pieces a service makes: `name`, `count`, `say`, `picture` |
 | `prints` | `bed`, up to three numbers in mm, and up to 100 `rows`: `name`, `count`, `say`, `picture` |
-| `steps` | up to 200: `title`, `say`, `picture`, up to 60 `takes` (`name`, `count`), `use`, and `careful` when it says what to try before anybody relies on it |
+| `steps` | up to 200: `title`, `say`, `picture`, up to 60 `takes` (`name`, `count`), `use`, `careful` when it says what to try before anybody relies on it, and up to 10 `notes`, each a `title` ("What may get wet?") and a `text` |
+| `chapters` | for a long plan, up to 40: `title` (60 characters) and `from`, the step it starts at. Steps count from 1, the first chapter starts at 1, each starts after the one before, and none after the last step. Without it the steps are one run |
 | `wiring` | `picture`, `closer`, a second picture, and up to 300 `rows`: `text`, `where`, `color` (`#` and six hex digits) |
 | `pictures` | `{"step-1": {"size": [360, 252], "dark": true}}` for every picture named above and no other |
 
-- Needed in each: `name` in `need`, `name` and `count` in every row with a count, `picture` in a sheet, `tool` and `rows` in a cut, `rows` in `prints` and `wiring`, `title` in a step, `text` in a wire, `size` in a picture. Anything else may be left out or `null`.
-- `say` and `notes` have up to 2,000 characters, every other text up to 200, none of them a line break, with the rules for text above. A `count` of 0 is "some". Sizes are texts, the same as in the PDFs.
+- Needed in each: `name` in `need`, `name` and `count` in every row with a count, `picture` in a sheet, `tool` and `rows` in a cut, `rows` in `prints` and `wiring`, `title` in a step, `text` in a wire, `title` and `text` in a note of a step, `title` and `from` in a chapter, `size` in a picture. Anything else may be left out or `null`.
+- `say`, the `notes` of a sheet and the `text` of a note have up to 2,000 characters, the `title` of a chapter 60, every other text up to 200, none of them a line break, with the rules for text above. A `count` of 0 is "some". Sizes are texts, the same as in the PDFs.
 - **What to buy stands in the list alone,** in `buy`, so it can't say two things. The page puts it into the plan.
 - **A picture's name** is 1 to 60 small letters, digits and `-`, starts with a letter or digit, and doesn't end in `-dark`. Its file is `steps/<name>.png`. With `dark` there is `steps/<name>-dark.png` too, for a dark page, because black wires vanish there. Without it, the one picture is for both. The pictures are clear where nothing is drawn.
 - `size` is in points, 1 to 1,000 a side, for the page to keep the room. The file has three pixels a point, give or take one pixel, and so has the dark one.

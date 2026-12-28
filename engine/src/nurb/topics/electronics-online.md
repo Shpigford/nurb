@@ -30,6 +30,7 @@ while True:
 - **The thing does its work without the internet.** A freezer alarm still beeps, a plant still drinks. Never wait for a network.
 - `step()` and `get()` can take half a minute when the internet is bad. Turn every motor off before, and never call them while a button has to answer at once. The piece looks after the watchdog on the way.
 - It keeps four addresses of `get()`. Call `fine()` at least every ten minutes: what was fine longer ago doesn't count.
+- **nurb tries it for a pretend week,** also with no network, a slow one, one that comes and goes, a wrong password, a nurb.app that doesn't answer and a router that restarts at night. What the thing does by itself has to stay the same: an alarm beeps just as soon, a pump never runs closer together. It knows the sensor `air`, the beeper, the button and the weather of `api.open-meteo.com`. What it can't pretend, it says.
 - `online.utc()` is the time in Greenwich, or None. For a thing that does something at a certain hour take `known("clock")`, which also knows it after a power cut.
 
 ### A message on the phone
@@ -40,10 +41,11 @@ The design says what the thing is called and every sentence it can send, up to 2
 runs(pico, "freezer", called="the freezer alarm", tells={"too_warm": "The freezer is getting warm."})
 ```
 
-- The program sends one with `online.tell("too_warm")`, its state written out. One the design has no sentence for is refused.
+- The program sends one with `online.tell("too_warm")`, its state written out there and never from a variable. One the design has no sentence for is refused.
 - The phone shows that sentence and nothing else, so it can't carry a number. `says=` is what the page shows, and those sentences go to no phone.
 - `called` begins with "the", because the phone also says "Nothing was heard from the freezer alarm".
-- The person says yes to these sentences on their phone, and nurb asks them for it. When one changes, they are asked again. So write only what they would want to be called for.
+- The person needs nurb's app on that phone, connected under Devices in nurb's Settings. Say so before anything is bought.
+- They say yes to these sentences on the phone, and nurb asks them for it. When one changes, they are asked again. So write only what they would want to be called for.
 
 When nothing was heard from it for three hours, the phone says that too. So call `online.fine()` only when the sensors are really fine: a thing with a broken sensor must fall silent.
 
@@ -51,4 +53,4 @@ When nothing was heard from it for three hours, the phone says that too. So call
 
 **Never ask for a password in the chat, and never write one down.** The person types the Wi-Fi in a window of the app when the code goes on the board, and nurb doesn't keep it. When somebody writes theirs in the chat, say that the AI's company has it now and that a new password is the safe way.
 
-Another word that isn't for everybody, like where they live, or a key of a service, is a name in capitals: `import nurb_private`, then `nurb_private.PLACE`. The person types it in the same window. Don't print it. For the weather, a tenth of a degree is near enough: say so when you ask for the place.
+Another word that isn't for everybody, like where they live, or a key of a service, is a name in capitals: `import nurb_private`, then `nurb_private.PLACE`. Give the design the question the person reads for it, or it is refused: `runs(..., asks={"PLACE": "Which town is the weather for?"})`. They type it in the same window. Don't print it. For the weather, a tenth of a degree is near enough: say so when you ask for the place.
