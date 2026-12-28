@@ -1,7 +1,7 @@
 """The text of a page or a PDF from the internet, in a process of its own.
 
-Anybody can have written it, so this process reads nothing else, reaches no network on a Mac, and is
-ended when it takes too long. It loads nothing of nurb's but the walls, because the kernel takes
+Anybody can have written it, so this process reads nothing else, reaches no network on a Mac or on Linux,
+and is ended when it takes too long. It loads nothing of nurb's but the walls, because the kernel takes
 seconds. `pages.py` starts it, hands it the bytes and reads the text back.
 """
 

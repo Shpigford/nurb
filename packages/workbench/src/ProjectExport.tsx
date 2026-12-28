@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Button } from "@nurb/ui"
+import { Button, useModal } from "@nurb/ui"
 import { addPrinter, estimateProjectFile, exportOptions, fetchPrinters, makingOf, nothingPrints, unprinted, type ExportOptions, type ExportProposal, type ExportSettings, type Part, type ProjectFile, type Workshop } from "./api"
 import { spokenName } from "./cards"
 import ExportPrompt, { outdated } from "./ExportPrompt"
@@ -31,22 +31,12 @@ export default function ProjectExport(props: ExportProps) {
   return props.parts.some(makingOf) ? <MakeExport {...props} /> : <PrintExport {...props} />
 }
 
-/** Puts the focus back where it was once a dialog has gone. */
-export function useFocusBack() {
-  useEffect(() => {
-    const before = document.activeElement
-    return () => { if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true }) }
-  }, [])
-}
-
 function PrintExport(props: ExportProps) {
-  useFocusBack()
-  const dialog = useRef<HTMLDialogElement>(null)
+  const dialog = useModal()
   const [options, setOptions] = useState<ExportOptions>()
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    dialog.current?.showModal()
     exportOptions(props.id).then(setOptions).catch(e => setError(e.message))
   }, [props.id])
 
@@ -54,7 +44,7 @@ function PrintExport(props: ExportProps) {
   return <dialog ref={dialog} data-tauri-drag-region={props.dragRegion} aria-label="Export project" onCancel={e => {
     e.preventDefault()
     if (!busy) props.close()
-  }} className="panel m-auto max-h-[92vh] flex-col open:flex w-[790px] max-w-[94vw] overflow-auto p-0 text-ink backdrop:bg-scrim/50">
+  }} className="modal panel m-auto max-h-[92vh] flex-col open:flex w-[790px] max-w-[94vw] overflow-auto p-0 text-ink backdrop:bg-scrim/50">
     <header data-tauri-drag-region={props.dragRegion ? "deep" : undefined} className="flex items-center gap-3 border-b border-line-soft px-5 py-4">
       <h2 className="min-w-0 flex-1 truncate font-display text-lg font-bold">Export {props.folder}</h2>
       {nothingPrints(props.parts) ? null : <Button variant="ghost" disabled={busy} onClick={props.plate}>Print plate</Button>}

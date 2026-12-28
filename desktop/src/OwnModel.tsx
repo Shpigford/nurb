@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Button, IconButton, PanelStrip } from "@nurb/ui";
+import { Button, IconButton, PanelStrip, useModal } from "@nurb/ui";
 import { credentialStore } from "./platform";
 
 type Source = "ollama" | "lmstudio" | "openrouter" | "server";
@@ -79,6 +79,7 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
 
 /// Where "Your own model" runs and which model it is. Saving checks the model, downloads the runner the first time, and stores the choice.
 export default function OwnModel({ onClose }: { onClose: (saved: boolean) => void }) {
+  const over = useModal<HTMLDivElement>();
   const [setup, setSetup] = useState<Setup | null>(null);
   const [place, setPlace] = useState<Place>("local");
   const [choice, setChoice] = useState<Choice | null>(null);
@@ -161,7 +162,8 @@ export default function OwnModel({ onClose }: { onClose: (saved: boolean) => voi
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/30 p-6"
+      ref={over}
+      className="modal-over fixed inset-0 z-50 flex items-center justify-center bg-scrim/30 p-6"
       onClick={(event) => event.target === event.currentTarget && !saving && onClose(false)}
     >
       <form

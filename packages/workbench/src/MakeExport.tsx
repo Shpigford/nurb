@@ -1,13 +1,13 @@
 import clsx from "clsx"
 import { useEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from "react"
-import { Button, Icon } from "@nurb/ui"
+import { Button, Icon, useModal } from "@nurb/ui"
 import { assembles, exportCnc, exportCutList, exportCutter, exportInstructions, exportLaser, exportOptions, exportOrder, exportProjectFile, fetchOwned, makingOf, unprinted, type ExportOptions, type Owned, type Part } from "./api"
 import { spokenName } from "./cards"
 import { summary } from "./ExportSetup"
 import { PAPER, Warning, curly, focus, usePaper, type Paper } from "./MakeParts"
 import { builtNow, designsOf, useMade, type Plan, type Way } from "./made"
 import { printsSaid } from "./MakeProject"
-import { FileSettings, Suggest, useFocusBack, usePrintSetup, type Editing, type ExportProps } from "./ProjectExport"
+import { FileSettings, Suggest, usePrintSetup, type Editing, type ExportProps } from "./ProjectExport"
 import { browserDestination, filesFor, fileStem, noSlicer, runWork, safeName, signature, type Work } from "./projectFiles"
 import ToolPicture from "./ToolPicture"
 
@@ -40,7 +40,7 @@ function Pick({ children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
 }
 
 export default function MakeExport(props: ExportProps) {
-  const dialog = useRef<HTMLDialogElement>(null)
+  const dialog = useModal()
   const [options, setOptions] = useState<ExportOptions>()
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -51,9 +51,7 @@ export default function MakeExport(props: ExportProps) {
     if (step !== "files") from.current = step
     setStep(next)
   }
-  useFocusBack()
   useEffect(() => {
-    dialog.current?.showModal()
     exportOptions(props.id).then(setOptions).catch((e) => setError(e instanceof Error ? e.message : String(e)))
   }, [props.id])
   useEffect(() => {
@@ -68,7 +66,7 @@ export default function MakeExport(props: ExportProps) {
       if (busy) return
       if (step !== "files") go("files")
       else props.close()
-    }} className="panel m-auto max-h-[calc(100vh-48px)] w-[640px] max-w-[94vw] flex-col overflow-hidden p-0 text-ink backdrop:bg-scrim/50 open:flex">
+    }} className="modal panel m-auto max-h-[calc(100vh-48px)] w-[640px] max-w-[94vw] flex-col overflow-hidden p-0 text-ink backdrop:bg-scrim/50 open:flex">
       <header data-tauri-drag-region={props.dragRegion ? "deep" : undefined} className="mx-5 flex h-[53px] shrink-0 items-center gap-3 border-b border-line-soft">
         {step !== "files" ? (
           <button type="button" data-back disabled={busy} onClick={() => go("files")} className={clsx(quiet, "flex items-center gap-1.5")}>

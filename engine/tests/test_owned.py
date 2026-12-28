@@ -1,6 +1,7 @@
 """What tools and materials a person has: asked once, kept privately, and never read by a build."""
 
 import json
+import re
 import sys
 import threading
 
@@ -8,7 +9,7 @@ import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from nurb import checks, cnc, cutter, db, engine_run, laser, mcp_server, ordered, owned, serve, share, sheets, workshop
+from nurb import checks, cnc, cutter, db, engine_run, laser, mcp_server, ordered, owned, sandbox, serve, share, sheets, workshop
 
 CLIP = """from nurb import *
 
@@ -205,7 +206,7 @@ def test_the_list_stays_out_of_what_every_job_reads_builds_and_shares(conn, proj
     assert not rebuilt and db.latest_ok_run(conn, conn.execute("SELECT id FROM parts").fetchone()["id"])["id"] == before
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS closes files to a build")
+@pytest.mark.skipif(not sandbox.walled(), reason="no walls on this system")
 def test_a_part_cannot_read_the_list_and_still_builds(conn, project):
     owned.add([{"name": "Zebra saw"}])
     assert call(conn, "write_part_source", project_id=project, part_name="clip", source=CLIP)["status"] == "ok"
@@ -222,7 +223,7 @@ def test_cut_lists_can_be_shown_in_the_other_unit(conn):
         owned.set_units("ft")
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS closes files to a build")
+@pytest.mark.skipif(not sandbox.walled(), reason="no walls on this system")
 def test_a_settings_folder_kept_elsewhere_is_closed_too(conn, project, tmp_path):
     """macOS judges the real path, and people keep their settings folder in a dotfiles one."""
     folder = owned._file().parent
@@ -233,7 +234,7 @@ def test_a_settings_folder_kept_elsewhere_is_closed_too(conn, project, tmp_path)
     owned.add([{"name": "Zebra saw"}])
     peek = CLIP.replace("    return Box", f"    raise ValueError(open({str(owned._file())!r}).read())\n    return Box")
     said = mcp_server.dispatch(conn, "write_part_source", {"project_id": project, "part_name": "clip", "source": peek}, "").content[0].text
-    assert "zebra" not in said.lower() and "not permitted" in said.lower()
+    assert "zebra" not in said.lower() and re.search("not permitted|permission denied", said.lower())
 
 
 def test_the_size_a_sheet_is_sold_as_is_not_a_measured_one():
