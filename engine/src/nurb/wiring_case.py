@@ -159,7 +159,7 @@ class _Case:
             out, start = it["arm"].out, boxed
             for k, step in enumerate(steps[boxed:], boxed):
                 into = step.get("lands") and self.on is not None and any(self.inside(self.on, i) > 0.8 for i in self.blocks if self.printed(i))
-                if into or it["servo"] in step["ids"] or any(self.blocked(i, on, step["ways"][i]) and not self.blocked(on, i, out) for i in step["ids"]):
+                if into or step.get("bowl") or it["servo"] in step["ids"] or any(self.blocked(i, on, step["ways"][i]) and not self.blocked(on, i, out) for i in step["ids"]):
                     start = k + 1
             end = next((k for k in range(start, len(steps)) if steps[k].get("lands") or any(self.blocked(on, i, out) for i in steps[k]["ids"])), len(steps))
             if ahead:
@@ -176,7 +176,7 @@ class _Case:
         servo, way, bag = self.name(it["servo"]), arm.points(self.meshes(on), self.table.corners[0]), f"It came in the bag with {self.name(it['servo'])}."
         page = lambda said: {"ids": [], "ways": {}, "page": said}  # noqa: E731
         points = f"It points {way}, exactly as in the picture." if way else "Turn it exactly as in the picture."
-        turn = page({**wiring_words.turned(self.table.map, it["called"], it["at"]), **({"pictures": [(instructions._scene([*(m for i in there for m in self.meshes(i)), *self.power["cable"]]), self.power["eye"], "")]} if self.power and "eye" in self.power else {})})
+        turn = page({**wiring_words.turned(self.table.map, it["called"], it["at"]), **({"pictures": [(instructions._scene([*(m for i in (*there, *self.bowls()) for m in self.meshes(i)), *self.power["cable"]]), self.power["eye"], "")]} if self.power and "eye" in self.power else {})})
         out = page({**{k: v for k, v in self.table._unplug(len(self.table.record["joins"]), None).items()}, "more": "The arm stays where it is now. Never turn it by hand."})
 
         def close(blocks, extra, side):
@@ -495,7 +495,7 @@ class _Case:
         seen = [i for i in case if not ((self.span(i)[0] < at + out * 14).all() and (at + out * 14 < self.span(i)[1]).all())]
         scene = [m for i in (self.boards, *seen, *within) for m in self.meshes(i)]
         eye = max(self.table.corners, key=lambda c: (float(c @ out) > 0.3, abs(way[2]) < 0.5 or c[2] > 0, float(c @ -way)))
-        self.power = {**said, "inside": None, "at": at, "out": out, "eye": eye, "shot": (instructions._scene([*scene, *(m for i in self.turns for m in self.meshes(i)), *_usb(at, out, flat)]), eye),
+        self.power = {**said, "inside": None, "at": at, "out": out, "eye": eye, "shot": (instructions._scene([*scene, *(m for i in (*self.turns, *self.bowls()) for m in self.meshes(i)), *_usb(at, out, flat)]), eye),
                       "cable": _usb(at - out * 9, out, flat)}
 
     def reached(self, board, case):
@@ -670,9 +670,19 @@ class _Case:
             said = f"Hang {what} on {f'the rim of {name}' if re.search(r'pot', name) else name}."
         else:
             said = f"Put {what} on {name}."
+        listed = lambda t: {"uses": [self.things[t]["label"]]} if "label" in self.things[t] else {}  # noqa: E731, its name on the list of what to get
+        # What stands in the box goes in on the table, wherever the box goes then.
+        bowls = [(o, k) for o, k in self.bowls().items() if o in tops and o != t]
         ways = [UP, *(sign * axis for axis in np.eye(3) for sign in (-1, 1))]
-        steps = [self.step([c], f"Fasten {self.name(c)} to the box.", next((way for way in ways if not any(self.blocked(c, j, way) for j in inside)), UP), near=True) for c in clips[:1]]
-        return [*steps, {"ids": [], "ways": {}, "tilt": False, "said": said, "lands": True, "also": [m for m in self.things[t]["meshes"]]}]
+        steps = [self.step([], f"Put {self.name(o)} into {self.name(k)}.", also=list(self.things[o]["meshes"]), bowl=True, **listed(o)) for o, k in bowls]
+        steps += [self.step([c], f"Fasten {self.name(c)} to the box.", next((way for way in ways if not any(self.blocked(c, j, way) for j in inside)), UP), near=True) for c in clips[:1]]
+        return [*steps, {"ids": [], "ways": {}, "tilt": False, "said": said, "lands": True, "also": [m for m in self.things[t]["meshes"]], **listed(t)}]
+
+    def bowls(self):
+        """{what stands in a printed piece, like a bowl in its cradle: that piece}."""
+        from .instructions import DISH
+
+        return {t: k for t in self.things for k in [next((i for i in self.blocks if self.printed(i) and self.inside(t, i) > 0.8), None)] if k is not None and DISH.search(self.things[t]["name"])}
 
     def around(self, rest, carried=False):
         """One step for each piece that goes to a pot or into a glass, or None when one of them goes nowhere."""

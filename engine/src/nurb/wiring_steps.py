@@ -15,7 +15,7 @@ from .circuit import _jumper
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
-from .wiring_picture import check, first_pin, loose, magnets, picture, under_usb, water, way
+from .wiring_picture import check, coin, first_pin, loose, magnets, picture, under_usb, water, way
 
 _kept = {}
 
@@ -181,7 +181,7 @@ class Table:
 
     def before(self, leaves):
         """The steps on the table, as dicts. Cables from outside, like a USB charger's, wait until the end."""
-        out, pushed, power, last = self._named(leaves), set(), False, 0
+        out, pushed, power, last = [*self._coin(), *self._named(leaves)], set(), False, 0
         pin, self.know = self._first_pin(), self._know(leaves)
         every = max((n for n in range(1, len(self.record["joins"]) + 1) if n not in self.map.cords), default=0)
         for n, join in enumerate(self.record["joins"], 1):
@@ -215,9 +215,16 @@ class Table:
         """The code goes on once every wire is in, and before the motor that it runs is tried."""
         name = board_finding.called(self.record["devices"][next(iter(self.record["programs"]))].get("runs"))
         what = "when to water" if any("pump" in device["name"].lower() for device in self.record["devices"].values()) else "what to do"
-        clock = " It also sets the clock, so put the coin battery in first, its + side up. From then on it knows the time without power too. When the clocks change in spring or fall, put the code on again." if any(re.match(r"clock\b", device["name"], re.I) for device in self.record["devices"].values()) else ""
+        clock = " It also sets the clock. From then on it knows the time without power too. When the clocks change in spring or fall, put the code on again." if any(re.match(r"clock\b", device["name"], re.I) for device in self.record["devices"].values()) else ""
         return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}. It’s made for exactly these wires.{self._which()}{clock}", "pictures": [(Boards(self), None, "")], "code": True,
                 "on_paper": f"Plug the {name} into your computer and open this step in nurb. It has the button for that."}
+
+    def _coin(self):
+        """The step for the clock's battery, while the clock is still loose in somebody's hand. Without it the clock is never set."""
+        names = [device["name"] for device in self.record["devices"].values() if "PCF8523" in device["name"]]
+        return [{"text": "Put the coin battery into the clock.",
+                 "more": "Turn the clock over: the metal holder is on its back. Slide the battery in from the edge with the notch. Its side with the + looks at you, like the + on the holder.",
+                 "pictures": [(Alone(coin), None, "")], "uses": [names[0]]}] if names else []
 
     def _which(self):
         """Which of two sockets that lie over each other is the one for USB."""
