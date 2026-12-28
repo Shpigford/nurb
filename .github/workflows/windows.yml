@@ -83,6 +83,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
+        if: matrix.part != 'runtime'
         with:
           node-version: "24"
           cache: npm
@@ -144,18 +145,27 @@ jobs:
           $command = "artifact-signing-cli -e $env:AZURE_SIGNING_ENDPOINT -a $env:AZURE_SIGNING_ACCOUNT -c $env:AZURE_SIGNING_PROFILE -d nurb %1"
           @{ bundle = @{ windows = @{ signCommand = $command } } } | ConvertTo-Json -Depth 4 | Set-Content "$env:RUNNER_TEMP\signing.json"
           "NURB_SIGNING=$env:RUNNER_TEMP\signing.json" >> $env:GITHUB_ENV
-      # Goes on beside the next steps. The installer test finds it done, or waits for it.
-      - name: Start compiling the installer test
+      # The next three steps in one, because what a step started ends with it: the test compiles while its archive is packed.
+      - name: Pack the CAD runtime and compile the test of its installer
         if: matrix.part == 'runtime'
-        working-directory: desktop/src-tauri
         shell: pwsh
-        run: Start-Process cargo -ArgumentList "test --locked --target x86_64-pc-windows-msvc --lib --test windows_process --no-run" -RedirectStandardOutput "$env:RUNNER_TEMP/compile.txt" -RedirectStandardError "$env:RUNNER_TEMP/compile-errors.txt"
+        run: |
+          $log = "$env:RUNNER_TEMP/compile.txt"
+          $compile = Start-Process cargo -PassThru -NoNewWindow -WorkingDirectory desktop/src-tauri -RedirectStandardError $log -ArgumentList "test --locked --target x86_64-pc-windows-msvc --lib --test windows_process --no-run"
+          $handle = $compile.Handle  # without it there is no exit code later
+          ./desktop/scripts/windows-runtime.ps1 -OutputDir "$env:RUNNER_TEMP/cad"
+          ./desktop/scripts/signed-copy.test.ps1 -Signed "$env:RUNNER_TEMP/cad/pinned"
+          ./desktop/scripts/windows-runtime.ps1 -Step pack -OutputDir "$env:RUNNER_TEMP/cad"
+          "Packed at $(Get-Date -Format HH:mm:ss)"
+          $compile.WaitForExit()
+          "Compiled at $(Get-Date -Format HH:mm:ss)"
+          if ($compile.ExitCode) { Get-Content $log; exit $compile.ExitCode }
       - name: Assemble the portable CAD runtime
-        if: matrix.part == 'runtime' || matrix.part == 'all'
+        if: matrix.part == 'all'
         shell: pwsh
         run: ./desktop/scripts/windows-runtime.ps1 -OutputDir "$env:RUNNER_TEMP/cad"
       - name: Check that only our own signatures are reused
-        if: matrix.part == 'runtime' || matrix.part == 'all'
+        if: matrix.part == 'all'
         shell: pwsh
         run: ./desktop/scripts/signed-copy.test.ps1 -Signed "$env:RUNNER_TEMP/cad/pinned"
       # Nothing to sign is the usual case: the pinned release already signed the same files.
@@ -171,7 +181,7 @@ jobs:
           certificate-profile-name: ${{ env.AZURE_SIGNING_PROFILE }}
           files-catalog: ${{ runner.temp }}/cad/unsigned.txt
       - name: Verify and package the CAD runtime
-        if: matrix.part == 'runtime' || matrix.part == 'all'
+        if: matrix.part == 'all'
         shell: pwsh
         run: |
           $release = "${{ needs.plan.outputs.bundle }}" -eq "true"
