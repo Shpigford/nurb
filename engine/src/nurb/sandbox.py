@@ -147,7 +147,12 @@ ALONE = b"""(version 1)
 (deny process-info*)
 (allow process-info* (target self))
 (allow signal (target self))
-"""
+""" + b"".join(
+    # A message to the kernel can hold memory that has no address, where no limit counts it. Nothing in there sends any. Only
+    # messages: without new ports as well, macOS's own malloc crashes once a program has some 80 MB.
+    b"(when (defined? 'MSC_%s_trap) (deny syscall-mach (machtrap-number MSC_%s_trap)))\n" % (name, name)
+    for name in (b"mach_msg", b"mach_msg_overwrite", b"mach_msg2")
+)
 
 
 def confine_alone():

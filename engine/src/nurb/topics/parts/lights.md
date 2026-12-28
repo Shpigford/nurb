@@ -1,4 +1,4 @@
-place: 13
+place: 15
 covers: ten small colored lights in a row, for a night light or a sign
 
 ## Colored lights

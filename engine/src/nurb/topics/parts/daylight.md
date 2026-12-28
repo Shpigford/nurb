@@ -1,4 +1,4 @@
-place: 6
+place: 7
 covers: how bright it is, for something that wakes up in the dark
 
 ## How bright it is

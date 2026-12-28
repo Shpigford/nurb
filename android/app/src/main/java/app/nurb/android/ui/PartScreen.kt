@@ -280,8 +280,11 @@ private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
     Column(drag.fillMaxWidth().clickable(enabled = more) { open = !open }.padding(horizontal = 20.dp).padding(bottom = 10.dp)) {
         Row(Modifier.heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
             Dot(color)
-            Text(if (mixed && part.state == "built" && part.verdict != "fail") "Ready to make" else part.headline, Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (part.size.isNotEmpty()) Text(part.size, Modifier.padding(start = 8.dp), style = numbers(), maxLines = 1)
+            // With large text both don't fit on one line, and the size goes under the words instead of cutting them short.
+            FlowRow(Modifier.padding(start = 10.dp).weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(if (mixed && part.state == "built" && part.verdict != "fail") "Ready to make" else part.headline, Modifier.padding(end = 8.dp).align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium)
+                if (part.size.isNotEmpty()) Text(part.size, Modifier.align(Alignment.CenterVertically), style = numbers())
+            }
             if (more) Icon(Glyph.chevron, (if (open) "Hide" else "Show") + if (findings.isNotEmpty()) " what to fix" else " what you’ll need", Modifier.padding(start = 6.dp).size(20.dp).rotate(if (open) 180f else 0f), tint = palette.muted)
         }
         if (open && more) Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

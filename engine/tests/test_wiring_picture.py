@@ -777,6 +777,12 @@ def test_the_last_step_is_the_one_where_somebody_sees_it_work():
     assert "Watch the first drink." in plant and "Try it." not in plant
 
 
+def test_no_screwdriver_is_looked_for_where_tape_holds():
+    """A strip called "Thick double-sided tape, 60 mm piece" was taken for a screw nobody can reach."""
+    assert all(instructions.TAPE.search(name) for name in ("Double-sided tape", "Thick double-sided tape, 60 mm piece", "Velcro (20 mm)"))
+    assert not any(instructions.TAPE.search(name) for name in ("Tape measure", "M3 × 8 mm screw"))
+
+
 def test_a_screwdriver_needs_a_way_as_wide_as_itself():
     import trimesh
 
@@ -1056,3 +1062,147 @@ def test_a_bowl_goes_into_its_cradle_and_the_box_never_hangs_on_it():
     made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     said = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Noon feeder", lambda n: n.replace("_", " "), hardware=[], wired=wiring_steps.of(made))]
     assert "Put your steel bowl into the cradle." in said and not any("Hang" in s for s in said), said
+
+
+def nearly(a, b, much=2):
+    return abs(np.asarray(a, dtype=int) - np.asarray(b, dtype=int)).max() <= much
+
+
+def small_cables(called="hallway_light", folder="wide"):
+    found = built(HERE / "wired" / folder, called)
+    made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    return found, made
+
+
+def test_the_wires_stay_in_the_picture_while_the_box_fills():
+    found, made = small_cables()
+    table_ = wiring_steps.of(made)
+    steps = instructions.assembly_plan(found["glb_bytes"], "Hallway light", lambda n: n.replace("_", " "), hardware=[], wired=table_)
+    # Every small cable lies in the box, four wires each, from board to board.
+    cables = [n for n, join in enumerate(made["joins"], 1) if "cable" in join and join["kind"] == "plug"]
+    between = [set(it.ends) for it in table_.lies]
+    for n in cables:
+        ends = {d for pair in made["joins"][n - 1]["pairs"] for d, _ in pair}
+        assert between.count(ends) == 4, (ends, between)
+    assert sum("Loop the spare cable beside the board." in (s.get("more") or "") for s in steps) == len(cables)
+
+
+def test_usb_and_the_small_cable_have_a_socket_each_in_every_picture_with_a_usb_cable():
+    """On the screw board the small white socket lies right under the Pico's USB port."""
+    from nurb.wiring_picture import _bounds, under_usb, usb_free
+
+    for folder, name in (("magnet", "freezer_alarm"), ("bowl", "noon_feeder")):
+        _, made = small_cables(name, folder)
+        table_ = wiring_steps.of(made)
+        assert under_usb(table_.map), name
+        seen = usb_free(table_.map)
+        top = next(p for p in seen.places.values() if any(item.kind == "port" for item in p.face.items))
+        x0, _, x1, _ = _bounds(top.out(*q) for item in top.face.items if item.kind == "port" for q in item.points)
+        below = next(p for p in seen.places.values() if "QT SDA" in p.face.pins and p.called in seen.clusters[seen.hub])
+        mine = [w for ws in seen.wires.values() for w in ws for d, p in (w.tail, w.head) if d == below.called and p.startswith("QT")]
+        assert len(mine) == 4, name
+        ends = []
+        for wire in mine:
+            first = wire.tail[0] == below.called
+            end = wire.points[0 if first else -1]
+            assert math.dist(end[:2], below.tip((wire.tail if first else wire.head)[1])) < 0.5, name
+            ends.append(end[0])
+        assert not x0 < sum(ends) / 4 < x1, (name, ends, x0, x1)
+        told = [s for s in table_.before({}) if "code" in s or s.get("check", {}).get("test") == "pressed"]
+        assert told and all("metal socket on top" in s["more"] for s in told)
+        # The step that joins the small cable has no USB in it, and shows the socket where it is.
+        assert under_usb(table_.map) and not under_usb(seen)
+    # A Pico by itself has nothing under its port.
+    plain = wiring_steps.of(small_cables()[1])
+    assert usb_free(plain.map) is plain.map and not any("metal socket" in (s.get("more") or "") for s in plain.before({}))
+
+
+def test_a_loose_wire_is_no_wall_for_a_screwdriver():
+    """It hangs from its board while the screws go in, and somebody bends it aside."""
+    screw = {"way": np.array([0, 0, -1.0]), "mouth": np.zeros(3)}
+    over = wiring_steps._tube([(-10, 0, 9), (0, 0, 9), (10, 0, 9)], 0.75, "#e0382b")
+    solid = (over[0], over[1].copy())
+    solid[1].metadata.clear()
+    assert instructions._shut_off(screw, [solid]) and not instructions._shut_off(screw, [over])
+
+
+def test_a_wire_between_two_things_in_the_box_never_leaves_it():
+    """Also when the design draws one of them its own way, and nobody can tell where its cable starts."""
+    found, made = small_cables("noon_feeder", "bowl")
+    servo = made["devices"]["servo"]
+    servo["face"] = {**servo["face"], "size": [60, 40]}
+    table_ = wiring_steps.of(made)
+    instructions.assembly_plan(found["glb_bytes"], "Noon feeder", lambda n: n.replace("_", " "), hardware=[], wired=table_)
+    assert table_.lies and not any("servo" in it.ends for it in table_.lies)
+
+
+def test_it_is_tried_once_before_the_box_closes_and_once_at_the_end():
+    found, made = small_cables()
+    made = {**made, "programs": made["programs"] or {next(d for d, it in made["devices"].items() if "runs" in it): "glow"}}
+    said = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Hallway light", lambda n: n.replace("_", " "), hardware=[], wired=wiring_steps.of(made))]
+    at = said.index("Try it before you close the box.")
+    assert said[at + 1] == "Unplug USB." and said[at + 2].startswith("Close it") and said[-2] == "Try it.", said
+    # A servo has no arm yet, a pump no water, and a door switch isn't at its door.
+    for folder, name in (("bowl", "noon_feeder"), ("magnet", "freezer_alarm")):
+        found, made = small_cables(name, folder)
+        assert made["programs"], name
+        steps = instructions.assembly_plan(found["glb_bytes"], name, lambda n: n.replace("_", " "), hardware=[], wired=wiring_steps.of(made))
+        assert [s["text"] for s in steps if s["text"].startswith("Try it")] == ["Try it."], name
+    plant = instructions.assembly_plan(built(PICO, "thirsty_plant")["glb_bytes"], "Plant", str.capitalize, hardware=[], wired=wiring_steps.of(record(PICO, "thirsty_plant")))
+    assert not any(s["text"].startswith("Try it") for s in plant)
+
+
+def test_the_magnet_is_drawn_beside_its_switch_and_the_rest_of_the_table_stays():
+    from nurb.wiring_picture import magnets
+
+    found, made = small_cables("freezer_alarm", "magnet")
+    table_ = wiring_steps.of(made)
+    step = next(s for s in table_.before({}) if "magnet" in s["text"])
+    away, near = (shot for shot, *_ in step["pictures"])
+    assert away.magnet == near.magnet and near.small is table_.map and "block without a cable" in step["more"]
+    close, far = magnets(table_.map, near.magnet)
+    others = [p.bounds() for c, p in table_.map.places.items() if c != near.magnet and c not in table_.map.outside]
+    assert not any(a < u and x < c and b < v and y < d for x, y, u, v in (close, far) for a, b, c, d in others)
+    assert not nearly(away.pixels(700, 500), near.pixels(700, 500))
+
+
+def test_what_a_servo_turns_goes_on_its_arm_with_the_servo_in_its_place():
+    found = built(HERE / "wired" / "bowl", "noon_feeder")
+    made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    assert made["devices"]["servo"]["arm"] == {"at": 145, "to": 25, "kind": "two sides", "over": True, "piece": made["devices"]["servo"]["arm"]["piece"]}
+    steps = instructions.assembly_plan(found["glb_bytes"], "Noon feeder", lambda n: n.replace("_", " "), hardware=[], wired=wiring_steps.of(made))
+    said = [s["text"] for s in steps]
+    at = said.index("Turn the servo to its starting position.")
+    assert said[at:at + 5] == [
+        "Turn the servo to its starting position.", "Lay the swing lid over the shaft of the servo.", "Press the arm with two sides onto the shaft.",
+        "Fasten the arm with the smallest screw from the bag of the servo.", "Unplug USB."], said
+    assert steps[at]["turn"] == {"device": "servo", "at": 145} and "points to the front" in steps[at + 1]["more"]
+    # The bowl is under the lid, so it goes in before, and the box is closed by then.
+    assert said.index("Put your steel bowl into the cradle.") < at and next(n for n, words in enumerate(said) if words.startswith("Close it")) < at
+    assert not any(words.startswith("Put the swing lid") for words in said)
+
+
+def test_a_servo_without_a_word_about_its_arm_is_not_finished():
+    made = circuit.clean(json.loads(json.dumps(built(HERE / "wired" / "bowl", "noon_feeder")["stats"]["_circuit"])))
+    looks = {"looks": {"shown": ["Your desk"], "plain": False}}
+    assert not any("servo_arm" in words for words in circuit.unfinished({**made, **looks}))
+    del made["devices"]["servo"]["arm"]
+    assert [words for words in circuit.unfinished({**made, **looks}) if "servo_arm(servo" in words]
+
+
+def test_the_arm_lies_in_the_groove_that_was_cut_for_it():
+    """A lid with a groove across it: the arm turns until it fits, on whichever side it comes from."""
+    import trimesh
+
+    from nurb import wiring_arm
+
+    servo = [("servo", trimesh.creation.box((11.8, 23, 20)).apply_translation((0, 0, -14))), ("shaft", trimesh.creation.cylinder(2.3, 4).apply_translation((0, 0, -2)))]
+    plate, groove = trimesh.creation.box((60, 60, 4)), trimesh.creation.box((5.6, 34, 4))
+    hole = trimesh.creation.cylinder(6.4, 20)
+    for over in (True, False):
+        lid = trimesh.boolean.difference([plate.copy(), groove.copy().apply_translation((0, 0, 2 if over else -2)), hole])
+        lid.apply_translation((0, 0, 0.5 if over else 2.5))
+        arm = wiring_arm.Arm(servo, [("lid", lid)], (0, 0, 1), "two sides", over)
+        low, high = arm.arm()[0][1].bounds
+        assert high[1] - low[1] > 30 > 8 > high[0] - low[0] and abs(arm.high) < 1.5, (over, low, high)
+        assert arm.through and arm.points([("lid", lid)]) is None

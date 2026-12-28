@@ -164,9 +164,9 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
     return { ...common, look: at("in"), line, done: false, ...(updating ? {} : { update: () => void update() }) }
   }
   const away: [string, string] = [states.no_board[0], late && board ? curly(board.says) : states.no_board[1]]
-  if (check.test === "nudge") {
-    // A program that a motor test stopped has to start again too.
-    if (here) tested.current = true
+  if (check.test === "nudge" || check.test === "turn") {
+    // A program that a motor test stopped has to start again too. A servo stays held: see `useServo`.
+    if (here && check.test === "nudge") tested.current = true
     return { ...common, look: at("in"), line: here ? states.ready : away, done: false, skip: !here && late }
   }
   if (found === "works") return { ...common, look: at("water") || at("in"), line: states.works, done: true }

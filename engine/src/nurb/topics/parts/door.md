@@ -1,4 +1,4 @@
-place: 10
+place: 12
 covers: whether a door, a lid or a drawer is open
 
 ## Open or closed

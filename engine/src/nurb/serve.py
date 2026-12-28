@@ -1027,10 +1027,20 @@ def _shown(conn, part, run):
     return run if run["status"] == "ok" else db.latest_ok_run(conn, part["id"])
 
 
+def _wrong_wires(conn, part, record):
+    """What is wrong with the wires for the person. A piece of a bigger design gets its power there."""
+    found = circuit.problems(record)
+    if any(f["rule"] in circuit.FROM_THE_WHOLE for f in found) and circuit.is_piece(conn, part):
+        return [f for f in found if f["rule"] not in circuit.FROM_THE_WHOLE]
+    return found
+
+
 def _page_stats(conn, part, stats):
     """A build's stats as the page reads them, with its electronics checked against the project's programs as they are now."""
     wired = circuit.of_part(conn, part, stats)
+    check = (wired or {}).get("check_first") if stats.get("making") else None
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {}),
+            **({"making": {**stats["making"], "check": check}} if check else {}),
             # Whether there is something to see in its case.
             **({"inside": True} if wired and any("front" in d for d in stats["_circuit"]["devices"].values()) else {})}
 
@@ -1069,7 +1079,7 @@ def _part_build(conn, project_id, part, run):
         "undo": undo and {**undo, "bbox": (was := json.loads(shown["stats"])).get("drawn_bbox") or was.get("bbox")},
         # With the face: the viewer glows the guilty triangles from it.
         # A wrong wire is one too: found before anybody buys a part, and it keeps nobody from printing.
-        "findings": [*findings, *requirements.notices(results), *(circuit.problems(stats["_circuit"]) if ok and stats.get("_circuit") else [])],
+        "findings": [*findings, *requirements.notices(results), *(_wrong_wires(conn, part, stats["_circuit"]) if ok and stats.get("_circuit") else [])],
         **({"requirements": results} if results else {}),
         "stats": _page_stats(conn, part, stats),
         # Measured from the geometry on screen, so it dies with it: a new good build
@@ -3630,7 +3640,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL]
         if bad:
             raise _Miswired(409, bad[0]["message"])  # the words Design has for it
-        return {**weeks.with_dry(told, stats["_circuit"]), "own": all(row["own"] for row in told["programs"])}
+        return {**weeks.with_dry(told, stats["_circuit"]), "own": all(row["own"] for row in told["programs"]), **({"check_first": told["check_first"]} if told.get("check_first") else {})}
 
     def sheets_of(run, *, say=False):
         """The checked cut plan of a build: None when nothing in it is cut from sheet, and False, or
@@ -3679,7 +3689,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn") if step.get(k)},
                 **({"try": step["try"]} if "try" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],
@@ -5636,6 +5646,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
             raise _Refused(400, "wire is a wire's number, and step is first, changed or moving")
         return await on_desk(desk.test, request.path_params["project_id"], wire, "person", step=step, moving=moving, kind=kind)
 
+    async def project_board_turn(request):
+        servo = (await body_of(request)).get("device")
+        if not isinstance(servo, str):
+            raise _Refused(400, "device is the servo's name in the design")
+        return await on_desk(desk.turn, request.path_params["project_id"], servo)
+
+    async def project_board_let_go(request):
+        return await on_desk(desk.let_go)
+
     async def project_board_rest(request):
         return await on_desk(desk.rest)
 
@@ -5744,6 +5763,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/turn", endpoint=answering(project_board_turn), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/let-go", endpoint=answering(project_board_let_go), methods=["POST"]),
         Route("/api/projects/{project_id}/board/rest", endpoint=answering(project_board_rest), methods=["POST"]),
         Route("/api/projects/{project_id}/system", endpoint=answering(project_system)),
         Route("/api/projects/{project_id}/settings", endpoint=answering(project_setting), methods=["POST"]),

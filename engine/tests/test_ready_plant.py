@@ -144,10 +144,10 @@ def test_the_wires_in_the_box_are_shown_and_leave_by_their_own_opening(built):
     lies = inside.in_the_box(record, found["glb_bytes"])
     assert len(lies) == 8, "three to the driver, three to the sensor and two to the pump"
     # The window for the plug is at x -14 and the opening for the cables at 18, both in the wall at y 33.
-    out = [points[-1] for _, points in lies if points[-1][1] > 30]
+    out = [points[-1] for _, points, *_ in lies if points[-1][1] > 30]
     assert len(out) == 5 and all(point[0] > 8 for point in out), out
     # Those through the driver's cable end at the driver, although the design doesn't show that cable.
-    assert sum(points[-1][0] > 0 and points[-1][1] < 15 or points[0][0] > 0 and points[0][1] < 15 and points[-1][1] < 30 for _, points in lies) == 3
+    assert sum(points[-1][0] > 0 and points[-1][1] < 15 or points[0][0] > 0 and points[0][1] < 15 and points[-1][1] < 30 for _, points, *_ in lies) == 3
     steps = instructions.assembly_plan(found["glb_bytes"], "Waterer", str.capitalize, hardware=[], wired=wiring_steps.of(record))
     close = next(s for s in steps if s["text"] == "Close it with the lid.")
     assert [label for *_, label in close["pictures"]] == ["", "How the wires lie in it"]

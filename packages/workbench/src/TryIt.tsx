@@ -48,13 +48,13 @@ export default function TryIt({ desk, circuit, tries, picture, onFault, onAsk }:
   const works = tries[2] !== undefined && heard.slice(1).some(({ state }) => state === tries[2])
   const name = board?.board ?? "board"
   const loose = talks && /wire|plug/.test(heard.at(-1)?.state ?? "") ? signalWire(circuit)?.n : undefined
-  const [big, small] = !tries.length ? ["Do what it’s made for, and see whether it does it.", "This project doesn’t say how to try it."] : tries.map((said) => (circuit.programs[0]?.own ? curly(said) : `“${curly(said)}”`))
+  const [big, small] = !tries.length ? ["Do what it’s made for, and see whether it does it."] : tries.map((said) => (circuit.programs[0]?.own ? curly(said) : `“${curly(said)}”`))
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="relative min-h-[160px] flex-1">{picture}</div>
       <div className="flex shrink-0 flex-col items-center gap-1 text-center">
         <p className="max-w-[560px] text-[20px] leading-7 font-semibold text-balance text-ink">{big}</p>
-        <p className="max-w-[520px] text-[14px] leading-5 text-pretty text-ink-soft">{small}</p>
+        {small ? <p className="max-w-[520px] text-[14px] leading-5 text-pretty text-ink-soft">{small}</p> : null}
       </div>
       <div role="status" className="flex min-h-[76px] shrink-0 flex-col items-center gap-1 text-center">
         {talks && heard.length ? (

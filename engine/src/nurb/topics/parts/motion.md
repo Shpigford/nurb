@@ -1,4 +1,4 @@
-place: 4
+place: 5
 covers: notices that somebody moves, up to 5 m away
 
 ## Somebody moves
