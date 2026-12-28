@@ -79,6 +79,30 @@ def main():
         shutil.copy(next((pathlib.Path(walls.__file__).parent / "starter_parts").glob("name_tag.py")), its[""])
         return its
 
+    def short(what, code, forget, mine, flags=()):
+        try:
+            sid = walls.Identity()
+            if mine:
+                for folder in walls.engine():
+                    walls.share(folder, sid)
+            env = {"SYSTEMROOT": os.environ["SYSTEMROOT"], "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1", "USERPROFILE": str(top), **extra}
+            it = walls.Program([python, "-P", *flags, "-c", code], sid, env, os.environ["SYSTEMROOT"], pipes=True, errors=True)
+            if forget:
+                sid.forget()
+            it.stdin.close()
+            said = []
+            reader = threading.Thread(target=lambda: said.append(it.stdout.read()), daemon=True)
+            reader.start(), reader.join(40)
+            it.kill()
+            print("SHORT", what, "forgotten" if forget else "kept", "own rule" if mine else "shared right", hex(it.wait(5) & 0xFFFFFFFF), (said or [b"HUNG"])[0].decode("utf-8", "replace")[-700:], flush=True)
+        except BaseException as exc:
+            print("SHORT", what, forget, mine, "BROKE", repr(exc), flush=True)
+
+    for mine in (False, True):
+        for forget in (False, True):
+            short("prints", "print(1)", forget, mine)
+            short("imports", "import multiprocessing.connection, numpy; print(2)", forget, mine)
+    short("token", "import ctypes,os; print(os.environ.get('LOCALAPPDATA'), os.listdir(os.path.dirname(os.__file__))[:2])", False, False)
     a, a_sid, ask_a = worker("a")
     b, b_sid, ask_b = worker("b")
     one, two = room("one"), room("two")
