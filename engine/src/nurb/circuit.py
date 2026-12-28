@@ -13,7 +13,7 @@ import json
 import math
 import re
 
-from . import board_book, going_online, moving, own_words, part_face, programs, quotes
+from . import board_book, going_online, moving, own_words, part_face, programs, quotes, sketches
 from .board_book import CODE
 
 FAIL, WARN = "fail", "warn"
@@ -864,7 +864,7 @@ def told(record, code=None, looked=None):
              **({"wire": name} if (name := _jumper(record, join)) else {}), **({"drives": True} if join.get("signal") and _drives(wired, join) else {})}
             for n, join in enumerate(record["joins"], 1)
         ],
-        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **record.get("words", {}).get(d, {}), **(net(record, d) if d in record.get("talks", {}) else {}), **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
+        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **record.get("words", {}).get(d, {}), **(net(record, d) if d in record.get("talks", {}) or sketches.on(record["devices"][d].get("runs")) else {}), **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
         **({"rooms": record["rooms"]} if record.get("rooms") else {}),
         **({"ports": record["ports"]} if record.get("ports") else {}),
         "to_do": unfinished(record),
@@ -887,7 +887,15 @@ def net(record, board):
         kind.get("motor") or MOVES.search(kind["name"]) or any(pin["does"] == "back" for pin in kind["pins"].values()) and not HARMLESS.search(kind["name"])
         for kind in record["devices"].values()
     )
-    return {"talks_to": record.get("talks", {}).get(board, []), "moves": moves, **({"tells": tells} if (tells := record.get("tells", {}).get(board)) else {})}
+    motors = _motors(record, board) if sketches.on(record["devices"].get(board, {}).get("runs")) else []
+    return {"talks_to": record.get("talks", {}).get(board, []), "moves": moves, **({"tells": tells} if (tells := record.get("tells", {}).get(board)) else {}), **({"motors": motors} if motors else {})}
+
+
+def _motors(record, board):
+    """The signals of this board that switch a motor."""
+    w = _Wired(record)
+    turns = {w.pins[x]["code"] for s, it in w.pins.items() if it["does"] in ("switch", "bridge") and any(map(w.motor, w.on(s, "back", "need"))) for x in w.turned_by(s) if x[0] == board}
+    return sorted(signal for signal, pin in _signals(w, record["programs"], lambda *a: None)[board].items() if pin in turns)
 
 
 ACTS = re.compile(r"\b(servo|motor|pump|fan|buzzer|beeper|lights|relay|solenoid)\b", re.I)

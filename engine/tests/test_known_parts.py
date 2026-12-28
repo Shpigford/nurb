@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from nurb import Box, assembly, board_book, board_finding, circuit, color, guide, known_parts, moving, needed, part_face, quotes, wiring_words
+from nurb import Box, assembly, board_arduino, board_book, board_finding, circuit, color, guide, known_parts, moving, needed, part_face, quotes, wiring_words
 from nurb.wiring_map import Map
 from nurb.electronics import back, chain, component, device, ground, known, need, pad, plug, runs, supply, true_shape, wire
 
@@ -139,6 +139,7 @@ def test_too_many_strong_ones_on_a_cable_are_said():
 def _with_what_drives(monkeypatch):
     """What is still closed for people is held to the same."""
     monkeypatch.setattr(moving, "OPEN", True)
+    monkeypatch.setattr(board_arduino, "OPEN", True)
 
 
 @pytest.mark.parametrize("name", sorted(known_parts.KNOWN))
@@ -176,7 +177,7 @@ def test_every_page_is_for_a_part_and_every_part_has_its_program():
     assert all((READY / one / f"{one}.py").is_file() for ones in code.values() for one in ones)
     said = {name for _, body in pages.values() for name in re.findall(r'known\("(\w+)"', body)}
     assert said == set(known_parts.KNOWN)
-    assert len(guide.topic_text("electronics-parts")) < 5400 and all(len(body) < 2500 for _, body in pages.values())
+    assert len(guide.topic_text("electronics-parts")) < 5500 and all(len(body) < 2500 for _, body in pages.values())
 
 
 def test_a_page_is_read_by_itself_or_with_others():
@@ -351,7 +352,7 @@ def test_a_design_says_what_it_does_not_need_after_all():
 
 
 def test_every_part_to_buy_has_a_price_and_is_found_by_its_number():
-    assert set(known_parts.KNOWN) - set(known_parts.PRICES) == {"motor", "clue", "charger"}, "no fixed price, sold out, and from the house"
+    assert set(known_parts.KNOWN) - set(known_parts.PRICES) == {"motor", "clue", "charger", "uno", "nano"}, "no fixed price, sold out, from the house, and only for who has one"
     assert {number: known_parts.by_number()[number] for number in ("24474", "17261", "3894", "5189", "5190", "0193")} == {"24474": "beeper", "17261": "cable_to_sockets", "3894": "driver_cable", "5189": "clock", "5190": "co2", "0193": "soil"}
 
 
@@ -455,7 +456,7 @@ FEATHER = "adafruit_feather_rp2040"
 
 def test_every_board_a_program_goes_on_is_a_part_that_says_what_is_not_known():
     for kind, book in board_book.BOARDS.items():
-        if "why_not" in book or book["tried"]:
+        if "why_not" in book or book["tried"] or kind in known_parts.BY_HAND:
             continue
         record = known(kind).record
         assert circuit.clean({"devices": {"board": record}, "joins": [], "programs": {}})["devices"]["board"]["runs"] == kind

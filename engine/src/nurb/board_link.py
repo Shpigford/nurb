@@ -109,7 +109,7 @@ def wants(conn, project, device=None):
                 out["color"] = ((record or {}).get("devices", {}).get(out["device"], {}).get("face") or {}).get("color")
             if name not in code:
                 return {**out, "blocked": f"The program {name} isn't written yet."}
-            goes = consent.bundle(conn, project, name, signals)
+            goes = consent.bundle(conn, project, name, signals, out["board"])
             files = {path: text.encode() for path, text in goes["files"].items()}
             wrong = _wrong(told, program, code, out["board"])
             out["code"] = {rows[one]["id"]: rows[one]["current_revision_id"] for one in programs.group(name, code)}
@@ -127,9 +127,11 @@ def wants(conn, project, device=None):
 def _wrong(told, program, code, board):
     """What keeps this code off the board, in a sentence, or None. The keyboard is a question for the person, and consent asks it.
     A maker's page that says something else today is for who designs it: the wires on the desk are the same as yesterday."""
-    from . import programs
+    from . import programs, sketches
 
-    found = programs.check(program["code"], code, program["signals"], board, program.get("talks_to", ()), program.get("moves", False), program.get("tells"))
+    found = programs.check(program["code"], code, program["signals"], board, program.get("talks_to", ()), program.get("moves", False), program.get("tells"), program.get("motors", ()))
+    if sketches.on(board):
+        found.append({"severity": "fail", "rule": "not_yet", "plain": f"nurb can't put a program on an {board_finding.called(board)} yet."})
     return next((f["plain"] for f in (*told["findings"], *found) if f["severity"] == "fail" and f["rule"] not in ("acts_as_keyboard", "not_in_source")), None)
 
 
@@ -670,7 +672,7 @@ class Desk:
             if program is None:
                 raise Trouble("no_program", "This design has no program for a board.")
             try:
-                consent.give(conn, project, program["name"], program["signals"], shown)
+                consent.give(conn, project, program["name"], program["signals"], shown, program["board"])
             except ValueError as wrong:
                 raise Trouble("ask", str(wrong)) from None
 
@@ -1154,7 +1156,7 @@ class Desk:
             return None
         from . import programs, sandbox
 
-        code = {path.removesuffix(".py"): text.decode() for path, text in program["files"].items()}
+        code = {path.rpartition(".")[0]: text.decode() for path, text in program["files"].items()}
         return {"hash": program["hash"], "walled": sandbox.walled(), "can": programs.can(code, told["devices"] if told else [], program["talks_to"]), "code": [{"name": n, "text": t} for n, t in code.items() if n != programs.WIRING]}
 
     def picture(self, project, device=None):

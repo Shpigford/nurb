@@ -177,17 +177,24 @@ def _record(kind, it, now, modules):
     return out
 
 
+def _more():
+    """The boards that take programs in Arduino's language, once they are open."""
+    from . import board_arduino
+
+    return board_arduino.BOARDS if board_arduino.OPEN else {}
+
+
 class _Book(Mapping):
     """{id: record}, read when somebody first asks."""
 
     def __getitem__(self, kind):
-        return _read()[kind]
+        return more[kind] if kind in (more := _more()) else _read()[kind]
 
     def __iter__(self):
-        return iter(_read())
+        return iter([*_read(), *_more()])
 
     def __len__(self):
-        return len(_read())
+        return len(_read()) + len(_more())
 
 
 BOARDS = _Book()

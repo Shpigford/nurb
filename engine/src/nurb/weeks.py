@@ -23,7 +23,7 @@ import tempfile
 import threading
 import time
 
-from . import board_book, circuit, consent, crew, db, going_online, programs
+from . import board_book, circuit, consent, crew, db, going_online, programs, sketches
 from .platform_support import patiently
 from .week_run import LEFT
 
@@ -310,7 +310,7 @@ def plan(record, board):
                             motors[hung] = w.devices[hung].get("pumps", 0)
     if not motors and not online:
         return None
-    if "why_not" in board_book.BOARDS.get(runs, {"why_not": ""}):
+    if "why_not" in board_book.BOARDS.get(runs, {"why_not": ""}) or sketches.on(runs):
         raise ValueError(f"nurb can't pretend to be {w.devices[board]['name']} yet")
     names = board_book.names(runs)
     if gone := [name for name in pins if name not in names]:
@@ -386,7 +386,7 @@ def may_run(conn, project_id, name, signals):
     """(the files to run, None), or (None, why nurb doesn't): "yes" when the person has to say yes to them first, "elsewhere"
     when it was written on another computer and this one has no walls to run it in, or holds no program to its memory."""
     said = consent.bundle(conn, project_id, name, signals)
-    files = {path.removesuffix(".py"): text for path, text in said["files"].items()}
+    files = {path.rpartition(".")[0]: text for path, text in said["files"].items()}
     if not _ours(conn, project_id, {one: text for one, text in files.items() if one != programs.WIRING}) and not (sys.platform == "darwin" and held()):
         return None, "elsewhere"  # first, because no yes changes that
     if said["ask"]:

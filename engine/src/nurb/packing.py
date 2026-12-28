@@ -28,6 +28,7 @@ from . import (
     project_pages,
     published,
     share,
+    sketches,
 )
 from .project_files import Refused
 
@@ -175,6 +176,9 @@ def gather(conn, part, run):
             raise Refused(str(refused)) from None
     except (ValueError, SyntaxError) as why:
         raise Refused(str(why)) from None
+    # What a published project holds is agreed with the site, and an Arduino's program isn't in there yet.
+    if any(sketches.is_one(one["source"]) for one in whole.get("programs") or ()):
+        raise Refused("nurb can't publish a project with a program for an Arduino yet.")
     glb = run["glb"]
     with engine_run.store_released():
         gathered = _gathered(design, whole, fixed, glb)
