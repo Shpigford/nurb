@@ -4,7 +4,8 @@
 - Still while the USB cable goes to a computer, and until the next press once it is out.
 - Never longer than about 3 seconds without 1 second of rest: a motor that is stuck gets hot, and nothing on it notices.
 - When the program hangs, the watchdog ends it within a second, and then it stands still.
-- The first run of new code goes at half speed and is over after 20 seconds. The press after that is for full speed.
+- The first run of new code starts gently, gets a little stronger every 2 seconds up to a limit, and is over after 20 seconds.
+  The press after that is for full speed.
 """
 import time
 
@@ -17,17 +18,20 @@ import watchdog
 
 import wiring
 
-MOST = 0.6                      # of the power there is
+# Of the power there is. The motor nurb knows turns from 3 volts on at the latest, with nothing on it, and four rechargeable
+# cells give 4.4 to 5.2. Under less than that it may only hum, so no speed is less than LEAST.
+LEAST, MOST = 0.45, 0.9
 LONGEST, REST = 1.9, 1.1        # seconds. With the watchdog's one it is never more than 3
 SOFT = 0.3                      # seconds from still to full
-FIRST, SLOW = 20, 0.5           # seconds of the first run, and how much of its speed
+FIRST = 20                      # seconds of the first run
+LEVELS, EACH = (0.45, 0.55, 0.65, 0.75), 2      # the most power in it, and seconds of driving at each
 NEW = getattr(wiring, "NEW", None)              # four bytes from nurb: which code this is
 _PLACE = slice(len(microcontroller.nvm) - 20, len(microcontroller.nvm) - 16)    # and here stays which one had its first run
 
 
 def _ends(side):
     names = [name[:-2] for name in dir(wiring) if side in name.split("_") and name.endswith("_A")]
-    # Slow enough that a motor feels each push, or it only hums at half speed.
+    # Slow enough that a motor feels each push, or it only hums at little power.
     return [[pwmio.PWMOut(getattr(wiring, name + end), frequency=500, duty_cycle=0) for end in ("_A", "_B")] for name in names]
 
 
@@ -38,7 +42,7 @@ _dog = microcontroller.watchdog
 _now = [0.0, 0.0]               # how fast each side turns now, from -1 to 1
 _awake, _up, _seen = False, False, 0
 _on, _last, _worked, _rests = False, 0, 0, 0
-_first = None                   # when the first run began to move
+_first, _drove = None, 0        # when the first run began to move, and how long it has driven
 
 
 def _new():
@@ -50,7 +54,8 @@ _slow = _new()
 
 def _turn(side, speed):
     _now[side] = speed
-    power = int(65535 * MOST * (SLOW if _slow else 1) * abs(speed))
+    most = LEVELS[min(int(_drove / EACH), len(LEVELS) - 1)] if _slow else MOST
+    power = int(65535 * (LEAST + (most - LEAST) * abs(speed))) if speed else 0
     for ahead, back in _sides[side]:
         on, off = (ahead, back) if speed > 0 else (back, ahead)
         off.duty_cycle = 0
@@ -96,12 +101,12 @@ def awake():
 
 
 def first_run():
-    """Whether this is the slow run after new code."""
+    """Whether this is the careful run after new code."""
     return _slow
 
 
 def _step(left, right):
-    global _on, _last, _worked, _rests, _first
+    global _on, _last, _worked, _rests, _first, _drove
     now = time.monotonic()
     if not awake() or now < _rests:
         stop()
@@ -111,6 +116,7 @@ def _step(left, right):
         return True
     if _on:
         _worked += now - _last
+        _drove += now - _last
         if _worked >= LONGEST:
             stop()
             _rests = now + REST
@@ -120,7 +126,7 @@ def _step(left, right):
         if now - _last >= REST:
             _worked = 0
         if _slow and _first is None:
-            _first = now
+            _first, _drove = now, 0
         _dog.timeout = 1
         _dog.mode = watchdog.WatchDogMode.RESET
         _on, more = True, 0.1
