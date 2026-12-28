@@ -1,98 +1,202 @@
-"""The parts an agent copies when it can't look one up: the same as the plant's, and good together."""
+"""The bought parts an agent takes by name: right by themselves, and good together on both boards."""
 
+import itertools
 import pathlib
 import re
 
 import pytest
 
-from nurb import board_finding, circuit, guide, part_face, quotes
-from nurb.builder import to_glb  # noqa: F401  the kernel, for device()
+from nurb import Box, assembly, board_finding, circuit, color, guide, known_parts, needed, part_face, quotes
+from nurb.electronics import back, chain, component, device, ground, known, need, pad, plug, runs, supply, true_shape, wire
 
+READY = pathlib.Path(guide.__file__).parent / "ready"
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant" / "parts_used.py"
+ON_CABLE = ("air", "beeper", "button", "daylight", "distance", "knob", "lights", "motion", "scale", "screen", "shaking")
+OWN_WIRES = ("door", "servo", "fan", "soil")
+FINE = {"peak"}  # what a small motor asks for in the moment it starts
+CLUES_OWN = {0x1C, 0x39, 0x44, 0x6A, 0x77}  # what already answers on a CLUE's cable
 
 
-@pytest.fixture
-def parts(monkeypatch):
+@pytest.fixture(autouse=True)
+def on(monkeypatch):
     monkeypatch.setenv("NURB_ELECTRONICS", "1")
-    names = {}
-    exec(re.search(r"```python\n(.*?)```", guide.topic_text("electronics-parts"), re.S)[1], names)  # noqa: S102
-    return names
 
 
-def test_they_are_the_plants_own(parts):
+def found(design, but=FINE):
+    record = circuit.clean(design()._nurb_scene.circuit)
+    return [f"{f['severity']} {f['rule']}: {f['plain']}" for f in circuit.check(record)["findings"] if f["rule"] not in but]
+
+
+def together(board, names):
+    """These parts on this board, wired as their pages say."""
+    @assembly
+    def thing():
+        made = {name: device(known(name), Box(20, 5, 20), called=name) for name in names}
+        out, one = list(made.values()), device(known(board), Box(21, 2, 51), called="board")
+        out.append(one)
+        own = [name for name in names if name in OWN_WIRES]
+        at, first = lambda pin: (one, pin), one
+        if board == "pico" and own:
+            first = device(known("screws"), Box(43, 10, 52), called="screws")
+            out.append(first)
+            at = lambda pin: (first, f"{pin} screw")  # noqa: E731
+        if cabled := [made[name] for name in names if name in ON_CABLE]:
+            chain(*((one, first) if first is not one else (one,)), *cabled)
+        elif first is not one:
+            chain(one, first)
+        if "scale" in names:
+            cell = device(known("load_cell"), Box(75, 12.7, 12.7), called="cell")
+            out.append(cell)
+            for color, pin in (("red", "E+"), ("black", "E-"), ("white", "A-"), ("green", "A+")):
+                wire((cell, color), (made["scale"], pin), color)
+        if "door" in names:
+            wire((made["door"], "A"), at("GP14" if board == "pico" else "0"), "white", signal="door")
+            wire((made["door"], "B"), at("GND"), "white")
+        if "soil" in names:
+            for a, b, color in (("VCC", "3V3", "red"), ("GND", "GND", "black")):
+                wire((made["soil"], a), at(b if board == "pico" or b == "GND" else "3V"), color)
+            wire((made["soil"], "AOUT"), at("GP26" if board == "pico" else "1"), "blue", signal="soil")
+        if "servo" in names:
+            cable = device(known("servo_cable"), called="servo_cable")
+            plug(cable, made["servo"], {"black plug": "brown", "red plug": "red", "white plug": "yellow"})
+            wire((cable, "red"), at("VSYS"), "red")
+            wire((cable, "black"), at("GND"), "black")
+            wire((cable, "white"), at("GP16"), "white", signal="servo")
+        if "fan" in names:
+            cable, driver = device(known("driver_cable"), called="driver_cable"), device(known("driver"), Box(25, 5, 18), called="driver")
+            out.append(driver)
+            plug(cable, driver, {"red plug": "VIN", "black plug": "GND", "white plug": "SIG"})
+            for color, pin in (("red", "VSYS"), ("black", "GND"), ("white", "GP15")):
+                wire((cable, color), at(pin), color)
+            wire((made["fan"], "red"), (driver, "OUT+"), "red")
+            wire((made["fan"], "black"), (driver, "OUT-"), "black")
+        plug(device(known("charger"), called="charger"), one, {"USB": "USB", "GND": "USB GND"})
+        runs(one, "main")
+        return out
+
+    return thing
+
+
+def can(board, names):
+    return board == "pico" or not {"servo", "fan"} & set(names)      # a CLUE has no 5 V
+
+
+@pytest.mark.parametrize("board", ["pico", "clue"])
+@pytest.mark.parametrize("many", [1, 2])
+def test_each_one_and_every_two_go_together_without_a_finding(board, many):
+    wrong = {names: said for names in itertools.combinations((*ON_CABLE, *OWN_WIRES), many) if can(board, names) and (said := found(together(board, names)))}
+    assert wrong == {}
+
+
+@pytest.mark.parametrize("names", [
+    ("motion", "daylight", "lights"), ("shaking", "beeper", "button"), ("air", "screen", "beeper"), ("door", "beeper", "lights"), ("distance", "screen", "button"),
+    ("knob", "screen", "beeper"), ("scale", "screen", "button"), ("servo", "door", "button"), ("air", "fan", "screen"), ("button", "beeper", "lights"), ("soil", "servo", "screen"),
+])
+@pytest.mark.parametrize("board", ["pico", "clue"])
+def test_three_that_people_wish_for_go_together_without_a_finding(board, names):
+    if can(board, names):
+        assert found(together(board, names)) == []
+
+
+def test_too_many_strong_ones_on_a_cable_are_said():
+    three = ("button", "motion", "beeper")
+    assert found(together("pico", three)) == []
+    assert all("pulls_too_hard" in one for one in found(together("clue", three)))
+    assert all("pulls_too_hard" in one for one in found(together("pico", (*three, "lights"))))
+
+
+@pytest.mark.parametrize("name", sorted(known_parts.KNOWN))
+def test_each_part_is_whole(name):
+    record = known(name).record
+    assert [pin for pin, it in record["pins"].items() if "end" not in it] == [], "how is it held?"
+    assert quotes.check({"devices": {name: record}}) == []
+    face = part_face.of(record)
+    assert face.wrong == []
+    if "face" in record:
+        assert set(record["pins"]) - {"USB", "USB GND", "VSYS", "GND", "GP4", "GP5", "3V3", *(p for p in record["pins"] if p in known_parts.USED)} <= set(face.pins)
+
+
+def test_no_two_answer_to_one_number_and_none_to_a_clues_own():
+    numbers = [known(name).record["address"] for name in ON_CABLE]
+    assert len(set(numbers)) == len(numbers) and not CLUES_OWN & set(numbers)
+
+
+@pytest.mark.parametrize("name", [n for n in sorted(known_parts.KNOWN) if n not in ("cable", "cable_to_sockets", "charger", "servo_cable", "driver_cable")])
+def test_its_true_shape_is_one_solid_as_big_as_its_face(name):
+    kind = known(name)
+    shape, (w, h) = true_shape(kind), kind.record["face"]["size"]
+    size = shape.bounding_box().size
+    assert len(shape.solids()) == 1 and shape.is_valid
+    assert abs(size.X - w) < 0.05 and abs(size.Y - h) < 0.05
+    assert color.coloring(shape) is not None
+
+
+def test_every_page_is_for_a_part_and_every_part_has_its_program():
+    pages = guide.parts()
+    code = {name: set(re.findall(r'save_code\(name="(\w+)"', body)) for name, (_, body) in pages.items()}
+    assert {name for name in ON_CABLE if code[name] != {name}} == set()
+    assert all((READY / one / f"{one}.py").is_file() for ones in code.values() for one in ones)
+    said = {name for _, body in pages.values() for name in re.findall(r'known\("(\w+)"', body)}
+    assert said == set(known_parts.KNOWN)
+    assert len(guide.topic_text("electronics-parts")) < 5000 and all(len(body) < 2500 for _, body in pages.values())
+
+
+def test_a_page_is_read_by_itself_or_with_others():
+    text = guide.topic_text("electronics-parts/motion, air")
+    assert "Somebody moves" in text and "in a freezer" in text and "servo" not in text
+    with pytest.raises(LookupError, match="no page for lamp"):
+        guide.topic_text("electronics-parts/lamp")
+
+
+def test_what_the_pages_say_of_a_program_is_there():
+    for name, (_, body) in guide.parts().items():
+        for module, function in re.findall(r"`(\w+)\.(\w+)\(", body):
+            if (path := READY / module / f"{module}.py").is_file():
+                assert re.search(rf"^def {function}\(", path.read_text(encoding="utf-8"), re.M), f"{name}: {module}.{function}"
+
+
+def test_the_list_on_the_stage_takes_its_picture_from_a_name():
+    [thing], wrong = needed.checked([{"name": "Motion sensor", "note": "SparkFun SEN-17374", "where": "get", "known": "motion"}], [], False, [])
+    assert thing["face"]["name"] == "Motion sensor" and wrong == []
+    with pytest.raises(needed.Refused, match="doesn't know a part called 'lamp'"):
+        needed.checked([{"name": "Lamp", "note": "A lamp", "where": "get", "known": "lamp"}], [], False, [])
+
+
+def test_the_plants_parts_are_the_same_here():
     plant = {}
     exec(PLANT.read_text(encoding="utf-8"), plant)  # noqa: S102
-    # The plant doesn't say yet how its pins are held, so the plug's own ground is only here.
-    bare = lambda kind: {**kind.record, "pins": {p: {k: v for k, v in it.items() if k != "end"} for p, it in kind.record["pins"].items() if p != "USB GND"}}  # noqa: E731
-    for name, there in (("CLUE", "CLUE"), ("BUCKAROO", "BUCKAROO"), ("PUMP_3V", "PUMP"), ("SOIL", "SOIL")):
-        assert {**bare(parts[name]), "name": None} == {**bare(plant[there]), "name": None}, name
+    # The plant doesn't say yet how its pins are held, and doesn't use the small plugs.
+    pins = lambda kind, only: {p: {k: v for k, v in it.items() if k != "end"} for p, it in kind.record["pins"].items() if p in only}  # noqa: E731
+    for name, there in (("clue", "CLUE"), ("buckaroo", "BUCKAROO"), ("pump_3v", "PUMP")):
+        only = plant[there].record["pins"]
+        assert pins(known(name), only) == pins(plant[there], only), name
 
 
-def test_every_pin_says_how_it_is_held_and_every_number_is_quoted(parts):
-    kinds = {name: kind.record for name, kind in parts.items() if hasattr(kind, "record")}
-    assert [f"{name}.{pin}" for name, kind in kinds.items() for pin, it in kind["pins"].items() if "end" not in it and pin != "BAT"] == []
-    assert quotes.check({"devices": kinds}) == []
+def test_every_board_among_them_is_one_nurb_loads():
+    for name in ("pico", "pico_on_batteries", "clue"):
+        assert "why_not" not in board_finding.BOARDS[known(name).record["runs"]]
 
 
-def test_every_board_among_them_is_one_nurb_loads(parts):
-    for name in ("PICO", "CLUE"):
-        assert "why_not" not in board_finding.BOARDS[parts[name].record["runs"]]
-
-
-def test_every_pin_with_a_wire_is_on_its_face(parts):
-    for name in ("PICO", "DRIVER", "MOTOR", "PUMP", "PUMP_3V", "SOIL", "CLUE", "BUCKAROO"):
-        record = parts[name].record
-        face = part_face.of(record)
-        assert set(record["pins"]) - {"USB", "USB GND", "VSYS", "BAT", "GND"} <= set(face.pins), name
-
-
-def test_a_pico_waters_a_plant_with_them_and_no_check_fails(parts):
-    from nurb import Box, assembly
-    from nurb.electronics import device, plug, runs, wire
-
+@pytest.mark.parametrize("board", ["pico", "clue"])
+def test_batteries_feed_it(board):
     @assembly
-    def plant():
-        pico, driver, pump, soil = (device(parts[n], Box(20, 5, 20), called=n.lower()) for n in ("PICO", "DRIVER", "PUMP", "SOIL"))
-        cable = device(parts["DRIVER_CABLE"], called="cable")
-        plug(cable, driver, {"red plug": "VIN", "black plug": "GND", "white plug": "SIG"})
-        charger = device(parts["CHARGER"], called="charger")
-        for a, b, color in (((soil, "VCC"), (pico, "3V3"), "red"), ((soil, "GND"), (pico, "GND"), "black"), ((cable, "red"), (pico, "VSYS"), "red"),
-                            ((cable, "black"), (pico, "GND"), "black"), ((pump, "red"), (driver, "OUT+"), "red"), ((pump, "black"), (driver, "OUT-"), "black")):
-            wire(a, b, color)
-        wire((soil, "AOUT"), (pico, "GP26"), "yellow", signal="soil")
-        wire((cable, "white"), (pico, "GP15"), "white")
-        plug(charger, pico, {"USB": "USB", "GND": "USB GND"})
-        runs(pico, "thirsty")
-        return [pico, driver, pump, soil]
+    def alone():
+        air = device(known("air"), Box(25, 2, 18), called="air")
+        if board == "clue":
+            one, power = device(known("clue"), Box(51, 5, 42), called="board"), device(known("batteries"), Box(48, 18, 78), called="power")
+            plug(power, one, {"red": "BAT", "black": "BAT GND"})
+            chain(one, air)
+            return [one, power, air]
+        one, screws, power = device(known("pico_on_batteries"), Box(21, 2, 51), called="board"), device(known("screws"), Box(43, 10, 52), called="screws"), device(known("batteries_with_wires"), Box(63, 20, 77), called="power")
+        wire((power, "red"), (screws, "VSYS screw"), "red")
+        wire((power, "black"), (screws, "GND screw"), "black")
+        chain(one, screws, air)
+        return [one, screws, power, air]
 
-    found = circuit.check(circuit.clean(plant()._nurb_scene.circuit))["findings"]
-    assert [f["plain"] for f in found if f["severity"] == "fail"] == []
+    assert found(alone) == []
 
 
-def test_the_small_motor_runs_from_the_same_board(parts):
-    from nurb import Box, assembly
-    from nurb.electronics import device, plug, runs, wire
-
-    @assembly
-    def fan():
-        pico, driver, motor = (device(parts[n], Box(20, 5, 20), called=n.lower()) for n in ("PICO", "DRIVER", "MOTOR"))
-        cable = device(parts["DRIVER_CABLE"], called="cable")
-        plug(cable, driver, {"red plug": "VIN", "black plug": "GND", "white plug": "SIG"})
-        charger = device(parts["CHARGER"], called="charger")
-        for a, b in (((cable, "red"), (pico, "VSYS")), ((cable, "black"), (pico, "GND")), ((motor, "red"), (driver, "OUT+")), ((motor, "black"), (driver, "OUT-")), ((cable, "white"), (pico, "GP15"))):
-            wire(a, b, "red")
-        plug(charger, pico, {"USB": "USB", "GND": "USB GND"})
-        runs(pico, "fan")
-        return [pico, driver, motor]
-
-    found = circuit.check(circuit.clean(fan()._nurb_scene.circuit))["findings"]
-    assert [f["plain"] for f in found if f["severity"] == "fail"] == []
-
-
-def test_a_plain_button_switches_a_motor_the_way_the_guide_says(parts):
-    from nurb import Box, assembly
-    from nurb.electronics import back, component, device, ground, need, pad, supply, wire
-
+def test_a_plain_button_switches_a_motor_the_way_the_guide_says():
     here = [("made up", "printed on it")]
     button = component("Button that stays in", pins={"1": pad(), "2": pad()}, same=[("1", "2")], sources=here)
     motor = component("Motor", pins={"red": need(low=3.0, high=6.0, takes=250, peak=500), "black": back()}, motor=True, always=True, sources=here)
@@ -106,24 +210,44 @@ def test_a_plain_button_switches_a_motor_the_way_the_guide_says(parts):
         wire((spins, "black"), (cells, "black"), "black")
         return [cells, press, spins]
 
-    assert circuit.check(circuit.clean(fan()._nurb_scene.circuit))["findings"] == []
+    assert found(fan, but=set()) == []
 
 
-def test_a_clue_waters_a_plant_with_them_and_no_check_fails(parts):
-    from nurb import Box, assembly
-    from nurb.electronics import device, plug, runs, wire
+def test_a_part_it_does_not_know_is_refused_with_the_names():
+    with pytest.raises(ValueError, match="doesn't know a part called 'lamp'.*motion"):
+        known("lamp")
+    with pytest.raises(ValueError, match="1, 5, 10 or 20"):
+        known("load_cell", kg=3)
 
-    @assembly
-    def plant():
-        clue, board, pump, soil = (device(parts[n], Box(20, 5, 20), called=n.lower()) for n in ("CLUE", "BUCKAROO", "PUMP_3V", "SOIL"))
-        charger = device(parts["CHARGER"], called="charger")
-        plug(clue, board, {p: p for p in ("0", "1", "2", "3V", "GND")})
-        for a, b in (((soil, "VCC"), (clue, "3V")), ((soil, "GND"), (clue, "GND")), ((pump, "red"), (board, "MOTOR+")), ((pump, "black"), (board, "MOTOR-"))):
-            wire(a, b, "red")
-        wire((soil, "AOUT"), (clue, "1"), "yellow", signal="soil")
-        plug(charger, clue, {"USB": "USB", "GND": "USB GND"})
-        runs(clue, "thirsty")
-        return [clue, board, pump, soil]
 
-    found = circuit.check(circuit.clean(plant()._nurb_scene.circuit))["findings"]
-    assert [f["plain"] for f in found if f["severity"] == "fail"] == []
+def test_the_steps_call_each_thing_by_what_it_is_and_the_screw_board_goes_in_with_its_pico():
+    from nurb import wiring_words
+    from nurb.wiring_map import Map
+
+    record = circuit.clean(together("pico", ("servo", "air", "beeper"))()._nurb_scene.circuit)
+    map_ = Map(record)
+    say = lambda n: wiring_words.title(map_, n)  # noqa: E731
+    assert [say(n) for n in range(1, 4)] == [
+        "Push the Pico onto the screw board.", "Connect the screw board and the temperature sensor with a small 4-pin cable.", "Connect the temperature sensor and the buzzer with a small 4-pin cable."]
+    assert "cable_1" not in map_.places, "a cable from plug to plug is no board"
+    assert set(map_.clusters[map_.hub]) == {"board", "screws"}
+    red = next(n for n, join in enumerate(record["joins"], 1) if join.get("color") == "red")
+    assert "the second hole from the top, marked VS" in say(red)
+
+
+def test_a_hole_nobody_uses_still_counts():
+    """The scale board has two for a second load cell, and somebody with a green wire in the hand counts from the left."""
+    from nurb import wiring_words
+    from nurb.wiring_map import Map
+
+    record = circuit.clean(together("pico", ("scale",))()._nurb_scene.circuit)
+    said = {join["color"]: wiring_words.title(Map(record), n) for n, join in enumerate(record["joins"], 1) if join["pairs"][0][0][0] == "cell"}
+    assert "third hole from the left, marked A+" in said["green"] and "first hole from the right, marked E+" in said["red"]
+
+
+@pytest.mark.parametrize("name, at, first", [("air", "left", "GND"), ("air", "right", "SCL"), ("shaking", "top", "SCL"), ("shaking", "bottom", "GND"), ("screws", "top", "SCL"), ("clue", "top", "GND")])
+def test_the_small_plugs_wires_lie_as_in_the_makers_board_files(name, at, first):
+    w, h = known(name).record["face"]["size"]
+    plugs = [p for p in known(name).record["face"]["pieces"] if p["piece"] == "plug" and "QT GND" in p["names"]]
+    [plug_] = [p for p in plugs if {"left": p["at"][0] < 2, "right": p["at"][0] > w - 8, "top": p["at"][1] < 2 < h / 2, "bottom": p["at"][1] > h - 8}[at]]
+    assert plug_["names"][0] == f"QT {first}"

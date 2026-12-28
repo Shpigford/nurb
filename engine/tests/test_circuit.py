@@ -270,7 +270,7 @@ def test_a_signal_has_to_be_strong_enough():
     assert said(io(2.5, code="board.D1")) == said(io(3.3, code="board.D1")) == []
 
 
-@pytest.mark.parametrize("ohms, found", [((10000,), []), ((10000,) * 9, []), ((2200, 1500, 4700), ["pulls_too_hard"]), ((1e6,), ["pulls_too_little"])])
+@pytest.mark.parametrize("ohms, found", [((10000,), []), ((10000,) * 9, []), ((2200, 2200, 2200), []), ((2200, 1500, 2200), ["pulls_too_hard"]), ((1e6,), ["pulls_too_little"])])
 def test_what_pulls_a_bus_up(ohms, found):
     chip = lambda n, r: component("Chip", {"V": need(3.3, takes=1), "G": ground(), "SDA": io(3.3, bus="i2c.sda", pulls_up=r, pulls_to="V")}, HERE, address=n)  # noqa: E731
     things = {"a": FIVE, "pico": PICO, **{f"c{n}": chip(n, r) for n, r in enumerate(ohms)}}

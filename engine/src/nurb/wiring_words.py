@@ -107,8 +107,9 @@ def hole(map_, end):
     if place.kind(pin) not in ("clamp", "terminal") or len(row) < 2 or any(set(row) <= set(pair) for pair in device.get("either", ())):
         return None
     down = place.face.outs[pin][0] != 0  # the holes lie one under the other
-    row = sorted(row, key=lambda p: place.face.pins[p][1 if down else 0])
-    i, count = row.index(pin), len(row)
+    # A hole that the design doesn't use is still one that somebody counts.
+    row = sorted([(place.face.pins[p], p, None) for p in row] + [(at, None, says) for at, says in place.face.others.get(place.face.rows[pin], ())], key=lambda it: it[0][1 if down else 0])
+    i, count = next(i for i, (_, p, _) in enumerate(row) if p == pin), len(row)
     first, last = ("upper", "lower") if down else ("left", "right")
     if count == 2:
         which = (first, last)[i]
@@ -118,7 +119,7 @@ def hole(map_, end):
         near, side = (i, "top" if down else "left") if i < count - 1 - i else (count - 1 - i, "bottom" if down else "right")
         which = f"{ORDER[near]} hole from the {side}" if near < 3 else f"hole number {i + 1} from the {'top' if down else 'left'}"
     which += "" if "hole" in which else " hole"
-    names = [printed(map_, (called, p)) for p in row]
+    names = [printed(map_, (called, p)) if p else says for _, p, says in row]
     return f"the {which}, marked {names[i]}" if names.count(names[i]) == 1 else f"the {which} of {names[i]}"
 
 
@@ -131,6 +132,9 @@ def title(map_, n):
     join = map_.record["joins"][n - 1]
     if n in map_.cords:
         return f"Plug the {spoken(map_, map_.cords[n][1])} into the {spoken(map_, map_.cords[n][0])}."
+    if "cable" in join:
+        (a, _), (b, _) = join["pairs"][0]
+        return f"Connect the {spoken(map_, a)} and the {spoken(map_, b)} with a {_small(short(map_.record['devices'][join['cable']]['name']))}."
     if n in map_.docked:
         plug, into = map_.docked[n]
         return f"Push the {spoken(map_, plug)}’s plug into the {spoken(map_, into)}."
@@ -197,6 +201,9 @@ def sentence(map_, n):
         loose = f" Not tight yet: {number(later) if later < posts else 'all'} of them get{'s' if later == 1 else ''} a wire." if later else ""
         own = next((d for d in map_.stacked[n] if any("screw" in what.lower() for what, _ in map_.record["devices"][d].get("comes_with", ()))), None)
         return f"Put in the {number(posts)} screws{f' that came with the {spoken(map_, own)}' if own else ''}.{loose}"
+    if "cable" in join and not how:
+        free = [spoken(map_, d) for d, p in join["pairs"][0] if map_.record["devices"][d]["pins"][p].get("count", 1) > 1]
+        return "Either end goes into either one." + (f" On the {free[0]} both sockets do the same." if len(free) == 1 else " Both sockets on a board do the same." if free else "")
     wires = _wires(map_, n)
     if not wires or len(wires) > 1:
         return how
@@ -342,18 +349,14 @@ def know(map_, tube=False):
     swims = [*map(name, pumps), *(["the tube"] if tube and pumps else [])]
     dry = [name(d) for d, it in devices.items() if d not in (*pumps, *tips) and d not in map_.outside and "piece" in it and cable(it) is None]
     wet = [f"{_big(_listed(swims))} belong{'s' if len(swims) == 1 else ''} in the water."] if swims else []
-    wet += [f"{_big(name(tip))} may be wet {'up to its white line' if marked(map_.places[tip].face) else 'at its tip, and never where its cable is'}." for tip in tips]
+    wet += [f"{_big(name(tip))} may be wet {'up to its white line, the dashed one in the picture' if marked(map_.places[tip].face) else 'at its tip, and never where its cable is'}." for tip in tips]
     notes = [{"title": "What may get wet?", "text": " ".join([*wet, f"{_big(_listed([*dry, 'all plugs']))} stay dry, because water can break them."])}]
     if map_.outside:
         notes[0]["text"] += " The charger stays up at the wall outlet."
     if did := record.get("ran_dry"):
         many = did["tries"]
-        board = next(iter(record["programs"]))
-        # The buttons are the board's own, or those of something that is wired to it.
-        pressed = next((d for d, it in devices.items() if any(p["does"] == "out" and p.get("volts") == 0 for p in it["pins"].values())), board)
-        then = {"nothing": "Fill the glass, and it goes on.", "power": "Fill the glass, unplug USB and plug it in again, and it goes on.", "button": f"Fill the glass and press a button on {name(pressed)}, and it goes on."}
         notes.append({"title": "What if the glass runs dry while you’re away?", "text": " ".join(filter(None, [
-            f"The pump stops by itself after {number(many)} short {'tries that bring' if many > 1 else 'try that brings'} no water, {_seconds(did['seconds'])} in all. Then it waits for you.", then.get(did.get("then"))]))})
+            f"The pump stops by itself after {number(many)} short {'tries that bring' if many > 1 else 'try that brings'} no water, {_seconds(did['seconds'])} in all. Then it waits for you.", again(map_)]))})
     battery = [name(d) for d, it in devices.items() if re.search(r"\bbatter", it["name"], re.I)]
     if len(map_.outside) == 1 and not battery:
         notes.append({"title": "How do I stop it?", "text": f"Pull out the USB cable. {'The pump stops' if pumps else 'It is off'} at once, because nothing else gives it power." if any("usb" in devices[d]["name"].lower() for d in map_.outside) else f"Unplug {name(next(iter(map_.outside)))}. Nothing else gives it power."})
@@ -480,6 +483,21 @@ def held(map_, n):
 
 def _seconds(value):
     return f"{round(value)} second{'' if round(value) == 1 else 's'}"
+
+
+def again(map_):
+    """What starts a pump again that stopped at an empty glass, as it did in the pretend week, or nothing."""
+    devices, board = map_.record["devices"], next(iter(map_.record["programs"]), None)
+    # The buttons are the board's own, or those of something that is wired to it.
+    pressed = next((d for d, it in devices.items() if any(p["does"] == "out" and p.get("volts") == 0 for p in it["pins"].values())), board)
+    how = map_.record.get("ran_dry", {}).get("then")
+    return {"nothing": "Fill the glass, and it goes on.", "power": "Fill the glass, unplug USB and plug it in again, and it goes on."}.get(how, f"Fill the glass and press a button on the {spoken(map_, pressed)}, and it goes on." if how else "")
+
+
+def watch(map_, board, record):
+    """The step with the first drink. On paper it says when to look, and the page follows the board."""
+    return {"text": "Watch the first drink.", "more": f"Wipe up any drops first. Then plug the USB cable of the {spoken(map_, board)} into your computer once more, so that nurb can show you what it does.",
+            "on_paper": " ".join(filter(None, [begins(record), "The pump hums for a moment, and water runs through the tube."]))}
 
 
 def begins(record):

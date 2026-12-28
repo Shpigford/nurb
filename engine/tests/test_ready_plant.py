@@ -4,10 +4,11 @@ import json
 import pathlib
 import re
 
+import numpy as np
 import pytest
 from test_weeks import job
 
-from nurb import circuit, db, engine_run, guide, instructions, mcp_server, programs, weeks, wiring_steps
+from nurb import circuit, db, engine_run, guide, inside, instructions, mcp_server, programs, weeks, wiring_steps
 
 READY = pathlib.Path(guide.__file__).parent / "ready"
 EXAMPLES = pathlib.Path(__file__).parents[1] / "examples" / "electronics"
@@ -29,7 +30,6 @@ def code(topic):
 def built(tmp_path_factory):
     folder = tmp_path_factory.mktemp("plant")
     (folder / "parts").mkdir()
-    (folder / "parts_used.py").write_text(code("electronics-parts"))
     (folder / "parts" / "basil_waterer.py").write_text(code("electronics-plant"))
     (folder / "parts" / "box.py").write_text(BOX.format(name="box", high=44, color="#f2b632", less=" - Pos(0, 0, 2.4) * extrude(RectangleRounded(width - 4.8, depth - 4.8, 11.6), 44) - Pos(-14, 33, 8) * Box(15, 12, 12) - Pos(18, 33, 34) * Box(16, 12, 24)"))
     (folder / "parts" / "lid.py").write_text(BOX.format(name="lid", high=2.4, color="#f7efe0", less=""))
@@ -96,7 +96,7 @@ def test_a_beginner_hears_of_pins_and_water_before_the_first_of_each(built):
     # What nobody saw the code do isn't said of it.
     unknown = " ".join(n["text"] for s in plan() for n in s.get("notes", ()))
     assert "by itself" not in unknown
-    assert steps[-2]["more"].endswith("the first drink comes after about 11 minutes.")
+    assert steps[-3]["text"] == "Watch the first drink." and "the first drink comes after about 11 minutes." in steps[-3]["on_paper"]
     assert "Hold the Pico as in the picture, its pins and their names towards you and its USB socket at the top." in steps[pin + 1]["more"]
     # The pump is in its cup, although the driver is in between.
     cup = steps[said.index("Try the pump in a cup of water.")]
@@ -130,7 +130,7 @@ def test_an_agent_takes_a_program_with_all_it_needs(tmp_path, monkeypatch):
     assert not write("watering", "PULSE = 1\n").is_error
     said = write("waterer")
     assert said.is_error and "its own watering" in said.content[0].text
-    assert "thirsty and waterer" in write("robot").content[0].text
+    assert "thirsty, waterer" in write("robot").content[0].text
     conn.close()
 
 
@@ -138,3 +138,20 @@ def test_what_is_missing_is_said_after_every_build():
     found = engine_run._build_in_process(pathlib.Path(__file__).parent / "wired" / "boxed", "waterer", {}, defer_render=True)
     said = circuit.brief(circuit.told(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))))
     assert any("potted_plant" in line for line in said["not_ready"]) and any("no color" in line for line in said["not_ready"]) and "before_you_answer" in said
+
+
+def test_the_wires_in_the_box_are_shown_and_leave_by_their_own_opening(built):
+    found, record = built
+    lies = inside.in_the_box(record, found["glb_bytes"])
+    assert len(lies) == 8, "three to the driver, three to the sensor and two to the pump"
+    # The window for the plug is at x -14 and the opening for the cables at 18, both in the wall at y 33.
+    out = [points[-1] for _, points in lies if points[-1][1] > 30]
+    assert len(out) == 5 and all(point[0] > 8 for point in out), out
+    # Those through the driver's cable end at the driver, although the design doesn't show that cable.
+    assert sum(points[-1][0] > 0 and points[-1][1] < 15 or points[0][0] > 0 and points[0][1] < 15 and points[-1][1] < 30 for _, points in lies) == 3
+    steps = instructions.assembly_plan(found["glb_bytes"], "Waterer", str.capitalize, hardware=[], wired=wiring_steps.of(record))
+    close = next(s for s in steps if s["text"] == "Close it with the lid.")
+    assert [label for *_, label in close["pictures"]] == ["", "How the wires lie in it"]
+    # And everything on the first page has its picture, also what the design doesn't show.
+    assert {name.split(",")[0] for _, _, name in steps[0]["things"]} >= {"Raspberry Pi Pico H", "Motor driver", "Cable for the motor driver", "USB charger", "Jumper wire", "Small screwdriver"}
+    assert all(np.ptp(np.asarray(instructions.picture(steps[0], n, 240, 180))) > 100 for n in range(len(steps[0]["pictures"]), len(steps[0]["pictures"]) + len(steps[0]["things"])))

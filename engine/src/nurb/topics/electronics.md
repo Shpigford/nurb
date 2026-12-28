@@ -7,10 +7,12 @@ The wires are part of the assembly's source, and nurb checks them after every bu
 
 A new wish starts with `read_guide(topic="electronics-start")`: what to say first, and which parts to choose.
 
+**Parts nurb knows come first,** by name, with cables and tried programs: `known("motion")`, `chain(pico, motion, lights)`. `read_guide(topic="electronics-parts")` lists them. `component()` is for the rest.
+
 **Say no, and name what to use instead:** mains wiring (a finished USB charger, a smart plug), loose lithium cells and homemade packs (a power bank, a holder for AA or AAA), and anything somebody's safety hangs on. Start from USB power.
 
 ```python
-# parts_used.py, a shared file: what each bought thing is
+# only for a part nurb doesn't know, in parts_used.py, a shared file
 from nurb.electronics import *
 
 CLUE = component("Adafruit CLUE (4500)", pins={
@@ -34,13 +36,13 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 ### What a thing is
 
-- **Look up every number and link where you read it:** the maker's page or datasheet, never memory. What you can't find, leave out and name in `unsure`. **When you can't look anything up, or a number is missing, take a part from `read_guide(topic="electronics-parts")`.** They have theirs. Of two numbers for one thing, write the worse one.
+- **Look up every number and link where you read it:** the maker's page or datasheet, never memory. What you can't find, leave out and name in `unsure`. Of two numbers, write the worse one.
 - **Quote the words with the number in them, copied letter by letter,** as the third part of the source. nurb opens the link and looks for them. `source_closed`: take the maker's datasheet instead. What is printed on the thing has no link: `("5 V, 2.5 A", "printed on the charger")`.
 - A pin's name is the one printed on the thing, `"3V"`. `code=` is what code calls it, and `label=` what is printed when the name differs. `face` is its picture: `read_guide(topic="part-faces")`.
 - A buck or boost is `converter=True`. A board's 3V pin gives well under its regulator's maximum. `io(3.3, high=5.5)` gives 3.3 V and survives 5.5. For I2C and serial add `bus="i2c.sda"`, `"i2c.scl"`, `"uart.tx"` or `"uart.rx"`, and the component's `address`.
 - **5 V on a pin of a 3.3 V board breaks it.** A sensor fed with 5 V often gives 5 V on its signal, and most I2C boards pull their wires up to whatever feeds them. Write what comes out at the voltage you feed it, say where its pull-ups go, `pulls_up=10000, pulls_to="VIN"`, and feed it from 3.3 V when it can live on that.
 - **Say how each pin is held:** `end="pin"`, `"socket"`, `"block"` (several sockets in one housing: each takes a jumper wire), `"hole"` (to be soldered), `"screw"`, `"clamp"`, `"bare"`, or a plug's kind like `"usb-c"`. Choose parts nobody has to solder. A cable with two different ends is a thing of its own, all `pad()`. `count=8` when a board has eight of a pin.
-- A motor, pump or lamp is `need` and `back`, with `motor=True` for a coil and `always=True` for a fan that may just run. A driver's output is `switch(200, by="2")`, where `by` is the pin that turns it on, and `diode=True` when it has one. `reads=` on that pin is the lowest voltage it notices. Few makers say what a motor draws as it starts: take the driver its maker sells for it, `proven=[(the motor's name, link)]`.
+- A motor, pump or lamp is `need` and `back`, with `motor=True` for a coil and `always=True` for a fan that may just run. A driver's output is `switch(200, by="2")`, where `by` is the pin that turns it on, and `diode=True` when it has one. `reads=` on that pin is the lowest voltage it notices. `proven=[(the motor's name, link)]` is a driver its maker sells for that motor.
 - A button a board reads is `{"A": out(0), "B": ground()}`. One that switches a motor by itself is two `pad()`, joined by `same`, and the motor is `always=True`. An LED with its resistor is one thing, `need` and `back`.
 
 ### What is joined

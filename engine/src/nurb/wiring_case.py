@@ -150,10 +150,21 @@ class _Case:
         tucked = [i for i in self.blocks if i not in line and self.device(i) and not self.cable(i) and (self.span(i)[0] > low - 1).all() and (self.span(i)[1] < high + 1).all()]
         steps += [self.step([i], f"Put {self.name(i)} into {self.name(hold)}.", way) for i in tucked]
         self.port(hold, shuts, [i for i in line if i != self.boards], way, near)
-        kept = "Its wires stay on, although the pictures leave them out." if not hang and through is None else ""
+        self.table.lies = [tube for tube in self.table.lies if ((at := tube[1].vertices[:24].mean(axis=0)) > near[0] - 2).all() and (at < near[1] + 2).all()]
+        steps[-1]["then"] = [*steps[-1].get("then", []), *self.table.lies]  # from here on the wires are seen, all of them in their places
+        kept = "Its wires stay on." if not hang and through is None else ""
         port = f"The end with its USB socket goes to the opening for the plug." if self.power and self.power["inside"] is None else ""
         if words := " ".join(filter(None, [steps[1].get("more", ""), port if len(self.blocks[self.boards]["leaves"]) == 1 else "", kept])):
             steps[1]["more"] = words
+        # A look straight in, to hold beside the real one, where the wires lie on the open side.
+        front = [float(mesh.vertices.mean(axis=0) @ way) for _, mesh in self.table.lies]
+        look_in = []
+        if front and np.mean(front) > float(self.span(self.boards).mean(axis=0) @ way):
+            from . import instructions
+
+            seen = [m for i in (hold, self.boards, *tucked) for m in [*self.meshes(i), *(face for p in self.blocks[i]["leaves"] for face in self.table.faces.get(p, ()))]]
+            lean = np.array([0, -0.3, 0]) if abs(way[2]) > 0.5 else UP * 0.25  # not quite straight, so that the box still looks like one
+            look_in = [(instructions._scene([*seen, *self.table.lies]), tuple(way + lean), "How the wires lie in it")]
         for n, i in enumerate(shuts):
             if self.power and self.power["inside"] == i:
                 steps.append({"ids": [], "ways": {}, "tilt": False, "said": f"Push the USB cable through {self.name(i)} and plug it into {self.power['board']}.", "more": "Its other end stays unplugged for now.",
@@ -163,6 +174,8 @@ class _Case:
                 how["looks"] = self.hanging(through, way)
             if self.power and self.power["inside"] == i and self.power["cable"]:
                 how["looks"] = {**how.get("looks", {}), "usb": self.power["cable"]}
+            if n == 0 and look_in:
+                how["beside"] = look_in
             steps.append(self.step([i], f"Close it with {self.name(i)}." if n == 0 else f"Put {self.name(i)} on {self.name(shuts[n - 1])}.", way, **how))
         if through and through not in shuts:
             i, how = through, {"more": f"{cables[:1].upper()}{cables[1:]} come{'s' if many < 2 else ''} out through the {'gap' if many < 2 else 'gaps'} at {'its edge' if many < 2 else 'its edges'}. No wire may sit under the rim."}
@@ -299,7 +312,9 @@ class _Case:
         """Give each thing outside the box that is wired to the boards, and whose cable nobody drew, a cable out of the box's opening."""
         hub = self.table.map.clusters[self.table.map.hub]
         drawn = [self.device(i) for i in self.blocks if self.cable(i)]
-        far = [i for i in self.blocks if i not in inside and (d := self.device(i)) and d not in drawn and d not in hub and any(d in (pair[0][0], pair[1][0]) for join in self.table.record["joins"] if join["kind"] == "wire" for pair in join["pairs"])]
+        boxed = {*hub, *(self.device(i) for i in inside)}  # a pump on a driver that lies outside has no cable to the box
+        far = [i for i in self.blocks if i not in inside and (d := self.device(i)) and d not in drawn and d not in hub
+               and any(d in ends and ends & boxed for join in self.table.record["joins"] if join["kind"] == "wire" for pair in join["pairs"] for ends in [{pair[0][0], pair[1][0]}])]
         if self.exit is not None or not far or (found := self.way_out(case, near)) is None:
             return
         self.exit, way = found
@@ -439,6 +454,8 @@ class _Case:
     def rise(self, i, place):
         """How far above its place a thing is drawn that goes into the glass or the earth: just over it, with room for an arrow."""
         into = next((t for t in place if not WATER.search(self.things[t]["name"]) and self.device(i) and (EARTH.search(self.things[t]["name"]) and self.touch(i, t) or self.inside(i, t) > 0.9)), None)
+        if into is not None and not EARTH.search(self.things[into]["name"]):
+            self.table.rim = float(self.span(into)[1][2])
         return None if into is None else float(self.span(into)[1][2] - self.span(i)[0][2] + 40)
 
     def hangs(self, cable):
@@ -544,6 +561,31 @@ def _usb(at, out, flat):
         rows.append((f"color-{color[1:]}-0", block))
     end = at + out * 23
     return [*rows, _tube(_curve([end - out, end + out * 14, end + out * 34 - UP * 10, end + out * 48 - UP * 40]), 1.9, "#4A525C")]
+
+
+def stream(tube, pump, rim):
+    """The middle of a tube as points, from the pump to its other end: the way the water goes. Without what lies in the glass."""
+    import trimesh
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+
+    whole = trimesh.util.concatenate([mesh for _, mesh in tube])
+    whole.merge_vertices(digits_vertex=3)
+    at, (a, b) = np.asarray(whole.vertices), np.asarray(whole.edges_unique).T
+    net = coo_matrix((np.linalg.norm(at[a] - at[b], axis=1), (a, b)), shape=(len(at),) * 2)
+    far = dijkstra(net, directed=False, indices=0)
+    end = int(np.argmax(np.where(np.isfinite(far), far, -1)))
+    far = dijkstra(net, directed=False, indices=end)
+    bins = (np.where(np.isfinite(far), far, 0) / 4).astype(int)
+    points = np.array([at[bins == n].mean(axis=0) for n in range(1, bins.max()) if (bins == n).any()])
+    if len(points) < 3:
+        return points[:0]
+    points = np.array([points[max(0, n - 2):n + 3].mean(axis=0) for n in range(len(points))])
+    middle = np.mean(_span(pump), axis=0)
+    if np.linalg.norm(points[-1] - middle) < np.linalg.norm(points[0] - middle):
+        points = points[::-1]
+    over = np.flatnonzero(points[:, 2] > rim)
+    return points[over[0]:] if len(over) else points
 
 
 def _down(span, rise):

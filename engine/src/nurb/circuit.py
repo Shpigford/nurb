@@ -44,7 +44,10 @@ SLACK = 0.05  # V
 UNSAID = 250  # mA kept free for a board whose own use nobody says
 A_PIN = 10  # mA asked of a pin whose own limit nobody says: an LED, and nothing bigger
 EFFICIENT = 0.85  # of the power that goes into a converter comes out
-FEWEST_OHMS, MOST_OHMS = 1000, 20000  # all that pulls one I2C wire up, together
+# All that pulls one I2C wire up, together. Against 700 ohms at 3.3 V a chip has to pull 4 to 5 mA to hold the wire down. By the
+# bus's specification one for its faster mode carries 6 mA at 0.6 V, and everything under 0.3 of the supply, here 1 V, counts as low:
+# https://www.nxp.com/docs/en/user-guide/UM10204.pdf, in the table of the SDA and SCL stages.
+FEWEST_OHMS, MOST_OHMS = 700, 20000
 WARM = 0.5  # W a small regulator turns into heat for what is wired to it, when its maker gives no limit
 STARTS = 5  # times its running current, for a motor whose start nobody measured
 
@@ -174,7 +177,9 @@ def clean(record):
             **{k: text(it[k]) for k in ("color", "how", "through", "through_piece") if it.get(k)},
             **({"signal": called(it["signal"])} if it.get("signal") else {}),
             **({"signals": names_of(it["signals"], it["pairs"])} if it.get("signals") else {}),
+            **({"cable": it["cable"]} if it.get("cable") else {}),  # what is bought to join them, with a plug at both ends
         })
+    need(all(join.get("cable", next(iter(devices), None)) in devices for join in joins))
     programs = {name: called(code) for name, code in record["programs"].items()}
     need(all(name in devices for name in programs))
     most = record.get("most", {})
@@ -825,10 +830,10 @@ def of_project(conn, project_id):
 
 # For an agent, beside a finding it may have no way to look up: how to go on, so no project ends there.
 WAYS_OUT = {
-    "current_unknown": "Can't look it up? Take a part that has its number. read_guide(topic=\"electronics-parts\") has a pump, a small motor, a motor driver and boards to copy. If the person owns this one, ask what is printed on it, and design with the known one meanwhile.",
+    "current_unknown": "Can't look it up? Take a part that has its number. read_guide(topic=\"electronics-parts\") has pumps, a small motor, a fan, a servo, sensors and boards by name. If the person owns this one, ask what is printed on it, and design with the known one meanwhile.",
     "peak": "For one small pump or motor this is fine as it is, and no reason for a second supply: take a charger of 2.4 A or more, and start it softly, over half a second, with pwmio.",
-    "peak_unknown": "The driver in read_guide(topic=\"electronics-parts\") carries 1500 mA, five times what a motor of 300 mA draws.",
-    "other_board": "Take a Pico, or a CLUE if they have one: read_guide(topic=\"electronics-parts\") has both.",
+    "peak_unknown": "known(\"driver\") carries 1500 mA, five times what a motor of 300 mA draws.",
+    "other_board": "Take a Pico, or a CLUE if they have one: known(\"pico\") or known(\"clue\").",
 }
 NOTE = (
     "This is checked apart from the print: `passed` above says nothing about it. Fix every fail in the source, with another part "
