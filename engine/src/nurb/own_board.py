@@ -23,8 +23,8 @@ NOT_YET = "nurb can't make a circuit board of your own yet"
 
 THICK = 1.6
 CORNER = 2.0
-SCREW, INSET, HOLE = "M2.5", 3.5, 2.7  # one in each corner
-HEAD = 3.2  # from the middle of a screw to where something else may begin
+SCREW, INSET, HOLE = "M2.5", 2.9, 2.7  # one in each corner
+HEAD = 3.8  # from the middle of a screw to where something else may begin: a post for an insert is 7 mm thick, and 1 mm stays free round it
 OVER = footprints.SOCKET + footprints.SPACER  # from the board to the underside of the Pico
 LEFT, BELOW = 1.0, INSET + HEAD  # where the Pico begins: its plug at the edge, and room for the screws below it
 MOST = 150.0
