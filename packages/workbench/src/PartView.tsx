@@ -103,6 +103,7 @@ import { RevisionCompare } from "./RevisionCompare"
 import { HistoryMenu, RevisionBanner, restoreSaid, useRevisionHistory } from "./History"
 import { ShareMenu } from "./Share"
 import { useLive } from "./live"
+import type { Mark } from "./mine"
 import { progressLine, useProgress } from "./progress"
 import { ShowPointer, foundThere, useFollowing, useShownFrame } from "./following"
 import { activity } from "./activity"
@@ -339,6 +340,7 @@ export default function PartView({
   onCopyText,
   onOpenLink,
   publish,
+  marks,
   onStartFrom,
 }: {
   project: Project | null
@@ -426,6 +428,8 @@ export default function PartView({
   onCopyText?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
   publish?: PublishView
+  /** Which designs others can see on nurb.app, by id. */
+  marks?: Record<string, Mark>
 }) {
   const projectId = project?.id ?? null
   const [localPartHidden, setLocalPartHidden] = useState(conversationHidden)
@@ -2120,6 +2124,7 @@ export default function PartView({
             <FolderOverview
               key={project.id}
               folder={project.name}
+              marks={marks}
               exportProps={{
                 dragRegion,
                 suggest: onSuggestExportSettings, choose: onChooseExportFolder, save, manage: onManagePrinters,

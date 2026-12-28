@@ -105,15 +105,16 @@ def test_what_was_asked_for_last_comes_first(conn, robot, work):
     assert work.done == ["car 1", "pet 1", "cart 1"]
 
 
-def test_a_look_that_fails_ends_the_wait(conn, robot, monkeypatch):
+@pytest.mark.parametrize("why, says", [(instructions.Nothing("there is nothing here to put together"), []), (StopIteration(), ["not_looked"]), (ValueError("operands could not be broadcast"), ["not_looked"])])
+def test_a_look_that_fails_ends_the_wait_and_is_never_silent(conn, robot, monkeypatch, why, says):
     def broken(*_):
-        raise ValueError("there is nothing here to put together")
+        raise why
 
     monkeypatch.setattr(reach, "shut", broken)
     car = robot("car", 1)
     reach.looked(conn, *car)
     reach.wait(car[0]["id"])
-    assert reach.looked(conn, *car) == ([], [])
+    assert [one["rule"] for one in reach.looked(conn, *car)[0]] == says and set(says) <= set(circuit.WAYS_OUT)
 
 
 def test_read_findings_waits_and_lets_the_others_work_meanwhile(conn, robot, work, monkeypatch):
@@ -177,3 +178,31 @@ def test_only_a_piece_that_changed_is_measured_again(monkeypatch):
     first = near(10.5)
     assert abs(first - 0.5) < 1e-3 and near(10.5) == first and len(measured) == 1
     assert near(10.1) < first and len(measured) == 2, "it moved"
+
+
+@pytest.mark.parametrize("over", [True, False])
+def test_a_case_that_a_servo_turns_is_closed_on_the_table_and_then_goes_onto_the_shaft(over):
+    """A robot's head with its eyes in it. Assemble answered with an error, and the check said nothing."""
+    found = engine_run._build_in_process(ENGINE / "tests" / "wired" / "turned", "lookout", {"over": over}, defer_render=True)
+    assert found["error"] is None, found["error"]
+    record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    plan = instructions.assembly_plan(found["glb_bytes"], "Lookout", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))
+    said = [step["text"] for step in plan]
+    at = [next(n for n, text in enumerate(said) if text.startswith(words)) for words in (
+        "Take the lookout head, its open side", "Put the distance sensor into the lookout head", "Close it with the lookout back. Fasten it with 2", "Take the lookout lid",
+        *(("Lay the lookout head over the shaft", "Press the arm") if over else ("Press the arm", "Fasten the arm", "Unplug USB", "Put the lookout head over the arm")))]
+    hat = said.index("Put the lookout hat on the lookout head.")
+    unplugged = [n for n, text in enumerate(said) if text == "Unplug USB."][-1]
+    if not over:
+        at[-2] = unplugged  # the first one is on the table, with the wires
+    assert at == sorted(at) and hat > max(*at, unplugged), said
+    assert "Nothing holds the distance sensor in the lookout head: it can slide about or fall out." in [one["plain"] for one in reach.shut(found["glb_bytes"], [], record)[0]]
+
+
+def test_a_clip_that_is_a_small_case_goes_onto_the_box_closed():
+    found = engine_run._build_in_process(ENGINE / "tests" / "wired" / "clipcase", "desk_button", {}, defer_render=True)
+    assert found["error"] is None, found["error"]
+    record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    said = [step["text"] for step in instructions.assembly_plan(found["glb_bytes"], "Desk button", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))]
+    at = [said.index(text) for text in ("Put the button board into the clip case.", "Close it with the clip cover. Fasten it with 2 Phillips pan-head self-tapping screws.", "Close it with the lid.", "Fasten the clip case to the box.", "Clip the box onto the edge of your desk.")]
+    assert at == sorted(at), said

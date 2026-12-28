@@ -24,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import urllib.parse
 import uuid
 from dataclasses import dataclass
@@ -1285,7 +1286,7 @@ def _to_make(conn, part, build, shown):
     return {"makes": True} if makes else {}
 
 
-def _part_entry(conn, project_id, part, grouping=({}, {})):
+def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
     """One part as a page draws it: its source, its sliders, and its last build."""
     owner, placed = grouping
     # Without a revision_id: a crashed edit still shows the last picture, stale.
@@ -1300,7 +1301,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
     # The numbers are the last build's, so its own source says their unit, and not one that still waits for a build.
     built = run and conn.execute("SELECT source FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()
     sizes = _sizes_in(conn, part["id"], shown, built["source"]) if built else {}
-    links, loose = typed.shared_sizes(conn, part)
+    links, loose = typed.shared_sizes(conn, part, project)
     return {
         "id": part["id"],
         "name": part["name"],
@@ -1463,6 +1464,7 @@ def _project(conn, project_id, part=None):
         return None
     rows = db.parts_of(conn, project_id)
     grouping = _grouping(conn, project_id, rows)
+    sources = typed.sources(rows)
     files = db.project_files_of(conn, project_id)
     reads = mcp_server._measurement_uses(rows, files)
     measurements = db.measurements_of(conn, project_id)
@@ -1475,7 +1477,7 @@ def _project(conn, project_id, part=None):
         spots = db.labels_of(conn, entry["id"])
         coupon = fit_tests.is_coupon(entry)
         run = db.latest_run(conn, entry["id"], summary=True) if coupon else None
-        part_data = _part_entry(conn, project_id, entry, grouping)
+        part_data = _part_entry(conn, project_id, entry, grouping, sources)
         # A measurement changes the geometry without creating a source revision.
         build = part_data["build"]
         if build and any(changed.get(name, "") > build["started_at"] for name in reads[entry["id"]]):
@@ -3662,6 +3664,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
             steps = await anyio.to_thread.run_sync(its.steps)
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
+        except Exception:
+            traceback.print_exc()
+            raise _Refused(409, "nurb couldn't work out the steps for this design. That is a fault in nurb, not in the design.") from None
         run_id = its.run_id
         plans[run_id] = (basis, steps)
         for old in list(plans)[:-FILLS_KEPT]:
@@ -3681,7 +3686,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare", "first") if step.get(k)},
                 **({"wires": step["wires"]} if "wires" in step else {}),
                 **({"try": step["try"]} if "try" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
@@ -4494,7 +4499,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         link = word(sent, "link", "link must be the share link")
         try:
-            return JSONResponse(await anyio.to_thread.run_sync(lambda: share.peek(link)))
+            return JSONResponse(await anyio.to_thread.run_sync(lambda: share.peek(link, sent.get("projects") is True)))
         except share.ShareError as exc:
             raise _Refused(400, str(exc)) from None
 
@@ -4503,7 +4508,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         link = word(sent, "link", "link must be the share link")
         try:
-            shared = await anyio.to_thread.run_sync(lambda: share.fetch(link))
+            shared = await anyio.to_thread.run_sync(lambda: share.fetch(link, sent.get("projects") is True))
         except share.ShareError as exc:
             raise _Refused(400, str(exc)) from None
 
@@ -5679,6 +5684,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None)
 
+    async def project_board_try(request):
+        """nurb's own test for the wheels onto the board."""
+        sent = await body_of(request)
+        return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None, test=True)
+
+    async def project_board_saw(request):
+        """What the person saw as that test turned one motor."""
+        sent = await body_of(request)
+        if not isinstance(sent.get("forward"), bool):
+            raise _Refused(400, "forward is true or false")
+        return await on_desk(desk.saw, request.path_params["project_id"], word(sent, "turn", "Say which turn it was."), word(sent, "wheel", "Say which wheel turned."), sent["forward"], word(sent, "device", "device is a word") or None)
+
     async def project_board_back(request):
         sent = await body_of(request)
         return await on_desk(desk.go_back, request.path_params["project_id"], word(sent, "rev", "Say which version."), word(sent, "device", "device is a word") or None)
@@ -5836,6 +5853,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/which", endpoint=answering(project_board_which), methods=["POST"]),
         Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
         Route("/api/projects/{project_id}/board/leave", endpoint=answering(project_board_leave), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/try", endpoint=answering(project_board_try), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/saw", endpoint=answering(project_board_saw), methods=["POST"]),
         Route("/api/projects/{project_id}/board/back", endpoint=answering(project_board_back), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),

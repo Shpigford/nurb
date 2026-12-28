@@ -62,7 +62,7 @@ import { usePublishing } from "./usePublishing";
 import Find from "./Find";
 import MyPage, { Face } from "./MyPage";
 import { useMine } from "./useMine";
-import type { OtherProject } from "./others";
+import { projectBehind, whyNot, type OtherProject } from "./others";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
 import SideBar from "./SideBar";
 import WindowControls, { TrafficLights } from "./WindowControls";
@@ -214,7 +214,7 @@ function App() {
     void invoke("set_default_agent", { agent: defaultAgent }).catch(() => {});
   }, [defaultAgent]);
 
-  const { publish, person, stands, preview } = usePublishing();
+  const { publish, person, stands, preview, isOpen } = usePublishing();
   const { marks, face } = useMine(person, libraryKnown, stands);
   // Whoever closes the site takes Find and My page with it.
   useEffect(() => { if ((screen === "find" || screen === "page") && !person) setScreen("library"); }, [screen, person]);
@@ -1007,11 +1007,14 @@ function App() {
     }
   }, [runImport]);
 
-  // "Open in nurb" on a share page arrives as nurb://open/<id>. Rust holds the link
-  // until the engine is up; the dialog shows the part before anything is copied. A starter,
+  // "Open in nurb" on a page arrives as nurb://open/<id>. Rust holds the link until the engine
+  // is up. A project opens in Find, which has who made it and keeps the credit. For a link from
+  // before projects, the dialog shows the part before anything is copied. A starter,
   // nurb://starter/<name>, takes its turn in the same dialog.
-  const [shared, setShared] = useState<{ link: string; peek: SharedPeek | null; error: string | null; busy: boolean } | null>(null);
+  const [shared, setShared] = useState<{ link: string; peek: SharedPeek | null; projects?: boolean; error: string | null; busy: boolean } | null>(null);
   const sharedQueue = useRef<string[]>([]);
+  // Set below, once everything it closes is there.
+  const goFindRef = useRef<(project: OtherProject) => void>(() => {});
   // The project whose code the person said yes to in that dialog.
   const [trusted, setTrusted] = useState<string | null>(null);
   // Set here rather than read off the last render: one link can be announced to two
@@ -1024,11 +1027,22 @@ function App() {
     if (!link) return setShared(null);
     setShared({ link, peek: null, error: null, busy: false });
     if (isStarterLink(link)) return;
-    peekSharedPart(link).then(
-      (peek) => setShared((now) => (now?.link === link ? { ...now, peek } : now)),
-      (e: unknown) => setShared((now) => (now?.link === link ? { ...now, error: e instanceof Error ? e.message : String(e) } : now)),
-    );
-  }, []);
+    void (async () => {
+      try {
+        const projects = await isOpen();
+        const project = projects ? await projectBehind(link) : null;
+        if (sharedOpen.current !== link) return;
+        if (project) {
+          goFindRef.current(project);
+          return showNextShared();
+        }
+        const peek = await peekSharedPart(link, projects);
+        setShared((now) => (now?.link === link ? { ...now, peek, projects } : now));
+      } catch (e) {
+        setShared((now) => (now?.link === link ? { ...now, error: e instanceof Error ? e.message : whyNot(e) } : now));
+      }
+    })();
+  }, [isOpen]);
 
   /** A new part with a request in its chat box, for the person to send. */
   const askNew = useCallback(
@@ -1071,7 +1085,7 @@ function App() {
     const { link, peek } = shared;
     setShared({ ...shared, busy: true });
     try {
-      const opened = await openSharedPart(link, peek.mark);
+      const opened = await openSharedPart(link, peek.mark, shared.projects);
       if (peek.mark) setTrusted(opened.project_id);
       await loadProjects();
       openPart(opened.project_id, opened.part);
@@ -1274,6 +1288,7 @@ function App() {
     setFindShown(true);
     setScreen("find");
   };
+  goFindRef.current = goFind;
   // From the library or Settings, stepping starts at the first tab or the last.
   const stepTabs = (by: 1 | -1) => {
     leaveOverlays();
@@ -1375,8 +1390,8 @@ function App() {
   );
 
   const app = (
-    // Its 86 px and the 16 beside it, which every page leaves free.
-    <div className="contents" style={{ "--side-bar": "102px" } as CSSProperties}>
+    // Its 40 px and the 12 beside it, which every page leaves free.
+    <div className="contents" style={{ "--side-bar": "52px" } as CSSProperties}>
       <SideBar
         at={place}
         places={[
@@ -1385,7 +1400,7 @@ function App() {
           ...(person
             ? [
                 { id: "find", label: "Find", icon: "search" as const, onGo: () => goFind() },
-                { id: "page", label: "My page", icon: "user" as const, picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-[22px] rounded-[4px]" : "size-10"} /> : undefined, onGo: goPage },
+                { id: "page", label: "My page", icon: "user" as const, picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-5 rounded-[4px]" : "size-9"} /> : undefined, onGo: goPage },
               ]
             : []),
         ]}
@@ -1459,6 +1474,7 @@ function App() {
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           publish={publish}
+          marks={marks}
           dragRegion
           header={{
             before: <TrafficLights />,

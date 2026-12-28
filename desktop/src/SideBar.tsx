@@ -4,10 +4,10 @@ import { Icon, type IconName } from "@nurb/ui";
 
 export type Place = {
   id: string;
-  /** Up to about ten letters: it stands on one line, 76 wide. */
+  /** Up to about eight letters: it stands on one line, 40 wide. */
   label: string;
   icon: IconName;
-  /** Stands in for the icon, 22 high. */
+  /** Stands in for the icon, 19 high. */
   picture?: ReactNode;
   /** The shortcut, as it is written on this computer. */
   keys?: string;
@@ -21,7 +21,9 @@ export type Place = {
  * never goes away, so the way to a place is the same from everywhere. What is open is in the tabs at the top.
  * The app has it once, over all screens, so the keyboard stays on it when the screen behind it changes.
  *
- * A place that has nothing to show yet is left out of the list. Seven places fit in the smallest window.
+ * It is part of the window's frame and no panel: small, straight on the ground, and only the place somebody is in stands out.
+ *
+ * A place that has nothing to show yet is left out of the list. Eight places fit in the smallest window.
  */
 export default function SideBar({ places, last, at }: {
   places: Place[];
@@ -41,14 +43,14 @@ export default function SideBar({ places, last, at }: {
         title={keys ? `${said} (${keys})` : said}
         onClick={onGo}
         className={clsx(
-          "flex h-[72px] w-full shrink-0 cursor-default flex-col items-center justify-center gap-[7px] rounded-[8px] text-[13px] leading-[17px] transition-colors",
-          "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
-          at === id ? "bg-raised font-semibold text-ink" : "font-medium text-ink-soft hover:bg-raised/60 hover:text-ink",
+          "flex w-full shrink-0 cursor-default flex-col items-center gap-0.5 rounded-[8px] text-[10.5px] leading-[13px] whitespace-nowrap transition-colors",
+          "focus-visible:outline-2 focus-visible:outline-accent",
+          at === id ? "font-semibold text-ink" : "font-medium text-on-stage-muted hover:text-ink",
         )}
       >
-        <span className="relative flex h-[22px] items-center">
-          {picture ?? <Icon name={icon} className="size-[22px]!" strokeWidth={1} />}
-          {problem ? <span className="absolute -top-0.5 -right-1 size-2 rounded-full bg-fail" /> : null}
+        <span className={clsx("relative grid size-8 place-items-center rounded-[8px]", at === id && "bg-ink/8")}>
+          {picture ?? <Icon name={icon} className="size-[19px]!" strokeWidth={1.25} />}
+          {problem ? <span className="absolute top-1 right-1 size-2 rounded-full bg-fail" /> : null}
         </span>
         {label}
       </button>
@@ -57,7 +59,7 @@ export default function SideBar({ places, last, at }: {
   return (
     <nav
       aria-label="Places"
-      className="panel chrome fixed top-[84px] bottom-4 left-4 z-20 flex w-[86px] flex-col gap-1 p-1"
+      className="chrome fixed top-[84px] bottom-4 left-4 z-20 flex w-10 flex-col gap-3"
       data-tauri-drag-region
     >
       {places.map(item)}
