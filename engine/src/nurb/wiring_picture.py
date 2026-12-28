@@ -538,13 +538,15 @@ def circled(map_, wire):
     return head, _spot(map_, wire, False) if map_.places[called].kind(pin) == "lead" else map_.places[called].pin(pin)
 
 
-def picture(map_, step, width, height, dark=False, words=True, bare=False):
+def picture(map_, step, width, height, dark=False, words=True, bare=False, strong=False):
     """The picture of one step on a clear ground, `width` by `height` points. `words` are the ones under the close-ups.
-    `bare` is the map as it was before this step's wire, for the page to draw the wire onto."""
+    `bare` is the map as it was before this step's wire, for the page to draw the wire onto, and `strong` has every wire
+    that is in at its full color, for a picture that is about all of them."""
     captions = wiring_words.captions(map_, step) if words else ("", "")
     map_ = usb_free(map_) if step in map_.cords or step > len(map_.record["joins"]) else unplugged(map_, step)
     c = Canvas(width, height)
     scene = Scene(map_, step, dark)
+    scene.strength = 1.0 if strong else scene.strength
     look = scene.look
     x0, y0, x1, y1 = map_.bounds()
     wires = scene.now
