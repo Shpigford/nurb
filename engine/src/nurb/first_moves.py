@@ -67,7 +67,7 @@ def _file():
 
 def _all():
     try:
-        held = json.loads(_file().read_text(encoding="utf-8"))
+        held = json.loads(patiently(lambda: _file().read_text(encoding="utf-8")))
         return held if isinstance(held, dict) else {}
     except (OSError, ValueError):
         return {}

@@ -50,7 +50,7 @@ class Accounts(Site):
                 if user["name"]:
                     self.sessions[new] = user["name"]
                 return 200, {"session": new, "name": user["name"]}
-        if not path.startswith(("/sign-out", "/names/", "/me")) or path == "/me/projects":
+        if not path.startswith(("/sign-out", "/names/", "/me")):
             return None
         if not email:
             no(401, "signed_out", error="You're signed out.")
@@ -62,6 +62,13 @@ class Accounts(Site):
             return 200, {"ok": True}
         if method == "GET" and path.startswith("/names/"):
             return 200, self._name(path.removeprefix("/names/"), query.get("shown", ""))
+        if path == "/me/picture" and method in ("PUT", "DELETE"):
+            if not user["name"] and method == "PUT":
+                no(403, "no_name", error="Please pick a name first.")
+            return self.ask(token, f"{method} {path}", body) if user["name"] else (200, self.picture_of(None))
+        if path in ("/me/projects", "/me/builds", "/me/made"):
+            nothing = {"projects": []} if path == "/me/projects" else {"builds": [], "next": None}
+            return self.ask(token, f"{method} {path}") if user["name"] else (200, nothing)
         if path == "/me" and method == "PATCH":
             self._change(user, email, body)
         if path == "/me" and method == "DELETE":
@@ -70,7 +77,7 @@ class Accounts(Site):
             del self.users[email]
             self.tokens = {t: whose for t, whose in self.tokens.items() if whose != email}
             return 200, {}
-        return 200, {"email": email, "email_change": None, **user}
+        return 200, {"email": email, "email_change": None, **user, **self.picture_of(user["name"])}
 
     def _name(self, name, shown):
         if not NAME.fullmatch(name):

@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 
-from nurb import circuit, db, engine_run, folder, mcp_server, programs
+from nurb import circuit, db, engine_run, folder, going_online, mcp_server, programs
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant" / "code"
 CODE = {path.stem: path.read_text(encoding="utf-8") for path in PLANT.glob("*.py")}
@@ -308,3 +308,44 @@ def test_a_pico_2_must_not_be_left_to_hold_a_pin_down_by_itself(lines, rule):
     fails = lambda board: [f["rule"] for f in programs.check("main", {"main": f"import board\nimport digitalio\n{lines}\n"}, None, board) if f["severity"] == "fail"]  # noqa: E731
     assert fails("raspberry_pi_pico2") == fails("raspberry_pi_pico2_w") == ([rule] if rule else [])
     assert fails("raspberry_pi_pico") == []
+
+
+ALARM = """import time
+
+import online
+
+while True:
+    online.fine()
+    online.tell("too_warm")
+    print(online.get("https://api.open-meteo.com/v1/forecast"))
+    online.step()
+    time.sleep(1)
+"""
+
+
+def test_a_program_that_goes_online_is_right_when_the_design_has_its_words(conn, project, monkeypatch):
+    monkeypatch.setattr(going_online, "OPEN", True)
+    call(conn, "save_code", project, name="online", source="ready")
+    # Written before the design: what that still needs is said, and nothing is wrong yet.
+    said = call(conn, "save_code", project, name="freezer", source=ALARM)
+    assert said["passed"] and {(row["rule"], row["severity"]) for row in said["findings"]} == {("not_named", "warn"), ("no_sentence", "warn")}
+    program = {"device": "pico", "code": "freezer", "signals": {}, "moves": False, "talks_to": ["api.open-meteo.com"], "tells": {"called": "the freezer alarm", "says": [["too warm", "The freezer is getting warm."]]}}
+    told = {"part": "alarm", "devices": [{"called": "pico", "runs": "raspberry_pi_pico_w"}], "programs": [program]}
+    monkeypatch.setattr(circuit, "of_project", lambda conn, project: [told])
+    said = call(conn, "save_code", project, name="freezer", source=ALARM + "# built\n")
+    assert said["passed"] and said["findings"] == [], "the design has every word"
+    program["tells"], program["talks_to"] = None, []
+    said = call(conn, "save_code", project, name="freezer", source=ALARM)
+    assert not said["passed"] and {row["rule"] for row in said["findings"]} == {"not_named", "no_sentence"}
+
+
+def test_another_text_in_the_place_of_the_piece_that_goes_online_gives_way_to_it(conn, project, monkeypatch):
+    monkeypatch.setattr(going_online, "OPEN", True)
+    call(conn, "save_code", project, name="online", source="import wifi\n")
+    said = call(conn, "save_code", project, name="online", source="ready")
+    assert said["changed"] and said["passed"]
+    row = next(row for row in db.programs_of(conn, project) if row["name"] == "online")
+    assert going_online.is_piece("online", row["source"])
+    # Every other ready piece is somebody's own once it was changed.
+    call(conn, "save_code", project, name="motion", source="import time\n")
+    assert "doesn't write over it" in call(conn, "save_code", project, name="motion", source="ready")

@@ -13,6 +13,8 @@ OPEN is the one switch for all of it. While it is closed nurb has no such word a
 import ast
 import hashlib
 
+from . import board_book
+
 OPEN = False  # until the first try of such a thing is safe: on a stand, still while the cable is in, and stopped by itself
 
 PARTS = frozenset({"robot_board", "gear_motor", "wheel", "batteries_4"})
@@ -22,7 +24,6 @@ PIECE, READY = "wheels", frozenset({"wheels", "look"})
 PIECES = frozenset({
     "84454dd614ee513a5d606e84af048ec98f0d4e4c7c6791a27d1fea63bf51c096",
 })
-PRESS = {"cytron_motion_2350_pro": "GP20"}  # the button on the board itself that a program may have
 
 
 def ends(w, d):
@@ -121,7 +122,7 @@ def named(w, signals, say):
         for name in pairs(names):
             if len({"left", "right"} & set(name.split("_"))) != 1:
                 say("fail", "no_side", f"{name.replace('_', ' ').capitalize()} turns both ways, and its name doesn't say on which side it is. Call it by its side, like left and right.", *((m, p) for m in sorted(motors) if m == name for p in w.devices[m]["pins"]))
-        if "button" not in names and w.devices[d].get("runs") not in PRESS:
+        if "button" not in names and not board_book.BOARDS.get(w.devices[d].get("runs"), {}).get("presses"):
             say("fail", "no_button", f"What drives stands still until somebody presses its button, and {w.name(d)} has none. Wire one with signal=\"button\".")
 
 
