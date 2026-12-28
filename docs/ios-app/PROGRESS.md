@@ -6,7 +6,7 @@ Version 1.0.0 (build 202612041555, tag `ios-v1.0.0`) was approved and released i
 
 ### In main and not reachable yet: messages from things somebody made
 
-An alarm for a freezer can tell a phone "The freezer is getting warm.", also when the computer is off (`relay/PROTOCOL.md`, "Things somebody made"). The phone's side is done. Nobody sees any of it until a computer has `things.list` in its `ops`, which takes the desktop's side and the relay's `THINGS` switch.
+An alarm for a freezer can tell a phone "The freezer is getting warm.", also when the computer is off (`relay/PROTOCOL.md`, "Things somebody made"). The phone's side is done, and so is what the computer keeps and tells the relay and the phones (`desktop/src-tauri/src/phone/things.rs`). Nobody sees any of it until the window for somebody's Wi-Fi asks for it and the relay's `THINGS` switch is on. `ios/bin/e2e --things` runs all of it on one Mac, with a stand-in for the board.
 
 - The question comes over the library, with every sentence. A yes goes from the phone to the relay and then to the computer (`ThingBook`). The way to everything that may send is a row in the computer's sheet, and stopping works with no computer.
 - `Notify/` puts the name and the sentence into the alert before iOS shows it, from the yeses the app keeps in the shared folder. For a list or a number the person never said yes to it leaves the relay's plain words. It also writes each message down, and the ten latest stay on the phone.
