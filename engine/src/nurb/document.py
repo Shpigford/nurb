@@ -155,6 +155,8 @@ def page(heading, text, pictures, footer, hardware=(), compact=False):
         y = area_top + (i // columns) * (cell_h + GUTTER)
         if hasattr(glb, "pixels"):  # a picture that draws itself, like one of the wiring
             picture = glb.pixels(cell_w / 2, (cell_h - label_h) / 2)
+        elif hasattr(glb, "drawn"):
+            picture = glb.drawn(cell_w, cell_h - label_h)
         else:
             draw_glb = raster.frame if not isinstance(glb, tuple) else lambda pair, *rest: raster.pointed_out(*pair, *rest)
             picture = draw_glb(glb, view, cell_w, cell_h - label_h)

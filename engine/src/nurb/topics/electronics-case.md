@@ -17,7 +17,7 @@ They look at it before they read a word, and it will stand in their room for yea
 - **A board with a screen looks out of a window in the front, at the person.** Never lay it flat on top of something. What the program shows when all is well is on the glass in the model too: two eyes, a big number, `add_color(board, "#ffffff", eyes)`.
 - **What holds it is part of the design:** the tape behind the box, the glue, each screw. `made(Pos(...) * Box(40, 20, 1), "bought", "Double-sided tape")` between the two it joins gives it a step and keeps it on the list. The name is of one piece, "AA battery", because nurb counts them. Something of the first list that really isn't needed after all: `left_out("Round magnets", "The box is heavy enough to stay where it is.")` in the assembly. nurb tells the person, and until then it counts as open.
 - **A screwdriver has to get to each screw as the box goes together:** its head on the side that is still open. nurb looks after every build and says `screw_shut` with what is in the way.
-- **Every board has a seat,** posts or a ledge, and the case holds it when it closes. No loose boards on tape. A sensor that watches something looks out of a hole of its own.
+- **Every board has a seat,** posts or a ledge, and the case holds it when it closes: posts with screws, slots for its edges, or pins and a lid that reaches down to within a millimeter of it. nurb measures how far each board can still move and says `board_loose` when nothing holds it. No loose boards on tape. A sensor that watches something looks out of a hole of its own.
 - One small thing that makes them smile, when it costs nothing: feet, an ear, a cheek beside the button.
 
 ### The look inside

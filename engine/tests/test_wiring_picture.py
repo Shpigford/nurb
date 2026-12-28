@@ -920,9 +920,11 @@ def test_how_full_is_said_on_the_safe_side_or_not_at_all():
 def test_the_case_closes_across_its_thin_side():
     """Up and back are equally far from the boards in the plant, and the picture once showed them coming from above."""
     steps = {s["text"]: s for s in plan(wiring_steps.of(DESIGNS["plant"]()))}
-    for text in ("Take the face, its open side towards you.", "Put the boards into the face.", "Close it with the back. Fasten it with 4 screws."):
+    for text in ("Take the face, its open side towards you.", "Close it with the back. Fasten it with 4 screws."):
         _, view, label = steps[text]["pictures"][0]
         assert view[1] > 0 and label == "From the other side"
+    spot = steps["Put the boards into the face."]["pictures"][0][0]
+    assert spot.eye.way[1] > 0.9 and spot.eye.view()[1] > 0.5, "and into the face from its open side"
 
 
 def test_a_check_says_what_every_state_says():
