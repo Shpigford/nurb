@@ -374,8 +374,8 @@ def _tube(c, dark):
         c.line(end, color, width)
 
 
-def _screws(c, dark):
-    for n in range(4):
+def _screws(c, dark, many=4):
+    for n in range(many):
         with c.moved(1, 0, 0, 1, 5 + 13 * n, 1):
             c.fill(box(-1.7, 3.4, 3.4, 13, 0.3), "#aab1b9")
             c.line(box(-1.7, 3.4, 3.4, 13, 0.3), METAL_EDGE, 0.2)
@@ -495,8 +495,23 @@ def _servo_adapter(c, dark):
     _strands(c, dark, ("black", "red", "white"), "box", "pin")
 
 
-def _jumper_wires(c, dark):
-    _strands(c, dark, ("red", "black", "blue"), "pin", "socket")
+def _jumper_wires(c, dark, many=3):
+    _strands(c, dark, ("red", "black", "blue", "yellow")[:many], "pin", "socket")
+
+
+def _servo_arms(c, dark, many=3):
+    """The three from the bag of a servo, black as in the steps: with one side, with two, and like a cross."""
+    body, edge, hole = ("#59626d", "#97a3b1", "#23282e") if dark else ("#34393f", "#16191d", "#c3c9d0")
+    for n, ends in enumerate(([(0, -19)], [(0, -15), (0, 15)], [(0, -15), (0, 15), (-9, 0), (9, 0)])[:many]):
+        with c.moved(1, 0, 0, 1, (5, 18, 36)[n], 22):
+            for color, more in ((edge, 0.5), (body, 0)):
+                for x, y in ends:
+                    c.line(poly([(0, 0), (x, y)], False), color, 4.2 + more)
+                c.fill(ring(0, 0, 3.6 + more / 2), color)
+            for x, y in ends:
+                for k in (0.45, 0.65, 0.85):
+                    c.fill(ring(x * k, y * k, 0.6), hole)
+            c.fill(ring(0, 0, 1.3), hole)
 
 
 def _light_strip(c, dark):
@@ -611,7 +626,7 @@ SMALL_TO = r"^(?!.*\b(?:three|3)\b)(?=.*\bcables?\b)(?=.*\b(?:qwiic|stemma|small
 # What a thing on either list looks like by its name, when nothing else says it: the first that fits.
 BY_NAME = [
     *(ENDS := [(r"\bservo\b.*\bcable|\b5515\b", ((-4, 2, 81, 20), _servo_adapter)), (r"\b17261\b|\bcable\b.*\bfour (single )?sockets\b|" + SMALL_TO.format(r"sockets?\b|female"), ((2, 1, 69, 28), lambda c, dark: _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "socket"))), (r"\b17912\b|\bcable\b.*\bfour (single )?pins\b|" + SMALL_TO.format(r"(?:(?<!-)\bpins\b)|\bmale"), ((2, 1, 75, 28), _plug_to_pins))]),  # how these end is known
-    (r"\bscrewdriver", ((0, 3, 62, 14), _screwdriver)), (r"\bhex key", ((0, 0, 60, 26), _hex_key)), (r"\bdrill bit", ((0, 3, 65, 10), _drill_bit)), (r"\bwrench", ((0, 0, 60, 19), _wrench)), (r"\bjumper", DRAWINGS["jumper_wires"]), (r"\bcharger|power supply|adapter", DRAWINGS["charger"]), (r"\bscrews?\b", DRAWINGS["screws"]),
+    (r"\bscrewdriver", ((0, 3, 62, 14), _screwdriver)), (r"\bhex key", ((0, 0, 60, 26), _hex_key)), (r"\bdrill bit", ((0, 3, 65, 10), _drill_bit)), (r"\bwrench", ((0, 0, 60, 19), _wrench)), (r"\bjumper", DRAWINGS["jumper_wires"]), (r"\bcharger|power supply|adapter", DRAWINGS["charger"]), (r"\bscrews?\b", DRAWINGS["screws"]), (r"\bservo arm", ((0.5, 1.5, 47, 38.5), _servo_arms)),
     (r"\busb\b.*\bcable", DRAWINGS["usb_cable"]),
     (r"^(?!.*(socket|pin\b|pins\b(?! at))).*\b(qwiic|stemma)\b.*\bcable|^(?!.*\b(sockets?|pins|usb)\b).*\bsmall\b.*\bcables?\b", DRAWINGS["plug_to_plug"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"\bcoin (battery|cell)|\bcr\W?1220", ((0.5, 0.5, 29, 29), _coin)), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),
     (r"\btape\b", DRAWINGS["tape"]),
@@ -622,11 +637,18 @@ def _by_name(name):
     return next((what for pattern, what in BY_NAME if re.search(pattern, name, re.I)), None)
 
 
+# What the list counts beside its picture is drawn as often as it says, up to four, and any more of it once.
+WIDE = {_screws: lambda many: (1, 0.5, 13 * many - 5, 17.5), _jumper_wires: lambda many: (-4, 2, 75, 7 * many - 1)}
+
+
 class Named:
     """nurb's own drawing of a thing by its name, at whatever size it is asked for."""
 
-    def __init__(self, name):
+    def __init__(self, name, many=1):
         self.what = _by_name(name)
+        if self.what and self.what[1] in WIDE:
+            draw, many = self.what[1], many if many <= 4 else 1
+            self.what = WIDE[draw](many), lambda c, dark: draw(c, dark, many)
 
     def pixels(self, width, height, dark=False, scale=2.0):
         canvas = Canvas(width, height)

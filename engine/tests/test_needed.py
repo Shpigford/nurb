@@ -243,6 +243,13 @@ def test_the_parts_of_the_plant_all_have_a_price():
     assert needed.words(rows)[0] == f"About $24 to buy, without shipping. Prices from {known_parts.READ}, in US dollars."
 
 
+def test_a_counted_thing_is_drawn_as_often_as_the_list_says():
+    wide = lambda name, many: needed.Named(name, many).what[0]  # noqa: E731
+    assert [wide("Small screws that came with the servo", many)[2] for many in (1, 3, 4, 14)] == [8, 34, 47, 8]
+    assert needed.DRAWINGS["screws"][0] == wide("Small screws", 4)
+    assert needed.Named("Servo arms that came with the servo", 3).pixels(200, 150)[..., 3].any()
+
+
 def test_a_part_is_recognized_by_the_number_a_shop_has_it_under():
     rows, _ = needed.checked([{**thing("Qwiic to female sockets CAB-17261")}, {**thing("Pico terminal board, Adafruit 5907")}, thing("USB-A phone charger", "house")], [], False, [])
     assert [row.get("known") for row in rows] == ["cable_to_sockets", "screws", None, None], "and the screwdriver for it"
