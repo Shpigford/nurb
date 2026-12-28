@@ -51,7 +51,7 @@ function load(src: string): { came: Promise<void>; stop: () => void } {
 const doneLine = (count: number) => (count > 1 ? `All ${count} steps done` : count ? "1 step done" : "Done")
 
 /** The steps for putting a part together, one at a time over the stage: the PDF's own pages. */
-export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, onFault, onAsk, own, className }: {
+export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, onFault, onAsk, own, end, className }: {
   steps: ShownStep[]
   at: number
   projectId: string
@@ -64,6 +64,8 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   onRetry: () => void
   /** What a step shows under its title and its button at the right, in place of pictures and Next. */
   own?: (step: ShownStep, next: () => void, button: Ref<HTMLButtonElement>, picture: ReactNode) => { body: ReactNode; button?: ReactNode; /** Something comes before the step: this in place of its own words, its checks and Back. */ first?: { title: string; more: string; back?: ReactNode } } | null
+  /** Under the picture of the finished thing, once everything is done. */
+  end?: ReactNode
   className?: string
 }) {
   const dark = useIsDark()
@@ -266,6 +268,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           ))}
         </div>
         )}
+        {closing ? end : null}
         {step.notes && !first ? (
           <dl className="flex shrink-0 flex-col gap-3">
             {step.notes.map(({ title, text }) => (
