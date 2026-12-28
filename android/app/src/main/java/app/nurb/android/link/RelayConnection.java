@@ -43,7 +43,7 @@ final class RelayConnection implements AutoCloseable {
         Refusal(String code, String message) { super(message); this.code = code; }
     }
     private static final int MAX_PENDING = 16;
-    private static final OkHttpClient HTTP = new OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
+    static final OkHttpClient HTTP = new OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS).pingInterval(20, TimeUnit.SECONDS).build();
     private final ScheduledExecutorService serial = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, "nurb-relay"); thread.setDaemon(true); return thread;

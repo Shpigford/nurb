@@ -75,11 +75,13 @@ public final class CompanionClient implements AutoCloseable {
             retry = 0; start(computer, null, null);
         });
     }
-    public CompletableFuture<JSONObject> pair(String link) {
+    /** Pairs from what the squares say, or from the six letters under them. */
+    public CompletableFuture<JSONObject> pair(String text) {
         CompletableFuture<JSONObject> result = new CompletableFuture<>();
-        final PairingCode code;
-        try { code = PairingCode.parse(link); } catch (IllegalArgumentException e) { result.completeExceptionally(e); return result; }
         worker.execute(() -> {
+            final PairingCode code;
+            try { code = PairingCode.tidy(text) != null ? PairingCode.find(RelayConnection.HTTP, RELAY, text) : PairingCode.parse(text); }
+            catch (IOException | IllegalArgumentException e) { result.completeExceptionally(e); return; }
             stopConnection("The previous connection was replaced.");
             foreground = true; pairing = result; retry = 0; epoch = ""; sequence = 0;
             start(new Computer(code), code, result);

@@ -63,8 +63,8 @@ class Story:
         self.happened.append({"at": round(at), "is": what, **more})
 
     def _point(self, at, values, heard):
-        # The first number in the line is the one the project is about.
-        name = next((k for k, v in values.items() if number(v) is not None), None)
+        # The first number in the line is the one the project is about, also while its sensor says "none".
+        name = next((k for k, v in values.items() if k == self.tracks or number(v) is not None), None)
         if name is None or name != self.tracks:
             self.points.clear()
             self.tracks = name
@@ -116,6 +116,8 @@ def loose_wire(told):
 
 def words(what, values, told, at):
     """What nurb writes in the chat when it happens, or None. `told` is the design's circuit, `at` the time on the clock."""
+    if not any("pump" in device["name"].lower() for device in told["devices"]) or not any("soil" in (join.get("signal") or "") for join in told["joins"]):
+        return None  # these are a plant's words, and another project's "wire" can be a mailbox that is open
     if what == FIRST:
         smiled = " The box smiled." if any(device.get("screen") for device in told["devices"]) else ""
         return f"First drink, {at}. The plant said nothing.{smiled}"
