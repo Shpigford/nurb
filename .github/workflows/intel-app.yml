@@ -5,7 +5,8 @@ run-name: ${{ inputs.sha && format('Intel app {0}', inputs.sha) || 'Intel app of
 # translates that engine, and tells whoever sits there that nurb won't open in macOS 28.
 #
 # release.sh puts the finished DMG on the draft release, starts this and waits for it before it
-# publishes. A pull request that changes the check tries it on the newest published app.
+# publishes. A pull request that changes the check, with the label full-round, tries it on the newest
+# published app.
 on:
   workflow_dispatch:
     inputs:
@@ -16,6 +17,7 @@ on:
         description: The SHA-256 of that DMG
         required: true
   pull_request:
+    types: [opened, reopened, synchronize, labeled, closed]
     paths:
       - ".github/workflows/intel-app.yml"
       - "desktop/scripts/first_part.py"
@@ -23,8 +25,15 @@ on:
 permissions:
   contents: write # only this sees a draft release
 
+# Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
+# ref of a merged pull request is main.
+concurrency:
+  group: intel-app-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   first-part:
+    if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
