@@ -93,7 +93,19 @@ it("turns away what is not a computer or an allowed phone", async () => {
   expect((await relay.fetch("https://relay.nurb.app/v1/host")).status).toBe(426);
   const h = await host();
   expect((await open("/v1/phone", newToken())).status).toBe(400);
+  await allow(h, [newToken(), null]);
   expect((await knock(h.room, newToken())).status).toBe(403);
+});
+
+it("never says removed about a computer it doesn't know, because a phone deletes its parts then", async () => {
+  const { h, join, phone } = await paired();
+  phone.socket.close();
+  h.peer.socket.close();
+  await vi.waitFor(async () => {
+    await runDurableObjectAlarm(rooms.getByName(h.room));
+    expect(await runInDurableObject(rooms.getByName(h.room), (_, state) => state.storage.kv.get("phones"))).toBeUndefined();
+  });
+  expect((await knock(h.room, join)).status).toBe(404);
 });
 
 it("carries frames both ways, in order, with only the connection number added", async () => {
