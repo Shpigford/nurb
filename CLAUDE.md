@@ -134,6 +134,9 @@ engine/src/nurb/own_board.py     a circuit board of the person's own in a design
 engine/src/nurb/board_traces.py  its traces, found by itself on two layers: as wide as their current asks, a pump's ground never a sensor's, or an honest no with the size that would do
 engine/src/nurb/board_files.py   the ZIP a manufacturer makes that board from: Gerber and holes. `saved` is the only way to it, and gives none with a fault
 engine/src/nurb/board_read.py    that ZIP opened again and held against the design. It never sees how the board was laid out, and has its own geometry and its own table of the Pico, so never share one with it
+engine/src/nurb/board_picture.py that board from the front and the back, drawn from its finished ZIP and from nothing else
+engine/src/nurb/board_makers.py  who can make it: side by side and none marked best, a price only where a maker publishes a rule, in board_makers.json with the day somebody read it; nurb never contacts one
+engine/src/nurb/board_orders.py  which of its boards somebody has a file of and which one they ordered, by revision, in the table `own_boards`
 engine/src/nurb/footprints.py    where each pin of a module sits on a circuit board of the person's own, from above, with its source. Never take a place from a picture in known_parts: the Pico is drawn from below there
 engine/src/nurb/moving.py        things that drive: a motor between the two ends of a bridge, what may not be joined to it, and a supply that holds out when every motor is stuck. OPEN is the one switch for all of it, and it is closed
 engine/src/nurb/programs.py      the programs a project keeps for its boards: their names, a check of their text against the wires, and the wiring.py nurb writes; it never runs one, and `db.parts_of` never returns one
