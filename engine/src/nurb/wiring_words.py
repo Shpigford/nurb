@@ -9,7 +9,7 @@ import re
 
 import numpy as np
 
-from . import board_bench, circuit
+from . import board_bench, circuit, part_face
 from .part_face import OWN, cable, short, wire_colors
 
 NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
@@ -38,7 +38,8 @@ def thing(map_, called):
     if "inside" in device:
         return f"{device['inside']} {device['own_name']}".replace("_", " ")
     if sum(d["name"] == device["name"] for d in map_.record["devices"].values()) > 1:
-        return called.replace("_", " ")
+        # `wheels` finds the two motors by their side alone, and "put the left into the box" says nothing.
+        return called.replace("_", " ") + " motor" * (bool(device.get("motor")) and called in ("left", "right"))
     return device.get("face", {}).get("name") or short(device["name"])
 
 
@@ -47,6 +48,11 @@ def spoken(map_, called):
     name, first = thing(map_, called), thing(map_, called).split(" ")[0]
     own = {word for d, device in map_.record["devices"].items() if device.get("runs") and not thing(map_, d).endswith(" board") for word in thing(map_, d).split()}
     return name if first in own else _small(name)
+
+
+def on_row(map_, called):
+    """What is plugged into a circuit board of their own, in a sentence: the motor driver, and not its cable."""
+    return spoken(map_, called).removeprefix("cable for the ")
 
 
 def printed(map_, end):
@@ -327,7 +333,7 @@ def together(map_, n, m):
 
 def names_below(map_, called):
     """A Pico has its names on its underside only, so there the side with the names is its back."""
-    return map_.record["devices"][called].get("runs", "").startswith("raspberry_pi_pico")
+    return part_face.from_below(map_.record["devices"][called], map_.places[called].face)
 
 
 def _boards(map_, numbers):
@@ -349,27 +355,57 @@ def _colors(wires, joined=" and "):
 def cut_wires(map_):
     """The step before the first soldered wire: every piece from the roll, and [(its color, its length, how many)] for the picture."""
     rows = [(join["color"], join.get("long")) for join in map_.record["joins"] if circuit.cut_from_roll(map_.record, join)]
+    rows += [(map_.record["joins"][ns[0] - 1]["color"], circuit.TAIL) for _, ns in circuit.shared(map_.record)]
     each = [(color, mm, 1) for color, mm in rows] if len(rows) <= 12 else [(*row, rows.count(row)) for row in dict.fromkeys(rows)]
     return {"text": f"Cut {number(len(rows))} wire{'s' if len(rows) > 1 else ''}.", "more": "Bare 4 mm at both ends and twist the strands."}, each
 
 
-def wires_in(map_, numbers):
-    """{"text", "more", "says"} of the step in which these wires go into their holes."""
+def _cut_off(map_, called, of=""):
+    """What comes off the end of this part's own cable before its wires can be soldered."""
+    cut = map_.record["devices"][called].get("cut")
+    return f"Cut {cut} off {of or 'its cable '}first, and bare 4 mm of each wire." if cut else ""
+
+
+def gather(map_, numbers):
+    """The step in which several wires for one hole are soldered to a short one, which then goes into it alone."""
+    wires = [map_.wires[n][0] for n in numbers]
+    color, things = wires[0].colors[0], list(dict.fromkeys(w.tail[0] for w in wires))
+    names = [f"the {spoken(map_, called)}" for called in things]
+    said = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+    pins = [spoken(map_, w.tail[0]) for w in wires if map_.places[w.tail[0]].device["pins"].get(map_.named(*w.tail), {}).get("end") == "pin"]
+    cuts = [_cut_off(map_, called, f"the {spoken(map_, called)} ") for called in things] + [f"Cut the metal pin off the {color} wire of the {name}." for name in pins]
+    to = f"{printed(map_, wires[0].head)} on the {spoken(map_, wires[0].head[0])}"
+    return {"text": f"Join the {color} wires of {said} to one short {color} wire.",
+            "more": " ".join(filter(None, [f"All of them belong to {to}, and that is a single hole.", *cuts, "Bare 10 mm where they meet. Heat the tube tight, with a heat gun or the side of the hot iron."])),
+            "says": "The tube goes on the short wire first. Twist all of them together, solder, push the tube over the joint, then heat it."}
+
+
+def wires_in(map_, numbers, short=()):
+    """{"text", "more", "says"} of the step in which these wires go into their holes. In place of those in `short` it is the short wire of `gather`."""
     wires = [map_.wires[n][0] for n in numbers]
     first, joins = wires[0], [map_.record["joins"][n - 1] for n in numbers]
     to, start = spoken(map_, first.head[0]), spoken(map_, first.tail[0])
     both = map_.soldered(first.tail)
+    whose, of = (f"{_colors(wires)} wire", f" of the {start}") if re.search(r"\bcable\b", start) else (f"{_colors(wires)} {start} wire", "")
     if len(wires) > 1:
-        text = f"{_colors(wires)} wires: {to} to {start}." if both else f"{_colors(wires)} {start} wires: into the {to}."
+        text = f"{_colors(wires)} wires: {to} to {start}." if both else f"{whose}s{of}: into the {to}."
     elif both:
         text = f"{_colors(wires)} wire: from {printed(map_, first.head)} on the {to} into {printed(map_, first.tail)} on the {start}."
     else:
-        text = f"{_colors(wires)} {start} wire: into {printed(map_, first.head)} on the {to}."
+        text = f"{whose}{of}: into {printed(map_, first.head)} on the {to}."
     below = [spoken(map_, called) for called in _boards(map_, numbers) if names_below(map_, called)]
     turned = f"The {below[0]}’s names are only on its underside, so lay it with its chips down." if below else ""
     push = f"Push {'each' if both or len(wires) > 1 else 'the bare'} end in from the side with the names until its colored cover meets the board. Bend the copper over a little underneath."
+    if map_.record["devices"][first.tail[0]]["pins"].get(first.tail[1], {}).get("end") == "pin":
+        push = f"Push the metal {'pins at their ends' if len(wires) > 1 else 'pin at its end'} in from the side with the names, as far as {'they go' if len(wires) > 1 else 'it goes'}."
+    cut = map_.record["devices"][first.tail[0]].get("cut")
+    off = f"Cut {cut} off{'' if of else ' its cable'} first, and bare 4 mm of each wire." if cut and numbers[0] == min(n for n, ws in map_.wires.items() if ws[0].tail[0] == first.tail[0]) else ""
     how = dict.fromkeys(_big(join["how"].rstrip(".")) + "." for join in joins if join.get("how"))
-    return {"text": text, "more": " ".join(filter(None, [turned, push, *how])), "says": " ".join(f"{words}." for words in captions_of(map_, numbers))}
+    if list(numbers) == list(short):  # nothing but the short wire itself
+        text = f"Short {' and '.join(w.colors[0] for w in wires)} wire{'s' if len(wires) > 1 else ''}: into {'' if len(wires) > 1 else f'{printed(map_, first.head)} on '}the {to}."
+        push, off = f"Push {'each' if len(wires) > 1 else 'the'} bare end in from the side with the names until its colored cover meets the board. Bend the copper over a little underneath.", ""
+    hang = [f"The {map_.wires[n][0].colors[0]} one is the short wire, with the others on it." for n in short if list(numbers) != list(short)]
+    return {"text": text, "more": " ".join(filter(None, [off, turned, push, *hang, *how])), "says": " ".join(f"{words}." for words in captions_of(map_, numbers))}
 
 
 def captions_of(map_, numbers):
@@ -787,17 +823,22 @@ def brought(map_):
 def rows(map_):
     """The list beside the steps: [{"title", "rows": [{"n", "colors", "edges", "name", "to"}]}], one group for each part
     or smaller assembly the wires come from."""
-    groups = {}
+    groups, rank = {}, {}
     for n, wires in map_.wires.items():
         for wire in wires:
             device = map_.record["devices"][wire.tail[0]]
             inside = device.get("inside")
             title = _big(inside if inside else thing(map_, wire.tail[0]))
+            if row := next((row for row in map_.record.get("own_board", {}).get("rows", ()) if wire.head[0] == "board" and row["called"] == wire.tail[0]), None):
+                title = f"{_big(on_row(map_, wire.tail[0]))}, at {row['title']}"
             name = _big(device["own_name"].replace("_", " ")) if inside and wire.flat else thing(map_, wire.tail[0]) if wire.flat else _big(printed(map_, wire.tail)) if map_.places[wire.tail[0]].kind(wire.tail[1]) == "lead" else printed(map_, wire.tail)
             kind = _kinds(map_, wire)[1]
             to = printed(map_, wire.head)
             paint = [wire_colors(c) for c in wire.colors]
             if map_.soldered(wire.tail) and map_.soldered(wire.head):  # both names are on boards, and the wire itself has only its color
                 name, to, kind = _big(wire.colors[0]), printed(map_, wire.head), "hole"
+            if row:  # a plug on a circuit board of their own: its colors in the order they lie beside each other there
+                name = _big(wire.colors[0])
+                rank[title] = {label: k for k, (_, label, _) in enumerate(row["pins"])}
             groups.setdefault(title, []).append({"n": n, "colors": [c for c, _ in paint], "edge": paint[0][1], "name": name, "to": f"screw {to}" if kind == "screw" else to})
-    return [{"title": title, "rows": rows} for title, rows in groups.items()]
+    return [{"title": title, "rows": sorted(rows, key=lambda one: rank[title].get(one["to"], 0)) if title in rank else rows} for title, rows in groups.items()]

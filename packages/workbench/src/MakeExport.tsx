@@ -1,7 +1,7 @@
 import clsx from "clsx"
 import { useEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from "react"
-import { Button, Icon, useModal } from "@nurb/ui"
-import { assembles, exportCnc, exportCutList, exportCutter, exportInstructions, exportLaser, exportOptions, exportOrder, exportProjectFile, fetchOwned, makingOf, unprinted, type ExportOptions, type Owned, type Part } from "./api"
+import { Button, Icon, useIsDark, useModal } from "@nurb/ui"
+import { assembles, boardPicture, exportCnc, exportCutList, exportCutter, exportInstructions, exportLaser, exportOptions, exportOrder, exportProjectFile, fetchOwned, makingOf, saveOwnBoard, unprinted, type ExportOptions, type Owned, type Part } from "./api"
 import { spokenName } from "./cards"
 import { summary } from "./ExportSetup"
 import { PAPER, Warning, curly, focus, usePaper, type Paper } from "./MakeParts"
@@ -11,7 +11,7 @@ import { FileSettings, Suggest, usePrintSetup, type Editing, type ExportProps } 
 import { browserDestination, filesFor, fileStem, noSlicer, runWork, safeName, signature, type Work } from "./projectFiles"
 import ToolPicture from "./ToolPicture"
 
-type Kind = Way | "print" | "steps" | "solid"
+type Kind = Way | "print" | "board" | "steps" | "solid"
 type Step = "files" | "parts" | "print"
 
 const title = "text-[14px] leading-5 font-medium text-ink"
@@ -111,6 +111,7 @@ function whyNot({ part, state, why }: Plan, file: string): string[] {
 }
 
 function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) => void }) {
+  const dark = useIsDark()
   const { id, folder, parts, options, choose, save, busy, setBusy } = props
   const x = usePrintSetup(props, true)
   const plans = useMade(parts)
@@ -202,6 +203,17 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
     ),
   }] : []
 
+  const own = designs.filter((part) => makingOf(part)?.rows.some((row) => row.board))
+  const boards: Row[] = own.length ? [{
+    kind: "board", name: own.length > 1 ? "Circuit boards" : "Circuit board", folder: "Order", about: "To upload to a company that makes it", picture: <img src={boardPicture(own[0], dark)} alt="" className="w-9" />, control: "ZIP",
+    works: fresh(own.filter((part) => builtNow(part) && part.build!.status === "ok" && !Object.keys(part.overrides).length).map((part): Work => ({
+      name: `${spokenName(part)} circuit board`, folder: "Order", design: spokenName(part), history: mark(part, "board"),
+      make: async () => saveOwnBoard(part.id, {}),
+    }))),
+    why: own.filter((part) => Object.keys(part.overrides).length).map((part) => `${spokenName(part)} has sizes you haven’t saved. Save or undo them to get its board.`),
+    held: own.some((part) => !builtNow(part)) ? "Waiting for it to build…" : undefined,
+  }] : []
+
   const together = designs.filter(assembles)
   const guides = together.filter((part) => builtNow(part) && part.build!.status === "ok" && !Object.keys(part.overrides).length)
   const buying = guides.some((part) => part.build!.stats.hardware?.length || makingOf(part)?.rows.some((row) => row.how === "bought"))
@@ -229,7 +241,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
       .map((job): Work => ({ name: job.name, folder: "3D files", history: job.history, make: async (signal) => ({ blob: await exportProjectFile(id, job.file, signal), filename: job.name }) })),
   }] : []
 
-  const rows = [...made("sheet"), ...made("cnc"), ...made("laser"), ...made("cutter"), ...prints, ...made("ordered"), ...steps, ...solid]
+  const rows = [...made("sheet"), ...made("cnc"), ...made("laser"), ...made("cutter"), ...prints, ...made("ordered"), ...boards, ...steps, ...solid]
   const on = rows.filter((row) => !off.includes(row.kind) && (row.works.length || row.held))
   const works = on.flatMap((row) => row.works)
   const ready = works.length > 0 && !on.some((row) => row.held)

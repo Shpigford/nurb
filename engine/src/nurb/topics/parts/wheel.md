@@ -13,6 +13,6 @@ Only the ready piece turns wheels: `save_code(name="wheels", source="ready")`. I
 - `wheels.awake()`: whether somebody woke it with the button, `GP20` on the robot board. Ask in every round of the loop, also while nothing moves. `wheels.sleep()` until the next press, `wheels.stop()` for now.
 - **The first run of new code is slow, and over after 20 seconds.** Tell the person: that is how it should be, they start with freshly charged batteries, and the next press is for full speed.
 - No speed but 0 gets less than 70 % of the power, because with nearly empty batteries the motor may only hum below that. So `wheels.go(0.1, 0.1)` is still quite fast: for a small move or a careful one, drive for a shorter time, `seconds=0.2`, and stop in between.
-- **A head** on a servo whose signal is called `head`: `save_code(name="look", source="ready")`, `look.to(90)` straight ahead, 50 and 130 to the sides, `look.rest()` lets go. The wheels stop for it.
+- **A head** on a servo whose signal is called `head`: `save_code(name="look", source="ready")`, `look.to(90)` straight ahead, 50 and 130 to the sides. The wheels stop for it, and it lets go when it is there, so head and wheels never pull at the batteries at once. Never turn that servo in another way.
 
 nurb tries it for ten minutes in a pretend room. What is left for you: stop when a sensor that it steers by says `None`. `distance.cm()` takes a fifth of a second and a clap is over in half of that, so listen only while it stands. Nothing in the loop may take a second while it drives, or the watchdog restarts the board.

@@ -11,6 +11,7 @@ and then the readings go to the agent.
 
 import re
 
+from . import sketches
 from .board_book import CODE
 
 MOST_MOTOR, MOST_READ, MOST_HOLD = 1.0, 10.0, 1800.0  # seconds
@@ -223,6 +224,8 @@ def tests(record):
 
     wired, out = _Wired(record), {}
     pins, devices = wired.pins, record["devices"]
+    if any(sketches.on(devices[d].get("runs")) for d in record["programs"]):
+        return {}  # an Arduino takes no single lines
 
     last_of = lambda d: _last_of(record, d)  # noqa: E731
     for x, it in pins.items():

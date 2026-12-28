@@ -96,7 +96,7 @@ def wires_of(conn, part, run):
         return None
     bad = circuit.problems(stats["_circuit"])
     told = None if bad else circuit.of_part(conn, part, stats)
-    bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL]
+    bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL and f["rule"] != "no_board"]  # the step for the board says that one itself
     if bad:
         raise Miswired(bad[0]["message"])  # the words Design has for it
     return {**weeks.with_dry(told, stats["_circuit"]), "own": all(row["own"] for row in told["programs"]), **({"check_first": told["check_first"]} if told.get("check_first") else {})}
@@ -180,11 +180,11 @@ def together(conn, part, run, **plans):
     )
 
 
-def steps_pdf(steps, title, cut):
+def steps_pdf(steps, title, cut, number=1):
     """The steps to print, after the cut list, because the cutting comes first."""
     from . import document, instructions
 
-    body = document.pdf(instructions.drawn(steps, title))
+    body = document.pdf(instructions.drawn(steps, title, number))
     return cutlist.before(cutlist.pdf(cut, title, "letter"), body) if cut else body
 
 

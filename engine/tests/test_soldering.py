@@ -1,24 +1,35 @@
-"""Soldered joints: only for somebody who can, checked as strictly as a plug, with what they use up on the list and what the hands do in the steps."""
+"""Soldered joints: in every design, until the person says otherwise, checked as strictly as a plug, with what they use up on the list and what the hands do in the steps."""
 
 import pytest
 from test_circuit import HERE, table
+from test_electronics import build, project
 
-from nurb import circuit, inside, owned
+from nurb import circuit, footprints, inside, known_parts, needed, owned, part_face
 from nurb.electronics import back, component, ground, io, need, pad, supply
 from nurb.wiring_steps import Table
 
-NONE, IRON = {"tools": [{"name": "Drill"}]}, {"tools": [{"name": "Soldering station"}]}
-
-
-@pytest.mark.parametrize("said, have, can", [
-    ([], NONE, False), ([], IRON, True),
-    (["I can solder"], NONE, True), (["I have a soldering iron, so go for it."], NONE, True), (["Soldering is fine."], NONE, True), (["I don't mind soldering"], NONE, True), (["No problem, I can solder."], NONE, True), (["Solder it, please"], NONE, True),
-    (["no soldering, please"], IRON, False), (["Can you make it without soldering?"], IRON, False), (["I can't solder"], IRON, False), (["I don’t want to solder"], IRON, False), (["I have no soldering iron"], NONE, False),
-    (["uh why no soldering?"], IRON, True), (["uh why no soldering?"], NONE, False), (["Do I have to solder this?"], NONE, False), (["What is solder?"], NONE, False), (["a soldering iron holder for my desk"], NONE, False),
-    (["No soldering please", "OK, I can solder after all"], NONE, True), (["I can solder", "but this time no soldering"], NONE, False),
+@pytest.mark.parametrize("said, solders", [
+    ([], True), (["I want my basil to water itself"], True), (["I can solder"], True), (["I don't mind soldering"], True), (["why no soldering?"], True), (["Do I have to solder this?"], True), (["What is a breadboard?"], True),
+    (["Should I use a breadboard?"], True), (["Not on a breadboard, please"], True), (["Take it off the breadboard and make it nice"], True), (["a box for my breadboards"], True),
+    (["no soldering, please"], False), (["Can you make it without soldering?"], False), (["I don’t want to solder"], False), (["I have no soldering iron"], False),
+    (["Put it on a breadboard"], False), (["I just want to try it out"], False), (["on a breadboard", "I have a soldering iron too"], False), (["I'm just trying to keep my basil alive"], True), (["I want to try a new color"], True), (["Can you do that with a breadboard first?"], False), (["breadboard please"], False), (["I'd rather use a small breadboard."], False),
+    (["on a breadboard", "looks good, make it blue"], False), (["on a breadboard", "It works! Now solder it"], True), (["I can solder", "but this time no soldering"], False),
 ])
-def test_their_last_word_wins_over_their_tools(said, have, can):
-    assert owned.solders(have, said) is can
+def test_it_is_soldered_until_they_say_otherwise(said, solders):
+    assert owned.solders(said) is solders
+
+
+def test_an_iron_is_no_tool_to_add_and_one_that_is_saved_does_no_harm(tmp_path, monkeypatch):
+    """Test builds had it as a tile. It stays there like anything somebody typed, and nothing goes by it."""
+    from nurb import mcp_server
+
+    assert not any("solder" in tool["name"].lower() for tool in owned.common())
+    monkeypatch.setattr(owned, "_file", lambda: tmp_path / "workshop.json")
+    (tmp_path / "workshop.json").write_text('{"tools": [{"name": "Soldering iron"}, {"name": "Drill"}], "materials": [], "asked": true}')
+    have = owned.read()
+    assert [row["name"] for row in have["tools"]] == ["Soldering iron", "Drill"]
+    assert "soldering" not in mcp_server._can_use(have) and "no_solder" in mcp_server._can_use(have, said=["on a breadboard, please"])["soldering"]
+    assert [row["name"] for row in owned.add([], [], ["Soldering iron"])["tools"]] == ["Drill"]
 
 
 def joined(a, b, solder=True):
@@ -58,7 +69,7 @@ def test_nothing_else_is_let_through():
     assert "thin_wire" in said(record, True) and "thin_wire" in said(record, False)
     assert said(table({"a": five, "b": component("Light", {"+": need(5.0, takes=3000, end="hole"), "-": ground(end="hole")}, HERE)}, ["a.+ > b.+", "a.- > b.-"]), True) == []
     two = component("Two", {"1": pad(end="hole"), "2": pad(end="hole")}, HERE)
-    assert "pin_full" in said(table({"a": two, "b": two}, ["a.1 > b.1", "a.1 > b.2"]), True)
+    assert "pin_full" not in said(table({"a": two, "b": two}, ["a.1 > b.1", "a.1 > b.2"]), True)
 
 
 BOARD = component("Small board", {"3V": supply(3.3, gives=300, fed=["USB"], end="hole"), "GND": ground(end="hole"), "D4": io(3.3, code="board.GP4", end="hole"), "USB": need(5.0, end="usb-c")}, HERE)
@@ -182,3 +193,152 @@ def test_a_bare_wire_goes_into_a_hole_of_one_board():
     steps = Table(record).before({})
     assert [step["text"] for step in steps] == ["Red and black pump wires: into the small board.", "How one joint is made.", "Turn the small board over and solder the 2 wires."]
     assert steps[-1]["joints"] == 2  # nothing is cut from a roll, and the pump has no holes
+
+
+# ---- the parts nurb knows, for somebody who can
+
+
+def test_a_pico_without_pins_has_its_holes_where_its_maker_draws_them():
+    """The picture is seen from below, where the names are, and the footprint from above: left and right change places."""
+    pico = known_parts.known("pico", soldered=True)
+    assert "without pins" in pico.name and known_parts.known("pico_bare") is pico
+    left, right = (piece for piece in pico.record["face"]["pieces"] if piece["piece"] == "pins")
+    assert left["names"][:5] == ["VBUS", "VSYS", "GND", "EN", "3V3"] and right["names"][:3] == ["GP0", "GP1", "GND"]
+    places = {(round(21 - pad.at[0], 2), round(51 - pad.at[1], 2)): pad.name for pad in footprints.MODULES["raspberry_pi_pico"].pads}
+    drawn = {(row["from"][0], round(row["from"][1] + n * 2.54, 2)): name for row in (left, right) for n, name in enumerate(row["names"])}
+    assert drawn == places and len(drawn) == 40
+    plain = known_parts.known("pico").record
+    assert pico.record["runs"] == plain["runs"] and {p: {k: v for k, v in it.items() if k not in ("end", "count")} for p, it in pico.record["pins"].items()} == {p: {k: v for k, v in it.items() if k not in ("end", "count")} for p, it in plain["pins"].items()}
+
+
+@pytest.mark.parametrize("name", sorted(known_parts.HOLES))
+def test_the_holes_of_a_known_part_are_on_its_board_and_joined_to_its_plug(name):
+    kind = known_parts.known(name, soldered=True)
+    face = part_face.of(kind.record)
+    assert not face.wrong
+    start, end, printed = known_parts.HOLES[name]
+    assert round(((end[0] - start[0]) ** 2 + (end[1] - start[1]) ** 2) ** 0.5, 2) == round(2.54 * (len(printed.split()) - 1), 2)
+    holes = [p for p, it in kind.record["pins"].items() if it.get("end") == "hole"]
+    assert len(holes) == 4 and all(0.9 < face.pins[p][0] < face.w - 0.9 and 0.9 < face.pins[p][1] < face.h - 0.9 for p in holes)
+    assert {tuple(pair) for pair in kind.record["same"]} >= {(known_parts.ON_LINE[p], p) for p in holes}
+    assert name in known_parts.HOLES_FROM and not any(it.get("end") == "hole" for it in known_parts.known(name).record["pins"].values())
+
+
+def test_what_has_no_holes_is_refused_with_the_ones_that_have():
+    with pytest.raises(ValueError, match="nurb knows no holes for solder on 'screen'.*air.*pico"):
+        known_parts.known("screen", soldered=True)
+    assert known_parts.known("pump", soldered=True) is known_parts.known("pump")
+    assert [it["end"] for it in known_parts.known("soil", soldered=True).record["pins"].values()] == ["bare"] * 3
+
+
+def light(tmp_path, soldered, **more):
+    said = f", soldered={soldered}"
+    source = f"""from nurb import *
+from nurb.electronics import *
+
+PICO, MOTION, LIGHTS = known("pico"{said}), known("motion"{said}), known("lights")
+
+@assembly
+def night_light():
+    pico = device(PICO, Pos(0, 0, 10) * true_shape(PICO), called="pico", front="+Z", top="+Y")
+    motion = device(MOTION, Pos(40, 0, 10) * true_shape(MOTION), called="motion", front="+Z", top="+Y")
+    lights = device(LIGHTS, Pos(0, 60, 10) * true_shape(LIGHTS), called="lights", front="+Z", top="+Y")
+    charger = device(known("charger"), called="charger")
+    chain(pico, motion, lights)
+    plug(charger, pico, {{"USB": "USB", "GND": "USB GND"}})
+    return [pico, motion, lights]
+"""
+    return build(project(tmp_path, night_light=source), "night_light")
+
+
+def test_a_night_light_is_soldered_from_hole_to_hole(tmp_path):
+    found = light(tmp_path, True)
+    assert found["error"] is None, found["error"]
+    record = circuit.clean(found["stats"]["_circuit"])
+    wires = [(join["pairs"][0], join["color"]) for join in record["joins"] if join["kind"] == "wire"]
+    assert wires == [([["pico", "3V3"], ["motion", "3V3"]], "red"), ([["pico", "GND"], ["motion", "GND"]], "black"), ([["pico", "GP4"], ["motion", "SDA"]], "blue"), ([["pico", "GP5"], ["motion", "SCL"]], "yellow")]
+    assert said(record, True) == [] and said(record, False) == ["needs_soldering"]
+    assert circuit.told(record, solders=True)["joins"][2]["signal"] == "sda"
+    names = [row["name"] for row in found["stats"]["making"]["rows"]]
+    assert "Raspberry Pi Pico, without pins (4864)" in names and not any("four sockets" in name for name in names)
+    steps = Table(record).before({})
+    assert [step["text"] for step in steps][:5] == ["Cut four wires.", "Red and black wires: Pico to motion sensor.", "Blue and yellow wires: Pico to motion sensor.", "How one joint is made.", "Turn both boards over and solder the 4 wires."]
+    assert "chips down" in steps[1]["more"]
+
+
+def test_without_an_iron_the_same_light_is_what_it_was(tmp_path):
+    found = light(tmp_path, False)
+    assert found["error"] is None, found["error"]
+    record = circuit.clean(found["stats"]["_circuit"])
+    assert circuit.supplies(record) == {} and any("four sockets" in row["name"] for row in found["stats"]["making"]["rows"])
+
+
+def test_the_usb_port_of_a_pico_is_on_the_side_of_its_chips():
+    """nurb once wanted the opening 4 mm too high, on the side with the names."""
+    shape = known_parts.true_shape(known_parts.known("pico", soldered=True)).bounding_box()
+    assert round(shape.min.Z, 1) == -2.7 and round(shape.max.Z, 1) == 1.6 and round(shape.max.Y, 1) == 26.8  # it looks over the edge
+
+
+@pytest.mark.parametrize("low, rule", [(True, []), (False, ["plug_blocked"])])
+def test_the_opening_for_its_plug_is_there_too(tmp_path, low, rule):
+    source = f"""from nurb import *
+from nurb.electronics import *
+
+PICO = known("pico", soldered=True)
+
+@assembly
+def holder():
+    box = Pos(0, 0, 10) * Box(40, 60, 20) - Pos(0, 0, 11) * Box(36, 56, 20) - Pos(0, 30, {8 - 1.3 if low else 8 + 1.6 + 1.3}) * Box(12, 10, 7)
+    pico = device(PICO, Pos(0, 0, 8) * true_shape(PICO), called="pico", front="+Z", top="+Y")
+    charger = device(known("charger"), called="charger")
+    plug(charger, pico, {{"USB": "USB", "GND": "USB GND"}})
+    return [box, pico]
+"""
+    found = build(project(tmp_path, holder=source), "holder")
+    assert found["error"] is None, found["error"]
+    record = circuit.clean(found["stats"]["_circuit"])
+    record["ports"] = inside.ports(record, found["glb_bytes"])
+    assert [row["rule"] for row in inside.blocked(record)] == rule
+
+
+def test_a_pico_without_pins_has_its_own_price_on_the_first_list():
+    [line, *_] = needed.words([{"name": "Pico without pins", "note": "", "where": "get", "known": "pico_bare"}])
+    assert line.startswith("About $4 ")
+
+
+def test_what_lasts_for_many_projects_is_not_the_price_of_this_one():
+    """Six rolls of wire made a soldered night light look 30 dollars more expensive than one with plugs."""
+    from nurb import needed
+
+    thing = lambda name, **more: {"name": name, "note": "", "where": "get", **more}  # noqa: E731
+    parts = [thing("Pico without headers", known="pico_bare"), thing("LED stick", known="lights")]
+    supplies = [thing(name) for name in ("Insulated hookup wire, 22 AWG", "Electronics solder", "Wire cutter", "Wire stripper")]
+    alone, whole = needed.words(parts), needed.words([*parts, *supplies])
+    assert whole[0] == alone[0] and whole[1].startswith("About $43 more for wire, solder and their tools") and whole[2:] == alone[1:]
+    assert not any("more for wire" in line for line in needed.words([*parts, thing("Terminal block, no parts to solder")]))
+
+
+@pytest.mark.parametrize("name", ["pico", "motion", "daylight"])
+def test_a_part_to_solder_looks_like_the_same_part_with_plugs(name):
+    """Its solder points were put on after its colors, and it stood in the case in the orange of something without any."""
+    from nurb.color import coloring
+
+    looks = lambda **how: {color for color, _ in coloring(known_parts.true_shape(known_parts.known(name, **how))).regions}  # noqa: E731
+    base = lambda **how: coloring(known_parts.true_shape(known_parts.known(name, **how))).base_color  # noqa: E731
+    assert base(soldered=True) == base() and "#c6ced8" in looks(soldered=True)
+    assert looks() - {"#15181c"} <= looks(soldered=True), "only the pins of a Pico are gone"
+
+
+def test_wires_that_share_a_hole_meet_at_a_short_one():
+    """A Pico has one hole for 5 V. What hangs on it is joined under a tube, with its wire and its tube on the list, and checked for its current as ever."""
+    board = component("Board", {"USB": supply(5.0, gives=500, end="hole"), "G": ground(end="hole", count=1)}, HERE)
+    fan = component("Fan", {"red": need(5.0, takes=200, end="bare"), "black": back(end="bare")}, HERE)
+    record = table({"board": board, "one": fan, "two": fan}, ["one.red > board.USB", "one.black > board.G", "two.red > board.USB", "two.black > board.G"])
+    for join, color in zip(record["joins"], ("red", "black", "red", "black")):
+        join["color"] = color
+    assert circuit.shared(record) == [(("board", "USB"), [1, 3]), (("board", "G"), [2, 4])] and "pin_full" not in said(record, True)
+    assert circuit.supplies(record) == {f"{circuit.HOOKUP}, red, 5 cm": 1, f"{circuit.HOOKUP}, black, 5 cm": 1, circuit.SOLDER: 1, circuit.SHRINK: 1}
+    steps = Table(record).before({})
+    assert [step["text"].split(" wires of")[0] for step in steps] == ["Cut two wires.", "Join the red", "Join the black", "Short red and black wires: into the board.", "How one joint is made.", "Turn the board over and solder the 2 wires."]
+    five = table({"board": board, **{f"fan{n}": fan for n in range(5)}}, [f"fan{n}.red > board.USB" for n in range(5)])
+    assert {"pin_full", "too_much_current"} <= set(said(five, True))

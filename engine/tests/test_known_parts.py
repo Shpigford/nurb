@@ -195,7 +195,7 @@ def test_a_page_is_read_by_itself_or_with_others():
     text = guide.topic_text("electronics-parts/motion, air")
     assert 'known("motion")' in text and "holes of 3.3 at (-10.2, 10.2), (10.2, 10.2)" in text and "plug at" in text
     assert "Somebody moves" in text and "in a freezer" in text and "servo" not in text
-    assert guide.topic_text("electronics-parts/cable_to_sockets, charger") == guide.topic_text("electronics-parts/pico, power"), "each is on the page of what it belongs to"
+    assert guide.topic_text("electronics-parts/cable_to_sockets, charger") == guide.topic_text("electronics-parts/no_solder, power"), "each is on the page of what it belongs to"
     with pytest.raises(LookupError, match="no page for lamp"):
         guide.topic_text("electronics-parts/lamp")
 
@@ -547,3 +547,28 @@ def test_a_chain_goes_from_any_board_that_has_the_two_pins():
     said = circuit.told(circuit.clean(desk()._nurb_scene.circuit))
     assert [f["rule"] for f in said["findings"] if f["severity"] == "fail"] == []
     assert said["programs"][0]["signals"] == {"sda": "board.SDA", "scl": "board.SCL"} and said["check_first"].startswith("The Adafruit Feather RP2040 should work.")
+
+
+def test_a_breadboard_takes_the_pico_and_leaves_two_holes_for_each_pin():
+    """For somebody who asked for one. The names are those on the breadboard: a column's letter and a row's number."""
+    from nurb import wiring_words
+
+    @assembly  # noqa: F405
+    def trial():
+        pico, bread, air, screen, servo = (device(known(kind), Box(20, 5, 20), called=kind) for kind in ("pico", "breadboard", "air", "screen", "servo"))  # noqa: F405
+        lead = device(known("servo_cable"), called="lead")
+        chain(pico, bread, air, screen)
+        plug(lead, servo, {"black plug": "brown", "red plug": "red", "white plug": "orange"})
+        for color, pin, signal in (("red", "VSYS", None), ("black", "GND", None), ("white", "GP16", "servo")):
+            wire((lead, color), (bread, f"{pin} row"), color, signal=signal)
+        return [pico, bread, air, screen, servo]
+
+    record = circuit.clean(json.loads(json.dumps(trial()._nurb_scene.circuit)))
+    assert {f["rule"] for f in circuit.check(record, solders=False)["findings"]} <= {"peak", "no_power"}
+    from nurb.wiring_map import Map
+
+    said = [wiring_words.title(Map(record), n) for n in range(1, len(record["joins"]) + 1)]
+    assert said[0] == "Push the Pico onto the breadboard." and said[1] == "Red wire of the cable with four pins: into the hole marked i5."
+    # By the drawing in its data sheet, from above and its port up: pin 5 is GP3, so 6 and 7 are GP4 and GP5 on the left, and 21 is GP16, the last on the right.
+    holes = [line.rsplit(" ", 1)[1].rstrip(".") for line in said if "hole marked" in line]
+    assert holes[2:4] == ["a6", "a7"] and holes[-1] == "i20" and len(set(holes)) == 7, holes

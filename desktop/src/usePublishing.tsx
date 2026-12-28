@@ -24,6 +24,8 @@ export function usePublishing(): {
   stands: unknown;
   /** Opens the publish screen of a design that is being opened. */
   preview: (part: string) => void;
+  /** Whether nurb.app has people's projects, asked now. */
+  isOpen: () => Promise<boolean>;
 } {
   const [person, setPerson] = useState<Person | null>(null);
   const [part, setPart] = useState<string | null>(null);
@@ -181,5 +183,10 @@ export function usePublishing(): {
       ),
     };
   }, [person, offers, part, here, at, publication, failure, look]);
-  return { publish, person, stands: publication, preview };
+  const isOpen = useCallback(async () => {
+    const next = await readPerson().catch(() => null);
+    if (next) setPerson(next);
+    return next !== null;
+  }, []);
+  return { publish, person, stands: publication, preview, isOpen };
 }

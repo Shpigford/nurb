@@ -4,19 +4,18 @@ place: 1
 
 ## A Raspberry Pi Pico
 
-[closed]`known("pico")`: a Pico with its pins already on, a "Pico H". Say in the shop's words "Pico H" or "Pico WH", which has a radio nurb doesn't use yet and does the same. A plain Pico has bare holes and has to be soldered.
-[open]`known("pico")`: a Pico with its pins already on, a "Pico H". **For anything that goes online take `known("pico_w")`,** a "Pico WH" with Wi-Fi (Adafruit 5544), $7.00: the same in everything on this page, and only its program may go online. A plain Pico has bare holes and has to be soldered.
+`known("pico", soldered=True)`: a plain Pico (4864), $4.00, with a hole for each pin, on the first list `"known": "pico_bare"`. With pins on it is `known("pico")`, a "Pico H", for somebody who has one or doesn't solder: page `no_solder`.
+[open]**For anything that goes online take `known("pico_w", soldered=True)`,** the Pico W with Wi-Fi (5526), $6.00, `pico_w_bare` on the list: the same in everything on this page, and only its program may go online.
 
-[open]`known("pico_2_w")` is the Pico 2 WH (Adafruit 6315), $8.00, with Wi-Fi too.
-`known("pico_2")` is the Pico 2 H, or a Pico 2 WH: the same in everything on this page, for somebody who has one already. A button on it goes between its pin and GND, with `Pull.UP`: some of them can't hold a pin at 0 V themselves, and nurb refuses `Pull.DOWN`.
+[open]`known("pico_2_w")` is the Pico 2 W, with Wi-Fi too.
+`known("pico_2")` is the Pico 2: the same in everything on this page, for somebody who has one already. A button on it goes between its pin and GND, with `Pull.UP`: some of them can't hold a pin at 0 V themselves, and nurb refuses `Pull.DOWN`.
 
-**It has one `3V3` pin and takes one wire on it.** So:
+**It has one `3V3` and one `VSYS` hole.** So:
 
-- **Only parts with the small plug** (`air`, `button`, `lights` and so on): `chain(pico, air, screen)`. It takes `known("cable_to_sockets")` to the first and `known("cable")` from each to the next. Both on the list.
-- **Anything with wires of its own, or a mix:** the screw board, `known("screws")`. The Pico is pushed into it, and each of its pins then has a screw, and it has the small plug too. `chain(pico, screws)` puts the two together, or `chain(pico, screws, air)` with what is on the cable, and then `wire((door, "A"), (screws, "GP14 screw"), "white", signal="door")`. A screw holds two thin wires.
+- **Parts with the small plug** (`air`, `button`, `lights` and so on): `chain(pico, air, button)`. Four short wires go to the first, `known("air", soldered=True)`, and `known("cable")` from each to the next.
+- **Anything with wires of its own:** straight into the holes, `wire((door, "A"), (pico, "GP14"), "white", signal="door")`.
+- **Several things that need `VSYS` or `3V3`:** a wire from each to that hole, up to four. nurb joins them on the way.
 
-In the case: the Pico is 21 x 51 mm and its USB port looks out at one short end, **on the side with the chips.** By itself it lies on them, `front="+Z"`, its pins and names up: 25 mm free over it for the sockets, 3.5 mm under it, and the middle of the plug's opening 1.3 mm below its shape. In the screw board it sits the other way, port up: `device(SCREWS, at * true_shape(SCREWS), called="screws", front="+Z", top="+Y")`, and the Pico 10.1 mm above it, `device(PICO, at * Pos(0, 0, 10.1) * Box(21, 51, 1.6), called="pico", front="+Z", top="+Y")`. The board is 43.2 x 52.1 mm with its four ears, whose holes are 38.2 x 47 mm apart, and with the Pico in it about 16 mm high. The ears may be snapped off, and the board is then 33 mm wide. The names of the screws are printed on its lower side, so the picture in Assemble is what leads there.
+In the case: 21 x 51 mm, its USB port at one short end, **on the side with the chips.** It lies on them, `front="+Z"`, its names up: 5 mm free over it for the wires, 3.5 mm under it, and the middle of the plug's opening 1.3 mm below its shape. `true_shape(PICO)` has all of it.
 
 Free pins: `GP0` to `GP22` for anything on or off, `GP26` to `GP28` for what gives a voltage. `GP4` and `GP5` belong to the small plug. `3V3` gives 300 mA for all sensors together, and `VSYS` 5 V for a motor or a servo.
-
-Prices on December 27, 2026: Pico H $5.00, screw board $12.50 (Adafruit 5907), cable to sockets $1.95 (SparkFun CAB-17261), small cable of 300 mm $1.25 (Adafruit 5384). The Pico H was sold out at Adafruit, and PiShop.us had it.
