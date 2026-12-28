@@ -4,6 +4,7 @@ import json
 import time
 
 import pytest
+from pretend_board import Board, fill
 from test_board_link import CODE, Table, desk, library, until  # noqa: F401
 
 from nurb import board_link, board_versions, consent, db
@@ -59,7 +60,7 @@ def test_when_a_change_breaks_it_one_press_brings_the_one_that_worked_back_and_f
     assert running(Drive(desk.table.board.folder)) == (first, True) and source(conn, row) == CODE
     assert len(db.list_revisions(conn, row)) == revisions + 1 and db.list_revisions(conn, row)[0]["note"].startswith("Restored rev")
     said = conn.execute("SELECT content FROM messages WHERE project_id = ? AND role = 'event'", (project,)).fetchall()
-    assert [it[0] for it in said] == ["Went back to the code that worked."]
+    assert [it[0] for it in said] == ["Brought back the code that worked."]
     forward = until(desk, project, "running")["back"]
     assert forward["rev"] == second and forward["newer"] and forward["failed"]
     desk.go_back(project, second)
@@ -126,9 +127,13 @@ def test_too_little_power_is_not_the_programs_fault(why, broken):
 def test_a_yes_counts_for_the_version_it_was_given_to(shelf):
     desk, conn, project, row, first, second = shelf  # noqa: F811
     conn.execute("UPDATE part_revisions SET note = ? WHERE part_id = ? AND parent_id IS NULL", (db.CAME_IN, row))
+    revisions = len(db.list_revisions(conn, row))
     with pytest.raises(Trouble) as wrong:
         desk.go_back(project, first)
-    assert wrong.value.why == "ask", "nobody has said yes to it yet"
+    assert wrong.value.why == "ask" and "nothing has changed" in wrong.value.plain, "nobody has said yes to it yet"
+    assert len(db.list_revisions(conn, row)) == revisions and running(Drive(desk.table.board.folder))[0] == second
+    assert not conn.execute("SELECT 1 FROM messages WHERE project_id = ? AND role = 'event'", (project,)).fetchone()
+    db.restore_program(conn, row, db.list_revisions(conn, row)[-1]["id"])
     given = consent.bundle(conn, project, "thirsty", {"soil": "board.P1"})
     consent.give(conn, project, "thirsty", {"soil": "board.P1"}, given["hash"])
     desk.load(project, "person")
@@ -137,6 +142,40 @@ def test_a_yes_counts_for_the_version_it_was_given_to(shelf):
     consent.give(conn, project, "thirsty", {"soil": "board.P1"}, given["hash"])
     desk.load(project, "person")
     assert desk.go_back(project, first)["rev"] == first
+
+
+def test_a_board_that_takes_the_others_place_gets_nothing(shelf, monkeypatch):
+    desk, _, project, _, first, _ = shelf  # noqa: F811
+    mine, real = desk.table.board, desk._restore
+
+    def swapped(*given):
+        desk.table.board = Board(fill(mine.folder.parent / "other", uid="BBBBBBBBBBBBBBBB", code="theirs"), uid="BBBBBBBBBBBBBBBB")
+        return real(*given)
+
+    monkeypatch.setattr(desk, "_restore", swapped)
+    with pytest.raises(Trouble) as wrong:
+        desk.go_back(project, first)
+    assert wrong.value.why == "swapped" and (desk.table.board.folder / "code.py").read_text() == "theirs"
+
+
+def test_a_minute_counts_from_its_first_word_and_a_crash_counts_when_it_starts_again_at_once():
+    heard = board_link._Heard()
+    heard.feed(b"code.py output:\r\nnurb rev=00000000\r\n")
+    assert heard.since is None
+    heard.feed(b"nurb soil=1\r\n")
+    assert heard.since and not heard.broke
+    heard.feed(ERROR + b"code.py output:\r\nnurb rev=00000000\r\n")
+    assert heard.broke and heard.trouble is None and heard.since is None
+
+
+@pytest.mark.parametrize("versions", [None, 5, "x", [None], [{"rev": "1"}], {"a": 1}])
+def test_a_file_that_somebody_broke_is_no_trouble(shelf, versions):
+    desk, _, project, *_ = shelf  # noqa: F811
+    with desk.hands:
+        known = board_link._known()
+        known[desk.table.board.uid]["versions"] = versions
+        board_link._save(known)
+    assert "back" not in desk.state(project) and board_link._known()[desk.table.board.uid]["versions"] == []
 
 
 def test_another_project_or_an_unknown_version_goes_nowhere(shelf):

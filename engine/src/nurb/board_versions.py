@@ -14,6 +14,14 @@ def of(program, project, rev):
     return {"rev": rev, "project": project, "device": program["device"], "board": program["board"], "code": program["code"], "signals": program["signals"]}
 
 
+def sound(versions):
+    """What of a file that anybody could have changed is a list of versions."""
+    def well(v):
+        return isinstance(v, dict) and all(isinstance(v.get(k), kind) for k, kind in (("rev", str), ("project", str), ("device", str), ("board", str), ("code", dict), ("signals", dict), ("first", int | float), ("worked", bool), ("failed", bool)))
+
+    return [v for v in versions if well(v)] if isinstance(versions, list) else []
+
+
 def _same(one, other):
     return all(one[k] == other[k] for k in ("rev", "project", "device"))
 
