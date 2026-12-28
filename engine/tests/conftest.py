@@ -43,6 +43,17 @@ def every_build_is_quick(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def workers_start_at_once(monkeypatch, request):
+    """See tests/forked.py."""
+    if sys.platform == "linux":
+        import forked
+        from nurb import engine_run
+
+        if request.module.__name__ not in forked.STARTED:
+            monkeypatch.setattr(engine_run, "_Alone", forked.Worker)
+
+
+@pytest.fixture(autouse=True)
 def hermetic_global_config(monkeypatch, tmp_path_factory):
     """The developer's real ~/.config/nurb/config.toml must never leak into the
     suite: it names their printer, and every default-context assertion would
