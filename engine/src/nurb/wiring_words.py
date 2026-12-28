@@ -121,7 +121,7 @@ def hole(map_, end):
     which += "" if "hole" in which else " hole"
     names = [printed(map_, (called, p)) if p else says for _, p, says in row]
     which = which if which.startswith("hole number") else f"the {which}"
-    return f"{which}, marked {names[i]}" if names.count(names[i]) == 1 else f"{which} of {names[i]}"
+    return f"{which}, marked {names[i]}" if names.count(names[i]) == 1 else f"{which}, one of those marked {names[i]}"
 
 
 def _into(map_, wire):

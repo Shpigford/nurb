@@ -688,8 +688,57 @@ def test_a_box_on_a_clip_goes_onto_the_desk_and_never_beside_it():
 def test_a_printed_piece_that_only_comes_in_from_the_open_side_is_in_before_the_box_closes():
     found = built(HERE / "wired" / "covered", "lamp")
     steps = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Lamp", str.capitalize, hardware=[], wired=wiring_steps.of(record(HERE / "wired" / "covered", "lamp")))]
-    order = [steps.index(f"Put the {name} into the tub.") for name in ("window", "button board", "small board")]
-    assert order == sorted(order) and order[-1] < steps.index("Close it with the lid."), steps
+    # The screws go in with what they hold, and the box is put on the table it stands on, not on the jar it touches.
+    order = [steps.index(text) for text in ("Put the window into the tub.", "Put the button board into the tub. Fasten it with 2 screws.", "Put the small board into the tub.", "Close it with the lid.", "Put the box on your table.")]
+    assert order == sorted(order), steps
+
+
+def backed(**sizes):
+    """The steps of a box whose board hangs under its lid."""
+    found = engine_run._build_in_process(HERE / "wired" / "backed", "counter", sizes, defer_render=True)
+    assert found["error"] is None, found["error"]
+    made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    return [s for s in instructions.assembly_plan(found["glb_bytes"], "Counter", str.capitalize, hardware=[], wired=wiring_steps.of(made)) if s["heading"].isdigit()]
+
+
+def test_each_screw_goes_in_while_somebody_can_still_reach_it():
+    steps = backed()
+    said = [s["text"] for s in steps]
+    at = said.index("Take the bar.")
+    assert said[at:at + 7] == [
+        "Take the bar.", "Put the button board on the bar. Fasten it with 2 screws.",
+        "Take the lid, its inner side towards you.", "Put the small board on the lid. Fasten it with 2 screws.",
+        "Take the tub, its open side towards you.", "Put the bar into the tub. Fasten it with 2 screws.",
+        "Close it with the lid.",
+    ], said
+    assert steps[at + 4]["more"] == "Put it right beside the lid, so that no wire pulls."
+    assert not any("no straight way" in (s.get("more") or "") for s in steps)
+    # Each half alone on its page, and the lid brings its board along.
+    seen = lambda s: {id(mesh) for _, mesh in s["pictures"][0][0].meshes}  # noqa: E731
+    assert len(steps[at + 4]["pictures"][0][0].meshes) == 1 and len(seen(steps[at + 6])) > 6
+
+
+def test_a_screw_that_nobody_can_reach_is_said():
+    said = {s["text"]: s.get("more") or "" for s in backed(shelf=True)}
+    warned = [text for text, more in said.items() if "nurb sees no straight way for a screwdriver to these screws. Ask for a change in the chat before you print." in more]
+    assert len(warned) == 1 and "small board" in warned[0], said
+
+
+@pytest.mark.parametrize("folder, name", [(PLANT, "thirsty_plant"), (PICO, "thirsty_plant"), (HERE / "wired" / "front", "planter"), (HERE / "wired" / "covered", "lamp"), (HERE / "wired" / "clipped", "nudger")])
+def test_a_screwdriver_reaches_every_screw_of_these(folder, name):
+    found = built(folder, name)
+    plan = instructions.assembly_plan(found["glb_bytes"], name, str.capitalize, hardware=found["stats"].get("hardware") or [], wired=wiring_steps.of(record(folder, name)))
+    assert not [s["text"] for s in plan if "no straight way" in (s.get("more") or "")]
+
+
+def test_a_screwdriver_needs_a_way_as_wide_as_itself():
+    import trimesh
+
+    item = {"mouth": np.array([0, 0, 10.0]), "way": np.array([0, 0, -1.0])}
+    wall = lambda hole: [("wall", trimesh.creation.annulus(r_min=hole, r_max=30, height=3, transform=trimesh.transformations.translation_matrix([0, 0, 40])))]  # noqa: E731
+    assert instructions._shut_off(item, wall(0.5)) and not instructions._shut_off(item, wall(2.5))
+    under = [("floor", trimesh.creation.box([50, 50, 5]))]
+    assert not instructions._shut_off(item, under), "what lies behind the screw is in nobody's way"
 
 
 @pytest.mark.parametrize("name", ["plant", "pico"])
