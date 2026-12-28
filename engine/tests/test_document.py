@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from nurb import db, mcp_server
+from nurb import db, instructions, mcp_server
 
 BASE = "http://127.0.0.1:7373"
 
@@ -155,7 +155,7 @@ def test_a_title_a_file_name_cannot_hold_is_tidied(project, tmp_path):
     assert json.loads(result.content[0].text)["files"] == [str(tmp_path / "Kit 2-3- lid.pdf")]
 
 
-def test_the_strip_button_draws_an_assemblys_instructions_without_an_agent(project):
+def test_the_strip_button_draws_an_assemblys_instructions_without_an_agent(project, monkeypatch):
     """Parts first, then one step per part bottom up, then the finished thing."""
     import threading
 
@@ -178,6 +178,13 @@ def test_the_strip_button_draws_an_assemblys_instructions_without_an_agent(proje
 
     refused = client.post(f"/api/parts/{ids['base']}/instructions", json={})
     assert refused.status_code == 409 and "nothing to put together" in refused.json()["error"]
+
+    def broken(*_, **__):
+        raise StopIteration
+
+    monkeypatch.setattr(instructions, "assembly_plan", broken)
+    base = client.post(f"/api/parts/{ids['base']}/steps", json={})
+    assert base.status_code == 409 and "a fault in nurb, not in the design" in base.json()["error"], "a sentence for the page, never a bare error"
 
 
 HARDWARE_PARTS = {

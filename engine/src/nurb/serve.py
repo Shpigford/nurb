@@ -24,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import urllib.parse
 import uuid
 from dataclasses import dataclass
@@ -3662,6 +3663,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
             steps = await anyio.to_thread.run_sync(its.steps)
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
+        except Exception:
+            traceback.print_exc()
+            raise _Refused(409, "nurb couldn't work out the steps for this design. That is a fault in nurb, not in the design.") from None
         run_id = its.run_id
         plans[run_id] = (basis, steps)
         for old in list(plans)[:-FILLS_KEPT]:
