@@ -344,3 +344,20 @@ describe("A finer nozzle for small letters", () => {
     expect(chosen).toEqual([{ choice: "back", count: 2, part: "bed" }])
   })
 })
+
+describe("what a finished print stands for", () => {
+  it("is told only when one file holds the whole design", async () => {
+    const onHanded = vi.fn()
+    const one = show({ onHanded, ...bambu })
+    await userEvent.click(await screen.findByRole("button", { name: "Open in Bambu Studio" }))
+    await waitFor(() => expect(onHanded).toHaveBeenCalledExactlyOnceWith())
+    one.unmount()
+    bed = laid({ plates: [{ pieces: [0], colors: [null], glb_url: "/a.glb" }, { pieces: [0], colors: [null], glb_url: "/b.glb" }] })
+    show({ onHanded, ...bambu })
+    await screen.findByText(/needs 2 plates|own plates/)
+    onExport.mockClear()
+    await userEvent.click(screen.getByRole("button", { name: "Open in Bambu Studio" }))
+    await waitFor(() => expect(onExport).toHaveBeenCalled())
+    expect(onHanded).toHaveBeenCalledTimes(1)
+  })
+})

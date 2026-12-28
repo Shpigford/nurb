@@ -6,7 +6,7 @@ import time
 
 from . import bambu, machines
 
-OFFLINE = dict(state="not_reachable", percent=None, minutes_left=None, layer=None, file_name=None, error=None)
+OFFLINE = dict(state="not_reachable", percent=None, minutes_left=None, layer=None, file_name=None, job=None, error=None)
 # The MCP dispatcher reads these immutable snapshots from its worker thread.
 _latest = {}
 

@@ -37,7 +37,7 @@ def _turn(conn, project):
 
 def _parent(conn, project, name):
     if engine_run.needs_approval(conn, project):
-        raise engine_run.NeedsApproval(engine_run.NEEDS_APPROVAL)
+        raise engine_run.ask_first()
     rows = db.parts_of(conn, project)
     part = next((r for r in rows if r["name"] == name), None)
     if part and (part["kind"] != "part" or part["archived"]):

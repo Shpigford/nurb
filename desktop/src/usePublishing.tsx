@@ -7,6 +7,7 @@ import type { PublishView } from "@nurb/workbench/PartView";
 import PublishButton from "@nurb/workbench/PublishButton";
 import PublishScreen from "@nurb/workbench/PublishScreen";
 import { onlyDown, standing, type Failure, type Publication } from "@nurb/workbench/publishing";
+import AfterMade from "./AfterMade";
 import { onPerson, readPerson, type Person } from "./people";
 import { saveToDownloads } from "./downloads";
 
@@ -137,6 +138,21 @@ export function usePublishing(): {
           }}
         />
       ),
+      question: (design, { part: made, after, finished, busy, say }) => (
+        <AfterMade
+          key={`${design.partId} ${after}`}
+          part={made}
+          title={design.title}
+          after={after}
+          finished={finished}
+          busy={busy}
+          say={say}
+          ownName={person.email === null ? null : person.name}
+          // Signed in, the site says it. Signed out, nurb remembers no page of theirs here.
+          free={at?.part === design.partId ? standing(publication) === "none" : !signedIn}
+          onPreview={() => setHere(design.partId)}
+        />
+      ),
       screen: (design) => (
         <PublishScreen
           partId={design.partId}
@@ -164,6 +180,6 @@ export function usePublishing(): {
         />
       ),
     };
-  }, [person, offers, part, here, publication, failure, look]);
+  }, [person, offers, part, here, at, publication, failure, look]);
   return { publish, person, stands: publication, preview };
 }

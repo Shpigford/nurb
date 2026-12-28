@@ -131,7 +131,7 @@ const section = "flex flex-col gap-2.5 border-b border-line-soft px-4 py-3.5"
  */
 export default function PrintView({
   ref, part, named, values, building, progress = null, expected = [], printer, slice, sliceStatus, hardware, savedHardware, onManageHardware,
-  about, projectId = "", plateKey = "", floorGrid, fill, beforePlates, notices, save, slicer, onOpenInSlicer, onExport, onDesign,
+  about, projectId = "", plateKey = "", floorGrid, fill, beforePlates, notices, save, slicer, onOpenInSlicer, onExport, onDesign, onHanded, after,
 }: {
   ref?: Ref<HTMLDivElement>
   save: (filename: string, blob: Blob) => Promise<string | void>
@@ -168,6 +168,10 @@ export default function PrintView({
   notices?: ReactNode
   slicer: Slicer | null
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
+  /** Everything there is to print went out as one file, by the name given or the design's own. */
+  onHanded?: (filename?: string) => void
+  /** What stands over the print, once it has been made. */
+  after?: ReactNode
   /** Saves the whole part as a file, or opens it in the slicer for null. */
   onExport: (format: ExportFormat | null) => Promise<void>
   onDesign: () => void
@@ -299,6 +303,7 @@ export default function PrintView({
   const files = nozzles.length || plates.length
   const fileAt = nozzles.length ? Math.max(0, nozzles.indexOf(bed?.plates[at]?.nozzle ?? "")) : at
   const times = (i: number) => (several ? copies.laid?.plates[i]?.times ?? 1 : 1)
+  const whole = files === 1 && plates.length === 1 && times(0) === 1 && !making
   const [working, setWorking] = useState(false)
   const run = async (title: string, opened: boolean, work: () => Promise<string>) => {
     setWorking(true)
@@ -317,6 +322,7 @@ export default function PrintView({
       for (let i = 0; i < files; i++) {
         const { blob, filename, note } = await plateFile(i)
         const where = await save(filename, blob)
+        if (whole) onHanded?.(filename)
         done.push(sentences(where ? `Saved to ${where}` : `Saved ${filename}`, note, times(i) > 1 && `Print it ${times(i)} times`))
       }
       return done.join(" ")
@@ -325,10 +331,12 @@ export default function PrintView({
     run(`Opening ${nozzles.length ? name : `a plate of ${name}`} in ${app.name}`, true, async () => {
       const { blob, filename, note } = await plateFile(fileAt)
       await onOpenInSlicer!(filename, blob, app.app)
+      if (whole) onHanded?.(filename)
       return sentences("Saved to Downloads", note, times(at) > 1 && `Print it ${times(at)} times`)
     })
   const exportWhole = async (format: ExportFormat | null) => {
     await onExport(format)
+    if (whole && (format === null || format === "3mf")) onHanded?.()
     if (format === null || format === "3mf" || format === "stl") setSent({ opened: format === null })
   }
   const opener = slicer && onOpenInSlicer ? slicer : null
@@ -496,6 +504,7 @@ export default function PrintView({
           </header>
         ) : null}
         <div className="min-h-0 overflow-y-auto">
+          {after}
           {failed ? (
             <p role="alert" className="flex items-start gap-2 border-b border-line-soft bg-fail-wash px-4 py-3 text-[13px] leading-[18px] text-ink">
               <Icon name="warning" className="mt-[3px] shrink-0 text-fail" />
