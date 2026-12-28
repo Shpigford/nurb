@@ -96,7 +96,7 @@ it("follows the board as it talks, and leads to the wire that is loose", async (
 
 it("says what came of the pretend week, holds nobody up for it, and says before the yes that the code runs here", async () => {
   const step = (week: PretendWeek, ask?: "code") => {
-    const desk = { board: { state: "ready" as const, says: "", board: "CLUE", ...(ask ? { ask, hash: "a" } : {}) }, tests: {}, asks: ask ? { hash: "a", can: [], code: [] } : null, picture: null, putting: false, copy: null, put: () => {}, press: () => {}, leave: () => {}, that: () => {}, refresh: () => {} }
+    const desk = { board: { state: "ready" as const, says: "", board: "CLUE", ...(ask ? { ask, hash: "a" } : {}) }, tests: {}, asks: ask ? { hash: "a", can: [], code: [] } : null, picture: null, putting: false, copy: null, put: () => {}, goBack: () => {}, stayed: null, press: () => {}, leave: () => {}, that: () => {}, refresh: () => {} }
     return <><CodeStep desk={desk} circuit={{ ...plant, programs: [{ ...plant.programs[0], week }] }} projectId="p1" /><CodeButton desk={desk} onNext={() => {}} /></>
   }
   const { rerender } = render(step({ state: "running", short: "I’m running the code through a pretend week." }))
@@ -112,7 +112,7 @@ it("says what came of the pretend week, holds nobody up for it, and says before 
 })
 
 it("says that something was kept without its path, and has a button where a folder can be opened", () => {
-  const desk = { board: { state: "running" as const, says: "", board: "CLUE", values: { state: "happy" } }, tests: {}, asks: null, picture: null, putting: false, copy: "/somewhere/board-copies/CLUE 1", put: () => {}, press: () => {}, leave: () => {}, that: () => {}, refresh: () => {} }
+  const desk = { board: { state: "running" as const, says: "", board: "CLUE", values: { state: "happy" } }, tests: {}, asks: null, picture: null, putting: false, copy: "/somewhere/board-copies/CLUE 1", put: () => {}, goBack: () => {}, stayed: null, press: () => {}, leave: () => {}, that: () => {}, refresh: () => {} }
   const open = vi.fn()
   const { rerender } = render(<CodeStep desk={desk} circuit={plant} projectId="p1" onShowFolder={open} />)
   expect(screen.getByText("nurb kept what was on it before.")).toBeInTheDocument()
@@ -145,4 +145,46 @@ it("asks what only a person hears after the agent's own test, and leads on from 
   expect(screen.getByText("The sensor feels nothing.")).toBeInTheDocument()
   send({ ...tried, at: 3, by: "person" })
   expect(screen.getByText("All good. The soil is wet enough."), "their own test was in front of them").toBeInTheDocument()
+})
+
+const back = { rev: "1a2b3c4d", worked: true, failed: false, at: Date.now() / 1000 - 60, newer: false, fits: true }
+
+it("offers the version that worked first when the code stops with an error, and goes back with one press", async () => {
+  answer.board = { state: "stopped", says: "The program on the CLUE stopped in line 4 of thirsty.", board: "CLUE", trouble: { is: "error", said: "" }, back }
+  render(<Page />)
+  const card = within(await screen.findByRole("complementary", { name: "On the board" }))
+  expect(card.getByText(/ran without an error\. The new one stays in History\./)).toBeInTheDocument()
+  expect(card.queryByRole("button", { name: "More for the code on the board" })).toBeNull()
+  await userEvent.click(card.getByRole("button", { name: "Go back to the one that worked" }))
+  await waitFor(() => expect(asked).toEqual([{ url: expect.stringContaining("/board/back"), body: { rev: "1a2b3c4d" } }]))
+})
+
+it("says so when the code that worked doesn't fit the wires any more, and offers the fix", async () => {
+  answer.board = { state: "stopped", says: "The program on the CLUE stopped.", board: "CLUE", trouble: { is: "error", said: "" }, back: { ...back, fits: false } }
+  render(<Page />)
+  expect(await screen.findByText(/the wiring in the design has changed since/)).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Go back to the one that worked" })).toBeNull()
+})
+
+it("keeps the way back in the menu while all is well, and calls a newer one newer", async () => {
+  answer.board = { state: "running", says: "", board: "CLUE", values: { state: "happy" }, back: { ...back, worked: false } }
+  const { unmount } = render(<Page />)
+  expect(await screen.findByText("All good. The soil is wet enough.")).toBeInTheDocument()
+  expect(screen.queryByText(/version before/)).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "More for the code on the board" }))
+  await userEvent.click(screen.getByRole("menuitem", { name: /Go back to the version before/ }))
+  await waitFor(() => expect(asked[0]?.body).toEqual({ rev: "1a2b3c4d" }))
+  unmount()
+  answer.board = { ...answer.board, back: { ...back, newer: true, worked: false, failed: true } }
+  render(<Page />)
+  await userEvent.click(await screen.findByRole("button", { name: "More for the code on the board" }))
+  expect(screen.getByRole("menuitem", { name: /Go to the newer version/ })).toBeEnabled()
+  expect(screen.getByText("That one stopped with an error.")).toBeInTheDocument()
+})
+
+it("doesn't blame the code when somebody pressed the board's button", async () => {
+  answer.board = { state: "stopped", says: "The CLUE was stopped with its button. Unplug it and plug it in again.", board: "CLUE", trouble: { is: "safe_mode", why: "button", said: "" }, back }
+  render(<Page />)
+  expect((await screen.findAllByRole("button", { name: "Start it again" })).length).toBeGreaterThan(0)
+  expect(screen.queryByRole("button", { name: "Go back to the one that worked" })).toBeNull()
 })
