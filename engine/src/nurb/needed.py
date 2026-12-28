@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from . import board_book, electronics, part_face, raster, step_tools
+from . import board_book, electronics, learned, part_face, raster, step_tools
 from .canvas import Canvas, bend, box, mix, poly, ring
 
 TOOL = "show_things_needed"
@@ -49,6 +49,8 @@ def checked(things, said, photos, saved):
             raise Refused(wrong_length)
         if where == HAVE:
             _known(name, _plain(f"{name} {thing['note']}"), _plain(thing.get("known_from", "")), heard, known, photos)
+        if face := learned.face(thing.get("known")):
+            thing = {**{key: value for key, value in thing.items() if key != "known"}, "face": face}
         if part := thing.get("known") or _numbered(thing):
             try:
                 kind = electronics.known(part).record

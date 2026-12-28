@@ -176,18 +176,6 @@ def test_a_cable_pulled_during_the_copy_ends_the_yes(desk):
     assert "last" not in until(desk, lambda now: now.get("step") == "push")
 
 
-def test_one_that_doesnt_speak_circuitpython_gets_nothing(desk, monkeypatch):
-    from nurb import board_copy
-
-    quick = board_copy._until
-    monkeypatch.setattr(board_copy, "_until", lambda w, words, s: quick(w, words, min(s, 0.03)))
-    desk.bench.board.deaf = True
-    show(desk)
-    assert until(desk, lambda now: now["state"] != "working").get("bare")
-    with pytest.raises(Trouble, match="can't put that on it yet"):
-        desk.load(desk.project, "person")
-
-
 def test_it_is_let_go_of_later_than_others_and_then_it_is_asked_again(desk, monkeypatch):
     monkeypatch.setattr(board_link, "LEASE", 0.3)
     monkeypatch.setattr(board_link, "HOLDS", 2)

@@ -147,7 +147,7 @@ export function codeScreen(board: BoardState | null, putting = false, circuit?: 
     const step = board.state === "working" ? board.says : ""
     const label = { ...still, offer: { do: "wait", label: "Putting it on…" }, progress: board.progress } as const
     if (board.press) return { big: split(board.press)[0], small: split(board.press)[1], ...label }
-    if (updating) return { big: "Updating the board. Please leave the cable in.", small: `${step}. It restarts in between.`, ...label }
+    if (updating) return { big: "Updating the board. Please leave the cable in.", small: `${step ? `${step}. ` : ""}It restarts in between.`, ...label }
     return { big: "Copying. Please leave the cable in.", small: "If it slips out, nothing breaks. You start again.", ...label }
   }
   const gone = board.last?.why === "gone"
