@@ -4,8 +4,8 @@ A light on a wall whose design faces backward showed a bare wall, on the page an
 much of the thing the usual side shows, and goes round to where it can be seen. Nothing else moves the camera: a lamp in
 front of a wall, a shelf in a corner and a part with nothing around it are seen as always.
 
-The page and the share page do the same with the same numbers, in `packages/ui/src/viewer/facing.ts` and
-`functions/s/[id]/index.js`: change all three together."""
+The page and a shared link do the same with the same numbers, in `packages/ui/src/viewer/facing.ts`: change both
+together."""
 
 import numpy as np
 
