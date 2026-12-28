@@ -257,8 +257,8 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// The path release builds take. Run by hand, because it writes to the login
-    /// keychain: `cargo test the_keychain -- --ignored`.
+    /// The path release builds take. It writes to the login keychain, so it runs only when
+    /// asked, as `.github/workflows/keychain.yml` does: `cargo test the_keychain -- --ignored`.
     #[test]
     #[ignore]
     #[cfg(target_os = "macos")]
@@ -268,6 +268,12 @@ mod tests {
         let vault = Vault::System(SERVICE);
         let first = vault.identity().unwrap();
         assert_eq!(first.room(), vault.identity().unwrap().room());
-        security_framework::passwords::delete_generic_password(SERVICE, ACCOUNT).unwrap();
+        // As a session does: written over with something longer, read, and forgotten.
+        let session = "ü".repeat(2000);
+        vault.write(session.as_bytes()).unwrap();
+        assert_eq!(vault.read().unwrap().as_deref(), Some(session.as_bytes()));
+        vault.delete().unwrap();
+        assert_eq!(vault.read().unwrap(), None);
+        vault.delete().unwrap();
     }
 }

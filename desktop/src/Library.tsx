@@ -59,6 +59,8 @@ import {
   titleCase,
   type LibrarySort,
 } from "./parts";
+import { projectMark, type Mark } from "@nurb/workbench/mine";
+import type { OtherProject } from "./others";
 import { cardPicture, partCard } from "@nurb/workbench/cards";
 
 const SORTS: Record<LibrarySort, string> = { built: "Last built", name: "Name" };
@@ -85,6 +87,10 @@ type Props = {
   hidden: boolean;
   /** Gets the tools ticked here and not saved yet, for a starter a link opens. */
   tickedRef: RefObject<Ticked | null>;
+  /** Which designs others can see, by the design's id. */
+  marks: Record<string, Mark>;
+  /** Opens other people's projects, or one of them. Absent while there is no site with projects. */
+  onFind?: (project?: OtherProject) => void;
   /** The library's conversation, handed the way to put its column away and what it says before anybody wrote in it. `seed` goes in its box, ready to send. */
   chat: (onClose: () => void, ideas: LibraryIdeas, onSend: () => void, seed: string | null, onSeed: () => void) => ReactNode;
   projects: ProjectSummary[];
@@ -137,6 +143,8 @@ type Props = {
 export default function Library({
   hidden,
   tickedRef,
+  marks,
+  onFind,
   chat,
   projects,
   allParts,
@@ -674,6 +682,8 @@ export default function Library({
               reach={!owned ? {} : asking ? tickedReach(ticks, owned) : reachOf(owned)}
               onPick={({ starter, without }) => onStartFrom(starter.name, without)}
               onDescribe={describe}
+              hidden={hidden}
+              onFind={onFind}
             />
           )
         ) : !showArchived && parts.length === 0 && rail.length === 0 ? (
@@ -746,6 +756,7 @@ export default function Library({
                               builtAt: item.build?.finished_at,
                               pictures: item.held.map(cardPicture),
                               designing: designing.has(item.summary.id),
+                              mark: projectMark(activeAll.filter((part) => part.project_id === item.summary.id), marks),
                             }}
                             menu={projectMenu(item.summary)}
                             onOpen={() => onOpenPart(item.summary.id, null)}
@@ -755,6 +766,7 @@ export default function Library({
                             part={partCard(item.part, {
                               folder: item.part.folder ? item.part.project_name : null,
                               designing: designing.has(item.part.id),
+                              mark: marks[item.part.id],
                               pieces: showArchived ? undefined : inside.get(`${item.part.project_id}/${item.part.name}`),
                             })}
                             menu={partMenu(item.part)}

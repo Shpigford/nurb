@@ -207,3 +207,14 @@ async fn a_session_goes_to_its_own_site_only_and_ends_when_the_site_says_so() {
     assert!(people.kept().unwrap().is_none());
     assert_eq!(heard.lock().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn the_engine_reads_what_a_page_shows_and_never_reaches_the_account() {
+    assert!(may_ask("GET", "/me/builds?next=a%2Fb") && may_ask("GET", "/me/projects") && may_ask("GET", "/me/made") && may_ask("DELETE", "/projects/abcdefghij"));
+    for (method, path) in [("DELETE", "/me"), ("PATCH", "/me"), ("GET", "/me/everything"), ("DELETE", "/me/picture"), ("GET", "/me/builds/x"), ("GET", "/projects/../me")] {
+        assert!(!may_ask(method, path), "{method} {path}");
+    }
+    let (people, _, _) = site(vec![(200, json!({ "email": "maya@example.com", "name": "maya", "about": "Benches.", "picture": null, "email_change": null }))]);
+    signed_in(&people, Some("maya"));
+    assert_eq!(people.relay(&json!({ "method": "GET", "path": "/me" })).await, Some((200, json!({ "about": "Benches.", "picture": null }))));
+}

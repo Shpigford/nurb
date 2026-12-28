@@ -126,14 +126,14 @@ def test_any_design_is_right_or_refused(seed):
     right(*found)
 
 
-def design(*rows, size=(60, 46), leave=()):
+def design(*rows, size=(60, 46), module="pico"):
     """The record of a design whose own board has these rows: {what plugs in: {its pin: the Pico's}}."""
     from nurb import Box, Pos, assembly, circuit
     from nurb.electronics import component, device, ground, io, known, need, own_board as board, wire
 
     @assembly
     def thing():
-        pico = device(known("pico"), Pos(0, 0, 20) * Box(21, 51, 1), called="pico", front="+Z", top="+Y")
+        pico = device(known(module), Pos(0, 0, 20) * Box(21, 51, 1), called="pico", front="+Z", top="+Y")
         parts = []
         for called, takes, signals in rows:
             kind = component(called.capitalize(), {"+": need(5.0, takes=takes, end="socket"), "-": ground(end="socket"), **{f"S{n}": io(3.3, high=5, end="socket") for n in range(len(signals))}}, [("made up", "from the test")])
@@ -144,7 +144,9 @@ def design(*rows, size=(60, 46), leave=()):
                 wire((parts[-1], f"S{n}"), (pico, pin), "blue", signal=f"{called}_{n}")
         return [pico, board(pico, *parts, size=size)]
 
-    return circuit.clean(thing()._nurb_scene.circuit)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(footprints, "CABLES", [called.capitalize() for called, *_ in rows])
+        return circuit.clean(thing()._nurb_scene.circuit)
 
 
 @pytest.fixture

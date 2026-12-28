@@ -182,11 +182,11 @@ impl People {
         if let Some(session) = session { request.bearer_auth(session) } else { request }
     }
 
-    /// Makes a request of the engine's with the session, which it never sees. Projects only:
-    /// who somebody is stays between this file and the site.
+    /// Makes a request of the engine's with the session, which it never sees. Projects, and what
+    /// others made from them. Of who somebody is, it hears only what their page shows of them.
     async fn relay(&self, asks: &Value) -> Option<(u16, Value)> {
         let path = asks["path"].as_str()?;
-        if !(path == "/me/projects" || path == "/projects" || path.starts_with("/projects/")) || path.contains("..") || path.contains('#') {
+        if !may_ask(asks["method"].as_str()?, path) {
             return None;
         }
         let kept = self.kept().ok()??;
@@ -202,6 +202,9 @@ impl People {
         let said = answered(request).await?;
         if said.1["code"] == "signed_out" {
             let _ = self.forget(&kept.session);
+        }
+        if path == "/me" && said.0 == 200 {
+            return Some((200, json!({ "about": said.1["about"], "picture": said.1["picture"] })));
         }
         Some(said)
     }
@@ -429,6 +432,13 @@ fn short(text: &str) -> String {
     text.chars().take(LONGEST).collect()
 }
 
+/// What the engine may ask for with the session. The account itself can be read there and never
+/// changed, because the same address ends it.
+fn may_ask(method: &str, path: &str) -> bool {
+    let reads = method == "GET" && (path == "/me" || path == "/me/projects" || matches!(path.split('?').next(), Some("/me/builds" | "/me/made")));
+    (reads || path == "/projects" || path.starts_with("/projects/")) && !path.contains("..") && !path.contains('#')
+}
+
 /// An address the site named, so that nothing else can hide in the link made of it.
 fn is_address(text: &str) -> bool {
     text.split_once('@').is_some_and(|(who, at)| !who.is_empty() && at.contains('.')) && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"@.-_+".contains(&b))
@@ -628,7 +638,7 @@ fn tell_apart(said: Result<Value, String>) -> Result<Value, Value> {
 pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, about: Value) -> Result<Value, Value> {
     let people = door.open().map_err(|why| json!({ "code": "closed", "says": why }))?;
     // Other people's projects are for everybody. The engine asks for them without a session.
-    let for_all = matches!(kind.as_str(), "find" | "found" | "take");
+    let for_all = matches!(kind.as_str(), "find" | "found" | "take" | "where");
     if !for_all && people.kept().map_err(|why| json!({ "code": "other", "says": why }))?.is_none() {
         return Err(json!({ "code": "signed_out", "says": "You’re signed out." }));
     }

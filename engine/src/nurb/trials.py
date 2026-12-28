@@ -51,7 +51,7 @@ def cancel(part_id):
 def _parent(conn, part):
     project = part["project_id"]
     if engine_run.needs_approval(conn, project):
-        raise engine_run.NeedsApproval(engine_run.NEEDS_APPROVAL)
+        raise engine_run.ask_first()
     plan = requirements.snapshot(conn, part, {})
     return (
         (plan or {}).get("inputs") or requirements.input_digest(conn, part),
@@ -300,7 +300,7 @@ def guard_sources(conn, project, files, deadline=None, *, users=()):
         return late
     for name, plan in before[1].items():
         if engine_run.needs_approval(conn, project):
-            raise engine_run.NeedsApproval(engine_run.NEEDS_APPROVAL)
+            raise engine_run.ask_first()
         try:
             result = _sample(conn, dict(name=name, project_id=project), {}, plan, deadline,
                              lambda: False, None, None, files=files)

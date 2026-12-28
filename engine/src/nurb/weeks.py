@@ -33,7 +33,7 @@ from .board_finding import Trouble
 from .platform_support import kept_json, patiently
 from .week_run import DRIES, LEFT, MOST_RUNS, POT, plans
 
-VERSION = 4  # of what is pretended: another one runs everything again
+VERSION = 5  # of what is pretended: another one runs everything again
 RUNNER = pathlib.Path(__file__).with_name("week_run.py")
 CHIP = pathlib.Path(__file__).with_name("week_uno.cjs")
 WATCHER = pathlib.Path(__file__).with_name("week_watch.py")

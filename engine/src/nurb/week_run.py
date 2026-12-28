@@ -304,7 +304,8 @@ class World:
 
 class Room(World):
     """Ten minutes on a pretend floor, in meters. The thing has a wheel at each side, by what its motors are called, and a sensor
-    in front. It starts in the middle and looks along x. A motor's first end on turns it forward."""
+    in front. It starts in the middle and looks along x. A motor's first end on turns it forward, and with less than the share
+    `starts` of the power it stands still and hums."""
 
     FAST, WIDE, ROUND = 0.35, 0.12, 0.08  # `known("wheel")` on `known("gear_motor")` at full power in meters a second, how far the two are apart, and how far its body reaches
     STEP, SEES, TABLE = 0.02, 4.0, 0.45  # seconds, how far the sensor reaches, and how far it is to the edge of a table
@@ -317,6 +318,7 @@ class Room(World):
         self.wall = {"wall": (0.15 + self.ROUND, 2.0), "behind": (2.0, 0.02 + self.ROUND)}.get(job["case"], (2.0, 2.0))  # in front, behind
         self.hand, self.clicked, self.frozen, self.quiet = None, False, None, None
         self.moved = self.backed = self.pushed = 0.0
+        self.hums, self.hummed = dict.fromkeys(self.power, 0.0), 0.0  # seconds of too little power: now, and the longest
         self.fell, self.top, self.slow, self.met, self.into = None, 0.0, None, None, 0.0  # slow: the most power before the second press
         super().__init__(job)
 
@@ -339,11 +341,18 @@ class Room(World):
     def _speed(self, name):
         if self.job["case"] == "hangs":
             return 0.0
-        return sum(self.power[name].values()) * self.FAST
+        power = sum(self.power[name].values())
+        return 0.0 if self._weak(power) else power * self.FAST
+
+    def _weak(self, power):
+        return 1e-6 < abs(power) < self.job["starts"] - 0.01
 
     def settle(self):
         """Where it is by now."""
         long, self.at = self.t - self.at, self.t
+        for name, power in self.power.items():
+            self.hums[name] = self.hums[name] + long if self._weak(sum(power.values())) else 0.0
+        self.hummed = max(self.hummed, *self.hums.values())
         sides = {side: [self._speed(name) for name in self.power if side in name.split("_")] for side in ("left", "right")}
         if not any(sides.values()):
             sides = dict.fromkeys(sides, [self._speed(name) for name in self.power])
@@ -423,7 +432,7 @@ class Room(World):
         self.settle()
         near = None if self.met is None else round(self.met * 100, 1)
         return {"boots": [round(at, 2) for at in self.boots[:200]], "quiet": self.quiet, "fell": self.fell, "slow": None if self.slow is None else round(self.slow, 3), "top": round(self.top, 3), "met": near,
-                "moved": round(self.moved, 2), "backed": round(self.backed, 2), "pushed": round(self.pushed, 2), "into": round(self.into, 2)}
+                "moved": round(self.moved, 2), "backed": round(self.backed, 2), "pushed": round(self.pushed, 2), "into": round(self.into, 2), "hummed": round(self.hummed, 2)}
 
 
 # ---------------------------------------------------------------- the board

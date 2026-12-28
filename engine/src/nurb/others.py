@@ -74,6 +74,13 @@ def _name(host, project, sha256, address):
                 del _pictures[next(iter(_pictures))]
 
 
+def named(host, whose, address):
+    """A name of its own for each address, so a new picture never comes out of the page's cache as the old one."""
+    name = hashlib.sha256(address.encode()).hexdigest()
+    _name(host, whose, name, address)
+    return name
+
+
 def _text(value, most=200):
     return value[:most] if isinstance(value, str) else ""
 
@@ -123,10 +130,7 @@ def _card(host, one):
     if not isinstance(one, dict) or not re.fullmatch(r"[A-Za-z0-9]{10}", str(one.get("id"))) or not _text(one.get("title")):
         return None
     by = one["by"] if isinstance(one.get("by"), dict) else {}
-    # Under a name of its own for each address, so a new picture never comes out of the page's cache as the old one.
-    tile = hashlib.sha256(one["picture"].encode()).hexdigest() if isinstance(one.get("picture"), str) else None
-    if tile:
-        _name(host, one["id"], tile, one["picture"])
+    tile = named(host, one["id"], one["picture"]) if isinstance(one.get("picture"), str) else None
     return {
         "id": one["id"], "title": _text(one["title"]), "by": {"name": _text(by.get("name")), "shown": _text(by.get("shown")) or _text(by.get("name"))},
         "tools": [_text(tool) for tool in one.get("tools") or () if isinstance(tool, str)], "made_with": _text(one.get("made_with")),
@@ -247,7 +251,7 @@ def questions(library):
                 project_id, name = share.land(conn, design | {"title": listed["title"]}, origin)
                 db.rename_project(conn, project_id, listed["title"])
                 if at_once:
-                    db.approve_project(conn, project_id)
+                    db.open_behind_walls(conn, project_id)
                     pages.allow_project(conn, project_id)
         except published.Refused as why:
             raise private_line.No(NEWER if why.code == "newer" else BROKEN, why.code) from None
@@ -255,4 +259,12 @@ def questions(library):
             raise private_line.No(str(why), "refused") from None
         return {"project_id": project_id, "part": name}
 
-    return {"find": find, "found": look, "take": take}
+    def where(about):
+        """The page of a project somebody opened, to say there how it went."""
+        said = _ask(about["host"], f"/projects/{_id(about.get('id'))}")
+        address = said.get("address")
+        if said.get("shown") is not True or not isinstance(address, str) or not address.startswith(f"{about['host']}/@"):
+            raise private_line.No(GONE, "gone")
+        return {"address": address}
+
+    return {"find": find, "found": look, "take": take, "where": where}
