@@ -1,4 +1,5 @@
 import os
+import sys
 import zlib
 
 import pytest
@@ -54,6 +55,15 @@ def no_real_boards(monkeypatch):
     from nurb import board_finding
 
     monkeypatch.setattr(board_finding, "ports", lambda: [])
+
+
+@pytest.fixture(autouse=True)
+def no_board_runs_on():
+    """What a pretend board runs can go on until somebody stops it, like a real one that waits for its computer. Those of a test
+    that is over took the time of all the others, until a round on Windows never came to its end."""
+    yield
+    if "pretend_board" in sys.modules:
+        assert not sys.modules["pretend_board"].end(), "a pretend board runs on after its test"
 
 
 @pytest.fixture(autouse=True)
