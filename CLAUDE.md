@@ -189,6 +189,7 @@ engine/src/nurb/board_serial.py  the same over the serial line, for a board with
 engine/src/nurb/board_kept.py    where the copies of somebody's board go, which can hold a Wi-Fi password: closed to other accounts, left out of backups, and never in the library
 engine/src/nurb/board_update.py  CircuitPython onto a board that has none or an old one, through its loader, with a copy of what was there; the maker's files by hash
 engine/src/nurb/board_esp.py     CircuitPython onto an ESP32 over its serial line, with espflash: the chip has to fit and not be locked, and all of its memory is kept first
+engine/src/nurb/board_press.py   hold BOOT, press RST: sees on the list of ports when somebody did that on an ESP32-S2 or S3, and what to say when it only started again. It opens only a port that came while they pressed
 engine/src/nurb/board_drivers.py CircuitPython's own drivers, which a program just imports: which others each needs and what it may do, from board_data/drivers.json, and its files out of the maker's bundle, known by hash. They lie in a folder of their own on the board
 engine/src/nurb/board_tools.py   what nurb fetches for a board from its maker, files and programs, each by its hash, and how it runs such a program
 engine/src/nurb/board_link.py    the board on the desk: its state for the page, live values, and the one way code gets onto it, from `consent.bundle` alone
