@@ -53,7 +53,10 @@ data class Body(
     val normals: FloatArray?,
     val colors: ByteArray?,
     val indices: IntArray,
+    /** What something shown beside the design is made of, in the color the design gives it. */
+    val look: Look? = null,
 ) {
+    data class Look(val rgb: Int?, val clear: Boolean)
     val vertexCount get() = positions.size / 3
     val scenery get() = name.substringBefore('@') == "context"
     fun position(i: Int) = Point(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])
@@ -217,7 +220,10 @@ object Glb {
                     require(index in 0 until positions.size / 3) { "The model contains a triangle with a missing vertex." }
                     index
                 }
-                if (indices.isNotEmpty()) bodies += Body(node.optString("name", "part"), positions, normals, colors, indices)
+                if (indices.isNotEmpty()) {
+                    val look = meshes.getJSONObject(meshIndex).optJSONObject("extras")?.optJSONObject("look")?.let { Body.Look(it.optString("color").removePrefix("#").toIntOrNull(16), it.optBoolean("clear")) }
+                    bodies += Body(node.optString("name", "part"), positions, normals, colors, indices, look)
+                }
             }
             require(bodies.isNotEmpty()) { "This part has no triangles to show." }
             return Geometry(bodies)
@@ -238,37 +244,43 @@ object Glb {
     private fun JSONArray.same(values: DoubleArray) = length() == values.size && values.indices.all { getDouble(it) == values[it] }
 }
 
-/** Matches the desktop's palette and fixed world light without a tone-mapping curve. */
+/**
+ * The colors the library's pictures have, from `engine/src/nurb/raster.py`: a face that looks up shows its material's own
+ * color, and one that looks elsewhere is a shade of it.
+ */
 object Paint {
-    data class Material(val rgb: Int, val edge: Int, val dim: Float = 1f, val alpha: Float = 1f)
-    fun of(node: String): Material {
+    data class Material(val rgb: Int, val edge: Int, val alpha: Float = 1f, val deepens: Boolean = false)
+    fun of(node: String, look: Body.Look? = null): Material {
         val name = node.substringBefore('@')
-        if (name == "text") return Material(0xd9dde4, 0x8b95a6)
-        if (name == "context") return Material(0x78818d, 0x78818d, alpha = 0.3f)
-        if (name.startsWith("color-") && name.length >= 12) {
-            val hex = name.substring(6, 12).toIntOrNull(16)
-            if (hex != null) return Material(hex, (hex and 0xfefefe) ushr 1, 0.4f)
+        val found = when {
+            name == "text" -> Material(0xfafafb, 0x8b95a6)
+            look?.rgb != null -> own(look.rgb)
+            name == "context" -> Material(0x78818d, 0x78818d, alpha = 0.3f)
+            name == "hardware-brass" -> own(0xb5893b)
+            name == "hardware-steel" -> own(0x585c64)
+            name == "hardware-rubber" -> own(0x28282c)
+            name == "hardware-bulb" -> own(0xf0d696).copy(alpha = 0.45f)
+            name.startsWith("color-") -> name.drop(6).take(6).toIntOrNull(16)?.let(::own) ?: plastic
+            name.startsWith("piece-") && name.endsWith("-1") -> plastic.copy(rgb = 0x8f2a12)
+            else -> plastic
         }
-        if (name.startsWith("piece-") && name.endsWith("-1")) return Material(0x8f2a12, 0xa32409)
-        return Material(0xff5230, 0xa32409)
+        return if (look?.clear == true) found.copy(alpha = 0.35f) else found
     }
+    private val plastic = Material(0xff7050, 0xa32409, deepens = true)
+    /** The print's orange turns to red in the shade, where a plain shade of it would look like brown. */
+    private val deep = floatArrayOf(.9f, 3.1f, 5f)
+    private fun own(rgb: Int) = Material(rgb, (rgb and 0xfefefe) ushr 1)
 
-    private fun linear(value: Float) = if (value <= 0.04045f) value / 12.92f else ((value + 0.055f) / 1.055f).pow(2.4f)
-    private fun srgb(value: Float): Float {
-        val v = value.coerceIn(0f, 1f)
-        return if (v <= 0.0031308f) 12.92f * v else 1.055f * v.pow(1f / 2.4f) - 0.055f
-    }
     fun channels(rgb: Int) = floatArrayOf(((rgb shr 16) and 255) / 255f, ((rgb shr 8) and 255) / 255f, (rgb and 255) / 255f)
-    private val key = Point(0.4f, -0.9f, 2.9f).unit()
-    private val ground = channels(0xbcd2e8).map(::linear)
-    fun lit(material: Material, normal: Point, tint: FloatArray = floatArrayOf(1f, 1f, 1f)): FloatArray {
+    /** 1 for a face that looks up, 0.88 to the front, 0.74 to a side and 0.62 down, and what lies between runs smoothly. */
+    fun shade(normal: Point): Float {
         val n = normal.unit()
-        val direct = max(n.dot(key), 0f) * 6f
-        val up = n.z * 0.5f + 0.5f
+        val level = 0.74f + 0.14f * max(-n.y, 0f)
+        return if (n.z >= 0f) level + (1f - level) * n.z else level + (0.62f - level) * -n.z
+    }
+    fun lit(material: Material, normal: Point, tint: FloatArray = floatArrayOf(1f, 1f, 1f)): FloatArray {
+        val shade = shade(normal)
         val base = channels(material.rgb)
-        return FloatArray(4) { channel ->
-            if (channel == 3) material.alpha
-            else srgb(linear(base[channel]) * material.dim * tint[channel] * (ground[channel] * (1f - up) + up + direct) / Math.PI.toFloat())
-        }
+        return FloatArray(4) { channel -> if (channel == 3) material.alpha else base[channel] * (if (material.deepens) shade.pow(deep[channel]) else shade) * tint[channel].coerceIn(0f, 1f).pow(1f / 2.2f) }
     }
 }
