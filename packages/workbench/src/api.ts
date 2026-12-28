@@ -180,6 +180,8 @@ export interface Part {
   assembly?: string | null
   /** The part's public link on nurb.app, or null when it is not shared. */
   share?: PartShare | null
+  /** What it was opened from. Today's links say nothing of who made it. */
+  origin?: { id: string; version: number | null; title: string | null; name: string | null; license: string | null }
   fixed_copy?: boolean
   /** The project measurements its source reads. */
   measures?: string[]

@@ -55,6 +55,7 @@ def import_folder(conn, directory):
             folder=True,
             needs_approval=True,
         )
+        db.add_origin(conn, project_id, "file")
         count = _read_into(conn, project_id, root, parts_dir)
     return project_id, count
 

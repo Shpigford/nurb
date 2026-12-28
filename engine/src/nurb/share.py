@@ -262,8 +262,17 @@ def peek(link):
     }
 
 
-def land(conn, shared):
-    """A shared bundle as a new part in this library. Returns (project id, part name)."""
+def _own(conn, found):
+    """Is this link the person's own, to something that didn't come from somebody else first?"""
+    row = conn.execute(
+        "SELECT parts.project_id FROM shares JOIN parts ON parts.id = shares.part_id WHERE share_id = ?", (found,)
+    ).fetchone()
+    return row is not None and not db.from_others(conn, row["project_id"])
+
+
+def land(conn, shared, origin=None):
+    """A shared bundle as a new part in this library. `origin` is what is known of where it is from (see
+    `db.add_origin`). Returns (project id, part name)."""
     if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED):
         raise ShareError(NEWER)
     name, source = shared.get("name"), shared.get("source")
@@ -374,9 +383,10 @@ def land(conn, shared):
                 unit=str(row.get("unit") or "mm"),
                 provisional=provisional,
             )
-        for placed in parts:
-            _add_part(conn, project_id, placed)
-        _add_part(conn, project_id, shared)
+        source = {"title": shared.get("title") or name, **(origin or {})}
+        mine = _own(conn, source.get("id"))
+        for entry in [*parts, shared]:
+            db.add_origin(conn, project_id, "link", _add_part(conn, project_id, entry), source, mine)
     return project_id, name
 
 
@@ -386,3 +396,4 @@ def _add_part(conn, project_id, entry):
     title = entry.get("title")
     if isinstance(title, str) and title.strip():
         conn.execute("UPDATE parts SET title = ? WHERE id = ?", (title.strip()[: db.NAME_LIMIT], part_id))
+    return part_id

@@ -1359,6 +1359,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "default_slice": json.loads(priced) if (priced := db.default_slice(conn, part["current_revision_id"])) else None,
         "fixed_copy": part["source"] == share.fixed_source(part["name"]),
         "share": _share_of(conn, part["id"], run),
+        # Who to credit, when it was opened from a link.
+        **({"origin": dict(came)} if (came := db.origin_of(conn, part["id"], project_id)) else {}),
         # Saved before its size check finished. The background builder is on it.
         "checking_sizes": trials.owes(conn, part["id"]),
         # The agent's rough shape, on the stage until a build takes its place.
@@ -4489,7 +4491,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             try:
-                project_id, name = share.land(conn, shared)
+                project_id, name = share.land(conn, shared, {"id": share.share_id(link)})
                 # A yes is to what the person was shown. Whoever shared it can change what is behind the link.
                 if sent.get("trusted") == share.mark(shared):
                     db.approve_project(conn, project_id)
