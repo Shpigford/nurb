@@ -54,6 +54,7 @@ class Board:
         self.restarts, self.ran, self.plugged, self.life = 0, [], True, 0
         self.size = None  # of its storage: the same as the drive's, when not set
         self.volts, self.motor, self.motor_ran = lambda: 1.42, 0, 0.0  # what its pins read, and the motor on one
+        self.turned = []  # every pulse a servo on one of them got, in millionths of a second, and 0 when it was let go
         self.lock = threading.RLock()
         self.seen = [(0.0, self._disk())]
         self.first = self._program()[1]
@@ -157,7 +158,7 @@ class Board:
                 self.stop = False
                 self.job = threading.Thread(target=self._run, args=(code.decode(), self.life), daemon=True)
                 self.job.start()
-                if b"while True:\n try:" not in code:
+                if b"while True:\n try:" not in code and b"nurb-there" not in code:  # those go on until somebody stops them
                     job = self.job
                     self.lock.release()
                     try:
@@ -215,10 +216,13 @@ class Board:
 
         class PWM:
             def __init__(self, pin, frequency, duty_cycle):
-                board.motor = duty_cycle
+                vars(self)["servo"] = frequency == 50
+                self.duty_cycle = duty_cycle
 
             def __setattr__(self, name, value):
                 board.motor = value
+                if self.servo:
+                    board.turned.append(round(value * 20000 / 65535))
 
             def deinit(self):
                 board.motor = 0

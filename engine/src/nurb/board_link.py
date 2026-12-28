@@ -28,6 +28,8 @@ from .platform_support import patiently
 LEASE = 30
 PATIENT = 15  # seconds until "no board" also says what to try
 LINES = 500
+REST = 20  # seconds after the last test until the program on the board runs again
+UNPLUGS = 60  # and after a servo was let go: the program would turn it, so the cable can come out first
 HEARS = 12  # seconds: a program says something every ten
 SENT = {}  # project id -> the state as it was last sent to the pages
 
@@ -161,8 +163,9 @@ class Desk:
         self.has = {}  # board number -> the version of nurb's on it, as `board_copy.running` says it, or the Trouble with its drive
         self.job = None  # {"project", "step", "press"} while nurb works on the board
         self.last = {}  # project -> what the last attempt ended with
-        self.tested, self.nudged = 0, -60
+        self.tested, self.nudged, self.rests = 0, -60, REST
         self.stopped = None  # the number of the board whose program a test has stopped
+        self.holds = None  # (project, servo, until when) while a board holds a servo where its arm goes on
         self.until = 0  # the line is kept until then, also when no page asks
         self.felt = {}  # (project, wire) -> what a sensor read before
         self.thread = None
@@ -212,6 +215,8 @@ class Desk:
         extra = {"last": last} if last else {}
         if (tried := self.tried.get(project)) and time.monotonic() - tried[0] < 600:
             extra["tried"] = tried[1]
+        if (holds := self.holds) and holds[0] == project and time.monotonic() < holds[2]:
+            extra["holds"] = holds[1]
         if not mine:
             if others := [f.name for f in found]:
                 why = next((f" {known['why_not']}" for f in found if "why_not" in (known := BOARDS.get(f.board, {}))), "")
@@ -430,13 +435,13 @@ class Desk:
 
     def _let_go(self):
         with self.lock:
-            wire, self.wire, self.on = self.wire, None, None
+            wire, self.wire, self.on, self.holds = self.wire, None, None, None
         if wire:
             wire.close()
 
     def _listen(self):
         """Hear what the board says. Whether it said something."""
-        if self.stopped and time.monotonic() - self.tested > 20:
+        if self.stopped and time.monotonic() - self.tested > self.rests:
             self.rest()
         if self.wire is None:
             return False
@@ -680,11 +685,12 @@ class Desk:
         """Test what a wire makes possible, on the real board. Only its number is asked for: nurb writes the lines.
 
         For a sensor, `step` is "first", then "changed" when the person has dipped or covered it, and "moving" with the
-        number of the wire they move. `kind` is the test the asker expects, so that nobody starts a motor who meant a sensor. The program on the board stops, and starts again when nothing was tested for a
+        number of the wire they move. `kind` is the test the asker expects, so that nobody starts a motor who meant a sensor. With
+        kind "turn" a servo turns to where its arm goes on, and is held there: only for a person. The program on the board stops, and starts again when nothing was tested for a
         while. Returns {"test", "says", "why", ...}: `why` is None when plain code has no answer, and then the agent gets the readings."""
         with self.read() as conn:
             told, record = _circuit(conn, project)
-        it = board_bench.tests(record).get(wire) if record else None
+        it = (board_bench.turns if kind == "turn" else board_bench.tests)(record).get(wire) if record else None
         if it is None:
             raise Trouble("no_test", "nurb has no test for this wire by itself.")
         if kind not in (None, it["test"]):
@@ -692,10 +698,13 @@ class Desk:
             raise Trouble("changed", "The wires have changed meanwhile, so this number means another test now. Look at them again.")
         if wrong := next((f for f in told["findings"] if f["severity"] == "fail"), None):
             raise Trouble("blocked", wrong["plain"])
+        turns = it["test"] == "turn"
+        if turns and by != "person":
+            raise Trouble("press", "Only a person turns a servo for its arm: they see that nothing is on its shaft.")
         kind = record["devices"][it["device"]].get("runs")
         if not kind:
             raise Trouble("no_test", "nurb can't talk to this board.")
-        lines, seconds = {"feel": (board_bench.feel(it["pin"]), 2), "nudge": (board_bench.nudge(it["pin"]), 0.5), "pressed": (board_bench.pressed(it["pin"]), 5)}[it["test"]]
+        lines, seconds = {"feel": (board_bench.feel(it["pin"]), 2), "nudge": (board_bench.nudge(it["pin"]), 0.5), "pressed": (board_bench.pressed(it["pin"]), 5)}[it["test"]] if not turns else (board_bench.turn(it["pin"], it["at"], it["to"]), 0)
         with self._working(project, it["says"]):
             board = self._one(kind)
             if board.mode != "python":
@@ -709,13 +718,14 @@ class Desk:
             if self.wire is None or self.on != board.uid:
                 self._let_go()
                 self._take(self.wire_to(board.port), board.uid)
-            self.stopped, self.tested = board.uid, time.monotonic()  # from here on its program has to be started again
+            self.stopped, self.tested, self.rests = board.uid, time.monotonic(), board_bench.MOST_HOLD if turns else REST  # from here on its program has to be started again
             self._stay()
+            self.holds = None
             try:
                 board_copy.quiet(self.wire)
                 if board_copy.who(self.wire)["uid"] != board.uid:
                     raise Trouble("swapped", "Another board was plugged in meanwhile. Try again with the board you mean.")
-                said, wrong = board_copy.ask(self.wire, lines, seconds + 5)
+                said, wrong = ("", board_copy.begin(self.wire, lines, board_bench.THERE)) if turns else board_copy.ask(self.wire, lines, seconds + 5)
             except Trouble:
                 self._let_go()
                 raise
@@ -725,6 +735,10 @@ class Desk:
                     self.nudged = time.monotonic()
         if wrong:
             raise Trouble("refused", "The board couldn't do this test.")
+        if turns:
+            self.holds = project, it["servo"], time.monotonic() + board_bench.MOST_HOLD
+            self.tell(project)
+            return {"test": "turn", "wire": wire, "why": None, "says": "Did it turn?", "wires": it["wires"]}
         came = {"test": it["test"], "wire": wire, **self._judge(project, wire, it, kind, said, step, moving)}
         # Which wires to look at. After a motor's test only the person knows, so these are for a "no".
         came["wires"] = [came["loose"]] if came.get("loose") is not None else board_bench.suspects(record, wire, came["why"]) if came["why"] or it["test"] == "nudge" else []
@@ -762,9 +776,30 @@ class Desk:
             self.felt[project, wire] = {"first": volts if not found else None, "moving": {}}
         return {**out, **(found or {"why": None, "says": f"I read {out['volts']['middle']:.1f} V."})}
 
+    def turn(self, project, servo):
+        """Turn a servo to the angle its `arm` in the design says, and hold it there until `let_go`, or until the cable is out or
+        nobody shows the project any more. A person pressed for it."""
+        with self.read() as conn:
+            _, record = _circuit(conn, project)
+        wire = next((n for n, it in board_bench.turns(record).items() if it["servo"] == servo), None) if record else None
+        if wire is None:
+            raise Trouble("no_test", "nurb can't turn this servo by itself.")
+        return self.test(project, wire, "person", kind="turn")
+
+    def let_go(self):
+        """Stop holding a servo. The board's program waits a minute more, because it would turn the arm in somebody's hand."""
+        with self.hands:
+            if self.holds is None:
+                return
+            self.holds, self.tested, self.rests = None, time.monotonic(), UNPLUGS
+            with contextlib.suppress(Trouble):
+                if self.wire is not None:
+                    board_copy.quiet(self.wire)
+
     def rest(self):
         """The tests are over: let the board's own program run again."""
         with self.hands:
+            self.holds = None
             uid, self.stopped = self.stopped, None
             if uid is None:
                 return

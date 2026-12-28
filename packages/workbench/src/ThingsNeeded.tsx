@@ -12,6 +12,7 @@ const A_LINE = 4
  */
 export default function ThingsNeeded({ needed }: { needed: WhatItTakes }) {
   const dark = useIsDark()
+  const titles = needed.groups.length + (needed.words?.length ? 2 : 0)
   const lines = needed.groups.reduce((sum, { things }) => sum + Math.ceil(things.length / A_LINE), 0)
   return (
     <div className="@container-[size] absolute inset-0">
@@ -30,7 +31,7 @@ export default function ThingsNeeded({ needed }: { needed: WhatItTakes }) {
                     src={absolute(dark ? `${thing.url}?theme=dark` : thing.url)}
                     alt=""
                     draggable={false}
-                    style={{ width: roomFor(thing.width, needed.groups.length, lines), aspectRatio: `${thing.width} / ${thing.height}` }}
+                    style={{ width: roomFor(thing.width, titles, lines), aspectRatio: `${thing.width} / ${thing.height}` }}
                   />
                   <span className="mt-2.5 text-[13px] [@container(max-height:680px)]:mt-1.5 leading-[18px] font-medium text-ink">{thing.name}</span>
                   <span className="text-[12px] leading-4 text-on-stage-muted">{thing.note}</span>
@@ -39,6 +40,13 @@ export default function ThingsNeeded({ needed }: { needed: WhatItTakes }) {
             </ul>
           </section>
         ))}
+        {needed.words?.length ? (
+          <div className="flex max-w-[860px] flex-col gap-1.5 border-t border-panel-edge py-4 text-[14px] leading-5 text-ink [@container(max-height:680px)]:gap-0.5 [@container(max-height:680px)]:py-2.5">
+            {needed.words.map((words) => (
+              <p key={words}>{words}</p>
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   )

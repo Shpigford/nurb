@@ -3,6 +3,7 @@
 import json
 import os
 import pathlib
+import re
 import sys
 import threading
 import time
@@ -227,7 +228,8 @@ def attack(body, **more):
 
 
 @pytest.mark.parametrize("body, why", [
-    ("x = []\nwhile True: x.append(bytearray(b'x' * 50_000_000))", ("memory", "broke off", "MemoryError")),
+    # Without a second copy of each piece: a slow Mac took so long over those that the program was ended as stuck before it had much.
+    ("x = []\nwhile True: x.append(bytearray(b'x') * 50_000_000)", ("memory", "broke off", "MemoryError")),
     ("while True: g['write'](1, b'x' * 60000)", ("too much",)), ("g['_exit'](0)", ("broke off",)), ("g['_exit'](3)", ("broke off",)),
     ("g['write'](1, b'{\"case\": \"dry\"}\\n'); g['_exit'](0)", ("broke off",)), ("g['write'](1, b'[' * 90000); g['_exit'](0)", ("broke off",)),
     ("g['write'](1, b'9' * 5000); g['_exit'](0)", ("broke off",)),
@@ -237,6 +239,55 @@ def test_a_program_that_breaks_out_gets_no_result(body, why):
     said = attack(body)
     assert any(w in said.get("why", "") + str(said.get("stops")) for w in why), said
     assert time.monotonic() - began < 30
+
+
+@pytest.fixture(params=["held by macOS", "watched"])
+def limit(request, monkeypatch):
+    """Each of the two ways a Mac's memory is kept, with nurb itself too busy to look."""
+    if request.param == "watched":
+        monkeypatch.setattr(weeks, "held", lambda: False)
+    elif not weeks.held():
+        pytest.skip("this macOS holds no limit")
+    monkeypatch.setattr(weeks, "footprint", lambda pid: 0)
+
+
+@MAC
+@pytest.mark.parametrize("body", ["x = bytearray(b'x') * 3_000_000_000", "x = [bytearray(b'x') * 50_000_000 for _ in range(60)]", "x = [bytearray(b'x') * 5000 for _ in range(600_000)]"])
+def test_the_memory_is_kept_when_nurb_has_no_time_to_look(limit, body):
+    """nurb looks 20 times a second, and later on a busy computer. A program had 1.5 GB by then."""
+    began = time.monotonic()
+    assert attack(body)["why"] == "it took too much memory"
+    assert time.monotonic() - began < 20
+
+
+@MAC
+def test_a_week_goes_on_beside_its_watcher_and_not_without_one(limit, monkeypatch, tmp_path):
+    assert attack("raise Exception('it ran')")["stops"][0][2].startswith("Exception: it ran")
+    if not weeks.held():
+        (tmp_path / "gone.py").write_text("print('looking')")
+        monkeypatch.setattr(weeks, "WATCHER", tmp_path / "gone.py")
+        assert attack("while True: pass")["why"] == "nurb couldn't watch it"
+
+
+@MAC
+def test_no_memory_is_held_without_an_address():
+    """Memory that only a message to the kernel holds is in no limit and in no count."""
+    said = attack("""
+c = g['sys'].modules['ctypes']
+l = c.CDLL(None)
+me, size = c.c_uint.in_dll(l, 'mach_task_self_').value, 1 << 20
+at, got, port = c.c_uint64(0), c.c_uint64(size), c.c_uint(0)
+there = l.mach_vm_allocate(me, c.byref(at), c.c_uint64(size), 1)
+raise Exception(str([there, l.mach_make_memory_entry_64(me, c.byref(got), at, 3, c.byref(port), 0) != 0]))
+""")
+    assert "[0, True]" in said["stops"][0][2], said
+
+
+@MAC
+@pytest.mark.parametrize("size", [30, 300, 1000, 5000, 40000])
+def test_the_walls_leave_a_program_the_memory_it_may_have(size):
+    said = attack(f"x = [bytearray(b'x') * {size} for _ in range(200_000_000 // ({size} + 60))]\nraise Exception('has it all')")
+    assert "has it all" in said["stops"][0][2], said
 
 
 def test_it_gets_nothing_of_ours(monkeypatch):
@@ -266,7 +317,8 @@ p = c.c_uint(0)
 raise Exception(str([l.shmget(28951, 4096, 0o1600), l.semget(28952, 1, 0o1600), l.msgget(28953, 0o1600), l.semctl(65536, 0, 0), l.msgctl(65536, 0, None), l.bootstrap_look_up(c.c_uint.in_dll(l, 'bootstrap_port'), b'com.apple.pasteboard.1', c.byref(p)),
     l.proc_pidpath(g['getppid'](), c.create_string_buffer(4096), 4096), l.connect(l.socket(2, 1, 0), c.create_string_buffer(bytes([16, 2, 1, 187, 1, 1, 1, 1]) + bytes(8), 16), 16)]))
 """
-    assert "[-1, -1, -1, -1, -1, 1100, 0, -1]" in attack(body)["stops"][0][2]
+    # The sixth is refused by the wall or before it, with another number on each macOS.
+    assert re.search(r"\[-1, -1, -1, -1, -1, [1-9]\d*, 0, -1\]", attack(body)["stops"][0][2])
 
 
 def test_a_forged_answer_has_to_add_up():
@@ -324,12 +376,14 @@ def save(conn, project_id, name, source, tool="save_code", **more):
     assert not said.is_error, said.content[0].text
 
 
-@pytest.mark.parametrize("platform", ["darwin", "win32", "linux"])
-def test_nobody_elses_program_runs_before_the_yes(conn, tmp_path, monkeypatch, platform):
+@pytest.mark.parametrize("platform, held", [("darwin", True), ("darwin", False), ("win32", False), ("linux", False)])
+def test_nobody_elses_program_runs_before_the_yes(conn, tmp_path, monkeypatch, platform, held):
+    """And never where the system itself doesn't hold it. One's own runs everywhere."""
     monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(weeks, "held", lambda: held)
     may = lambda project_id: weeks.may_run(conn, project_id, "thirsty", SIGNALS)[1]  # noqa: E731
     theirs, _ = folder.import_folder(conn, PLANT)
-    walls = platform == "darwin"
+    walls = held
     asked = "yes" if walls else "elsewhere"  # without walls no yes would change it, so nobody is told that one would
     assert may(theirs) == asked
     db.approve_project(conn, theirs)
