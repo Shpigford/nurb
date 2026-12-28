@@ -308,7 +308,7 @@ def test_parts_nobody_has_seen_never_break_the_picture(start):
             assert picture(map_, n, 700, 460), (seed, n)
         table_ = wiring_steps.of(map_.record)
         for step in table_.before({}) + table_.after():
-            for drawn, *_ in step.get("pictures", ()):
+            for drawn, *_ in step.get("pictures") or ():
                 assert drawn.pixels(500, 340, scale=0.5) is not None, (seed, step["text"])
         for n in table_.map.wires:
             assert table_.loose([n])["title"], (seed, n)
@@ -840,7 +840,7 @@ def test_many_of_the_same_get_a_name_first_and_no_case_is_made_up():
     steps = instructions.assembly_plan(found["glb_bytes"], "Robot", str, hardware=[], wired=wiring_steps.of(DESIGNS["robot"]()))
     texts = [s["text"] for s in steps]
     assert texts[2] == "Give each micro servo a name." and len(steps[2]["pictures"]) == 12 and "front left hip" in steps[2]["more"]
-    assert texts[-1] == "That is all the wiring of the robot." and steps[-2]["wire"] == 15
+    assert texts[-1] == "That is all the wiring of the robot." and texts[-2] == "Try it." and steps[-3]["wire"] == 15
 
 
 def test_the_screws_from_a_package_are_on_the_list_and_in_their_step():

@@ -426,8 +426,7 @@ def runs(board, program, most=None, says=None, numbers=None, tries=None):
     says: a sentence for people for each state the program prints, like {"guarding": "The fox is watching the cookies."}. The page
         shows it in place of the word. A number in it is one of the program's line: "It heard {barks} barks."
     numbers: what a number in that line is called, and its unit: {"temp_c": ("Freezer", "°C")}.
-    tries: the last step of Assemble. What somebody does to see it work, what happens then, and the state the program prints
-        for it: ("Cover the small window with your hand and walk past.", "The front glows.", "glowing").
+    tries: how somebody sees it work: what they do, what happens, and its state: ("Walk past in the dark.", "It glows.", "glowing").
     """
     rec, said = _said("runs()")
     if rec.missing is not None:
