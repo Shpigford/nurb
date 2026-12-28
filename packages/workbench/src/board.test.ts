@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 import type { BoardState, Circuit } from "./api"
-import { codeScreen, drinking, faceOf, happened, liveWords, screenOf, split } from "./board"
+import { codeScreen, drinking, faceOf, happened, liveWords, measured, screenOf, split } from "./board"
 
 const plant: Circuit = {
   devices: [{ called: "clue", name: "CLUE", runs: "clue", pins: [] }, { called: "pump", name: "Submersible pump, 3 V", pins: [] }],
@@ -64,7 +64,7 @@ it("says the plant's state with the board's own numbers, and none of its own", (
   expect(liveWords(running({ state: "can't feel: is the sensor's wire loose?", pump: "off" }), plant)).toEqual({ big: ["It can’t feel the soil."], small: "The yellow wire is probably loose. The pump is off.", wire: 4, offer: "wire" })
   expect(liveWords(running({ state: "is a wire loose?" }), plant).small, "nobody said so").not.toMatch(/pump/)
   for (const state of ["__proto__", "constructor"]) expect(typeof codeScreen(running({ state })).small).toBe("string")
-  expect(liveWords(running({ state: "waving" }), plant)).toEqual({ big: ["Waving"], small: "That’s what the CLUE says." })
+  expect(liveWords(running({ state: "waving" }), plant)).toEqual({ big: ["Waving."], small: "That’s what the CLUE says." })
   expect(liveWords(running({}), plant).small).toBe("This code doesn’t tell nurb what it feels or does.")
 })
 
@@ -107,4 +107,40 @@ it("points at the sensor's wire when it can't feel, wherever the pump's comes in
 it("says hours when it waits for hours", () => {
   expect(liveWords(running({ state: "thirsty", wait: "21660" }), plant).small).toBe("It waits about 6 hours after each drink.")
   expect(liveWords(running({ state: "thirsty", wait: "1800" }), plant).small).toBe("It waits 30 minutes after each drink.")
+})
+
+it("lets every other project speak for itself, and says nothing about soil", () => {
+  const mailbox: Circuit = { devices: [{ called: "pico", name: "Raspberry Pi Pico H", runs: "raspberry_pi_pico", pins: [] }, { called: "door", name: "Magnetic door switch", pins: [] }], joins: [{ n: 3, kind: "wire", signal: "door", pairs: [["door.A", "pico.GP10"]] }], programs: [{ device: "pico", code: "mail", signals: { door: "board.GP10" } }] }
+  const says = (state: string, circuit = mailbox) => liveWords(running({ state }), circuit)
+  expect(says("too_warm")).toEqual({ big: ["Too warm."], small: "That’s what the CLUE says." })
+  expect(says("wire_loose?")).toEqual({ big: ["Wire loose?"], small: "That’s what the CLUE says. Check that its wires and plugs sit tight." })
+  // It is open most of the time, and points at no wire.
+  expect(says("open_or_wire_loose")).toEqual({ big: ["Open or wire loose."], small: "That’s what the CLUE says." })
+  expect(says("check_motion_wire").small).toBe("That’s what the CLUE says.")
+  const fountain: Circuit = { ...mailbox, devices: [...mailbox.devices, { called: "pump", name: "Submersible pump", pins: [] }] }
+  for (const state of ["happy", "thirsty", "drinking", "no wire", "is the glass empty?", "stopped for today", "learning air"]) for (const circuit of [mailbox, fountain]) {
+    expect(JSON.stringify(says(state, circuit))).not.toMatch(/soil|sensor|drinks|Watering|marked B/)
+    expect(codeScreen(running({ state }), false, circuit).big).toBe("It’s on, and it’s awake.")
+    expect(faceOf(circuit, state)).toBeNull()
+  }
+  expect(liveWords(board({ state: "newer_here", values: { each: "2.0" }, changes: [[2, 1]] }), mailbox).big).toEqual(["The CLUE still has the code from before."])
+  expect(happened({ at: 0, is: "learned", was: 2, now: 1 }, false)).toBe("Got your change")
+})
+
+it("starts a stopped pump again the way its own program does", () => {
+  const stopped = (again?: string | null) => liveWords(running({ state: "is the glass empty?" }), plant, again).small
+  expect(stopped("Fill the glass, unplug USB and plug it in again, and it goes on.")).toBe("Is the glass empty? Fill the glass, unplug USB and plug it in again, and it goes on.")
+  expect(stopped()).toBe("Is the glass empty? Fill it, and ask in the chat how to start it again.")
+  // A button B is only spoken of where there is one.
+  const pico = { ...plant, devices: [{ called: "pico", name: "Pico", runs: "raspberry_pi_pico", pins: [] }, plant.devices[1]] }
+  const learning = running({ state: "learning air" })
+  expect([liveWords(learning, plant).small, liveWords(learning, { ...pico, programs: [{ ...plant.programs[0], signals: { button_b: "board.GP17" } }] }).small].every((small) => small.includes("marked B"))).toBe(true)
+  expect(liveWords(learning, pico).small).toBe("That’s what the CLUE says.")
+})
+
+it("names a number and its unit from the program's own word", () => {
+  expect(measured("temp_c", "-18.0")).toEqual({ name: "Temp", value: "−18.0 °C" })
+  expect(measured("cm", "61")).toEqual({ name: "Distance", value: "61 cm" })
+  expect(measured("warm_minutes", "3")).toEqual({ name: "Warm minutes", value: "3" })
+  expect([measured("c", "3"), measured("barks", "12")]).toEqual([{ name: "C", value: "3" }, { name: "Barks", value: "12" }])
 })

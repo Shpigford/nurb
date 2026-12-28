@@ -205,3 +205,16 @@ def test_a_power_cut_makes_no_drink_and_no_press_waters_blind(plant):
     assert cut.news == [] and cut.facts["drinks"] == "0", "it stopped before the pump had done its two seconds"
     blind = plant(60, lambda t: {"soil": 0.0, "B": int(t) % 4 < 2})
     assert blind.ran == 0 and blind.facts["pump"] == "off"
+
+
+def test_the_curve_stays_with_its_sensor_while_that_says_none():
+    s = Story("p")
+    for t, cm in ((1, "none"), (10, 61), (50, 60), (90, "none"), (130, 58)):
+        s.feed(t, line(state="sitting", cm=cm, sat=4))
+    told = s.told(140)
+    assert told["name"] == "cm" and [v for _, v in told["points"]] == [61, 60, None, 58]
+
+
+def test_only_a_plant_gets_a_plants_words_in_the_chat():
+    mailbox = {"devices": [{"name": "Raspberry Pi Pico H"}, {"name": "Magnetic door switch"}], "joins": [{"n": 3, "kind": "wire", "signal": "door"}]}
+    assert board_story.words(LOOSE, {"door": "open"}, mailbox, "15:04") is None and board_story.words(FIRST, {"drinks": "1"}, mailbox, "15:04") is None

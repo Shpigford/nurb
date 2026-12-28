@@ -310,6 +310,18 @@ def test_an_answer_counts_only_whole_in_order_and_for_what_was_asked(monkeypatch
         assert wrong.value.why == "busy"
 
 
+def test_a_copy_of_a_new_board_is_not_worth_a_word(tmp_path):
+    from nurb import board_copy
+
+    kept = tmp_path / "CLUE 1"
+    for name, text in (("code.py", 'print("Hello World!")\n'), ("settings.toml", "\n"), ("sd/placeholder.txt", "SD cards mounted at /sd will hide this file."), ("nurb_part.py", "")):
+        (kept / name).parent.mkdir(parents=True, exist_ok=True)
+        (kept / name).write_text(text)
+    assert not board_copy.worth_a_word(kept)
+    (kept / "settings.toml").write_text("CIRCUITPY_WIFI_SSID = 'home'")
+    assert board_copy.worth_a_word(kept)
+
+
 def test_the_numbers_that_differ_are_ones_a_page_can_read(tmp_path):
     import json
 

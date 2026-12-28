@@ -2254,6 +2254,8 @@ export interface BoardAnswer {
   tests: BoardTests
   asks: BoardAsks | null
   picture: BoardPicture | null
+  /** How its pump goes on after an empty glass, as the program did it in the pretend week. Null when nobody has seen it. */
+  again?: string | null
 }
 
 /** The boards as they are wired. All in millimeters from the picture's left top corner. */
