@@ -57,11 +57,24 @@ def fault(says, numbers):
     return None
 
 
-def kept(says, numbers):
-    """Both as the record keeps them. Raises ValueError with `fault`'s sentence."""
-    if why := fault(says, numbers):
+def untried(tries, says):
+    """What is wrong with how somebody tries it, in one sentence for the agent, or None."""
+    if not isinstance(tries, (list, tuple)) or len(tries) not in (2, 3):
+        return 'tries is what somebody does, what happens then, and the state the program prints for it, like tries=("Cover the small window with your hand and walk past.", "The front glows.", "glowing")'
+    for text in tries[:2]:
+        if why := _fault(text, LONG) or ("is plain words, without numbers of the board" if "{" in text or "}" in text else None):
+            return f"tries: each sentence {why}"
+    if len(tries) == 3 and (not isinstance(tries[2], str) or plain(tries[2]) not in map(plain, says)):
+        return f"tries: {tries[2]!r} has no sentence in says, so nobody would see it come"
+    return None
+
+
+def kept(says, numbers, tries=None):
+    """All as the record keeps them. Raises ValueError with the sentence of what is wrong."""
+    if why := fault(says, numbers) or (tries is not None and untried(tries, says)):
         raise ValueError(why)
-    out = {"says": {plain(state): sentence.strip() for state, sentence in says.items()}, "numbers": {name: [text.strip() for text in (called if isinstance(called, (list, tuple)) else [called])] for name, called in numbers.items()}}
+    out = {"says": {plain(state): sentence.strip() for state, sentence in says.items()}, "numbers": {name: [text.strip() for text in (called if isinstance(called, (list, tuple)) else [called])] for name, called in numbers.items()},
+           "tries": [*(text.strip() for text in tries[:2]), *map(plain, tries[2:])] if tries else None}
     return {k: v for k, v in out.items() if v}
 
 
