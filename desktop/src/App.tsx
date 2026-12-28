@@ -1459,6 +1459,7 @@ function App() {
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           publish={publish}
+          marks={marks}
           dragRegion
           header={{
             before: <TrafficLights />,
