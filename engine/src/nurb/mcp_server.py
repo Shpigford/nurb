@@ -3229,7 +3229,7 @@ def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
         return _ok({"changed": False, "note": "source unchanged from the current revision"})
     if row and (said := typed.keep_shared(conn, project["id"], name, row["source"], source)):
         raise Refused(said)
-    using = family.save(conn, project["id"], {name: source}, note, deadline)
+    using = family.save(conn, project["id"], {name: source}, note, deadline, known=True)
     if not using:
         _record(conn, project["id"], tool, note, f"{name}.py saved; no part imports it yet", {"shared_file": name})
         return _ok({"changed": True, "importers": [], "note": f"no part imports {name} yet; import it from a part, then build that part"})

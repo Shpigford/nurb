@@ -104,6 +104,19 @@ def rack():
     assert family.version(conn, rails) == before
 
 
+def test_an_old_failure_does_not_veto_a_shared_edit(conn, rails):
+    db.create_part(conn, rails, "stuck", """from nurb import *
+from rail import PITCH
+
+@assembly
+def stuck():
+    return Box(10, 10, 10), Pos(5, 0, 0) * Box(10, 10, 10)
+""")
+    result = call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0"))
+    assert not result.is_error, message(result)
+    assert next(p for p in db.parts_of(conn, rails) if p["name"] == "rail")["source"].startswith("PITCH = 22.0")
+
+
 def test_notch_bins_follow_the_channel_without_touching_an_equal_number(conn, client, tmp_path):
     root = tmp_path / "Notch"
     (root / "parts").mkdir(parents=True)

@@ -234,9 +234,13 @@ def check(conn, project, files, users, deadline, known=False, attempt=None):
     return validate, defaults, late
 
 
-def save(conn, project, sources, note, deadline, *, expected=None, undo=False, edits=None, typed=False, attempt=None):
+def save(conn, project, sources, note, deadline, *, expected=None, undo=False, edits=None, typed=False, known=False,
+         attempt=None):
     """Check every part a change of shared files reaches, then save all of it or nothing. `typed` is a size typed on
-    a part's page, where a refusal is said beside it, and an old failure is no reason for one."""
+    a part's page, where a refusal is said beside it, and an old failure is no reason for one. With `known`, an agent's
+    edit of a shared file, a part that already failed refuses only what the edit adds to it: otherwise one old failure
+    anywhere in a big project holds back every edit of a file it imports, even one that never touches it. The dialog
+    for shared settings keeps its own rule, that every part passes."""
     from .mcp_server import importers
 
     if deadline is None:
@@ -254,7 +258,7 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
         for part in importers(conn, project, key, new_module=None if key else name):
             users[part["id"]] = part
     try:
-        validate, defaults, late = check(conn, project, files, list(users.values()), deadline, typed, attempt)
+        validate, defaults, late = check(conn, project, files, list(users.values()), deadline, typed or known, attempt)
         with db.transaction(conn):
             validate()
             revisions = {}
