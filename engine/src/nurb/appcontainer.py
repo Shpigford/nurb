@@ -279,11 +279,17 @@ def run(line, said, seconds):
         process.wait(5)
 
 
-CHECK = """import sys, nurb.sandbox, numpy
+# A package with programs of its own and nurb's folder, and never nurb itself, which would load the kernel.
+CHECK = """import sys
 try:
+    import numpy
     open(sys.argv[1]).close()
-except PermissionError:
-    print("walled")
+    open(sys.argv[2]).close()
+    print("open")
+except PermissionError as exc:
+    print("walled" if exc.filename == sys.argv[2] else exc)
+except Exception as exc:
+    print(exc)
 """
 _state, _looking = None, threading.Lock()
 
@@ -292,8 +298,11 @@ def _holds():
     """Whether a Python in there starts, finds what it needs, and is kept out of a file of the person's."""
     with tempfile.NamedTemporaryFile(delete_on_close=False) as mine:
         mine.close()
-        code, said = run([python()[0], "-P", "-c", CHECK, mine.name], b"", 20)
-        return code == 0 and said.strip() == b"walled"
+        code, said = run([python()[0], "-P", "-c", CHECK, __file__, mine.name], b"", 20)
+        if said.strip() == b"walled":
+            return True
+        print(f"walls: not yet: {code:#x} {said[:300].decode('utf-8', 'replace').strip()}", file=sys.stderr, flush=True)
+        return False
 
 
 def prepare():
