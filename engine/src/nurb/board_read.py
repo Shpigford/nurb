@@ -49,7 +49,7 @@ def _strict(ending, text):
     """Raises for a file that is not, line for line, how nurb writes one. What a manufacturer's program would make of anything
     else nobody here knows, so nothing is skipped and nothing is guessed."""
     if ending == "drl":
-        want = r"M48\n; #@! TF\.FileFunction,MixedPlating,1,2\nFMAT,2\nMETRIC\n(T\dC\d\.\d{3}\n)+%\nG90\nG05\n(T\d\n(X\d+\.\d{3}Y\d+\.\d{3}\n)+)+M30\n"
+        want = r"M48\n; #@! TF\.FileFunction,Plated,1,2,PTH\nFMAT,2\nMETRIC\n(T\dC\d\.\d{3}\n)+%\nG90\nG05\n(T\d\n(X\d+\.\d{3}Y\d+\.\d{3}\n)+)+M30\n"
         tools = re.findall(r"^(T\d)C", text, re.M), re.findall(r"^(T\d)$", text, re.M)
         ok = tools[0] == tools[1] == [f"T{n}" for n in range(1, len(tools[0]) + 1)]
     else:

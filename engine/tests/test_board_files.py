@@ -168,7 +168,7 @@ def line_after(ending, mark, *rows):
 @pytest.mark.parametrize("change", [
     line_after("board.GTL", "G01*", "M02*"), line_after("board.GKO", "G01*", "M02*"),
     replaced("board.GTL", "Copper,L1,Top", "Copper,L2,Bot"), replaced("board.GTL", "Copper,L1,Top", "Soldermask,Top"), replaced("board.GTL", "Positive", "Negative"),
-    replaced("board.drl", "MixedPlating,1,2", "NonPlated,1,2,NPTH"),
+    replaced("board.drl", "Plated,1,2,PTH", "NonPlated,1,2,NPTH"),
     replaced("board.GTL", "%LPD*%", "G70%LPD*%"), replaced("board.GTL", "%MOMM*%", "G91%MOMM*%"), replaced("board.GTL", "%FSLAX46Y46*%", "%FSLAX16Y16*%"),
     line_after("board.GTL", "%ADD10C,1.600*%", "%ADD10C,0.100*%"), replaced("board.drl", "T1C1.020", "T1C5.000\nT1C1.020"),
     replaced("board.drl", "\n%\n", "\n"), replaced("board.drl", "G05\nT1\n", "G05\n"),

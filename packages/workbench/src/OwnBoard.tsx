@@ -66,7 +66,7 @@ function ToBuy({ pins, wires = [] }: { pins: number[]; /** What is soldered in b
           <figcaption className="text-[13px] leading-[18px] text-ink-soft">{listed(kinds)}</figcaption>
         </figure> : null}
       </div>
-      {wires.length ? <p className="mt-3 text-[13px] leading-[18px] text-ink-soft">{`${listed(wires)}: the wires go straight into the board.`}</p> : null}
+      {wires.length ? <p className="mt-3 text-[13px] leading-[18px] text-ink-soft">{`${wires.length > 1 ? `${listed(wires.slice(0, -1))} and ${wires[wires.length - 1]}` : wires[0]}: the wires go straight into the board.`}</p> : null}
     </div>
   )
 }
