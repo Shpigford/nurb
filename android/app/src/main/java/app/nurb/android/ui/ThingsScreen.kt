@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,10 +89,17 @@ fun ThingsScreen(ui: Ui) {
         if (others.isNotEmpty()) { Head("Doesn’t write to you"); Group(others.map { { Line(it.name, "Tap to see what it could send") { ui.thingAsked = it } } }) }
     } else Page(one.thing.name, "Back to messages from your things", ::back) {
         Head("Last messages")
-        if (one.said.isEmpty()) Quiet("Nothing yet.") else Group(one.said.map { { Line(it.words, "${Alerts.day(it.at)}, ${android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(it.at))}") } })
+        // The way to stop it stays near, however much it wrote.
+        var every by rememberSaveable(one.thing.id) { mutableStateOf(false) }
+        if (one.said.isEmpty()) Quiet("Nothing yet.") else Group((if (every) one.said else one.said.take(5)).map { { Line(it.words, "${Alerts.day(it.at)}, ${android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(it.at))}") } })
+        if (!every && one.said.size > 5) TextButton({ every = true }, Modifier.padding(start = 4.dp)) { Text("Show all ${one.said.size}", color = LocalPalette.current.accentInk, style = MaterialTheme.typography.labelLarge) }
         Head("Messages it can send")
         Group(one.thing.says.map { { Line(it) } })
         Quiet("And one from nurb, when it goes quiet for 3 hours.")
+        // Its sentences changed on the computer and this yes is for the ones before.
+        model.offered.find { it.id == one.thing.id && it != one.thing }?.takeIf { model.thingsPossible }?.let { new ->
+            Group(listOf { Line("Its sentences have changed", "Tap to see the new ones and say yes to them") { ui.thingAsked = new } })
+        }
         val palette = LocalPalette.current
         MainButton("Stop its messages", Modifier.padding(top = 20.dp), fill = palette.tile, label = palette.fail) { model.stopThing(one.thing); ui.things = ""; ui.notice = "${one.thing.begins} no longer writes to you." }
         Quiet("${one.thing.begins} itself goes on, it only stops writing to you. This works without your computer too.")

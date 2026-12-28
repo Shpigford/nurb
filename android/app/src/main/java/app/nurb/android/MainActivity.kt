@@ -22,8 +22,11 @@ class MainActivity : ComponentActivity() {
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) intent.getStringExtra("screenshot_name")?.let { app.nurb.android.link.CompanionClient.shownName = it }
         // --es relay ws://127.0.0.1:8787 --es stand_in <id>, for a relay and a Google that are both on the computer it is tested from.
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-            intent.getStringExtra("relay")?.let { app.nurb.android.link.CompanionClient.relay = it }
-            intent.getStringExtra("stand_in")?.let { Alerts.stand = it }
+            // Kept, because a tapped alert starts the app without them.
+            val kept = getSharedPreferences("debug", MODE_PRIVATE)
+            for (name in listOf("relay", "stand_in")) intent.getStringExtra(name)?.let { kept.edit().putString(name, it).commit() }
+            kept.getString("relay", null)?.let { app.nurb.android.link.CompanionClient.relay = it }
+            Alerts.stand = kept.getString("stand_in", null)
         }
         // Three-button navigation gets a white scrim by default; the screens paint that strip themselves.
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false

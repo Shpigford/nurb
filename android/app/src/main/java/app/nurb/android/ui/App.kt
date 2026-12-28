@@ -8,10 +8,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.nurb.android.alerts.Alerts
@@ -51,10 +54,10 @@ class Ui(val model: NurbModel) {
     var thingAsked by mutableStateOf<Thing?>(null)
     private val onChange: () -> Unit = { tick++ }
     private val onNotice: (String) -> Unit = { notice = it }
-    private val onThing: (String) -> Unit = { things = it; computerSheet = false }
-    init { model.changed = onChange; model.notice = onNotice; model.openThing = onThing }
+    private val onAlert: (String?) -> Unit = { things = it; computerSheet = false; project = null }
+    init { model.changed = onChange; model.notice = onNotice; model.alertOpened = onAlert }
     /** Clears only this screen's callbacks: after a recreation the old activity is destroyed after the new one has attached. */
-    fun detach() { if (model.changed === onChange) model.changed = null; if (model.notice === onNotice) model.notice = null; if (model.openThing === onThing) model.openThing = null }
+    fun detach() { if (model.changed === onChange) model.changed = null; if (model.notice === onNotice) model.notice = null; if (model.alertOpened === onAlert) model.alertOpened = null }
 }
 
 /**
@@ -165,7 +168,7 @@ private fun ComputerSheet(ui: Ui) {
     val palette = LocalPalette.current
     var asking by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = { ui.computerSheet = false }, containerColor = palette.sheet) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text(model.client.computerName(), style = MaterialTheme.typography.headlineMedium)
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Dot(reachColor(model, palette)); Text(if (model.ready) "Connected" else model.status, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
@@ -228,7 +231,7 @@ fun MainButton(text: String, modifier: Modifier = Modifier, fill: Color = LocalP
         colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = label, disabledContainerColor = fill.copy(alpha = .45f), disabledContentColor = label.copy(alpha = .6f)),
         elevation = null) {
         icon?.let { Icon(it, null, Modifier.padding(end = 10.dp).size(20.dp)) }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = Color.Unspecified)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = Color.Unspecified, textAlign = TextAlign.Center)
     }
 }
 

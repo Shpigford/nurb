@@ -172,17 +172,19 @@ class NurbModel(private val context: Context) {
     fun alertTapped(about: String) { if (!demo) { tapped = about; openTapped() } }
     private fun openTapped() {
         val about = tapped ?: return
-        if (about.startsWith(Alerts.THING)) { tapped = null; openThing?.invoke(about.removePrefix(Alerts.THING)); return }
-        if (about == Alerts.LIBRARY) { tapped = null; showLibrary(); return }
+        val opened = alertOpened ?: return
+        if (about.startsWith(Alerts.THING)) { tapped = null; opened(about.removePrefix(Alerts.THING)); return }
+        if (about == Alerts.LIBRARY) { tapped = null; opened(null); showLibrary(); return }
         val part = parts.find { Alerts.ref(it.id) == about } ?: parts.find { Alerts.ref(it.projectId) == about && it.assembly == null } ?: parts.find { Alerts.ref(it.projectId) == about }
         // One this phone has not heard of yet comes with the library.
-        if (part != null) { tapped = null; if (selectedPartId != part.id || chat != part.projectId) openPart(part) }
+        if (part != null) { tapped = null; opened(null); if (selectedPartId != part.id || chat != part.projectId) openPart(part) }
     }
     /** The things the computer has now. */
     var offered = emptyList<Thing>()
         private set
-    var openThing: ((String) -> Unit)? = null
-        set(value) { field = value; if (tapped?.startsWith(Alerts.THING) == true) openTapped() }
+    /** A tapped alert leads somewhere: with the id of a thing to that, and otherwise the screen under it is the one to see. */
+    var alertOpened: ((String?) -> Unit)? = null
+        set(value) { field = value; if (value != null) openTapped() }
     /** Things can write to this phone: the computer knows them, and the relay reaches Android. */
     val thingsPossible get() = !demo && supports("things.list") && "android" in reached && Alerts.possible(context)
     /** What the phone should ask about now. */
