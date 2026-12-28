@@ -165,8 +165,8 @@ export default function StageTools({
   }
 
   return (
-    <div ref={ref} className="@container pointer-events-none absolute inset-x-0 bottom-0 z-10">
-      <div className="flex">
+    <div className="@container pointer-events-none absolute inset-x-0 bottom-0 z-10">
+      <div ref={ref} className="flex">
       {/* In the middle, until that would run into the view cube. */}
       <span className="min-w-24 flex-1" />
       <div
