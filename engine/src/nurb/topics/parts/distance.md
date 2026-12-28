@@ -1,4 +1,4 @@
-place: 5
+place: 6
 covers: how far away the next thing is, 2 cm to 4 m, so also whether somebody sits there
 
 ## How far away

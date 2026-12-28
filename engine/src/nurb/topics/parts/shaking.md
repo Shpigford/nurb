@@ -1,4 +1,4 @@
-place: 8
+place: 10
 covers: shaking, tilting and knocks: a machine that runs, a lid that is lifted
 
 ## Shaking and tilting

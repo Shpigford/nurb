@@ -1,4 +1,4 @@
-place: 16
+place: 18
 covers: an arm that turns to a place: a flag, a lid, a pointer
 
 ## Something that turns

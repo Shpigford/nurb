@@ -1027,6 +1027,14 @@ def _shown(conn, part, run):
     return run if run["status"] == "ok" else db.latest_ok_run(conn, part["id"])
 
 
+def _wrong_wires(conn, part, record):
+    """What is wrong with the wires for the person. A piece of a bigger design gets its power there."""
+    found = circuit.problems(record)
+    if any(f["rule"] in circuit.FROM_THE_WHOLE for f in found) and circuit.is_piece(conn, part):
+        return [f for f in found if f["rule"] not in circuit.FROM_THE_WHOLE]
+    return found
+
+
 def _page_stats(conn, part, stats):
     """A build's stats as the page reads them, with its electronics checked against the project's programs as they are now."""
     wired = circuit.of_part(conn, part, stats)
@@ -1069,7 +1077,7 @@ def _part_build(conn, project_id, part, run):
         "undo": undo and {**undo, "bbox": (was := json.loads(shown["stats"])).get("drawn_bbox") or was.get("bbox")},
         # With the face: the viewer glows the guilty triangles from it.
         # A wrong wire is one too: found before anybody buys a part, and it keeps nobody from printing.
-        "findings": [*findings, *requirements.notices(results), *(circuit.problems(stats["_circuit"]) if ok and circuit.on() and stats.get("_circuit") else [])],
+        "findings": [*findings, *requirements.notices(results), *(_wrong_wires(conn, part, stats["_circuit"]) if ok and circuit.on() and stats.get("_circuit") else [])],
         **({"requirements": results} if results else {}),
         "stats": _page_stats(conn, part, stats),
         # Measured from the geometry on screen, so it dies with it: a new good build
