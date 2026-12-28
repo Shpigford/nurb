@@ -19,7 +19,7 @@ import pytest
 from PIL import Image
 
 from nurb import board_bench, board_story, circuit, db, electronics, engine_run, inside, instructions, part_face, raster, step_tools, wiring_case, wiring_picture, wiring_steps, wiring_words
-from nurb.canvas import Canvas, box, wide
+from nurb.canvas import Canvas, box, spin, wide
 from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map, Place
 from nurb.wiring_picture import Scene, View, picture
@@ -533,6 +533,24 @@ def test_a_canvas_turns_and_fades():
 
 
 # ---------------------------------------------------------------- words
+
+
+@pytest.mark.parametrize("anchor", ["left", "middle", "right"])
+def test_words_on_a_thing_that_lies_upside_down_are_the_right_way_up(anchor):
+    """They turn round where they stand, so they stay on the thing they name."""
+    def drawn(turn, inner=0):
+        c = Canvas(200, 200)
+        with c.moved(*spin(turn), 100, 100):
+            c.text(12, 9, "Pump", 30, "#000000", anchor=anchor, turn=inner)
+        return c.pixels(1)[..., 3].astype(int)
+
+    plain, over = drawn(0), drawn(180)
+    rows, columns = (np.flatnonzero(over.any(axis=i)) for i in (1, 0))
+    mine, own = (np.flatnonzero(plain.any(axis=i)) for i in (1, 0))
+    cut = lambda pixels, r, c: pixels[r[0]:r[0] + len(mine) - 1, c[0]:c[0] + len(own) - 1]  # noqa: E731
+    there = cut(plain, mine, own)
+    assert min(np.abs(cut(np.roll(over, (dy, dx), (0, 1)), rows, columns) - there).mean() for dy in (-1, 0, 1) for dx in (-1, 0, 1)) < 25  # the same letters, and not on their head
+    assert abs((rows[0] + rows[-1]) / 2 + (mine[0] + mine[-1]) / 2 - 200) < 14 and abs((columns[0] + columns[-1]) / 2 + (own[0] + own[-1]) / 2 - 200) < 4
 
 
 def test_the_words_are_the_ones_printed_on_the_parts():

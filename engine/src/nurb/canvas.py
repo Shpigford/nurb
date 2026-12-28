@@ -144,6 +144,7 @@ class Canvas:
     def __init__(self, width, height):
         self.size = width, height
         self.out, self.forms, self.alphas = [], [], {}
+        self.along = [(1.0, 0.0, 0.0, 1.0)]  # how what is drawn now is turned and scaled, the innermost last
 
     def _alpha(self, much):
         much = round(max(0.0, min(1.0, much)), 3)
@@ -165,7 +166,7 @@ class Canvas:
         self.out.append("S")
 
     def text(self, x, y, text, size, color, bold=True, anchor="middle", turn=0, alpha=1.0):
-        """`y` is the baseline. Returns how wide it is."""
+        """`y` is the baseline. Returns how wide it is. Words on a thing that lies upside down turn round where they stand."""
         long = wide(text, size, bold)
         with self.moved(*spin(turn), x, y):
             at = {"left": 0, "middle": -long / 2, "right": -long}[anchor]
@@ -176,13 +177,18 @@ class Canvas:
                     letters += [(what, tuple(at + v * size if i % 2 == 0 else -v * size for i, v in enumerate(p))) for what, p in shape]
                     at += step * size
             if letters:
-                self.fill(letters, color, alpha)
+                over = self.along[-1][0] < -0.3 * math.hypot(*self.along[-1][:2])
+                with self.moved(-1, 0, 0, -1, 2 * at - long, -0.72 * size) if over else contextlib.nullcontext():
+                    self.fill(letters, color, alpha)
         return long
 
     @contextlib.contextmanager
     def moved(self, a, b, c, d, e, f):
         self.out.append(f"q {a:.6f} {b:.6f} {c:.6f} {d:.6f} {e:.4f} {f:.4f} cm")
+        p, q, r, s = self.along[-1]
+        self.along.append((p * a + r * b, q * a + s * b, p * c + r * d, q * c + s * d))
         yield self
+        self.along.pop()
         self.out.append("Q")
 
     @contextlib.contextmanager
