@@ -15,7 +15,7 @@ from .circuit import _jumper
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
-from .wiring_picture import check, first_pin, loose, picture, water, way
+from .wiring_picture import check, first_pin, loose, magnets, picture, water, way
 
 _kept = {}
 
@@ -66,11 +66,11 @@ class Whole:
 class Checked:
     """The picture of a check in one state."""
 
-    def __init__(self, table, n, test, state, small):
-        self.table, self.n, self.test, self.state, self.small = table, n, test, state, small
+    def __init__(self, table, n, test, state, small, magnet=None):
+        self.table, self.n, self.test, self.state, self.small, self.magnet = table, n, test, state, small, magnet
 
     def pixels(self, width, height, dark=False, scale=2.0):
-        return check(self.small, self.table.map, self.n, self.test, self.state, width, height, dark).pixels(scale)
+        return check(self.small, self.table.map, self.n, self.test, self.state, width, height, dark, self.magnet).pixels(scale)
 
 
 class Alone:
@@ -279,9 +279,11 @@ class Table:
         # A sensor that feels water and a pump that lies in it have a glass. Anything else is seen as it lies on the table,
         # and so is a sensor with a cable in between: there is no room for its glass.
         wet = ("water" in said["text"] or bool(said.get("wet")) and len(self._way(thing)) == 2) and any(thing == w.tail[0] for ws in self.map.wires.values() for w in ws)
-        small = Map(self._only(thing, n), stand=thing) if wet else Map(self._only(thing, n))
+        # What is on the table stays in the picture. Only a cup of water needs the room.
+        magnet = thing if board_bench.magnetic(self.record["devices"][thing]["name"]) else None
+        small = Map(self._only(thing, n), stand=thing) if wet else Map(self._only(thing, n)) if magnet and not magnets(self.map, thing) else self.map
         states = ["out", "in", "water"] if said.get("wet") and wet else ["in"] if it["test"] == "nudge" and wet else ["out", "in"]
-        pictures = [(Checked(self, n, it["test"] if wet else "plain", state, small), None, "") for state in states]
+        pictures = [(Checked(self, n, it["test"] if wet else "plain", state, small, magnet), None, "") for state in states]
         return {"text": said["text"], "more": said["more"], "pictures": pictures, "printed": pictures[-1:],
                 "on_paper": f"Plug the {wiring_words.thing(self.map, it['device'])} into your computer and open this step in nurb: it tells you what to do, and when it is right.",
                 "check": {"test": it["test"], "wire": test, "states": said["states"], "looks": states, **{k: said[k] for k in ("wet", "run", "wires") if said.get(k)}}}

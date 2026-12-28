@@ -1065,6 +1065,59 @@ def test_a_bowl_goes_into_its_cradle_and_the_box_never_hangs_on_it():
     assert "Put your steel bowl into the cradle." in said and not any("Hang" in s for s in said), said
 
 
+def nearly(a, b, much=2):
+    return abs(np.asarray(a, dtype=int) - np.asarray(b, dtype=int)).max() <= much
+
+
+def small_cables(called="hallway_light", folder="wide"):
+    found = built(HERE / "wired" / folder, called)
+    made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    return found, made
+
+
+def test_the_wires_stay_in_the_picture_while_the_box_fills():
+    found, made = small_cables()
+    table_ = wiring_steps.of(made)
+    steps = instructions.assembly_plan(found["glb_bytes"], "Hallway light", lambda n: n.replace("_", " "), hardware=[], wired=table_)
+    # Every small cable lies in the box, four wires each, from board to board.
+    cables = [n for n, join in enumerate(made["joins"], 1) if "cable" in join and join["kind"] == "plug"]
+    between = [set(it.ends) for it in table_.lies]
+    for n in cables:
+        ends = {d for pair in made["joins"][n - 1]["pairs"] for d, _ in pair}
+        assert between.count(ends) == 4, (ends, between)
+    assert sum("Loop the spare cable beside the board." in (s.get("more") or "") for s in steps) == len(cables)
+
+
+def test_it_is_tried_once_before_the_box_closes_and_once_at_the_end():
+    found, made = small_cables()
+    made = {**made, "programs": made["programs"] or {next(d for d, it in made["devices"].items() if "runs" in it): "glow"}}
+    said = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Hallway light", lambda n: n.replace("_", " "), hardware=[], wired=wiring_steps.of(made))]
+    at = said.index("Try it before you close the box.")
+    assert said[at + 1] == "Unplug USB." and said[at + 2].startswith("Close it") and said[-2] == "Try it.", said
+    # A servo has no arm yet, a pump no water, and a door switch isn't at its door.
+    for folder, name in (("bowl", "noon_feeder"), ("magnet", "freezer_alarm")):
+        found, made = small_cables(name, folder)
+        assert made["programs"], name
+        steps = instructions.assembly_plan(found["glb_bytes"], name, lambda n: n.replace("_", " "), hardware=[], wired=wiring_steps.of(made))
+        assert [s["text"] for s in steps if s["text"].startswith("Try it")] == ["Try it."], name
+    plant = instructions.assembly_plan(built(PICO, "thirsty_plant")["glb_bytes"], "Plant", str.capitalize, hardware=[], wired=wiring_steps.of(record(PICO, "thirsty_plant")))
+    assert not any(s["text"].startswith("Try it") for s in plant)
+
+
+def test_the_magnet_is_drawn_beside_its_switch_and_the_rest_of_the_table_stays():
+    from nurb.wiring_picture import magnets
+
+    found, made = small_cables("freezer_alarm", "magnet")
+    table_ = wiring_steps.of(made)
+    step = next(s for s in table_.before({}) if "magnet" in s["text"])
+    away, near = (shot for shot, *_ in step["pictures"])
+    assert away.magnet == near.magnet and near.small is table_.map and "block without a cable" in step["more"]
+    close, far = magnets(table_.map, near.magnet)
+    others = [p.bounds() for c, p in table_.map.places.items() if c != near.magnet and c not in table_.map.outside]
+    assert not any(a < u and x < c and b < v and y < d for x, y, u, v in (close, far) for a, b, c, d in others)
+    assert not nearly(away.pixels(700, 500), near.pixels(700, 500))
+
+
 def test_what_a_servo_turns_goes_on_its_arm_with_the_servo_in_its_place():
     found = built(HERE / "wired" / "bowl", "noon_feeder")
     made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))

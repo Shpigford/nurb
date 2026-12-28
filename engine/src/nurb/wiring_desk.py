@@ -55,7 +55,10 @@ def pixels(map_, dark=False):
     scene.map, scene.done, scene.later, scene.cords = only, [], [], []
     scene.now = [w for w in itertools.chain(*map_.wires.values()) if {w.head[0], w.tail[0]} & set(boards)]
     c = Canvas(width, height)
-    scene.draw(c, View(1, ((x0 + x1) / 2, (y0 + y1) / 2), (width / 2, height / 2)))
+    view = View(1, ((x0 + x1) / 2, (y0 + y1) / 2), (width / 2, height / 2))
+    scene.draw(c, view)
+    for place in boards.values():
+        scene.port(c, view, place)
     dots = min(DOTS, LARGEST / max(width, height))
     out = c.pixels(dots)
     rows, cols = np.ogrid[: out.shape[0], : out.shape[1]]

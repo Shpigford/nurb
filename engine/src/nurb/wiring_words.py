@@ -433,7 +433,7 @@ def check(map_, n, test, board, code=None, last=None):
             press, works = f"{key} on the {what}", f"{key} works."  # one of several buttons
         if board_bench.magnetic(map_.record["devices"][called]["name"]):
             states |= {"ready": [f"Hold the magnet beside the {what} now.", "Start with it a hand away, then bring it close."], "works": [works, right]}
-            return {"text": f"Plug in USB and hold the magnet beside the {what}.", "more": f"nurb checks {'its wires' if own else 'how it sits'}.", "states": states, "thing": called}
+            return {"text": f"Plug in USB and hold the magnet beside the {what}.", "more": f"The magnet is the block without a cable. nurb checks {'the wires' if own else 'how the switch sits'}.", "states": states, "thing": called}
         states |= {"ready": [f"Press {press} now.", "nurb waits five seconds for it."], "works": [works, right]}
         return {"text": f"Plug in USB and press {press}.", "more": f"nurb checks {'its wires' if own else 'how it sits'}.", "states": states, "thing": called}
     signal = next((w for w in own if pins[mine(w)[1]]["does"] == "out"), own[-1] if own else None)
