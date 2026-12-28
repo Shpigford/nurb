@@ -1,4 +1,4 @@
-functions: room, left_out
+functions: room, left_out, servo_arm
 rules: plug_blocked
 covers: a case around boards: which way they look, room for plugs and cables, and the see-through look inside
 
