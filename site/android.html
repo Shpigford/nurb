@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design things to make from your Android phone · nurb</title>
+<meta name="description" content="Describe or photograph the part you need. nurb on your computer designs it, and it shows up on your phone or tablet to turn around, change and send to your slicer.">
+<meta property="og:title" content="Design things to make from your Android phone · nurb">
+<meta property="og:description" content="Describe or photograph the part you need. nurb on your computer designs it, and it shows up on your phone or tablet to turn around, change and send to your slicer.">
+<meta property="og:url" content="https://nurb.app/android">
+<meta property="og:image" content="https://nurb.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://nurb.app/android">
+<link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="vendor/fonts/InstrumentSans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+<style>
+  .hero .wrap.row { display: flex; align-items: center; justify-content: space-between; gap: 64px; padding-top: 48px; padding-bottom: 72px; }
+  .hero .copy { display: flex; flex-direction: column; align-items: flex-start; gap: 24px; max-width: 680px; }
+  .hero .lede { max-width: 520px; font-size: 19px; }
+  .hero .get { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding-top: 8px; }
+  .hero .get[hidden] { display: none; }
+  .hero .get p { max-width: 460px; line-height: 24px; color: var(--on-stage-muted); text-wrap: pretty; }
+  /* A phone or a tablet around a real capture of the app. */
+  .device { flex: none; padding: 9px; border-radius: 52px; background: #121821; }
+  @media (prefers-color-scheme: dark) { .device { background: #36414f; } }
+  .device img { width: 300px; height: auto; border-radius: 43px; }
+  .steps { padding-top: 112px; padding-bottom: 112px; display: flex; flex-direction: column; gap: 64px; }
+  .steps ol { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 48px; }
+  .steps li { display: flex; flex-direction: column; gap: 32px; }
+  .steps .shot { display: flex; justify-content: center; padding: 40px 0; border-radius: 10px; background: var(--stage); }
+  .steps .device { padding: 7px; border-radius: 42px; }
+  .steps .device img { width: 240px; border-radius: 35px; }
+  .steps h3, .needs h3 { font-size: 28px; line-height: 32px; letter-spacing: -.022em; }
+  .steps li > div:last-child { display: flex; flex-direction: column; gap: 10px; }
+  .steps p { font-size: 17px; line-height: 26px; color: var(--ink-soft); text-wrap: pretty; }
+  .works { display: flex; align-items: center; gap: 96px; padding-bottom: 112px; }
+  .works .shot { flex: 1; min-width: 0; display: flex; justify-content: center; padding: 56px 24px; border-radius: 10px; background: var(--stage); }
+  .works .device { flex: 0 1 auto; padding: 12px; border-radius: 30px; }
+  .works .device img { width: 460px; border-radius: 18px; }
+  .works .copy { display: flex; flex-direction: column; gap: 32px; width: 520px; flex: none; }
+  .works dl > div { padding: 18px 0; border-top: 1px solid var(--line); }
+  .works dt { font-size: 17px; line-height: 26px; font-weight: 600; color: var(--ink); }
+  .works dd { line-height: 25px; color: var(--ink-soft); text-wrap: pretty; }
+  .help { border-top: 1px solid var(--line); }
+  .help .wrap { display: flex; gap: 96px; padding-top: 96px; padding-bottom: 112px; }
+  .help .side { display: flex; flex-direction: column; gap: 20px; width: 400px; flex: none; }
+  .help dl { display: flex; flex-direction: column; gap: 32px; max-width: 760px; }
+  .help dt { font-size: 18px; line-height: 28px; font-weight: 600; color: var(--ink); }
+  .help dd { margin-top: 4px; font-size: 17px; line-height: 26px; color: var(--ink-soft); text-wrap: pretty; }
+  @media (max-width: 1180px) {
+    .works, .help .wrap { gap: 56px; }
+    .works .copy { width: 420px; }
+    .help .side { width: 280px; }
+  }
+  @media (max-width: 900px) {
+    .hero .wrap.row { flex-direction: column; align-items: flex-start; gap: 48px; padding-top: 40px; padding-bottom: 56px; }
+    .hero .lede { font-size: 17px; }
+    .hero .device { align-self: center; }
+    .steps { padding-top: 64px; padding-bottom: 64px; gap: 40px; }
+    .steps ol { grid-template-columns: 1fr; gap: 48px; }
+    .steps li { gap: 24px; }
+    .works { flex-direction: column; align-items: stretch; gap: 40px; padding-bottom: 64px; }
+    .works .shot { padding: 32px 20px; }
+    .works .copy { width: auto; }
+    .help .wrap { flex-direction: column; gap: 32px; padding-top: 56px; padding-bottom: 64px; }
+    .help .side { width: auto; }
+  }
+</style>
+</head>
+<body>
+
+<div class="hero stage">
+  <header class="site-head">
+    <div class="wrap masthead">
+      <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="94" height="26" alt="nurb"></picture></a>
+      <nav id="menu" popover aria-label="Main">
+        <a href="/#how">How it works</a>
+        <a href="/can-do">What you can make</a>
+        <a href="/changelog">What’s new</a>
+        <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      </nav>
+      <a class="btn ink head-get" href="/#start"><span class="long">Download</span><span class="short">Get nurb</span></a>
+      <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </header>
+  <div class="wrap row">
+    <div class="copy">
+      <h1>Make a part from your phone</h1>
+      <p class="lede">Say what you need or photograph it. nurb on your computer designs the part, and it shows up on your phone or tablet to turn around, change and send to your slicer.</p>
+      <div class="get">
+        <a class="btn" href="https://play.google.com/store/apps/details?id=app.nurb.android">Get it on Google Play</a>
+        <p>Free, for phones and tablets with Android 9 or later. It works with <a class="link" href="/#start">nurb on your Mac, Windows or Linux computer</a>.</p>
+      </div>
+    </div>
+    <div class="device"><picture><source media="(prefers-color-scheme: dark)" srcset="android-app/sign-dark.jpg"><img src="android-app/sign.jpg" width="720" height="1600" alt="A bone-shaped sign that says BISCUIT in the nurb app on an Android phone, marked ready to print"></picture></div>
+  </div>
+</div>
+
+<main>
+  <section class="wrap steps">
+    <h2>Start from wherever you are</h2>
+    <ol>
+      <li>
+        <div class="shot"><div class="device"><picture><source media="(prefers-color-scheme: dark)" srcset="android-app/library-dark.jpg"><img src="android-app/library.jpg" width="720" height="1600" alt="A library of parts on an Android phone, with a box that asks what you want to make" loading="lazy"></picture></div></div>
+        <div><h3>Ask in a sentence</h3><p>Type it, say it with the keyboard’s microphone, or add up to three photos of the thing it has to fit.</p></div>
+      </li>
+      <li>
+        <div class="shot"><div class="device"><picture><source media="(prefers-color-scheme: dark)" srcset="android-app/sign-dark.jpg"><img src="android-app/sign.jpg" width="720" height="1600" alt="A finished sign in 3D, with its size and the answer that describes it" loading="lazy"></picture></div></div>
+        <div><h3>Turn it around</h3><p>See the part in 3D, how big it is, whether it’s ready to make, and what to cut or buy. Then ask for a change.</p></div>
+      </li>
+      <li>
+        <div class="shot"><div class="device"><picture><source media="(prefers-color-scheme: dark)" srcset="android-app/waits-dark.jpg"><img src="android-app/waits.jpg" width="720" height="1600" alt="The message Make it say Luna, which waits on the phone until the computer is back" loading="lazy"></picture></div></div>
+        <div><h3>Write it down anywhere</h3><p>No signal in the workshop? Write anyway. It goes out the next time nurb is open on your phone and your computer is awake.</p></div>
+      </li>
+    </ol>
+  </section>
+
+  <section class="wrap works">
+    <div class="shot"><div class="device"><img src="android-app/tablet.jpg" width="1200" height="563" alt="A battery case on an Android tablet, with the conversation on the left and the part on the right" loading="lazy"></div></div>
+    <div class="copy">
+      <h2>Your computer does the work</h2>
+      <dl>
+        <div><dt>Scan one code</dt><dd>In nurb on your computer, open Settings, then Devices, and choose Connect a phone or computer. There is no account to make.</dd></div>
+        <div><dt>Same parts, same conversation</dt><dd>Start on the phone and finish at the desk, or the other way around. Each shows what the other is doing.</dd></div>
+        <div><dt>Encrypted from one to the other</dt><dd>Your phone and your computer can read what passes between them. We can't. <a class="link" href="/privacy">How that works</a></dd></div>
+        <div><dt>Keep the computer awake</dt><dd>While it sleeps you can still look at your parts. What you write waits on the phone, and goes the next time you open nurb there with the computer awake.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="help" id="help">
+    <div class="wrap">
+      <div class="side">
+        <h2>Help</h2>
+        <p class="lede">Something else? Write to <a class="link" href="mailto:hello@nurb.app">hello@nurb.app</a>.</p>
+      </div>
+      <dl>
+        <div><dt>My phone says it can't reach my computer</dt><dd>Wake the computer, check that it is online, and open nurb. A laptop with its lid closed is asleep. If the phone was removed in Settings, Devices, scan a new code there, or type it.</dd></div>
+        <div><dt>I can't find Devices in Settings on my computer</dt><dd>Your nurb is older than the phone app. Open Settings, then About, and check for updates.</dd></div>
+        <div><dt>Can I use it without a computer?</dt><dd>Only the demo in the app. Designing and checking a part happens on your computer.</dd></div>
+        <div><dt>Can I print from the phone?</dt><dd>You can open the part in Bambu Studio, OrcaSlicer or PrusaSlicer on your computer, or share the 3MF file to another app. The print itself starts in your slicer.</dd></div>
+        <div><dt>What does it cost?</dt><dd>nurb is free on both. It uses the Claude, Codex, Antigravity, Cursor or Grok plan you have on your computer.</dd></div>
+      </dl>
+    </div>
+  </section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="72" height="20" alt="nurb" loading="lazy"></picture></a>
+    <nav aria-label="More">
+      <a href="/changelog">What’s new</a>
+      <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>This one was left over.</p>
+  </div>
+</footer>
+
+</body>
+</html>
