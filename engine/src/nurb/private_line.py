@@ -92,15 +92,16 @@ class Line:
         self.asked = {}
         self.tickets, self.running, self.lock = {}, {}, threading.Lock()
 
-    def listen(self, line):
-        """Hear requests until the app is gone. Each is answered on its own, so a long one holds up nothing."""
+    def listen(self, line, ended=lambda: None):
+        """Hear requests until the app is gone, and then call `ended`. Each is answered on its own, so a long one holds up nothing."""
 
         def hear():
             with os.fdopen(line, encoding="utf-8", errors="replace", newline="\n") as heard:
                 while request := heard.readline(LONGEST):
                     if not request.endswith("\n"):
-                        return  # too long, or cut off as the app went: what follows can't be told apart
+                        break  # too long, or cut off as the app went: what follows can't be told apart
                     threading.Thread(target=self.answer, args=(request,), name="nurb-private", daemon=True).start()
+            ended()
 
         threading.Thread(target=hear, name="nurb-private-line", daemon=True).start()
 
