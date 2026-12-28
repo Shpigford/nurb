@@ -93,6 +93,9 @@ def said(program, values):
             raise LookupError(name) from None
         given = program.get("numbers", {}).get(name)
         unit = (given[1] if len(given) > 1 else "") if given else UNITS.get(name.rpartition("_")[2], "")
+        # The design may have written the unit into its sentence.
+        if re.match(rf"\s*{re.escape(unit)}(?![^\W\d_])", sentence[slot.end():]):
+            unit = ""
         return f"{text.replace('-', '−')} {unit}".strip()
 
     try:

@@ -1359,6 +1359,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "default_slice": json.loads(priced) if (priced := db.default_slice(conn, part["current_revision_id"])) else None,
         "fixed_copy": part["source"] == share.fixed_source(part["name"]),
         "share": _share_of(conn, part["id"], run),
+        # Who to credit, when it was opened from a link.
+        **({"origin": dict(came)} if (came := db.origin_of(conn, part["id"])) else {}),
         # Saved before its size check finished. The background builder is on it.
         "checking_sizes": trials.owes(conn, part["id"]),
         # The agent's rough shape, on the stage until a build takes its place.
@@ -4388,7 +4390,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             try:
-                project_id, name = share.land(conn, shared)
+                project_id, name = share.land(conn, shared, {"host": share.host(), "id": share.share_id(link)})
                 # A yes is to what the person was shown. Whoever shared it can change what is behind the link.
                 if sent.get("trusted") == share.mark(shared):
                     db.approve_project(conn, project_id)
@@ -5544,6 +5546,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None)
 
+    async def project_board_back(request):
+        sent = await body_of(request)
+        return await on_desk(desk.go_back, request.path_params["project_id"], word(sent, "rev", "Say which version."), word(sent, "device", "device is a word") or None)
+
     async def project_board_leave(request):
         """The person went back from the step where they press the buttons on the board."""
         return await on_desk(desk.leave, request.path_params["project_id"])
@@ -5696,6 +5702,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/which", endpoint=answering(project_board_which), methods=["POST"]),
         Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
         Route("/api/projects/{project_id}/board/leave", endpoint=answering(project_board_leave), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/back", endpoint=answering(project_board_back), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),

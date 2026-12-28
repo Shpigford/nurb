@@ -16,6 +16,7 @@ import math
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -377,8 +378,14 @@ def checked(shared):
     return name, modules, parts, code, files, rows
 
 
-def land(conn, shared):
-    """A shared bundle as a new part in this library. Returns (project id, part name)."""
+def host():
+    """Where links live. An id means something only together with it."""
+    return urllib.parse.urlsplit(HOST).netloc.lower()
+
+
+def land(conn, shared, origin=None):
+    """A shared bundle as a new part in this library. `origin` is what is known of where it is from (see
+    `db.add_origin`). Returns (project id, part name)."""
     name, modules, parts, code, files, rows = checked(shared)
     with db.transaction(conn):
         project_id = db.create_project(conn, name, needs_approval=True)
@@ -400,9 +407,9 @@ def land(conn, shared):
                 unit=str(row.get("unit") or "mm"),
                 provisional=provisional,
             )
-        for placed in parts:
-            _add_part(conn, project_id, placed)
-        _add_part(conn, project_id, shared)
+        source = {"title": shared.get("title") or name, **(origin or {})}
+        for entry in [*parts, shared]:
+            db.add_origin(conn, _add_part(conn, project_id, entry), source)
     return project_id, name
 
 
@@ -412,3 +419,4 @@ def _add_part(conn, project_id, entry):
     title = entry.get("title")
     if isinstance(title, str) and title.strip():
         conn.execute("UPDATE parts SET title = ? WHERE id = ?", (title.strip()[: db.NAME_LIMIT], part_id))
+    return part_id
