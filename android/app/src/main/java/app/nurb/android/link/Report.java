@@ -14,6 +14,13 @@ import okhttp3.Response;
 public final class Report {
     private Report() {}
     public static void send(String reply, String reason) throws IOException { send(RelayConnection.HTTP, "https://relay.nurb.app", reply, reason); }
+    /** Somebody takes reports at the moment. Without the key to read them, the service answers 401 when it runs and something else when it doesn't. */
+    public static boolean taken() { return taken(RelayConnection.HTTP, "https://relay.nurb.app"); }
+    static boolean taken(OkHttpClient http, String base) {
+        Request request = new Request.Builder().url(base + "/v1/report").build();
+        try (Response answer = http.newBuilder().callTimeout(15, TimeUnit.SECONDS).build().newCall(request).execute()) { return answer.code() == 401; }
+        catch (IOException e) { return false; }
+    }
     static void send(OkHttpClient http, String base, String reply, String reason) throws IOException {
         RequestBody body;
         try { body = RequestBody.create(new JSONObject().put("reply", cut(reply, 20_000)).put("reason", cut(reason.trim(), 2_000)).toString(), MediaType.get("application/json")); }

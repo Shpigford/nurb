@@ -280,6 +280,7 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
     val now = model.chatNow
     val rows = model.history.optJSONArray("rows")?.objects() ?: emptyList()
     val pending = model.outbox.forChat(id)
+    val reports = reportsTaken()
     var reporting by rememberSaveable { mutableStateOf<String?>(null) }
     reporting?.let { ReportReply(ui, it) { reporting = null } }
     val entries = buildList<Pair<String, @Composable () -> Unit>> {
@@ -291,7 +292,7 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
             else if (text.isNotEmpty() || rowFiles.isNotEmpty()) {
                 val who = if (row.optBoolean("mine")) null else SPEAKER
                 // The answer to a message can be reported, and not every note on the way to it.
-                val answer = who != null && text.isNotEmpty() && rows.drop(at + 1).firstOrNull { it.stringOrNull("text") != null }?.optBoolean("mine") != false
+                val answer = reports && who != null && text.isNotEmpty() && rows.drop(at + 1).firstOrNull { it.stringOrNull("text") != null }?.optBoolean("mine") != false
                 add("t$key" to { Message(who, text, rowFiles, fromLibrary = row.optBoolean("from_library"), report = if (answer) ({ reporting = text }) else null) })
             }
             row.optJSONObject("plan")?.stringOrNull("summary")?.let { add("p$key" to { Plan(it) }) }

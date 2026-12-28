@@ -21,6 +21,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Asked until the answer is yes, whenever a conversation opens. Without the service there is no Report to press. */
+private var known = false
+@Composable
+fun reportsTaken(): Boolean {
+    val taken by produceState(known) { if (!known) { known = withContext(Dispatchers.IO) { Report.taken() }; value = known } }
+    return taken
+}
+
 /** Reports one reply. It shows exactly what goes out, which is that reply and the reason. */
 @Composable
 fun ReportReply(ui: Ui, reply: String, dismiss: () -> Unit) {

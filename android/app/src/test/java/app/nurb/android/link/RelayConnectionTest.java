@@ -113,6 +113,17 @@ public class RelayConnectionTest {
         assertTrue(assertThrows(ExecutionException.class, () -> find(http(200, "{\"room\":\"x\"}"), asked)).getCause().getMessage().contains("Can't reach"));
         for (String no : new String[]{"", "7RKM4", "7RKM4QQ", "O0I1LU", "https://nurb.app/pair#1"}) assertNull(no, PairingCode.tidy(no));
     }
+    @Test(timeout = 15000) public void reportsAreOfferedOnlyWhileSomebodyTakesThem() throws Exception {
+        for (int code : new int[]{401, 404, 503}) try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            CompletableFuture<Boolean> taken = CompletableFuture.supplyAsync(() -> Report.taken(new okhttp3.OkHttpClient(), "http://127.0.0.1:" + server.getLocalPort()));
+            try (Socket accepted = server.accept()) {
+                accepted.setSoTimeout(5000); assertTrue(headers(accepted.getInputStream()).startsWith("GET /v1/report "));
+                accepted.getOutputStream().write(http(code, "").getBytes(StandardCharsets.US_ASCII)); accepted.getOutputStream().flush();
+                assertEquals(code == 401, taken.get(5, TimeUnit.SECONDS));
+            }
+        }
+        assertFalse(Report.taken(new okhttp3.OkHttpClient(), "http://127.0.0.1:1"));
+    }
     @Test(timeout = 15000) public void aReportCarriesTheReplyAndTheReasonOnly() throws Exception {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             CompletableFuture<Void> sent = CompletableFuture.runAsync(() -> {
