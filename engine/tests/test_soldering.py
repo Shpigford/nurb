@@ -12,7 +12,7 @@ from nurb.wiring_steps import Table
     ([], True), (["I want my basil to water itself"], True), (["I can solder"], True), (["I don't mind soldering"], True), (["why no soldering?"], True), (["Do I have to solder this?"], True), (["What is a breadboard?"], True),
     (["Should I use a breadboard?"], True), (["Not on a breadboard, please"], True), (["Take it off the breadboard and make it nice"], True), (["a box for my breadboards"], True),
     (["no soldering, please"], False), (["Can you make it without soldering?"], False), (["I don’t want to solder"], False), (["I have no soldering iron"], False),
-    (["Put it on a breadboard"], False), (["Can you do that with a breadboard first?"], False), (["breadboard please"], False), (["I'd rather use a small breadboard."], False),
+    (["Put it on a breadboard"], False), (["I just want to try it out"], False), (["on a breadboard", "I have a soldering iron too"], False), (["I'm just trying to keep my basil alive"], True), (["I want to try a new color"], True), (["Can you do that with a breadboard first?"], False), (["breadboard please"], False), (["I'd rather use a small breadboard."], False),
     (["on a breadboard", "looks good, make it blue"], False), (["on a breadboard", "It works! Now solder it"], True), (["I can solder", "but this time no soldering"], False),
 ])
 def test_it_is_soldered_until_they_say_otherwise(said, solders):

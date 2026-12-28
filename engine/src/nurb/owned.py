@@ -296,20 +296,22 @@ def told_printer(tools, other):
 SOLDER = r"[^.,;!?\n]{0,30}\bsolder"
 NO_SOLDERING = re.compile(rf"\b(no|not|never|without|avoid|skip|don.?t|do not|can.?t|cannot|won.?t|rather not|hate|instead of)\b{SOLDER}|\bsolder(ing)?[- ]?(free|less)\b", re.I)
 SOLDERING = re.compile(
-    rf"\b(don.?t|do not|wouldn.?t) mind{SOLDER}|\b(i|we)( can|.?ll| will| could| do| like to| love to| know how to| usually){SOLDER}|\b(have|has|own|got|bought|borrow){SOLDER}ing (iron|station)"
+    rf"\b(don.?t|do not|wouldn.?t) mind{SOLDER}|\b(i|we)( can|.?ll| will| could| do| like to| love to| know how to| usually){SOLDER}"
     rf"|\b(happy|able|fine|ok|okay|good){SOLDER}|\bsoldering is (fine|ok|okay|no problem|good)|\bsolder (it|them|that|the|everything)\b", re.I)
 BREADBOARD = re.compile(r"\b(on|onto|with|use|using|want|prefer|try|take)\b[^.,;!?\n]{0,20}\bbreadboards?\b|^\W*(please |just |maybe )*(a |the )?breadboard\b", re.I)
+TRYING = re.compile(r"\b(just|only|first|quickly)\b( want to| wanna| like to|)( be)? ?(try|test)(ing)? (it|this|that|something|things)\b|\bplug[- ]?in (build|version|one)\b", re.I)
 NO_BREADBOARD = re.compile(r"\b(no|not|never|without|don.?t|do not|instead of|rather than|off|from)\b[^.,;!?\n]{0,30}\bbreadboard", re.I)
 ASKS = re.compile(r"\bwhy\b|\b(do|must|should) (i|we)\b|\bwhat (is|are|does)\b", re.I)
 
 
 def solders(said=()):
     """Whether joints are soldered. They always are, until the person says in `said`, their messages in this project, that
-    they don't want that, or asks for a breadboard. What they said last counts."""
+    they don't want that, ask for a breadboard, or only want to try something out. What they said last counts, and owning an
+    iron says nothing."""
     for clause in reversed([part for text in said for part in re.split(r"(?<=[.,;!?])\s+|\n", text)]):
         if ASKS.search(clause):
             continue  # "why no soldering?" asks for it, if anything
-        if "mind" not in clause.lower() and NO_SOLDERING.search(clause) or BREADBOARD.search(clause) and not NO_BREADBOARD.search(clause):
+        if "mind" not in clause.lower() and NO_SOLDERING.search(clause) or TRYING.search(clause) or BREADBOARD.search(clause) and not NO_BREADBOARD.search(clause):
             return False
         if SOLDERING.search(clause) or NO_BREADBOARD.search(clause):
             return True

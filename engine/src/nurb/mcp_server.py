@@ -2678,7 +2678,7 @@ ASKED_TOOLS_NOTE = (
 )
 
 
-NO_SOLDERING_NOTE = "They said in this project that they don't want to solder, or asked for a breadboard. That counts for all of it: read_guide(topic=\"electronics-parts/no_solder\")."
+NO_SOLDERING_NOTE = "They said in this project that they don't want to solder, asked for a breadboard, or only want to try it out. That counts for all of it: read_guide(topic=\"electronics-parts/no_solder\")."
 
 
 def _can_use(have, looking=False, project=True, said=()):

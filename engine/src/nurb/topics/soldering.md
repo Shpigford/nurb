@@ -18,7 +18,7 @@ covers: every design with a board, a sensor or a motor: what is soldered, how a 
 ### In the design
 
 ```python
-    wire((board, "D4"), (screen, "SDA"), "blue", signal="sda")                         # both pins have end="hole"
+    wire((board, "D4"), (air, "SDA"), "blue", signal="sda")                            # both pins have end="hole"
     wire((pump, "red"), (batteries, "red"), "red", solder=True)                        # two bare ends
 ```
 
@@ -35,7 +35,7 @@ PICO, MOTION, LIGHTS = known("pico", soldered=True), known("motion", soldered=Tr
 - On the first list a Pico without pins is `"known": "pico_bare"`. The others keep their names.
 - A pin with `end="hole"` is always soldered. Two bare ends, or a bare end and a metal pin, need `solder=True`: twisted together without solder they come apart, and nurb refuses them.
 - Only a `"hole"`, a `"bare"` end and a `"pin"` take solder. A socket or a spring terminal would melt.
-- One hole takes one wire. Several to GND go to several GND holes. **When two things need `VSYS`, or two need `3V3` and can't follow each other on the small plug,** take the screw board from `no_solder` for this design: a screw holds two.
+- One hole takes one wire. Several to GND go to several GND holes. **When two things need `VSYS`, or two need `3V3` and can't follow each other on the small plug,** take the screw board from `no_solder` for this design, because a screw holds two, and say so in half a sentence.
 - Everything else is checked as always: the volts, the current, shorts, a motor's driver. A wire from the roll is 22 AWG and carries 3000 mA.
 - **Put the wires in the order hands can do them:** first the board that lies deepest or has the least room, power last. Every joint has to be made before the board is screwed down, or its lower side is out of reach.
 

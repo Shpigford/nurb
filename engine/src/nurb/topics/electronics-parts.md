@@ -19,15 +19,16 @@ PICO, MOTION, LIGHTS = known("pico", soldered=True), known("motion", soldered=Tr
 
 @assembly
 def night_light():
-    pico = device(PICO, Pos(0, 0, 4) * true_shape(PICO), called="pico", front="+Z", top="+Y")
-    motion = device(MOTION, Pos(0, -30, 20) * Rot(90, 0, 0) * true_shape(MOTION), called="motion", front="-Y")
-    lights = device(LIGHTS, Pos(0, 0, 40) * true_shape(LIGHTS), called="lights", front="+Z", top="+Y")
+    # Flat, side by side, all looking at the person: that keeps the case thin.
+    pico = device(PICO, Pos(-26, 0, 6) * true_shape(PICO), called="pico", front="+Z", top="+Y")
+    motion = device(MOTION, Pos(4, 0, 6) * true_shape(MOTION), called="motion", front="+Z", top="+Y")
+    lights = device(LIGHTS, Pos(0, 44, 6) * true_shape(LIGHTS), called="lights", front="+Z", top="+Y")
     charger = device(known("charger"), called="charger")
     chain(pico, motion, lights)                     # four soldered wires, then a cable
     plug(charger, pico, {"USB": "USB", "GND": "USB GND"})
-    runs(pico, "glow", says={"glowing": "Somebody moved, so the light is on.", "waiting": "It's dark, and nobody has moved.", "daytime": "It's bright enough, so the light stays off.",
-                             "check_motion_wire": "The motion sensor doesn't answer. Its plug may be loose."}, numbers={"lux": ("Light", "lux")},
-         tries=("Cover the small window with your hand and walk past.", "The front glows.", "glowing"))
+    runs(pico, "glow", says={"glowing": "Somebody moved, so the light is on.", "waiting": "Nobody has moved.",
+                             "check_motion_wire": "The motion sensor doesn't answer. Its plug may be loose."},
+         tries=("Walk past.", "The front glows.", "glowing"))
     return [use("case"), pico, motion, lights]
 ```
 

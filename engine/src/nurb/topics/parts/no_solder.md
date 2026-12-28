@@ -14,7 +14,7 @@ chain(pico, bread, motion, lights)     # the first on known("cable_to_pins"), th
 wire((servo_cable, "red"), (bread, "VSYS row"), "red")
 ```
 
-Pins go in, and jumper wires with a pin at that end. Bare wires fall out: for a door switch, a pump or a battery box take the screw board. It is 55 x 82.6 x 9.3 mm, sticks on by its back, and needs 25 mm over it. No case, unless they want one: a flat tray that holds it and the parts is enough to try something out.
+Pins go in, and jumper wires with a pin at that end. The thin stranded wires of a door switch or a battery box fall out: take the screw board for those. It is 55 x 82.6 x 9.3 mm, sticks on by its back, and needs 25 mm over it. No case, unless they want one: a flat tray that holds it and the parts is enough to try something out.
 
 **The screw board,** for something that stays: `known("screws")` (Adafruit 5907), $12.50. The Pico is pushed into it, and each pin has a screw that holds two thin wires: `chain(pico, screws)`, or `chain(pico, screws, air)`, and `wire((door, "A"), (screws, "GP14 screw"), "white", signal="door")`. Everything the other pages say of a Pico's hole goes for `"GP14 screw"`. `device(SCREWS, at * true_shape(SCREWS), called="screws", front="+Z", top="+Y")`, and the Pico 10.1 mm above it, port up: `at * Pos(0, 0, 10.1) * Box(21, 51, 1.6)`. 43.2 x 52.1 mm with its four ears, whose holes are 38.2 x 47 mm apart, and 16 mm high with the Pico.
 
