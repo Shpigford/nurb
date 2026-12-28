@@ -220,11 +220,33 @@ def _frames(record, placed):
     }
 
 
+SOCKETS = 25.0  # mm over a board's pins: the pin, the socket on it and the bend of its wire
+
+
+def _pushed_on(record, frames):
+    """The rooms for the sockets on a board's pins, whether the design asks for them or not: a box where they hit the
+    wall looks right on the screen, and nobody gets the board into it."""
+    asked, out = {(one["device"], one["side"]) for one in record.get("rooms", ())}, []
+    for join in record["joins"]:
+        for called, pin in (end for pair in join["pairs"] for end in pair if join["kind"] == "wire"):
+            f = frames.get(called)
+            if f is None or not f.face or "runs" not in f.device or (called, "in front") in asked or f.face.ends.get(pin) != "post":
+                continue
+            out.append({"device": called, "side": "in front", "needs": SOCKETS, "why": "For the sockets on its pins", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
+    return out
+
+
 def measured(record, glb):
-    """The rooms the design asks for, each with the `mm` there really are, or `open` when nothing stands there at all."""
+    """The rooms the design asks for, and the one its pins need, each with the `mm` there really are, or `open` when nothing stands there at all."""
     placed, _ = _pieces(glb)
     frames, out = _frames(record, placed), []
-    for one in record["rooms"]:
+    pins = {}
+    for one in _pushed_on(record, frames):
+        others = _triangles(p for place, p in placed.items() if place != frames[one["device"]].piece.place)
+        found = _free(frames[one["device"]], one["side"], others, one["wide"], one["at"])
+        if found and (one["device"] not in pins or found[0] < pins[one["device"]][0]):
+            pins[one["device"]] = found[0], one
+    for one in [*record.get("rooms", ()), *(one for _, one in pins.values())]:
         one = {k: v for k, v in one.items() if k not in ("mm", "open")}
         frame = frames.get(one["device"])
         others = _triangles(p for place, p in placed.items() if frame and place != frame.piece.place)
