@@ -1087,6 +1087,41 @@ export async function exportOrder(partId: string, values: Params, { name, paper 
   return { blob: await res.blob(), filename: filename ?? (paper ? "on paper.pdf" : "piece.dxf"), left: left && decodeURIComponent(left) }
 }
 
+/** The circuit board of a design, for the step in which somebody orders it. One that can't be made has `refused` and little else. */
+export interface OwnBoard {
+  size: [number, number]
+  /** Where its pictures are. */
+  pictures: string
+  refused?: { why: string; size: [number, number] | null; part: string | null }
+  number?: number
+  file?: string
+  saved?: boolean
+  /** The company it is ordered at, empty when nobody said which, and null when it isn't. */
+  ordered?: string | null
+  /** The newest file of another board, when there is none of this one. */
+  before?: { number: number; ordered: boolean; file: string; said: string; now: string } | null
+  words?: string[]
+  corners?: number
+  holes?: number
+  thick?: number
+  rows?: string[]
+  pins?: number[]
+  missing?: string | null
+  makers?: { name: string; url: string; color: "green" | "purple"; count: string; choose: string; us: { time: string; way: string; tax: string; price: string } }[]
+}
+
+export const fetchOwnBoard = (partId: string, values: Params) => post<OwnBoard>(partUrl(partId, "own-board"), { values })
+
+/** The ZIP a company makes the board from, checked before it is handed out. */
+export async function saveOwnBoard(partId: string, values: Params): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(base + partUrl(partId, "own-board/save"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ values }) })
+  if (!res.ok) throw await refusal(res, "The file did not finish.")
+  return { blob: await res.blob(), filename: /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "board.zip" }
+}
+
+/** Marks a board as ordered. With `back`, the whole project goes back to the day its file was saved. */
+export const orderedOwnBoard = (partId: string, sent: { number: number; maker: string; back?: boolean }) => post<{ number: number }>(partUrl(partId, "own-board/ordered"), sent)
+
 /** One thing a part prints as, and how it lies on the bed. */
 export interface PrintPiece {
   /** The part it is, which for an assembly is one of its pieces. */
@@ -1240,6 +1275,8 @@ export interface AssemblyStep {
   says?: string
   /** The step that puts the code on the board. The page has its own picture and button for it. */
   code?: boolean
+  /** The step in which somebody orders the design's own circuit board, with screens of its own. */
+  board?: boolean
   /** What nurb checks on the real board before the next step. */
   check?: WireCheck
   /** A servo that turns to where its arm goes on, by its name in the design. nurb holds it there until the step where USB comes out. */

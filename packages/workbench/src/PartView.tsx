@@ -328,6 +328,7 @@ export default function PartView({
   onManagePrinters,
   onManageHardware,
   onSaveFile,
+  onKeepFile,
   onChooseExportFolder,
   onSuggestExportSettings,
   onPointAt,
@@ -410,6 +411,8 @@ export default function PartView({
   onSuggestExportSettings?: (input: unknown) => Promise<unknown>
   onChooseExportFolder?: import("./projectFiles").ChooseDestination
   onSaveFile?: (filename: string, blob: Blob) => Promise<string | void>
+  /** The same without showing it, and it says the whole path. */
+  onKeepFile?: (filename: string, blob: Blob) => Promise<string>
   /** Puts a sentence naming a clicked spot on the part into this part's chat. */
   onPointAt?: (text: string) => void
   /** Sends a sentence to this part's agent, as the person who wrote it. The served page has nobody to send it to. */
@@ -2181,6 +2184,9 @@ export default function PartView({
             if (!wires) setOpen("design")
           }}
           onAsk={part.archived ? undefined : ask}
+          onKeepFile={onKeepFile ?? save}
+          onOpenLink={onOpenLink}
+          onMake={() => openPrint()}
           onBuilt={(steps) => sayMade({ steps })}
           closing={question("steps")}
         />

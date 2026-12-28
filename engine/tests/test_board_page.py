@@ -1,0 +1,117 @@
+"""The step "Order your board" of Assemble, through the routes the page uses: from the first look to a board that's on its way."""
+
+import inspect
+import io
+import pathlib
+import threading
+import zipfile
+
+import numpy as np
+import pytest
+from PIL import Image
+from test_own_board import record
+
+from nurb import answers, board_makers, board_page, board_read, db, engine_run, folder, own_board
+
+DESIGN = pathlib.Path(__file__).parent / "wired" / "own_board"
+
+
+def built_here(request, timeout):
+    """A build without the worker, which is another process, where the switch is closed."""
+    make = engine_run.OPS[request.get("op", "build")]
+    return answers.checked(make(**{k: v for k, v in request.items() if k in inspect.signature(make).parameters}), [])
+
+
+@pytest.fixture
+def page(tmp_path, monkeypatch):
+    """(what the routes answer, the library, the part)."""
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from nurb import serve
+
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr("nurb.slicing.kit", lambda *a: (None, "no slicer found that can write these print settings"))
+    monkeypatch.setattr(own_board, "OPEN", True)
+    monkeypatch.setattr(engine_run, "_on_worker", built_here)
+    monkeypatch.setattr(board_makers, "fresh", lambda today=None: True)
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
+    project, _ = folder.import_folder(conn, DESIGN)
+    part = next(row for row in db.parts_of(conn, project) if row["name"] == "waterer")
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    client = TestClient(Starlette(routes=[r for r in routes if getattr(r, "path", "").startswith("/api/")]))
+    yield client, conn, part
+    conn.close()
+
+
+def test_from_the_first_look_to_the_mail_and_back(page):
+    client, conn, part = page
+    url = f"/api/parts/{part['id']}"
+    steps = client.post(f"{url}/steps", json={}).json()["steps"]
+    assert next(step for step in steps if step["heading"] == "1")["board"] is True and sum("board" in step for step in steps) == 1
+
+    now = client.post(f"{url}/own-board", json={}).json()
+    assert (now["number"], now["saved"], now["ordered"], now["before"]) == (1, False, None, None)
+    assert now["size"] == [60, 46] and now["words"] == ["Soil", "Pump", "Pico"] and now["rows"] == ["2 long rows", "2 groups of 3"] and now["missing"] == "Pump"
+    assert [maker["name"] for maker in now["makers"]] == ["PCBWay", "JLCPCB", "OSH Park"]
+
+    saved = client.post(f"{url}/own-board/save", json={})
+    assert saved.status_code == 200 and now["file"] in saved.headers["content-disposition"]
+    drills = zipfile.ZipFile(io.BytesIO(saved.content)).read("board.drl").decode()
+    assert now["holes"] == len(board_read._drills(drills)) and now["corners"] == 4
+    assert client.post(f"{url}/own-board", json={}).json()["saved"]
+
+    # Another design is another board, and the file is of the one before.
+    source = part["source"]
+    db.add_revision(conn, part["id"], source.replace('own_board(pico, soil, cable, size=BOARD)', 'own_board(pico, soil, size=BOARD)'), note="Without the pump")
+    then = client.post(f"{url}/own-board", json={}).json()
+    assert (then["number"], then["saved"]) == (2, False)
+    assert then["before"] == {"number": 1, "ordered": False, "file": now["file"], "said": "The pump plugs in here", "now": "No place for the pump"}
+
+    # Back to board 1, with everything that belongs to it.
+    assert client.post(f"{url}/own-board/ordered", json={"number": 1, "maker": "", "back": True}).status_code == 200
+    again = client.post(f"{url}/own-board", json={}).json()
+    assert (again["number"], again["saved"], again["ordered"]) == (1, True, "")
+    assert client.post(f"{url}/own-board/ordered", json={"number": 1, "maker": "OSH Park"}).status_code == 200
+    assert client.post(f"{url}/own-board", json={}).json()["ordered"] == "OSH Park"
+    assert client.post(f"{url}/own-board/ordered", json={"number": 7, "maker": ""}).status_code == 404
+    said = [row["content"] for row in conn.execute("SELECT content FROM messages ORDER BY sequence_number")]
+    assert "Saved the files of board 1." in said and "Ordered board 1 at OSH Park." in said and any(line.startswith("Went back to board 1") for line in said)
+
+    size = lambda which, more="": Image.open(io.BytesIO(client.get(f"{again['pictures']}/{which}.png?w=300&h=230{more}").content)).size  # noqa: E731
+    assert size("front") == size("back") == size("missing", "&color=purple") == (600, 460)
+    assert client.get(f"{again['pictures']}/before.png").status_code == 404 and client.get(f"{again['pictures']}/other.png").status_code == 404
+
+
+
+
+@pytest.fixture
+def desk(tmp_path, monkeypatch):
+    monkeypatch.setattr(own_board, "OPEN", True)
+    monkeypatch.setattr(board_page.board_orders, "state", lambda *a: {"number": 1, "before": None})
+    return lambda which, one, **more: board_page.picture(None, {"id": "x"}, one, "Thirsty plant", which, 600, **more)
+
+
+def test_something_missing_shows_the_same_board_without_its_last_place(desk):
+    one = record(size=(60, 46))
+    front, missing = desk("front", one), desk("missing", one)
+    other = np.argwhere((front != missing).any(axis=2))
+    assert front.shape == missing.shape == (460, 600, 4) and len(other) > 500
+    laid = own_board.made(one).laid
+    # Its word is gone, and the one beside it stands where it stood.
+    at = lambda frame: (slice(8, 45), slice(int(frame[0] * 10) + 4, int((frame[0] + frame[2]) * 10) - 4))  # noqa: E731
+    soil, pump = laid.frames
+    assert (front[at(pump)] != missing[at(pump)]).any() and not (front[at(soil)] != missing[at(soil)]).any()
+
+
+def test_a_board_without_a_way_says_what_would_do(desk, monkeypatch):
+    monkeypatch.setattr(own_board, "made", lambda one: (_ for _ in ()).throw(own_board.Refused("no", "There’s no way left for the pump.", (65, 46), "Pump")) if one["own_board"]["size"] == [60, 46] else real(one))
+    one = record(size=(60, 46))
+    assert board_page.told(None, {"id": "x"}, one, "Thirsty plant") == {"size": [60, 46], "refused": {"why": "There’s no way left for the pump.", "size": [65, 46], "part": "Pump"}}
+    assert desk("front", one).shape[1] == 600
+    with pytest.raises(LookupError):
+        desk("back", one)
+
+
+real = own_board.made

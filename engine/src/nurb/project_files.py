@@ -96,7 +96,7 @@ def wires_of(conn, part, run):
         return None
     bad = circuit.problems(stats["_circuit"])
     told = None if bad else circuit.of_part(conn, part, stats)
-    bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL]
+    bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL and f["rule"] != "no_board"]  # the step for the board says that one itself
     if bad:
         raise Miswired(bad[0]["message"])  # the words Design has for it
     return {**weeks.with_dry(told, stats["_circuit"]), "own": all(row["own"] for row in told["programs"]), **({"check_first": told["check_first"]} if told.get("check_first") else {})}
