@@ -152,7 +152,7 @@ def _in_reach(leaves, own=()):
         fastens = fastener[place]
         # A nut comes off the end of its bolt, whatever else is around it.
         bolt = next((out[p] for p in held[place] if p in out and out[p]["fastens"]), None)
-        way, mouth = _way_in(leaf, [m for p in held[place] for m in leaves[p]["meshes"]], bolt and bolt["way"], fastens, bool(own))
+        way, mouth = _way_in(leaf, [m for p in held[place] for m in leaves[p]["meshes"]], bolt and bolt["way"], fastens)
         # The piece its head is in, which it comes out of and which comes off the same way.
         just = mouth + way * 2
         head = min(on, key=lambda p: min(np.linalg.norm(np.maximum(0, np.maximum(m.bounds[0] - just, just - m.bounds[1]))) for _, m in leaves[p]["meshes"]))
@@ -218,15 +218,15 @@ def _head(verts, axis):
     return 0 if max(top, bottom) < min(top, bottom) * 1.2 else 1 if top > bottom else -1
 
 
-def _way_in(leaf, around, out=None, headed=False, sure=False):
+def _way_in(leaf, around, out=None, headed=False):
     """(way, mouth): which way a bought thing goes in, and where. It came from the side it has
     the least far to go to be clear of what it sits in: a screw along itself, a caster from below.
-    One with a head comes out on the side of its head, and when `sure`, never across itself."""
+    One with a head comes out on the side of its head, and never across itself."""
     low, high = _span(around)
     verts = np.concatenate([m.vertices for _, m in leaf["meshes"]])
     best = None if out is None else (0, out)
     axes = [np.array(a, dtype=float) for a in ((0, 0, 1), (1, 0, 0), (0, 1, 0), *leaf.get("axes", ()))] if out is None else []
-    if sure and headed:
+    if headed:
         axes = [axis for axis in axes if _head(verts - verts.mean(axis=0), axis)] or axes
     for axis in axes:
         along = verts @ axis

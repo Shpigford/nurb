@@ -311,6 +311,8 @@ MIGRATIONS = [
     # that every platform asks before building someone else's code (not only the ones
     # with no build sandbox). A part that has run here already has nothing left to gate.
     lambda conn: _trust_built_projects(conn),
+    # What a part was opened from, for its credit.
+    lambda conn: _add_origins(conn),
     # Which project on nurb.app a design is.
     lambda conn: _add_publications(conn),
 ]
@@ -340,6 +342,7 @@ SYNCED = {
     "labels": ("id", ("parts", "part_id")),
     "shares": ("part_id", ("parts", "part_id")),
     "views": ("id", ("parts", "part_id")),
+    "origins": ("part_id", ("parts", "part_id")),
     "publications": ("id", ("parts", "part_id")),
 }
 
@@ -458,6 +461,19 @@ def _add_fit_history(conn):
             stepped INTEGER NOT NULL, reported_at TEXT NOT NULL
         )
     """)
+
+
+def _add_origins(conn):
+    # What to credit for a part that was opened from a link. It goes along when the part moves, and with it when it goes.
+    conn.execute("""
+        CREATE TABLE origins (
+            part_id TEXT PRIMARY KEY REFERENCES parts(id) ON DELETE CASCADE,
+            host TEXT NOT NULL, source_id TEXT NOT NULL,
+            version INTEGER, title TEXT, name TEXT, license TEXT,
+            created_at TEXT NOT NULL
+        )
+    """)
+    _stamp_table(conn, "origins")
 
 
 def _add_views(conn):
@@ -1628,6 +1644,30 @@ def delete_view(conn, part_id, name, by):
             raise ValueError(f"the person saved {name}, so only they can remove it")
         conn.execute("DELETE FROM views WHERE part_id = ? AND name = ?", (part_id, name))
     changed("part", part_id, found["project_id"])
+
+
+def add_origin(conn, part_id, source):
+    """Remember what this part was opened from: `host` and `id`, which mean nothing without each other, and as far as
+    it's known `version`, `title`, `name` (who made it) and `license`. All of it is somebody else's words."""
+
+    def said(key):
+        value = source.get(key)
+        return " ".join(value.split())[:NAME_LIMIT] or None if isinstance(value, str) else None
+
+    if not said("host") or not said("id"):
+        return
+    version = source.get("version")
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO origins (part_id, host, source_id, version, title, name, license, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (part_id, said("host"), said("id"), version if type(version) is int and 0 < version < 2**31 else None,
+             said("title"), said("name"), said("license"), now()),
+        )
+
+
+def origin_of(conn, part_id):
+    """What to credit for this part, or None."""
+    return conn.execute("SELECT host, source_id AS id, version, title, name, license FROM origins WHERE part_id = ?", (part_id,)).fetchone()
 
 
 def publication_of(conn, part_id, host):

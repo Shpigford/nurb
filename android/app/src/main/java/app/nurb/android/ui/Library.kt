@@ -75,7 +75,10 @@ fun LibraryScreen(ui: Ui) {
             }
             if (model.demo && project == null) item(span = { GridItemSpan(maxLineSpan) }) { DemoNote { scanPairing(ui, activity) } }
             if (!model.demo && project == null) model.away?.let { words -> item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(words, Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.tile).padding(16.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.tile).padding(16.dp)) {
+                    Text(words, style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
+                    if (model.refused) MainButton("Scan a new code", Modifier.padding(top = 16.dp), icon = Glyph.scan) { scanPairing(ui, activity) }
+                }
             } }
             if (waiting.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.clip(RoundedCornerShape(16.dp)).background(palette.tile).padding(vertical = 6.dp)) {
@@ -88,7 +91,7 @@ fun LibraryScreen(ui: Ui) {
                     }
                 }
             }
-            if (tiles.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (tiles.isEmpty() && !model.refused) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.padding(top = 48.dp, start = 4.dp, end = 4.dp)) {
                     Text(if (model.libraryRead) "What would you like to make?" else "Getting your parts…", style = MaterialTheme.typography.titleLarge)
                     if (model.libraryRead) Text("Try a hook, a label, or an adapter for something that does not quite fit.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
@@ -102,7 +105,7 @@ fun LibraryScreen(ui: Ui) {
                 }
             }
         }
-        if (!model.demo) NewPartBar(enabled = model.writes) { model.newConversation() }
+        if (!model.demo && !model.refused) NewPartBar(enabled = model.writes) { model.newConversation() }
     }
     // Tiles scroll under the clock; a strip of the page color keeps the status bar readable.
     Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(palette.stage))
