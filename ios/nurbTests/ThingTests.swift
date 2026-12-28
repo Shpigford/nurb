@@ -100,6 +100,7 @@ struct ThingStoreTests {
 /// Answers for the relay, and remembers what it was asked.
 private final class Relay: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var status = 204
+    nonisolated(unsafe) static var page = false
     nonisolated(unsafe) static var asked: [(method: String, key: String)] = []
     static var session: URLSession {
         let settings = URLSessionConfiguration.ephemeral
@@ -113,7 +114,7 @@ private final class Relay: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         Self.asked.append((request.httpMethod!, request.value(forHTTPHeaderField: "Authorization")!))
         if Self.status == 0 { return client!.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
-        client!.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client!.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: Self.page ? ["Content-Type": "text/html"] : nil)!, cacheStoragePolicy: .notAllowed)
         client!.urlProtocolDidFinishLoading(self)
     }
 }
@@ -124,7 +125,7 @@ private final class Relay: URLProtocol, @unchecked Sendable {
 
     init() {
         UserDefaults.standard.removeObject(forKey: "declined things")
-        (Relay.status, Relay.asked) = (204, [])
+        (Relay.status, Relay.page, Relay.asked) = (204, false, [])
         book = ThingBook(relay: URL(string: "ws://relay.test")!, store: store, session: Relay.session)
         book.computer = Computer(code: PairingCode(room: Data(repeating: 7, count: 32), computerKey: Data(repeating: 8, count: 32), secret: Data(repeating: 9, count: 32)))
     }
@@ -180,6 +181,12 @@ private final class Relay: URLProtocol, @unchecked Sendable {
         #expect(Relay.asked.count == 2)
         await book.heard([thing()], token: "t")
         Relay.status = 404
+        // A firewall on the way answers with a page, and that ends nothing.
+        Relay.page = true
+        await book.heard([], token: "t")
+        #expect(book.active.count == 1)
+        await book.heard([thing()], token: "t")
+        Relay.page = false
         await book.heard([], token: "t")
         #expect(book.active.isEmpty && !book.any)
     }
