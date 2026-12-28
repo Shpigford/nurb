@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import type { ReactNode } from "react"
+import { Fragment, type ReactNode } from "react"
 import { Icon, inches, Lockup, useIsDark } from "@nurb/ui"
 import { publishPhoto, publishPicture, type PagePlan, type Publishable, type PublishWords } from "./api"
 import { fileRows } from "./publishing"
@@ -119,18 +119,30 @@ export function PlanSections({ plan, buy, shot, wide, beside }: {
   /** What stands at the end of a tool's row. */
   beside?: (tool: string) => ReactNode
 }) {
+  // As on the site: what has a drawing is what somebody has to own, and the small things stand below it.
+  const drawn = plan.need?.filter((one) => one.kind && TOOLS[one.kind]) ?? []
+  const also = plan.need?.filter((one) => !drawn.includes(one)) ?? []
+  const small = "text-[14px] leading-[21px]"
   return (
     <>
       {plan.need?.length || plan.home?.length ? (
         <Section title="You need">
-          {plan.need?.map((one) => (
+          {drawn.map((one) => (
             <div key={one.name} className="flex items-start gap-3.5">
-              {one.kind && TOOLS[one.kind] ? <ToolPicture tool={TOOLS[one.kind]} size={40} /> : <span className="w-10 shrink-0" />}
+              <ToolPicture tool={TOOLS[one.kind!]} size={40} />
               <div className="min-w-0 flex-1"><p className="text-[16px] leading-6 font-semibold text-ink">{one.name}</p>{one.why ? <Say>{one.why}</Say> : null}</div>
               {beside?.(one.name)}
             </div>
           ))}
-          {plan.home?.length ? <Say>{plan.need?.length ? "Also" : "Only"} {and(plan.home.map(lower))}.</Say> : null}
+          {also.some((one) => one.why) ? (
+            <div className="mt-1 flex flex-col gap-1.5">
+              <p className={clsx(small, "text-muted")}>Also</p>
+              <dl className={clsx(small, "grid gap-x-5 gap-y-1", wide && "grid-cols-[auto_1fr]")}>
+                {also.map((one) => <Fragment key={one.name}><dt className="font-medium text-ink">{one.name}</dt><dd className="text-ink-soft">{one.why}</dd></Fragment>)}
+              </dl>
+            </div>
+          ) : also.length ? <p className={clsx(small, "text-muted")}>Also: {also.map((one) => lower(one.name)).join(", ")}</p> : null}
+          {plan.home?.length ? <p className={clsx(small, "text-muted")}>From your home: {plan.home.map(lower).join(", ")}</p> : null}
         </Section>
       ) : null}
       {buy.length ? (

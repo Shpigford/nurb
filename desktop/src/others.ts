@@ -10,6 +10,8 @@ export type OtherDetails = {
   title: string;
   about: string;
   by: Maker;
+  /** The maker's own page, for the browser. */
+  page: string | null;
   tools: string[];
   pieces: { name: string; count: number; material?: string }[];
   buy: { name: string; count: number; note?: string }[];

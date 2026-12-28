@@ -60,7 +60,7 @@ def test_a_project_is_shown_with_its_plan_and_what_of_it_they_have(site):
     owned.add(tools=[{"name": "Circular saw"}, {"name": "Cordless drill"}])
     id = site.put_up("bench", "ruth", "Ruth Adair")
     seen = others.look({"host": site.host, "id": id})
-    assert (seen["title"], seen["version"], seen["by"]["shown"]) == ("Hall bench", 1, "Ruth Adair")
+    assert (seen["title"], seen["version"], seen["by"]["shown"]) == ("Hall bench", 1, "Ruth Adair") and seen["page"] == f"{site.host}/@ruth"
     assert seen["plan"]["cuts"][0]["sheets"][0]["picture"] == "sheet-1" and seen["have"] == ["Saw", "Drill"]  # and not the drill bits
     assert others.picture(id, seen["pictures"]["steps/sheet-1.png"])[1] == "image/png" and others.picture(id, seen["picture"])[1] == "image/jpeg"
     # Without a plan it is told by its list.

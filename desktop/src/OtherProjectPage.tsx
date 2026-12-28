@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button, Icon, StageWaiting, useIsDark } from "@nurb/ui";
 import { PlanSections, Rows, Section } from "@nurb/workbench/PublishedPage";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { link } from "@nurb/workbench/ToolFields";
 import Letter from "./Letter";
 import { lookAtOther, otherPicture, takeOther, whyNot, type OtherDetails, type OtherProject } from "./others";
 
@@ -49,7 +51,11 @@ export default function OtherProjectPage({ project, onBack, onTaken }: {
           <h1 className="line-clamp-3 shrink-0 font-display text-[36px] leading-10 font-bold tracking-[-0.03em] wrap-anywhere text-ink">{project.title}</h1>
           <p className="mt-2.5 flex shrink-0 items-center gap-2 text-[15px] leading-[22px] text-ink-soft">
             <Letter name={project.by.shown} className="size-7 rounded-[4px] bg-raised" />
-            <span className="min-w-0 truncate">Designed by <span className="font-semibold text-ink">{project.by.shown}</span></span>
+            <span className="min-w-0 truncate pb-0.5">Designed by{" "}
+              {seen?.page ? (
+                <button type="button" title="Opens their page in your browser" className={`${link} text-[15px]! leading-[22px]! font-semibold! text-ink!`} onClick={() => void openUrl(seen.page!).catch(() => {})}>{project.by.shown}</button>
+              ) : <span className="font-semibold text-ink">{project.by.shown}</span>}
+            </span>
           </p>
           <div className="my-4 flex min-h-0 flex-1 items-center justify-center overflow-hidden">
             {picture ? <img src={picture} alt="" draggable={false} className={photo ? "max-h-full max-w-full rounded-[6px] object-contain" : "h-full max-h-[300px] w-full object-contain"} /> : null}
@@ -70,6 +76,9 @@ export default function OtherProjectPage({ project, onBack, onTaken }: {
   );
 }
 
+// The tools a list can name, as a plan would.
+const KINDS: Record<string, string> = { Saw: "saw", Drill: "drill", "3D printer": "printer", "Laser cutter": "laser", "CNC router": "cnc", "Cutting machine": "cutter" };
+
 function Takes({ seen }: { seen: OtherDetails }) {
   const dark = useIsDark();
   const shot = (name: string, className?: string): ReactNode => {
@@ -85,7 +94,7 @@ function Takes({ seen }: { seen: OtherDetails }) {
         You have it
       </span>
     ) : null;
-  const plan = seen.plan ?? { need: seen.tools.map((name) => ({ name })) };
+  const plan = seen.plan ?? { need: seen.tools.map((name) => ({ name, kind: KINDS[name] })) };
   return (
     // Its first section starts level with the name beside it.
     <div className="*:first:pt-0">

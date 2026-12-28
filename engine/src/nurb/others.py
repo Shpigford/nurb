@@ -195,6 +195,8 @@ def look(about):
     return {
         "id": _id(said.get("id")), "version": said.get("version"), "title": listed["title"], "about": listed.get("about") or "",
         "by": {"name": _text(by.get("name")), "shown": _text(by.get("shown")) or _text(by.get("name"))},
+        # The page of whoever made it, for the browser. The name goes into an address, so nothing else may be in it.
+        "page": f"{host}/@{by['name']}" if re.fullmatch(r"[a-z][a-z0-9-]{2,19}", _text(by.get("name"))) else None,
         "tools": listed.get("tools") or [], "pieces": listed.get("pieces") or [], "buy": listed.get("buy") or [], "plan": plan,
         "picture": shown and shown["sha256"], "photo": bool(shown and shown["kind"] == "photo"), "pictures": pictures,
         "have": [name for name, what in needs.items() if what in have],
