@@ -137,6 +137,16 @@ def test_nothing_lies_on_something_else(size):
             assert c <= e + 1e-6 or g <= a + 1e-6 or d <= f + 1e-6 or i <= b + 1e-6, ((a, b, c, d), (e, f, g, i))
 
 
+def test_each_place_has_a_frame_round_its_word_and_its_pins():
+    laid = boards.lay((60, 46), ("pico", "raspberry_pi_pico"), record()["own_board"]["rows"])
+    for (x, y, a, b), title in zip(sorted(laid.frames), ("Soil", "Pump")):
+        word = next(word for word in laid.words if word.says == title)
+        assert x < word.at[0] < x + a and y < word.at[1] < y + b
+        assert sum(x < hole.at[0] < x + a and y < hole.at[1] < y + b for hole in laid.holes) == 3
+    (a, *_, ), (b, *_) = sorted(laid.frames)
+    assert b - a - sorted(laid.frames)[0][2] >= boards.BETWEEN - 1e-6
+
+
 def test_every_pin_lies_on_one_grid():
     for size in ((60, 45), (77.3, 51.7)):
         holes = boards.lay(size, ("pico", "raspberry_pi_pico"), record()["own_board"]["rows"]).holes
