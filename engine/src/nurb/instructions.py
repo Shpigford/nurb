@@ -52,6 +52,8 @@ JOINTS = {
 }
 # What a thing is put on or hung from, which nobody goes and gets.
 PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door|(wall )?studs?|joists?|(fence )?posts?)$")
+# What somebody eats and drinks from, as they would say it: "cat bowl" of "Round cat bowl", "food dish" of "Round, shallow food dish".
+DISH = re.compile(r"\b((cat|dog|food|water|drinking|steel|glass) )*(bowl|dish|saucer|glass|cup|mug|jar)$", re.I)
 PRINTED_PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door)$")
 UP = np.array([0.0, 0.0, 1.0])
 # The four corners above, then the four below: the first that shows the most wins.
@@ -109,6 +111,13 @@ def hardware_pieces(glb_bytes):
     """Every screw, insert and nut in a build on its own: {name, kind, piece, mouth, way,
     mesh}. Empty for a build from before the GLB carried them."""
     return [_hardware(name, row, mesh) for name, row, mesh in _rows(glb_bytes) if "way" in row and row.get("listed") is not False]
+
+
+def _dishes(leaves, things, own):
+    """The parts and the things beside them, with a bowl or a glass that the design calls bought among the things: it is
+    somebody's own, it is set in at the end and lifted out to be washed, and nobody screws it on like hardware."""
+    mine = {place: found[0] for place, leaf in leaves.items() if leaf.get("how") == "bought" and place not in own and (found := DISH.search(leaf["label"]))}
+    return {place: leaf for place, leaf in leaves.items() if place not in mine}, things + [{"name": f"Your {name.lower()}", "label": leaves[place]["label"], "meshes": leaves[place]["meshes"]} for place, name in mine.items()]
 
 
 def _in_reach(leaves, own=()):
@@ -938,7 +947,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     painted = wired.painted(leaves) if wired else {}  # only drawn, and never measured with
     _called(list(leaves.values()), named, title)
     every, bought = leaves, {}
-    if mixed := any("how" in leaf for leaf in leaves.values()):
+    if wired:
+        leaves, things = _dishes(leaves, things, wired.devices)
+    if mixed := any("how" in leaf for leaf in every.values()):
         bought = _in_reach(leaves, wired.devices if wired else ())
         for leaf in leaves.values():
             leaf["mixed"] = True
@@ -1467,7 +1478,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             text = f"{text} That holds {_some(blocks, kept, there)} in place."
         uses = [_spoken(leaf["name"]) if blocks[i]["thing"] else leaf["label"] for i in step.get("names", ids) for leaf in blocks[i]["leaves"].values()]
         glue = {"pins": ["1.75 mm filament", "Glue"], None: []}.get(step.get("joint"), ["Glue"])
-        plan.append((None, (text, step["more"], shut_off) if "more" in step else text, pictures, _boxed(mine), [*dict.fromkeys(uses), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
+        plan.append((None, (text, step["more"], shut_off) if "more" in step else text, pictures, _boxed(mine), [*dict.fromkeys([*uses, *step.get("uses", ())]), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
     return plan, standing
 
 

@@ -10,6 +10,7 @@ import math
 import pathlib
 import random
 import re
+import shutil
 import threading
 import types
 
@@ -1225,3 +1226,50 @@ def test_the_arm_lies_in_the_groove_that_was_cut_for_it():
         low, high = arm.arm()[0][1].bounds
         assert high[1] - low[1] > 30 > 8 > high[0] - low[0] and abs(arm.high) < 1.5, (over, low, high)
         assert arm.through and arm.points([("lid", lid)], (0.7, -0.75, 0.6)) is None
+
+
+@pytest.mark.parametrize("label, called", [("Round, shallow food dish", "food dish"), ("Round cat bowl", "cat bowl"), ("Your steel bowl", "steel bowl"), ("M3 x 8 mm screw", None), ("Bowl base", None), ("Wall plate", None)])
+def test_a_bowl_is_called_what_it_is(label, called):
+    found = instructions.DISH.search(label)
+    assert (found and found[0].lower()) == called
+
+
+def test_somebodys_own_bowl_is_set_in_at_the_end_and_stays_in_every_picture(tmp_path):
+    """Agents called it a bought part now and then: "Put 1 Round on it", before the boards, and it was gone from half the pictures."""
+    shutil.copytree(HERE / "wired" / "bowl" / "parts", tmp_path / "parts")
+    design = tmp_path / "parts" / "noon_feeder.py"
+    said = design.read_text()
+    bought = re.sub(r'dish=obstacle\((add_color\(bowl,"#[0-9a-f]{6}"\)),"Your steel bowl"\)', r'dish=made(\1,"bought","Round, shallow food dish")', said)
+    assert bought != said
+    design.write_text(bought)
+    found = built(tmp_path, "noon_feeder")
+    table = wiring_steps.of(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
+    steps = instructions.assembly_plan(found["glb_bytes"], "Noon feeder", lambda n: n.replace("_", " "), hardware=[], wired=table)
+    texts = [s["text"] for s in steps]
+    at = texts.index("Put your food dish into the cradle.")
+    assert at > next(n for n, text in enumerate(texts) if text.startswith("Close it")) and not any("1 Round" in text for text in texts), texts
+    assert "Round, shallow food dish" in [row["name"] for row in steps[0]["needs"]["things"]] and "Round, shallow food dish" in steps[at]["uses"]
+
+
+def test_the_clock_gets_its_battery_first():
+    """The code sets the clock, and one without its battery forgets that at once."""
+    from nurb import Box, assembly
+    from nurb.electronics import device, runs
+    from nurb.known_parts import chain, known
+
+    pico, clock = known("pico"), known("clock")
+
+    @assembly
+    def bell():
+        board = device(pico, called="pico")
+        chain(board, device(clock, called="clock"))
+        runs(board, "bell")
+        return [Box(10, 10, 10)]
+
+    table = wiring_steps.of(circuit.clean(json.loads(json.dumps(bell()._nurb_scene.circuit))))
+    first = table.before({})[0]
+    assert first["text"] == "Put the coin battery into the clock." and "+" in first["more"] and "notch" in first["more"]
+    for size, dark in (((300, 240), True), ((900, 420), False), ((420, 900), False)):
+        seen = first["pictures"][0][0].pixels(*size, dark, 1.0)
+        assert seen.shape[:2] == size[::-1] and np.ptp(seen[..., :3]) > 100
+    assert not any("battery" in step["text"] for step in wiring_steps.of(DESIGNS["pico"]()).before({}))
