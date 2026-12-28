@@ -161,7 +161,7 @@ def test_any_24_hours_and_not_a_calendar_day():
 
 
 def case(name, runs=(), stops=(), soil=(), ended="over", why=""):
-    return {"case": name, "ended": ended, "why": why, "days": 7, "restarts": 0, "motors": {"pump": {**weeks.added([list(r) for r in runs]), "runs": []}}, "stops": list(stops), "soil": list(soil)}
+    return {"case": name, "ended": ended, "why": why, "days": 7, "restarts": 0, "motors": {"pump": {**weeks.added([list(r) for r in runs]), "runs": []}}, "stops": list(stops), "soil": list(soil), "beeps": []}
 
 
 def test_the_sentence_says_what_happened():
@@ -330,12 +330,12 @@ raise Exception(str([l.shmget(28951, 4096, 0o1600), l.semget(28952, 1, 0o1600), 
 
 
 def test_a_forged_answer_has_to_add_up():
-    good = {"case": "dry", "ended": "over", "why": "", "days": 1, "restarts": 0, "motors": {"pump": [[5, 2]]}, "stops": [], "soil": [[0.1, 300]]}
+    good = {"case": "dry", "ended": "over", "why": "", "days": 1, "restarts": 0, "motors": {"pump": [[5, 2]]}, "stops": [], "soil": [[0.1, 300]], "sounds": [[4, 0.2]]}
     asked = {"case": "dry", "days": 1, "motors": {"pump": 20}}
     assert weeks.clean(json.dumps(good).encode(), asked)["motors"]["pump"]["longest"] == 2
     level = json.dumps({**good, "soil": [[0.0, 300]] * 9}).encode()
     assert weeks._dried(weeks.clean(level, asked)) and not weeks._dried(weeks.clean(level, {**asked, "motors": {"pump": 0}}))
-    for bad in ({"days": 0}, {"days": 9}, {"motors": {}}, {"motors": {"pump": [[5, 2], [6, 2]]}}, {"motors": {"pump": [[86399, 9]]}}, {"motors": {"pump": [[5, float("nan")]]}}, {"ended": "fine"}, {"case": "wire"}, {"restarts": True}, {"soil": [5]}):
+    for bad in ({"days": 0}, {"days": 9}, {"motors": {}}, {"motors": {"pump": [[5, 2], [6, 2]]}}, {"motors": {"pump": [[86399, 9]]}}, {"motors": {"pump": [[5, float("nan")]]}}, {"ended": "fine"}, {"case": "wire"}, {"restarts": True}, {"soil": [5]}, {"sounds": [[9, 1], [5, 1]]}, {"sounds": [[5, 999]]}, {"sounds": None}):
         with pytest.raises(ValueError):
             weeks.clean(json.dumps({**good, **bad}).encode(), asked)
     with pytest.raises(ValueError):
@@ -436,7 +436,7 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
     assert first["state"] == "running" and first["of"] == 7
     said = finished()
     assert said["say"].startswith("I ran the code through a pretend week, also with a loose wire") and [one["case"] for one in said["cases"]] == ["dry", "wire", "fallen", "empty", "refilled", "power", "buttons"]
-    assert "made up" in said["note"] and sorted(c for c, _ in ran) == sorted(weeks.WITH) and ("project", project_id, project_id) in heard
+    assert "made up" in said["note"] and sorted(c for c, _ in ran) == sorted(set(weeks.WITH) - set(weeks.NETS)) and ("project", project_id, project_id) in heard
     assert look()["state"] == "done" and len(ran) == 7  # what is known isn't run again
     save(conn, project_id, "thirsty", CODE["thirsty"] + "\n# longer\n")
     assert look()["state"] == "running" and finished() and len(ran) == 14
