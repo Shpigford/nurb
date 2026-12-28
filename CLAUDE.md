@@ -134,6 +134,9 @@ engine/src/nurb/own_board.py     a circuit board of the person's own in a design
 engine/src/nurb/board_traces.py  its traces, found by itself on two layers: as wide as their current asks, a pump's ground never a sensor's, or an honest no with the size that would do
 engine/src/nurb/board_files.py   the ZIP a manufacturer makes that board from: Gerber and holes. `saved` is the only way to it, and gives none with a fault
 engine/src/nurb/board_read.py    that ZIP opened again and held against the design. It never sees how the board was laid out, and has its own geometry and its own table of the Pico, so never share one with it
+engine/src/nurb/board_picture.py that board from the front and the back, drawn from its finished ZIP and from nothing else
+engine/src/nurb/board_makers.py  who can make it: side by side and none marked best, a price only where a maker publishes a rule, in board_makers.json with the day somebody read it; nurb never contacts one
+engine/src/nurb/board_orders.py  which of its boards somebody has a file of and which one they ordered, by revision, in the table `own_boards`
 engine/src/nurb/footprints.py    where each pin of a module sits on a circuit board of the person's own, from above, with its source. Never take a place from a picture in known_parts: the Pico is drawn from below there
 engine/src/nurb/moving.py        things that drive: a motor between the two ends of a bridge, what may not be joined to it, and a supply that holds out when every motor is stuck. OPEN is the one switch for all of it, and it is closed
 engine/src/nurb/first_moves.py   nurb's own test for the wheels, which goes on a board before any other code of a thing that drives, and what a person saw then: kept for this board and these wires, and it changes only the names of the pins in wiring.py
@@ -151,6 +154,7 @@ engine/src/nurb/wiring_words.py  what a wire's step says, only in names that are
 engine/src/nurb/wiring_desk.py   the wired boards cut out of that picture, for the step that puts the code on
 engine/src/nurb/wiring_steps.py  the wires as steps of Assemble: the table before the case, cables through first, each wire checked on the real board where `board_bench` can, USB out before the next wire, water before the plug; also the picture for a wire that may be loose
 engine/src/nurb/wiring_case.py   the steps once the wires are in: the box shut round its boards, then each piece where it hangs, lies or stands at the pot and the glass, in the words somebody would use
+engine/src/nurb/reach.py         whether a screwdriver gets to every screw and something holds each board, beside the build: what changed last comes first, what is outdated is dropped, and `read_findings` waits for the answer. It asks the steps without their pictures (`Table(drawn=False)`), and `instructions.once` keeps what two pieces are to each other until one of them changes
 engine/src/nurb/seat.py          where a board goes in its box: the look into it with the empty spot marked, the same look with the board in its place, and what holds it, measured by how far it can still move
 engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws at any size
 engine/src/nurb/quotes.py        every number of a bought thing against the words its source quotes, and those words against the page

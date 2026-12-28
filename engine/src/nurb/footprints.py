@@ -69,18 +69,37 @@ MODULES = {
 }
 
 # The parts whose sockets sit in one block, so their order is fixed. By the whole name, because a copy can have another one.
+# The end that goes on the board counts, not the one at the part. The soil sensor's was seen at both, on its maker's own
+# photos, black, red, blue, and the data sheet of its shield DFR0502 says that signal, VCC, GND is the order of its cables.
+# Somebody pays for the board before the plug is on it, so each order has two sources that don't quote each other, or the part keeps its wires.
 BLOCKS = {
-    "Capacitive soil sensor with its cable, DFRobot SEN0193": (("GND", "VCC", "AOUT"), "https://dfimg.dfrobot.com/wiki/17627/SEN0193_capacitive-soil-moisture-sensor_schematics_1.0.pdf"),
-    "Micro servo, TowerPro SG92R (169)": (("brown", "red", "orange"), "https://www.adafruit.com/product/169"),
+    "Capacitive soil sensor with its cable, DFRobot SEN0193": (("GND", "VCC", "AOUT"), "https://dfimg.dfrobot.com/wiki/17627/SEN0193_capacitive-soil-moisture-sensor_schematics_1.0.pdf", "https://media.digikey.com/pdf/Data%20Sheets/DFRobot%20PDFs/DFR0502_Web.pdf"),
+    "Micro servo, TowerPro SG92R (169)": (("brown", "red", "orange"), "https://protosupplies.com/product/servo-motor-micro-sg92r/", "https://learn.sparkfun.com/tutorials/hobby-servo-tutorial/all"),
 }
+# The cables that end in single sockets, each with a color of its own. Their colors were read at the maker's cable and at the part they go into.
+CABLES = ("Cable for the motor driver, JST PH 3-pin to female sockets (3894)",)
 
 
-def row(pins, source=None):
+# What to ask for in a shop. The height is on it because a short kind of 5 mm looks alike, and with that the Pico sits
+# too low for the opening of its plug.
+SOCKETS = f"Female header, 1 × 20, 2.54 mm, {SOCKET:g} mm tall"
+PINS = "Pin header, 1 × {}, 2.54 mm"
+
+
+def bought(rows):
+    """{what to buy: how many} for a board with rows of so many pins each, beside the Pico's two rows of sockets."""
+    out = {SOCKETS: 2}
+    for many in rows:
+        out[PINS.format(many)] = out.get(PINS.format(many), 0) + 1
+    return out
+
+
+def row(pins, *sources):
     """A straight row of holes, the first pin at the left."""
     return Footprint(
         (round(len(pins) * APART, 2), APART),
         tuple(Pad(pin, (round((n + 0.5) * APART, 2), APART / 2), pin) for n, pin in enumerate(pins)),
-        (*ROWS, *([("The order of its wires", source)] if source else [])),
+        (*ROWS, *(("The order of its wires", source) for source in sources)),
     )
 
 

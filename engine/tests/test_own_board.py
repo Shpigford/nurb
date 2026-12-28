@@ -6,7 +6,7 @@ import pathlib
 import pytest
 
 from nurb import Box, Cylinder, Pos, Rot, answers, assembly, circuit, engine_run, footprints, mount_board, own_board as boards, reach
-from nurb.electronics import chain, device, known, own_board, plug, runs, wire
+from nurb.electronics import device, known, own_board, plug, runs, wire
 
 
 @pytest.fixture(autouse=True)
@@ -120,7 +120,7 @@ def test_the_usb_plug_is_at_the_edge_and_nothing_lies_in_its_way():
 def test_nothing_lies_on_something_else(size):
     laid = boards.lay(size, ("pico", "raspberry_pi_pico_w"), record()["own_board"]["rows"])
     w, h = size
-    boxes = [(x - boards.HEAD, y - boards.HEAD, x + boards.HEAD, y + boards.HEAD) for x, y in laid.screws]
+    boxes = [(max(0, x - boards.HEAD), max(0, y - boards.HEAD), min(w, x + boards.HEAD), min(h, y + boards.HEAD)) for x, y in laid.screws]
     x, y, long, deep = laid.module
     boxes.append((x, y, x + long, y + deep))
     rows = {}
@@ -178,21 +178,16 @@ def test_what_nobody_checked_is_refused_by_its_name():
         thing()
 
 
-def test_a_sensor_with_the_small_plug_comes_in_by_its_cable():
+def test_a_cable_nobody_checked_twice_keeps_its_wires():
     @assembly
     def thing():
         pico = device(known("pico"), Box(21, 51, 1), called="pico", front="+Z", top="+Y")
-        air = device(known("air"), Pos(100, 0, 0) * Box(25, 18, 2), called="air")
-        chain(pico, air)
-        from nurb.assembly import _active
+        cable = device(known("cable_to_sockets"), called="cable")
+        wire((cable, "red"), (pico, "3V3"), "red")
+        return [pico, own_board(pico, cable, size=(60, 45))]
 
-        said = _active[-1].circuit
-        cable = type("Piece", (), {"_nurb_called": next(name for name in said.devices if name.startswith("cable"))})()
-        return [pico, air, own_board(pico, cable, size=(60, 45))]
-
-    own = circuit.clean(thing()._nurb_scene.circuit)["own_board"]
-    assert own["rows"][0]["title"] == "Air"
-    assert [label for _, label, _ in own["rows"][0]["pins"]] == ["GND", "3V3", "SDA", "SCL"]
+    with pytest.raises(ValueError, match="hasn't checked the order of its pins with two sources"):
+        thing()
 
 
 @pytest.mark.parametrize("kind", ["insert", "self-tap"])
@@ -206,6 +201,8 @@ def test_the_case_gets_a_post_under_each_screw(kind):
     for x, y in laid.screws:
         ring = Pos(x - 30, y - 22.5, 5) * (Cylinder(2.5, 1) - Cylinder(2.3, 2))
         assert (ring & case).volume > 0.9 * ring.volume
+    joints = [Pos(hole.at[0] - 30, hole.at[1] - 22.5, 4.5) * Cylinder(footprints.RING / 2, 3) for hole in laid.holes]
+    assert min(joint.distance_to(case) for joint in joints) >= 1.0
 
 
 @pytest.fixture(scope="module")
@@ -221,12 +218,36 @@ def cased():
 def test_in_its_case_nothing_is_in_the_way(cased):
     assert cased["findings"] == []
     record = cased["stats"]["_circuit"]
-    assert record["ports"] == [{"device": "pico", "open": True}]  # the USB plug gets in
+    assert record["ports"] == [{"device": "pico", "open": True}]  # the USB plug gets in, with 1 mm round it
     assert [row["rule"] for row in circuit.told(record)["findings"]] == ["peak"]  # as without a board
-    [room] = record["rooms"]
+    room, over = record["rooms"]
+    assert over["device"] == "board" and over["mm"] >= over["needs"] == 15.2  # from the pins up to the lid
     assert room["side"] == "left" and room.get("open")  # asked for above the Pico, which lies on its side here
     wrong, tools = reach.shut(cased["glb_bytes"], cased["stats"].get("hardware") or [], record)
     assert wrong == [] and tools  # a screwdriver gets to every screw, and everything is held
+
+
+def test_a_case_that_is_tight_round_the_board_says_so(cased):
+    import numpy as np
+
+    from nurb import inside
+
+    record = circuit.clean({k: v for k, v in cased["stats"]["_circuit"].items() if k != "ports"})
+    whole, _ = inside._pieces(cased["glb_bytes"])
+    pico, [(_, pin)] = inside._frames(record, whole)["pico"], inside.sockets(record)
+
+    def said(gap):
+        """What a wall that ends so many mm beside the plug leaves of the room nurb asks for."""
+        middle = pico.at(*pico.face.pins[pin], inside._port_high(pico, pin)) - pico.right * 6  # its plug is at the left there
+        wall = [middle + pico.up * (inside.PLUG[0] / 2 + gap + a) + pico.out * b for a, b in ((0, -9), (0, 9), (9, 0))]
+        return inside._at_socket(pico, pin, [(type("Wall", (), {"triangles": np.array([wall]), "name": "tub"})(), np.inf)], inside.SPARE_ROUND)
+
+    assert said(1.1) == {"open": True}
+    assert said(0.5)["mm"] == pytest.approx(0.5, abs=0.11)
+    [finding] = inside.blocked({**record, "ports": [{"device": "pico", "at": [0, 0, 0], "by": "tub", "tight": 0.5}]})
+    assert finding["severity"] == "warn" and "leaves 0.5 mm round the USB plug" in finding["message"] and "12.8 x 8.4 mm" in finding["message"]
+    low = {**record, "rooms": [{**room, "mm": 14.0} if room["device"] == "board" else room for room in record["rooms"]]}
+    assert "no_room" in [row["rule"] for row in circuit.told(low)["findings"]]
 
 
 def test_room_beside_the_pico_turns_with_it():
