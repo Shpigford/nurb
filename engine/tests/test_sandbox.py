@@ -407,8 +407,8 @@ refused = {
     "ring": lambda: call("io_uring_setup", 8, buffer), "openat2": lambda: call("openat2", -100, secret.encode(), buffer, 24), "keys": lambda: call("keyctl", 0, -3, 0), "mount": lambda: call("unshare", 0x10000000),
 }
 works = {
-    "file": lambda: open(work + "/new", "w").close(), "over": lambda: os.replace(work + "/new", work + "/newer"), "folder": lambda: os.makedirs(work + "/a/b"), "into": lambda: os.replace(work + "/newer", work + "/a/b/c") if version != 1 else None,
-    "link": lambda: os.symlink("a", work + "/link"), "shorter": lambda: open(work + "/a/x", "w").truncate(0), "gone": lambda: __import__("shutil").rmtree(work + "/a"), "mine": lambda: open(mine).close(), "null": lambda: open("/dev/null", "w").write("x") and None,
+    "file": lambda: open(work + "/new", "w").close(), "over": lambda: os.replace(work + "/new", work + "/newer"), "folder": lambda: os.makedirs(work + "/a/b"), "into": lambda: os.replace(work + "/newer", work + "/a/b/c") if sandbox._landlock() > 1 else None,
+    "link": lambda: os.symlink("a", work + "/link"), "shorter": lambda: open(work + "/a/x", "w").truncate(0) or None, "gone": lambda: __import__("shutil").rmtree(work + "/a"), "mine": lambda: open(mine).close(), "null": lambda: open("/dev/null", "w").write("x") and None,
     "copy": lambda: __import__("shutil").copy2(mine, work + "/copy") and None, "random": lambda: open("/dev/urandom", "rb").close(), "thread": lambda: beside(lambda: open(mine).close()), "myself": lambda: os.kill(os.getpid(), 0), "my cores": lambda: os.sched_setaffinity(0, os.sched_getaffinity(0)),
     "marked": lambda: os.utime(os.open(work + "/copy", os.O_RDONLY), (5, 5)), "marked so": lambda: None if os.stat(work + "/copy").st_mtime == 5 else "not", "limit": lambda: resource.getrlimit(resource.RLIMIT_NOFILE) and None,
 }
