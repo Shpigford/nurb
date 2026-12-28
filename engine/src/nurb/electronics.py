@@ -458,7 +458,7 @@ def _join(who, kind, pairs, through, **more):
     said.joins.append(({"kind": kind, **{k: v for k, v in more.items() if v is not None}}, [(_end(said, a), _end(said, b)) for a, b in pairs], through))
 
 
-def wire(a, b, color, signal=None, how=None, through=None):
+def wire(a, b, color, signal=None, how=None, through=None, solder=False):
     """One wire between two pins. Call these in the order the hands do them: Assemble keeps it.
 
     a, b: a piece and the name of its pin, like (soil, "AOUT"). For one inside a smaller assembly, (leg, "knee.SIG").
@@ -466,12 +466,14 @@ def wire(a, b, color, signal=None, how=None, through=None):
     signal: what the code calls it, "soil", when a board reads or sets it. A motor behind a switch() needs none.
     how: how it is held at the end, "under the screw".
     through: the printed piece it is pushed through first, as you return it.
+    solder: True to solder two ends that don't hold each other by themselves, like the bare wires of a pump and of a battery
+        holder. A wire to a "hole" is always soldered. Only for somebody who can: read_guide(topic="soldering").
     """
     if not isinstance(color, str) or not color.strip():
         raise ValueError('wire() needs the color of the wire, like "red"')
     # A wire that belongs to the part has the color it has there, whatever an older nurb called it.
     color = next((new for piece, pin in (a, b) if isinstance(pin, str) and (new := _once(piece, pin)) and pin == color.strip()), color)
-    _join("wire()", "wire", [(a, b)], through, color=color.strip(), signal=None if signal is None else _word(signal, "signal"), how=how)
+    _join("wire()", "wire", [(a, b)], through, color=color.strip(), signal=None if signal is None else _word(signal, "signal"), how=how, solder=True if solder else None)
 
 
 def plug(a, b, pins, how=None, through=None, signals=None):

@@ -32,6 +32,10 @@ JUMPER = [
     ({"block", "pin"}, "Jumper wire, pin to socket"), *(({"block", other}, "Jumper wire, pin to pin") for other in ("block", "socket", "screw", "clamp")),
     ({"screw"}, "Jumper wire, pin to pin"), ({"clamp"}, "Jumper wire, pin to pin"), ({"screw", "clamp"}, "Jumper wire, pin to pin"),
 ]
+# What can be soldered to each other. A socket or a clamp melts, and a plug has a socket of its own.
+SOLDERS = {"hole", "bare", "pin"}
+SOLDER, SHRINK, HOOKUP = "Solder, 0.8 mm, with a rosin core", "Heat-shrink tube, 3 mm", "Stranded hookup wire, 22 AWG"
+CARRIES = 3000  # mA that nurb lets through such a wire. It carries more in the open, and here it lies in a closed box beside others
 CALLED = re.compile(r"[a-z][a-z0-9_]{0,59}")
 SCHEME = re.compile(r"\s*[a-z][a-z0-9+.-]*:(?!\s)", re.I)
 MOST_DEVICES, MOST_PINS, MOST_JOINS, MOST_ROOMS = 100, 2000, 1000, 50
@@ -180,6 +184,7 @@ def clean(record):
             **{k: text(it[k]) for k in ("color", "how", "through", "through_piece") if it.get(k)},
             **({"signal": called(it["signal"])} if it.get("signal") else {}),
             **({"signals": names_of(it["signals"], it["pairs"])} if it.get("signals") else {}),
+            **({"solder": True} if it.get("solder") is True else {}),
             **({"cable": it["cable"]} if it.get("cable") else {}),  # what is bought to join them, with a plug at both ends
         })
     need(all(join.get("cable", next(iter(devices), None)) in devices for join in joins))
@@ -370,8 +375,8 @@ def problems(record):
     ]
 
 
-def check(record, names=_Wired):
-    """{findings, budget, signals}: every rule about the wires themselves."""
+def check(record, names=_Wired, solders=False):
+    """{findings, budget, signals}: every rule about the wires themselves. `solders` is whether the person can solder."""
     w = names(record)
     found = []
 
@@ -385,9 +390,10 @@ def check(record, names=_Wired):
         _shared(w, net, say)
         _heard(w, net, say)
         moving.joined(w, net, say)
-    _held(w, say)
+    _held(w, say, solders)
     _powered(w, say)
     budget = _current(w, say)
+    _thin(w, budget, say)
     signals = _signals(w, record["programs"], say)
     for d in record["programs"]:
         _on_board(w, d, budget, say)
@@ -554,28 +560,78 @@ def _heard(w, net, say):
 def _wire_for(one, other):
     """What to buy so that a single wire joins two pins held like this: "" for nothing, None when no wire does."""
     ends = {one, other}
+    if "hole" in ends and ends & {"socket", "block"}:
+        return "Jumper wire, pin to pin"  # one pin is soldered into the hole
     return "" if ends in DIRECT or "hole" in ends and ends <= set(LOOSE) else next((name for held, name in JUMPER if held == ends), None)
 
 
-def _held(w, say):
+def soldered(record, join):
+    """Whether this one takes a soldering iron: the design says so, or an end is a bare hole."""
+    return join.get("solder") or any(record["devices"][d]["pins"][p].get("end") == "hole" for pair in join["pairs"] for d, p in pair)
+
+
+def cut_from_roll(record, join):
+    """Whether a soldered wire is a piece of hookup wire, because neither end brings a wire of its own."""
+    if join["kind"] != "wire" or not soldered(record, join):
+        return False
+    ends = [(record["devices"][d], p) for d, p in join["pairs"][0]]
+    if any(device["pins"][p].get("end") in ("socket", "block") for device, p in ends):
+        return False
+    return not any(device["pins"][p].get("end") == "bare" or part_face.of(device).ends.get(p) in part_face.OWN for device, p in ends)
+
+
+def spliced(record, join):
+    """Whether its joint lies in the open and needs a tube over it: no end of it is in a board's hole."""
+    return bool(join.get("solder")) and join["kind"] == "wire" and any(record["devices"][d]["pins"][p].get("end") != "hole" for d, p in join["pairs"][0])
+
+
+def supplies(record):
+    """{name: count} of what soldering uses up: the wire by its color and how much of it, the solder, and the tube over a joint in the open."""
+    joins = [join for join in record["joins"] if soldered(record, join)]
+    long = {}
+    for join in joins:
+        if cut_from_roll(record, join):
+            long.setdefault(join["color"], []).append(join.get("long"))
+    out = {f"{HOOKUP}, {color}" + ("" if None in mm else f", {math.ceil(sum(mm) / 50) * 5} cm"): 1 for color, mm in long.items()}
+    return {**out, **({SOLDER: 1} if joins else {}), **({SHRINK: 1} if any(spliced(record, join) for join in joins) else {})}
+
+
+def _thin(w, budget, say):
+    """Does the wire from the roll carry what goes through it?"""
+    for join in w.joins:
+        if cut_from_roll(w.record, join):
+            a, b = (tuple(end) for end in join["pairs"][0])
+            most = max((budget.get(f"{d}.{p}", {}).get("draws", 0) for d, p in w.net_of[a]), default=0)
+            if most > CARRIES:
+                say(FAIL, "thin_wire", f"{most:g} mA goes through the wire from {w.pin(a)} to {w.pin(b)}, and hookup wire of 22 AWG carries {CARRIES} in a closed box. Give what needs that much a supply of its own.", a, b)
+
+
+def _held(w, say, solders=False):
     """Can hands join these without a tool nobody mentioned, and is there room?"""
-    taken, bare = {}, {}
+    taken, bare, spliced_ = {}, {}, []
     for join in w.joins:
         for a, b in join["pairs"]:
             a, b = tuple(a), tuple(b)
             for x in (a, b):
                 taken[x] = taken.get(x, 0) + 1
             one, other = w.pins[a].get("end"), w.pins[b].get("end")
+            if join.get("solder"):
+                if one and other and not {one, other} <= SOLDERS:
+                    say(FAIL, "wont_fit", f"{w.pin(a)} and {w.pin(b)} can't be soldered to each other{'' if w.people else f': one is {one} and the other {other}, and only a hole, a bare end and a pin take solder'}.", a, b)
+                elif "hole" not in (one, other):
+                    spliced_.append((a, b))
             if "hole" in (one, other):
                 x = a if one == "hole" else b
                 bare.setdefault(x[0], x)
-            elif one is None or other is None:
+            elif one is None or other is None or join.get("solder"):
                 continue
             elif join["kind"] == "plug" and not ({one, other} in DIRECT or one == other and one not in LOOSE):
                 say(FAIL, "wont_fit", f"{w.pin(a)} and {w.pin(b)} don't plug into each other{'' if w.people else f': one is {one} and the other {other}'}.", a, b)
             elif join["kind"] == "wire" and _wire_for(one, other) is None:
                 say(FAIL, "wont_fit", f"No single wire goes from {w.pin(a)} to {w.pin(b)}. " + ("It takes a cable or a clamp that fits both." if w.people else f"One is {one} and the other {other}. Take the cable or the clamp that does, as a thing of its own."), a, b)
-    for x in bare.values():
+    for a, b in () if solders else spliced_[:1]:
+        say(WARN, "needs_soldering", f"{w.pin(a)} and {w.pin(b)} are soldered together, and nobody said that this person can solder. Join them with a clamp or a plug.", a, b)
+    for x in () if solders else bare.values():
         say(WARN, "needs_soldering", f"{w.name(x[0])} has bare holes, so it has to be soldered. Take the kind with its pins already on, unless they own a soldering iron and like it. The holes of a breadboard are sockets.", x)
     for x, wires in taken.items():
         if "end" in w.pins[x] and wires > (room := w.pins[x].get("count", 1) * (2 if w.pins[x]["end"] == "screw" else 1)):
@@ -583,16 +639,16 @@ def _held(w, say):
 
 
 def jumpers(record):
-    """{name: count} of the single wires to buy, as the pins they go between ask for."""
+    """{name: count} of the single wires to buy, as the pins they go between ask for, and what soldering uses up."""
     out = {}
     for join in record["joins"]:
         if name := _jumper(record, join):
             out[name] = out.get(name, 0) + 1
-    return out
+    return {**out, **supplies(record)}
 
 
 def _jumper(record, join):
-    if join["kind"] != "wire":
+    if join["kind"] != "wire" or join.get("solder"):
         return None
     ends = [record["devices"][d]["pins"][p].get("end") for d, p in join["pairs"][0]]
     return None if None in ends else _wire_for(*ends)
@@ -839,10 +895,10 @@ def check_first(record, findings):
     return " ".join(out) or None
 
 
-def told(record, code=None, looked=None):
+def told(record, code=None, looked=None, solders=False):
     """What the page, Assemble, the phones and an agent read, and nothing else: plain values. `code` is {program: source},
     and `looked` what the pages say that its numbers are from: see `quotes.check`."""
-    result, wired = check(record), _Wired(record)
+    result, wired = check(record, solders=solders), _Wired(record)
     said = [row for d, name in record["programs"].items() if name in (code or {}) for row in programs.check(name, code, result["signals"][d], record["devices"][d].get("runs"), **net(record, d))]
     findings = _only_facts(record, result["findings"] + quotes.check(record, looked)) + [row for n, row in enumerate(said) if row not in said[:n]]
     first = check_first(record, findings)
@@ -954,14 +1010,14 @@ def is_piece(conn, part):
 
 def of_part(conn, part, stats):
     """The circuit of one build of this part, or None for a design without one."""
-    from . import db, needed, pages, reach, weeks
+    from . import db, needed, owned, pages, reach, weeks
 
     record = (stats or {}).get("_circuit")
     if not record:
         return None
     # One that came in and was deleted counts too: its design, with the sentences in it, is still somebody else's.
     own = not any(db.came_in(conn, row["id"]) for hidden in (False, True) for row in db.programs_of(conn, part["project_id"], hidden))
-    said = told(record, code_of(conn, part["project_id"]), pages.looked(record, part["project_id"]))
+    said = told(record, code_of(conn, part["project_id"]), pages.looked(record, part["project_id"]), owned.solders(owned.read(), db.said_in(conn, part["project_id"])))
     for row in said["programs"]:
         row["own"] = own
         if week := weeks.looked(conn, part, record, row["device"], row["code"], row["signals"]):
@@ -1004,6 +1060,7 @@ WAYS_OUT = {
     "place_open": "Draw the real thing it goes on where it stands, in a few plain shapes with the name the person uses, so that Assemble can say and show it: obstacle(add_color(jar, \"#9cc3dc\", clear=True), \"Your cookie jar\"). The tape is between the two and touches both. The magnet of a door switch is a shown thing too, obstacle(..., \"Magnet of the door switch\"), on the part that moves. Ask the person when you don't know what it goes on. Then build again.",
     "board_loose": "Give it a seat in the printed piece: a post under each corner with a screw, slots its edges slide into, or four pins, and then something of the lid that reaches down to it, a millimeter away. Tape counts when it is drawn between the two. Then build again.",
     "list_lost": "Put it into the design, so that it has a step and stays on the list: made(Pos(...) * Cylinder(5, 3), \"bought\", \"Round magnet, 10 x 3 mm\") where it sits. Only when it really isn't needed: left_out(\"its name on the list\", \"the reason, for the person\") in the assembly, and say so in your last message too.",
+    "needs_soldering": "Did they say in this chat that they can solder? Then keep it with save_tools, name \"Soldering iron\", and this is gone. Otherwise take what plugs in or goes under a screw, and never ask them whether they can solder.",
     "motor_pin": "Move that wire to one of the pins named there. A motor on another one can run as the board starts.",
     "not_held_off": "known(\"driver\") keeps itself off. For another driver look at its schematic: with a resistor from its input to ground, say switch(..., rests_off=True) and quote where it says so. Never claim it without having read it.",
     "supply_unknown": "Look for the number at the board's maker and say gives=. Or feed the parts from a supply of their own, with the grounds joined.",
@@ -1043,7 +1100,7 @@ def brief(circuit, opening=0):
         same = len({(a.partition(".")[0], b.partition(".")[0]) for a, b in pairs}) == 1 and len(pairs) > 1
         ends = f"{pairs[0][0].partition('.')[0]} > {pairs[0][1].partition('.')[0]}: " + ", ".join(
             " > ".join(dict.fromkeys(end.partition(".")[2] for end in pair)) for pair in pairs) if same else " > ".join(pairs[0])
-        rest = [join[k] for k in ("color",) if k in join] + [f"{k} {join[k]}" for k in ("signal", "through") if k in join]
+        rest = [join[k] for k in ("color",) if k in join] + ["soldered"] * bool(join.get("solder")) + [f"{k} {join[k]}" for k in ("signal", "through") if k in join]
         lines.append(" ".join([str(join["n"]), join["kind"], ends, *rest]))
     unsure = {d["called"]: d["unsure"] for d in circuit["devices"] if d["unsure"]}
     faces = {d["called"]: d["face_trouble"] for d in circuit["devices"] if d.get("face_trouble")}

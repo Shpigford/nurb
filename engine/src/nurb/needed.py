@@ -80,6 +80,8 @@ def _tools(things, saved):
     takes = [
         (step_tools.PHILLIPS, "For the small screws", any(re.search(r"\bscrews?\b(?! (board|terminal))", name, re.I) for name in listed) or any(one.get("known") == "buckaroo" for one in things)),
         (step_tools.FLAT, "For the screws that hold the wires", any(piece["piece"] == "terminal" and piece.get("kind") == "screw" for one in things if one.get("known") for piece in electronics.known(one["known"]).record.get("face", {}).get("pieces", ()))),
+        (step_tools.IRON, "For the solder joints", any(re.search(r"^solder\b(?!ing iron)", name, re.I) for name in listed)),
+        (step_tools.STRIPPER, "To bare the ends of the wires", any(re.search(r"\bhook-?up wire\b", name, re.I) for name in listed)),
     ]
     has = lambda name: any(step_tools.IS.search(whole) and step_tools.same(name, whole) for _, whole in saved)  # noqa: E731
     return [{"name": name, "note": note, "where": HAVE if has(name) else GET} for name, note, needs in takes if needs and not any(step_tools.same(name, one) for one in listed)]
@@ -97,7 +99,8 @@ def _board(thing):
 
 SCREWS = re.compile(r"(?!.*\b(with|for)\b)[^,]*\bscrews?\s*(,|$)", re.I)  # and no switch with three of them
 # What else is bought for nearly every one of these, and what it costs where the parts are.
-ALSO = [(r"\bmicro\W?usb\b.*\bcable|\bcable\b.*\bmicro\W?usb\b", 2.95), (r"\bcr\W?1220\b", 0.95), (r"\bscd\W?40\b", 44.95), (r"\bscrewdriver\b(?!.*\bset\b)", 1.50), (r"\bhex key", 12.50), (r"^soft tube\b", 1.50), (JUMPERS := r"\bjumper wires?\b", 1.95)]
+ALSO = [(r"\bmicro\W?usb\b.*\bcable|\bcable\b.*\bmicro\W?usb\b", 2.95), (r"\bcr\W?1220\b", 0.95), (r"\bscd\W?40\b", 44.95), (r"\bscrewdriver\b(?!.*\bset\b)", 1.50), (r"\bhex key", 12.50), (r"^soft tube\b", 1.50), (JUMPERS := r"\bjumper wires?\b", 1.95),
+        (r"\bhook-?up wire\b", 19.95), (r"^solder\b(?!ing)", 9.25), (r"\bheat.?shrink\b", 4.95), (r"\bwire stripper", 6.95)]  # six rolls of wire, 50 g of solder and a pack of tubes, read a day after the others
 
 
 def _numbered(thing):
@@ -630,12 +633,70 @@ def _wrench(c, dark):
         c.fill(ring(x, 9.5, 3.8), METAL_EDGE)
 
 
+def _hookup(c, dark, color="red"):
+    """A coil of wire from the roll, in its color, with a bare end."""
+    core, edge = part_face.wire_colors(color)
+    edge = "#97a3b1" if dark and color == "black" else edge
+    end = [("m", (45, 17)), ("c", (46, 28, 52, 30, 60, 30))]
+    c.line(poly([(60, 30), (66, 30)], False), "#d9975a", 1.6, flat=True)
+    for i in range(3):
+        for ink, width in ((edge, 3.2), (core, 2.5)):
+            c.line(_oval(25, 20 - i * 2.8, 20, 10), ink, width)
+    for ink, width in ((edge, 3.2), (core, 2.5)):
+        c.line(end, ink, width)
+
+
+def _solder(c, dark):
+    """A small roll of solder with its end hanging out."""
+    c.fill(_oval(20, 32, 18, 6), "#59616a")
+    c.fill(box(6, 9, 28, 22, 1), METAL)
+    for y in range(11, 31, 3):
+        c.line([("m", (6, y)), ("c", (12, y + 3, 28, y + 3, 34, y))], METAL_EDGE, 0.5)
+    c.fill(_oval(20, 8, 18, 6), "#8f98a3")
+    c.line(_oval(20, 8, 18, 6), "#59616a", 0.6)
+    c.fill(_oval(20, 8, 6, 2), "#2b3036")
+    c.line([("m", (34, 24)), ("c", (44, 24, 42, 34, 52, 33))], METAL_EDGE, 1.9)
+    c.line([("m", (34, 24)), ("c", (44, 24, 42, 34, 52, 33))], METAL, 1.3)
+
+
+def _shrink(c, dark):
+    """Three pieces of heat-shrink tube."""
+    for n in range(3):
+        y = 5 + n * 9
+        c.fill(box(2, y - 3, 46, 6, 1), _cable(dark))
+        c.fill(box(4, y - 2, 42, 1.3, 0.6), "#ffffff", 0.22)
+        c.fill(_oval(48, y, 1.6, 3), "#97a3b1" if dark else "#59626d")
+        c.fill(_oval(48, y, 0.9, 2.1), "#0b0d10")
+
+
+def _iron(c, dark):
+    c.line([("m", (3, 10)), ("c", (-6, 10, -4, 22, 6, 22))], _cable(dark), 2)
+    c.fill(box(2, 5, 27, 10, 4), "#434f60" if not dark else "#627187")
+    c.fill(box(6, 6.4, 19, 2, 1), "#ffffff", 0.2)
+    c.fill(box(28, 6.4, 5, 7.2, 1), "#8292a6")
+    c.fill(box(33, 8, 20, 4, 0.5), METAL)
+    c.line(box(33, 8, 20, 4, 0.5), METAL_EDGE, 0.3)
+    c.fill(poly([(53, 8.2), (62, 9.6), (62, 10.4), (53, 11.8)]), METAL_EDGE)
+
+
+def _stripper(c, dark):
+    for y, way in ((8, 1), (16, -1)):
+        c.line([("m", (30, 12)), ("c", (22, y + way, 14, y - 3 * way, 3, y - 4 * way))], "#e0482b", 5)
+        c.fill(poly([(29, 12 - 3.4 * way), (55, 12 - 2.6 * way), (57, 12 - 0.4 * way), (29, 12 - 0.2 * way)]), METAL)
+        c.line(poly([(29, 12 - 3.4 * way), (55, 12 - 2.6 * way), (57, 12 - 0.4 * way), (29, 12 - 0.2 * way)]), METAL_EDGE, 0.3)
+    for x in (38, 43, 48):
+        c.fill(ring(x, 12, 1.1), "#2b3036")
+    c.fill(ring(30, 12, 2.4), METAL_EDGE)
+
+
 # A cable with the small plug at one end, however an agent words it: it always has four wires.
 SMALL_TO = r"^(?!.*\b(?:three|3)\b)(?=.*\bcables?\b)(?=.*\b(?:qwiic|stemma|small)\b).*(?:{})"
 
 # What a thing on either list looks like by its name, when nothing else says it: the first that fits.
 BY_NAME = [
     *(ENDS := [(r"\bservo\b.*\bcable|\b5515\b", ((-4, 2, 81, 20), _servo_adapter)), (r"\b17261\b|\bcable\b.*\bfour (single )?sockets\b|" + SMALL_TO.format(r"sockets?\b|female"), ((2, 1, 69, 28), lambda c, dark: _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "socket"))), (r"\b17912\b|\bcable\b.*\bfour (single )?pins\b|" + SMALL_TO.format(r"(?:(?<!-)\bpins\b)|\bmale"), ((2, 1, 75, 28), _plug_to_pins))]),  # how these end is known
+    (r"\bsoldering iron", ((-5, 3, 69, 21), _iron)), (r"\bwire stripper", ((0, 1, 59, 22), _stripper)), (r"\bheat.?shrink", ((1, 1, 50, 26), _shrink)), (r"^solder\b", ((1, 1, 53, 38), _solder)),
+    *((rf"\bhook-?up wire\b.*\b{color}\b", ((3, 2, 65, 31), lambda c, dark, color=color: _hookup(c, dark, color))) for color in ("red", "black", "yellow", "green", "blue", "white", "orange", "purple", "brown", "gray")), (r"\bhook-?up wire", DRAWINGS["wires"]),
     (r"\bscrewdriver", ((0, 3, 62, 14), _screwdriver)), (r"\bhex key", ((0, 0, 60, 26), _hex_key)), (r"\bdrill bit", ((0, 3, 65, 10), _drill_bit)), (r"\bwrench", ((0, 0, 60, 19), _wrench)), (r"\bjumper", DRAWINGS["jumper_wires"]), (r"\bcharger|power supply|adapter", DRAWINGS["charger"]), (r"\bscrews?\b", DRAWINGS["screws"]), (r"\bservo arm", ((0.5, 1.5, 47, 38.5), _servo_arms)),
     (r"\busb\b.*\bcable", DRAWINGS["usb_cable"]),
     (r"^(?!.*(socket|pin\b|pins\b(?! at))).*\b(qwiic|stemma)\b.*\bcable|^(?!.*\b(sockets?|pins|usb)\b).*\bsmall\b.*\bcables?\b", DRAWINGS["plug_to_plug"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"\bcoin (battery|cell)|\bcr\W?1220", ((0.5, 0.5, 29, 29), _coin)), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),

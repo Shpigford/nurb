@@ -21,7 +21,8 @@ from . import checks
 # depends on what it cuts, so that width is a material's `kerf`. A CNC router has the width of its `bit`, and the
 # `room` its joints need to go together.
 PRINTER = "3D printer"
-HAND, FILE = "Saws and drills", "Machines that cut from a file"
+HAND, FILE, WIRES = "Saws and drills", "Machines that cut from a file", "Electronics"
+IRON = "Soldering iron"
 COMMON = (
     {"name": "Drill", "group": HAND},
     {"name": "Hand saw", "group": HAND},
@@ -32,6 +33,7 @@ COMMON = (
     {"name": "Laser cutter", "group": FILE, "takes": "Cutting area"},
     {"name": "Cricut", "group": FILE, "takes": "Mat size"},
     {"name": "CNC machine", "group": FILE, "takes": "Cutting area", "bit": True},
+    {"name": IRON, "group": WIRES},
 )
 KINDS = {"tools": ("blade", "takes", "bit", "room"), "materials": ("thickness", "sheet", "kerf")}
 UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "ft": 304.8}
@@ -291,6 +293,27 @@ def told_printer(tools, other):
         return None
     typed = re.search(r"(\b(?:no|without|don.?t have|haven.?t)\b[^,;.]*)?\bprinter\b", other, re.I)
     return PRINTER in tools or bool(typed and not typed[1])
+
+
+SOLDER = r"[^.,;!?\n]{0,30}\bsolder"
+NO_SOLDERING = re.compile(rf"\b(no|not|never|without|avoid|skip|don.?t|do not|can.?t|cannot|won.?t|rather not|hate){SOLDER}|\bsolder(ing)?[- ]?(free|less)\b", re.I)
+CAN_SOLDER = re.compile(
+    rf"\b(don.?t|do not|wouldn.?t) mind{SOLDER}|\b(i|we)( can|.?ll| will| could| do| like to| love to| know how to| usually){SOLDER}|\b(have|has|own|got|bought|borrow){SOLDER}ing (iron|station)"
+    rf"|\b(happy|able|fine|ok|okay|good){SOLDER}|\bsoldering is (fine|ok|okay|no problem|good)|^\W*(please |just |yes,? )*solder (it|them|that|the)\b", re.I)
+ASKS_WHY = re.compile(r"\bwhy\b", re.I)
+
+
+def solders(have, said=()):
+    """Whether joints may be soldered: what the person said last about it, in `said`, their messages in this project, and
+    without a word there whether an iron is among their tools."""
+    for clause in reversed([part for text in said for part in re.split(r"(?<=[.,;!?])\s+|\n", text)]):
+        if ASKS_WHY.search(clause):
+            continue  # "why no soldering?" asks for it, if anything
+        if "mind" not in clause.lower() and NO_SOLDERING.search(clause):
+            return False
+        if CAN_SOLDER.search(clause):
+            return True
+    return any(re.search(r"\bsolder", row["name"], re.I) for row in have["tools"])
 
 
 def has_printer(have):
