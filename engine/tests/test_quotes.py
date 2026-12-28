@@ -23,7 +23,7 @@ def test_the_same_words_and_numbers(quote, page, stands):
 
 @pytest.mark.parametrize("text, found", [
     ("3-5V DC", {"3 V", "5 V"}), ("3.3 ~ 5.5 VDC, 5mA", {"3.3 V", "5.5 V", "5 mA"}), ("150 to 370 mA", {"150 mA", "370 mA"}), ("150 and 370mA", {"150 mA", "370 mA"}),
-    ("1.2V/1.8V/ 3.3V", {"1.2 V", "1.8 V", "3.3 V"}), ("4 pins, 5 V", {"5 V"}), ("pin 3V3 and 2 more", set()), ("from -3 V", {"-3 V"}), ("a 10K pull-up", {"10000 ohms"}), ("2 x 1.5V", {"1.5 V"}),
+    ("1.2V/1.8V/ 3.3V", {"1.2 V", "1.8 V", "3.3 V"}), ("4 pins, 5 V", {"5 V"}), ("pin 3V3 and 2 more", set()), ("from -3 V", {"-3 V"}), ("a 10K pull-up", {"10000 ohms"}), ("2 x 1.5V", {"1.5 V"}), ("Stall ≤（0.35）A", {"350 mA"}),
 ])
 def test_numbers_and_the_range_they_are_in(text, found):
     assert {quotes.show(number) for number in quotes.numbers(text)} == found

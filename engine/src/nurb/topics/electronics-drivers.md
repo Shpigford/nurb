@@ -11,4 +11,5 @@ CircuitPython's maker has a driver for some 400 chips and boards: sensors, scree
 - Take the bus from the board: `board.I2C()` or `board.STEMMA_I2C()`, and other pins from `wiring`. A sensor that doesn't answer raises `ValueError` or `OSError` as it starts. Catch that, print it as a state, like `wire_loose`, and try again.
 - A driver takes room and time: a small board (SAMD21) has memory for one or two. Import only what you need of a big one, like `from adafruit_display_text import label`.
 - nurb can't pretend to be most of these chips, so the program isn't tried in a pretend week then. Say that, and be careful with anything that has a motor.
-- `adafruit_hid` types on the person's computer, and one that goes online isn't allowed yet. nurb looks into the driver for both.
+[closed]- `adafruit_hid` types on the person's computer, and one that goes online isn't allowed yet. nurb looks into the driver for both.
+[open]- `adafruit_hid` types on the person's computer, and that needs their yes. One that goes online by itself is refused: only nurb's own piece does that, topic `electronics-online`. nurb looks into the driver for both.
