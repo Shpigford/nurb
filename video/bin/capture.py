@@ -95,8 +95,8 @@ def built():
 
 
 def build():
-    config = json.dumps({"identifier": IDENTITY, "bundle": {"createUpdaterArtifacts": False}})
-    steps = f""". scripts/dev-env.sh && export NURB_BUILD_TARGET="$(rustc -vV | sed -n 's/^host: //p')" && cd desktop && npx tauri build --debug --bundles app --config '{config}'"""
+    config = json.dumps({"identifier": IDENTITY})
+    steps = f""". scripts/dev-env.sh && export NURB_BUILD_TARGET="$(rustc -vV | sed -n 's/^host: //p')" && cd desktop && npm run tauri -- build --debug --bundles app --config '{config}'"""
     subprocess.run(["sh", "-c", steps], cwd=REPO, check=True)
 
 

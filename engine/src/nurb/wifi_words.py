@@ -12,7 +12,6 @@ import base64
 import re
 
 AGAIN = "nurb didn’t keep what you typed, so please type all of it again."
-UNPLUG = [["Unplug it when you’re done:", True], [" programs here could read it.", False]]
 OF = re.compile(r"\b(for|with|of|that|which|in|on|at|by|to|from|and)\b", re.I)
 SMALL = re.compile(r"[A-Z]?[a-z’'-]+")
 FAST = re.compile(r"[ _-]*\(?(5|5\s*g|5\s*ghz)\)?$", re.I)
@@ -85,7 +84,7 @@ def ask(title, hosts, network="", heard=(), messages=False, stranger=False, boar
         "fields": [name, _password("Its password", (wrong or {}).get("password")), *(_own(word, question, (wrong or {}).get(word)) for word, question in (asks or {}).items())],
         "after": [
             *([_line(_bold("Somebody else wrote its program."), " It can read the password and send it on."), _goes(it, hosts, False)] if stranger else [_stays(it, hosts, only, asks)]),
-            UNPLUG],
+            _line(_bold(f"Unplug the {it} when you’re done,"), " so no other program here can read it.")],
         "buttons": [NOT_NOW, _button("connect", "Connect it to my Wi-Fi", "accent")], "working": _trying(title, board)}
 
 

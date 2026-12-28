@@ -187,9 +187,10 @@ def test_another_project_or_an_unknown_version_goes_nowhere(shelf):
 
 def test_a_board_from_before_nurb_kept_versions_gets_its_first_one(shelf):
     desk, conn, project, _, _, second = shelf  # noqa: F811
-    known = board_link._known()
-    del known[desk.table.board.uid]["versions"]
-    board_link._save(known)
+    with desk.hands:  # as nurb does: the watcher writes this file too
+        known = board_link._known()
+        del known[desk.table.board.uid]["versions"]
+        board_link._save(known)
     end = time.monotonic() + 8
     while "versions" not in board_link._known()[desk.table.board.uid]:
         assert desk.state(project) and time.monotonic() < end

@@ -208,6 +208,6 @@ def test_a_jar_stands_on_the_tray_and_the_tray_waits_for_what_is_under_it():
     plan = instructions.assembly_plan(found["glb_bytes"], "scale_tray", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))
     said = [step["text"] for step in plan]
     at = lambda start: next(n for n, text in enumerate(said) if text.startswith(start))  # noqa: E731
-    order = [at("Put the box on your table"), at("Add the spacer"), at("Add the tray. Fasten it with 2"), at("Stand your cookie jar on the tray")]
+    order = [at("Put the box on your table"), at("Put the spacer on the load cell."), at("Screw the tray to the load cell and the spacer with 2"), at("Stand your cookie jar on the tray")]
     assert order == sorted(order) and not any("to the box" in text or "Hang the box" in text for text in said), said
     assert not [one for one in reach.shut(found["glb_bytes"], [], record)[0] if one["rule"] == "screw_shut"]
