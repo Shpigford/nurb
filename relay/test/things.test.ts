@@ -6,9 +6,11 @@ import { ROOM_THING_PUSHES, THING_IDLE, THING_QUIET } from "../src/limits";
 
 const relay = (exports as unknown as { default: Fetcher }).default;
 const vars = env as unknown as Env;
+const ON = "2026-01-01T00:00:00Z";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+const LIST = "0123456789abcdef".repeat(2);
 let address = 0;
 const from = () => `10.${3 + (address >> 16)}.${(address >> 8) & 255}.${address++ & 255}`;
 const b64 = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
@@ -19,7 +21,7 @@ const hash = async (text: string) =>
 /** Apple, as far as the relay can tell. */
 let apple: { status: number; body: string; asked: { url: string; headers: Headers; body: any }[] };
 beforeEach(() => {
-  (vars as { THINGS: string }).THINGS = "on";
+  (vars as { THINGS: string }).THINGS = ON;
   apple = { status: 200, body: "", asked: [] };
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     apple.asked.push({ url, headers: new Headers(init.headers), body: JSON.parse(init.body as string) });
@@ -48,14 +50,20 @@ async function computer() {
     await vi.waitFor(() => expect(heard.length + ended).toBeGreaterThan(0));
     return heard.shift() ?? ended;
   };
-  return { room, ask, stub: vars.THINGS_OF.getByName(room) as DurableObjectStub<Things> };
+  return {
+    room,
+    ask,
+    get stub() {
+      return vars.THINGS_OF.getByName(room) as DurableObjectStub<Things>;
+    },
+  };
 }
 type Computer = Awaited<ReturnType<typeof computer>>;
 
 const allow = async (at: Computer, ...joins: string[]) => at.ask({ t: "phones", allow: await Promise.all(joins.map(async (join) => ({ join: await hash(join), ttl: null }))) });
 const freezer = async () => {
   const key = b64();
-  return { board: key, entry: { thing: hex(16), key: await hash(key), list: hex(16), says: 3 } };
+  return { board: key, entry: { thing: hex(16), key: await hash(key), list: LIST } };
 };
 const phone = () => ({ join: b64(), token: hex(32), stop: b64() });
 const follow = (room: string, who: ReturnType<typeof phone>, entry: { thing: string; list: string }, more: object = {}) => {
@@ -69,7 +77,7 @@ const follow = (room: string, who: ReturnType<typeof phone>, entry: { thing: str
 const unfollow = (room: string, stop: string) =>
   relay.fetch("https://relay.nurb.app/v1/follow", { method: "DELETE", headers: { "X-Nurb-Room": room, Authorization: `Bearer ${stop}`, "CF-Connecting-IP": from() } });
 const speak = (room: string, key: string, body: object = {}, ip = from()) => {
-  const text = JSON.stringify(body);
+  const text = JSON.stringify("say" in body ? { list: LIST, ...body } : body);
   return relay.fetch("https://relay.nurb.app/v1/thing", { method: "POST", body: text, headers: { "X-Nurb-Room": room, Authorization: `Bearer ${key}`, "CF-Connecting-IP": ip, "Content-Length": String(text.length) } });
 };
 const alerts = (many: number) => vi.waitFor(() => expect(apple.asked).toHaveLength(many));
@@ -163,7 +171,8 @@ it("gives a board only its own thing's sentences, in its own room", async () => 
   expect((await speak(at.room, b64(), { say: 1 })).status).toBe(401);
   expect((await speak(at.room, "guess", { say: 1 })).status).toBe(401);
   expect((await speak("Freezer", board, { say: 1 })).status).toBe(400);
-  for (const say of [0, 4, 21, -1, 1.5, "1", null, [1]]) expect((await speak(at.room, board, { say })).status).toBe(400);
+  for (const list of ["Freezer", null, 3]) expect((await speak(at.room, board, { say: 1, list })).status).toBe(400);
+  for (const say of [0, 21, -1, 1.5, "1", null, [1]]) expect((await speak(at.room, board, { say })).status).toBe(400);
   expect((await speak(at.room, board, { say: 1, text: "x".repeat(3000) })).status).toBe(413);
   expect(apple.asked).toHaveLength(0);
   // Asking about a room nobody has leaves nothing there.
@@ -185,26 +194,20 @@ it("forgets a phone the computer removed, and a thing it no longer has", async (
   expect(await runInDurableObject(at.stub, async (_, state) => [[...state.storage.kv.list()].length, await state.storage.getAlarm()])).toEqual([0, null]);
 });
 
-it("never lets an old yes stand for new sentences", async () => {
+it("marks each sentence with the list the board has, whatever the computer and the phone have by then", async () => {
   const { at, who, board, entry } = await set();
-  apple.status = 503;
-  await speak(at.room, board, { say: 1 });
-  await alerts(2);
-  await vi.waitFor(() => runInDurableObject(at.stub, (things) => expect((things as any).all.waiting[0].tries).toBe(1)));
-  apple.status = 200;
   const list = hex(16);
   await at.ask({ t: "senders", id: 2, things: [{ ...entry, list }] });
-  // What was said before is still read off the old list, and what comes now is marked with the new one.
-  later(2 * MINUTE);
-  await runDurableObjectAlarm(at.stub);
-  await alerts(3);
-  expect(apple.asked[2].body).toMatchObject({ list: entry.list, say: 1 });
-  await speak(at.room, board, { say: 1 });
-  await alerts(4);
-  expect(apple.asked[3].body).toMatchObject({ list, say: 1 });
   expect((await follow(at.room, who, entry)).status).toBe(409);
   expect((await follow(at.room, who, { ...entry, list })).status).toBe(204);
-  expect(await (await speak(at.room, board)).json()).toMatchObject({ phones: 1 });
+  // The board still runs the program from before.
+  await speak(at.room, board, { say: 1 });
+  await alerts(1);
+  expect(apple.asked[0].body).toMatchObject({ list: entry.list, say: 1 });
+  // The new one says something else with the same number, and that is another sentence.
+  expect((await speak(at.room, board, { say: 1, list })).status).toBe(200);
+  await alerts(2);
+  expect(apple.asked[1].body).toMatchObject({ list, say: 1 });
 });
 
 it("holds each limit: the hour, the thing's day, the room's day, and the address", async () => {
@@ -243,7 +246,7 @@ it("holds each limit: the hour, the thing's day, the room's day, and the address
 it("refuses a list that isn't one", async () => {
   const { entry } = await freezer();
   const many = await Promise.all(Array.from({ length: 11 }, async () => (await freezer()).entry));
-  for (const things of ["x", [{}], [null], [{ ...entry, says: 21 }], [{ ...entry, says: 0 }], [{ ...entry, most: 21 }], [{ ...entry, key: "x" }], [{ ...entry, thing: "Freezer" }], [entry, entry], [entry, { ...entry, thing: hex(16) }], many]) {
+  for (const things of ["x", [{}], [null], [{ ...entry, most: 0 }], [{ ...entry, list: "x" }], [{ ...entry, most: 21 }], [{ ...entry, key: "x" }], [{ ...entry, thing: "Freezer" }], [entry, entry], [entry, { ...entry, thing: hex(16) }], many]) {
     const at = await computer();
     expect(await at.ask({ t: "senders", id: 1, things })).toBe(1008);
   }
@@ -351,7 +354,7 @@ it("doesn't blame a thing for the hours this was off, and still forgets it in ti
   (vars as { THINGS: string }).THINGS = "off";
   later(THING_QUIET + MINUTE);
   await runDurableObjectAlarm(at.stub);
-  (vars as { THINGS: string }).THINGS = "on";
+  (vars as { THINGS: string }).THINGS = ON;
   later(HOUR);
   await runDurableObjectAlarm(at.stub);
   expect(apple.asked).toHaveLength(0);
@@ -362,4 +365,162 @@ it("doesn't blame a thing for the hours this was off, and still forgets it in ti
   later(THING_IDLE);
   await runDurableObjectAlarm(at.stub);
   expect(await runInDurableObject(at.stub, (_, state) => [...state.storage.kv.list()].length)).toBe(0);
+});
+
+const alarm = (at: Computer, after: number) => (later(after), runDurableObjectAlarm(at.stub));
+/** What the phone shows in the end: the last word about silence that Apple took. */
+const settled = (at: Computer) => vi.waitFor(() => runInDurableObject(at.stub, (things) => expect((things as any).sending.size).toBe(0)));
+const fall = async (at: Computer, board: string) => {
+  await speak(at.room, board);
+  await alarm(at, THING_QUIET + MINUTE);
+};
+
+it("tells a phone that says yes to a thing that is silent already", async () => {
+  const { at, who, board, entry } = await set();
+  await fall(at, board);
+  await alerts(1);
+  const second = phone();
+  await allow(at, who.join, second.join);
+  await follow(at.room, second, entry);
+  await alerts(2);
+  expect(apple.asked[1].url).toContain(second.token);
+  expect(kinds()).toEqual(["thing_quiet", "thing_quiet"]);
+  // The same yes again is no news.
+  await follow(at.room, second, entry);
+  await settled(at);
+  expect(apple.asked).toHaveLength(2);
+});
+
+it("never loses the word about silence to a new token, a new key, a switch or a day of trouble", async () => {
+  const { at, who, board, entry } = await set();
+  apple.status = 503;
+  await fall(at, board);
+  await settled(at);
+  const again = { ...who, stop: b64(), token: hex(32) };
+  expect((await follow(at.room, again, entry)).status).toBe(204);
+  await settled(at);
+  (vars as { THINGS: string }).THINGS = "off";
+  await alarm(at, HOUR);
+  (vars as { THINGS: string }).THINGS = ON;
+  apple.status = 403;
+  for (let i = 0; i < 30; i++) await alarm(at, HOUR + MINUTE);
+  await evictDurableObject(at.stub);
+  apple = { status: 200, body: "", asked: [] };
+  await alarm(at, HOUR + MINUTE);
+  await alerts(1);
+  expect(apple.asked[0].body.kind).toBe("thing_quiet");
+  expect(apple.asked[0].url).toContain(again.token);
+  await alarm(at, HOUR);
+  expect(apple.asked).toHaveLength(1);
+});
+
+it("asks with the new token when Apple refuses the old one meanwhile", async () => {
+  const { at, who, board, entry } = await set();
+  const token = hex(32);
+  let held = true;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    apple.asked.push({ url, headers: new Headers(init.headers), body: JSON.parse(init.body as string) });
+    if (url.endsWith(token)) return new Response(null);
+    while (held) await new Promise((done) => setTimeout(done, 5));
+    return new Response('{"reason":"Unregistered"}', { status: 410 });
+  });
+  await speak(at.room, board);
+  later(THING_QUIET + MINUTE);
+  const running = runDurableObjectAlarm(at.stub);
+  await alerts(1);
+  await follow(at.room, { ...who, token }, entry);
+  held = false;
+  await running;
+  await alerts(2);
+  expect(apple.asked[1].url).toContain(token);
+  expect(kinds()).toEqual(["thing_quiet", "thing_quiet"]);
+});
+
+it("leaves the phone with what is true, however the answers come in", async () => {
+  const { at, board } = await set();
+  await fall(at, board);
+  await alerts(1);
+  // It is back while Apple has trouble, and dies again before Apple recovers.
+  apple.status = 503;
+  await speak(at.room, board);
+  await settled(at);
+  await alarm(at, THING_QUIET + MINUTE);
+  apple = { status: 200, body: "", asked: [] };
+  await alarm(at, 2 * HOUR);
+  await alerts(1);
+  expect(kinds()).toEqual(["thing_quiet"]);
+
+  // It speaks while the word about its silence is still with Apple: the two go one after the other.
+  await speak(at.room, board);
+  await alerts(2);
+  await settled(at);
+  let held = true;
+  apple.asked = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    apple.asked.push({ url, headers: new Headers(init.headers), body: JSON.parse(init.body as string) });
+    if (apple.asked.length === 1) while (held) await new Promise((done) => setTimeout(done, 5));
+    return new Response(null);
+  });
+  later(DAY);
+  const running = runDurableObjectAlarm(at.stub);
+  await alerts(1);
+  await speak(at.room, board);
+  expect(kinds()).toEqual(["thing_quiet"]);
+  held = false;
+  await running;
+  await alerts(2);
+  expect(kinds()).toEqual(["thing_quiet", "thing_back"]);
+});
+
+it("counts silence from the moment this went on again", async () => {
+  const { at, board } = await set();
+  await speak(at.room, board);
+  later(THING_QUIET - 5 * MINUTE);
+  (vars as { THINGS: string }).THINGS = new Date().toISOString();
+  await alarm(at, 10 * MINUTE);
+  expect(apple.asked).toHaveLength(0);
+  await alarm(at, THING_QUIET);
+  await alerts(1);
+});
+
+it("doesn't take a yes for a kind of app it can't reach", async () => {
+  const { at, who, entry } = await set();
+  expect((await follow(at.room, who, entry, { env: "production" })).status).toBe(501);
+});
+
+it("takes everything off for sure, also after a failure, an absence and with the switch off", async () => {
+  const { at, who, board, entry } = await set();
+  await runInDurableObject(at.stub, (_, state) => state.abort("reset")).catch(() => {});
+  // The room finds its way back to it by itself.
+  let answer = await at.ask({ t: "senders", id: 2, things: [entry] });
+  if (answer.status !== 200) answer = await at.ask({ t: "senders", id: 3, things: [entry] });
+  expect(answer.status).toBe(200);
+  expect(await (await speak(at.room, board)).json()).toMatchObject({ phones: 1 });
+  // The room was forgotten, and with it that it had things.
+  await runInDurableObject(vars.ROOM.getByName(at.room), (_, state) => state.storage.deleteAll());
+  await allow(at, who.join);
+  (vars as { THINGS: string }).THINGS = "off";
+  expect(await at.ask({ t: "senders", id: 4, things: [] })).toEqual({ t: "senders", id: 4, status: 200 });
+  expect(await runInDurableObject(at.stub, (_, state) => [...state.storage.kv.list()].length)).toBe(0);
+});
+
+it("tells no phone that was removed, even when the room's word about it got lost", async () => {
+  const { at, who, board } = await set();
+  await runInDurableObject(vars.ROOM.getByName(at.room), (_, state) => state.storage.kv.put("phones", {}));
+  expect(await (await speak(at.room, board, { say: 1 })).json()).toMatchObject({ phones: 1 });
+  await vi.waitFor(async () => expect(await (await speak(at.room, board)).json()).toMatchObject({ phones: 0 }));
+  expect(apple.asked).toHaveLength(0);
+  expect(await runInDurableObject(at.stub, (_, state) => JSON.stringify([...state.storage.kv.list()]))).not.toContain(who.token);
+});
+
+it("lets a phone say no with the whole relay off", async () => {
+  const { at, who, board } = await set();
+  (vars as { RELAY: string }).RELAY = "off";
+  try {
+    expect((await unfollow(at.room, who.stop)).status).toBe(204);
+    expect((await speak(at.room, board)).status).toBe(503);
+  } finally {
+    (vars as { RELAY: string }).RELAY = "on";
+  }
+  expect(await (await speak(at.room, board)).json()).toMatchObject({ phones: 0 });
 });

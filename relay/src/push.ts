@@ -49,7 +49,7 @@ export interface ThingAlert {
   env: Alert["env"];
   kind: keyof typeof THING_WORDS;
   thing: string;
-  list: string;
+  list?: string;
   say?: number;
   /** When it is too late to be of use. */
   until: number;

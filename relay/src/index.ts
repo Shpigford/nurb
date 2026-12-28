@@ -39,8 +39,9 @@ const refuse = (status: number, wait?: number) =>
 
 export default {
   async fetch(request: Request, env: Env) {
-    if (env.RELAY !== "on") return refuse(503, 3600);
     const path = new URL(request.url).pathname;
+    // A phone can take a yes back with everything else off.
+    if (env.RELAY !== "on" && !(path === "/v1/follow" && request.method === "DELETE")) return refuse(503, 3600);
     const ip = request.headers.get("CF-Connecting-IP") ?? "";
     if (path === "/v1/report") return report(request, env);
     if (path === "/v1/thing" || path === "/v1/follow") {
@@ -80,7 +81,7 @@ export class Room extends DurableObject<Env> {
     pushes: 0,
   };
   private unsaved = 0;
-  /** One and the same, so what this says to it arrives in order. */
+  /** One and the same, so what this says to it arrives in order. One that failed is no use any more. */
   private things?: DurableObjectStub<Things>;
 
   async fetch(request: Request) {
@@ -156,24 +157,36 @@ export class Room extends DurableObject<Env> {
     return this.ctx.storage.kv.get<Record<string, number>>("phones") ?? {};
   }
 
+  /** The phones that are paired, or null when this room is new or forgotten. */
+  phones() {
+    return this.ctx.storage.kv.get("phones") ? this.paired() : null;
+  }
+
   private paired = () => Object.entries(this.allowed()).flatMap(([join, until]) => (until === 0 ? [join] : []));
 
-  private thingsOf = (room: string) => (this.things ??= this.env.THINGS_OF.getByName(room));
+  private async asked<T>(room: string, ask: (things: DurableObjectStub<Things>) => Promise<T>): Promise<T | 502> {
+    this.things ??= this.env.THINGS_OF.getByName(room);
+    try {
+      return await ask(this.things);
+    } catch {
+      this.things = undefined;
+      return 502;
+    }
+  }
 
   /** A phone's yes to a thing goes through here, because only the room knows its phones. */
   async follow(join: string, asked: Follow): Promise<number> {
     const room = this.ctx.storage.kv.get<string>("things");
     if (!this.paired().includes(join)) return 403;
-    return room ? this.thingsOf(room).follow(join, asked) : 404;
+    return room ? this.asked(room, (things) => things.follow(join, asked)) : 404;
   }
 
   private async senders(host: WebSocket, id: number, list: Sender[]) {
     const { room } = host.deserializeAttachment() as { room: string };
-    if (!list.length && !this.ctx.storage.kv.get("things")) return tell(host, { t: "senders", id, status: 200 });
-    if (list.length) this.ctx.storage.kv.put("things", room);
-    else this.ctx.storage.kv.delete("things");
-    const status = await this.thingsOf(room).senders(list, this.paired()).then(() => 200, () => 502);
-    tell(host, { t: "senders", id, status });
+    if (list.length && taken(this.env)) this.ctx.storage.kv.put("things", room);
+    const failed = await this.asked(room, (things) => things.senders(room, list, this.paired()));
+    if (!list.length && !failed) this.ctx.storage.kv.delete("things");
+    tell(host, { t: "senders", id, status: failed ?? (taken(this.env) || !list.length ? 200 : 503) });
   }
 
   private host() {
@@ -204,10 +217,9 @@ export class Room extends DurableObject<Env> {
       }
       // Only a room with things has any phones to take off there.
       const things = this.ctx.storage.kv.get<string>("things");
-      if (things) this.ctx.waitUntil(this.thingsOf(things).phones(this.paired()));
+      if (things) this.ctx.waitUntil(this.asked(things, (stub) => stub.phones(this.paired())));
       tell(host, { t: "phones", push: reaches(this.env), printAlerts: true, ...(taken(this.env) && { things: true }) });
     } else if (said.t === "senders" && typeof said.id === "number") {
-      if (!taken(this.env)) return tell(host, { t: "senders", id: said.id, status: 503 });
       const list = senders(said.things);
       if (!list) return end(host, 1008, "bad control");
       this.ctx.waitUntil(this.senders(host, said.id, list));

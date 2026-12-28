@@ -24,8 +24,8 @@
   // The kill switch. "off" refuses new connections and ends open ones on their next frame.
   // APNS_TOPIC is the iOS app's bundle id. Apple's keys are secrets and README.md names them;
   // without them everything else works and no phone offers an alert.
-  // THINGS keeps a phone's push token for things somebody made. It goes on only after the
-  // privacy page says so.
+  // THINGS keeps a phone's push token for things somebody made. It is "off" or the moment it
+  // went on, like 2027-01-01T12:00:00Z, and goes on only after the privacy page says so.
   "vars": { "RELAY": "on", "THINGS": "off", "APNS_TOPIC": "app.nurb.ios" },
   // Invocation logs would carry request headers, and those hold the tokens.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } }
