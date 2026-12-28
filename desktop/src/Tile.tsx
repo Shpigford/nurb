@@ -1,0 +1,19 @@
+import { useState } from "react";
+
+/** A project in a grid: its picture, its name, and what it takes. A drawing keeps some air around it, and a photo fills the tile. */
+export default function Tile({ title, picture, photo, lines, onOpen }: { title: string; picture: string | null; photo: boolean; lines: string[]; onOpen: () => void }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <button type="button" onClick={onOpen} className="group flex w-full min-w-0 cursor-default flex-col gap-[9px] rounded-[6px] text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">
+      <span className="flex aspect-[4/2.72] w-full items-center justify-center overflow-hidden rounded-[6px] border border-panel-edge bg-ground transition-colors group-hover:border-accent">
+        {picture && !failed ? (
+          <img src={picture} alt="" draggable={false} loading="lazy" onError={() => setFailed(true)} className={photo ? "size-full object-cover" : "h-[76%] w-[74%] object-contain"} />
+        ) : null}
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-[15px] leading-[22px] font-semibold text-ink">{title}</span>
+        {lines.filter(Boolean).map((line, n) => <span key={n} className="truncate text-[13px] leading-[19px] text-on-stage-muted">{line}</span>)}
+      </span>
+    </button>
+  );
+}
