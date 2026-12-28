@@ -353,6 +353,9 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
         previousIds = pendingIds
         if (sent) list.scrollToItem(0)
     }
+    // What to do next belongs to the answer above it, so somebody who reads the end sees all of it.
+    val offered = model.offeredSteps().isNotEmpty()
+    LaunchedEffect(offered) { if (offered && list.firstVisibleItemIndex <= 2) list.scrollToItem(0) }
     LazyColumn(modifier.fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom)) {
         // Anchor the bottom to a permanent item. Otherwise Compose keeps the previous last message in place as replies arrive.
         item(key = "bottom") { Spacer(Modifier.height(1.dp)) }
@@ -431,7 +434,7 @@ private fun Waiting(model: NurbModel, item: PendingMessage) {
     observe()
     val palette = LocalPalette.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-        Message(null, item.text, item.fileNames.map { RowAttachment(it, Glyph.document) })
+        Message(null, item.text, item.photos.map { RowAttachment("Photo", Glyph.camera) } + item.fileNames.map { RowAttachment(it, Glyph.document) })
         val state = when {
             model.isSending(item) -> "Sending…"
             item.state == "accepted" -> "Received by your computer"

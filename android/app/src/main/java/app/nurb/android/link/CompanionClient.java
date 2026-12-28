@@ -37,6 +37,7 @@ public final class CompanionClient implements AutoCloseable {
         Thread thread = new Thread(r, "nurb-companion"); thread.setDaemon(true); return thread;
     });
     private final SecureComputerStore store;
+    private final String version;
     private final Listener listener;
     private volatile Computer computer;
     private volatile RelayConnection connection;
@@ -55,6 +56,9 @@ public final class CompanionClient implements AutoCloseable {
 
     public CompanionClient(Context context, Listener listener) {
         this.listener = listener;
+        String found;
+        try { found = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName; } catch (android.content.pm.PackageManager.NameNotFoundException e) { found = "?"; }
+        version = found;
         store = new SecureComputerStore(context.getApplicationContext());
         worker.execute(() -> {
             try { computer = store.read(); } catch (IOException e) { loadFailure = e.getMessage(); }
@@ -252,7 +256,7 @@ public final class CompanionClient implements AutoCloseable {
     }
     private CompletableFuture<JSONObject> hello(RelayConnection active) {
         try {
-            return active.ask("hello", new JSONObject().put("proto", 1).put("min", 1).put("app", "android/0.1.0").put("epoch", epoch).put("after", sequence));
+            return active.ask("hello", new JSONObject().put("proto", 1).put("min", 1).put("app", "android/" + version).put("epoch", epoch).put("after", sequence));
         } catch (JSONException e) { return failed(e); }
     }
     private boolean acceptHello(JSONObject answer) {

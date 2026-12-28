@@ -44,15 +44,14 @@ cd android
 #### Blockers
 
 ### Phase 2: What the iPhone app has that this one does not
-**Status:** Not started
+**Status:** Partly done in 1.0.0
 
-- Push notifications when a part is ready.
-- Scanning an object and measuring with the camera.
-- Editing and deleting a waiting message.
-- A tablet layout with the conversation beside the model.
+Done: editing and deleting a waiting message, messages that wait for the computer, the six-letter code, and a tablet layout with the conversation beside the model.
+
+Left, for after the public version: alerts when a part is ready (first), pointing at a spot on the part, scanning an object and measuring with the camera.
 
 ### Phase 3: Release
-**Status:** In progress. Version 0.1.4 (5) went to the closed testing track on 2026-12-23, with its notes and pictures, and is in Google's review. Testers have 0.1.3 (4) until it passes
+**Status:** In progress. Testers have 0.1.4 (5), which passed Google's review. 1.0.0 (6) is ready for them and is meant to be the public version too, so what testers try is what everybody gets. Google's 12 testers for 14 days are done, and nobody has applied for production yet
 
 #### Tasks completed
 - `android/bin/release` builds the signed bundle for Play and an APK from the same build. The upload key is `~/.android/nurb-upload.jks` on the release machine, never in the repo, and its password is the Keychain item `nurb-android-upload`. Play App Signing holds the key that signs what people install.
@@ -66,16 +65,26 @@ cd android
 - A release build paired with a real Mac, loaded the library and drew a part.
 
 #### Left
-- A feature graphic (1024 x 500).
-- A `/release-android` skill, like `/release-ios`, once there is a Play account to upload to.
+- The service that takes reports about a reply (#1008). Google asks for one in apps that make things with AI. The app offers Report by itself as soon as the service answers, so it has to run before the public version.
+- The application for production, the public store page and a `/release-android` skill.
+
+#### What 1.0.0 fixed
+- A part came one 65 KB piece at a time with 95 seconds in all, so a 5 MB project never opened. Eight pieces are on the way at once now, as the protocol allows. On a busy Mac the same project took 4 to 17 seconds.
+- The app asked for a pairing link that the computer no longer shows. It takes the six-letter code.
+- Without a connection Send was gray and nothing said why. A message waits on the phone, survives a restart and goes out by itself, with its photos and files.
+- Before Android 10 a `SurfaceView` erases everything it may draw on, so the 3D view is clipped. Without that, a black bar covers the part's name.
+- The colors are those of the library's pictures (`raster.py`), not the desktop's old light. The iPhone app still has the old light.
+
+#### Testing it without a phone
+An emulator without a window (`-no-window -gpu host`) runs everything but the code scanner. Pair it with a debug build of the desktop app that has its own `HOME`, `XDG_CONFIG_HOME` and `NURB_DESKTOP_DATA`: `phones_offer` and `phones_state` through the test hook give the code and the link, and `ios/bin/stub-claude` stands in for the AI. Set `ANDROID_SERIAL` to the emulator, or Gradle may install on a phone that is plugged in.
 
 #### Releasing a version
-0.1.4 (5) needs nurb 1.43 on the computer for most of what is new. It signs replies nurb instead of the model, as the computer does (`SPEAKER` in `PartScreen.kt`); the model keeps its name in the question before the first send and in its own errors. Tapping the line under a part's model also shows its hardware, or what to cut, order and buy. Its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. The next version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
+1.0.0 (6) needs nurb 1.43 on the computer for most things, and works with 1.46.0 and with the electronics projects on main. Its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. The next version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
 
 1. On the merged main, with nothing uncommitted: `cd android && ./gradlew testDebugUnitTest lintDebug`, then `ANDROID_SERIAL=<device> ./gradlew connectedDebugAndroidTest -Pfresh`.
 2. To try the release build on a phone first: `bin/release -Pfresh`, then `adb install -r app/build/outputs/apk/release/app-release.apk`. It installs beside the copy from Play.
 3. `bin/release`, always after any `-Pfresh` build, which writes to the same file. It needs the upload key and its Keychain password, and writes `app/build/outputs/bundle/release/app-release.aab`.
 4. Check that the bundle is the real one: `unzip -p app/build/outputs/bundle/release/app-release.aab base/manifest/AndroidManifest.xml | strings | grep app.nurb.android` must not say `app.nurb.android.fresh`.
-5. In Play Console, open nurb, then Test and release, Testing, Closed testing, Manage track on the current track, Create new release. Upload the bundle. It has to read 5 (0.1.4).
+5. In Play Console, open nurb, then Test and release, Testing, Closed testing, Manage track on the current track, Create new release. Upload the bundle. It has to read 6 (1.0.0).
 6. Paste `android/Play/whats_new.txt` between the `<en-US>` tags, then Next, and Save and publish. Google reviews it before testers get it.
 7. For new pictures, open Grow users, Store presence, Main store listing, and replace the phone screenshots with the four in `android/Play`, in the order of their names. The title and both descriptions on that page are kept in `android/Play/listing.toml`.
