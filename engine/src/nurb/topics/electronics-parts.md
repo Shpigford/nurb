@@ -39,4 +39,6 @@ def night_light():
 
 Sound: a Pico hears with `microphone`, and a CLUE by itself. Nothing here sends anything through the air, see `electronics-start`.
 
+**Another board they own:** `read_guide(topic="electronics-parts/feather rp2040")`, by what they call it.
+
 **A part the person owns that isn't here:** ask what is printed on it, once, and design with the known one meanwhile.

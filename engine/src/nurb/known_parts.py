@@ -11,7 +11,7 @@ A design keeps the name, so a name that was here once stays, with the same pins.
 import functools
 import re
 
-from . import circuit, part_face
+from . import board_book, circuit, part_face
 from .electronics import Component, _join, back, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
@@ -594,9 +594,17 @@ def by_number():
 LONG = {"17261": 150, "17912": 150, "5515": 170, "SG92R": 190}
 
 
+# These are described by hand, with their power, their size and their holes.
+BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspberry_pi_pico_w": "pico", "raspberry_pi_pico2": "pico_2", "raspberry_pi_pico2_w": "pico_2"}
+
+
 def known(name, **size):
+    name = BY_HAND.get(name, name)
+    if name not in KNOWN and name in board_book.BOARDS:
+        return _of_the_book(name, **size)
     if name not in KNOWN:
-        raise ValueError(f"nurb doesn't know a part called {name!r}. It knows {', '.join(sorted(KNOWN))}. Describe any other with component()")
+        near = [f'known("{kind}")' for kind in board_book.find(str(name))]
+        raise ValueError(f"nurb doesn't know a part called {name!r}. {f'Did you mean the board {circuit._and(near)}? ' if near else ''}It knows {', '.join(sorted(KNOWN))}. Describe any other with component()")
     try:
         return _made(name, **size)
     except (KeyError, TypeError):
@@ -606,6 +614,72 @@ def known(name, **size):
 @functools.lru_cache(maxsize=None)
 def _made(name, **size):
     return KNOWN[name](**size)
+
+
+def _of_the_book(kind, size=None):
+    """A board that nobody described by hand: its pins and their names are certain, and what isn't known is `unsure` and
+    never guessed. `size` is what the person measured, (width, length) in mm, so a case can be made for it."""
+    known = board_book.BOARDS[kind]
+    if known["chip"] not in board_book.CHIPS:
+        raise ValueError(f"nurb knows the pins of the {known['name']}, and not what its chip survives. Look that up in the chip's data sheet and describe the board with component()")
+    if size is not None and not (isinstance(size, (tuple, list)) and len(size) == 2 and all(type(v) in (int, float) and 5 <= v <= 300 for v in size)):
+        raise ValueError(f'known("{kind}"): size is how wide and how long the board is in mm, as the person measured it, like size=(23, 51)')
+    reads, line = board_book.measures(kind), _line(kind)
+    pins = {
+        "USB": need(5.0, low=4.5, high=5.5), "USB GND": ground(), "3V": supply(3.3, fed=["USB"]), "GND": ground(),
+        **{pin: io(3.3, code=f"board.{pin}", analog=pin in reads, busy=board_book.busy(kind, pin), bus=line.get(pin)) for pin in known["pins"]},
+    }
+    unsure = [
+        "How much its 3V pin gives, and what is printed there: 3V, 3V3 or 3.3V. nurb counts on 50 mA",
+        "That its pins work with 3.3 V, as is usual with its chip, and its plug with 5 V, from 4.5 to 5.5 V",
+        "What is printed at each pin. It is mostly what code calls it, and sometimes only the number",
+        "Whether its pins are already on, or have to be soldered",
+    ]
+    if size:
+        unsure.append("How high its parts stand. nurb plans with 3.2 mm over the board")
+    if button := [pin for pin, (its, *_) in known["pins"].items() if its in known.get("only_in", ())]:
+        unsure.append(f"Nothing, but {circuit._and(button)} can only listen, and a button there needs a resistor of its own")
+    out = component(known["name"], pins, sources=[("Its pins and what code calls them", f"https://circuitpython.org/board/{kind}/")], runs=kind, unsure=unsure)
+    return Component(out.name, {**out.record, **({"size": [float(v) for v in size]} if size else {})})
+
+
+def _line(kind):
+    """{pin: its part in I2C}: the two that the board itself calls SDA and SCL."""
+    names = board_book.names(kind)
+    return {names[name]: f"i2c.{name.lower()}" for name in ("SDA", "SCL") if name in names}
+
+
+def board_page(words):
+    """What an agent reads of the boards that somebody can mean by these words, or None: read_guide(topic="electronics-parts/feather rp2040")."""
+    found = [words] if words in board_book.BOARDS else board_book.find(words)
+    if not found:
+        return None
+    kind, known = found[0], board_book.BOARDS[found[0]]
+    if kind in BY_HAND:
+        return f"## {known['name']}\n\nThis is `known(\"{BY_HAND[kind]}\")`: read_guide(topic=\"electronics-parts/{BY_HAND[kind]}\")."
+    others = "".join(f"\n- `{one}`: {board_book.BOARDS[one]['name']}" for one in found[1:])
+    others = f"\n\nOther boards with such a name, each with its page under that id. When you can't tell which one they have, ask what is printed on it:{others}" if others else ""
+    if known["chip"] not in board_book.CHIPS:
+        return f"## {known['name']}\n\nnurb can't put a program on it, and doesn't know what its pins survive. Take a Pico.{others}"
+    names, line = board_book.names(kind), _line(kind)
+    said = lambda pins: ", ".join(f"`{pin}`" for pin in pins) or "none"  # noqa: E731
+    also = [f"`{pin}` is also {circuit._and(more)}" for pin in known["pins"] if (more := [name for name, its in names.items() if its == pin and name != pin and not board_book.busy(kind, pin)])]
+    used = [f"`{pin}`, {what}" for pin in known["pins"] if (what := board_book.busy(kind, pin))]
+    lacking = [one for one in ("analogio", "pwmio", "busio", "displayio", "keypad", "rtc", "audiopwmio", "watchdog") if one not in known["modules"]]
+    rows = [
+        f"## {known['name']}",
+        f'`known("{kind}")`, for somebody who has one. To buy, a Pico is the better choice, because nurb knows its power, its size and its holes.' + ("" if known["tried"] else f" The {known['name']} should work. nurb hasn't tried this one yet, so say that to the person once."),
+        f"- **No program goes on it yet:** {known['why_not']} Take another board." if "why_not" in known else "- nurb puts CircuitPython on it together with the code." if known["install"] == "uf2" and "python" in known else "- **It needs CircuitPython first,** and nurb can't put it on this one yet. Its maker's website says how. Tell them that before they buy anything.",
+        f"- Its pins, as `code` calls them: {said(known['pins'])}. {'; '.join(also)}{'.' if also else ''} What is printed can be only the number.",
+        f"- They read volts: {said(board_book.measures(kind))}.",
+        f"- The board uses these itself, so leave them free: {'; '.join(used) or 'none that nurb knows of'}.",
+        f"- **A motor's driver** may hang on {said(board_book.motor_pins(kind))}, and only one that keeps itself off, like `known(\"driver\")`." if board_book.motor_pins(kind) else "- **No motor on this board:** nurb doesn't know which pins stay off while it starts.",
+        f"- `chain(board, air)` works, on {said(line)} and `3V`." if len(line) == 2 else "- It has no pins called SDA and SCL, so `chain()` doesn't take it.",
+        "- `3V` gives an amount nobody has read up, so nurb counts on 50 mA: a few sensors, no lights and no motor. `USB` and `USB GND` go to `known(\"charger\")`, which has a micro USB cable. With another port, like USB-C, write a charger of your own with component() and put that cable on the list.",
+        f"- Its CircuitPython has no {circuit._and(lacking)}." if lacking else "- Its CircuitPython has all the usual modules.",
+        f'- **For a case ask them one thing,** how wide and how long the board is in mm, and at which edge its USB port sits: `BOARD = known("{kind}", size=(23, 51))`, then `true_shape(BOARD)`; turn it so that edge looks out. Hold it in slots at its edges, because nobody knows its holes. Leave the port open and 12 mm over it.',
+    ]
+    return rows[0] + "\n\n" + rows[1] + "\n\n" + "\n".join(rows[2:]) + others
 
 
 def chain(*boards, far=()):
@@ -621,9 +695,12 @@ def chain(*boards, far=()):
         boards = boards[1:]
     for n, (a, b) in enumerate(zip(boards, boards[1:]), 1):
         called = f"cable_{n}"
-        if n == 1 and "GP4" in _pins(a) and "QT SDA" not in _pins(a):
+        if n == 1 and "QT SDA" not in (pins := _pins(a)):
+            bus = {it.get("bus"): pin for pin, it in pins.items()}
+            if not {"i2c.sda", "i2c.scl"} <= set(bus):
+                raise ValueError("chain(): this board has no pins that nurb knows as SDA and SCL. Take a Pico, or join each wire with wire()")
             cable = device(known("cable_to_sockets"), called=called)
-            for color, pin, signal in (("red", "3V3", None), ("black", "GND", None), ("blue", "GP4", "sda"), ("yellow", "GP5", "scl")):
+            for color, pin, signal in (("red", "3V3" if "3V3" in pins else "3V", None), ("black", "GND", None), ("blue", bus["i2c.sda"], "sda"), ("yellow", bus["i2c.scl"], "scl")):
                 wire((cable, color), (a, pin), color, signal=signal)
             plug(cable, b, {f"{COLORS[p]} plug": p for p in CABLE})
             continue
@@ -691,6 +768,12 @@ def true_shape(kind):
     from .color import add_color
 
     recipe = kind.record.get("face") if isinstance(kind, Component) else None
+    if not recipe and isinstance(kind, Component) and "runs" in kind.record:
+        if "size" not in kind.record:
+            raise ValueError(f'nurb doesn\'t know how big the {kind.name} is. Ask the person for its width and length in mm, and say known("{kind.record["runs"]}", size=(23, 51))')
+        w, h = kind.record["size"]
+        parts = Pos(0, 0, 3.2) * Box(w - 3, h - 3, 3.2)
+        return add_color(add_color(Pos(0, 0, 0.8) * Box(w, h, 1.6) + parts, "#2f6f4f"), "#3a424c", parts)
     if not recipe:
         raise ValueError("true_shape() needs a part with a face, like known(\"air\")")
     face = part_face.of(kind.record)

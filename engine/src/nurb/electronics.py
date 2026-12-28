@@ -261,7 +261,8 @@ SIDES = ("above", "below", "left", "right", "in front", "behind")
 
 def known(name, **size):
     """One of the bought parts nurb knows, as component() would return it: `known("air")`. Its page has the names:
-    read_guide(topic="electronics-parts"). A load cell comes in sizes: known("load_cell", kg=1)."""
+    read_guide(topic="electronics-parts"). A load cell comes in sizes: known("load_cell", kg=1), and a board by its id
+    in the size somebody measured."""
     from . import known_parts
 
     return known_parts.known(name, **size)
@@ -270,7 +271,7 @@ def known(name, **size):
 def chain(*boards, far=()):
     """Everything with the small 4-pin plug on one line, a cable from each to the next: chain(pico, air, screen).
 
-    boards: what device() returned, in the order they lie in the case. The board with the program first: a CLUE, a Pico, which
+    boards: what device() returned, in the order they lie in the case. The board with the program first: a CLUE, a Pico or another board, which
         takes the cable that ends in four single sockets, or a Pico and the screw board it sits in: chain(pico, screws, air).
     far: a list of those whose cable has to be 500 mm and not 300, like a sensor in a freezer: chain(pico, button, air, far=[air])
     The program finds the line by itself, and so do the ready pieces in it.
