@@ -293,7 +293,7 @@ def _rows(one, known):
     names = [name for piece in one.get("face", {}).get("pieces", ()) if piece["piece"] in part_face.WIRED and piece["piece"] != "usb" for name in piece["names"] if name]
     out = [row("Its chip", one["chip"], *about(lambda it: _in(one["chip"], it)))] if one.get("chip") else []
     lost = names.count("?")
-    photo = {"note": "Names read on your photo"} if not known and about(lambda it: it["from"] == "photo") else {}
+    photo = {"note": "Names read on your photo"} if not known and about(lambda it: it["from"] == "photo" and it.get("about")) else {}
     if names:
         out.append({"what": "Holes for wires", "value": f"{len(names) - lost} of {len(names)}" if lost or one.get("chip") else str(len(names)), **photo})
     needs = [(pin, it) for pin, it in one["pins"].items() if it["does"] == "need" and ("volts" in it or "high" in it)]
@@ -315,6 +315,9 @@ def _in(chip, it):
 
 
 def _face(one):
+    if "face" not in one and not one["pins"]:  # nothing is known of its looks
+        word = part_face.short(one["name"])[:24]
+        one = {**one, "face": part_face.clean({"size": [44, 28], "color": "gray", "corner": 3, "pieces": [{"piece": "word", "says": word, "at": [22, 15.2], "high": min(3.4, 38 / len(word) / 0.56)}]})}
     return part_face.of({key: one[key] for key in ("name", "pins", "face", "motor", "same") if key in one})
 
 
@@ -324,7 +327,7 @@ def _room(one):
     pts = [p for item in found.items for p in item.points]
     x, y = min(p[0] for p in pts), min(p[1] for p in pts)
     w, h = max(p[0] for p in pts) - x, max(p[1] for p in pts) - y
-    beside = max((wide(says, NAMES) for says, *_ in found.outside), default=0)  # names that are printed on the other side only
+    beside = max((wide(says, NAMES) for says, *_ in found.outside), default=-1.4) + 1.4  # names that are printed on the other side only
     x, w = x - beside, w + 2 * beside
     room = 0.13 * max(w, h)  # for the line with the "?" beside it
     if "high" in sides:

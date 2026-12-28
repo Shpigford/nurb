@@ -197,6 +197,8 @@ def test_one_nobody_says_anything_about_has_no_pins_and_a_guess_is_called_one(co
     assert said["saved"] and "source" not in said and "nothing is wired" in said["no_pins"]
     rows = {row["what"]: row for row in stage(conn, home)["rows"]}
     assert rows["Its size"]["value"] == "about 58 × 32 mm" and "guess" in rows["Its size"]["note"] and "Holes for wires" not in rows
+    assert "read_guide(topic=\"part-faces\")" in call(conn, "save_component", project_id=home, name="Unknown thing", sources=bare["sources"])[1]["no_face"]
+    assert learned.picture(learned.last(conn, home, "Unknown thing"))[:4] == b"\x89PNG"
     assert "is a guess" in guide.topic_text("electronics-parts/hw-364a")
 
 

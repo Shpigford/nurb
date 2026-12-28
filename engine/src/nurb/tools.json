@@ -678,7 +678,7 @@
        },
        "value": {
         "type": "string",
-        "maxLength": 40,
+        "maxLength": 60,
         "description": "\"1.9 inch, color\""
        },
        "from": {
@@ -715,7 +715,7 @@
        },
        "why": {
         "type": "string",
-        "maxLength": 60,
+        "maxLength": 100,
         "description": "\"Your thumb is on them\", \"Without the silver plug. For the case\""
        },
        "size": {

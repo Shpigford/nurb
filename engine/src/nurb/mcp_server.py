@@ -2117,7 +2117,7 @@ def save_component(conn, args, base_url):
         known = learned.keep(record)
     _record(conn, project["id"], learned.TOOL, args.get("note"), f"knows {name} now" if known else f"looked up {name}", {"learned": record, **({"for_part": row["id"]} if row else {})})
     wrong = part_face.of({"name": name, "pins": {}, "face": record["face"]}).wrong if "face" in record else []
-    more = {**({"faces_to_fix": wrong} if wrong else {}), **({"not_opened": closed, "about_these": "nurb couldn't open these pages, so nobody has checked their numbers. When the maker has another page with the same number, like the data sheet, take that one and send it again."} if closed else {})}
+    more = {**({"faces_to_fix": wrong} if wrong else {}), **({} if "face" in record else {"no_face": "The stage has only a block with its name. Send a face too, with what you know of its looks: read_guide(topic=\"part-faces\")."}), **({"not_opened": closed, "about_these": "nurb couldn't open these pages, so nobody has checked their numbers. When the maker has another page with the same number, like the data sheet, take that one and send it again."} if closed else {})}
     if row and row["current_revision_id"] is None:
         sketch.drop(row["id"])
         db.changed("sketch", row["id"], project["id"])
