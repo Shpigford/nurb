@@ -144,7 +144,9 @@ def own_end(map_, wire):
     if place.kind(pin) not in OWN:
         return None
     end = place.device["pins"].get(map_.named(wire.tail[0], pin), {}).get("end") or "bare"
-    return end if end in ("bare", "pin", "socket", "block") else "plug"
+    if end in ("bare", "pin", "socket", "block"):
+        return end
+    return None if place.kind(pin) == "socket" else "plug"  # a socket on a board takes the plug of a cable, and has none itself
 
 
 def _of(name):

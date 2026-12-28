@@ -426,6 +426,18 @@ def test_the_words_say_what_is_really_at_the_end_of_a_wire():
     assert batteries["text"] == "Push the batteries’ plug into the CLUE." and "The batteries’ plug." in batteries["says"]
 
 
+def test_a_board_with_the_small_socket_has_no_plug_of_its_own():
+    @assembly
+    def line():
+        pico, screws, knob, screen = (device(known(kind), Box(20, 5, 20), called=kind) for kind in ("pico", "screws", "knob", "screen"))
+        chain(pico, screws, knob, screen)
+        return [pico, screws, knob, screen]
+
+    map_ = Map(circuit.clean(line()._nurb_scene.circuit))
+    said = [wiring_words.captions(map_, n) for n in map_.wires]
+    assert said == [("The knob", "The screw board"), ("The small screen", "The knob")] and not any(wiring_words.own_end(map_, w) for ws in map_.wires.values() for w in ws)
+
+
 def test_the_motor_driver_has_tabs_and_its_minus_on_top():
     """As printed on the board. The other way round a fan would run backwards."""
     face = part_face.of(known("driver").record)
