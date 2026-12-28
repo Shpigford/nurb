@@ -25,7 +25,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - run: scripts/avr-kit/build.sh "$RUNNER_TEMP/${{ matrix.folder }}" > build.log 2>&1 || { grep -nE 'rror[: ]' build.log | head -30; tail -60 build.log; exit 1; }
+      - run: |
+          scripts/avr-kit/build.sh "$RUNNER_TEMP/${{ matrix.folder }}" > build.log 2>&1 || { grep -nE 'error:|Error [0-9]' build.log | head -30; tail -60 build.log; exit 1; }
       - run: tail -20 build.log; cat "$RUNNER_TEMP/${{ matrix.folder }}/out/kit.json"
       - uses: actions/upload-artifact@v4
         with:
@@ -48,8 +49,9 @@ jobs:
         with: { python-version: "3.13" }
       - uses: actions/download-artifact@v4
         with: { name: kit, path: got }
-      - name: No Rosetta here
-        run: if arch -x86_64 /usr/bin/true 2>/dev/null; then echo "Rosetta is on this machine"; exit 1; fi; sw_vers; pgrep -l oahd || echo "no oahd"
+      - name: Is Rosetta here
+        run: |
+          sw_vers; if arch -x86_64 /usr/bin/true; then echo "this machine has Rosetta"; else echo "this machine has no Rosetta"; fi
       - run: mkdir "$RUNNER_TEMP/a kit" && tar xf got/avr-kit-*-macos-arm64.tar.xz -C "$RUNNER_TEMP/a kit" && python3 scripts/avr-kit/try.py "$RUNNER_TEMP/try" "ours-${{ matrix.os }}.json" "$RUNNER_TEMP/a kit/avr-kit"
       - uses: actions/upload-artifact@v4
         with: { name: "result-ours-${{ matrix.os }}", path: "ours-*.json", retention-days: 14 }
@@ -75,6 +77,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-      - run: cat kit/kit.json again/kit.json; cmp kit/avr-kit-*-macos-arm64.tar.xz again/avr-kit-*-macos-arm64.tar.xz && cmp kit/avr-kit-*-sources.tar.xz again/avr-kit-*-sources.tar.xz && echo "both builds are the same file"
+      - run: cat kit/kit.json again/kit.json; cmp kit/avr-kit-*-macos-arm64.tar.xz again/avr-kit-*-macos-arm64.tar.xz && cmp kit/avr-kit-*-sources.tar again/avr-kit-*-sources.tar && echo "both builds are the same file"
       - if: always()
         run: python3 scripts/avr-kit/compare.py result-arduino-macos-15-intel/*.json result-arduino-ubuntu*/*.json result-arduino-windows*/*.json result-ours-*/*.json

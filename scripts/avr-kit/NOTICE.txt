@@ -10,6 +10,6 @@ AVRDUDE 8.0, the uploader. GPL version 2 or later.
 
 The full license texts are in the folder "licenses". You may use, study, change and pass on these programs under those licenses. They come without any warranty.
 
-The complete source code, with every change and the script that builds this kit, is in the file avr-kit-7.3.0-nurb1-sources.tar.xz at the same place as this kit.
+The complete source code, with every change and the script that builds this kit, is in the file avr-kit-7.3.0-nurb1-sources.tar at the same place as this kit.
 
 These programs are separate from nurb. nurb starts them like any other program, and nurb's own license does not cover them. This kit isn't made or approved by Arduino, Microchip or the GNU project.
