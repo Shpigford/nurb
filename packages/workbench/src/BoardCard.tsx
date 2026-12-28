@@ -30,7 +30,8 @@ function Curve({ story, values }: { story: BoardStory; values: Record<string, st
   for (const [at, v] of story.points) v === null ? runs.push([]) : runs.at(-1)!.push([x(at), y(v)])
   const drawn = runs.filter((run) => run.length > 1)
   const path = (run: [number, number][]) => `M${run.map(([a, b]) => `${a.toFixed(1)} ${b.toFixed(1)}`).join("L")}`
-  const [lastX, lastY] = runs.at(-1)!.at(-1) ?? [WIDE, HIGH / 2]
+  // None while the sensor says nothing.
+  const last = runs.at(-1)!.at(-1)
   return (
     <svg viewBox={`0 0 ${WIDE} ${HIGH + 6}`} className="w-full" role="img" aria-label={`${measured(story.name!).name} since ${clock(from)}`}>
       {drawn.map((run, n) => <path key={n} d={`${path(run)}L${run.at(-1)![0]} ${HIGH}L${run[0][0]} ${HIGH}Z`} fill={color} opacity=".1" />)}
@@ -39,7 +40,7 @@ function Curve({ story, values }: { story: BoardStory; values: Record<string, st
       {story.drinks.filter((at) => at >= from).map((at) => (
         <path key={at} data-testid="drink" transform={`translate(${Math.min(Math.max(x(at), 4), WIDE - 4).toFixed(1)} ${HIGH - 1}) scale(.8)`} d="M0 -12C3.6 -7.4 5 -5.2 5 -3A5 5 0 0 1 -5 -3C-5 -5.2 -3.6 -7.4 0 -12Z" fill={color} />
       ))}
-      <circle cx={Math.min(lastX, WIDE - 3.5)} cy={lastY} r="3.5" fill={color} />
+      {last ? <circle cx={Math.min(last[0], WIDE - 3.5)} cy={last[1]} r="3.5" fill={color} /> : null}
     </svg>
   )
 }

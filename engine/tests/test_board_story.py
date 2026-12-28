@@ -64,7 +64,7 @@ def test_a_new_version_says_what_it_learned():
 
 
 def test_only_a_box_with_a_screen_smiles():
-    said = [board_story.words(board_story.FIRST, {}, {"devices": [{"name": "Pico"}, more], "joins": []}, "8:00") for more in ({"name": "Screen", "screen": [1, 1]}, {"name": "Pump"})]
+    said = [board_story.words(board_story.FIRST, {}, {"devices": [{"name": "Pump"}, more], "joins": [{"kind": "wire", "signal": "soil"}, {"kind": "plug", "signal": None}]}, "8:00") for more in ({"name": "Screen", "screen": [1, 1]}, {"name": "Pico"})]
     assert ["smiled" in words for words in said] == [True, False]
 
 
