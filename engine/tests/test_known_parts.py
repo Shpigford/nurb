@@ -133,7 +133,7 @@ def test_its_true_shape_is_one_solid_as_big_as_its_face(name):
 
 def test_every_page_is_for_a_part_and_every_part_has_its_program():
     pages = guide.parts()
-    code = {name: set(re.findall(r'write_code\(name="(\w+)"', body)) for name, (_, body) in pages.items()}
+    code = {name: set(re.findall(r'save_code\(name="(\w+)"', body)) for name, (_, body) in pages.items()}
     assert {name for name in ON_CABLE if code[name] != {name}} == set()
     assert all((READY / one / f"{one}.py").is_file() for ones in code.values() for one in ones)
     said = {name for _, body in pages.values() for name in re.findall(r'known\("(\w+)"', body)}

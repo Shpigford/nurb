@@ -2134,8 +2134,9 @@ class NeedsApproval(ValueError):
 
 
 NEEDS_APPROVAL = (
-    "this part came from someone else, and building it runs their code on this computer"
-    " with your access to your files. The person has to choose Build it in the app first."
+    "this part came from someone else, and building it runs their code on this computer, "
+    + ("where nurb keeps it away from the person's files and the internet" if sandbox.walled() else "with the person's access to their files")
+    + ". The person has to press Trust and build in the app first."
 )
 
 

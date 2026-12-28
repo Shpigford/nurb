@@ -9,4 +9,4 @@ covers: what a board's program prints so the person sees it live (state, a curve
 
 ### When it doesn't work
 
-"No water comes" is about the real thing on their desk, so look before you change code. `look_at_board` says what the board is doing, its last error and the number of every wire. Test the wire that fits with `try_on_board`, since most faults are a loose one. Change the program only when the wires passed. `load_board` puts it on, once a person has pressed the button for this board. "starting" isn't running yet.
+"No water comes" is about the real thing on their desk, so look before you change code. `look_at_board` says what the board is doing, its last error and the number of every wire. Test the wire that fits with `check_wire`, since most faults are a loose one. Change the program only when the wires passed. `load_board` puts it on, once a person has pressed the button for this board. "starting" isn't running yet.

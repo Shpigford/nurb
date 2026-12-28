@@ -663,6 +663,20 @@ def test_a_box_whose_wires_come_out_at_the_front_is_closed_from_behind():
     assert {"Sensor cable, three wires, 200 mm", "Soil sensor, with a plug"} <= {*next(s for s in steps if "into the soil." in s["text"])["uses"]}
 
 
+def test_what_comes_with_another_thing_is_on_no_list_to_buy():
+    from nurb import making as making_words
+
+    found = built(HERE / "wired" / "front", "planter")
+    tube = "Tube, 5 mm inside, cut from the meter that comes with the pump"
+    making = found["stats"]["making"]
+    assert tube not in [row["name"] for row in making["rows"]] and making["along"] == [tube]
+    assert making_words.ALONG.search("Drawer slide, comes with screws") is None
+    steps = instructions.assembly_plan(found["glb_bytes"], "Planter", lambda n: n, hardware=[], wired=wiring_steps.of(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))))
+    ready = " ".join(group["text"] for group in steps[0]["groups"])
+    assert "pump with a meter of tube" in ready and "cut from" not in ready
+    assert any("the tube onto the pump" in step["text"] for step in steps)
+
+
 def test_a_box_on_a_clip_goes_onto_the_desk_and_never_beside_it():
     found = built(HERE / "wired" / "clipped", "nudger")
     steps = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Nudger", str.capitalize, hardware=[], wired=wiring_steps.of(record(HERE / "wired" / "clipped", "nudger")))]

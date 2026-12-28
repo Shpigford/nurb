@@ -57,7 +57,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 ### The program on the board
 
-- `write_code` writes it and `edit_code` changes it, in CircuitPython. One that waters is ready: topic `electronics-plant`. Pins come from `wiring`, which nurb writes: `wiring.SOIL` for `signal="soil"`. A button on the board itself is `board.BUTTON_A`.
+- `save_code` writes it and `edit_code` changes it, in CircuitPython. One that waters is ready: topic `electronics-plant`. Pins come from `wiring`, which nurb writes: `wiring.SOIL` for `signal="soil"`. A button on the board itself is `board.BUTTON_A`.
 - **Use only what is built into CircuitPython.** There are no libraries, so no `adafruit_clue` or `neopixel`. Draw with `displayio`, `vectorio` and `terminalio`. Read I2C through `board.I2C()`, with the datasheet's registers.
 - **Print one line every 10 seconds: `print("nurb soil=1.42 state=happy")`.** Lowercase names with values. It is all the person sees live.
 - **A program can't write files.** What has to survive a power cut goes in `microcontroller.nvm`, only when it changes.

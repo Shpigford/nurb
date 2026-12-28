@@ -202,6 +202,13 @@ def test_a_failed_check_blocks_the_board(desk, library):
     assert wrong.value.why == "blocked"
 
 
+def test_a_makers_page_that_changed_keeps_nobody_from_their_board(desk, library):
+    library[3]["findings"].append({"rule": "not_in_source", "severity": "fail", "plain": "The page doesn't say so.", "where": []})
+    assert "blocked" not in until(desk, library[1], "ready")
+    desk.load(library[1], "person")
+    until(desk, library[1], "running")
+
+
 def test_what_nurb_says_when_the_board_isnt_right(desk, library, monkeypatch, tmp_path):
     _, project, *_ = library
     table, board = desk.table, desk.table.board

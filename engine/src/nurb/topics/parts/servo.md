@@ -9,7 +9,7 @@ covers: an arm that turns to a place: a flag, a lid, a pointer
 
 `plug(servo_cable, servo, {"black plug": "brown", "red plug": "red", "white plug": "yellow"})`, then `wire((servo_cable, "red"), (screws, "VSYS screw"), "red")`, `wire((servo_cable, "black"), (screws, "GND screw"), "black")`, `wire((servo_cable, "white"), (screws, "GP16 screw"), "white", signal="servo")`.
 
-`write_code(name="servo", source="ready")`: `servo.turn(90)` from 0 to 180 degrees, in 0.6 seconds or as long as you say, `servo.turn(0, seconds=2)`. `servo.rest()` afterwards: it goes quiet and draws almost nothing, and a light arm stays where it is.
+`save_code(name="servo", source="ready")`: `servo.turn(90)` from 0 to 180 degrees, in 0.6 seconds or as long as you say, `servo.turn(0, seconds=2)`. `servo.rest()` afterwards: it goes quiet and draws almost nothing, and a light arm stays where it is.
 
 nurb notes that it may ask for more for a moment as it starts. That is true and fine with a charger of 2.4 A.
 

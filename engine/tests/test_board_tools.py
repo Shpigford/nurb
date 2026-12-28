@@ -50,30 +50,30 @@ def test_an_error_comes_with_the_code_around_it_and_what_a_board_prints_is_kept_
 def test_an_agent_does_nothing_before_a_person_pressed(ask):
     board = ask.desk.table.board
     assert "a person presses the button" in ask("load_board")
-    assert "a person presses the button" in ask("try_on_board", wire=6, test="nudge")
+    assert "a person presses the button" in ask("check_wire", wire=6, test="nudge")
     assert (board.folder / "code.py").read_text() == "print('mine')" and board.motor_ran == 0
     ask.desk.load(ask.project, "person")
     db.add_revision(ask.conn, db.programs_of(ask.conn, ask.project)[0]["id"], CODE + "# newer\n")
     done = ask("load_board")
     assert done["kept_a_copy"] is False and "copy" not in done
-    assert ask("try_on_board", wire=6, test="nudge")["says"] == "Did you hear it?" and board.motor_ran == pytest.approx(0.5)
+    assert ask("check_wire", wire=6, test="nudge")["says"] == "Did you hear it?" and board.motor_ran == pytest.approx(0.5)
 
 
 def test_a_loose_wire_comes_with_the_numbers_for_the_picture(ask):
     ask.desk.load(ask.project, "person")
     ask.desk.table.board.volts = lambda: 0.0
-    said = ask("try_on_board", wire=4, test="feel")
+    said = ask("check_wire", wire=4, test="feel")
     assert said["why"] == "zero" and said["wires"] == [2, 3, 4]
     assert ask.desk.state(ask.project)["tried"]["wires"] == [2, 3, 4]
     last = ask.conn.execute("SELECT payload FROM messages ORDER BY rowid DESC LIMIT 1").fetchone()[0]
-    assert json.loads(last)["tool"] == "try_on_board" and json.loads(last)["wires"] == [2, 3, 4]
-    assert ask("try_on_board", wire=6, test="nudge")["wires"] == [5, 6], "when nobody hears the motor"
-    assert "no test" in ask("try_on_board", wire=2, test="feel")
+    assert json.loads(last)["tool"] == "check_wire" and json.loads(last)["wires"] == [2, 3, 4]
+    assert ask("check_wire", wire=6, test="nudge")["wires"] == [5, 6], "when nobody hears the motor"
+    assert "no test" in ask("check_wire", wire=2, test="feel")
     # An old number must never run a motor that somebody took for a sensor.
     board = ask.desk.table.board
     ran = board.motor_ran
-    assert "changed meanwhile" in ask("try_on_board", wire=6, test="feel") and board.motor_ran == ran
-    assert "test" in ask("try_on_board", wire=6) and board.motor_ran == ran
+    assert "changed meanwhile" in ask("check_wire", wire=6, test="feel") and board.motor_ran == ran
+    assert "test" in ask("check_wire", wire=6) and board.motor_ran == ran
 
 
 def test_which_wires_to_look_at():
@@ -83,5 +83,5 @@ def test_which_wires_to_look_at():
 
 def test_no_agent_hears_of_the_tools_until_electronics_is_on(ask, monkeypatch):
     monkeypatch.delenv("NURB_ELECTRONICS")
-    for name in ("look_at_board", "try_on_board", "load_board"):
-        assert ask(name, **({"wire": 4, "test": "feel"} if name == "try_on_board" else {})) == f"unknown tool {name}"
+    for name in ("look_at_board", "check_wire", "load_board"):
+        assert ask(name, **({"wire": 4, "test": "feel"} if name == "check_wire" else {})) == f"unknown tool {name}"
