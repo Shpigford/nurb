@@ -1,4 +1,4 @@
-"""Waters a plant when its soil gets dry, on a board without a screen and with a sensor that gives volts.
+"""Waters a plant when its soil gets dry, on a Raspberry Pi Pico without a screen and with a sensor that gives volts.
 
 When to water is in watering.py, and what survives a power cut in memory.py. Only what CircuitPython has built in.
 """
@@ -11,7 +11,6 @@ pump = pwmio.PWMOut(wiring.PUMP, frequency=20000, duty_cycle=0)     # off before
 import time
 
 import analogio
-import board
 import microcontroller
 import watchdog
 
@@ -55,11 +54,11 @@ def tell(volts, state, drank):
         volts, state, AIR, WET, AIR - THIRSTY * (AIR - WET), PULSE, SOAK, MAX_DAY, drinks, drank))
 
 
-plant = Plant([n for n in ago if n != NEVER], bool(stopped), keep)
+# No button here, so plugging it in again is how somebody says that the glass is full. What it drank still counts
+plant = Plant([n for n in ago if n != NEVER], False, keep)
 dog = microcontroller.watchdog
 dog.timeout = 8                             # stops a loop that never ends: the board starts anew, the pump off
-# On a CLUE the other mode could never be switched off again
-dog.mode = watchdog.WatchDogMode.RESET if "pico" in board.board_id else watchdog.WatchDogMode.RAISE
+dog.mode = watchdog.WatchDogMode.RESET
 began, told, drank = time.monotonic(), None, 0
 while True:
     dog.feed()

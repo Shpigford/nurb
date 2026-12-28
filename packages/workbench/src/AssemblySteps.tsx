@@ -59,7 +59,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   /** Works the steps out again, and gives new `steps`. */
   onRetry: () => void
   /** What a step shows under its title and its button at the right, in place of pictures and Next. */
-  own?: (step: ShownStep, next: () => void, button: Ref<HTMLButtonElement>) => { body: ReactNode; button: ReactNode } | null
+  own?: (step: ShownStep, next: () => void, button: Ref<HTMLButtonElement>, picture: ReactNode) => { body: ReactNode; button?: ReactNode } | null
   className?: string
 }) {
   const dark = useIsDark()
@@ -112,7 +112,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
     let stop = () => {}
     void (async () => {
       for (const step of steps.slice(at, at + 3)) {
-        for (const { url, fits } of [...step.pictures, ...step.hardware.map(({ url }) => ({ url, fits: false }))]) {
+        for (const { url, fits } of [...step.pictures, ...[...step.hardware, ...(step.things ?? [])].map(({ url }) => ({ url, fits: false }))]) {
           if (!live) return
           if (fits && !room.current) continue
           const ahead = load(fits ? sized(picture(url), room.current!) : picture(url))
@@ -148,7 +148,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   const closing = step.closing
   const last = at >= steps.length - 1
   const several = step.pictures.length > 1
-  const mine = own?.(step, () => go(1), next)
+  const mine = own?.(step, () => go(1), next, step.pictures[0] && <Picture key={`${version.current.n}:${step.pictures[0].url}`} src={picture(step.pictures[0].url)} alt={step.text} failed={failed} onError={onLost} />)
   return (
     <section
       ref={panel}
@@ -200,12 +200,26 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
         ) : null}
         {mine ? mine.body : step.pictures[0]?.fits ? (
           // To the edges of the panel, so the map has all the room there is.
-          <div className={clsx("relative -mx-6 min-h-[200px] flex-1 max-[1100px]:-mx-4", !checking && "-mb-6 max-[1100px]:-mb-4")}>
+          <div className={clsx("relative -mx-6 min-h-[200px] flex-1 max-[1100px]:-mx-4", !checking && !step.notes && "-mb-6 max-[1100px]:-mb-4")}>
             <WiringPicture key={version.current.n} src={picture((step.pictures[checking?.look ?? 0] ?? step.pictures[0]).url)} alt={[step.text, step.says, step.more].filter(Boolean).join(" ")} failed={failed} way={onward && step.draws && !drawn.current.has(step.wire!) ? absolute(step.pictures[0].url.replace(/[^/]+$/, "way")) : undefined} onDrawn={() => drawn.current.add(step.wire!)} onSize={(size) => (room.current = size)} onError={onLost} />
           </div>
         ) : step.groups ? (
           <ul className="flex min-h-0 flex-1 flex-col divide-y divide-line-soft">
-            {step.groups.map(({ title, text }, i) => (
+            {step.groups.map(({ title, text, each }, i) => each && step.things?.length ? (
+              <li key={title} className="flex flex-col gap-3 py-4">
+                <h3 className="text-[16px] leading-[22px] font-semibold text-ink">{title}</h3>
+                <ul aria-label={title} className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-5">
+                  {step.things.map(({ url, count, name }) => (
+                    <li key={name} className="flex min-w-0 flex-col items-center gap-1.5 text-center">
+                      <div className="relative h-[84px] w-full">
+                        <Picture key={`${version.current.n}:${url}`} src={picture(url)} alt="" failed={failed} onError={onLost} />
+                      </div>
+                      <p className="text-[13px] leading-[18px] text-pretty text-ink">{count > 1 ? `${count} × ` : ""}{name}</p>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ) : (
               <li key={title} className="flex min-h-[150px] flex-1 items-center gap-8 py-4 max-[1100px]:gap-4">
                 <div className="relative h-full min-h-[118px] w-2/5 shrink-0">
                   <Picture key={`${version.current.n}:${step.pictures[i].url}`} src={picture(step.pictures[i].url)} alt={title} failed={failed} onError={onLost} />
@@ -230,6 +244,16 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           ))}
         </div>
         )}
+        {step.notes ? (
+          <dl className="flex shrink-0 flex-col gap-3">
+            {step.notes.map(({ title, text }) => (
+              <div key={title}>
+                <dt className="text-[14px] leading-5 font-semibold text-ink">{title}</dt>
+                <dd className="text-[14px] leading-5 text-pretty text-ink-soft">{text}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
         {checking ? (
           <div className="flex shrink-0 flex-col gap-3 pb-2">
             {step.check?.test === "feel" ? <div className="h-[78px]">{checking.readings.length ? <Readings values={checking.readings} words={checking.fault ? undefined : step.check.wet} done={checking.done} /> : null}</div> : null}
@@ -247,7 +271,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
         )}
         <span className="text-label font-normal text-muted tabular-nums">{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
-        {mine ? mine.button : trying && motor ? (
+        {mine?.button ? mine.button : trying && motor ? (
           <MotorButton ref={next} trying={trying} motor={motor} onHums={() => onStep(at + 1)} />
         ) : checking?.update ? (
           <Button ref={next} variant="accent" size="md" onClick={checking.update}>Update the board</Button>

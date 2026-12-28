@@ -3267,10 +3267,12 @@ def _save_code(conn, project, name, source, note, tool, was=None):
 def _ready(conn, project, name):
     """A program of nurb's own that is tried and tested, with the files it takes along. Returns what write_code answers."""
     folder = pathlib.Path(__file__).parent / "ready" / name
-    if programs.name_problem(name) or not folder.is_dir():
-        raise Refused(f"nurb has no ready program {name}. It has {' and '.join(sorted(one.name for one in folder.parent.iterdir() if one.is_dir() and one.name.isalpha()))}: write any other one yourself.")
-    # What it imports comes first, so that it is whole when it is checked.
-    files = sorted(folder.glob("*.py"), key=lambda path: path.stem == name)
+    if programs.name_problem(name) or name == "shared" or not folder.is_dir():
+        raise Refused(f"nurb has no ready program {name}. It has {', '.join(sorted(one.name for one in folder.parent.iterdir() if (one / f'{one.name}.py').is_file()))}: write any other one yourself.")
+    # What it imports comes first, so that it is whole when it is checked. Some of that several pieces have in common.
+    own = sorted(folder.glob("*.py"), key=lambda path: path.stem == name)
+    wanted = {one for path in own for one in programs.imports(path.read_text(encoding="utf-8"))}
+    files = [path for path in sorted((folder.parent / "shared").glob("*.py")) if path.stem in wanted] + own
     if held := [path.stem for path in files if (row := _program(conn, project["id"], path.stem)) and row["source"] != path.read_text(encoding="utf-8")]:
         raise Refused(f"This project has its own {' and '.join(held)}, and nurb doesn't write over it. Change it with edit_code.")
     for path in files:
@@ -3609,6 +3611,11 @@ def read_guide(conn, args, base_url):
         text = guide.text()
     else:
         known = guide.topics()
+        if topic.startswith(f"{guide.PARTS}/") and guide.PARTS in known:
+            try:
+                return types.CallToolResult(content=[types.TextContent(type="text", text=guide.topic_text(topic))], is_error=False)
+            except LookupError as lost:
+                return _error(str(lost.args[0]))
         if topic not in known:
             return _error(
                 f"There is no topic {topic!r}. The topics are: {', '.join(known)}. "

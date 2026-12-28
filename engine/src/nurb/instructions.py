@@ -55,6 +55,7 @@ PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door|(wall )?stu
 PRINTED_PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door)$")
 UP = np.array([0.0, 0.0, 1.0])
 # The four corners above, then the four below: the first that shows the most wins.
+STEP_PICTURE = 1200, 900  # pixels, of a step with one picture on the page
 CORNERS = [np.array([x, y, z]) for z in (0.6, -0.6) for x, y in ((0.7, -0.75), (-0.7, -0.75), (0.7, 0.75), (-0.7, 0.75))]
 # Things a part holds or hangs on, light grey beside the plastic.
 THING = "color-C6CBD3-0"
@@ -858,7 +859,7 @@ def drawn(plan, title):
     """Every step of a plan as a page."""
     def draw(at):
         n, step = at
-        return page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else []), *([step["on_paper"]] if "on_paper" in step else [])]) + (f"\nUse: {step['use']}." if "use" in step else ""), step.get("printed", step["pictures"]), (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware")
+        return page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else []), *([step["on_paper"]] if "on_paper" in step else []), *(f"{note['title']} {note['text']}" for note in step.get("notes", ()))]) + (f"\nUse: {step['use']}." if "use" in step else ""), step.get("printed", step["pictures"]), (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware")
 
     # Threads for the reason raster.turntable has them: a page is mostly numpy on whole images.
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
@@ -867,7 +868,7 @@ def drawn(plan, title):
 
 def picture(step, n, width, height, dark=False, bare=False):
     """The nth picture of a step by itself, for the app: its pictures, then its hardware."""
-    shots = [(glb, view, raster.SHADOW_DARK if dark else raster.SHADOW) for glb, view, _ in step["pictures"]] + [(glb, None, None) for glb, *_ in step["hardware"]]
+    shots = [(glb, view, raster.SHADOW_DARK if dark else raster.SHADOW) for glb, view, _ in step["pictures"]] + [(glb, None, None) for glb, *_ in (*step["hardware"], *step.get("things", ()))]
     glb, view, shadow = shots[n]
     if hasattr(glb, "pixels"):  # the wiring, drawn to the page's own size
         return glb.pixels(width / 2, height / 2, dark, **({"bare": True} if bare else {}))
@@ -968,7 +969,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
              "things": [{"name": _spoken(label), "count": beside.count(label)} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
     if mixed:
         overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed, routed, painted)
-        needs["things"] = buy + [{"name": name, "count": many} for name, many in (wired.unseen() if wired else ())] + needs["things"] + [{"name": name, "count": many} for name, many, _ in (wired.brought() if wired else ())]
+        needs["things"] = buy + [{"name": name, "count": many} for name, many in (wired.unseen() if wired else ())] + needs["things"] + [{"name": name, "count": many} for name, many, _ in (wired.brought() if wired else ())] + [{"name": name, "count": 1} for name in (wired.tools() if wired else ())]
         first, *more = _with_hardware((plan[0][0], " ".join(["Get these ready.", *said[1:]]), overview, (), ()), hardware, items, inside, shown, bring)
         plan = [first, *pages, *more]
     else:
@@ -1012,7 +1013,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         for block in blocks.values():
             if _shop(block):  # the list beside the steps has the shop's name
                 block["label"] = wired.called(block)
-        order = wired.order(blocks, lambda rest: _order(rest, [], _driven(joins)), things, joins)
+        order = wired.order(blocks, lambda rest: _order(rest, [], _driven(joins)), things, joins, glb_bytes)
     if wired and not joins and all(leaf.get("how") == "bought" for b in blocks.values() for leaf in b["leaves"].values()):
         wired_only = True
         standing = [m for meshes in fitted.values() for m in meshes]  # nothing to build: it is wired, and that is all
@@ -1035,7 +1036,10 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         standing = standing + step.pop("with", [])
         up = {id(mesh) for place in step.pop("raises", ()) for _, mesh in fitted[place]}
         seen = [m for m in standing if id(m[1]) not in up] + _moved([m for m in standing if id(m[1]) in up], UP * 45)
-        plan.append({**step, "pictures": step["pictures"] or [(_scene(seen), _corners(blocks)[0], "")]})
+        step = {**step, "pictures": step["pictures"] or [(_scene(seen), _corners(blocks)[0], "")]}
+        if "watch" in step and (flow := _flowing(step["pictures"][0], wired, leaves)):
+            step["watch"] = {**step["watch"], "flow": flow}
+        plan.append(step)
     careful = _try_it(title, every) if mixed else ""
     plan.append(("Done", (f"That is all the wiring of the {title[:1].lower() + title[1:]}." if wired_only else f"That is the whole {title[:1].lower() + title[1:] if wired else title}.") + careful, [(wired.whole(), None, "")] if wired_only else [(_scene(standing), _corners(blocks)[0], "")], (), ()))
 
@@ -1051,6 +1055,12 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     numbers = itertools.count(1)
     plan = [{"hardware": (), "uses": [], **page_, "heading": page_.get("heading") or str(next(numbers))} for page_ in pages]
     plan[0]["needs"] = needs
+    if mixed and wired:
+        # Everything to have on the table, each with its picture: a name alone is no help to somebody who sees these for the first time.
+        from . import needed
+
+        seen = {row["name"]: shot for row, (shot, _, _) in zip(buy, [shot for step in plan if step["heading"] == WAYS["bought"] for shot in step["pictures"]])}
+        plan[0]["things"] = [(seen.get(row["name"]) or needed.Named(row["name"]), row["count"], row["name"]) for row in needs["things"]]
     if wired:
         plan[0]["wires"] = wired.rows()
     if careful:
@@ -1061,8 +1071,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             for group in plan[0]["groups"]:
                 if group["title"] == "Buy these":
                     group["text"] += f" Not in the picture: {_many(more)}."
+                    group["title"], group["each"] = "Have these at hand", True
         for step in plan:
-            if step["heading"].isdigit() and (use := (wired and hex_key(name for *_, name in step["hardware"])) or tools_for(name for *_, name in step["hardware"])):
+            if step["heading"].isdigit() and (use := step.get("use") or (wired and hex_key(name for *_, name in step["hardware"])) or tools_for(name for *_, name in step["hardware"])):
                 step["use"] = use
             # These names come with a multiplication sign, and the counts beside them are written 2x.
             step["text"] = plain(step["text"])
@@ -1071,6 +1082,22 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             if step["heading"] in PAPER:
                 step["paper"] = True
     return plan
+
+
+def _flowing(picture_, wired, leaves):
+    """The way of the water through its tube on this picture, for the page to let it run: an SVG path, with the size it is for."""
+    from . import wiring_case
+
+    tube = next((leaf["meshes"] for place, leaf in leaves.items() if place not in wired.devices and wiring_case.TUBE.search(leaf["label"])), None)
+    pump = next((leaves[place]["meshes"] for place, called in wired.devices.items() if place in leaves and "submersible" in wired.record["devices"][called]["name"].lower()), None)
+    if not tube or not pump:
+        return None
+    points = wiring_case.stream(tube, pump, wired.rim)
+    if len(points) < 3:
+        return None
+    (width, height), (shot, view, _) = STEP_PICTURE, picture_
+    line = raster.along(shot, view, width, height, points)
+    return {"d": "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in line), "width": width, "height": height}
 
 
 def _try_it(title, leaves):
@@ -1317,14 +1344,15 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         if "shots" in step:
             pictures += step["shots"]
         elif not alone:
-            pictures.append((_scene(standing + apart), looking, "" if looking is corner else (_turned(looking) or "from the other side").capitalize()))
+            pictures.append((_scene(standing + apart + step.get("only", [])), looking, "" if looking is corner else (_turned(looking) or "from the other side").capitalize()))
+        pictures += step.get("beside", [])
         said, glues = _glued(blocks, ids, there)
         if not first and not said and "said" not in step and not step["tilt"] and (on := _rests(blocks, ids, there)):
             text = f"Put {_some(blocks, ids, ids) if len(ids) == 1 else f'{len(ids)} x {blocks[ids[0]]["label"]}'} {on}{', one at a time' if step.get('stack') else ''}."
         text = " ".join([text, *said])
         kept = [i for i in _keeps(blocks, ids, there, joins) if i not in shut]
         shut.update(kept)
-        standing, there = standing + added, there + ids
+        standing, there = standing + added + step.get("then", []), there + ids
         # What only sits in a piece goes on with the first one it touches, not the last.
         mine = [item for item in joins if (max if item.get("fastens", True) else min)(step_of[home[p]] for p in item["through"] if home[p] in step_of) == n]
         if mine:
@@ -1436,6 +1464,9 @@ def _apart(step, meshes_of, standing, size):
         mine = [m for i in ids for m in meshes_of[i]]
         mlow, mhigh = _span(mine)
         reach = np.where(way > 0, high - mlow, mhigh - low) @ np.abs(way)
+        if type(step.get("near")) is float:  # just over what it goes into
+            out += _moved(mine, way * step["near"])
+            continue
         if step.get("near"):  # right over its place, where it is clear what it goes to
             reach = min(reach, (mhigh - mlow) @ np.abs(way))
         out += _moved(mine, way * max(reach + size * 0.08, size * 0.15))

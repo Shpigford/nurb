@@ -1,0 +1,17 @@
+place: 1
+covers: the board to buy when they have none, and how one or more parts join it
+
+## A Raspberry Pi Pico
+
+`known("pico")`: a Pico with its pins already on, a "Pico H". Say in the shop's words "Pico H" or "Pico WH", which has a radio nurb doesn't use yet and does the same. A plain Pico has bare holes and has to be soldered.
+
+**It has one `3V3` pin and takes one wire on it.** So:
+
+- **Only parts with the small plug** (`air`, `button`, `lights` and so on): `chain(pico, air, screen)`. It takes `known("cable_to_sockets")` to the first and `known("cable")` from each to the next. Both on the list.
+- **Anything with wires of its own, or a mix:** the screw board, `known("screws")`. The Pico is pushed into it, and each of its pins then has a screw, and it has the small plug too. `chain(pico, screws)` puts the two together, or `chain(pico, screws, air)` with what is on the cable, and then `wire((door, "A"), (screws, "GP14 screw"), "white", signal="door")`. A screw holds two thin wires.
+
+In the case: the Pico is 21 x 51 mm and its USB port looks out at one short end, right under its upper edge. By itself it lies on its back, `front="+Z"`, because its pins and names are below, and needs 25 mm over it for the sockets. In the screw board it sits the other way, port up: `device(SCREWS, at * true_shape(SCREWS), called="screws", front="+Z", top="+Y")`, and the Pico 10.1 mm above it, `device(PICO, at * Pos(0, 0, 10.1) * Box(21, 51, 1.6), called="pico", front="+Z", top="+Y")`. The board is 43.2 x 52.1 mm with its four ears, whose holes are 38.2 x 47 mm apart, and with the Pico in it about 16 mm high. The ears may be snapped off, and the board is then 33 mm wide. The names of the screws are printed on its lower side, so the picture in Assemble is what leads there.
+
+Free pins: `GP0` to `GP22` for anything on or off, `GP26` to `GP28` for what gives a voltage. `GP4` and `GP5` belong to the small plug. `3V3` gives 300 mA for all sensors together, and `VSYS` 5 V for a motor or a servo.
+
+Prices on December 27, 2026: Pico H $5.00, screw board $12.50 (Adafruit 5907), cable to sockets $1.95 (SparkFun CAB-17261), small cable of 300 mm $1.25 (Adafruit 5384). The Pico H was sold out at Adafruit, and PiShop.us had it.

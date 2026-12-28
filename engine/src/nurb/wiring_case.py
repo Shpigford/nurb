@@ -19,6 +19,7 @@ EARTH = re.compile(r"\b(soil|earth|dirt|compost|sand)\b", re.I)
 LEAVES = re.compile(r"\b(plant|leaf|leaves|herb|basil|flower|flowers)\b", re.I)  # nobody hangs a clip on these
 TUBE = re.compile(r"\b(tube|tubing|hose)\b", re.I)
 TOUCH = 1.5  # mm
+TAPED = 4.0  # mm, and with foam tape in between
 PLUG = 9.0, 4.5  # mm, the least room a small USB plug needs
 TIP = 7.4, 3.2  # and its metal end, for a port with something close beside it
 UP = np.array([0, 0, 1.0])
@@ -100,12 +101,15 @@ class _Case:
         if box is None:
             return None
         first, inside = box
-        rest = {i: b for i, b in self.blocks.items() if i not in inside}
+        carried = self.carried(inside)
+        if carried:
+            first, inside = first + carried, inside | {i for step in carried for i in step["ids"]}
+        rest = {i: b for i, b in self.blocks.items() if i not in inside and not (b["thing"] and carried)}  # the desk it is clipped to is there already
         if not rest:
             return first
         shut = [i for i in inside if i != self.boards and self.device(i) is None]
         self.lead(shut, _span([m for i in shut for m in self.meshes(i)]), first, inside)
-        round_it = self.around(rest)
+        round_it = self.around(rest, bool(carried))
         return first + (self.way_of(rest) if round_it is None else round_it)
 
     def box(self):
@@ -146,6 +150,21 @@ class _Case:
         tucked = [i for i in self.blocks if i not in line and self.device(i) and not self.cable(i) and (self.span(i)[0] > low - 1).all() and (self.span(i)[1] < high + 1).all()]
         steps += [self.step([i], f"Put {self.name(i)} into {self.name(hold)}.", way) for i in tucked]
         self.port(hold, shuts, [i for i in line if i != self.boards], way, near)
+        self.table.lies = [tube for tube in self.table.lies if ((at := tube[1].vertices[:24].mean(axis=0)) > near[0] - 2).all() and (at < near[1] + 2).all()]
+        steps[-1]["then"] = [*steps[-1].get("then", []), *self.table.lies]  # from here on the wires are seen, all of them in their places
+        kept = "Its wires stay on." if not hang and through is None else ""
+        port = f"The end with its USB socket goes to the opening for the plug." if self.power and self.power["inside"] is None else ""
+        if words := " ".join(filter(None, [steps[1].get("more", ""), port if len(self.blocks[self.boards]["leaves"]) == 1 else "", kept])):
+            steps[1]["more"] = words
+        # A look straight in, to hold beside the real one, where the wires lie on the open side.
+        front = [float(mesh.vertices.mean(axis=0) @ way) for _, mesh in self.table.lies]
+        look_in = []
+        if front and np.mean(front) > float(self.span(self.boards).mean(axis=0) @ way):
+            from . import instructions
+
+            seen = [m for i in (hold, self.boards, *tucked) for m in [*self.meshes(i), *(face for p in self.blocks[i]["leaves"] for face in self.table.faces.get(p, ()))]]
+            lean = np.array([0, -0.3, 0]) if abs(way[2]) > 0.5 else UP * 0.25  # not quite straight, so that the box still looks like one
+            look_in = [(instructions._scene([*seen, *self.table.lies]), tuple(way + lean), "How the wires lie in it")]
         for n, i in enumerate(shuts):
             if self.power and self.power["inside"] == i:
                 steps.append({"ids": [], "ways": {}, "tilt": False, "said": f"Push the USB cable through {self.name(i)} and plug it into {self.power['board']}.", "more": "Its other end stays unplugged for now.",
@@ -155,6 +174,8 @@ class _Case:
                 how["looks"] = self.hanging(through, way)
             if self.power and self.power["inside"] == i and self.power["cable"]:
                 how["looks"] = {**how.get("looks", {}), "usb": self.power["cable"]}
+            if n == 0 and look_in:
+                how["beside"] = look_in
             steps.append(self.step([i], f"Close it with {self.name(i)}." if n == 0 else f"Put {self.name(i)} on {self.name(shuts[n - 1])}.", way, **how))
         if through and through not in shuts:
             i, how = through, {"more": f"{cables[:1].upper()}{cables[1:]} come{'s' if many < 2 else ''} out through the {'gap' if many < 2 else 'gaps'} at {'its edge' if many < 2 else 'its edges'}. No wire may sit under the rim."}
@@ -195,7 +216,8 @@ class _Case:
         at, out = found
         wall = np.where(out > 0, near[1], near[0])
         at = np.where(out != 0, wall, at) + out * 9
-        self.power = {**said, "inside": None, "at": at, "out": out, "shot": (instructions._scene([*scene, *_usb(at, out, way)]), max(instructions.CORNERS, key=lambda c: (float(c @ out) > 0.3, float(c @ -way))))}
+        self.power = {**said, "inside": None, "at": at, "out": out, "shot": (instructions._scene([*scene, *_usb(at, out, way)]), max(instructions.CORNERS, key=lambda c: (float(c @ out) > 0.3, abs(way[2]) < 0.5 or c[2] > 0, float(c @ -way)))),
+                      "cable": _usb(at - out * 9, out, way)}
 
     def reached(self, board, case):
         """(the middle of the edge with the port, the way out) when a USB plug gets to exactly one edge of the board from outside."""
@@ -290,7 +312,9 @@ class _Case:
         """Give each thing outside the box that is wired to the boards, and whose cable nobody drew, a cable out of the box's opening."""
         hub = self.table.map.clusters[self.table.map.hub]
         drawn = [self.device(i) for i in self.blocks if self.cable(i)]
-        far = [i for i in self.blocks if i not in inside and (d := self.device(i)) and d not in drawn and d not in hub and any(d in (pair[0][0], pair[1][0]) for join in self.table.record["joins"] if join["kind"] == "wire" for pair in join["pairs"])]
+        boxed = {*hub, *(self.device(i) for i in inside)}  # a pump on a driver that lies outside has no cable to the box
+        far = [i for i in self.blocks if i not in inside and (d := self.device(i)) and d not in drawn and d not in hub
+               and any(d in ends and ends & boxed for join in self.table.record["joins"] if join["kind"] == "wire" for pair in join["pairs"] for ends in [{pair[0][0], pair[1][0]}])]
         if self.exit is not None or not far or (found := self.way_out(case, near)) is None:
             return
         self.exit, way = found
@@ -300,13 +324,13 @@ class _Case:
                 step["more"] = f"Lead {'the cable' if len(far) == 1 else 'both cables' if len(far) == 2 else 'all cables'} out through the opening first. {step.get('more', '')}".strip()
                 step["rests"] = hung
 
-    def led(self, i, place):
-        """The cable of a thing that is in its place now, from the box to it, over the rim of what it lies in."""
+    def led(self, i, place, lift=0.0):
+        """The cable of a thing that is in its place now, or this far over it, from the box to it, over the rim of what it lies in."""
         from .wiring_steps import _curve, _tube
 
         way, (low, high) = self.cables[i], self.span(i)
-        end = np.array([*(low + high)[:2] / 2, high[2] - 1])
-        deep = next((t for t in place if self.inside(i, t) > 0.9), None)
+        end = np.array([*(low + high)[:2] / 2, high[2] - 1 + lift])
+        deep = None if lift else next((t for t in place if self.inside(i, t) > 0.9), None)
         over = [end + UP * 12]
         if deep:
             (l2, h2), side = self.span(deep), np.sign(self.exit - end) * (1, 1, 0)
@@ -328,13 +352,37 @@ class _Case:
 
     # ---- what stands round it
 
-    def around(self, rest):
+    def carried(self, inside):
+        """The steps that bring a box to its place which doesn't stand beside it: it is clipped onto a desk, hangs on a
+        door or sits on a shelf. None of them when it stands on its own."""
+        inside = [i for i in inside if i != self.boards]
+        low = min(float(self.span(i)[0][2]) for i in inside)
+        tops = {t: self.span(t) for t in self.things if not re.search(r"\b(saucer|tray)\b", self.things[t]["name"], re.I) and not WATER.search(self.things[t]["name"])}
+        if not tops or abs(low - min(float(l[2]) for l, _ in tops.values())) < 3:
+            return []
+        # A clip can be a piece of its own that tape or a screw holds to the box.
+        clips = [i for i in self.blocks if i not in inside and self.printed(i) and any(self.touch(i, t) for t in tops) and any(_gap(_closed(self.meshes(i)), _closed(self.meshes(j)), self.meshes(i), self.meshes(j)) < TAPED for j in inside)]
+        held = next(((i, t) for i in (*clips, *inside) for t in tops if self.touch(i, t)), None)
+        if held is None:
+            return []
+        (i, t), what = held, "the box"
+        name, (l, h), (tl, th) = self.name(t), self.span(i), tops[t]
+        if l[2] < tl[2] - 1 and h[2] > th[2] + 1:
+            said = f"Clip {what} onto the edge of {name}."
+        elif l[2] < th[2] - 2:
+            said = f"Hang {what} on {f'the rim of {name}' if re.search(r'pot', name) else name}."
+        else:
+            said = f"Put {what} on {name}."
+        steps = [self.step([c], f"Fasten {self.name(c)} to the box.", near=True) for c in clips[:1]]
+        return [*steps, {"ids": [], "ways": {}, "tilt": False, "said": said, "also": [m for m in self.things[t]["meshes"]]}]
+
+    def around(self, rest, carried=False):
         """One step for each piece that goes to a pot or into a glass, or None when one of them goes nowhere."""
         places = self.places()
         if not places:
             return None
         cables = [i for i in rest if self.cable(i)]
-        left = [i for i in rest if i not in cables]
+        left = [i for i in rest if i not in cables and not rest[i]["thing"]]  # nobody puts the desk anywhere
         at, tubes = {}, [i for i in left if TUBE.search(self.blocks[i]["label"]) and self.device(i) is None]
         for i in left:
             if i not in tubes and (n := next((n for n, p in enumerate(places) if any(self.touch(i, t) for t in p)), None)) is not None:
@@ -347,6 +395,8 @@ class _Case:
         names = [self.first(places[n], at, n) for n in used]
         dish = next((self.name(t) for n in used for t in places[n] if re.search(r"\b(saucer|tray)\b", self.things[t]["name"], re.I)), None)
         said = f"Stand {names[0]} on {dish}, and {wiring_words._listed(['the box', *names[1:]])} next to it." if dish else f"Stand the box next to {wiring_words._listed(names)}."
+        if carried:  # the box has its place already
+            said = f"Stand {names[0]} on {dish}." if dish else f"Stand {wiring_words._listed(names)} next to it."
         steps = [{"ids": [], "ways": {}, "tilt": False, "said": said,
                   "also": [m for n in used for t in places[n] if not WATER.search(self.things[t]["name"]) for m in self.things[t]["meshes"]]}]
         self.water = [m for n in used for t in places[n] if WATER.search(self.things[t]["name"]) for m in self.things[t]["meshes"]]
@@ -371,9 +421,12 @@ class _Case:
                         out = [self.name(t) for t in through] + under if through else []
                         more = more or (f"{_big(wiring_words._listed(out))} go{'es' if len(out) == 1 else ''} through it." if out else "")
                     steps.append(self.step([i], said, near=True, **({"more": more} if more else {})))
+                if (rise := self.rise(i, places[n])) is not None:
+                    steps[-1]["near"], steps[-1]["only"] = rise, _down(self.span(i), rise)
                 if i in self.cables:
                     steps[-1]["settles"] = [f"{i} hangs"]
-                    steps[-1]["also"] = self.led(i, places[n])
+                    steps[-1]["only"] = [*steps[-1].get("only", []), *self.led(i, places[n], rise or 0.0)]
+                    steps[-1]["then"] = self.led(i, places[n])
                 there += [*with_it, i]
                 waiting.remove(i)
                 if self.printed(i) and any(WET_PLACE.search(self.things[t]["name"]) and self.touch(i, t) for t in places[n]):
@@ -397,6 +450,13 @@ class _Case:
             mine["ways"][i] = UP
             mine.setdefault("settles", []).append(f"{i} hangs")
         return steps
+
+    def rise(self, i, place):
+        """How far above its place a thing is drawn that goes into the glass or the earth: just over it, with room for an arrow."""
+        into = next((t for t in place if not WATER.search(self.things[t]["name"]) and self.device(i) and (EARTH.search(self.things[t]["name"]) and self.touch(i, t) or self.inside(i, t) > 0.9)), None)
+        if into is not None and not EARTH.search(self.things[into]["name"]):
+            self.table.rim = float(self.span(into)[1][2])
+        return None if into is None else float(self.span(into)[1][2] - self.span(i)[0][2] + 40)
 
     def hangs(self, cable):
         called = self.device(cable)
@@ -433,7 +493,7 @@ class _Case:
         """Is i a long thing that sticks out of j above and below?"""
         (low, high), (l2, h2) = self.span(i), self.span(j)
         middle = (low + high)[:2] / 2
-        return bool(self.touch(i, j) and low[2] < l2[2] - 2 and high[2] > h2[2] + 2 and (middle > l2[:2]).all() and (middle < h2[:2]).all())
+        return bool(self.touch(i, j) and low[2] < l2[2] - 2 and high[2] > h2[2] + 0.5 and (middle > l2[:2]).all() and (middle < h2[:2]).all())
 
     def put(self, i, place, there):
         """(what the hand does with this piece, a smaller line)"""
@@ -495,12 +555,51 @@ def _usb(at, out, flat):
 
     side = np.cross(out, flat)
     rows = []
-    for color, long, wide, thick, far in (("#B8C0C8", 6, 7.4, 2.6, 3), ("#23282E", 17, 11, 7, 14.5)):
+    for color, long, wide, thick, far in (("#B8C0C8", 6, 7.4, 2.6, 3), ("#4A525C", 17, 11, 7, 14.5)):
         block = trimesh.creation.box(np.abs(out) * long + np.abs(side) * wide + np.abs(flat) * thick)
         block.apply_translation(at + out * far)
         rows.append((f"color-{color[1:]}-0", block))
     end = at + out * 23
-    return [*rows, _tube(_curve([end - out, end + out * 14, end + out * 34 - UP * 10, end + out * 48 - UP * 40]), 1.9, "#23282E")]
+    return [*rows, _tube(_curve([end - out, end + out * 14, end + out * 34 - UP * 10, end + out * 48 - UP * 40]), 1.9, "#4A525C")]
+
+
+def stream(tube, pump, rim):
+    """The middle of a tube as points, from the pump to its other end: the way the water goes. Without what lies in the glass."""
+    import trimesh
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+
+    whole = trimesh.util.concatenate([mesh for _, mesh in tube])
+    whole.merge_vertices(digits_vertex=3)
+    at, (a, b) = np.asarray(whole.vertices), np.asarray(whole.edges_unique).T
+    net = coo_matrix((np.linalg.norm(at[a] - at[b], axis=1), (a, b)), shape=(len(at),) * 2)
+    far = dijkstra(net, directed=False, indices=0)
+    end = int(np.argmax(np.where(np.isfinite(far), far, -1)))
+    far = dijkstra(net, directed=False, indices=end)
+    bins = (np.where(np.isfinite(far), far, 0) / 4).astype(int)
+    points = np.array([at[bins == n].mean(axis=0) for n in range(1, bins.max()) if (bins == n).any()])
+    if len(points) < 3:
+        return points[:0]
+    points = np.array([points[max(0, n - 2):n + 3].mean(axis=0) for n in range(len(points))])
+    middle = np.mean(_span(pump), axis=0)
+    if np.linalg.norm(points[-1] - middle) < np.linalg.norm(points[0] - middle):
+        points = points[::-1]
+    over = np.flatnonzero(points[:, 2] > rim)
+    return points[over[0]:] if len(over) else points
+
+
+def _down(span, rise):
+    """An arrow under a thing that is drawn this far over its place: down there it goes."""
+    import trimesh
+
+    from .wiring_steps import _tube
+
+    (low, high) = span
+    at = np.array([*(low + high)[:2] / 2, low[2] + rise - 5])
+    head = trimesh.creation.cone(5.5, 11, sections=24)
+    head.apply_transform(trimesh.transformations.rotation_matrix(np.pi, [1, 0, 0]))
+    head.apply_translation(at - UP * 18)
+    return [_tube(np.array([at, at - UP * 9, at - UP * 18.5]), 2.0, "#F0421F"), ("color-F0421F-0", head)]
 
 
 def _low(text):

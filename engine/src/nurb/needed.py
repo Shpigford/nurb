@@ -47,6 +47,11 @@ def checked(things, said, photos, saved):
             raise Refused(f"{name}: nurb doesn't help with mains wiring. Use a finished USB charger or power supply, or a smart plug, and say so to the person.")
         if where == HAVE:
             _known(name, _plain(f"{name} {thing['note']}"), _plain(thing.get("known_from", "")), heard, known, photos)
+        if "known" in thing and "face" not in thing:
+            try:
+                thing = {**thing, **({"face": face} if (face := electronics.known(thing["known"]).record.get("face")) else {})}
+            except ValueError as why:
+                raise Refused(f"{name}: {why}") from None
         row = {"name": name, "note": " ".join(thing["note"].split()), "where": where}
         if "face" in thing:
             try:
@@ -375,3 +380,35 @@ DRAWINGS = {  # what it is: (x, y, w, h of the drawing, how it is drawn). tools.
     "light_strip": ((0.5, 0.5, 101, 14), _light_strip), "led": ((2, 1, 16, 30), _led), "button": ((0, 2, 23, 19), _button),
     "speaker": ((0.5, 0.5, 39, 39), _speaker), "magnets": ((1.5, 3, 45, 15.5), _magnets), "jar": ((2, 1.5, 38, 52), _jar), "tape": ((1.5, 1.5, 37, 37), _tape),
 }
+
+
+def _screwdriver(c, dark):
+    c.fill(box(26, 9, 30, 2.4), METAL)
+    c.line(box(26, 9, 30, 2.4), METAL_EDGE, 0.3)
+    c.fill(poly([(56, 9), (61, 9.6), (61, 10.8), (56, 11.4)]), METAL_EDGE)
+    c.fill(box(1, 4.6, 26, 11.2, 4), "#e0482b")
+    for y in (7.4, 10.2, 13):
+        c.line(poly([(5, y), (21, y)], False), "#a8311a", 0.9)
+
+
+# What a thing on the list of an assembly looks like, by its name, where the design shows none: the first that fits.
+BY_NAME = [
+    (r"\bscrewdriver", ((0, 3, 62, 14), _screwdriver)), (r"\bjumper", DRAWINGS["jumper_wires"]), (r"\bcharger|power supply|adapter", DRAWINGS["charger"]), (r"\bscrews?\b", DRAWINGS["screws"]),
+    (r"\busb\b.*\bcable", DRAWINGS["usb_cable"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),
+]
+
+
+class Named:
+    """nurb's own drawing of a thing by its name, at whatever size it is asked for."""
+
+    def __init__(self, name):
+        self.what = next((what for pattern, what in BY_NAME if re.search(pattern, name, re.I)), None)
+
+    def pixels(self, width, height, dark=False, scale=2.0):
+        canvas = Canvas(width, height)
+        if self.what:
+            (x, y, w, h), draw = self.what
+            k = min((width - 4) / w, (height - 4) / h)
+            with canvas.moved(k, 0, 0, k, width / 2 - (x + w / 2) * k, height / 2 - (y + h / 2) * k):
+                draw(canvas, dark)
+        return canvas.pixels(scale)

@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from nurb import board_bench, board_story, circuit, db, engine_run, inside, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
+from nurb import board_bench, board_story, circuit, db, electronics, engine_run, inside, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box
 from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map, Place
@@ -400,9 +400,7 @@ def test_the_caption_says_which_row_when_a_name_is_in_more_than_one():
 
 def water(**parts):
     """A Pico with a pump on its driver and a soil sensor, from the parts that the guide hands an agent."""
-    names = {}
-    exec(re.search(r"```python\n(.*?)```", (pathlib.Path(circuit.__file__).parent / "topics" / "electronics-parts.md").read_text(encoding="utf-8"), re.S)[1], names)  # noqa: S102
-    things = {"pico": names["PICO"], "driver": names["DRIVER"], "pump": names["PUMP"], "soil": names["SOIL"], "cable": names["DRIVER_CABLE"], "charger": names["CHARGER"], **parts}
+    things = {**{name: electronics.known(part) for name, part in (("pico", "pico"), ("driver", "driver"), ("pump", "pump"), ("soil", "soil"), ("cable", "driver_cable"), ("charger", "charger"))}, **parts}
     made = table(things, ["cable.red pico.VSYS red", "cable.black pico.GND black", "cable.white pico.GP15 white", "soil.VCC pico.3V3 red", "soil.GND pico.GND black", "soil.AOUT pico.GP26 blue", "pump.red driver.OUT+ red", "pump.black driver.OUT- black"])
     for unseen in ("cable", "charger"):
         del made["devices"][unseen]["piece"]
@@ -410,6 +408,28 @@ def water(**parts):
     plug = lambda *pairs: {"kind": "plug", "pairs": [[a.split("."), b.split(".")] for a, b in pairs]}  # noqa: E731
     made["joins"] = [plug(("cable.red plug", "driver.VIN"), ("cable.black plug", "driver.GND"), ("cable.white plug", "driver.SIG")), *made["joins"], plug(("charger.USB", "pico.USB"), ("charger.GND", "pico.USB GND"))]
     return circuit.clean(json.loads(json.dumps({**made, "programs": {"pico": "water"}})))
+
+
+@pytest.mark.parametrize("name", ["plant", "pico"])
+def test_the_water_runs_the_way_the_tube_lies(name):
+    root = {"plant": PLANT, "pico": PICO}[name]
+    found = built(root, "thirsty_plant")
+    step = next(s for s in instructions.assembly_plan(found["glb_bytes"], "Plant", str.capitalize, hardware=[], wired=wiring_steps.of(DESIGNS[name]())) if "watch" in s)
+    flow = step["watch"]["flow"]
+    way = [tuple(map(float, p.split())) for p in flow["d"][1:].split("L")]
+    assert all(0 < x < flow["width"] and 0 < y < flow["height"] for x, y in way) and max(math.dist(a, b) for a, b in zip(way, way[1:])) < 40
+    # It is the tube that it runs along: gray, and never the background.
+    seen = instructions.picture(step, 0, flow["width"], flow["height"])
+    assert all(seen[round(y), round(x), 3] == 255 for x, y in way)
+    assert way[0][1] > min(y for _, y in way) + 60, "up from the glass, over, and down into the pot"
+
+
+def test_two_sockets_never_go_onto_one_pin():
+    m = Map(water())
+    ends = [w.head for ws in m.wires.values() for w in ws if m.places[w.head[0]].kind(w.head[1]) == "post"]
+    assert len(set(ends)) == len(ends) and sum(wiring_words.printed(m, e) == "GND" for e in ends) == 2
+    grounds = [n for n, ws in m.wires.items() if wiring_words.printed(m, ws[0].head) == "GND"]
+    assert len({wiring_words.captions(m, n)[0] for n in grounds}) == 2, "the caption says which GND"
 
 
 def test_a_pin_the_design_does_not_use_is_still_counted():
@@ -425,7 +445,7 @@ def test_a_cable_between_two_parts_is_no_charger():
 
 
 def test_what_nobody_sees_is_bought_too():
-    assert [(name.split(",")[0], many) for name, many in wiring_steps.of(water()).unseen()] == [("Cable for the driver", 1), ("USB charger", 1), ("Jumper wire", 3)]
+    assert [(name.split(",")[0], many) for name, many in wiring_steps.of(water()).unseen()] == [("Cable for the motor driver", 1), ("USB charger", 1), ("Jumper wire", 3)]
 
 
 def test_sockets_in_one_block_take_a_jumper_wire_each():
@@ -598,7 +618,7 @@ def test_the_table_comes_before_the_case_and_water_before_the_plug():
         "Lay the CLUE on the five posts.", "Push both cables through the back.",
         # The pump has a black and a red one too.
         "Black wire of the soil sensor: under the screw marked GND.", "Red wire of the soil sensor: under the screw marked 3V.", "Yellow wire of the soil sensor: under the screw marked 1.",
-        "Plug in USB and let the sensor feel.", "Unplug USB.",  # never a wire on a board with power
+        "Good to know before you plug it in.", "Plug in USB and let the sensor feel.", "Unplug USB.",  # never a wire on a board with power
         "Red pump wire: into 3V MOTOR.", "Black pump wire: into 3V MOTOR.",
         "Put the code on the board.", "Try the pump in a cup of water.", "Unplug USB.",
         "Take the face, its open side towards you.", "Put the boards into the face.",
@@ -607,14 +627,14 @@ def test_the_table_comes_before_the_case_and_water_before_the_plug():
         "Stand your pot on your saucer, and the box and a drinking glass next to it.",
         "Hang the pot clip on the rim of your pot.", "Push the soil sensor through the pot clip into the soil.",
         "Push the soft tube onto the pump, then put the pump into the drinking glass.", "Put the jar lid on the drinking glass.", "Push the other end of the soft tube into the pot clip.",
-        "Fill the drinking glass with water.", "Plug in the other end of the USB cable.",  # a pump never runs dry
+        "Fill the drinking glass with water.", "Watch the first drink.", "Plug in the other end of the USB cable.",  # a pump never runs dry
     ]
     assert [s["wire"] for s in steps if "wire" in s] == [1, 2, 3, 4, 5, 6, 7]
-    assert "No wire may sit under the rim." in steps[15]["more"]
-    assert steps[4]["more"].endswith("Now tighten the other two too.") and steps[8]["more"].startswith("Press the tab of the empty hole")
-    assert steps[15]["use"] == "2.5 mm hex key"
-    assert steps[-1]["more"] == "Wipe up any drops first. Any USB charger will do."
-    assert steps[-2]["more"] == "Lift the jar lid for that. Pour in at most 190 ml. If all of it ever ran out, the saucer would still catch it. The pump must always be under water."
+    assert "No wire may sit under the rim." in steps[16]["more"]
+    assert steps[4]["more"].endswith("Now tighten the other two too.") and steps[9]["more"].startswith("Press the tab of the empty hole")
+    assert steps[16]["use"] == "2.5 mm hex key" and steps[2]["use"] == "Small screwdriver"
+    assert steps[-1]["more"] == "Any USB charger will do." and steps[-2]["more"].startswith("Wipe up any drops first.")
+    assert steps[-3]["more"] == "Lift the jar lid for that. Pour in at most 190 ml. If all of it ever ran out, the saucer would still catch it. Is yours smaller than the one in the picture? Then pour in less. That is enough for about three drinks, so look at the glass now and then. The pump must always be under water."
     # Everything that has to be got is still used by one step, and the CLUE goes in only once.
     assert sum("Adafruit CLUE (4500)" in s["uses"] for s in steps) == 1
 
@@ -629,10 +649,10 @@ def test_a_box_whose_wires_come_out_at_the_front_is_closed_from_behind():
     """What the wires run through isn't always what shuts the box, and nothing goes on a saucer because it touches it."""
     steps = [s for s in front() if s["heading"].isdigit()]
     assert [s["text"] for s in steps if "wire" not in s] == [
-        "Take the face, its open side towards you.", "Put the Brain into the face.", "Close it with the back.", "Put the front on the face, over the opening.",
+        "Get to know the pins: the socket goes on like this.", "Take the face, its open side towards you.", "Put the Brain into the face.", "Close it with the back.", "Put the front on the face, over the opening.",
         "Stand your pot on your saucer, and the box and a drinking glass next to it.", "Hang the clip on the rim of your pot.", "Push the soil sensor through the clip into the soil.",
         "Push the tube onto the pump, then put the pump into the drinking glass.", "Put the jar lid on the drinking glass.",
-        "Lay the pump driver on the jar lid.", "Put the hat on the jar lid, over the pump driver.", "Push the other end of the tube into the clip.", "Fill the drinking glass with water.",
+        "Lay the pump driver on the jar lid.", "Put the hat on the jar lid, over the pump driver.", "Push the other end of the tube into the clip.", "Good to know before you plug it in.", "Fill the drinking glass with water.",
     ]
     # Both pieces only have gaps for the cables, so nobody pushes one through a hole that isn't there.
     said = " ".join(s["text"] + " " + (s.get("more") or "") for s in steps)
@@ -641,6 +661,25 @@ def test_a_box_whose_wires_come_out_at_the_front_is_closed_from_behind():
     uses = [name for s in steps for name in s["uses"]]
     assert "Submersible pump with a meter of tube" in uses  # the list keeps the name the shop has
     assert {"Sensor cable, three wires, 200 mm", "Soil sensor, with a plug"} <= {*next(s for s in steps if "into the soil." in s["text"])["uses"]}
+
+
+def test_a_box_on_a_clip_goes_onto_the_desk_and_never_beside_it():
+    found = built(HERE / "wired" / "clipped", "nudger")
+    steps = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Nudger", str.capitalize, hardware=[], wired=wiring_steps.of(record(HERE / "wired" / "clipped", "nudger")))]
+    at = steps.index("Close it with the lid.")
+    assert steps[at + 1:at + 4] == ["Fasten the clip to the box.", "Clip the box onto the edge of your desk.", "Plug the USB charger into the small board."], steps
+    assert not any("water" in s or "Good to know" in s for s in steps), "nothing here has to do with water"
+
+
+@pytest.mark.parametrize("name", ["plant", "pico"])
+def test_what_somebody_has_to_know_first_draws_in_every_room(name):
+    table = wiring_steps.of(DESIGNS[name]())
+    for size in ((300, 240), (900, 420), (420, 900)):
+        for dark in (False, True):
+            for step in filter(None, (table._know({}), (table._first_pin() or (0, None))[1])):
+                seen = step["pictures"][0][0].pixels(*size, dark, 1.0)
+                assert seen.shape[:2] == size[::-1] and np.ptp(seen[..., :3]) > 100
+    assert (table._first_pin() is None) == (name == "plant"), "a CLUE has screws and no pins"
 
 
 def test_what_lies_in_the_box_is_in_it_before_it_closes():
@@ -687,7 +726,7 @@ def test_the_glass_is_empty_until_somebody_fills_it():
     _, things = instructions._leaves(built(PLANT, "thirsty_plant")["glb_bytes"])
     volume = lambda s: [round(abs(m.volume)) for _, m in s["pictures"][0][0].meshes]  # noqa: E731
     much = next(round(abs(m.volume)) for t in things if t["name"] == "Water" for _, m in t["meshes"])
-    assert [s["text"] for s in steps if isinstance(s["pictures"][0][0], raster.Shot) and much in volume(s)] == ["Fill the drinking glass with water.", "That is the whole thirsty plant."]
+    assert [s["text"] for s in steps if isinstance(s["pictures"][0][0], raster.Shot) and much in volume(s)] == ["Fill the drinking glass with water.", "Watch the first drink.", "That is the whole thirsty plant."]
 
 
 def test_the_free_end_of_a_tube_stands_up_from_the_pump():
@@ -731,13 +770,13 @@ def test_the_screws_from_a_package_are_on_the_list_and_in_their_step():
 
 
 def test_how_full_is_said_on_the_safe_side_or_not_at_all():
-    say = lambda holds, catches: wiring_words.fill({"holds": ["glass", holds], "catches": ["saucer", catches]})  # noqa: E731
-    assert say(187.1, 264.6) == "Pour in at most 190 ml. If all of it ever ran out, the saucer would still catch it."
-    assert say(300, 264.6) == "Pour in at most 260 ml. If all of it ever ran out, the saucer would still catch it."
-    assert say(262, 264) == "Pour in at most 260 ml. If all of it ever ran out, the saucer would still catch it."  # too close to call it full
+    say = lambda holds, catches: wiring_words.fill(Map(DESIGNS["busy"]()), {"pump": "esp", "holds": ["glass", holds], "catches": ["saucer", catches]})  # noqa: E731
+    assert say(187.1, 264.6) == "Pour in at most 190 ml. If all of it ever ran out, the saucer would still catch it. Is yours smaller than the one in the picture? Then pour in less."
+    assert say(300, 264.6) == "Pour in at most 260 ml. If all of it ever ran out, the saucer would still catch it. Is yours smaller than the one in the picture? Then pour in less."
+    assert say(262, 264) == "Pour in at most 260 ml. If all of it ever ran out, the saucer would still catch it. Is yours smaller than the one in the picture? Then pour in less."  # too close to call it full
     dry = copy.deepcopy(DESIGNS["plant"]())
     del dry["water"]
-    assert [step["more"] for step in wiring_steps.of(dry).after()] == ["The pump must always be under water.", "Wipe up any drops first. Any USB charger will do."]
+    assert [step["more"] for step in wiring_steps.of(dry).after()][::2] == ["The pump must always be under water.", "Any USB charger will do."]
     for wrong in ([{"pump": "nobody", "holds": ["glass", 1], "catches": ["saucer", 2]}], [{"pump": "pump", "holds": ["glass", float("nan")], "catches": ["saucer", 2]}], "water"):
         with pytest.raises(ValueError):
             circuit.clean({**DESIGNS["plant"](), "water": wrong})
