@@ -1,3 +1,4 @@
+Changed by nurb on December 28, 2026.
 GCC 7 knows Macs with Intel and PowerPC chips. On an Apple chip nothing says what the host does
 for precompiled headers, so the link fails. The defaults that Linux and others use do.
 --- a/gcc/config/host-darwin.c

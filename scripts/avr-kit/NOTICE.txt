@@ -8,6 +8,8 @@ GMP 6.3.0 (LGPL version 3 or later, or GPL version 2 or later), MPFR 4.2.2 and M
 AVR Libc 2.0.0 with Atmel's and Arduino's changes, and Atmel's descriptions of the chips. Modified BSD license.
 AVRDUDE 8.0, the uploader. GPL version 2 or later.
 
+nurb changed one thing in GCC, on December 28, 2026: it now starts on Apple chips (gcc-2-apple-chips.patch in the sources).
+
 The full license texts are in the folder "licenses". You may use, study, change and pass on these programs under those licenses. They come without any warranty.
 
 The complete source code, with every change and the script that builds this kit, is in the file avr-kit-7.3.0-nurb1-sources.tar at the same place as this kit.
