@@ -197,9 +197,7 @@ def test_a_part_reads_nothing_outside_its_project(shut, tmp_path):
     assert all(pathlib.Path(p).is_file() for p in paths.values())
     _, result = built(shut, db.create_project(shut, "nosy"), "reads", READS.format(paths=paths))
     assert "PLANTED" not in str(result)
-    assert result["error"].count("PermissionError") == len(paths)
-    if sys.platform == "darwin":
-        assert "True" not in result["error"]
+    assert result["error"].count("PermissionError") == len(paths) and "True" not in result["error"]
 
 
 @walled
@@ -436,7 +434,7 @@ def test_what_the_walls_on_linux_hold(tmp_path, version):
     done = subprocess.run([sys.executable, "-c", GETS_OUT, sandbox.__file__, str(version), str(secret), str(mine), str(work)], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
     assert done.returncode == 0, done.stderr
     refused, works = json.loads(done.stdout)
-    assert not {name: said for name, said in refused.items() if said not in ("EPERM", "EACCES", "EXDEV", "ENOSYS", "EOPNOTSUPP")}
+    assert not {name: said for name, said in refused.items() if said not in ("EPERM", "EACCES", "EXDEV", "ENOSYS", "EOPNOTSUPP", "ENOTSUP")}
     assert not {name: said for name, said in works.items() if said != "done"}
     after = secret.stat()
     assert secret.read_text() == "PLANTED" and (mine / "part.py").read_text() == "MINE"

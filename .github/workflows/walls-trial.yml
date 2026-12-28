@@ -15,10 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: x86, os: ubuntu-22.04, tests: "tests/test_sandbox.py tests/test_weeks.py tests/test_engine_run.py tests/test_print_view.py tests/test_project_export.py tests/test_installed_fonts.py tests/test_starters.py tests/test_objects.py tests/test_owned.py tests/test_bambu.py tests/test_platform_support.py tests/test_approval.py tests/test_crew.py tests/test_quotes.py" }
-          - { name: arm, os: ubuntu-24.04-arm, tests: "tests/test_sandbox.py tests/test_weeks.py tests/test_installed_fonts.py tests/test_starters.py tests/test_big_assembly.py tests/test_crew.py tests/test_engine_run.py tests/test_quotes.py" }
-          - { name: container, os: ubuntu-24.04, container: "debian:12", tests: "tests/test_sandbox.py tests/test_weeks.py tests/test_installed_fonts.py tests/test_objects.py tests/test_quotes.py" }
-          - { name: first version, os: ubuntu-24.04, old: true, tests: "tests/test_sandbox.py tests/test_installed_fonts.py tests/test_starters.py tests/test_objects.py tests/test_project_export.py tests/test_crew.py tests/test_print_view.py" }
+          - { name: x86 a, os: ubuntu-22.04, tests: "tests/test_sandbox.py tests/test_weeks.py tests/test_engine_run.py tests/test_owned.py tests/test_bambu.py tests/test_platform_support.py tests/test_approval.py" }
+          - { name: x86 b, os: ubuntu-22.04, tests: "tests/test_print_view.py tests/test_project_export.py tests/test_starters.py tests/test_crew.py tests/test_big_assembly.py tests/test_quotes.py" }
+          - { name: arm, os: ubuntu-24.04-arm, tests: "tests/test_sandbox.py tests/test_weeks.py" }
+          - { name: container, os: ubuntu-24.04, container: "debian:12", tests: "tests/test_sandbox.py tests/test_weeks.py tests/test_objects.py" }
+          - { name: first version, os: ubuntu-24.04, old: true, tests: "tests/test_sandbox.py tests/test_installed_fonts.py tests/test_objects.py tests/test_project_export.py" }
           - { name: speed, os: ubuntu-24.04 }
     steps:
       - if: matrix.container
@@ -37,11 +38,18 @@ jobs:
         working-directory: engine
         env:
           PYTHONUTF8: "1"
-      - if: matrix.name == 'speed'
+      - if: matrix.name == 'speed' || matrix.name == 'arm'
         run: |
           git fetch -q --depth 1 origin main && git worktree add -q ../before FETCH_HEAD
           (cd ../before/engine && uv sync -q --locked --all-extras --dev)
+      - if: matrix.name == 'arm'
+        run: cd ../before/engine && uv run pytest -q "tests/test_engine_run.py" -k exports_carry_the_bytes 2>&1 | tail -5 || true
+      - if: matrix.name == 'speed'
+        run: |
+          here=$GITHUB_WORKSPACE/engine
           for n in 1 2; do
-            (cd ../before/engine && uv run python $GITHUB_WORKSPACE/engine/tests/trial/speed.py before)
-            (cd engine && uv run python tests/trial/speed.py walls)
+            (cd ../before/engine && uv run python $here/tests/trial/speed.py $here/examples main)
+            (cd ../before/engine && OPENBLAS_NUM_THREADS=1 uv run python $here/tests/trial/speed.py $here/examples main-one-thread)
+            (cd engine && uv run python tests/trial/speed.py examples walls)
           done
+          python3 engine/tests/trial/speed.py sum

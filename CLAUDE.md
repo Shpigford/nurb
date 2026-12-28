@@ -101,7 +101,7 @@ A release is a version bump merged to main: `uv version X.Y.Z` in `engine/`, plu
 ```
 engine/src/nurb/registry.py      @part, signature introspection
 engine/src/nurb/builder.py       load, build, tessellate, GLB
-engine/src/nurb/sandbox.py       the macOS walls around the build worker: closed by default, so a part reads nurb, the system and its own project, and nothing else
+engine/src/nurb/sandbox.py       the walls around the build worker on macOS and Linux: closed by default, so a part reads nurb, the system and its own project, and nothing else. `walled()` is the one place that says whether there are any
 engine/src/nurb/answers.py       what the serve takes from that worker, which part code may be speaking for: plain values, never objects, programs or paths
 engine/src/nurb/checks.py        printability rules, convexity, Finding/Context, variants
 engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbers
@@ -147,7 +147,7 @@ engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws
 engine/src/nurb/quotes.py        every number of a bought thing against the words its source quotes, and those words against the page
 engine/src/nurb/pages.py         opens those pages after a build: only links written or approved on this computer, only public https; page_text.py reads what came back in a process of its own
 engine/src/nurb/weeks.py         a pretend week for a board's program: what is on its pins, whose program may run, the cases in the background, and the sentence, which only says what happened
-engine/src/nurb/week_run.py      one such week, in a process of its own with nothing of nurb's in it: the pretend board, the soil and the power cuts. `sandbox.confine_alone` is its wall on a Mac
+engine/src/nurb/week_run.py      one such week, in a process of its own with nothing of nurb's in it: the pretend board, the soil and the power cuts. `sandbox.confine_alone` is its wall on macOS and Linux
 engine/src/nurb/week_watch.py    the eye on that process's memory, in a process of its own, for a Mac whose system holds no limit itself; only this computer's own programs run there
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
 engine/src/nurb/inplace.py       print_in_place(), for the bodies of a part and for a whole assembly: the one object it prints as, and the checks for that print

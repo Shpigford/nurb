@@ -136,6 +136,8 @@ def confine(read, write):
         read = [*read, *_fonts()]
         _confine_linux([*engine(), *LINUX, *DEVICES, *read], [*write, "/dev/null"])
         _open = tuple(os.path.realpath(p) for p in (*engine(), *LINUX, *DEVICES, *read, *write))
+        for name in ("exists", "isfile", "isdir"):
+            setattr(os.path, name, _as_on_a_mac(getattr(os.path, name)))
     if sys.platform != "darwin":
         return
     lib = ctypes.CDLL("/usr/lib/libSystem.dylib")
@@ -316,7 +318,7 @@ def _only():
     return _filter([*(line for name in ENOUGH for line in _on(name, (_RETURN, 0, 0, _ALLOW))), *_own("tgkill"), *_own("prlimit64", 0)], _ERRNO | errno.EPERM)
 
 
-def _alone_for_good():
+def _no_new_rights():
     """No program this one could start gets more than it has. Without that promise the kernel takes no rules from it."""
     if ctypes.CDLL(None).prctl(38, 1, 0, 0, 0) != 0:
         raise OSError("Linux would not wall the program in")
@@ -327,10 +329,22 @@ def _seccomp(lines):
     class Program(ctypes.Structure):
         _fields_ = [("length", ctypes.c_ushort), ("lines", ctypes.c_char_p)]
 
-    _alone_for_good()
+    _no_new_rights()
     # On every thread, and without the brake some kernels put on a filtered program.
     if _call("seccomp", 1, 1 | 4, ctypes.byref(Program(len(lines) // 8, lines))) != 0:
         raise OSError(ctypes.get_errno(), "Linux would not hold the program to its calls")
+
+
+def _as_on_a_mac(asks):
+    """Seatbelt says that a closed file isn't there, and Landlock only refuses to open it. Many libraries look first, and the
+    kernel makes an empty shape of a STEP file it can't open, without a word."""
+    def answer(path):
+        if not isinstance(path, int) and closed(path):
+            real = os.path.realpath(path)
+            if not any(p.startswith(real.rstrip(os.sep) + os.sep) for p in _open):  # a folder above an open one is there
+                return False
+        return asks(path)
+    return answer
 
 
 def _confine_linux(read, write):
@@ -358,7 +372,7 @@ def _confine_linux(read, write):
                         raise OSError(ctypes.get_errno(), "Linux would not open the walls for the project")
                 finally:
                     os.close(folder)
-        _alone_for_good()
+        _no_new_rights()
         if _call("landlock_restrict_self", rules, 0) != 0:
             raise OSError(ctypes.get_errno(), "Linux would not put the walls up")
     finally:
