@@ -11,6 +11,8 @@ board. All of it is seen from above, x to the right and y up, with the USB plug 
 OPEN is the one switch for all of it.
 """
 
+import functools
+import json
 import math
 from dataclasses import dataclass
 
@@ -26,9 +28,11 @@ HEAD = 3.2  # from the middle of a screw to where something else may begin
 OVER = footprints.SOCKET + footprints.SPACER  # from the board to the underside of the Pico
 LEFT, BELOW = 1.0, INSET + HEAD  # where the Pico begins: its plug at the edge, and room for the screws below it
 MOST = 150.0
-EDGE, GAP, BETWEEN = 1.0, 0.8, 2.0
+EDGE, GAP, BETWEEN = 1.0, 0.8, 1.2
+FRAME = 0.6  # from the words of a place to the thin line round it all, which keeps two names side by side apart
+ARROW = LEFT + 2.5, LEFT + 5.5  # from its tip to its end, beside "USB here"
 NAMES = 2.2  # the names of pins, turned, because lying they would have to be half as large
-TITLES = (4.0, 3.5, 3.0, 2.6, 2.2)  # the largest that fits
+TITLES = (3.2, 2.8, 2.4, 2.2)  # the largest that fits
 CAPITAL, BELOW_LINE = 0.73, 0.21  # of the size of a letter
 
 
@@ -57,6 +61,7 @@ class Laid:
     words: tuple
     no_copper: tuple
     module: tuple  # (x, y, wide, high) of the Pico over it
+    frames: tuple = ()  # (x, y, wide, high) round each place, with its word and its pins inside
 
 
 def size_ok(size):
@@ -86,8 +91,8 @@ def lay(size, module, rows):
     names = max((canvas.wide(label, NAMES) for row in rows for _, label, _ in row["pins"]), default=0)
 
     def needs(title):
-        across = sum(max(wide[n], canvas.wide(row["title"], title)) + BETWEEN for n, row in enumerate(rows)) - BETWEEN
-        up = free + GAP + names + GAP + footprints.APART + GAP + (CAPITAL + BELOW_LINE) * title + EDGE + footprints.GRID
+        across = sum(max(wide[n], canvas.wide(row["title"], title)) + 2 * FRAME + BETWEEN for n, row in enumerate(rows)) - BETWEEN
+        up = free + GAP + 2 * FRAME + names + GAP + footprints.APART + GAP + (CAPITAL + BELOW_LINE) * title + EDGE + footprints.GRID
         return max(across + w - (right - left), LEFT + long + 0.5), up
 
     title = next((one for one in TITLES if all(a <= b + 1e-6 for a, b in zip(needs(one), (w, h)))), None)
@@ -97,11 +102,11 @@ def lay(size, module, rows):
 
     grid = footprints.GRID
     on = lambda v, start: round(start + math.floor((v - start) / grid + 1e-6) * grid, 3)  # noqa: E731
-    line = on(h - EDGE - (CAPITAL + BELOW_LINE) * title - GAP - footprints.APART / 2, holes[0].at[1])
+    line = on(h - EDGE - (CAPITAL + BELOW_LINE) * title - GAP - FRAME - footprints.APART / 2, holes[0].at[1])
     first = {hole.name: hole.at[0] for hole in reversed(holes)}
     wants = {n: [first[to] for _, _, to in row["pins"] if to in first] for n, row in enumerate(rows)}
     wants = {n: sum(at) / len(at) if at else w / 2 for n, at in wants.items()}
-    order, at, room = sorted(wants, key=lambda n: (wants[n], n)), {}, {n: max(wide[n], canvas.wide(rows[n]["title"], title)) for n in wide}
+    order, at, room = sorted(wants, key=lambda n: (wants[n], n)), {}, {n: max(wide[n], canvas.wide(rows[n]["title"], title)) + 2 * FRAME for n in wide}
     x = left
     for n in order:  # each as near its pins as the one before it lets it
         at[n] = max(x, wants[n] - room[n] / 2)
@@ -110,21 +115,109 @@ def lay(size, module, rows):
     for n in reversed(order):
         at[n] = min(at[n], x - room[n])
         x = at[n] - BETWEEN
-    words = [
-        Word("< USB", (LEFT + 9, BELOW + deep / 2), 3.0), Word(_short(kind), (LEFT + long / 2, BELOW + deep / 2), 4.0),
-    ]
+    words, frames = [Word("USB here", (ARROW[0] + 9.5, BELOW + deep / 2), 2.6), Word(_short(kind), (LEFT + long / 2 + 4, BELOW + deep / 2), 4.0)], []
     for n, row in enumerate(rows):
         middle = at[n] + room[n] / 2
         for pad, (pin, label, _) in zip(footprints.row([pin for pin, _, _ in row["pins"]]).pads, row["pins"]):
             x = on(middle - wide[n] / 2 + pad.at[0] + grid / 2, holes[0].at[0])
             holes.append(Hole(row["called"], pin, label, (x, line)))
             words.append(Word(label, (x, line - footprints.APART / 2 - GAP - canvas.wide(label, NAMES) / 2), NAMES, turned=True))
+        low, high = line - footprints.APART / 2 - GAP - names - FRAME, line + footprints.APART / 2 + GAP + (CAPITAL + BELOW_LINE) * title + FRAME
+        frames.append((round(at[n], 3), round(low, 3), round(room[n], 3), round(high - low, 3)))
         words.append(Word(row["title"], (middle, line + footprints.APART / 2 + GAP + (BELOW_LINE + CAPITAL / 2) * title), title))
     no_copper = []
     for x, y, a, b in under.no_copper:
         (x1, y1), (x0, y0) = turned(x + a, y), turned(x, y + b)
         no_copper.append((x0, y0, round(x1 - x0, 3), round(y1 - y0, 3)))
-    return Laid((w, h), tuple(holes), screws((w, h)), tuple(words), tuple(no_copper), (LEFT, BELOW, long, deep))
+    return Laid((w, h), tuple(holes), screws((w, h)), tuple(words), tuple(no_copper), (LEFT, BELOW, long, deep), tuple(frames))
+
+
+# ---- the whole board, from the record of a design
+
+
+@dataclass(frozen=True)
+class Made:
+    laid: Laid
+    module: str
+    traces: tuple
+    vias: tuple
+
+
+class Refused(ValueError):
+    """Why there is no board: `size` is one that would do, or None when the wires have to stay."""
+
+    def __init__(self, why, size=None):
+        super().__init__(why)
+        self.size = size
+
+
+STRONG = 100  # mA: what asks for more than this, if only as it starts, gets a ground of its own
+
+
+def loud(record):
+    """The rows whose thing drinks a lot of current, or switches something that does: {what it is called: mA while it runs}."""
+    own = record["own_board"]
+    shut, near = {"board", own["module"]}, {}
+    for join in record["joins"]:
+        for (a, _), (b, _) in join["pairs"]:
+            near.setdefault(a, set()).add(b)
+            near.setdefault(b, set()).add(a)
+    out = {}
+    for row in own["rows"]:
+        behind, todo = set(), [row["called"]]
+        while todo:
+            if (one := todo.pop()) not in behind and one not in shut:
+                behind.add(one)
+                todo += near.get(one, ())
+        pins = [it for one in behind for it in record["devices"][one]["pins"].values()]
+        takes = sum(it.get("takes", 0) for it in pins if it["does"] == "need")
+        if any(record["devices"][one].get("motor") for one in behind) or any(it["does"] in ("switch", "bridge") for it in pins) or max((it.get("peak", it.get("takes", 0)) for it in pins), default=0) >= STRONG:
+            out[row["called"]] = takes
+    return out
+
+
+def made(record):
+    """The board of a design as `Made`, or `Refused`. The same record gives the same board, and it is worked out once."""
+    own = record["own_board"]
+    kind = record["devices"][own["module"]]["runs"]
+    return _made(tuple(own["size"]), (own["module"], kind), json.dumps(own["rows"]), tuple(sorted(loud(record).items())))
+
+
+@functools.lru_cache(maxsize=16)
+def _tried(size, module, rows, strong):
+    from . import board_traces
+
+    rows, strong = json.loads(rows), dict(strong)
+    laid = lay(size, module, rows)
+    return Made(laid, module[0], *map(tuple, board_traces.route(laid, board_traces.links(laid, rows, strong, module[0]))))
+
+
+@functools.lru_cache(maxsize=16)
+def _why_not(size, module, rows, strong):
+    from . import board_traces
+
+    said = {row["called"]: row["title"] for row in json.loads(rows)}
+    if (much := sum(dict(strong).values())) > board_traces.CARRIES:
+        return Refused(f"{much:g} mA would go over this board, and its traces carry {board_traces.CARRIES}. What needs that much keeps its wires")
+    try:
+        _tried(size, module, rows, strong)
+    except board_traces.NoWay as no:
+        for more in (5, 10, 15, 20, 30):
+            for larger in ((size[0], size[1] + more), (size[0] + more, size[1]), (size[0] + more, size[1] + more)):
+                if max(larger) <= MOST:
+                    try:
+                        _tried(larger, module, rows, strong)
+                        return Refused(f"this doesn't fit on two layers: there is no way left for {said[no.part]}. It does with size=({larger[0]:g}, {larger[1]:g})", larger)
+                    except (board_traces.NoWay, ValueError):
+                        continue
+        return Refused(f"this doesn't fit on two layers: there is no way left for {said[no.part]}, on a larger board either. Move its signal to a pin of the Pico that lies nearer, or leave it out of own_board(), and its wires stay")
+    return None
+
+
+def _made(*what):
+    if no := _why_not(*what):
+        raise no
+    return _tried(*what)
 
 
 def _short(kind):
