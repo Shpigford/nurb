@@ -111,6 +111,11 @@ def test_drawing_ticket_bound_to_message(home):
         assert json.loads(post(route+"/drawing", body)[2])["sizes"][0]["value_mm"] == 12.7
         with pytest.raises(urllib.error.HTTPError):
             post(route+"/drawing", body)
+        # A size names the page it has in its PDF, not its place among the pages that were read.
+        message = json.loads(post(route + "/messages", dict(role="user", files=["part.pdf"]))[2])
+        render = json.loads(post(route+"/drawing", dict(id=message["id"], files=[drawing()], numbers=[4, 6]))[2])
+        sizes = json.loads(post(route+"/drawing", dict(id=message["id"], ticket=render["ticket"], rows=[BORE]))[2])["sizes"]
+        assert sizes[0]["page"] == 6
 
 
 def test_conflict_followup_only_reaches_the_next_reply_in_the_same_chat(home):

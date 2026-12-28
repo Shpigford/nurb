@@ -1403,6 +1403,14 @@ fn readable_copy(path: &std::path::Path, name: &str) -> Result<PathBuf, String> 
     Ok(copy)
 }
 
+/// A picture nurb made, kept where an attachment's copy goes, so that it can be sent as one.
+pub(crate) fn keep_picture(name: &str, data: &[u8]) -> Result<String, String> {
+    let plain: String = name.chars().map(|c| if c.is_alphanumeric() || ".-_".contains(c) { c } else { '-' }).collect();
+    let path = attachment_dir(name)?.join(plain);
+    std::fs::write(&path, data).map_err(|e| format!("cannot keep {name}: {e}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 fn attachment_dir(name: &str) -> Result<PathBuf, String> {
     let dir = std::env::temp_dir().join(format!("nurb-attach-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot read {name}: {e}"))?;
