@@ -115,3 +115,28 @@ def test_a_board_without_a_way_says_what_would_do(desk, monkeypatch):
 
 
 real = own_board.made
+
+
+def test_after_the_mail_somebody_solders_and_plugs_in(monkeypatch):
+    from nurb import wiring_steps
+
+    monkeypatch.setattr(own_board, "OPEN", True)
+    table = wiring_steps.Table(record(size=(60, 46)))
+    steps = table.before({})
+    said = [step["text"] for step in steps]
+    assert said[:6] == [
+        "Order your board.", "Push the Pico into its sockets, then set it on the board.", "Turn it over and solder the two long rows.", "Put in the six pins and solder them.",
+        "Push the plug of the cable for the motor driver into the motor driver.", "Plug in the soil sensor and the motor driver."]
+    assert [step.get("joints") for step in steps[:4]] == [None, None, 40, 6] and steps[1]["arrived"]
+    assert "Is red not in the middle of the plug of the soil sensor? Stop" in steps[5]["more"]
+    assert said.index("Plug in USB and let the sensor feel.") > 5, "nothing gets power before it is plugged in"
+    # The list says the colors as they lie beside each other on the board.
+    soil, pump = (next(group for group in table.rows() if group["title"] == title) for title in ("Soil sensor, at Soil", "Motor driver, at Pump"))
+    assert [(row["name"], row["to"]) for row in soil["rows"]] == [("Black", "GND"), ("Red", "3V3"), ("Blue", "AOUT")]
+    assert [(row["name"], row["to"]) for row in pump["rows"]] == [("Black", "GND"), ("Red", "5V"), ("White", "SIG")]
+    # Every picture has the board in its company's color.
+    for step in steps[1:4] + steps[5:6]:
+        shot = step["pictures"][0][0]
+        for size in ((670, 640), (360, 420), (720, 380)):
+            green, purple = shot.pixels(*size), shot.painted("purple", "Thirsty plant", 2).pixels(*size)
+            assert green.shape == (2 * size[1], 2 * size[0], 4) and (green != purple).any()

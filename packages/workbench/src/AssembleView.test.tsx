@@ -230,3 +230,22 @@ it("shows what to check before buying in words alone, since there is no picture 
   expect(await screen.findByText("Look on the package for the current.")).toBeInTheDocument()
   expect(screen.getByText("Round magnets: The box is heavy enough.")).toBeInTheDocument()
 })
+
+it("shows no wire of a board that isn't soldered yet, and none as done", async () => {
+  steps = [
+    { ...step("1", "Order your board."), board: true }, { ...step("2", "Push the Pico into its sockets."), arrived: true }, { ...step("3", "Solder the pins."), joints: 6 },
+    { ...step("4", "Plug in the soil sensor."), wires: [3, 4] }, { ...step("5", "Red pump wire."), wire: 7 },
+  ]
+  const rows = [3, 4, 7].map((n) => ({ n, colors: ["#000000"], edge: "#000000", name: `Wire ${n}`, to: "GND" }))
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ title: "Box", steps, wires: [{ title: "Soil sensor, at Soil", rows }], needs: { pieces: [{ name: "Body", count: 1 }], things: [] } })))
+  render(view())
+  await screen.findByText(/Order your board/)
+  for (const said of [/Push the Pico/, /Solder the pins/]) {
+    await userEvent.keyboard("{ArrowRight}")
+    screen.getByText(said)
+    expect(screen.queryByText("Wire 3")).toBeNull()
+  }
+  await userEvent.keyboard("{ArrowRight}")
+  expect(screen.getByText("Wire 3")).toBeInTheDocument()
+  expect(marked()).toHaveLength(2)
+})

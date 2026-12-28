@@ -177,6 +177,12 @@ def loud(record):
     return out
 
 
+def laid(record):
+    """Where everything lies on it, also when no way was found for its traces."""
+    own = record["own_board"]
+    return lay(own["size"], (own["module"], record["devices"][own["module"]]["runs"]), own["rows"])
+
+
 def made(record):
     """The board of a design as `Made`, or `Refused`. The same record gives the same board, and it is worked out once."""
     own = record["own_board"]

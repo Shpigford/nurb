@@ -76,6 +76,8 @@ BLOCKS = {
     "Capacitive soil sensor with its cable, DFRobot SEN0193": (("GND", "VCC", "AOUT"), "https://dfimg.dfrobot.com/wiki/17627/SEN0193_capacitive-soil-moisture-sensor_schematics_1.0.pdf", "https://media.digikey.com/pdf/Data%20Sheets/DFRobot%20PDFs/DFR0502_Web.pdf"),
     "Micro servo, TowerPro SG92R (169)": (("brown", "red", "orange"), "https://protosupplies.com/product/servo-motor-micro-sg92r/", "https://learn.sparkfun.com/tutorials/hobby-servo-tutorial/all"),
 }
+# The wires of a block that aren't named after their color, as its maker's own photos show them.
+COLORS = {"Capacitive soil sensor with its cable, DFRobot SEN0193": {"GND": "black", "VCC": "red", "AOUT": "blue"}}
 # The cables that end in single sockets, each with a color of its own. Their colors were read at the maker's cable and at the part they go into.
 CABLES = ("Cable for the motor driver, JST PH 3-pin to female sockets (3894)",)
 

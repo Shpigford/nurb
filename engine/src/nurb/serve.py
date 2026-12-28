@@ -28,8 +28,8 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 
-from . import bambu, board_files, board_link, board_online, board_orders, board_page, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, others, owned, pages, pdfium, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
+from . import bambu, board_files, board_link, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, others, own_board, owned, pages, pdfium, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
@@ -3680,7 +3680,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare", "board") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare", "board", "arrived") if step.get(k)},
                 **({"wires": step["wires"]} if "wires" in step else {}),
                 **({"try": step["try"]} if "try" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
@@ -3721,7 +3721,20 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # One of the wiring lays itself out for the room it gets, and its words stay readable in it.
             width, height = _asked_size(request)
         bare = bool(step.get("draws")) and big and request.query_params.get("bare") == "1"
-        key = params["run_id"], params["step"], params["picture"], dark, width, height, bare
+        shot, look = step["pictures"][params["picture"]][0] if big else None, None
+        if hasattr(shot, "painted"):
+            # A board of their own looks like the one they ordered: in its company's color, with its name and number.
+            def name(conn):
+                part = _part_row(conn, params["part_id"])
+                try:
+                    return project_files.titled(part), board_orders.state(conn, part["id"], shot.record)["number"]
+                except own_board.Refused:
+                    return project_files.titled(part), 1
+
+            color = request.query_params.get("board")
+            look = color if color in board_picture.COLORS else "green", *await query(name)
+            step = {**step, "pictures": [(shot.painted(*look), None, "") if n == params["picture"] else one for n, one in enumerate(step["pictures"])]}
+        key = params["run_id"], params["step"], params["picture"], dark, width, height, bare, look
         async with one_picture:  # the page asks for the next ones ahead, and may ask for one twice
             body = step_pictures.get(key)
             if body is None and await request.is_disconnected():
