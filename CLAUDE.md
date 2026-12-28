@@ -191,6 +191,7 @@ engine/src/nurb/board_link.py    the board on the desk: its state for the page, 
 engine/src/nurb/board_story.py   what a board told lately: the curve, the last things that happened, and the two that nurb writes in the chat
 engine/src/nurb/own_words.py     a project's own sentences for what its board says, from runs(): what they may be, and their numbers filled in; shown as the project's words and never as nurb's
 engine/src/nurb/board_bench.py   testing one wire on the real board: nurb's own lines, a motor for a second at most, a servo held at its arm's angle while a person puts the arm on, and what a reading means
+engine/src/nurb/private_line.py  the line from the app to the engine it started, for what only a person may do: what a press would do, a ticket for exactly that, and the words somebody typed for it; no route, tool or page has another way to it
 engine/src/nurb/progress.py      what the engine is busy with, piece by piece, for a page that waits
 engine/src/nurb/built_parts.py   the parts an assembly places, kept on disk as built with their triangles and findings, so a cold engine starts warm
 engine/src/nurb/crew.py          the helper processes that make an assembly's missing parts side by side, and how little of the computer they take
@@ -234,6 +235,8 @@ engine/tests/                    rules and examples, both cases per rule
 ```
 
 The phone's side of the desktop is `desktop/src-tauri/src/phone/`, in Rust with no window involved, and `relay/PROTOCOL.md` is the contract it shares with `relay/` and `ios/`. A phone may ask only for what `ops.rs` lists, and no operation takes a path. A paired computer may also ask for `http` and `ws.open`, which reach the whole engine: that is how one computer uses another one's engine (`phone/client.rs`, `docs/remote-engine/`). `ios/bin/e2e` runs all three together against a scratch library, and `/release-ios` ships the phone app on its own version.
+
+What only a person may say yes to, or may type without anybody else reading it, goes through the app's own small window (`private_window.rs`, `private.html`) and over the private line (`private_line.rs`, `private_line.py`) to the engine this app started. The window shows what the engine says a press would do, never what a page says, and its page imports nothing of the app's page. A new one is a pair of functions in `serve.PRIVATE`. In a browser, on a phone and with another computer's engine there is no such line, so there the page says where to do it.
 
 A SpaceMouse is read by the desktop shell (`desktop/src-tauri/src/spacemouse.rs`) as plain HID, and on a Mac also from 3Dconnexion's own software over its local socket (`spacemouse/driver.rs`), because that software keeps the device to itself. Nothing of the maker's ships, and the app takes no entitlement for it. What the cap does to the camera is in one place, `packages/ui/src/viewer/spaceMouse.ts`, through the same `PartControls` as the mouse. Without a device, `front:true` on the debug hook has nurb listen from the background, `eval:` can emit `spacemouse`, and `NURB_SPACEMOUSE_HOST` points a debug build at a stand-in server.
 
