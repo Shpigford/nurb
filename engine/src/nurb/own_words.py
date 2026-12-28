@@ -41,7 +41,7 @@ def fault(says, numbers):
             return f"{state!r} is no state a program prints"
         # The names of numbers may have a line in them, and words may not.
         bare = SLOT.sub("", sentence) if isinstance(sentence, str) else ""
-        if why := _fault(sentence and bare + "." * (len(sentence) - len(bare)), LONG):
+        if why := _fault(sentence and bare + "." * (len(sentence) - len(bare)) if isinstance(sentence, str) else None, LONG):
             return f"the sentence for {state!r} {why}"
         if "{" in bare or "}" in bare or not all(NAME.fullmatch(name) for name in SLOT.findall(sentence)):
             return f"the sentence for {state!r}: a number is its name in the program's line, like {{barks}}"

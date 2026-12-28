@@ -225,16 +225,16 @@ export const waters = (circuit: Circuit) =>
 const learns = (circuit: Circuit) => waters(circuit) && (circuit.devices.some((d) => d.runs?.startsWith("clue")) || circuit.programs.some(({ signals }) => "button_b" in signals))
 
 const has = (what: object, name: string) => Object.prototype.hasOwnProperty.call(what, name)
-const UNITS: Record<string, string> = { c: "°C", f: "°F", cm: "cm", mm: "mm", lux: "lux", percent: "%", volts: "V" }
-const ALONE: Record<string, string> = { cm: "Distance", mm: "Distance", lux: "Light" }
+const UNITS = new Map([["c", "°C"], ["f", "°F"], ["cm", "cm"], ["mm", "mm"], ["lux", "lux"], ["percent", "%"], ["volts", "V"]])
+const ALONE = new Map([["cm", "Distance"], ["mm", "Distance"], ["lux", "Light"]])
 
 /** What a number in the program's line is called, and the number with its unit when the name ends in one: "temp_c" is Temp, in °C. */
 export function measured(name: string, value = "", circuit?: Circuit): { name: string; value: string } {
   const given = circuit?.programs[0]?.numbers
   if (given && has(given, name)) return { name: given[name][0], value: `${value.replace("-", "−")} ${given[name][1] ?? ""}`.trim() }
   const parts = name.split("_")
-  const unit = parts.length > 1 || ALONE[name] ? UNITS[parts.at(-1)!] : undefined
-  const said = ALONE[name] ?? (unit ? parts.slice(0, -1) : parts).join(" ")
+  const unit = parts.length > 1 || ALONE.has(name) ? UNITS.get(parts.at(-1)!) : undefined
+  const said = ALONE.get(name) ?? ((unit ? parts.slice(0, -1) : parts).join(" ").trim() || name)
   return { name: said[0].toUpperCase() + said.slice(1), value: unit ? `${value.replace("-", "−")} ${unit}` : value.replace("-", "−") }
 }
 
