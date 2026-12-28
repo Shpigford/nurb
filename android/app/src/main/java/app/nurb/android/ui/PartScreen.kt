@@ -33,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -130,7 +131,8 @@ private fun Stage(model: NurbModel, part: Part?, onViewer: (PartViewer) -> Unit)
     var attempt by remember { mutableIntStateOf(0) }
     // The viewer starts below the top bar so the part's name never sits on the model; its clear color is the stage, so the seam is invisible.
     AndroidView({ context -> PartViewer(context).also { viewer = it; onViewer(it); if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) it.onResume() } },
-        Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp, bottom = 24.dp))
+        // Android 9 makes room for the 3D view by erasing everything it may draw on, the part's name included, unless it is clipped.
+        Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp, bottom = 24.dp).clipToBounds())
     DisposableEffect(viewer, lifecycle) {
         val watch = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) viewer?.onResume() else if (event == Lifecycle.Event.ON_PAUSE) viewer?.onPause() }
         lifecycle.addObserver(watch)
