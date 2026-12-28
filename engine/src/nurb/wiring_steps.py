@@ -287,7 +287,8 @@ class Table:
                 goes.setdefault(other, []).append(n)
         out[goes[own["module"]][0]] = goes[own["module"]], board_solder.after_the_mail(self.record)
         holes = own_board.laid(self.record).holes
-        rows = sorted(own["rows"], key=lambda row: min(hole.at[0] for hole in holes if hole.part == row["called"]))
+        # What has no plug is soldered in wire by wire, like any other wire.
+        rows = sorted((row for row in own["rows"] if "solder" not in row), key=lambda row: min(hole.at[0] for hole in holes if hole.part == row["called"]))
         for k in range(0, len(rows), 2):
             two = rows[k:k + 2]
             numbers = sorted(n for row in two for n in goes[row["called"]])

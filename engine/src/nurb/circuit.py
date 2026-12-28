@@ -222,7 +222,7 @@ def clean(record):
 
         need(isinstance(own, dict) and own.get("module") in devices and devices[own["module"]].get("runs") in own_board.footprints.MODULES and "board" in devices)
         need(isinstance(own.get("rows"), list) and 0 < len(own["rows"]) <= 40 and isinstance(own.get("wires"), list) and len(own["wires"]) <= MOST_PINS)
-        rows = [{"called": called(row.get("called")), "title": text(row.get("title"), 60), "pins": [[text(p, 60), text(label, 60), to if to is None else text(to, 60)] for p, label, to in row["pins"]]} for row in own["rows"]]
+        rows = [{"called": called(row.get("called")), "title": text(row.get("title"), 60), "pins": [[text(p, 60), text(label, 60), to if to is None else text(to, 60)] for p, label, to in row["pins"]], **({"solder": True} if row.get("solder") is True else {})} for row in own["rows"]]
         need(all(row["called"] in devices and row["pins"] for row in rows))
         wires = [[end(a), end(b)] for a, b in map(pair, own["wires"])]
         own_board.lay(own.get("size"), (own["module"], devices[own["module"]]["runs"]), rows)  # raises when it can't be
@@ -634,6 +634,8 @@ def shared(record):
 
 def supplies(record):
     """{name: count} of what soldering uses up: the wire by its color and how much of it, the solder, and the tube over a joint in the open."""
+    from . import own_board
+
     joins = [join for join in record["joins"] if soldered(record, join)]
     long = {}
     for join in joins:
@@ -642,13 +644,15 @@ def supplies(record):
     for _, ns in shared(record):
         long.setdefault(record["joins"][ns[0] - 1]["color"], []).append(TAIL)
     out = {f"{HOOKUP}, {color}" + ("" if None in mm else f", {math.ceil(sum(mm) / 50) * 5} cm"): 1 for color, mm in long.items()}
-    own = footprints.bought([len(row["pins"]) for row in record["own_board"]["rows"]]) if "own_board" in record else {}
+    own = footprints.bought(own_board.pins(record)) if "own_board" in record else {}
     return {**out, **own, **({SOLDER: 1} if joins or own else {}), **({SHRINK: 1} if shared(record) or any(spliced(record, join) for join in joins) else {})}
 
 
 def rows_to_buy(record):
     """The same as rows of the shopping list. The strip of pins says what is snapped off it, so a page can count it for five too."""
-    snap = [len(row["pins"]) for row in record["own_board"]["rows"]] if "own_board" in record else []
+    from . import own_board
+
+    snap = own_board.pins(record) if "own_board" in record else []
     return [{"how": "bought", "name": name, "count": count, **({"snap": snap} if name == footprints.PINS else {})} for name, count in supplies(record).items()]
 
 
