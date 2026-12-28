@@ -69,6 +69,8 @@ def test_pictures_and_pages_go_round_together(monkeypatch):
     raster.render(faced, 64, 48, view="under")
     assert seen == [[0.7, -0.75, 0.6], [-0.7, 0.75, 0.6], [0.7, -0.75, -0.6]]
     assert mcp_server._hidden_note(faced) == {} == mcp_server._hidden_note(None)
+    nothing = trimesh.exchange.gltf.export_glb(trimesh.Scene())
+    assert mcp_server._hidden_note(nothing) == {} and instructions._eyes(nothing) is instructions.CORNERS, "an empty design is saved like any other"
     assert facing.of(design(-20, clear=True), raster.VIEW)[0].tolist() == raster.VIEW.tolist(), "one looks through glass"
 
 

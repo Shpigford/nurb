@@ -59,9 +59,12 @@ def seen(own, others, view):
 
 def of(glb_bytes, view):
     """`seen` for a finished build, with everything around it that isn't see-through."""
-    from .raster import _split
+    from .raster import Unrenderable, _split
 
-    mesh, ghost = _split(glb_bytes, True)
+    try:
+        mesh, ghost = _split(glb_bytes, True)
+    except Unrenderable:  # a design with nothing in it hides behind nothing
+        return np.asarray(view, dtype=float), 1.0
     around = mesh.metadata.get("around", np.zeros(len(mesh.faces), dtype=bool))
     others = mesh.triangles[around] if ghost is None else np.concatenate([mesh.triangles[around], ghost.triangles])
     if around.all() or not len(others):
