@@ -982,6 +982,10 @@ def picture(step, n, width, height, dark=False, bare=False):
     return raster.pointed_out(*glb, view, width, height, dark=dark)
 
 
+class Nothing(ValueError):
+    """A design that has no steps, and needs none."""
+
+
 def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, bladed=None, routed=None, wired=None):
     """Flat-pack instructions from a build alone, as [{heading, text, pictures, hardware}]
     in `document.page`'s own terms: a page of every part and how many, a
@@ -1004,7 +1008,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     `wiring_steps.of`: its wires go in before the case, each a step with `more` to say and the number of its `wire`."""
     leaves, things = _leaves(glb_bytes)
     if not leaves:
-        raise ValueError("there is nothing here to put together")
+        raise Nothing("there is nothing here to put together")
     painted = wired.painted(leaves) if wired else {}  # only drawn, and never measured with
     _called(list(leaves.values()), named, title)
     every, bought = leaves, {}
@@ -1032,7 +1036,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     for item in items:
         item["piece"] = _owned(item, leaves)
     if len(leaves) < 2 and not items and not bought:
-        raise ValueError("this part prints in one piece and needs no hardware, so there is nothing to put together")
+        raise Nothing("this part prints in one piece and needs no hardware, so there is nothing to put together")
 
     # What holds it to the wall goes in last, because screws from behind can't be reached once it hangs there.
     hung = [item for item in bought.values() if item["fastens"] and (making.WALL_SCREW.search(item["name"]) or any(_reaches(item, blocks[i]["meshes"]) for i in wall))]
