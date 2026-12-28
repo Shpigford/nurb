@@ -3,6 +3,8 @@ import { Button, Menu, useIsDark } from "@nurb/ui"
 import type { BoardState, BoardStory, Circuit } from "./api"
 import { clock, happened, liveWords, measured, plural, triedWords, waters, when, type Desk } from "./board"
 import { whatFailed } from "./CodeStep"
+import { goesOnline, wifiWords } from "./wifi"
+import WifiRow from "./WifiRow"
 
 const WIDE = 286
 const HIGH = 64
@@ -58,7 +60,10 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
 }) {
   const { board } = desk
   const words = liveWords(board, circuit, desk.again)
-  const { big, small, wire } = words
+  // What goes online needs the phone's yes and the app's own window first, and says here how far that is.
+  // On the way back to a version that worked, too.
+  const stop = goesOnline(board) && !desk.putting && (desk.wifi.at || (words.offer === "put" && !board.ask)) ? wifiWords(board, desk.wifi) : null
+  const { big, small, wire } = stop ? { ...words, big: [stop.big], small: stop.small } : words
   // A yes is given only where the code can be read.
   const offer = words.offer === "put" && board.ask ? "look" : words.offer
   // What a test in the chat came to is asked about once.
@@ -70,8 +75,8 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
   const long = !!story?.since && story.points.at(-1)![0] - story.since >= ENOUGH
   const asked = desk.putting || board.state === "working"
   // What is wrong stands alone, so that the one thing to do about it is all there is to read.
-  const quiet = offer === "wire" || offer === "fix" || offer === "back"
-  const back = offer === "back" || asked ? undefined : board.back
+  const quiet = !!stop || offer === "wire" || offer === "fix" || offer === "back"
+  const back = offer === "back" || asked || stop ? undefined : board.back
   const fix = onAsk ? <Button size="md" icon="chat" className="w-full" title="Writes the request in the chat for you to send" onClick={() => onAsk(whatFailed(board))}>Ask for a fix</Button> : null
   const section = "border-t border-line px-4"
   if (tried)
@@ -128,7 +133,13 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
       ) : null}
       {offer ? (
         <div className={quiet ? "px-4 pb-4" : `${section} py-3 pb-4`}>
-          {offer === "wire" ? <Button variant="accent" size="md" className="w-full" onClick={() => onWire([wire!])}>Show me the wire</Button>
+          {stop && stop.offer.do !== "put" ? (
+            <div className="flex flex-col gap-2">
+              <Button variant="accent" size="md" className="w-full" disabled={stop.offer.do === "wait"} onClick={desk.wifi.door?.connectPhone}>{stop.offer.label}</Button>
+              {stop.goOn ? <Button size="md" className="w-full" onClick={desk.wifi.goOn}>Go on without my phone</Button> : null}
+            </div>
+          )
+            : offer === "wire" ? <Button variant="accent" size="md" className="w-full" onClick={() => onWire([wire!])}>Show me the wire</Button>
             : offer === "look" ? <Button variant="accent" size="md" className="w-full" onClick={onLook}>Look at the new code</Button>
             : offer === "fix" ? fix
             : offer === "back" ? (
@@ -149,6 +160,7 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
           ))}
         </ul>
       ) : null}
+      <WifiRow desk={desk} circuit={circuit} />
     </aside>
   )
 }

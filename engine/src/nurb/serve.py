@@ -5488,6 +5488,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         except board_finding.Trouble as wrong:
             return JSONResponse({"error": wrong.plain, "why": wrong.why}, status_code=409)
 
+    async def project_board_messages(request):
+        """What a design's thing can say on a phone, for the app to ask the phone about: things.rs, `Offer`. Null for one that says nothing there."""
+        return await on_desk(lambda: {"offer": desk.offers(request.path_params["project_id"], request.query_params.get("device") or None)})
+
     async def project_board(request):
         """The board of a project's design as it is now. Asking keeps nurb looking for it, so a page asks again within half a minute."""
         project_id, device = request.path_params["project_id"], request.query_params.get("device") or None
@@ -5682,6 +5686,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/plate/{index:int}.glb", endpoint=project_plate_glb),
         Route("/api/projects/{project_id}/board", endpoint=answering(project_board)),
         Route("/api/projects/{project_id}/board/picture.png", endpoint=answering(project_board_picture)),
+        Route("/api/projects/{project_id}/board/messages", endpoint=answering(project_board_messages)),
         Route("/api/projects/{project_id}/board/yes", endpoint=answering(project_board_yes), methods=["POST"]),
         Route("/api/projects/{project_id}/board/which", endpoint=answering(project_board_which), methods=["POST"]),
         Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
