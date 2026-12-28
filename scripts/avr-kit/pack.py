@@ -33,6 +33,7 @@ def main(work, here):
     for p in (kit / "avr/bin").iterdir():  # the same programs a second time, where the compiler looks for them
         p.unlink(); p.symlink_to(f"../../bin/avr-{p.name}")
     for p in programs(kit): run("strip", "-S", "-x", p)
+    # The libraries for the boards keep their notes for a debugger: without them, programs for the Mega come out different.
     for folder, names in LICENSES.items():
         to = kit / "licenses" / folder.replace("gcc/", "").replace("-8.0", ""); to.mkdir(parents=True)
         for n in names: shutil.copy(src / folder / n, to / n)

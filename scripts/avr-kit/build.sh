@@ -15,8 +15,8 @@ export MACOSX_DEPLOYMENT_TARGET=12.0 LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=151683840
 # Only what the system and Apple's compiler bring, so nothing from Homebrew gets in.
 CMAKE=$(command -v cmake || true)
 export PATH=$TOOLS/bin:$KIT/bin:/usr/bin:/bin:/usr/sbin:/sbin
-MAPS="-ffile-prefix-map=$WORK=."
-FLAGS="-arch arm64 -O2 -g0 -w $MAPS"
+# No folder name in here: the compiler carries a checksum of its own flags.
+FLAGS="-arch arm64 -O2 -g0 -w"
 mkdir -p "$SRC" "$BUILD" "$ROOT" "$DL"
 
 fetch() {
@@ -46,8 +46,10 @@ binutils() {
   make -s -j"$JOBS" MAKEINFO=true; make -s install MAKEINFO=true DESTDIR="$ROOT"
 }
 gcc() {
+  # GCC's own flags for the boards' libraries, and the notes for a debugger without the name of this folder.
+  local map="-g -O2 -fdebug-prefix-map=$WORK=. -Wa,--debug-prefix-map=$WORK=."
   rm -rf "$BUILD/gcc"; mkdir -p "$BUILD/gcc"; cd "$BUILD/gcc"
-  CC=clang CXX=clang++ CFLAGS="$FLAGS" CXXFLAGS="$FLAGS -std=gnu++14" ../../src/gcc/configure -q --build=$HOST --host=$HOST --target=avr --prefix=$PREFIX \
+  CFLAGS_FOR_TARGET="$map" CXXFLAGS_FOR_TARGET="$map" CC=clang CXX=clang++ CFLAGS="$FLAGS" CXXFLAGS="$FLAGS -std=gnu++14" ../../src/gcc/configure -q --build=$HOST --host=$HOST --target=avr --prefix=$PREFIX \
     --enable-fixed-point --enable-languages=c,c++ --disable-nls --disable-libssp --disable-libada --disable-libcc1 --disable-shared --with-avrlibc=yes --with-dwarf2 --with-system-zlib
   make -s -j"$JOBS" MAKEINFO=true; make -s install MAKEINFO=true DESTDIR="$ROOT"
 }
@@ -60,7 +62,7 @@ libc() {
 avrdude() {
   # Only what goes over the serial line. The libraries for programmers on USB stay out.
   "$CMAKE" -S "$SRC/avrdude-8.0" -B "$BUILD/avrdude" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PREFIX -DCMAKE_INSTALL_SYSCONFDIR=etc \
-    -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_C_FLAGS="-w $MAPS" -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_C_FLAGS="-w -ffile-prefix-map=$WORK=." -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON \
     $(for l in LIBELF LIBUSB LIBUSB_1_0 LIBUSB_WIN32 LIBHIDAPI LIBFTDI LIBFTDI1 LIBREADLINE LIBSERIALPORT; do echo -DHAVE_$l=OFF; done)
   "$CMAKE" --build "$BUILD/avrdude" -j"$JOBS"; DESTDIR=$ROOT "$CMAKE" --install "$BUILD/avrdude"
 }

@@ -3,7 +3,7 @@
 nurb will put C++ onto the Arduino Uno, Nano, Mega and Leonardo. The programs that build it, `avr-gcc` and its helpers, come from Arduino. For Macs Arduino has them only as Intel programs, which macOS 28 no longer runs. This folder builds the same ones for Apple chips. Nothing in the app uses it yet, and nothing is published.
 
 - `sources.txt`: every source with its address and hash. A file that isn't exactly that one stops the build.
-- `patches/`: Arduino's own changes, as they are in [toolchain-avr](https://github.com/arduino/toolchain-avr), and one of ours that lets GCC 7 start on an Apple chip.
+- `patches/`: Arduino's own changes, as they are in [toolchain-avr](https://github.com/arduino/toolchain-avr), and two of ours: GCC 7 starts on an Apple chip, and the assembler writes the same file each time.
 - `build.sh`: builds the kit in an empty folder. It needs Apple's command line tools and CMake.
 - `pack.py`: takes out what a program isn't built with, adds the licenses and packs kit and sources, always in the same way.
 - `sign.py`: signs a finished kit and has Apple check it. It runs on the Mac with the certificate, because GitHub has none.
