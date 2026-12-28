@@ -38,7 +38,7 @@ describe("the first drink", () => {
     after.values!.drinks = "1"
     after.story!.happened.push({ at: 2001, is: "drink", first: true })
     rerender(page(after))
-    expect(screen.getByRole("status")).toHaveTextContent("It works.That was its very first drink.")
+    expect(screen.getByRole("status")).toHaveTextContent("That was its very first drink.Did water come out of the tube? Then it works.")
     act(() => void vi.advanceTimersByTime(6000))
     expect(screen.queryByTestId("water")).toBeNull()
   })
@@ -47,7 +47,7 @@ describe("the first drink", () => {
     const { rerender } = render(page(told("4")))
     expect(screen.getByRole("status")).toHaveTextContent("It’s thirsty.")
     rerender(page(told("5")))
-    expect(screen.getByRole("status")).toHaveTextContent("It works.")
+    expect(screen.getByRole("status")).toHaveTextContent("That was a drink.")
   })
   it("lets somebody with wet soil see the water anyway", async () => {
     testWire.mockResolvedValue({})
@@ -58,8 +58,22 @@ describe("the first drink", () => {
     expect(await screen.findByText("Did water come out?")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Once more" })).toBeEnabled()
   })
-  it("offers nothing to press while it is thirsty", () => {
-    render(page(board("thirsty")))
+  it("lets nobody press while it drinks, and somebody who waits", () => {
+    const { rerender } = render(page(board("thirsty")))
+    expect(screen.getByRole("button", { name: "Run the pump" })).toBeEnabled()
+    rerender(page(board("drinking")))
     expect(screen.queryByRole("button")).toBeNull()
+  })
+  it("counts from the button, because the board starts anew then, and lets go of its question at the drink", async () => {
+    testWire.mockResolvedValue({})
+    const at = Date.now() / 1000
+    const waits = (state: string, drinks: string) => board(state, { values: { state, drinks, wait: "600" }, story: { since: at - 540, name: "soil", points: [], happened: [], drinks: [] } })
+    const { rerender } = render(page(waits("thirsty", "0")))
+    expect(screen.getByRole("status")).toHaveTextContent("within about 1 minute.")
+    await userEvent.click(screen.getByRole("button", { name: "Run the pump" }))
+    expect(await screen.findByText(/within about 10 minutes\./)).toHaveTextContent("Run the pump once more.")
+    rerender(page(waits("drinking", "1")))
+    rerender(page(waits("thirsty", "1")))
+    expect(screen.getByRole("status")).toHaveTextContent("That was a drink.")
   })
 })

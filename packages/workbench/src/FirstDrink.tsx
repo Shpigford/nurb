@@ -13,30 +13,32 @@ export interface DrinkWords {
   small: string
   /** The water runs in the picture. */
   runs?: boolean
-  /** The soil is wet, so the only way to see it now is to run the pump. */
+  /** It doesn't drink right now, and somebody can run the pump to see the water. After that the board starts anew, and so does its wait. */
   offers?: boolean
 }
 
 const number = (text: string | undefined) => (text === undefined || !Number.isFinite(Number(text)) ? null : Number(text))
 
 /** What the step with the first drink says. `drank` is that one came since the page did, and `now` is in seconds. */
-export function drinkWords(board: BoardState | null, { drank, now, again }: { drank: boolean; now: number; again?: string }): DrinkWords {
+export function drinkWords(board: BoardState | null, { drank, now, again, ran = 0 }: { drank: boolean; now: number; again?: string; /** When somebody ran the pump. The board starts anew after that, and says so a little later. */ ran?: number }): DrinkWords {
   const state = board?.values?.state ?? ""
   const was = board?.story?.happened.some(({ is, first }) => is === "drink" && first) ? "That was its very first drink." : "That was a drink."
+  // The board knows that the pump ran, and only the person sees the water.
+  const works = "Did water come out of the tube? Then it works."
   if (!board || !["running", "starting", "newer_here", "changed_there"].includes(board.state)) {
-    if (drank) return { big: "It works.", small: `${was} From now on it looks after itself.` }
+    if (drank) return { big: was, small: `${works} From now on it looks after itself.` }
     if (board?.state !== "no_board") return codeScreen(board)
     return { big: `Plug the ${board.board ?? "board"} into this computer.`, small: `${board.waited ? "nurb doesn’t see it yet. " : ""}You can also go on: it drinks without a computer too.` }
   }
   const name = board.board ?? "board"
   if (state === "drinking") return { big: "It’s drinking!", small: "Listen for the hum, and watch the end of the tube.", runs: true }
-  if (drank) return { big: "It works.", small: `${was} Now the water spreads, and then it feels the soil again.` }
+  if (drank) return { big: was, small: `${works} Now the water spreads, and then it feels the soil again.` }
   if (!state) return { big: `The ${name} is waking up.`, small: "That can take ten seconds." }
   if (state === "thirsty") {
     const woke = board.story?.happened.filter(({ is }) => is === "woke").at(-1)?.at ?? board.story?.since ?? undefined
     const wait = number(board.values?.wait)
-    const left = woke !== undefined && wait !== null ? Math.ceil((woke + wait - now) / 60) : 0
-    return { big: "It’s thirsty.", small: left > 0 ? `It never waters right after it wakes up. The first drink comes within about ${left} minute${left === 1 ? "" : "s"}.` : "The first drink comes any moment now." }
+    const left = woke !== undefined && wait !== null ? Math.ceil((Math.max(woke, ran) + wait - now) / 60) : 0
+    return { big: "It’s thirsty.", small: left > 0 ? `It never waters right after it wakes up. The first drink comes within about ${left} minute${left === 1 ? "" : "s"}.` : "The first drink comes any moment now.", offers: true }
   }
   if (state === "happy") return { big: "The soil is moist, so it isn’t thirsty.", small: "It drinks by itself when the soil gets dry. You can let the water run for a moment now, to see it.", offers: true }
   if (state.includes("glass")) return { big: "It stopped. Is the glass empty?", small: again ?? "Fill it, and ask in the chat how to start it again." }
@@ -72,7 +74,13 @@ export default function FirstDrink({ desk, watch, projectId, picture }: { desk: 
   had.current ??= count
   const drank = count !== null && had.current !== null && count > had.current
   const motor = useMotor(projectId, { wire: watch.wire, run: watch.run, states: { ready: ["", ""], ran: ["", ""] } })!
-  const said = drinkWords(board, { drank, now, again: watch.again })
+  const [ran, setRan] = useState(0)
+  useEffect(() => {
+    if (motor.phase !== "asked") return
+    setRan(Date.now() / 1000)
+    setNow(Date.now() / 1000)
+  }, [motor.phase])
+  const said = drinkWords(board, { drank, now, again: watch.again, ran })
   const wet = !!said.runs || motor.phase === "running"
   const [runs, setRuns] = useState(wet)
   useEffect(() => {
@@ -80,8 +88,8 @@ export default function FirstDrink({ desk, watch, projectId, picture }: { desk: 
     const timer = setTimeout(() => setRuns(false), RUNS_ON)
     return () => clearTimeout(timer)
   }, [wet])
-  const asked = motor.phase === "asked"
-  const [big, small] = motor.phase === "running" ? ["Here it comes.", "Watch the end of the tube."] : asked && !said.runs ? ["Did water come out?", "If not, the tube was still filling. Run the pump once more."] : [said.big, motor.line[1] || said.small]
+  const asked = motor.phase === "asked" && !said.runs && !drank
+  const [big, small] = motor.phase === "running" ? ["Here it comes.", "Watch the end of the tube."] : asked ? ["Did water come out?", `If not, the tube was still filling. Run the pump once more. ${board?.values?.state === "thirsty" ? said.small : ""}`.trim()] : [said.big, motor.line[1] || said.small]
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="relative min-h-[160px] flex-1">
@@ -93,7 +101,7 @@ export default function FirstDrink({ desk, watch, projectId, picture }: { desk: 
         <p className="max-w-[520px] text-[13px] leading-[18px] text-pretty whitespace-pre-line text-ink-soft">{small}</p>
       </div>
       <div className="flex h-9 shrink-0 justify-center">
-        {said.offers || motor.phase !== "ready" ? <Button size="md" disabled={motor.phase === "running"} onClick={motor.run}>{asked ? "Once more" : watch.run}</Button> : null}
+        {said.offers || motor.phase === "running" || asked ? <Button size="md" disabled={motor.phase === "running"} onClick={motor.run}>{asked ? "Once more" : watch.run}</Button> : null}
       </div>
     </div>
   )
