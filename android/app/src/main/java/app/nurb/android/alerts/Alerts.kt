@@ -66,14 +66,21 @@ object Alerts {
         changed?.invoke()
     }
 
-    /** Takes the id back and has Google delete it, so a computer this phone left can't reach it. */
+    /**
+     * Takes the id back and has Google delete it, so a computer this phone left can't reach it. Google goes on taking alerts
+     * for a deleted id for a while, so until the phone has a computer again it shows none that still come.
+     */
     fun leave(context: Context) {
+        saved(context).edit().putBoolean("left", true).apply()
         if (id != null && stand == null) FirebaseMessaging.getInstance().unregister().addOnCompleteListener { FirebaseInstallations.getInstance().delete() }
         id = null
         NotificationManagerCompat.from(context).cancelAll()
     }
 
     fun registered(id: String) { main.post { if (this.id != id) { this.id = id; changed?.invoke() } } }
+
+    /** A computer has this phone's id now, so its alerts are wanted. */
+    fun told(context: Context) = saved(context).edit().putBoolean("left", false).apply()
 
     /** What an alert calls a part or a conversation. The computer works out the same. */
     fun ref(id: String): String = MessageDigest.getInstance("SHA-256").digest("nurb-alert-1$id".toByteArray()).take(16).joinToString("") { "%02x".format(it) }
@@ -92,6 +99,7 @@ object Alerts {
     /** Shows what came from Google. Everything in it is a kind or a number, and anything else is dropped. */
     @SuppressLint("MissingPermission") // answer() asks Android whether it may.
     fun show(context: Context, said: Map<String, String>) {
+        if (saved(context).getBoolean("left", false)) return
         if (said["kind"]?.startsWith("thing_") == true) return showThing(context, said)
         val (title, body) = words(said["kind"]) ?: return
         val ref = said["ref"]?.takeIf { it.length == 32 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } } ?: return

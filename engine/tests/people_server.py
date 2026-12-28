@@ -86,6 +86,12 @@ class Accounts(Site):
             return 200, {"ok": True}
         if method == "GET" and path.startswith("/names/"):
             return 200, self._name(path.removeprefix("/names/"), query.get("shown", ""))
+        if path == "/me/picture" and method in ("PUT", "DELETE"):
+            if not user["name"] and method == "PUT":
+                no(403, "no_name", error="Please pick a name first.")
+            return self.ask(token, f"{method} {path}", body) if user["name"] else (200, self.picture_of(None))
+        if path == "/me/builds":
+            return self.ask(token, f"{method} {path}") if user["name"] else (200, {"builds": [], "next": None})
         if path == "/me" and method == "PATCH":
             self._change(user, email, body)
         if path == "/me" and method == "DELETE":
@@ -94,7 +100,7 @@ class Accounts(Site):
             del self.users[email]
             self.tokens = {t: whose for t, whose in self.tokens.items() if whose != email}
             return 200, {}
-        return 200, {"email": email, "email_change": None, **user}
+        return 200, {"email": email, "email_change": None, **user, **self.picture_of(user["name"])}
 
     def newest(self, before):
         """The projects others can see, newest first, a page at a time, as the real one lists them."""

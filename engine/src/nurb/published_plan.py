@@ -115,7 +115,8 @@ def _fields(r):
         ), len(CUTS)),
         "order": r.rows(r.of(("name", "count"), name=text, count=count, say=say, picture=picture), 100),
         "prints": r.of(("rows",), bed=r.rows(r.number(1, 100_000, whole=False), 3), rows=r.rows(r.of(("name", "count"), name=text, count=count, say=say, picture=picture), 100)),
-        "steps": r.rows(r.of(("title",), title=text, say=say, picture=picture, takes=r.rows(r.of(("name", "count"), name=text, count=count), 60), use=text, careful=r.yes), 200),
+        "steps": r.rows(r.of(("title",), title=text, say=say, picture=picture, takes=r.rows(r.of(("name", "count"), name=text, count=count), 60), use=text, careful=r.yes, notes=r.rows(r.of(("title", "text"), title=text, text=say), 10)), 200),
+        "chapters": r.rows(r.of(("title", "from"), **{"title": r.text(60), "from": r.number(1, 200)}), 40),
         "wiring": r.of(("rows",), picture=picture, closer=picture, rows=r.rows(r.of(("text",), text=text, where=text, color=r.like(COLOR)), 300)),
     }
 
@@ -139,6 +140,11 @@ def _read(raw, strict):
         r.no("/pictures")
     if len(pictures) > PICTURES:
         raise published.Refused("many", "/pictures")
+    # Where each chapter of the steps begins: the first at the first step, and each after the one before.
+    starts = [one["from"] for one in out.get("chapters", ())]
+    for n, start in enumerate(starts):
+        if start > len(out.get("steps", ())) or (start <= starts[n - 1] if n else start != 1):
+            r.no(f"/chapters/{n}/from")
     size = r.rows(r.number(1, SIDE), 2)
     out["pictures"] = {}
     for name, one in pictures.items():
