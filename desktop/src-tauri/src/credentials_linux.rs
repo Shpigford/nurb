@@ -157,7 +157,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    // Touches the real keyring, so it runs only when asked: cargo test -- --ignored
+    // Touches the real keyring, so it runs only when asked, as linux.yml does: cargo test linux_credentials -- --ignored
     #[test]
     #[ignore]
     fn linux_credentials_round_trip_and_delete() {
@@ -165,6 +165,7 @@ mod tests {
         super::write(service, account, b"first").unwrap();
         super::write(service, account, b"second").unwrap();
         assert_eq!(super::read(service, account).unwrap().as_deref(), Some(&b"second"[..]));
+        assert!(!super::file(service, account).unwrap().exists(), "the keyring has it, and no file stands in");
         super::delete(service, account).unwrap();
         assert_eq!(super::read(service, account).unwrap(), None);
     }
