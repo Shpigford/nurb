@@ -268,7 +268,7 @@ final class RelayConnection implements AutoCloseable {
                 return new Ending(Ending.Kind.WAIT, "The relay is temporarily unavailable. Reconnecting shortly.", Math.max(1, Math.min(delay, 3600)));
             }
         }
-        return lost("Could not reach the relay. Check your internet connection.");
+        return lost("Can't connect. Check the internet connection on this phone.");
     }
     @Override public void close() { dispatch(() -> end(lost("Disconnected."))); }
 }

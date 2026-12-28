@@ -101,6 +101,11 @@ public final class CompanionClient implements AutoCloseable {
         if (!operations.contains(operation)) return failed(new IOException("Update nurb on your computer to use this feature."));
         return active.ask(operation, args);
     }
+    /** The computer's code for saying no, or null when it was the connection that failed. */
+    public static String refusal(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) if (cause instanceof RelayConnection.Refusal) return ((RelayConnection.Refusal) cause).code;
+        return null;
+    }
     public CompletableFuture<byte[]> blob(String name) {
         RelayConnection active = connection;
         if (!ready || active == null) return failed(new IOException("Connect to your computer to download this part."));
@@ -187,7 +192,7 @@ public final class CompanionClient implements AutoCloseable {
             @Override public void onAway() {
                 if (!current(attempt)) return;
                 cancel(heartbeat);
-                status(State.AWAY, "Open nurb on " + target.name + " to connect.");
+                status(State.AWAY, "Can't reach " + target.name + ". Open nurb there, and check that the computer is awake.");
                 if (pairResult != null && !pairResult.isDone()) pairFailed(pairResult, new IOException("Your computer is offline. Keep nurb open and showing the pairing code."));
             }
             @Override public void onEvent(JSONObject event) {

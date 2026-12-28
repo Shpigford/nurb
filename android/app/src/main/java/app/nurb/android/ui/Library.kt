@@ -56,7 +56,7 @@ fun LibraryScreen(ui: Ui) {
             else if (seen.add(part.projectId)) visible.filter { it.projectId == part.projectId }.let { add(if (it.size == 1) Tile.One(it.first()) else Tile.Many(it)) }
         }
     }
-    val waiting = if (model.demo || project != null) emptyList() else model.outbox.messages.groupBy { it.chat }.values.map { it.first() }
+    val waiting = if (model.demo || project != null) emptyList() else model.outbox.messages.filter { it.state != "accepted" }.groupBy { it.chat }.values.map { it.first() }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
@@ -74,6 +74,9 @@ fun LibraryScreen(ui: Ui) {
                 items(model.printers, key = { "printer:" + it.id }, span = { GridItemSpan(maxLineSpan) }) { PrinterRow(it) }
             }
             if (model.demo && project == null) item(span = { GridItemSpan(maxLineSpan) }) { DemoNote { scanPairing(ui, activity) } }
+            if (!model.demo && project == null) model.away?.let { words -> item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(words, Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.tile).padding(16.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
+            } }
             if (waiting.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.clip(RoundedCornerShape(16.dp)).background(palette.tile).padding(vertical = 6.dp)) {
                     Text("Waiting to send", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))
@@ -87,8 +90,8 @@ fun LibraryScreen(ui: Ui) {
             }
             if (tiles.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.padding(top = 48.dp, start = 4.dp, end = 4.dp)) {
-                    Text(if (model.ready) "What would you like to make?" else "Your parts appear when your computer connects.", style = MaterialTheme.typography.titleLarge)
-                    Text("Try a hook, a label, or an adapter for something that does not quite fit.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
+                    Text(if (model.libraryRead) "What would you like to make?" else "Getting your parts…", style = MaterialTheme.typography.titleLarge)
+                    if (model.libraryRead) Text("Try a hook, a label, or an adapter for something that does not quite fit.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
                 }
             }
             items(tiles, key = { it.key }) { tile ->
@@ -99,7 +102,7 @@ fun LibraryScreen(ui: Ui) {
                 }
             }
         }
-        if (!model.demo) NewPartBar(enabled = model.supports("chat.send")) { model.newConversation() }
+        if (!model.demo) NewPartBar(enabled = model.writes) { model.newConversation() }
     }
     // Tiles scroll under the clock; a strip of the page color keeps the status bar readable.
     Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(palette.stage))

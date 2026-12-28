@@ -9,7 +9,7 @@ import re
 
 import numpy as np
 
-from . import circuit
+from . import board_bench, circuit
 from .part_face import OWN, cable, short, wire_colors
 
 NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
@@ -422,6 +422,9 @@ def check(map_, n, test, board, code=None, last=None):
         press, works = f"the {what}", f"The {what} works."
         if sum(it["does"] == "out" for it in pins.values()) > 1 and (key := _key(map_, called, board, code)):
             press, works = f"{key} on the {what}", f"{key} works."  # one of several buttons
+        if board_bench.magnetic(map_.record["devices"][called]["name"]):
+            states |= {"ready": [f"Hold the magnet beside the {what} now.", "Start with it a hand away, then bring it close."], "works": [works, right]}
+            return {"text": f"Plug in USB and hold the magnet beside the {what}.", "more": f"nurb checks {'its wires' if own else 'how it sits'}.", "states": states, "thing": called}
         states |= {"ready": [f"Press {press} now.", "nurb waits five seconds for it."], "works": [works, right]}
         return {"text": f"Plug in USB and press {press}.", "more": f"nurb checks {'its wires' if own else 'how it sits'}.", "states": states, "thing": called}
     signal = next((w for w in own if pins[mine(w)[1]]["does"] == "out"), own[-1] if own else None)

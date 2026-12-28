@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from . import wiring_words
+from . import board_bench, wiring_words
 
 WET_PLACE = re.compile(r"glass|jar|cup|bowl|water|bucket|tank", re.I)
 WATER = re.compile(r"^((the|some|your) )?water\b", re.I)  # shown by the design, and in the glass once somebody pours it
@@ -45,7 +45,6 @@ class _Case:
         self.solid, self.kept, self.lifts, self.cables, self.exit = {}, {}, None, {}, None
         self.water, self.lifted = [], []  # what the last look at the glass has in it, and the pieces that come off for it
         self.on = None  # what the box is put on
-        self.big = 0.0  # mm, from one corner of the box to the other
         self.power = None  # {"n": the join, "inside": is it plugged in before the box closes?, "shot": the picture of the last plug}
         self.boards = next((i for i, b in blocks.items() if set(table.boards) & set(b["leaves"])), None)
 
@@ -107,6 +106,7 @@ class _Case:
         if box is None:
             return None
         first, inside = box
+        self.big = float(np.linalg.norm(np.ptp(_span([m for i in inside for m in self.meshes(i)]), axis=0)))
         small = self.small(inside)
         carried = self.carried(inside)
         if carried:
@@ -182,7 +182,6 @@ class _Case:
         out = {} if through is None or through in shuts else {"more": f"First put {cables} out through the opening in {self.name(hold)}, with all that hangs on {'it' if many < 2 else 'them'}."}
         ends = [hold, *shuts, *([through] if through and through not in shuts else [])]
         near = _span([m for i in (self.boards, *ends) for m in self.meshes(i)])
-        self.big = float(np.linalg.norm(np.ptp(near, axis=0)))
         hang = {f"{i} hangs": cut for i in self.blocks if through and self.cable(i) and (cut := _near(self.meshes(i), near, 30))}
         # What else lies in the box has to be in it before it closes, also what looks out of it and only comes in from the open side.
         low, high = near
@@ -384,17 +383,19 @@ class _Case:
         """[(the middle of an edge, the way out)] where a plug this far above the middle of the board gets in."""
         import manifold3d
 
-        found, long = [], 2 * self.big  # out of the box, however tall it is
+        found = []
+        # Right through the box, or a wall at the far end of a wide one counts as open.
+        far = max([80, *(float(np.ptp(np.reshape(solid.bounding_box(), (2, 3)), axis=0).max()) for solid in solids)])
         for axis in (i for i in range(3) if i != thin):
             across = 3 - axis - thin
             for sign in (1.0, -1.0):
                 free = []
                 for off in np.linspace(-0.4, 0.4, 17):
                     size, at = np.zeros(3), middle.copy()
-                    size[axis], size[thin], size[across] = long, plug[1], plug[0]
+                    size[axis], size[thin], size[across] = far, plug[1], plug[0]
                     at[thin] += lift
                     at[across] += off * wide[across]
-                    at[axis] = (high if sign > 0 else low)[axis] + sign * (long / 2 + 0.5)
+                    at[axis] = (high if sign > 0 else low)[axis] + sign * (far / 2 + 0.5)
                     beam = manifold3d.Manifold.cube(tuple(map(float, size)), True).translate(tuple(map(float, at)))
                     if all((solid ^ beam).volume() < 0.5 for solid in solids):
                         free.append(off)
@@ -529,7 +530,9 @@ class _Case:
         (i, t), what = held, "the box"
         self.on = t
         name, (l, h), (tl, th) = self.name(t), self.span(i), tops[t]
-        if l[2] < tl[2] - 1 and h[2] > th[2] + 1:
+        if self.inside(t, i) > 0.8:
+            said = f"Put {name} into {self.name(i)}."  # a bowl in its cradle
+        elif l[2] < tl[2] - 1 and h[2] > th[2] + 1:
             said = f"Clip {what} onto the edge of {name}."
         elif l[2] < th[2] - 2:
             said = f"Hang {what} on {f'the rim of {name}' if re.search(r'pot', name) else name}."
@@ -583,6 +586,8 @@ class _Case:
                         under = [f"{self.name(j)}’s cable" for j in there if at.get(j) == n and self.device(j) and any(self.inside(j, t) > 0.9 for t in places[n])]
                         out = [self.name(t) for t in through] + under if through else []
                         more = more or (f"{_big(wiring_words._listed(out))} go{'es' if len(out) == 1 else ''} through it." if out else "")
+                    if self.device(i) and board_bench.magnetic(self.table.record["devices"][self.device(i)]["name"]):
+                        more = more or "Its magnet goes on the part that moves, close beside it when that is shut."
                     steps.append(self.step([i], said, near=True, **({"more": more} if more else {})))
                 if (rise := self.rise(i, places[n])) is not None:
                     steps[-1]["near"], steps[-1]["only"] = rise, _down(self.span(i), rise)
