@@ -877,6 +877,7 @@ def test_a_design_that_says_less_still_has_short_names():
     found = built(HERE / "wired" / "front", "planter")
     leaves, things = instructions._leaves(found["glb_bytes"])
     wired = wiring_steps.of(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
+    wired.corners = instructions.CORNERS  # as `assembly_plan` does
     instructions._called(list(leaves.values()), str, "")
     blocks = instructions._on_the_table(instructions._blocks(leaves, [], str), wired.boards)
     steps = wired.order(blocks, lambda rest: [{"ids": list(rest), "ways": {}, "tilt": False}], [])
