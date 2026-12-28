@@ -231,6 +231,12 @@ def test_the_total_is_under_the_list_with_what_it_leaves_out_and_the_computer():
     assert needed.words([{**thing("Hook"), "note": "x"}]) == ["nurb has no price for Hook."]
 
 
+
+def test_only_a_board_with_a_micro_usb_plug_asks_for_that_cable():
+    assert "micro USB cable" in needed.words([thing("Raspberry Pi Pico H", known="pico")])[-1]
+    said = needed.words([{**thing("Feather RP2040", "have"), "known": "adafruit_feather_rp2040"}])[-1]
+    assert "computer with a USB port" in said and "micro" not in said
+
 @pytest.mark.parametrize("name, waits", [("Small outdoor screws", True), ("M4 and M5 screws", True), ("Magnetic door switch, 3 screws", False), ("Round socket with 2 screws", False), ("Screw board for a Pico", False), ("Small Phillips screwdriver", False)])
 def test_only_screws_themselves_wait_for_the_design(name, waits):
     assert any("Wait with the screws" in line for line in needed.words([thing(name)])) == waits

@@ -1287,7 +1287,8 @@ def _print_in_process(
     letters theirs. As "3mf", the one plate numbered `plate` as the file to print, or everything
     one `nozzle` prints ("all" for one nozzle for everything), for the slicer to arrange; as "slice", the same with what an estimate
     slices it with; as "closeup", one small piece for `toolpaths.picture`. Only plates split this
-    way come out here: the whole part has its own export.
+    way come out here: the whole part has its own export. As "files", every plate and every
+    different piece at once, for somebody with another printer: see `_print_files`.
     """
     import tempfile
 
@@ -1391,6 +1392,8 @@ def _print_in_process(
                 for size, colored, placed in laid
             ],
         }
+    if want == "files":
+        return _print_files(rows, laid, ctx, palette, materials, finer)
     if plate is None or not 0 <= plate < len(laid):
         raise ValueError("That plate is out of date. Open Print again.")
     size, _, placed = laid[plate]
@@ -1411,6 +1414,43 @@ def _print_in_process(
         finish, note = _print_finish(root, chosen, ctx, colors, pauses=heights, nozzle=size)
         count = f"{len(chosen)} {'part' if len(chosen) == 1 else 'parts'} on this plate"
         return {"bytes": output.read_bytes(), "filename": output.name, "note": ", ".join(n for n in (count, note) if n), "finish": finish}
+
+
+def _print_files(rows, laid, ctx, palette, materials, finer):
+    """Every plate as a 3MF and every different piece as an STL, all of one build. They are for any printer, so
+    they hold shapes and colors and no slicer's settings: those have one person's presets and start code in them."""
+    import tempfile
+
+    from build123d import Pos
+
+    from .color import moved
+    from .magnets import pauses
+
+    out = {"bed": list(ctx.bed), "pieces": [{**row, "material": material} for (_, row), material in zip(rows, materials)], "plates": [], "solids": []}
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch = pathlib.Path(scratch)
+        for n, (size, colored, placed) in enumerate(laid):
+            chosen = [solid for _, solid in placed]
+            plate = {"pieces": [i for i, _ in placed], "colors": [palette[c - 1] for c in colored], "nozzle": size or (finer["now"] if finer else None), "pauses": pauses(chosen), "3mf": None}
+            if all(builder.on_plate(solid, ctx.bed) for solid in chosen):
+                target = scratch / f"{n}.3mf"
+                by_filament, colors = builder.by_filament(chosen)
+                builder.write_3mf(by_filament, target, colors, plate["pauses"])
+                plate["3mf"] = target.read_bytes()
+            out["plates"].append(plate)
+        seen = {}
+        for i, (solid, row) in enumerate(rows):
+            alike = row["make"] if "make" in row else f"piece {i}"
+            if alike in seen:
+                seen[alike]["count"] += 1
+                continue
+            box = solid.bounding_box()
+            middle = box.center()
+            target = scratch / f"{i}.stl"
+            builder.write_stl(moved(solid, Pos(-middle.X, -middle.Y, -box.min.Z)), target)
+            seen[alike] = {"piece": i, "count": 1, "stl": target.read_bytes()}
+        out["solids"] = list(seen.values())
+    return out
 
 
 def _through(solids, better, want, nozzle, finer):

@@ -8,6 +8,8 @@ on:
       - "package-lock.json"
       - "packages/**"
       - "desktop/**"
+      - "functions/**"
+      - "site/shared-view.js"
       - ".github/workflows/ui.yml"
   pull_request:
     paths:
@@ -15,6 +17,8 @@ on:
       - "package-lock.json"
       - "packages/**"
       - "desktop/**"
+      - "functions/**"
+      - "site/shared-view.js"
       - ".github/workflows/ui.yml"
 
 concurrency:

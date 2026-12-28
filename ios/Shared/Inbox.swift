@@ -3,12 +3,13 @@ import Foundation
 /// Pictures another app handed to nurb, waiting for the app to take them in. The share
 /// extension writes here and the app reads, through the folder the two share.
 enum Inbox {
-    /// Nil when this build has no shared folder, which takes a team that signs for it.
-    static var folder: URL? {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "NurbAppGroup") as? String,
-            let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
-        else { return nil }
-        return shared.appending(path: "Inbox", directoryHint: .isDirectory)
+    static var folder: URL? { group?.appending(path: "Inbox", directoryHint: .isDirectory) }
+
+    /// What the app and its extensions share. Nil when this build has no such folder, which
+    /// takes a team that signs for it.
+    static var group: URL? {
+        (Bundle.main.object(forInfoDictionaryKey: "NurbAppGroup") as? String)
+            .flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
     }
 
     /// The names of one share's pictures, which sort after every share before it and in the

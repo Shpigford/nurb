@@ -86,9 +86,7 @@ def test_an_arm_points_where_somebody_sees_it_point():
     assert said == {"front": ["to the front", "to the back"], "right": ["to the right", "to the left"]}
 
 
-def test_the_three_copies_have_the_same_numbers():
-    root = pathlib.Path(__file__).parents[2]
-    for other in ("packages/ui/src/viewer/facing.ts", "functions/s/[id]/index.js"):
-        text = (root / other).read_text(encoding="utf-8")
-        for name in ("RAYS", "HIDDEN", "BETTER", "EVEN", "NEAR"):
-            assert f"const {name} = {getattr(facing, name):g}" in text, (other, name)
+def test_both_copies_have_the_same_numbers():
+    text = (pathlib.Path(__file__).parents[2] / "packages/ui/src/viewer/facing.ts").read_text(encoding="utf-8")
+    for name in ("RAYS", "HIDDEN", "BETTER", "EVEN", "NEAR"):
+        assert f"const {name} = {getattr(facing, name):g}" in text, name
