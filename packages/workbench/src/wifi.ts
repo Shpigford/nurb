@@ -37,7 +37,7 @@ export interface Wifi {
 export const NO_WIFI: Wifi = { door: null, messages: false, at: null, why: null, said: null, show: () => {}, goOn: () => {} }
 
 /** Whether this board's program goes online, so that a press opens the window. */
-export const goesOnline = (board: BoardState | null | undefined) => board?.wifi !== undefined
+export const goesOnline = (board: BoardState | null | undefined) => !!board?.connects
 
 export interface WifiWords {
   big: string
@@ -50,9 +50,10 @@ export interface WifiWords {
 
 /** What stands in the way between the press and the window, or null when nothing does. */
 export function wifiWords(board: BoardState, wifi: Wifi): WifiWords | null {
-  const [whole, short] = board.called ?? ["thing", "thing"]
-  if (!wifi.door) return { big: "This goes on your Wi-Fi.", small: "nurb asks for the password in a window of its own, and only the nurb app has one. Open this there.", offer: { do: "wait", label: "Put it on the board" } }
-  if (wifi.at === "window") return { big: "Look at the small window.", small: `Your ${short} goes on from there.`, offer: { do: "wait", label: "Waiting for the window…" } }
+  const [whole] = board.called ?? ["thing", "thing"]
+  if (!wifi.door) return { big: "This goes on your Wi-Fi.", small: "Its password can only be typed in the nurb app. Open this there.", offer: { do: "wait", label: "Put it on the board" } }
+  // The app's modal lies over the page, which stays as it was.
+  if (wifi.at === "window") return null
   if (wifi.messages && !wifi.door.phones) return { big: "Connect your phone first.", small: `Your ${whole} sends its messages to nurb on your phone.`, offer: { do: "phone", label: "Connect my phone" } }
   if (wifi.at === "phone" && wifi.said === "no") return { big: "Your phone said not now.", small: "To say yes, open nurb there, tap this computer’s name, then Messages from your things.", offer: { do: "wait", label: "Waiting for your phone…" }, goOn: true }
   if (wifi.at === "phone") return { big: "Your phone has a question for you.", small: `Open nurb on it. It asks whether your ${whole} may send you messages.`, offer: { do: "wait", label: "Waiting for your phone…" }, goOn: true }
@@ -66,13 +67,15 @@ export function onlineWords(board: BoardState, circuit: Circuit): { big: string;
   if (!board.wifi) return null
   const [, short] = board.called ?? ["thing", "thing"]
   const tells = !!circuit.programs[0]?.tells
+  // Without that nobody can type anything new, so nothing says to.
+  const can = goesOnline(board)
   switch (board.online) {
     case "yes": return { big: "Online", small: tells ? "It can send messages to your phone." : "", again: false }
-    case "wrong_password": return { big: "The password doesn’t seem right.", small: "Big and small letters count.", again: true }
+    case "wrong_password": return { big: "The password doesn’t seem right.", small: can ? "Big and small letters count." : "", again: true }
     case "not_found": return { big: `Your ${short} can’t find your Wi-Fi.`, small: "Is your router on? Or does your Wi-Fi have another name now?", again: true }
     case "no_wifi": return { big: `Your ${short} didn’t get online.`, small: "It doesn’t say why, and keeps trying. Try it closer to your router.", again: true }
     case "no_answer": return { big: "On your Wi-Fi, but not online yet.", small: `It can’t reach ${tells ? "nurb.app" : "the internet"}, and keeps trying. Does your phone get online on the same Wi-Fi?`, again: false }
-    case "refused": return { big: `nurb.app doesn’t know your ${short} any more.`, small: "Connect it once more, then it can send messages again.", again: true }
+    case "refused": return { big: `nurb.app doesn’t know your ${short} any more.`, small: can ? "Connect it once more, then it can send messages again." : "It can’t send messages now.", again: true }
     default: return { big: "Not online yet", small: "It says so here as soon as it is.", again: false }
   }
 }

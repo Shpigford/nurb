@@ -2258,6 +2258,8 @@ export interface BoardState {
   color?: string
   /** Only for a program that goes online: whether somebody's Wi-Fi is on the board. Such a program goes on it from the app's own window alone. */
   wifi?: boolean
+  /** Its program goes online, so a press on the code opens the app’s window for the Wi-Fi. */
+  connects?: true
   /** With it, what this design is called in a sentence, whole and short: "freezer alarm", "alarm". */
   called?: [string, string]
   /** The last word of nurb's own piece on the board about the internet. */

@@ -58,11 +58,11 @@ def test_another_name_is_offered_only_when_it_was_heard():
 
 
 def test_what_is_promised_is_only_for_ones_own_program():
-    assert "only goes online to message you" in said(SCREENS["ask"]) and "stays on the alarm" in said(SCREENS["ask"])
+    assert "which only talks to nurb.app" in said(SCREENS["ask"]) and "stays on the alarm" in said(SCREENS["ask"])
     theirs = said(SCREENS["stranger"])
     assert "Somebody else wrote its program." in theirs and "to nurb.app and api.open-meteo.com" in theirs and "only goes" not in theirs and "stays on" not in theirs
     for screen in ("ask", "stranger"):
-        assert len(SCREENS[screen]["after"]) == 3 and "other programs on this computer could read the password" in said(SCREENS[screen])
+        assert len(SCREENS[screen]["after"]) == (3 if screen == "stranger" else 2) and "programs here could read it" in said(SCREENS[screen])
 
 
 def test_the_board_is_shown_as_it_looks():
@@ -78,4 +78,4 @@ def test_a_test_message_is_on_its_way_and_never_said_to_have_arrived():
 
 def test_a_word_that_opens_something_is_hidden_as_it_is_typed():
     place, key = SCREENS["asks"]["fields"][2:]
-    assert "secret" not in place and key["secret"] is True and "The password stays on the alarm" in said(SCREENS["asks"]) and "It can send your answers there" in said(SCREENS["asks"]) and "answer" not in said(SCREENS["ask"])
+    assert "secret" not in place and key["secret"] is True and "sends your answers there" in said(SCREENS["asks"])

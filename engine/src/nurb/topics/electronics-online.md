@@ -52,6 +52,6 @@ When nothing was heard from it for three hours, the phone says that too. So call
 
 ### Private words
 
-**Never ask for a password in the chat, and never write one down.** The person types the Wi-Fi in a window of the app when the code goes on the board, and nurb doesn't keep it. When somebody writes theirs in the chat, say that the AI's company has it now and that a new password is the safe way.
+**Never ask for a password in the chat, and never write one down.** The person types the Wi-Fi in nurb when the code goes on the board, and nurb doesn't keep it. When somebody writes theirs in the chat, say that the AI's company has it now and that a new password is the safe way.
 
-Another word that isn't for everybody, like where they live, or a key of a service, is a name in capitals: `import nurb_private`, then `nurb_private.PLACE`. Give the design the question the person reads for it, or it is refused: `runs(..., asks={"PLACE": "Which town is the weather for?"})`. They type it in the same window. Don't print it. For the weather, a tenth of a degree is near enough: say so when you ask for the place.
+Another word that isn't for everybody, like where they live, or a key of a service, is a name in capitals: `import nurb_private`, then `nurb_private.PLACE`. Give the design the question the person reads for it, or it is refused: `runs(..., asks={"PLACE": "Which town is the weather for?"})`. They type it in the same place. Don't print it. For the weather, a tenth of a degree is near enough: say so when you ask for the place.
