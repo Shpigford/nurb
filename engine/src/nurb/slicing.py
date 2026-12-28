@@ -478,10 +478,15 @@ def _cli_command(exe, *paths):
     return [str(path)]
 
 
-# A slicer at work keeps the processor busy. One that used less than this in so many seconds, both
-# in seconds, is waiting for somebody.
+# When a slicer counts as waiting for somebody, in seconds. Under LOADED of processor time the system is
+# still reading or checking the program, and past WORKED it has begun, and nothing it does then ends it.
 IDLE = 12.0
-BUSY = 0.1
+STILL = 0.05
+LOADED, WORKED = 0.1, 1.0
+
+
+class Waiting(Unavailable):
+    """The slicer asks something where nobody sees it, so trying it another way asks again."""
 
 
 def _start(command, exe, out_dir, timeout):
@@ -491,40 +496,56 @@ def _start(command, exe, out_dir, timeout):
     command line or not, and nobody sees that question: the slicer then waits for good. It takes
     no argument against it, and the switch is in the person's own settings, which are not nurb's to change.
     """
-    over, stuck = threading.Event(), []
-    if sys.platform == "darwin":
-        threading.Thread(target=_watch, args=(str(out_dir), over, stuck), daemon=True).start()
-    try:
-        done = subprocess.run(
-            command, capture_output=True, text=True, timeout=timeout,
-            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-        )
-    finally:
-        over.set()
-    if stuck:
-        name = DISPLAY_NAMES.get(label(exe), label(exe))
-        raise Unavailable(f"{name} is waiting for an answer, most likely whether to open its windows again. Open {name} once, answer its question, then print again")
-    return done
+    began = time.monotonic()
+    for _ in range(2):  # one that was only slow gets a second try before anybody hears of it
+        over, stuck = threading.Event(), []
+        if sys.platform == "darwin":
+            threading.Thread(target=_watch, args=(str(out_dir), over, stuck), daemon=True).start()
+        try:
+            done = subprocess.run(
+                command, capture_output=True, text=True, timeout=timeout and max(timeout - (time.monotonic() - began), 1),
+                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            )
+        finally:
+            over.set()
+        if not stuck:
+            return done
+    name = DISPLAY_NAMES.get(label(exe), label(exe))
+    raise Waiting(f"{name} is waiting for an answer, most likely whether to open its windows again. Open {name} once, answer its question, then print again")
 
 
 def _watch(out_dir, over, stuck):
-    """End the slicer that writes to `out_dir` once it only waits, and say so in `stuck`."""
+    """End the slicer that writes to `out_dir` if it only waits before it began, and say so in `stuck`."""
     def told(*command):
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as process:
             return process.communicate()[0]
 
-    worked = {}  # what it had used of the processor when it last did something, and when that was
-    while not over.wait(IDLE / 4):
+    looks, step = {}, IDLE / 4  # by process, what it had used of the processor and how often it had used no more
+    last = _clock_now()
+    while not over.wait(step):
+        before, last = last, _clock_now()
+        if last - before > 2 * step + 1:
+            looks.clear()  # the computer slept, or is too busy to look on time
+            continue
+        patience = 4 * max(1.0, os.getloadavg()[0] / (os.cpu_count() or 1))
         for pid in told("/usr/bin/pgrep", "-P", str(os.getpid()), "-f", re.escape(out_dir)).split():
-            clock = re.findall(r"[\d.]+", told("/bin/ps", "-o", "time=", "-p", pid))
-            now = sum(float(part) * 60**n for n, part in enumerate(reversed(clock)))
-            before, since = worked.get(pid, (-1.0, 0.0))
-            if now - before >= BUSY:
-                worked[pid] = now, time.monotonic()
-            elif clock and time.monotonic() - since >= IDLE and not over.is_set():
+            state, _, clock = told("/bin/ps", "-o", "stat=,time=", "-p", pid).strip().partition(" ")
+            used = sum(float(part) * 60**n for n, part in enumerate(reversed(re.findall(r"[\d.]+", clock))))
+            before, still = looks.get(pid, (used, 0))
+            # Anything but sleeping is reading the disk, stopped or at work.
+            if state[:1] not in ("S", "I") or not LOADED <= used < WORKED or used - before >= STILL:
+                looks[pid] = used, 0
+                continue
+            looks[pid] = before, still + 1
+            if still + 1 > patience and not over.is_set():
                 stuck.append(pid)
                 os.kill(int(pid), signal.SIGKILL)
                 return
+
+
+def _clock_now():
+    """The time on the wall, which goes on while the computer sleeps."""
+    return time.time()
 
 
 # PrusaSlicer speaks a different CLI and keeps its profiles as INI bundles, so it never

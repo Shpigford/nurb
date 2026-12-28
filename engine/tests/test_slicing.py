@@ -1453,18 +1453,61 @@ def test_a_piece_the_slicer_left_out_gives_no_weight(tmp_path):
         slice_with({}, counted=True)
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS asks")
-@pytest.mark.parametrize("does, stuck", [("time.sleep(60)", True), ("end = time.time() + 3\nwhile time.time() < end: pass", False)])
-def test_a_slicer_that_only_waits_is_ended_and_one_at_work_is_not(tmp_path, monkeypatch, does, stuck):
-    """After a crash macOS asks a slicer about its old windows, where nobody sees it, and it waits for good."""
-    import time
+WORKS = "end = time.process_time() + {}\nwhile time.process_time() < end: pass\n"
+STUDIO = "/Applications/BambuStudio.app/Contents/MacOS/BambuStudio"
 
-    monkeypatch.setattr(slicing, "IDLE", 0.7)
-    began, out = time.monotonic(), tmp_path / "a (1)"
-    command = [sys.executable, "-c", f"import time\n{does}", "--outputdir", str(out)]
-    if not stuck:
-        assert slicing._start(command, "/Applications/BambuStudio.app/Contents/MacOS/BambuStudio", out, 30).returncode == 0
-        return
-    with pytest.raises(slicing.Unavailable, match="Open Bambu Studio once, answer its question, then print again$"):
-        slicing._start(command, "/Applications/BambuStudio.app/Contents/MacOS/BambuStudio", out, 30)
-    assert time.monotonic() - began < 15
+
+def stand_in(tmp_path, does):
+    """A slicer that is only a clock: what it does, and how often it was started."""
+    out = tmp_path / "a (1)"
+    starts = tmp_path / "starts"
+    count = f"import os, signal, time\nwith open({str(starts)!r}, 'a') as f: f.write('x')\nstart = os.path.getsize({str(starts)!r})\n"
+    return [sys.executable, "-c", count + does, "--outputdir", str(out)], out, lambda: len(starts.read_text())
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS asks")
+def test_a_slicer_that_waits_for_an_answer_gets_a_second_try_and_then_the_words(tmp_path, monkeypatch):
+    """After a crash macOS asks a slicer about its old windows, where nobody sees it, and it waits for good."""
+    monkeypatch.setattr(slicing, "IDLE", 0.8)
+    monkeypatch.setattr(slicing.os, "getloadavg", lambda: (1.0, 1.0, 1.0))
+    command, out, starts = stand_in(tmp_path, WORKS.format(0.2) + "time.sleep(60)")
+    with pytest.raises(slicing.Waiting, match="Open Bambu Studio once, answer its question, then print again$"):
+        slicing._start(command, STUDIO, out, 30)
+    assert starts() == 2
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS asks")
+@pytest.mark.parametrize("does, starts", [
+    ("time.sleep(3)\n" + WORKS.format(0.2), 1),  # the system reads or checks it first
+    (WORKS.format(1.1) + "time.sleep(3)", 1),  # quiet once it has begun
+    (WORKS.format(0.2) + "os.kill(os.getpid(), signal.SIGSTOP)", 1),  # held, and let go on late
+    (WORKS.format(0.2) + "if start == 1: time.sleep(60)", 2),  # stuck once, and fine the next time
+])
+def test_a_slicer_that_is_only_slow_finishes_and_nobody_hears_of_it(tmp_path, monkeypatch, does, starts):
+    import subprocess
+    import threading
+
+    monkeypatch.setattr(slicing, "IDLE", 0.8)
+    monkeypatch.setattr(slicing.os, "getloadavg", lambda: (1.0, 1.0, 1.0))
+    command, out, started = stand_in(tmp_path, does)
+    if "SIGSTOP" in does:
+        threading.Timer(3, lambda: subprocess.Popen(["/usr/bin/pkill", "-CONT", "-P", str(os.getpid()), "-f", "SIGSTOP"]).wait()).start()
+    assert slicing._start(command, STUDIO, out, 30).returncode == 0
+    assert started() == starts
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS asks")
+@pytest.mark.parametrize("busy, asleep", [(True, False), (False, True)])
+def test_a_busy_mac_gets_more_patience_and_time_asleep_does_not_count(tmp_path, monkeypatch, busy, asleep):
+    """Said by the clock and the load alone, so that no test has to make a Mac busy or put it to sleep."""
+    import itertools
+
+    monkeypatch.setattr(slicing, "IDLE", 0.8)
+    monkeypatch.setattr(slicing.os, "getloadavg", lambda: (200.0 if busy else 1.0, 1.0, 1.0))
+    if asleep:
+        hours = itertools.count(0, 3600)
+        monkeypatch.setattr(slicing, "_clock_now", lambda: next(hours))
+    command, out, started = stand_in(tmp_path, WORKS.format(0.2) + "time.sleep(2.5)")
+    monkeypatch.setattr(slicing.os, "cpu_count", lambda: 8)
+    assert slicing._start(command, STUDIO, out, 30).returncode == 0
+    assert started() == 1
