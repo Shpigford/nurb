@@ -144,6 +144,12 @@ jobs:
           $command = "artifact-signing-cli -e $env:AZURE_SIGNING_ENDPOINT -a $env:AZURE_SIGNING_ACCOUNT -c $env:AZURE_SIGNING_PROFILE -d nurb %1"
           @{ bundle = @{ windows = @{ signCommand = $command } } } | ConvertTo-Json -Depth 4 | Set-Content "$env:RUNNER_TEMP\signing.json"
           "NURB_SIGNING=$env:RUNNER_TEMP\signing.json" >> $env:GITHUB_ENV
+      # Goes on beside the next steps. The installer test finds it done, or waits for it.
+      - name: Start compiling the installer test
+        if: matrix.part == 'runtime'
+        working-directory: desktop/src-tauri
+        shell: pwsh
+        run: Start-Process cargo -ArgumentList "test --locked --target x86_64-pc-windows-msvc --lib --test windows_process --no-run" -RedirectStandardOutput "$env:RUNNER_TEMP/compile.txt" -RedirectStandardError "$env:RUNNER_TEMP/compile-errors.txt"
       - name: Assemble the portable CAD runtime
         if: matrix.part == 'runtime' || matrix.part == 'all'
         shell: pwsh
@@ -177,6 +183,11 @@ jobs:
         run: |
           $env:NURB_TEST_ARCHIVE = "$env:RUNNER_TEMP/cad/nurb-windows-x64-runtime.zip"
           $env:NURB_HOME = "$env:RUNNER_TEMP/cad/home"
+          if ("${{ matrix.part }}" -eq "runtime") {
+            # Cargo would compile again for a hash it hasn't seen.
+            $env:NURB_TEST_SHA256 = $env:NURB_WINDOWS_RUNTIME_SHA256
+            Remove-Item Env:NURB_WINDOWS_RUNTIME_SHA256
+          }
           # nurb starts other programs through nurb.exe, and that is only built for a test outside the library, like windows_process.
           cargo test --locked --target x86_64-pc-windows-msvc --lib --test windows_process provision::windows_runtime::tests::install_staged_runtime -- --ignored --exact
       - name: Upload Windows CAD runtime

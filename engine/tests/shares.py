@@ -33,21 +33,22 @@ SERVE_ON_WINDOWS = re.compile("serve|server|port|token|engine|health|refusal_arr
 
 # The first machine alone builds the page that the engine serves.
 FIRST = "test_serve_read_only.py"
+PAGE = 100.0  # what that takes, for four processes
 
 
 def of(item):
     return item.nodeid.split("::")[0].rsplit("/", 1)[-1]
 
 
-def split(items, n, times):
-    """`items` as n lists. Those with the same `xdist_group` stay together, because what they share takes longest to make."""
+def split(items, n, times, busy=0):
+    """`items` as n lists, where the first machine is `busy` with something else for so many of its seconds. Those with the same `xdist_group` stay together, because what they share takes longest to make."""
     slow, files = times.get("tests", {}), times.get("files", {})
     units = collections.defaultdict(list)
     for item in items:
         group = item.get_closest_marker("xdist_group")
         units[f"@{group.args[0]}" if group else item.nodeid].append(item)
     takes = lambda item: slow.get(item.nodeid.removeprefix("tests/"), files.get(of(item), NEW))  # noqa: E731
-    shares, full = [[] for _ in range(n)], [0.0] * n
+    shares, full = [[] for _ in range(n)], [busy] + [0.0] * (n - 1)
     for name, unit in sorted(units.items(), key=lambda u: (of(u[1][0]) != FIRST, -sum(map(takes, u[1])), u[0])):
         i = 0 if of(unit[0]) == FIRST else full.index(min(full))
         shares[i] += unit
@@ -60,4 +61,4 @@ def mine(items, shard):
     if sys.platform == "win32":
         items = [item for item in items if of(item) not in SAME_ON_WINDOWS and (of(item) != "test_serve.py" or SERVE_ON_WINDOWS.search(item.nodeid.split("::")[1]))]
     times = json.loads(FILE.read_text("utf-8")) if FILE.exists() else {}
-    return split(items, n, times.get(sys.platform, times.get("linux", {})))[i]
+    return split(items, n, times.get(sys.platform, times.get("linux", {})), PAGE if sys.platform == "linux" else 0)[i]
