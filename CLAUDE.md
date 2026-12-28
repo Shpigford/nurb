@@ -197,7 +197,8 @@ engine/src/nurb/board_story.py   what a board told lately: the curve, the last t
 engine/src/nurb/own_words.py     a project's own sentences for what its board says, from runs(): what they may be, and their numbers filled in; shown as the project's words and never as nurb's
 engine/src/nurb/board_bench.py   testing one wire on the real board: nurb's own lines, a motor for a second at most, a servo held at its arm's angle while a person puts the arm on, and what a reading means
 engine/src/nurb/private_line.py  the line from the app to the engine it started, for what only a person may do: what a press would do, a ticket for exactly that, and the words somebody typed for it; no route, tool or page has another way to it
-engine/src/nurb/wifi_words.py    what the app's own window says when a thing goes on somebody's Wi-Fi, one screen for each case, and only what a board can know; nothing uses it yet
+engine/src/nurb/wifi_words.py    what the app's own window says when a thing goes on somebody's Wi-Fi, one screen for each case, and only what a board can know
+engine/src/nurb/board_online.py  those screens in their turn, from the window onto the board and off it again: what a press is for as one whole, and the only way to a program with private words
 engine/src/nurb/progress.py      what the engine is busy with, piece by piece, for a page that waits
 engine/src/nurb/built_parts.py   the parts an assembly places, kept on disk as built with their triangles and findings, so a cold engine starts warm
 engine/src/nurb/crew.py          the helper processes that make an assembly's missing parts side by side, and how little of the computer they take
@@ -214,6 +215,7 @@ engine/src/nurb/project_pages.py the shopping list and the whole wiring as pages
 engine/src/nurb/project_plan.py  the same plan for a page on a screen: what it takes, cuts, prints, steps and wires as words and numbers, with a clear picture beside each
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library
 engine/src/nurb/published.py     a published project as a list and its files: written, read, and refused with a reason; docs/people/PROTOCOL.md is its contract with the site
+engine/src/nurb/published_plan.py  its plan.json, how to make the thing as words, numbers and pictures for the project page: what may be in it, and that the pictures fit
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
 engine/src/nurb/starters.py      the finished parts New part offers, from starter_parts/, each with its picture, and the ones for other tools with what each needs
 engine/src/nurb/pdfium.py        one thread at a time in the library that draws and reads pages, because two at once end the whole process

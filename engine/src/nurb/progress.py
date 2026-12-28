@@ -14,11 +14,13 @@ _here = threading.local()
 @contextlib.contextmanager
 def heard(tell):
     """Tells `tell` what this thread's work says, until it is over."""
+    before = vars(_here).copy()
     _here.listener = tell
     try:
         yield
     finally:
         del _here.listener
+        vars(_here).update(before)  # one piece of work can be part of another
         tell(None)
 
 

@@ -16,6 +16,8 @@ One folder each, with `list.json` as it is sent, byte for byte, and the files un
 | `plate` | ordered as a DXF, with a page at true size |
 | `gadget` | a wired one with its programs |
 
+`bench`, `hook` and `gadget` have a plan with its pictures, and `gadget` has dark ones. The others have none, which is fine too.
+
 `uv run python ../scripts/people_fixtures.py [name]` in `engine/` writes them anew. The bytes change each time, so do it only when the format does.
 
 ## refused.json
@@ -31,6 +33,7 @@ One case a line. `code` is the reason, or `null` when it has to be taken, with w
 | `repeat` | adds copies of the fifth entry under new paths, until there are this many |
 | `put` | other bytes for a file: `text`, `base64`, or a zip whose one entry `3D/3dmodel.model` has this many spaces. Its `bytes` and `sha256` in the list follow |
 | `design` | sets fields inside `design.json`, whose `bytes` and `sha256` follow too |
+| `plan` | the same inside `plan.json` |
 
 `"by": "app"` marks a case that only the app can answer, because it takes Python to see it.
 

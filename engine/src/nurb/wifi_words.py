@@ -57,8 +57,8 @@ NOT_NOW = _button("leave", "Not now")
 CLOSE = _button("leave", "Close")
 
 
-def _password(label):
-    return {"name": "password", "label": label, "secret": True}
+def _password(label, wrong=None):
+    return {"name": "password", "label": label, "secret": True, **({"wrong": wrong} if wrong else {})}
 
 
 def _trying(title, board):
@@ -66,20 +66,36 @@ def _trying(title, board):
     return {"title": "Going online…", "picture": _picture(title, "trying", board), "before": [_line(f"Your {it} is trying the password. This can take half a minute. Leave the cable in.")]}
 
 
-def ask(title, hosts, network="", heard=(), messages=False, stranger=False, board=None):
-    """Before the first try. `heard` are the names the board hears right now: one that is missing there says nothing, because
+def ask(title, hosts, network="", heard=(), messages=False, stranger=False, board=None, wrong=None):
+    """Before the first try. `wrong` is {field: what no Wi-Fi has}, when that was typed. `heard` are the names the board hears right now: one that is missing there says nothing, because
     a board can miss some. `hosts` is whom the program talks to."""
     whole, it = called(title)
-    name = {"name": "network", "label": "Name of your Wi-Fi", "value": network, "heard": {"names": sorted(set(heard)), "says": f"Your {it} can hear this network."}}
+    name = {"name": "network", "label": "Name of your Wi-Fi", "value": network, "heard": {"names": sorted(set(heard)), "says": f"Your {it} can hear this network."}, **({"wrong": wrong["network"]} if wrong and "network" in wrong else {})}
     only = messages and tuple(hosts) == ("nurb.app",)
     return {
         "title": f"Connect your {whole} to your Wi-Fi", "picture": _picture(title, "to_board", board),
-        "fields": [name, _password("Its password")],
+        "fields": [name, _password("Its password", (wrong or {}).get("password"))],
         "after": [
             _line(_bold("Somebody else wrote its program."), " It can read the password and send it on.") if stranger else _line(_bold(f"The password stays on the {it},"), " not in nurb or the chat."),
-            _line(_bold(f"The {it} only goes online to message you,"), " through nurb.app.") if only and not stranger else _line(_bold(f"The {it} goes online"), f" to {_listed(hosts)}."),
+            _goes(it, hosts, only and not stranger),
             UNPLUG],
         "buttons": [NOT_NOW, _button("connect", "Connect it to my Wi-Fi", "accent")], "working": _trying(title, board)}
+
+
+def _goes(it, hosts, only):
+    return _line(_bold(f"The {it} only goes online to message you,"), " through nurb.app.") if only else _line(_bold(f"The {it} goes online"), f" to {_listed(hosts)}.")
+
+
+def again(title, hosts, messages=False, stranger=False, board=None):
+    """The project's program changed, and the password is on the board already: a press, and nobody types anything."""
+    whole, it = called(title)
+    return {
+        "title": f"Put the code on your {whole}?", "picture": _picture(title, "to_board", board),
+        "before": [_line(_bold(f"Your Wi-Fi password stays on the {it}."), " You don’t type it again."),
+                   *([_line(_bold("Somebody else wrote its program."), " It can read the password and send it on.")] if stranger else []),
+                   _goes(it, hosts, messages and tuple(hosts) == ("nurb.app",) and not stranger)],
+        "buttons": [_button("another", "Type another password"), _button("keep", "Put the code on it", "accent")],
+        "working": {"title": "Putting the code on it…", "picture": _picture(title, "trying", board), "before": [_line("This can take a minute. Leave the cable in.")]}}
 
 
 def _listed(names):
@@ -87,13 +103,13 @@ def _listed(names):
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def refused(title, network, other_reason=False, board=None):
-    """The router didn't take the password. `other_reason` for a board that says the same when the router's kind of security doesn't fit."""
+def refused(title, network, other_reason=False, board=None, wrong=None):
+    """The router didn't take the password, or what was typed next is none (`wrong` says why). `other_reason` for a board that says the same when the router's kind of security doesn't fit."""
     _, it = called(title)
     more = [_line(f"Sure it’s right? Then your router may use a kind of security your {it} can’t.")] if other_reason else []
     return {
         "title": "The password doesn’t seem right", "picture": _picture(title, "no", board),
-        "before": [_line(f"Big and small letters count. {AGAIN}"), *more], "fields": [_password(f"Password of “{network}”")],
+        "before": [_line(f"Big and small letters count. {AGAIN}"), *more], "fields": [_password(f"Password of “{network}”", wrong)],
         "buttons": [NOT_NOW, _button("connect", "Try this one", "accent")], "working": _trying(title, board)}
 
 
@@ -103,14 +119,14 @@ def sibling(network, heard):
     return next((name for name in sorted(heard) if name != network and name and name == plain), None) if plain != network else None
 
 
-def not_heard(title, network, heard=(), board=None):
+def not_heard(title, network, heard=(), board=None, wrong=None):
     _, it = called(title)
     fast = f"Is it a 5\u00a0GHz network? Your {it} only hears the other kind, 2.4\u00a0GHz."
     out = {"title": f"Your {it} can’t find “{network}”", "picture": _picture(title, "no", board), "working": {**_trying(title, board), "title": "Looking for it…", "before": [_line(f"Your {it} is listening for your Wi-Fi. Leave the cable in.")]}}
     if other := sibling(network, heard):
         return {**out, "before": [_line(fast), _line("It can hear ", _bold(f"“{other}”"), ". That’s often the same Wi-Fi, with the same password.")],
                 "buttons": [_button("rename", "Type another name"), _button("use", f"Use “{other}”", "accent")]}
-    return {**out, "fields": [{"name": "network", "label": "Name of your Wi-Fi", "value": network, "wrong": "Is it spelled like on your phone?"}],
+    return {**out, "fields": [{"name": "network", "label": "Name of your Wi-Fi", "value": network, "wrong": wrong or "Is it spelled like on your phone?"}],
             "after": [_line(f"Spelled right? Then move the {it} and this computer closer to your router, and look again."), _line(fast)],
             "buttons": [_button("anyway", "Use this name anyway"), _button("look", "Look again", "ink")]}
 

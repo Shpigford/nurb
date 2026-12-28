@@ -13,6 +13,9 @@ import { seenFrom } from "../src/viewer/facing.ts";
 // a soft room, one lamp overhead with its shadow on the bed, and a darker edge on every body.
 const BODIES = [0xff5230, 0xe6e1d8, 0x4f8a83, 0x8c6a9e, 0x5b6b80, 0xb98a6a];
 const stage = document.getElementById("stage");
+// A page that is dark at times says so: data-theme="dark", or "auto" for one that follows the system. Any other is light.
+const night = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => stage.dataset.theme === "dark" || (stage.dataset.theme === "auto" && night.matches);
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 stage.prepend(renderer.domElement);
@@ -111,11 +114,6 @@ new GLTFLoader().load(stage.dataset.part, (gltf) => {
   const span = box.getSize(new THREE.Vector3()).length();
   // The bed under it, in the app's grid colours, so the part sits on something.
   const size = Math.ceil((span * 1.6) / 10) * 10;
-  const grid = new THREE.GridHelper(size, size / 10, 0xbcd2e8, 0xcfe0f1);
-  grid.rotation.x = Math.PI / 2;
-  grid.position.z = -0.01;
-  grid.material.toneMapped = false;
-  scene.add(grid);
   // The lamp over the part, and the shadow it leaves on the bed.
   const reach = span / 2;
   key.target.position.copy(mid);
@@ -127,6 +125,21 @@ new GLTFLoader().load(stage.dataset.part, (gltf) => {
   ground.position.set(mid.x, mid.y, Math.min(0, box.min.z) - reach / 1000);
   ground.receiveShadow = true;
   scene.add(ground);
+  let grid;
+  const lay = () => {
+    if (grid) { scene.remove(grid); grid.dispose(); }
+    const dark = isDark();
+    grid = new THREE.GridHelper(size, size / 10, ...(dark ? [0x252e3b, 0x1a212b] : [0xbcd2e8, 0xcfe0f1]));
+    grid.rotation.x = Math.PI / 2;
+    grid.position.z = -0.01;
+    grid.material.toneMapped = false;
+    scene.add(grid);
+    ground.material.color.setHex(dark ? 0x000000 : 0x1f3a5c);
+    ground.material.opacity = dark ? 0.6 : 0.24;
+  };
+  lay();
+  night.addEventListener("change", lay);
+  new MutationObserver(lay).observe(stage, { attributeFilter: ["data-theme"] });
   renderer.shadowMap.needsUpdate = true;
   const dist = (span / (2 * Math.tan((camera.fov * Math.PI) / 360))) * 1.35;
   const corners = (some) => some.flatMap(({ node }) => {
