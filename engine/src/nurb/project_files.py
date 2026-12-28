@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, ordered, owned, progress, programs, sheets, true_size, typed, weeks
+from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, ordered, owned, progress, programs, sheets, sketches, true_size, typed, weeks
 from .board_finding import called
 from .lettered import letter
 
@@ -216,17 +216,31 @@ def without_nurb(steps, boards):
 
 def _saved(name, board, several):
     """What a board's file is called beside the ones of the other boards: each has a code.py and a wiring.py of its own."""
-    return f"{name[:-3]}_{board['device']}.py" if several and name[:-3] in ("code", programs.WIRING) else name
+    stem, _, ends = name.rpartition(".")
+    return f"{stem}_{board['device']}.{ends}" if several and stem in ("code", programs.WIRING) else name
 
 
 def _by_hand(board, several):
     """How the code gets on a board without nurb, in a few sentences."""
+    if sketches.WIRING in board["files"]:
+        return _with_the_ide(board, several)
     kind, files = called(board["runs"]), [*board["files"], "code.py"]
     renamed = [f"{_saved(name, board, several)} there {name}" for name in files if _saved(name, board, several) != name]
     clock = " For the clock, also make a text file nurb_time.txt there with the time now, like 2027 01 31 18 05 00." if "clock.py" in files else ""
     return (
         f"Plug the {kind}{f' called {board['device']}' if several else ''} into your computer. If no drive called CIRCUITPY shows up, put CircuitPython on it first: circuitpython.org/board/{board['runs']}. "
         f"Then copy {_and([_saved(name, board, several) for name in files])} onto that drive, {_saved('code.py', board, several)} last.{f' Call {_and(renamed)}.' if renamed else ''}{_drivers(board)}{clock}"
+    )
+
+
+def _with_the_ide(board, several):
+    """The same for a board that takes its program from Arduino's own app, which wants both files in a folder of the program's name."""
+    kind, code = called(board["runs"]), board["code"]
+    which = f" called {board['device']}" if several else ""
+    renamed = f", and call {_saved(sketches.WIRING, board, several)} there {sketches.WIRING}" if several else ""
+    return (
+        f"Put {code}.ino and {_saved(sketches.WIRING, board, several)} into a folder called {code}{renamed}. Open {code}.ino in the Arduino IDE, from arduino.cc/en/software. "
+        f"Plug in the {kind}{which}, choose it under Tools, Board and its port under Tools, Port, and press Upload."
     )
 
 
@@ -348,7 +362,7 @@ def _boards(conn, part, stats, wires, lost):
         if row.get("missing"):
             lost.append(("Code", f"The program {row['code']} isn't written yet."))
             continue
-        given = consent.bundle(conn, part["project_id"], row["code"], row["signals"])
+        given = consent.bundle(conn, part["project_id"], row["code"], row["signals"], row["runs"])
         if given["ask"] == "which":
             lost.append(("Code", consent.WHICH.format(row["code"])))
             continue
@@ -380,7 +394,7 @@ def make(design):
     def add(called, end, kind, label, note, data, **about):
         slug = _slug(called) or kind
         if kind == "code":
-            path = f"code/{called}.py"
+            path = f"code/{called}.{end}"
             if path in taken:
                 return  # two boards share it, and it is one file
         else:
@@ -625,6 +639,12 @@ def _code(design, add, lose):
     several = len(design.boards) > 1
     for board in design.boards:
         kind = called(board["runs"])
+        if sketches.WIRING in board["files"]:
+            for name, text in board["files"].items():
+                saved = _saved(name, board, several)
+                says = "Which pin each wire goes to." if name == sketches.WIRING else "The program."
+                add(saved.rpartition(".")[0], saved.rpartition(".")[2], "code", saved, f"{says} {_with_the_ide(board, several)}", text.encode())
+            continue
         files = {"code.py": STARTER.format(board["code"]), **board["files"]}
         note = f"For the {kind}{f' called {board['device']}' if several else ''}, with CircuitPython on it. Copy {_and(files)} onto its drive CIRCUITPY, code.py last.{_drivers(board)}"
         if "clock.py" in files:

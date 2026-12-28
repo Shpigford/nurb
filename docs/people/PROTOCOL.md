@@ -154,7 +154,7 @@ A project whose design is plain opens with one click. Nearly every design needs 
 - The app checks it **when it packs** and tells the person what is in the way, and **again when it opens a project**, because the site can't read Python and a project can come from an app that somebody changed.
 - A project that isn't plain can be published, and opens like a link does: the app asks "Trust and build" first. The person who publishes it is told so.
 - Which rule counts is the one in the app that opens it. It may get wider with a new nurb, and a newer design asks in an older nurb, which costs a question and nothing else.
-- **On which systems** a plain one opens with one click is one setting in the app (`plain.ONE_CLICK`). Where it is off, every project asks "Trust and build" first, as a link does. The site needs to know nothing of it.
+- **On which systems** a plain one opens with one click goes by whether walls stand around a design's build there (`sandbox.walled("part")`): on a Mac, and on a Linux whose kernel has them. Everywhere else every project asks "Trust and build" first, as a link does. The site needs to know nothing of it.
 - It closes the easy ways and is no wall. Putting a program on a board has a yes of its own, in any case.
 
 ### Notes stay at home
@@ -291,7 +291,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `DELETE /projects/{id}/versions/{n}` | owner | calls off a version that waits |
 | `GET /projects/{id}`, `GET /projects/{id}/versions/{n}` | all | the project, see below |
 | `DELETE /projects/{id}` | owner | takes it down |
-| `GET /projects?tool=&next=` | all | what others can see, newest first, see Lists of projects. `next` comes from the answer before |
+| `GET /projects?tool=&next=` | all | what others can see, newest first, see Lists of projects. `next` comes from the answer before, and is `null` at the end |
 | `GET /projects/{id}/builds?next=` | all | what people made from it, see "I made this" |
 | `POST /projects/{id}/builds` | signed in | "I made this", see below. Needs an `Idempotency-Key` |
 | `PUT /builds/{id}?after=N`, `PUT /builds/{id}/files/{sha256}`, `DELETE /builds/{id}` | who made it | changes it, sends its photo, takes it down |
@@ -322,6 +322,8 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `made_with` | the tools in a few words, "Saw and drill" |
 | `picture` and `is_photo` | the address of its first photo, and `true`. Without a photo, the address of its `picture`, and `false`. `null` when the site has hidden those |
 | `on` | the day the project first became public. An update doesn't move it |
+
+"Only what I can make with my tools" and words to look for are the app's own work: it goes through the newest projects itself, so the site never hears what somebody owns or looks for.
 
 `GET /me/projects` answers `{"projects": […]}`, all in one, the one that changed last first. Each has `id`, `address` (`null` before it was ever public), `state`, `shown`, `latest`, `waiting` (`version`, `state` and `reason`, or `null`) and `reason` for one that was hidden or removed. It also has `title`, `picture`, `is_photo` and `on` as in the list above, while others can see the project. While `shown` is false, `is_photo` is `false` and the other three are `null`: the app has the design, and its own words and picture for it.
 

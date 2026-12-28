@@ -112,6 +112,10 @@ class Frame:
             self.w, self.h = w, h
         else:
             self.w, self.h = self.face.w, self.face.h
+        behind = {}
+        for d, a in zip(np.round(far[normal @ self.out < -0.999], 1), area[normal @ self.out < -0.999]):
+            behind[d] = behind.get(d, 0) + a
+        self.thick = max(0.0, self.depth - float(max(behind, key=behind.get))) if behind else 0.0  # from the face to the board's other side
         self.corner = self.right * ((x0 + x1) / 2 - self.w / 2) + self.up * ((y0 + y1) / 2 + self.h / 2) + self.out * self.depth
 
     def _flat(self, t, on):
@@ -326,9 +330,21 @@ def blocked(record):
     return out
 
 
+def _port_high(f):
+    """How far the middle of a USB port is in front of the face. By the drawing in its data sheet a Pico is "single sided", its
+    port and its chips on one side and its names on the other, and nurb mostly shows the side with the names: then GP0 is at
+    the right of VSYS as its port points up. By the maker's 3D model that port reaches 2.52 mm out of the board."""
+    if f.device.get("runs", "").startswith("raspberry_pi_pico") and {"GP0", "VSYS"} <= f.face.pins.keys():
+        (a, b), (c, d) = f.face.pins["VSYS"], f.face.pins["GP0"]
+        ox, oy = f.face.outs[next(p for p, kind in f.face.ends.items() if kind == "port")]
+        if (d - b) * ox - (c - a) * oy > 0:
+            return -f.thick - SOCKET
+    return SOCKET
+
+
 def _at_socket(f, pin, near):
     ox, oy = f.face.outs[pin]
-    way, across, middle = f.right * ox - f.up * oy, f.up if ox else f.right, f.at(*f.face.pins[pin], SOCKET)
+    way, across, middle = f.right * ox - f.up * oy, f.up if ox else f.right, f.at(*f.face.pins[pin], _port_high(f))
     at = {"at": middle.round(2).tolist()}
     start, worst = float(middle @ way), (0.0, None)
 
@@ -737,7 +753,7 @@ def _laid(record, frames, placed, case, held, box, first, rows):
     for called, pin in sockets(record):  # the opening for the USB plug is the plug's, and it is often wider than that
         if (f := frames.get(called)) and f.face and f.face.ends.get(pin) == "port":
             ox, oy = f.face.outs[pin]
-            way, across, off = f.right * ox - f.up * oy, f.up if ox else f.right, grid - f.at(*f.face.pins[pin], SOCKET)
+            way, across, off = f.right * ox - f.up * oy, f.up if ox else f.right, grid - f.at(*f.face.pins[pin], _port_high(f))
             plugs |= (off @ way > 0) & (np.abs(off @ across) < PLUG[0] / 2 + 5) & (np.abs(off @ f.out) < PLUG[1] / 2 + 5)
     inner = ((grid >= box[0] - 0.01) & (grid <= box[1] + 0.01)).all(axis=-1)
     boards = _joined(frames[d].piece.bounds for d, _ in starts)

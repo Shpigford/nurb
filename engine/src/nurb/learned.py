@@ -21,6 +21,7 @@ import numpy as np
 
 from . import board_book, circuit, electronics, owned, pages, part_face, quotes, raster
 from .canvas import Canvas, poly, wide
+from .platform_support import kept_json, patiently
 
 TOOL = "save_component"
 MOST = 200
@@ -161,18 +162,15 @@ def _file():
     return owned._file().with_name("components.json")
 
 
-def read():
+def read(changing=False):
     """{id: record}. A damaged file is an empty list."""
-    try:
-        kept = json.loads(_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    kept = kept_json(_file(), {}, changing)
     return {name: one for name, one in kept.items() if isinstance(one, dict) and {"name", "pins", "sources"} <= one.keys()} if isinstance(kept, dict) else {}
 
 
 def keep(record):
     """Remember it for the person's next project, under one name for good. Returns that name."""
-    kept, name = read(), id_of(record)
+    kept, name = read(changing=True), id_of(record)
     kept.pop(name, None)
     kept[name] = {**record, "day": datetime.date.today().isoformat()}
     _write(dict(list(kept.items())[-MOST:]))
@@ -181,14 +179,14 @@ def keep(record):
 
 def drop(name):
     """It has another name now."""
-    kept = read()
+    kept = read(changing=True)
     if kept.pop(id_of({"name": name}), None):
         _write(kept)
 
 
 def forget(hardware):
     """The person took it out of their list in Settings, where it has this name."""
-    kept = read()
+    kept = read(changing=True)
     if len(left := {key: one for key, one in kept.items() if one.get("hardware") != hardware}) < len(kept):
         _write(left)
 
@@ -200,7 +198,7 @@ def _write(kept):
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as sink:
             json.dump(kept, sink, ensure_ascii=False, indent=1)
-        os.replace(scratch, file)
+        patiently(lambda: os.replace(scratch, file))
     except BaseException:
         os.unlink(scratch)
         raise
