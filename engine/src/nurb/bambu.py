@@ -50,6 +50,8 @@ def status(report):
         "minutes_left": number("mc_remaining_time") if state in ("printing", "paused", "finished") else None,
         "layer": number("layer_num") if active else None,
         "file_name": name[:512] if active and isinstance(name, str) else None,
+        # What the job is called, which stays when the file is only a plate inside it.
+        "job": job[:512] if active and isinstance(job := report.get("subtask_name"), str) else None,
         "error": f"Printer error {error:08X}" if error else None,
     }
 

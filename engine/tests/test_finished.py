@@ -1,0 +1,45 @@
+"""What nurb remembers of a thing somebody made for real, and that it asks about it once."""
+
+import datetime
+
+import pytest
+from test_archive import client, conn  # noqa: F401  (fixtures)
+
+from nurb import db, finished, publish_desk
+
+
+@pytest.fixture
+def two(conn):  # noqa: F811
+    project = db.create_project(conn, "Kitchen", folder=True)
+    return project, [db.create_part(conn, project, name, "x = 1") for name in ("fruit_bowl", "tray")]
+
+
+def test_a_finished_print_counts_only_for_the_one_design_that_went_out_by_that_name(two, monkeypatch):
+    project, (bowl, tray) = two
+    finished.handed(bowl, project, "fruit_bowl.3mf")
+    assert finished.print_done(["benchy.gcode.3mf", None]) is None and finished.of(bowl) == {}
+    # As the printer says it, of the second download, with a plate's own file beside it.
+    assert finished.print_done(["fruit_bowl 2", "/data/Metadata/plate_1.gcode"]) == (bowl, project)
+    assert set(finished.of(bowl)) == {"printed"} and set(finished.every()) == {bowl}
+    # Two of one name: nobody knows which it was.
+    finished.handed(tray, project, "fruit_bowl.3mf")
+    assert finished.print_done(["fruit_bowl_plate_1"]) is None
+    publish_desk.forget(tray)
+    now = finished._now()
+    monkeypatch.setattr(finished, "_now", lambda: now + datetime.timedelta(days=20))
+    assert finished.print_done(["fruit_bowl"]) is None
+
+
+def test_one_project_is_asked_about_once_and_one_press_ends_it_for_all(conn, client, two):  # noqa: F811
+    _, (bowl, tray) = two
+    path = f"/api/parts/{bowl}/finished"
+    assert client.get(path).json() == {"asked": False}
+    told = client.post(path, json={"steps": 4}).json()
+    assert told["steps"]["count"] == 4 and not told["asked"]
+    assert next(one for one in client.get("/api/parts?view=cards").json()["parts"] if one["id"] == bowl)["finished"]["steps"]["count"] == 4
+    client.post(path, json={"asked": True})
+    assert client.get(f"/api/parts/{tray}/finished").json()["asked"]
+    other = db.create_part(conn, db.create_project(conn, "Hall"), "hook", "x = 1")
+    assert not client.get(f"/api/parts/{other}/finished").json()["asked"]
+    client.post(path, json={"never": True})
+    assert client.get(f"/api/parts/{other}/finished").json()["asked"]

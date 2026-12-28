@@ -259,4 +259,12 @@ def questions(library):
             raise private_line.No(str(why), "refused") from None
         return {"project_id": project_id, "part": name}
 
-    return {"find": find, "found": look, "take": take}
+    def where(about):
+        """The page of a project somebody opened, to say there how it went."""
+        said = _ask(about["host"], f"/projects/{_id(about.get('id'))}")
+        address = said.get("address")
+        if said.get("shown") is not True or not isinstance(address, str) or not address.startswith(f"{about['host']}/@"):
+            raise private_line.No(GONE, "gone")
+        return {"address": address}
+
+    return {"find": find, "found": look, "take": take, "where": where}
