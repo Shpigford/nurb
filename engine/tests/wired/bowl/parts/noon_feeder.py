@@ -24,5 +24,6 @@ def noon_feeder(opening=0.0):
     plug(charger,pico,{"USB":"USB","GND":"USB GND"})
     room(pico,"above",30,"USB plug and cable bend",wide=12)
     runs(pico,"lunchtime")
+    servo_arm(motor,lid,at=145,to=25,over=True)
     return [tray,cover,dial,lid,dish,base,pico,display,knob,motor]
 

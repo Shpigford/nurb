@@ -1,4 +1,4 @@
-functions: known, chain, true_shape
+functions: known, chain, true_shape, servo_arm
 covers: bought parts nurb knows by name, with their numbers, pictures, true shapes and tried programs: a page for each, to read when a project needs it
 
 ## Parts nurb knows

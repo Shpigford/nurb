@@ -155,7 +155,8 @@ class Table:
 
     def tools(self):
         """What has to lie ready for the wires, for the list."""
-        return list(dict.fromkeys(step["use"] for n in self.map.wires if "use" in (step := self._join(n))))
+        arm = ["Small screwdriver"] if any("arm" in device for device in self.record["devices"].values()) else []
+        return list(dict.fromkeys([*(step["use"] for n in self.map.wires if "use" in (step := self._join(n))), *arm]))
 
     def _join(self, n):
         turned = any({self.map.places[d].kind(p) for d, p in (w.tail, w.head)} & {"terminal", "screw"} for w in self.map.wires.get(n, ()))

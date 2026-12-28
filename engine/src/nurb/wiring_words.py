@@ -477,6 +477,14 @@ def unplug(map_, n):
         "in": ["The board still has power.", "nurb sees when the cable is out."], "out": ["The cable is out. Go on.", then], "waited": ["Is the cable out? Then go on.", then]}}
 
 
+def turned(map_, servo, at):
+    """The step that turns a servo to where the design stands as it is drawn, right before its arm goes on."""
+    board = thing(map_, next(iter(map_.record["programs"]), map_.hub))
+    what = spoken(map_, servo)
+    return {"text": f"Turn the {what} to its starting position.", "more": f"Plug the {board} into your computer. nurb turns the {what} and holds it there. Keep your fingers off its shaft.",
+            "on_paper": f"Plug the {board} into your computer and open this step in nurb. It has the button for that.", "turn": {"device": servo, "at": at}}
+
+
 def _ml(row):
     """How much goes into the glass: all of what a pump can move has to fit where it ends up, whatever goes wrong. The
     two numbers are the design's own, rounded to the safe side."""
