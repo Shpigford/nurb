@@ -6,6 +6,7 @@ thing from then on, which goes into the piece that holds it before the piece its
 
 import json
 import re
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -14,7 +15,7 @@ from .circuit import _jumper
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
-from .wiring_picture import check, first_pin, loose, picture, water, way
+from .wiring_picture import check, first_pin, loose, magnets, picture, water, way
 
 _kept = {}
 
@@ -27,6 +28,17 @@ def of(record):
             _kept.pop(next(iter(_kept)))
         _kept[key] = Table(record)
     return _kept[key]
+
+
+@dataclass(frozen=True)
+class Lies:
+    """A wire as it lies in the box: how it is drawn, its color, its way, and what it goes from and to."""
+
+    tube: tuple
+    color: str
+    points: np.ndarray
+    ends: list
+    leaves: bool  # it goes out of the box, or to a thing in it that doesn't say where its cable starts
 
 
 class Drawn:
@@ -55,11 +67,11 @@ class Whole:
 class Checked:
     """The picture of a check in one state."""
 
-    def __init__(self, table, n, test, state, small):
-        self.table, self.n, self.test, self.state, self.small = table, n, test, state, small
+    def __init__(self, table, n, test, state, small, magnet=None):
+        self.table, self.n, self.test, self.state, self.small, self.magnet = table, n, test, state, small, magnet
 
     def pixels(self, width, height, dark=False, scale=2.0):
-        return check(self.small, self.table.map, self.n, self.test, self.state, width, height, dark).pixels(scale)
+        return check(self.small, self.table.map, self.n, self.test, self.state, width, height, dark, self.magnet).pixels(scale)
 
 
 class Alone:
@@ -103,7 +115,7 @@ class Table:
         through = [join["through_piece"] for join in record["joins"] if "through_piece" in join and join["kind"] == "wire"]
         self.pours = {}
         self.power = None  # how the power gets into the closed box, from the same place
-        self.lies, self.faces = [], {}  # the wires in the box, and the painted faces, once the case is worked out
+        self.lies, self.faces = [], {}  # the wires in the box, each a `Lies`, and the painted faces, once the case is worked out
         self.rim = 0.0  # how high the glass is that the pump lies in
         self.know = None  # the step before the first plug-in, while nothing has been plugged in
         self.lifts = None  # (what has to come off again for the water, the glass it is on), once the case is worked out
@@ -268,9 +280,11 @@ class Table:
         # A sensor that feels water and a pump that lies in it have a glass. Anything else is seen as it lies on the table,
         # and so is a sensor with a cable in between: there is no room for its glass.
         wet = ("water" in said["text"] or bool(said.get("wet")) and len(self._way(thing)) == 2) and any(thing == w.tail[0] for ws in self.map.wires.values() for w in ws)
-        small = Map(self._only(thing, n), stand=thing) if wet else Map(self._only(thing, n))
+        # What is on the table stays in the picture. Only a cup of water needs the room.
+        magnet = thing if board_bench.magnetic(self.record["devices"][thing]["name"]) else None
+        small = Map(self._only(thing, n), stand=thing) if wet else Map(self._only(thing, n)) if magnet and not magnets(self.map, thing) else self.map
         states = ["out", "in", "water"] if said.get("wet") and wet else ["in"] if it["test"] == "nudge" and wet else ["out", "in"]
-        pictures = [(Checked(self, n, it["test"] if wet else "plain", state, small), None, "") for state in states]
+        pictures = [(Checked(self, n, it["test"] if wet else "plain", state, small, magnet), None, "") for state in states]
         return {"text": said["text"], "more": said["more"], "pictures": pictures, "printed": pictures[-1:],
                 "on_paper": f"Plug the {wiring_words.thing(self.map, it['device'])} into your computer and open this step in nurb: it tells you what to do, and when it is right.",
                 "check": {"test": it["test"], "wire": test, "states": said["states"], "looks": states, **{k: said[k] for k in ("wet", "run", "wires") if said.get(k)}}}
@@ -349,7 +363,7 @@ class Table:
         """The steps for the case and what stands round it, or None: `wiring_case.order`."""
         from . import inside
 
-        self.lies = [_tube(points, 0.75, color) for color, points in inside.in_the_box(self.record, glb)] if glb else []
+        self.lies = [Lies(_tube(points, 0.75, color), color, points, ends, leaves) for color, points, ends, leaves in inside.in_the_box(self.record, glb)] if glb else []
         steps, self.lifts, self.power, self.pours = wiring_case.order(self, blocks, things, joins, way_of)
         return steps
 
@@ -430,7 +444,7 @@ def _tube(points, r, color):
     last = (len(points) - 1) * n
     for k in range(n):
         faces += [((k + 1) % n, k, len(verts) - 2), (last + k, last + (k + 1) % n, len(verts) - 1)]
-    return f"color-{color.lstrip('#').upper()}-0", trimesh.Trimesh(verts, faces, process=False, metadata={"how": "bought"})  # its outline is a shade of its own color
+    return f"color-{color.lstrip('#').upper()}-0", trimesh.Trimesh(verts, faces, process=False, metadata={"how": "bought", "wire": True})  # its outline is a shade of its own color
 
 
 def _curve(points, steps=14):

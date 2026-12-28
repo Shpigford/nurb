@@ -683,7 +683,7 @@ DRIVER = 1.5, 100.0  # mm, half as thick as a small screwdriver, and how long it
 
 
 def _shut_off(item, meshes):
-    """Does any of these meshes stand between a screwdriver and this screw's head?"""
+    """Does any of these meshes stand between a screwdriver and this screw's head? A loose wire doesn't: it is bent aside."""
     out, (thin, long) = -item["way"], DRIVER
     side = np.cross(out, (0, 0, 1) if abs(out[2]) < 0.9 else (1, 0, 0))
     side = side / np.linalg.norm(side)
@@ -691,6 +691,8 @@ def _shut_off(item, meshes):
     # Lines along the screwdriver, seen from its end: a triangle is in the way when one of them goes through it.
     lines = np.vstack([[0, 0], thin * np.stack([np.cos(turns), np.sin(turns)], axis=1)])
     for _, mesh in meshes:
+        if mesh.metadata.get("wire"):
+            continue
         tri = np.asarray(mesh.triangles) - item["mouth"]
         flat, far = np.stack([tri @ side, tri @ over], axis=2), tri @ out
         near = (far.max(axis=1) > 0.5) & (far.min(axis=1) < long) & (flat.min(axis=1) < thin).all(axis=1) & (flat.max(axis=1) > -thin).all(axis=1)
@@ -1369,7 +1371,21 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
     there, shut, loose = [] if later else list(place), set(), {}
     for n, step in enumerate(steps):
         if "page" in step:  # nothing is put anywhere, only something done to what stands there
-            plan.append({**step["page"], "pictures": step["page"].get("pictures") or [(_scene(standing), corner, "")]})
+            if not step["page"].get("pictures"):
+                # A half that lies beside it is in the picture too, with the wires that go over to it.
+                seen, cable = standing, step.get("only", [])
+                other = next(((aside[one["brings"][0]], one["brings"][1]) for one in steps[n:] if "brings" in one and one["brings"][0] in aside), None)
+                if other and "between" in step:
+                    ends = {id(mesh) for key in step["hides"] for _, mesh in loose.get(key, ())}
+                    seen, half = ([m for m in some if id(m[1]) not in ends] for some in (standing, other[0]))
+                    apart = _apart({"ids": [0], "ways": {0: other[1]}}, {0: half}, seen, size)
+                    by = _span(apart)[0] - _span(half)[0]
+                    if any(mesh is step["board"] for _, mesh in half):
+                        cable = _moved(cable, by)
+                    seen = seen + apart + step["between"](by)
+                eye = max(corners, key=lambda c: (step["from"] @ c > 0, c is corner)) if "from" in step else corner
+                step["page"] = {**step["page"], "pictures": [(_scene(seen + cable), eye, "")]}
+            plan.append(step["page"])
             continue
         ids, first = step["ids"], not there or "apart" in step
         if "apart" in step:
@@ -1388,6 +1404,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         if ids:
             now[ids[0]] = now[ids[0]] + [m for key, meshes in looks.items() if key not in ids for m in meshes]
         added = [m for i in ids for m in now[i]] + ([*aside.pop(step["brings"][0]), *(m for meshes in looks.values() for m in meshes)] if "brings" in step else [])
+        added = [m for m in added if id(m[1]) not in gone]
         text, looking, pictures = step.get("said") or _said(blocks, step, place, there, first), corner, []
         if first:
             apart = added
@@ -1402,7 +1419,9 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         if "shots" in step:
             pictures += step["shots"]
         elif not alone:
-            pictures.append((_scene(standing + apart + step.get("only", [])), looking, "" if looking is corner else (_turned(looking) or "from the other side").capitalize()))
+            # A wire that is fastened at both ends already hangs between what stands there and what comes.
+            between = step["between"](_span(apart)[0] - _span(added)[0]) if "between" in step and not first else []
+            pictures.append((_scene(standing + apart + between + step.get("only", [])), looking, "" if looking is corner else (_turned(looking) or "from the other side").capitalize()))
         pictures += step.get("beside", [])
         said, glues = _glued(blocks, ids, there)
         if not first and not said and "said" not in step and not step["tilt"] and (on := _rests(blocks, ids, there)):
