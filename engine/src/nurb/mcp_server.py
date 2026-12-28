@@ -325,7 +325,7 @@ def _wiring(conn, part, stats):
     wired = circuit.of_part(conn, part, stats)
     if not wired:
         return None
-    first = needed.last_shown(conn, part["project_id"]) if circuit.on() else None
+    first = needed.list_of(conn, part) if circuit.on() else None
     differs = needed.changes(first, stats) if first else None
     return {**circuit.brief(wired, pages.waiting(part["project_id"])), **({"list_changed": differs} if differs else {})}
 

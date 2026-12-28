@@ -297,3 +297,24 @@ def test_the_cable_to_a_far_sensor_is_the_longer_one():
 
     names = [it["name"] for it in circuit.clean(freezer()._nurb_scene.circuit)["devices"].values()]
     assert [name for name in names if "Small 4-pin cable" in name] == ["Small 4-pin cable, Qwiic or STEMMA QT, 500 mm (SparkFun PRT-17257)"]
+
+
+def test_a_design_says_what_it_does_not_need_after_all():
+    from nurb.electronics import left_out
+
+    @assembly
+    def thing():
+        left_out("Round magnets", "The box is heavy enough to stay where it is.")
+        pico, air = (device(known(name), Box(21, 2, 51), called=name) for name in ("pico", "air"))
+        chain(pico, air)
+        return [pico, air]
+
+    record = circuit.clean(thing()._nurb_scene.circuit)
+    assert record["left_out"] == [{"name": "Round magnets", "why": "The box is heavy enough to stay where it is."}]
+
+    @assembly
+    def silent():
+        left_out("Round magnets", " ")
+
+    with pytest.raises(ValueError, match="a reason for the person"):
+        silent()
