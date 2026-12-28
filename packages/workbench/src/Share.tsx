@@ -5,12 +5,13 @@ import { Button, Icon, relativeTime, useBeside, type Params } from "@nurb/ui"
 import { previewShare, reviewShare, type ShareReview, sharePart, unsharePart, type PartShare } from "./api"
 
 /**
- * The header's Share cell: a public link to the part on nurb.app, no account. The link
+ * The header's Share button: a public link to the part on nurb.app, no account. The link
  * shows the part at the numbers on the sliders, and anyone with it can download the
  * files or open a copy in nurb. A part that has built again since keeps its link and
  * offers to bring it up to date, because the link may already be in someone's inbox.
  */
 export function ShareMenu({
+  cell,
   partId,
   buildId,
   share,
@@ -20,6 +21,8 @@ export function ShareMenu({
   onOpenLink,
   onModel,
 }: {
+  /** Nothing in the header leads up to it, so it brings the line that divides it from what is before. */
+  cell?: boolean
   partId: string
   buildId?: string
   share: PartShare | null
@@ -112,6 +115,7 @@ export function ShareMenu({
 
   return (
     <>
+      <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", cell && "border-l border-line pl-2 sm:pl-3")}>
       <button
         ref={trigger}
         type="button"
@@ -121,12 +125,14 @@ export function ShareMenu({
         title={share ? "Shared. This part has a public link" : "Share this part with a public link"}
         onClick={() => setOpen((v) => !v)}
         className={clsx(
-          "chrome flex h-[50px] items-center border-l border-line px-3.5 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
-          open ? "bg-raised text-ink" : "text-muted hover:text-ink"
+          "chrome btn-label flex h-9 items-center gap-2 rounded-[3px] border px-3 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+          open ? "border-panel-edge bg-raised text-ink" : "border-line bg-ground text-ink-soft hover:border-panel-edge hover:text-ink"
         )}
       >
         <Icon name="share" className={share ? "text-accent" : undefined} />
+        <span className="whitespace-nowrap max-sm:sr-only">{share ? "Shared" : "Share"}</span>
       </button>
+      </div>
       {open
         ? createPortal(
             <div

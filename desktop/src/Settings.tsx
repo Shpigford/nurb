@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import clsx from "clsx";
-import { isMac } from "./platform";
-import WindowControls, { drawsWindowControls } from "./WindowControls";
+import WindowControls, { drawsWindowControls, TrafficLights } from "./WindowControls";
 import ExecutionPermissions from "./ExecutionPermissions";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -126,7 +125,8 @@ type Props = {
   onSignOut: (id: string) => Promise<void>;
   onMoreAgents: () => void;
   onHome: () => void;
-  onClose: () => void;
+  /** What is open, the same cells as on every other screen. */
+  tabs: ReactNode;
 };
 
 export default function Settings({
@@ -145,7 +145,7 @@ export default function Settings({
   onGeminiKey,
   onMoreAgents,
   onHome,
-  onClose,
+  tabs,
 }: Props) {
   const [section, setSection] = useState<SettingsSection>(initialSection === "hardware" ? "materials" : initialSection);
   useEffect(() => {
@@ -291,25 +291,12 @@ export default function Settings({
           end={drawsWindowControls ? <WindowControls /> : undefined}
           cells={
             <>
-              {isMac && <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />}
-              <HeaderDivider />
+              <TrafficLights />
               <HeaderCell>
                 <Lockup onNavigate={onHome} />
               </HeaderCell>
               <HeaderDivider />
-              <button
-                type="button"
-                onClick={onClose}
-                className="chrome text-label flex h-full items-center px-4 text-muted transition-colors hover:text-ink"
-              >
-                Library
-              </button>
-              <HeaderDivider />
-              <span aria-current="page" className="chrome text-label relative flex h-full items-center px-4 text-ink">
-                Settings
-                <span className="absolute inset-x-0 bottom-0 h-0.5 bg-accent" />
-              </span>
-              <HeaderDivider />
+              {tabs}
             </>
           }
         />
