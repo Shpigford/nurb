@@ -281,6 +281,11 @@ class Site:
             out["list"] = {**said, "files": [one for one in said["files"] if one["sha256"] not in project["hidden"]]}
         return 200, out
 
+    def my_projects(self, who, body):
+        if not who:
+            no(401, "signed_out")
+        return 200, {"projects": [self.show(who, body, one["id"])[1] for one in self.projects.values() if one["by"] == who]}
+
     def file(self, who, body, id, sha256):
         """An address of a file, handed out earlier: it asks each time."""
         project = self.projects.get(id) or no(404, "unknown")
@@ -428,6 +433,7 @@ ROUTES = {
     ("PUT", f"/api/shares/{ID}"): Site.change_link,
     ("DELETE", f"/api/shares/{ID}"): Site.drop_link,
     ("DELETE", "/me"): Site.leave,
+    ("GET", "/me/projects"): Site.my_projects,
 }
 
 

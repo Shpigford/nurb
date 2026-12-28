@@ -35,15 +35,19 @@ pub struct Private {
 }
 
 /// Whose screens these are, with what a press on this one is about.
-enum By {
+pub enum By {
     Engine {
         line: Arc<Line>,
         ticket: Value,
         /// The thing it is about, when that sends messages to a phone.
         thing: Option<String>,
     },
-    People(Step),
+    /// And the question that waits for a name, when there is one.
+    People(Step, Option<Then>),
 }
+
+/// A kind of question and what it is about.
+pub type Then = (String, Value);
 
 enum Doing {
     Engine(Arc<Line>, Value),
@@ -69,11 +73,20 @@ pub fn open(app: &AppHandle, kind: &str, about: Value) -> Result<(), String> {
 }
 
 /// Shows a screen of signing in.
-pub fn open_people(app: &AppHandle, shows: Value, step: Step) -> Result<(), String> {
-    put(app, By::People(step), shows)
+pub fn open_people(app: &AppHandle, shows: Value, step: Step, then: Option<Then>) -> Result<(), String> {
+    let shows = with_working(shows, &then);
+    put(app, By::People(step, then), shows)
 }
 
-fn put(app: &AppHandle, by: By, shows: Value) -> Result<(), String> {
+/// After the last step the files go to the site, which can take a while.
+fn with_working(mut shows: Value, then: &Option<Then>) -> Value {
+    if then.is_some() {
+        shows["working"] = json!({ "account": true, "title": "Getting it ready…", "before": [[["Nothing is public yet. The last question comes right after this.", false]]] });
+    }
+    shows
+}
+
+pub fn put(app: &AppHandle, by: By, shows: Value) -> Result<(), String> {
     if let Some(before) = app.get_webview_window(LABEL) {
         // What stands there may be about something else, or on its way.
         let _ = before.set_focus();
@@ -142,10 +155,9 @@ pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, a
     };
     *private.doing.lock().unwrap() = Some(match &by {
         By::Engine { line, ticket, .. } => Doing::Engine(line.clone(), ticket.clone()),
-        By::People(_) => Doing::People,
+        By::People(..) => Doing::People,
     });
     let app = window.app_handle();
-    let signing_in = matches!(by, By::People(_));
     let wanted = || private.doing.lock().unwrap().is_some();
     let said = match by {
         By::Engine { line, ticket, thing } => {
@@ -154,17 +166,27 @@ pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, a
                 said.get("shows").map(|shows| (shows.clone(), By::Engine { line, ticket: said["ticket"].clone(), thing }))
             })
         }
-        By::People(step) => match app.state::<people::Door>().open() {
-            Ok(people) => people.press(step, &act, &words, wanted).await.map(|next| next.map(|(shows, step)| (shows, By::People(step)))),
+        By::People(step, then) => match app.state::<people::Door>().open() {
+            Ok(people) => match (people.press(step, &act, &words, wanted).await, then) {
+                (Ok(Some((shows, step))), then) => Ok(Some((with_working(shows, &then), By::People(step, then)))),
+                // They have a name now, so here is what they came for.
+                (Ok(None), Some((kind, about))) => {
+                    let app = app.clone();
+                    tauri::async_runtime::spawn_blocking(move || people::question(&app, &kind, about))
+                        .await
+                        .map_err(|_| "That didn’t work. Close this and try again.".to_string())
+                        .and_then(|said| said.map(Some).map_err(|why| why["says"].as_str().unwrap_or_default().to_string()))
+                }
+                (Ok(None), None) => Ok(None),
+                (Err(why), _) => Err(why),
+            },
             Err(why) => Err(why),
         },
     };
     let stopped = private.doing.lock().unwrap().take().is_none();
     let Some((shows, by)) = said?.filter(|_| !stopped) else {
         let _ = window.close();
-        if signing_in {
-            people::changed(app);
-        }
+        people::changed(app);
         return Ok(json!({ "shows": null }));
     };
     // Its first moment: the person has been looking at this window all along.
@@ -176,7 +198,7 @@ pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, a
 #[tauri::command]
 pub async fn private_check(window: WebviewWindow, private: State<'_, Private>, name: String, shown: String) -> Result<Value, String> {
     own(&window)?;
-    if !matches!(private.open.lock().unwrap().as_ref(), Some(Open { by: By::People(Step::Name { .. }), .. })) {
+    if !matches!(private.open.lock().unwrap().as_ref(), Some(Open { by: By::People(Step::Name { .. }, _), .. })) {
         return Ok(Value::Null);
     }
     Ok(window.state::<people::Door>().open()?.check(&name, &shown).await)
@@ -188,7 +210,7 @@ pub fn private_link(window: WebviewWindow, private: State<Private>, which: Strin
     own(&window)?;
     let people = window.state::<people::Door>().open()?;
     let to = match private.open.lock().unwrap().as_ref() {
-        Some(Open { by: By::People(step), .. }) => people.link(step, &which),
+        Some(Open { by: By::People(step, _), .. }) => people.link(step, &which),
         _ => None,
     };
     use tauri_plugin_opener::OpenerExt;
@@ -243,9 +265,8 @@ pub fn private_leave(window: WebviewWindow) -> Result<(), String> {
 /// The window is gone, however it went. What the engine was at for it ends.
 pub fn closed(app: &AppHandle) {
     let private = app.state::<Private>();
-    if matches!(private.open.lock().unwrap().take(), Some(Open { by: By::People(_), .. })) {
-        people::changed(app);
-    }
+    private.open.lock().unwrap().take();
+    people::changed(app);
     let doing = private.doing.lock().unwrap().take();
     if let Some(Doing::Engine(line, ticket)) = doing {
         // On its own, because this runs on the main thread.

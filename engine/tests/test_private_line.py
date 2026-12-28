@@ -18,7 +18,7 @@ HERE = pathlib.Path(private_line.__file__).parent
 def line():
     """A line whose one question can change under it, and what was done."""
     said, done, files, now = [], [], {"code.py": "beep"}, {"title": "Put it on?", "fields": [{"name": "WIFI", "label": "Password"}], "buttons": [{"act": "leave", "empty": True}, {"act": "go"}]}
-    it = private_line.Line({"load": (lambda about: ({**now, "about": about}, dict(files)), lambda exactly, act, words, stop, thing: done.append((exactly, words)))}, said.append)
+    it = private_line.Line({"load": (lambda about: ({**now, "about": about}, dict(files)), lambda exactly, act, words, stop, thing: done.append((exactly, words)))}, write=said.append)
 
     def ask(**request):
         it.answer(json.dumps({"back": "abc", "act": "go", **request}))

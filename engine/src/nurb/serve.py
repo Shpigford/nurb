@@ -29,11 +29,12 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_link, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, private_line, project_files, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
 PRIVATE = {}  # what the app may ask for over `private_line`: {kind: (look, do)}
+PRIVATE_NOW = {}  # and what it may have told or called off without a window: {kind: do}
 LOCK = "serve.lock"
 CONNECT = "connect.json"
 
@@ -2746,6 +2747,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             links.extend(conn.execute("SELECT * FROM shares WHERE part_id = ?", (part_id,)).fetchall())
             try:
                 project_id, whole = db.delete_part(conn, part_id)
+                publish_desk.forget(part_id)
             except ValueError:
                 raise _Refused(404, "no such part") from None
             return {"deleted": part_id, "project_id": project_id, "project_deleted": whole}
@@ -4164,6 +4166,91 @@ def _routes(conn, lock, server, token, pid, lent=None):
             raise _Refused(409, "The part changed. Reopen Share to review it again.")
         return bundle, review
 
+    async def on_publish_desk(work, *, store=True):
+        """One thing for the publish screen, which keeps what it takes long to make."""
+        try:
+            return await query(work) if store else await anyio.to_thread.run_sync(work)
+        except (project_files.Refused, published.Refused) as why:
+            raise _Refused(409, str(why)) from None
+
+    async def publishing(request):
+        """What of this design would go along if it were published. Nothing leaves this computer here."""
+        sent = await body_of(request)
+
+        def work(conn):
+            part, _, run = cut_run(conn, request, sent)
+            told = publish_desk.ready(conn, part, run)
+            return told
+
+        return JSONResponse(await on_publish_desk(work))
+
+    async def publishing_drafted(request):
+        """The words as they were left, at once: the files take longer, and somebody can type meanwhile."""
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            words = publish_desk.draft(part["id"])
+            return {"title": project_files.titled(part), "words": words, "found": publish_desk.keep(part["id"], words) if words else []}
+
+        return JSONResponse(await query(work))
+
+    async def publishing_files(request):
+        """The files somebody makes it from, to save here."""
+        data = await on_publish_desk(lambda: publish_desk.files(*at_desk(request)), store=False)
+        title = await query(lambda conn: project_files.titled(_part_row(conn, request.path_params["part_id"])))
+        return Response(data, media_type="application/zip", headers={"Content-Disposition": _named(f"{title} files.zip"), "Cache-Control": "no-store"})
+
+    async def publishing_public(request):
+        part = await query(lambda conn: _part_row(conn, request.path_params["part_id"])["id"])
+        data = publish_desk.public_picture(part)
+        if data is None:
+            raise _Refused(404, "it was published from another computer")
+        return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    def at_desk(request):
+        return request.path_params["part_id"], request.path_params["run_id"]
+
+    async def publishing_plan(request):
+        """The page as others would see it. It draws a picture for each step, so it can take half a minute."""
+        return JSONResponse(await on_publish_desk(lambda: publish_desk.page(*at_desk(request)), store=False))
+
+    async def publishing_picture(request):
+        data = await on_publish_desk(lambda: publish_desk.picture(*at_desk(request), request.path_params["name"]), store=False)
+        if data is None:
+            raise _Refused(404, "no such picture")
+        return Response(data, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+    async def publishing_look(request):
+        """A page of a file that would go along, as a picture."""
+        number = request.query_params.get("page", "1")
+        found = await on_publish_desk(lambda: publish_desk.look(*at_desk(request), request.query_params.get("path", ""), int(number) if number.isdigit() else 1), store=False)
+        if found is None:
+            raise _Refused(404, "nurb has no picture of this file")
+        return JSONResponse({"pages": found[0], "picture": f"data:image/png;base64,{base64.b64encode(found[1]).decode()}"}, headers={"Cache-Control": "no-store"})
+
+    async def publishing_words(request):
+        """Keeps what somebody typed, and says what in it they may not want to show."""
+        sent = await body_of(request)
+        return JSONResponse(await query(lambda conn: {"found": publish_desk.keep(_part_row(conn, request.path_params["part_id"])["id"], sent)}))
+
+    async def publishing_photo(request):
+        data = await request.body()
+        if len(data) > 60 * 1024 * 1024:
+            raise _Refused(413, "This photo is too big. Make it smaller first.")
+        part = await query(lambda conn: _part_row(conn, request.path_params["part_id"])["id"])
+        return JSONResponse({"name": await on_publish_desk(lambda: publish_desk.add_photo(part, data), store=False)}, status_code=201)
+
+    async def publishing_photo_shown(request):
+        part = await query(lambda conn: _part_row(conn, request.path_params["part_id"])["id"])
+        data = publish_desk.photo(part, request.path_params["name"])
+        if data is None:
+            raise _Refused(404, "no such photo")
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+    async def publishing_pack(request):
+        """The fingerprint of the list as it is now, which the last question in the app's own window is about."""
+        return JSONResponse({"mark": await on_publish_desk(lambda conn: publish_desk.pack(conn, *at_desk(request)))})
+
     async def share_review(request):
         sent = await body_of(request)
 
@@ -5476,6 +5563,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if told and (words := board_story.words(what, values, told, time.strftime("%H:%M"))):
                 db.add_message(conn, project_id, "assistant", words, {"scoped": True, "board": what}, part=told["part"])
 
+    PRIVATE.update(publish_desk.questions(library))
+    PRIVATE_NOW.update(publish_desk.answers(library))
     desk = board_link.Desk(library, lambda project_id: fan_out("board", project_id, project_id), news=board_news)
 
     async def on_desk(work, *args, **more):
@@ -5780,6 +5869,17 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/copies/export", endpoint=answering(copies_export), methods=["POST"]),
         Route("/api/parts/{part_id}/copies/slice", endpoint=answering(copies_slice), methods=["POST"]),
         Route("/api/parts/{part_id}/copies/{index:int}.glb", endpoint=copies_glb),
+        Route("/api/parts/{part_id}/publishing", endpoint=answering(publishing), methods=["POST"]),
+        Route("/api/parts/{part_id}/publishing/words", endpoint=answering(publishing_drafted)),
+        Route("/api/parts/{part_id}/publishing/words", endpoint=answering(publishing_words), methods=["PUT"]),
+        Route("/api/parts/{part_id}/publishing/public.png", endpoint=answering(publishing_public)),
+        Route("/api/parts/{part_id}/publishing/{run_id}/files.zip", endpoint=answering(publishing_files)),
+        Route("/api/parts/{part_id}/publishing/photos", endpoint=answering(publishing_photo), methods=["POST"]),
+        Route("/api/parts/{part_id}/publishing/photos/{name}.jpg", endpoint=answering(publishing_photo_shown)),
+        Route("/api/parts/{part_id}/publishing/{run_id}/plan", endpoint=answering(publishing_plan)),
+        Route("/api/parts/{part_id}/publishing/{run_id}/plan/{name}.png", endpoint=answering(publishing_picture)),
+        Route("/api/parts/{part_id}/publishing/{run_id}/look", endpoint=answering(publishing_look)),
+        Route("/api/parts/{part_id}/publishing/{run_id}/pack", endpoint=answering(publishing_pack), methods=["POST"]),
         Route("/api/parts/{part_id}/share/review", endpoint=answering(share_review), methods=["POST"]),
         Route("/api/parts/{part_id}/share", endpoint=answering(changing_shares(part_share)), methods=["POST"]),
         Route("/api/parts/{part_id}/share", endpoint=answering(changing_shares(part_unshare)), methods=["DELETE"]),
@@ -6011,7 +6111,7 @@ def run(port=None):
     _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url, "app": app_pid})
     print(f"  serving {url}", flush=True)
     if line is not None:
-        private_line.Line(PRIVATE).listen(line)
+        private_line.Line(PRIVATE, PRIVATE_NOW).listen(line)
     try:
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit

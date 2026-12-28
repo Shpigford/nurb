@@ -42,6 +42,8 @@ interface Screen {
   picture?: Picture;
   before?: Line[];
   fields?: Field[];
+  /** What a question is about, with its picture. */
+  about?: { title: string; address: string; picture: string } | null;
   after?: Line[] | null;
   /** What went wrong, when it isn't about one field. */
   problem?: string | null;
@@ -241,6 +243,7 @@ function put(screen: Screen, buttons: HTMLButtonElement[], moves = false) {
     el("h1", {}, screen.title),
     ...(screen.picture ? [pictured(screen.picture, moves)] : []),
     ...(screen.card ? [who()] : []),
+    ...(screen.about ? [el("div", { className: "card of" }, el("img", { src: screen.about.picture, alt: "" }), el("div", {}, el("b", {}, screen.about.title), el("i", {}, screen.about.address)))] : []),
     ...(screen.before?.length ? [lines(screen.before)] : []),
     ...(screen.fields ?? []).map((field) => asked(field, ready)),
     ...(screen.after?.length ? [lines(screen.after, "lines after")] : []),
@@ -297,10 +300,14 @@ function over(why: unknown) {
 function press(shows: Shows, act: string) {
   const words = typed();
   // Signing in is a matter of a second, so its screen stays, and only takes no more.
-  if (shows.account) for (const one of form.elements) (one as HTMLInputElement | HTMLButtonElement).disabled = true;
+  let slow = 0;
+  if (shows.account) {
+    for (const one of form.elements) (one as HTMLInputElement | HTMLButtonElement).disabled = true;
+    if (shows.working) slow = window.setTimeout(() => put(shows.working!, [closing("Stop")]), 1500);
+  }
   // The fields go with their screen: this one can stay for minutes, and nothing needs them here any more.
   else put(shows.working ?? { title: "One moment…" }, [closing("Stop")], true);
-  invoke<{ soon?: boolean; shows?: Shows | null }>("private_press", { act, words }).then((then) => {
+  invoke<{ soon?: boolean; shows?: Shows | null }>("private_press", { act, words }).finally(() => clearTimeout(slow)).then((then) => {
     if (then.shows) return show(then.shows);
     // It came too soon to be meant for this window.
     if (then.soon) show({ ...shows, fields: shows.fields?.map((field) => ({ ...field, value: words[field.name] })) });

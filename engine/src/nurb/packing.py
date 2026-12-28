@@ -14,6 +14,7 @@ import io
 import json
 import re
 import uuid
+import zipfile
 from dataclasses import dataclass, field
 
 from . import (
@@ -192,6 +193,22 @@ def pack(gathered, said, *, photos=(), sources=(), app):
     return Packed(raw, {entry["path"]: data for entry, data in entries})
 
 
+def _timeless(path, data):
+    """The same design gives the same files, so an update can say what is new. And nobody has to know at what time, in which
+    time zone, somebody made them."""
+    if path.endswith(".pdf"):  # with as many characters as before, because a PDF counts them
+        data = re.sub(rb"\(D:\d{14}[^)]*\)", lambda m: b"(D:20000101000000Z".ljust(len(m[0]) - 1) + b")", data)
+        return re.sub(rb"/ID\s*\[<[0-9A-Fa-f]+>\s*<[0-9A-Fa-f]+>\]", lambda m: re.sub(rb"(?<=<)[0-9A-Fa-f]+", lambda n: b"0" * len(n[0]), m[0]), data)
+    if path.endswith(".3mf"):
+        out, ids = io.BytesIO(), {}
+        named = lambda m: ids.setdefault(m[0], str(uuid.UUID(int=len(ids) + 1)).encode())  # noqa: E731
+        with zipfile.ZipFile(io.BytesIO(data)) as was, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as now:
+            for one in was.infolist():
+                now.writestr(zipfile.ZipInfo(one.filename), re.sub(rb"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", named, was.read(one)), zipfile.ZIP_DEFLATED)
+        return out.getvalue()
+    return data
+
+
 def _gathered(design, whole, fixed, glb):
     if fixed:
         whole["files"][0]["content"] = base64.b64encode(engine_run.export_geometry(design.identity, "stl", overrides=design.values or None)[0]).decode()
@@ -214,7 +231,7 @@ def _gathered(design, whole, fixed, glb):
         if on := [name for name in file.about.get("for", ()) if name in names]:
             about["for"] = on
         # The programs go without their comments, as they are in the design.
-        data = code.get(file.path, file.data)
+        data = _timeless(file.path, code.get(file.path, file.data))
         try:
             published.look(file.kind, file.path, data)
         except published.Refused as why:

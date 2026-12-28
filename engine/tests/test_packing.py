@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import pathlib
+import re
 
 import people_site
 import pytest
@@ -82,7 +83,11 @@ def test_a_stool_has_its_pieces_and_what_to_buy(conn):
     for part, title, source in [*starters.placed("step_stool"), ("step_stool", "Step stool", starters.source("step_stool"))]:
         last = db.create_part(conn, project, part, source)
         conn.execute("UPDATE parts SET title = ? WHERE id = ?", (title, last))
-    out, _ = packed(conn, *built(conn, last), {**SAID, "title": "Step stool"})
+    part, run = built(conn, last)
+    out, _ = packed(conn, part, run, {**SAID, "title": "Step stool"})
+    # Made again they are the same files, and none of them says when it was made.
+    assert {entry["path"]: data for entry, data in packing.gather(conn, part, run).entries}.items() <= out.files.items()
+    assert not any(re.search(rb"\(D:20(?!0001)", data) for path, data in out.files.items() if path.endswith(".pdf"))
     said = published.read(out.raw).said
     assert said["tools"][:2] == ["Saw", "3D printer"] and "Circular saw" not in said["tools"], "what it takes, and not what the person has"
     by = {piece["name"]: piece for piece in said["pieces"]}
@@ -266,9 +271,8 @@ def test_an_update_sends_only_what_is_new_and_a_held_one_is_replaced(conn, site)
     packing.call_off(conn, ask, HOST, part["id"], project, 1)
     ask.asked.clear()
     told = packing.offer(conn, ask, HOST, part["id"], second, project, 0)
-    # The files are made anew and some carry the time, so only the same ones stay away.
-    sent = {asked.rsplit("/", 1)[1] for asked in ask.asked if asked.startswith("PUT")}
-    assert told["version"] == 2 and published.fingerprint(run["glb"]) not in sent
+    # The files were made anew, and none of them is another one.
+    assert told["version"] == 2 and not any(asked.startswith("PUT") for asked in ask.asked)
 
 
 def test_called_off_on_the_other_computer_is_not_sent_again_by_itself(conn, site):

@@ -19,6 +19,8 @@ export function ShareMenu({
   onCopy,
   onOpenLink,
   onModel,
+  shown,
+  onShown,
 }: {
   partId: string
   buildId?: string
@@ -32,8 +34,13 @@ export function ShareMenu({
   onOpenLink?: (url: string) => void
   /** Saves the design as a STEP file, for a part that is cut from files and has no print menu with it. */
   onModel?: () => Promise<void>
+  /** Open from somewhere else too, like the menu beside Publish. */
+  shown?: boolean
+  onShown?: (open: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [own, setOwn] = useState(false)
+  const open = shown ?? own
+  const setOpen = (next: boolean) => (onShown ?? setOwn)(next)
   const [busy, setBusy] = useState<"share" | "stop" | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -119,7 +126,7 @@ export function ShareMenu({
         aria-expanded={open}
         aria-label={share ? "Shared" : "Share"}
         title={share ? "Shared. This part has a public link" : "Share this part with a public link"}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(!open)}
         className={clsx(
           "chrome flex h-[50px] items-center border-l border-line px-3.5 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
           open ? "bg-raised text-ink" : "text-muted hover:text-ink"

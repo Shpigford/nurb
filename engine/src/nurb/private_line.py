@@ -13,29 +13,52 @@ goes, stays out.
 
 A press can lead to another screen, with a ticket of its own: a password that doesn't seem right is asked for again.
 
+Work here can need nurb.app, and only the app has the session for that. So while a request runs, `ask` sends the app a
+request of its own, under the same word, and waits for what the site said.
+
 An answer goes back over standard output, behind a word that only this one request knew, because whatever the engine
 starts can write there too. What somebody typed is never in an answer, an error or a log.
 """
 
+import contextlib
 import json
 import os
+import pathlib
+import queue
 import re
 import secrets
 import sys
+import tempfile
 import threading
 import time
 
 ASKED = "NURB_PRIVATE_LINE"  # set by an app that holds the other end
 MARK = "\x1enurb"  # begins each answer, so the app keeps it out of the log
-LONGEST = 64 * 1024  # characters of one request
+LONGEST = 4 * 1024 * 1024  # characters of one request: what the site says comes this way too
 VALID = 600  # seconds from the look to the press
+PATIENT = 660  # seconds for one request to the site: a big file over a slow line
 
 
 FAILED = "That didn't work. Close this and try again."
 
 
 class No(Exception):
-    """Why it can't be done, in a sentence for the person. Never with anything they typed in it."""
+    """Why it can't be done, in a sentence for the person. Never with anything they typed in it. `code` is for the app's page,
+    which has a card of its own for some."""
+
+    def __init__(self, says, code=None):
+        super().__init__(says)
+        self.code = code
+
+
+_asking = threading.local()
+
+
+def ask(method, path, body=None, key=None):
+    """(status, answer) of the site for a request the app makes with its session. `body` is bytes, or a dict to send as JSON,
+    and `key` goes along as the Idempotency-Key. OSError when no answer came: nobody knows then what happened."""
+    line, back = _asking.on
+    return line._ask(back, method, path, body, key)
 
 
 def take():
@@ -63,8 +86,10 @@ class Line:
     done with), and `do(that, act, words, stop, thing)` does it, with a Thing or None. `act` is the button's, `stop` is an event for somebody who doesn't want
     to wait any longer. It may take minutes, and returns what the window shows next, or None to close it."""
 
-    def __init__(self, kinds, write=None):
-        self.kinds, self.write = kinds, write or _write
+    def __init__(self, kinds, now=None, write=None):
+        """`now` is what the app may have done or told without a window, {kind: do(about)}: nothing in it makes anything public."""
+        self.kinds, self.now, self.write = kinds, now or {}, write or _write
+        self.asked = {}
         self.tickets, self.running, self.lock = {}, {}, threading.Lock()
 
     def listen(self, line):
@@ -82,16 +107,21 @@ class Line:
     def answer(self, request):
         try:
             asked = json.loads(request)
-            back, what = asked["back"], {"look": self._look, "do": self._do, "stop": self._stop}[asked["what"]]
+            if asked["what"] == "answer":  # what the site said to an `ask`
+                with self.lock:
+                    waits = self.asked.get(asked["n"])
+                return waits.put(asked) if waits else None
+            back, what = asked["back"], {"look": self._look, "do": self._do, "stop": self._stop, "now": self._now}[asked["what"]]
             if not (isinstance(back, str) and back.isalnum()):
                 return
         except (ValueError, KeyError, TypeError, RecursionError):
             return  # nobody to answer
         asked["thing"] = thing = _thing(asked.get("thing")) or _tested(asked.get("tested"))
+        _asking.on = self, back
         try:
             said = what(asked)
         except No as why:
-            said = {"no": str(why)}
+            said = {"no": str(why), **({"code": why.code} if why.code else {})}
             if any(word in said["no"] for word in _typed(asked)):  # whoever wrote that sentence forgot the rule
                 said = {"no": FAILED}
         except Exception as wrong:  # its words can hold what somebody typed
@@ -100,6 +130,35 @@ class Line:
         if thing and thing.key:
             said["key"] = thing.there
         self.write(f"{MARK} {back} {json.dumps(said)}\n")
+
+    def _ask(self, back, method, path, body, key):
+        n, waits = secrets.token_hex(8), queue.Queue()
+        with self.lock:
+            self.asked[n] = waits
+        # A file can have 40 MB, so it goes by its name, in a folder that only this account can open.
+        with tempfile.TemporaryDirectory(prefix="nurb-send-") if isinstance(body, bytes) else contextlib.nullcontext() as folder:
+            sends = {"method": method, "path": path, "key": key}
+            if folder:
+                (file := pathlib.Path(folder) / "body").write_bytes(body)
+                sends["file"] = str(file)
+            elif body is not None:
+                sends["json"] = body
+            try:
+                self.write(f"{MARK} {back} {json.dumps({'ask': sends, 'n': n})}\n")
+                said = waits.get(timeout=PATIENT)
+            except queue.Empty:
+                raise OSError("no answer") from None
+            finally:
+                with self.lock:
+                    del self.asked[n]
+        if not isinstance(said.get("status"), int) or not isinstance(said.get("answer"), dict):
+            raise OSError("no answer")
+        return said["status"], said["answer"]
+
+    def _now(self, asked):
+        if asked.get("kind") not in self.now:
+            raise No("This nurb can't do that yet. Restart nurb and try again.")
+        return {"said": self.now[asked["kind"]](asked.get("about"))}
 
     def _look(self, asked):
         kind, about = asked.get("kind"), asked.get("about")

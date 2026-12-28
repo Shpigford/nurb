@@ -4,10 +4,15 @@
 
 With `closed` behind the port it is nurb.app before the hosted part is there: every address answers 200 with the home page.
 
+A version that got its yes is public three seconds later. A project called "Hold …" waits for a person, one called "Refuse …" is
+refused, both for its photo when it has one, and GET /look/<project>/<fine|hold|refuse|hide|free|remove> decides by hand. GET /pause
+and /open are the switch.
+
 Codes don't go out by email. They are printed, and a mailbox's newest is at GET /codes/<email>."""
 
 import json
 import re
+import time
 import secrets
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -72,6 +77,38 @@ class Accounts(Site):
             return 200, {}
         return 200, {"email": email, "email_change": None, **user}
 
+    def told(self, said):
+        """A project as the real one tells it: with an address, the days, and who made it."""
+        if not isinstance(said, dict) or "latest" not in said:
+            return said
+        project = self.projects[said["id"]]
+        first = next((v["read"].said["title"] for v in project["versions"].values() if v["state"] == "public"), None)
+        slug = first and "-".join(re.findall("[a-z0-9]+", first.lower()))
+        shown = next((user["shown"] for user in self.users.values() if user["name"] == said["by"]), "")
+        days = [{"version": n, "news": v["read"].said.get("news"), "on": time.strftime("%Y-%m-%d", time.gmtime())} for n, v in project["versions"].items() if v["state"] == "public"]
+        return {**said, "by": {"name": said["by"], "shown": shown}, "address": slug and f"http://127.0.0.1:{self.port}/@{said['by']}/{slug}", **({"versions": days} if "list" in said else {})}
+
+    def look_alone(self):
+        """What the machine's look would come to."""
+        for project in self.projects.values():
+            for n, version in project["versions"].items():
+                if version["state"] == "checking" and time.monotonic() > version.setdefault("until", time.monotonic() + 3):
+                    title = version["read"].said["title"]
+                    photo = any(one["kind"] == "photo" for one in version["read"].said["files"])
+                    came_to = "hold" if title.startswith("Hold") else "refuse" if title.startswith("Refuse") else "fine"
+                    self.look(project["id"], n, came_to, None if came_to == "fine" else {"code": "child" if photo else "unsure", **({"where": "photos/1.jpg"} if photo else {}), "say": "The program wasn't sure."})
+
+    def decide(self, what):
+        if what in ("pause", "open"):
+            self.open = what == "open"
+            return self.open
+        _, project, does = what.split("/")
+        if does in ("hide", "free", "remove"):
+            self.desk(project, does, {"code": "child", "where": "photos/1.jpg", "say": "The photo shows a child's face."})
+        elif waits := self._waiting(self.projects[project]):
+            self.look(project, waits["n"], does, {"code": "unsure", "say": "A person wasn't sure."})
+        return self.projects[project]["state"]
+
     def _name(self, name, shown):
         if not NAME.fullmatch(name):
             no(422, "name", error="A name has 3 to 20 small letters, digits and single hyphens, and starts with a letter.")
@@ -108,12 +145,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, "text/html", b"<!doctype html><title>nurb</title>")
         if url.path.startswith("/codes/"):
             return self.say(200, {"code": self.site.codes.get(url.path.removeprefix("/codes/"), {}).get("code")})
+        if url.path in ("/pause", "/open") or url.path.startswith("/look/"):
+            with self.lock:
+                return self.say(200, {"now": self.site.decide(url.path[1:])})
         path, query = url.path.removeprefix("/api/v1"), {key: all[0] for key, all in parse_qs(url.query).items()}
         token = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
         plain = self.headers.get("Content-Type", "").startswith("application/json") and not path.endswith("/versions")
         body = json.loads(body) if plain and body else body
         try:
             with self.lock:
+                self.site.look_alone()
                 said = self.site.account(self.command, path, query, token, body)
                 if said is None:
                     if key := self.headers.get("Idempotency-Key"):
@@ -123,6 +164,8 @@ class Handler(BaseHTTPRequestHandler):
             said = answer.status, answer.said
         except AssertionError as why:
             said = 404, {"code": "not_found", "error": str(why)}
+        else:
+            said = said[0], self.site.told({**said[1], "projects": [self.site.told(one) for one in said[1]["projects"]]} if "projects" in said[1] else said[1])
         self.say(*said)
 
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = answer
@@ -143,6 +186,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    Handler.site.port = int(sys.argv[1])
     Handler.site.person("maya")
     Handler.closed = "closed" in sys.argv[2:]
     print(f"the pretend nurb.app is at http://127.0.0.1:{sys.argv[1]}", flush=True)
