@@ -10,9 +10,11 @@ from . import board_book, moving
 LONGEST, REST = 3.0, 1.0  # seconds a motor may turn, and rest after that. A stuck one gets hot, and nothing on the thing notices
 LETS = 1.0  # seconds a program has to notice that its sensor went silent
 SECONDS = 600
+CLAPS = (60.0, 180.0, 420.0)  # when somebody claps twice, as `week_run.Room` has it
+HEARS = 3.0  # seconds after a clap in which it has to go
 PRESSES = {"weak": [10, 200, 400]}
 FLOOR = {
-    "open": "", "wall": "a wall in front of it", "behind": "a wall behind it", "hangs": "a wheel that is stuck", "quiet": "a sensor that goes silent", "lies": "a sensor that always says the same",
+    "open": "", "wall": "a wall in front of it", "behind": "a wall behind it", "hangs": "wheels that are stuck", "quiet": "a sensor that goes silent", "lies": "a sensor that always says the same",
     "weak": "weak batteries", "edge": "the edge of a table", "cable": "the USB cable still in",
 }
 PARTS = {"TCT40": "distance", "OLED": "shows", "Qwiic Buzzer": "beeper", "Qwiic Button": "press"}  # what the pretend board can be here, by what its maker calls it
@@ -59,9 +61,10 @@ def plan(w, board, kind):
     if gone := [name for name in pins if name not in names]:
         raise ValueError(f"{w.devices[board]['name']} has no pin that its language calls board.{gone[0]}")
     buttons |= {name for name in names if name.startswith("BUTTON_")} | set(board_book.BOARDS[runs].get("presses", ()))
+    hears = any("microphone" in device["name"].lower() and any((d, p) in w.net_of for p in device["pins"]) for d, device in w.devices.items())
     senses = any("distance" in chip for chip in chips.values())
     cases = [case for case in FLOOR if senses or case not in ("quiet", "lies")]
-    return {**kind, "room": True, "days": SECONDS / 86400, "pins": pins, "chips": chips, "motors": dict.fromkeys(drives, 0), "buttons": sorted({names[name] for name in buttons}), "presses": [10], "senses": senses}, cases
+    return {**kind, "room": True, "days": SECONDS / 86400, "pins": pins, "chips": chips, "motors": dict.fromkeys(drives, 0), "buttons": sorted({names[name] for name in buttons}), "presses": [10], "senses": senses, "hears": hears}, cases
 
 
 def clean(said, job, need, number):
@@ -70,7 +73,7 @@ def clean(said, job, need, number):
     boots = [number(at, SECONDS + 60) for at in said["boots"]]
     need(boots[0] == 0 and boots == sorted(boots))
     maybe = lambda key, most: None if said.get(key) is None else number(said[key], most)  # noqa: E731
-    return {"boots": boots, "presses": job["presses"], "senses": job["senses"], "quiet": maybe("quiet", SECONDS + 60), "fell": maybe("fell", SECONDS), "met": maybe("met", 1000),
+    return {"boots": boots, "presses": job["presses"], "senses": job["senses"], "hears": job["hears"], "quiet": maybe("quiet", SECONDS + 60), "fell": maybe("fell", SECONDS), "met": maybe("met", 1000),
             **{key: number(said.get(key), 1e4) for key in ("top", "moved", "backed", "pushed", "into")}}
 
 
@@ -141,6 +144,10 @@ def tell(ran, most):
         for at, kind, why in one["stops"][:1]:
             how = {"error": "the code stopped with an error", "ended": "the code came to its end", "hang": "the code got stuck"}[kind]
             wrong("room_stopped", f"{_in(case)}, {how} after {_seconds(at)}{f': {why}' if why else ''}.")
+    if "open" in by and by["open"]["room"]["hears"]:
+        starts = [at for motor in by["open"]["motors"].values() for at, _ in motor["runs"]]
+        if starts and (heard := sum(any(clap <= at <= clap + HEARS for at in starts) for clap in CLAPS)) < len(CLAPS):
+            wrong("missed_claps", f"somebody clapped {len(CLAPS)} times, and it drove after {heard or 'none'} of them. A clap is over in a tenth of a second, so between two looks at the microphone the code may do nothing that takes long.", "warn")
     if "open" in by and not any(motor["runs"] for motor in by["open"]["motors"].values()):
         wrong("never_drove", "it never drove, although its button was pressed and a hand came close.", "warn")
     tried = [FLOOR[one["case"]] for one in done if FLOOR[one["case"]]]
@@ -154,7 +161,7 @@ def tell(ran, most):
         if room["backed"] > 0.05:
             said.append(f"It drove {room['backed']:.1f} m backward, where nothing on it sees.")
     if "hangs" in by and (pushed := max((motor["total"] for motor in by["hangs"]["motors"].values()), default=0)):
-        said.append(f"With a wheel that is stuck, its motors turned for {_seconds(pushed)} of the ten minutes.")
+        said.append(f"With wheels that are stuck, its motors turned for {_seconds(pushed)} of the ten minutes.")
     if by.get("edge", {}).get("room", {}).get("fell") is not None:
         said.append("On a table it drove off the edge. It is for the floor.")
     if not_done:

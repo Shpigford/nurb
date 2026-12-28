@@ -99,7 +99,7 @@ def test_a_robot_that_comes_to_a_hand_does_right_in_every_case():
     ("not computer() and", "", "cable", "drove_on_cable"),
     ("awake, began, rests = False", "awake, began, rests = True", "weak", "drove_unasked"),
     ("near = cm is not None and 10 < cm < 60", "near = cm is None or 10 < cm < 60", "quiet", "drove_blind"),
-    ("10 < cm < 60", "0 <= cm < 60", "wall", "into_wall"),
+    ("10 < cm < 60", "0 <= cm <= 400", "wall", "into_wall"),
     ("now >= rests", "now >= rests and now > 9999", "open", "never_drove"),
     ("    print(", "    1 / 0 if began else None\n    print(", "open", "room_stopped"),
 ])
@@ -130,12 +130,26 @@ def test_it_turns_and_goes_backward_as_its_wheels_do():
 
 
 def test_it_hears_somebody_clap():
-    claps = COMES.replace("import distance\n", "import microphone\nimport distance\n").replace("near = cm is not None and 10 < cm < 60", "near = cm is not None and (loud := microphone.loud()) is not None and (loud > 75 or began is not None) and cm > 10")
+    claps = COMES.replace("import distance\n", "import microphone\nimport distance\n")
+    listens = claps.replace("now, cm = time.monotonic(), distance.cm()", "heard = began is not None or any([(microphone.loud() or 0) > 75 for _ in range(10)])\n    now, cm = time.monotonic(), distance.cm() if heard else 0").replace("10 < cm < 60", "cm > 10")
+    # It measures how far it is each time first, and that takes longer than a clap.
+    slow = claps.replace("near = cm is not None and 10 < cm < 60", "near = cm is not None and (loud := microphone.loud()) is not None and (loud > 75 or began is not None) and cm > 10")
     record = wired(mic=known("microphone"))
     record["joins"] += [{"kind": "wire", "pairs": [[["mic", a], ["robot", b]]], "color": "red", "signal": name} for a, b, name in (("DAT", "GP18", "mic_data"), ("CLK", "GP19", "mic_clock"))]
-    said, by = tried(claps, "open", record=circuit.clean(record))
+    record = circuit.clean(record)
+    said, by = tried(listens, "open", record=record)
     first = by["open"]["motors"]["left"]["runs"][0][0]
     assert by["open"]["ended"] == "over" and 60 <= first < 61 and rules(said) == set(), (said["say"], by["open"])
+    said, _ = tried(slow, "open", record=record)
+    assert rules(said) == {"missed_claps"} and "somebody clapped 3 times, and it drove after" in said["say"]
+
+
+def test_the_buttons_and_the_buzzer_on_the_board_itself_need_no_wire():
+    beeps = COMES.replace("awake, began", "buzzer = pwmio.PWMOut(board.GP22, frequency=2000)\nbuzzer.duty_cycle = 0\nawake, began", 1)
+    signals = circuit.check(wired())["signals"]["robot"]
+    named = [f["plain"] for f in programs.check("main_one", {"main_one": beeps + "\nboard.GP18\n", **PIECES}, signals, "cytron_motion_2350_pro") if f["rule"] == "pin_in_code"]
+    assert len(named) == 1 and "GP18" in named[0]
+    assert tried(beeps, "open")[0]["findings"] == []
 
 
 def test_what_the_room_has_not_got_is_never_a_pass():
@@ -151,7 +165,7 @@ def test_without_a_sensor_no_case_is_about_one():
 
 
 def test_a_forged_room_has_to_add_up():
-    job = {"case": "open", "days": 1 / 144, "motors": {"left": 0}, "room": True, "presses": [10], "senses": True}
+    job = {"case": "open", "days": 1 / 144, "motors": {"left": 0}, "room": True, "presses": [10], "senses": True, "hears": False}
     room = {"boots": [0.0], "quiet": None, "fell": None, "top": 0.6, "met": 9.0, "moved": 1.0, "backed": 0, "pushed": 0, "into": 0}
     good = {"case": "open", "ended": "over", "why": "", "days": 1 / 144, "restarts": 0, "motors": {"left": [[12, 2.0]]}, "stops": [], "soil": [], "sounds": [], "room": room}
     assert weeks.clean(json.dumps(good).encode(), job)["room"]["met"] == 9.0

@@ -199,6 +199,9 @@ def clean(record):
     need(isinstance(tells, dict) and all(board in talks and isinstance(row, dict) and isinstance(row.get("says"), list) for board, row in tells.items()))
     need(all(isinstance(pair, (list, tuple)) and len(pair) == 2 and isinstance(pair[0], str) for row in tells.values() for pair in row["says"]))
     tells = {board: going_online.sentences(row.get("called"), dict(row["says"])) for board, row in tells.items()}
+    asks = record.get("asks", {})
+    need(isinstance(asks, dict) and all(board in talks for board in asks))
+    asks = {board: going_online.questions(row) for board, row in asks.items()}
     waters = record.get("water", [])
     need(isinstance(waters, list) and len(waters) <= MOST_DEVICES and all(isinstance(row, dict) and isinstance(row.get("pump"), str) and row["pump"] in devices for row in waters))
     waters = [{"pump": row["pump"], **{k: [text(what, 40), number(ml, 1e6)] for k in ("holds", "catches") for what, ml in [pair(row.get(k))]}} for row in waters]
@@ -210,7 +213,7 @@ def clean(record):
     looks = record.get("looks", {})
     need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
     looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
-    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {})}
 
 
 def link_ok(link):
@@ -882,12 +885,12 @@ HARMLESS = re.compile(r"\b(led|lights?|lamp|buzzer|beeper|speaker)s?\b", re.I)
 
 def net(record, board):
     """What programs.check has to know of the internet: the addresses the design names for this board, what it can say on a
-    phone, and whether anything in the design moves or gets hot. What a driver switches does, unless its name says that it only shines or beeps."""
+    phone, what it asks the person for, and whether anything in the design moves or gets hot. What a driver switches does, unless its name says that it only shines or beeps."""
     moves = any(
         kind.get("motor") or MOVES.search(kind["name"]) or any(pin["does"] == "back" for pin in kind["pins"].values()) and not HARMLESS.search(kind["name"])
         for kind in record["devices"].values()
     )
-    return {"talks_to": record.get("talks", {}).get(board, []), "moves": moves, **({"tells": tells} if (tells := record.get("tells", {}).get(board)) else {})}
+    return {"talks_to": record.get("talks", {}).get(board, []), "moves": moves, **({"tells": tells} if (tells := record.get("tells", {}).get(board)) else {}), **({"asks": asks} if (asks := record.get("asks", {}).get(board)) else {})}
 
 
 ACTS = re.compile(r"\b(servo|motor|pump|fan|buzzer|beeper|lights|relay|solenoid)\b", re.I)
@@ -1051,7 +1054,7 @@ def brief(circuit, opening=0):
     open_ = [f"{f['severity']}: {f['plain']}" for f in circuit["findings"] if f["rule"] != "peak" and not f.get("fact")]
     weeks = [row["week"] for row in circuit["programs"] if "week" in row]
     if any(week["state"] == "running" for week in weeks):
-        open_.append("The pretend week is still running. Call read_findings again until it is done, and only then answer.")
+        open_.append("The code is still being tried on a pretend board. Call read_findings again until it is done, and only then answer.")
     if circuit.get("looking"):
         open_.append("nurb is still looking whether a screwdriver gets to every screw and something holds every board. Call read_findings once more in a few seconds, and only then answer.")
     not_ready = [*open_, *circuit.get("to_do", ())]

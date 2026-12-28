@@ -11,11 +11,13 @@ A design keeps the name, so a name that was here once stays, with the same pins.
 import functools
 import re
 
-from . import board_book, board_press, circuit, moving, part_face
+from . import board_book, board_press, circuit, going_online, moving, part_face
 from .electronics import Component, _join, back, bridge, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
 SHEET_2 = "https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf"
+SHEET_W = "https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf"
+SHEET_2_W = "https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf"
 DRIVER_PINS = "https://learn.adafruit.com/adafruit-mosfet-driver/pinouts"
 PUMP_PAGE = "https://www.dfrobot.com/product-2321.html"
 GUIDE = "https://learn.adafruit.com/adafruit-clue/pinouts"
@@ -51,7 +53,7 @@ def _pico(name="Raspberry Pi Pico H, with its pins already on", kind="raspberry_
         runs=kind,
         sources=[
             ("What 3V3 gives", sheet, f"3V3 is the main 3.3 V supply to {chip} and its I/O"),
-            ("How much of it", sheet, "it is recommended to keep the load on this pin less than 300 mA"),
+            ("How much of it", sheet, f"it is recommended to keep the load on this pin {'under' if kind.endswith('_w') else 'less than'} 300 mA"),
             ("What it runs from", sheet, "VSYS is the main system input voltage, which can vary in the allowed range 1.8 V to 5.5 V"),
             ("The plug's 5 V", sheet, "VBUS is the micro-USB input voltage, connected to micro-USB port pin 1. This is nominally 5 V"),
         ],
@@ -68,6 +70,15 @@ def _pico(name="Raspberry Pi Pico H, with its pins already on", kind="raspberry_
 def _pico_2():
     """The newer one, with the same pins in the same places."""
     return _pico("Raspberry Pi Pico 2 H, with its pins already on", "raspberry_pi_pico2", SHEET_2, "RP2350")
+
+
+def _pico_w():
+    """The one with Wi-Fi, and the same pins in the same places."""
+    return _pico("Raspberry Pi Pico WH, with Wi-Fi and its pins already on (5544)", "raspberry_pi_pico_w", SHEET_W)
+
+
+def _pico_2_w():
+    return _pico("Raspberry Pi Pico 2 WH, with Wi-Fi and its pins already on (6315)", "raspberry_pi_pico2_w", SHEET_2_W, "RP2350")
 
 
 def _pico_on_batteries():
@@ -681,7 +692,7 @@ KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.starts
 # What each costs, in US dollars without shipping, read in the shops on the day below. nurb never asks a shop.
 READ = "December 27, 2026"
 PRICES = {
-    "pico": 5.00, "pico_2": 6.60, "pico_on_batteries": 5.00, "screws": 12.50, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
+    "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
     "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
     "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
     "robot_board": 31.25, "gear_motor": 12.50, "wheel": 1.95, "batteries_4": 4.34,
@@ -711,11 +722,18 @@ LONG = {"17261": 150, "17912": 150, "5515": 170, "SG92R": 190}
 
 
 # These are described by hand, with their power, their size and their holes.
-BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspberry_pi_pico_w": "pico", "raspberry_pi_pico2": "pico_2", "raspberry_pi_pico2_w": "pico_2"}
+BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspberry_pi_pico_w": "pico_w", "raspberry_pi_pico2": "pico_2", "raspberry_pi_pico2_w": "pico_2_w"}
+RADIO = {"pico_w": "pico", "pico_2_w": "pico_2"}  # while nothing may go online, the one with a radio is only another Pico
+
+
+def by_hand(kind):
+    """The name here of a board nurb describes by hand, or None."""
+    name = BY_HAND.get(kind)
+    return name if going_online.OPEN else RADIO.get(name, name)
 
 
 def known(name, **size):
-    name = BY_HAND.get(name, name)
+    name = by_hand(name) or name
     if name not in (here := names()) and name in board_book.BOARDS:
         return _of_the_book(name, **size)
     if name not in here:
@@ -771,8 +789,8 @@ def board_page(words):
     if not found:
         return None
     kind, known = found[0], board_book.BOARDS[found[0]]
-    if kind in BY_HAND:
-        return f"## {known['name']}\n\nThis is `known(\"{BY_HAND[kind]}\")`: read_guide(topic=\"electronics-parts/{BY_HAND[kind]}\")."
+    if name := by_hand(kind):
+        return f"## {known['name']}\n\nThis is `known(\"{name}\")`: read_guide(topic=\"electronics-parts/{RADIO.get(name, name)}\")."
     others = "".join(f"\n- `{one}`: {board_book.BOARDS[one]['name']}" for one in found[1:])
     others = f"\n\nOther boards with such a name, each with its page under that id. When you can't tell which one they have, ask what is printed on it:{others}" if others else ""
     if known["chip"] not in board_book.CHIPS:

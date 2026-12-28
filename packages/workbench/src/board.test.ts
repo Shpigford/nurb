@@ -28,6 +28,7 @@ it("has one thing to do for every state of the board", () => {
   expect(offers({ state: "ready", last: { why: "busy", says: "The board doesn't answer. Unplug it." } })).toEqual(["The board doesn’t answer.", "Try again"])
   expect(offers({ state: "ready", last: { why: "not_there", says: "Thirsty needs neopixel." } })).toEqual(["The code can’t run on this board yet.", "fix"])
   expect(offers({ state: "ready", blocked: "That is a short circuit." })).toEqual(["This isn’t ready for the board yet.", "fix"])
+  expect(offers({ state: "working", says: "Keeping a copy of what is on the board" })[0]).toBe("Updating the board. Please leave the cable in.")
   expect(offers({ state: "working", says: "Copying the code" })).toEqual(["Copying. Please leave the cable in.", "Putting it on…"])
   expect(offers({ state: "working", says: "Updating the board. Leave it plugged in" })).toEqual(["Updating the board. Please leave the cable in.", "Putting it on…"])
   expect(offers({ state: "newer_here" })).toEqual(["The CLUE still has the code from before.", "Put it on the board"])

@@ -148,6 +148,7 @@ engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws
 engine/src/nurb/quotes.py        every number of a bought thing against the words its source quotes, and those words against the page
 engine/src/nurb/pages.py         opens those pages after a build: only links written or approved on this computer, only public https; page_text.py reads what came back in a process of its own
 engine/src/nurb/weeks.py         a pretend week for a board's program: what is on its pins, whose program may run, the cases in the background, and the sentence, which only says what happened. A thing that goes online also gets each kind of network trouble, and has to do its own work just as in the ordinary week
+engine/src/nurb/rooms.py         a pretend room for a program that drives: ten minutes on a floor with a wall, a hand, stuck wheels, a sensor that goes silent, weak batteries and claps, and the sentence, which only says what its motors did. `week_run.Room` is the floor
 engine/src/nurb/week_run.py      one such week, in a process of its own with nothing of nurb's in it: the pretend board, the soil and the power cuts. `sandbox.confine_alone` is its wall on a Mac
 engine/src/nurb/week_watch.py    the eye on that process's memory, in a process of its own, for a Mac whose system holds no limit itself; only this computer's own programs run there
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
@@ -196,6 +197,7 @@ engine/src/nurb/board_drivers.py CircuitPython's own drivers, which a program ju
 engine/src/nurb/board_tools.py   what nurb fetches for a board from its maker, files and programs, each by its hash, and how it runs such a program
 engine/src/nurb/board_link.py    the board on the desk: its state for the page, live values, and the one way code gets onto it, from `consent.bundle` alone
 engine/src/nurb/board_story.py   what a board told lately: the curve, the last things that happened, and the two that nurb writes in the chat
+engine/src/nurb/board_versions.py  which versions of its code a board has had, and which really ran there: for the one press back to the one that worked, in History and on the board at once
 engine/src/nurb/own_words.py     a project's own sentences for what its board says, from runs(): what they may be, and their numbers filled in; shown as the project's words and never as nurb's
 engine/src/nurb/board_bench.py   testing one wire on the real board: nurb's own lines, a motor for a second at most, a servo held at its arm's angle while a person puts the arm on, and what a reading means
 engine/src/nurb/private_line.py  the line from the app to the engine it started, for what only a person may do: what a press would do, a ticket for exactly that, and the words somebody typed for it; no route, tool or page has another way to it

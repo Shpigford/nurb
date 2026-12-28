@@ -246,7 +246,7 @@ class Said:
     """What an assembly said about its electronics, while it runs."""
 
     def __init__(self):
-        self.devices, self.joins, self.programs, self.most, self.words, self.talks, self.tells, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, {}, {}, [], [], [], {}
+        self.devices, self.joins, self.programs, self.most, self.words, self.talks, self.tells, self.asks, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, {}, {}, {}, [], [], [], {}
         self.nests = 0  # smaller assemblies with electronics of their own that use() placed
 
 
@@ -333,7 +333,7 @@ def device(kind, solid=None, *, called, front=None, top=None):
             raise ValueError(f"device(): {called!r} has no shape, so nothing of it looks to the front")
         said.devices[called] = kind.record
         return _Undrawn(called)
-    if (face := kind.record.get("face")) and color.coloring(solid) is None:
+    if (face := kind.record.get("face")) and color.coloring(color.settled(solid)) is None:
         # Somebody recognizes a green board and a cream pump, and nobody a gray block.
         solid = color.add_color(solid, part_face.BOARDS[face["color"]][0])
     out = making.made(solid, "bought", kind.name)
@@ -487,7 +487,7 @@ def plug(a, b, pins, how=None, through=None, signals=None):
     _join("plug()", "plug", [((a, x), (b, y)) for x, y in pins.items()], through, how=how, signals={p: _word(name, "a signal") for p, name in signals.items()} if signals else None)
 
 
-def runs(board, program, most=None, says=None, numbers=None, tries=None, talks_to=None, called=None, tells=None):
+def runs(board, program, most=None, says=None, numbers=None, tries=None, talks_to=None, called=None, tells=None, asks=None):
     """Say which program of the project runs on this board, by its name.
 
     most: how long what it switches may run: {"pump": (3, 7)} is 3 seconds at a time and 7 times in any 24 hours. nurb holds the
@@ -512,8 +512,12 @@ def runs(board, program, most=None, says=None, numbers=None, tries=None, talks_t
         if lost := [motor for motor in most if motor not in said.devices]:
             raise ValueError(f"runs(): most names {lost[0]!r}, and no device() is called that")
         said.most[on] = {motor: list(two) for motor, two in most.items()}
-    if talks_to is not None or called is not None or tells is not None:
+    if talks_to is not None or called is not None or tells is not None or asks is not None:
         try:
+            if asks is not None:
+                if not talks_to and tells is None:
+                    raise ValueError("asks is for a program that goes online. Say where to, with talks_to= or tells=")
+                said.asks[on] = going_online.questions(asks)
             hosts = going_online.hosts(talks_to or ())
             if called is not None or tells is not None:
                 said.tells[on] = going_online.sentences(called, tells)
@@ -562,6 +566,7 @@ def settled(rec, returned, at):
                 raise ValueError(f"{called!r} is returned twice. Call device() once for each, with a name of its own")
             pieces[called] = str(at[id(solid)])
     devices, joins, programs, prefix, most, words, talks, tells, waters, rooms, left = {}, [], {}, {}, dict(said.most), dict(said.words), dict(said.talks), dict(said.tells), [], [], []
+    asks = dict(said.asks)
 
     def add(called, record):
         if called in devices:
@@ -596,6 +601,7 @@ def settled(rec, returned, at):
         programs.update({before + called: program for called, program in inner["programs"].items()})
         talks.update({before + board: list(row) for board, row in inner.get("talks", {}).items()})
         tells.update({before + board: row for board, row in inner.get("tells", {}).items()})
+        asks.update({before + board: row for board, row in inner.get("asks", {}).items()})
         most.update({before + board: {before + motor: two for motor, two in row.items()} for board, row in inner.get("most", {}).items()})
         words.update({before + board: row for board, row in inner.get("words", {}).items()})
         waters += [{**row, "pump": before + row["pump"]} for row in inner.get("water", ())]
@@ -629,7 +635,7 @@ def settled(rec, returned, at):
     waters += said.waters
     rooms += said.rooms
     left += said.left_out
-    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {})}
 
 
 def _at(point):

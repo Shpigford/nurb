@@ -513,6 +513,7 @@ def test_a_kept_week_that_isnt_one_runs_again(held, spoilt):
 
 
 def test_a_pipe_that_takes_a_little_at_a_time(monkeypatch):
+    weeks.held()  # looked up once in each process, with a program and a pipe of its own
     real = weeks.subprocess.Popen
 
     class Slow:

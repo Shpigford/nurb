@@ -345,14 +345,14 @@ def _lets_go(tree):
     return min([line for pin, does, line in calls if does == "switch_to_input" and pin in out] + [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "OPEN_DRAIN"], default=None)
 
 
-def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=None):
+def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=None, asks=None):
     """What is wrong with a program, by its text alone: no shape is built and nothing runs. It finds mistakes, and is
     no wall against somebody who hides something: that wall is the person's yes (see consent.py).
 
     `code` is {name: source}, all of the project's. `signals` is {signal: pin} as the wires of the board it
     runs on say it, and None while no design runs it on one: then there is nothing to hold it against. `board` is
     the kind of that board, as `runs` says it: boards differ in what their watchdog can do. `talks_to` are the addresses the
-    design names, `tells` the sentences it has for a phone, and `moves` whether anything in it moves or gets hot (circuit.net)."""
+    design names, `tells` the sentences it has for a phone, `asks` its questions for private words, and `moves` whether anything in it moves or gets hot (circuit.net)."""
     from . import board_book, board_drivers, going_online
     from .board_finding import called
 
@@ -396,7 +396,7 @@ def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=
             say("fail", "no_wifi", f"{one}.py asks for Wi-Fi. {NO_WIFI}.")
         elif going_online.OPEN and not piece:
             network = brings & (NETWORK | {"ssl", "mdns"}) or ({"os.getenv"} if _asks_for_wifi(tree, set()) else set())
-            for rule, plain in going_online.check(one, tree, brings, network, talks_to, moves, tells):
+            for rule, plain in going_online.check(one, tree, brings, network, talks_to, moves, tells, asks):
                 say("fail", rule, plain)
             trees.append(tree)
         if piece and "wifi" in absent:
@@ -423,7 +423,8 @@ def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=
     if signals is None:
         return found
     pins = {signal.upper(): pin for signal, pin in signals.items()}
-    for pin in sorted(own):
+    # A button on the board itself has no wire, so nothing else can name it.
+    for pin in sorted(own - {*kind.get("presses", ()), *kind.get("on_it", ())}):
         say("warn", "pin_in_code", f"The program names {pin} itself. Take it from wiring, so the wires and the program can't differ.")
     for missing in sorted(used - set(pins)):
         say("fail", "not_wired", f"The program uses {missing.lower()}, and nothing is wired as that.")

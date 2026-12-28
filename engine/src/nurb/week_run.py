@@ -295,7 +295,7 @@ class Room(World):
     """Ten minutes on a pretend floor, in meters. The thing has a wheel at each side, by what its motors are called, and a sensor
     in front. It starts in the middle and looks along x. A motor's first end on turns it forward."""
 
-    FAST, WIDE, ROUND = 0.5, 0.12, 0.08  # a wheel at full power in meters a second, how far the two are apart, and how far its body reaches
+    FAST, WIDE, ROUND = 0.35, 0.12, 0.08  # `known("wheel")` on `known("gear_motor")` at full power in meters a second, how far the two are apart, and how far its body reaches
     STEP, SEES, TABLE = 0.02, 4.0, 0.45  # seconds, how far the sensor reaches, and how far it is to the edge of a table
     SAGS = 0.15  # seconds until weak batteries let the board go
     CLAPS = tuple(at + k for at in (60.0, 180.0, 420.0) for k in (0, 0.5))
@@ -326,7 +326,7 @@ class Room(World):
         self.hand = self.x + far * math.cos(self.way), self.y + far * math.sin(self.way)
 
     def _speed(self, name):
-        if self.job["case"] == "hangs" and name == next(iter(self.power)):
+        if self.job["case"] == "hangs":
             return 0.0
         return sum(self.power[name].values()) * self.FAST
 
@@ -511,6 +511,9 @@ class Font:
 class Screen(Quiet):
     width = height = 240
     brightness = 1.0
+
+    def __init__(self, *_, width=240, height=240, **__):
+        self.width, self.height = width, height
 
 
 def board_modules(w):
@@ -933,6 +936,8 @@ def board_modules(w):
         first = said.split(b"\r\n")[0].decode().split(" ")
         if host == RELAY:
             text = {"every": 3600, "phones": 1}
+        elif host == "geocoding-api.open-meteo.com":
+            text = {"results": [{"name": "Springfield", "latitude": 52.5, "longitude": 13.4, "country": "Germany", "country_code": "DE", "timezone": "Europe/Berlin"}]}
         elif host == "api.open-meteo.com":
             asked = dict(one.split("=", 1) for one in first[1].partition("?")[2].split("&") if "=" in one)
             day = int(w.t // DAY)
@@ -985,13 +990,13 @@ def board_modules(w):
         def __getattr__(self, name):
             if name.startswith("__"):
                 raise AttributeError(name)
-            return Quiet
+            return Screen if name == "BusDisplay" else Quiet
 
     enum = lambda *names: types.SimpleNamespace(**{name: name for name in names})  # noqa: E731
     chance = random.Random(7)
     return {
         "time": module("time", sleep=sleep, monotonic=monotonic, monotonic_ns=lambda: int(exact() * 1e9), time=lambda: int(exact() + clock["set"]) + 946684800,
-                       **({"struct_time": lambda parts: Moment(*parts), "localtime": lambda secs=None: Clock().datetime if secs is None else moment(secs)} if online else {})),
+                       **({"struct_time": lambda parts: Moment(*parts), "mktime": lambda parts: calendar.timegm((*tuple(parts)[:6], 0, 0, 0)), "localtime": lambda secs=None: Clock().datetime if secs is None else moment(secs)} if online else {})),
         # Only a thing that goes online has these: a week without its cases for the network would say nothing about them.
         **({"rtc": module("rtc", RTC=Clock), "wifi": module("wifi", radio=Radio()), "socketpool": module("socketpool", SocketPool=Pool),
             "ssl": module("ssl", create_default_context=lambda: types.SimpleNamespace(wrap_socket=lambda plain, server_hostname=None: Socket(plain.wait, server_hostname)))} if online else {}),

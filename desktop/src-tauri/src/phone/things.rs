@@ -88,6 +88,8 @@ pub struct Tested {
     pub phones: u64,
 }
 
+pub const FAILED: Tested = Tested { came: "failed", phones: 0 };
+
 /// One of them, for this computer's own screen.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -267,6 +269,11 @@ impl Things {
         Ok((id, list))
     }
 
+    /// The number of what this board of a project sends messages as.
+    pub fn find(&self, project: &str, board: &str) -> Option<String> {
+        self.inner().page.things.iter().find(|thing| thing.offer.project == project && thing.offer.board == board).map(|thing| thing.id.clone())
+    }
+
     /// A new key for its board, once the relay knows it. The one before counts again unless
     /// `settle` says that the board has this one.
     pub async fn key(&self, id: &str, room: String, patience: Duration) -> Result<Given, String> {
@@ -289,7 +296,6 @@ impl Things {
     }
 
     /// Whether the key given out last is on the board.
-    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     pub fn settle(&self, id: &str, there: bool) {
         let mut inner = self.inner();
         let Ok(thing) = inner.find(id) else { return };
@@ -318,13 +324,11 @@ impl Things {
 
     /// Sends a test message through the relay, and says what came of it. The words for each are
     /// the engine's (`wifi_words.tested`).
-    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     pub async fn test(&self, id: &str) -> Tested {
-        let failed = Tested { came: "failed", phones: 0 };
         let answer = {
             let mut inner = self.inner();
             if inner.on != Some(true) || inner.find(id).is_err() {
-                return failed;
+                return FAILED;
             }
             inner.test += 1;
             let test = inner.test;
@@ -338,7 +342,7 @@ impl Things {
             Ok(Ok((200, 0))) => Tested { came: "nobody", phones: 0 },
             Ok(Ok((200, phones))) => Tested { came: "sent", phones },
             Ok(Ok((409, _))) => Tested { came: "quiet", phones: 0 },
-            _ => failed,
+            _ => FAILED,
         }
     }
 
