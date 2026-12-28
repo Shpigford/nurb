@@ -7,7 +7,6 @@ import threading
 import time
 
 import pytest
-from pretend_board import Board, fill
 from test_board_link import Table
 
 from nurb import board_finding, board_link, board_wire, db, engine_run, folder, mcp_server, serve
