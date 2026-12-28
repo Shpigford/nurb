@@ -90,7 +90,7 @@ def test_a_beginner_hears_of_pins_and_water_before_the_first_of_each(built):
     said = [s["text"] for s in steps]
     joint, know = said.index("How one joint is made."), said.index("Good to know before you plug it in.")
     assert said[joint - 2] == "Red and black wires of the cable for the motor driver: into the Pico." and said[joint + 1] == "Turn the Pico over and solder the 3 wires." and said[know + 1].startswith("Plug in USB")
-    assert not any("check" in s or "code" in s for s in steps[:know]) and len({*said}) == len(said) - said.count("Unplug USB.") + 1
+    assert not any("check" in s or "code" in s for s in steps[:know]) and {one for one in said if said.count(one) > 1} == {"Unplug USB.", "Turn the Pico over and solder the 3 wires."}
     notes = " ".join(n["text"] for n in steps[know]["notes"])
     for words in ("The pump and the tube belong in the water.", "up to its white line", "The Pico, the motor driver and all plugs stay dry", "up at the wall outlet", "after three short tries that bring no water, 6 seconds in all", "unplug USB and plug it in again", "Pull out the USB cable."):
         assert words in notes, notes
