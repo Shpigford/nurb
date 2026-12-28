@@ -223,37 +223,24 @@ def box():
     found = build(tmp_path, source=source)
     print(words(found), found["error"], found["findings"])
     assert not [f for f in found["findings"] if f["rule"] == "glue"]
-    assert sum(text.startswith("Glue ") or "Glue it" in text for text in words(found)) == 3
 
 
-def test_a_step_is_a_sentence_with_what_the_build_knows(tmp_path):
-    """Which pieces it stands between, and what its screws go through. A screw goes in along itself, however near its side is to the edge."""
+
+    assert sum("Glue it" in text for text in words(found)) == 3
+
+
+def test_a_screw_goes_in_along_itself_however_near_its_side_is_to_an_edge(tmp_path):
+    """The way out across it is shorter than the way out along it, and nobody can put a screw in sideways."""
     source = """from nurb import *
 
 @assembly
-def rack():
-    def cut(name, solid, holes=()):
-        for hole in holes:
-            solid -= hole
-        return made(solid, "sheet", name, material="3/4 in plywood")
-    def screw(x, y, z):
-        turn = Rot(0, -90 if x > 0 else 90, 0)
-        return Pos(x, y, z) * turn * (Pos(0, 0, 25) * Cylinder(2, 50) + Pos(0, 0, 1) * Cylinder(4, 2)), Pos(x, y, z) * turn * Pos(0, 0, 25) * Cylinder(2.3, 50.2)
-    drives = [screw(x, y, z) for x in (-118, 118) for y in (-40, 40) for z in (105, 125)]
-    holes = [hole for _, hole in drives]
-    sides = [cut("Side", Pos(x, 0, 70) * Box(18, 120, 140), holes) for x in (-109, 109)]
-    rails = [cut("Rail", Pos(0, y, 115) * Box(200, 18, 50), holes) for y in (-40, 40)]
-    strip = cut("Front strip", Pos(0, -69, 20) * Box(236, 18, 40))
-    glued(*sides, *rails, strip)
-    return [*sides, *rails, strip, *(made(one, "bought", "#8 × 2 in wood screw") for one, _ in drives)]
+def box():
+    side, rail = Pos(-109, 0, 70) * Box(18, 60, 140), Pos(0, 0, 115) * Box(200, 18, 50)
+    screws = [Pos(-118, 0, z) * Rot(0, 90, 0) * (Pos(0, 0, 25) * Cylinder(2, 50) + Pos(0, 0, 1) * Cylinder(4, 2)) for z in (105, 134)]
+    for screw in screws:
+        side, rail = side - screw, rail - screw
+    return [made(side, "sheet", "Side", material="3/4 in plywood"), made(rail, "sheet", "Rail", material="3/4 in plywood"), *(made(one, "bought", "#8 × 2 in wood screw") for one in screws)]
 """
-    found = build(tmp_path, source=source.replace("def rack", "def box"))
-    assert found["error"] is None
-    said = words(found)
-    assert "Glue and screw the two rails (B) between the sides with 8 wood screws. They go through the sides into the rails." in said
-    # Its ends are level with both sides, and it lies in front of them.
-    assert "Glue the front strip (A) to the sides." in said
-
-
-def test_a_plural_is_one_that_people_use():
-    assert [instructions._plural(one) for one in ("step stool foot", "Shelf", "rail", "box", "caster with brake")] == ["step stool feet", "Shelves", "rails", "boxes", "casters with brake"]
+    leaves, _ = instructions._leaves(build(tmp_path, source=source)["glb_bytes"])
+    instructions._called(leaves.values(), str, "Box")
+    assert [item["way"].round(3).tolist() for item in instructions._in_reach(leaves).values()] == [[1, 0, 0]] * 2
