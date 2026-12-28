@@ -54,6 +54,13 @@ def test_the_chat_says_whose_words_they_are_and_leaves_an_open_lid_alone():
     assert board_story.Story("p").feed(1, {"is": "values", "values": {"state": "open_or_wire_loose"}}) is None
 
 
+def test_every_try_in_the_guide_is_one_that_works():
+    pages = {page.name: page.read_text(encoding="utf-8") for page in (pathlib.Path(nurb.__file__).parent / "topics").rglob("*.md")}
+    given = [(name, ast.literal_eval(one)) for name, text in pages.items() for one in re.findall(r"tries=(\([^()]*\))", text)]
+    assert {"electronics-parts.md", "live-board.md"} <= {name for name, _ in given}
+    assert all(own_words.untried(one, {one[2]: "It is so."}) is None for _, one in given)
+
+
 def test_every_sentence_in_the_guide_is_one_that_works():
     found = 0
     for page in (pathlib.Path(nurb.__file__).parent / "topics").rglob("*.md"):
@@ -65,6 +72,7 @@ def test_every_sentence_in_the_guide_is_one_that_works():
     assert found > 18
 
 
+<<<<<<< HEAD
 def test_only_a_project_without_anybody_elses_program_is_ones_own(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path))
     monkeypatch.setenv("NURB_ELECTRONICS", "1")
@@ -84,3 +92,31 @@ def test_only_a_project_without_anybody_elses_program_is_ones_own(tmp_path, monk
         assert own() is False
     finally:
         conn.close()
+=======
+TRIES = ("Cover the small window with your hand and walk past.", "The front glows.", "Glowing?")
+
+
+@pytest.mark.parametrize("tries, why", [
+    ("Walk past.", "what somebody does"), (("Walk past.",), "what somebody does"), (("a", "b", "glowing", "d"), "what somebody does"), (7, "what somebody does"),
+    (("Ask nurb.", "It glows."), "nurb"), (("Walk past.", "See https://example.com"), "links"), (("Walk past.", None), "letters"), (("Hold it at {cm}.", "It glows."), "numbers of the board"),
+    (("Walk past.", "It glows.", "dancing"), "no sentence in says"), (("Walk past.", "It glows.", 3), "no sentence in says"),
+])
+def test_how_somebody_tries_it_is_two_sentences_and_a_state_that_has_one(tries, why):
+    says = {"glowing": "Somebody moved, so the light is on."}
+    assert why in own_words.untried(tries, says)
+    with pytest.raises(ValueError):
+        own_words.kept(says, {}, tries)
+    assert own_words.kept(says, {}, TRIES)["tries"] == [TRIES[0], TRIES[1], "glowing"]
+    kept = own_words.kept(says, {}, TRIES)
+    assert own_words.kept(kept["says"], {}, kept["tries"]) == kept, "the record reads back as it was"
+    assert own_words.kept({}, {}, TRIES[:2]) == {"tries": [*TRIES[:2]]}
+
+
+def test_an_agent_hears_that_nobody_can_try_it():
+    record = {"devices": {"pico": {"name": "Pico", "pins": {"GP0": {"does": "io", "volts": 3.3}}, "sources": [["What", "printed on it"]], "unsure": [], "runs": "raspberry_pi_pico"}}, "joins": [], "programs": {"pico": "glow"}, "looks": {"shown": ["Your floor"], "plain": False}}
+    lacks = lambda record: [line for line in circuit.unfinished(circuit.clean(record)) if "tries=" in line]  # noqa: E731
+    assert len(lacks(record)) == 1 and not lacks({**record, "words": {"pico": {"tries": [*TRIES[:2]]}}}) and not lacks({**record, "programs": {}})
+    # A plant has its first drink.
+    pump = {"name": "Submersible pump", "pins": {"red": {"does": "need", "volts": 3.0}}, "sources": [["What", "printed on it"]], "unsure": []}
+    assert not lacks({**record, "devices": {**record["devices"], "pump": pump}})
+>>>>>>> 4777d22e (End every project with a step where somebody sees it work, in the project's own words)

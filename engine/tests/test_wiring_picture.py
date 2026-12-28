@@ -731,6 +731,21 @@ def test_a_screwdriver_reaches_every_screw_of_these(folder, name):
     assert not [s["text"] for s in plan if "no straight way" in (s.get("more") or "")]
 
 
+def test_the_last_step_is_the_one_where_somebody_sees_it_work():
+    made = record(HERE / "wired" / "backed", "counter")
+    words = lambda made: wiring_steps.of(made).after()[-1]  # noqa: E731
+    without = {**made, "programs": {}}
+    assert words(without)["text"] == "Try it." and "try" not in words(without) and "ask in the chat" in words(without)["more"]
+    runs = {**made, "programs": {"brain": "count"}}
+    assert words(runs)["try"] == [] and "What" not in words(runs)["on_paper"]
+    tries = ["Press the button.", "It beeps once.", "pressed"]
+    told = words({**runs, "words": {"brain": {"says": {"pressed": "Somebody pressed it."}, "tries": tries}}})
+    assert told["try"] == tries and told["on_paper"] == "“Press the button. It beeps once.”"
+    # A plant that drinks keeps its own, and only that.
+    plant = [step["text"] for step in wiring_steps.of(record(PICO, "thirsty_plant")).after()]
+    assert "Watch the first drink." in plant and "Try it." not in plant
+
+
 def test_a_screwdriver_needs_a_way_as_wide_as_itself():
     import trimesh
 

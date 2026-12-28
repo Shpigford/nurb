@@ -60,7 +60,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - Write it in CircuitPython, with `save_code`. One that waters is ready: topic `electronics-plant`. Pins come from `wiring`, which nurb writes: `wiring.SOIL` for `signal="soil"`. Its own button is `board.BUTTON_A`.
 - **Use only what is built into CircuitPython.** There are no libraries, so no `adafruit_clue` or `neopixel`. Draw with `displayio`, `vectorio` and `terminalio`. Read I2C through `board.I2C()`, with the datasheet's registers.
 - **Print one line every 10 seconds: `print("nurb soil=1.42 state=happy")`.** Lowercase names with values.
-- **Give every state a sentence for people:** `runs(board, "mail", says={"open_or_wire_loose": "The mailbox is open. If it's closed, a wire came loose."})`. Topic `live-board`.
+- **Give every state a sentence for people:** `runs(board, "mail", says={"open_or_wire_loose": "The mailbox is open. If it's closed, a wire came loose."})`. And say how somebody sees it work, `tries=`, the last step of Assemble. Topic `live-board`.
 - **A program can't write files.** What has to survive a power cut goes in `microcontroller.nvm`, only when it changes.
 - A dictionary doesn't keep its order: use a tuple of pairs. Catch `OSError`: there is no `FileNotFoundError`. Text has no `zfill`, `ljust` or `title`. Write `deque((), 3)`. Under a second, use `time.monotonic_ns()`.
 - **No Wi-Fi yet.** nurb refuses networks and passwords. Say so before you design for one, and never ask for a password.

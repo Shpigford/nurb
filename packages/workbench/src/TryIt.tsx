@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { Button } from "@nurb/ui"
 import type { BoardState, Circuit } from "./api"
-import { codeScreen, curly, liveWords, plain, signalWire, type Desk } from "./board"
+import { curly, liveWords, plain, signalWire, type Desk } from "./board"
 
 /** What the board said since the step was opened, one line for each state, the last ones only. */
 export interface Heard {
@@ -49,7 +49,6 @@ export default function TryIt({ desk, circuit, tries, picture, onFault, onAsk }:
   const name = board?.board ?? "board"
   const loose = talks && /wire|plug/.test(heard.at(-1)?.state ?? "") ? signalWire(circuit)?.n : undefined
   const [big, small] = !tries.length ? ["Do what it’s made for, and see whether it does it.", "This project doesn’t say how to try it."] : [`“${curly(tries[0])}”`, `“${curly(tries[1])}”`]
-  const screen = codeScreen(board ?? null)
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="relative min-h-[160px] flex-1">{picture}</div>
@@ -67,7 +66,7 @@ export default function TryIt({ desk, circuit, tries, picture, onFault, onAsk }:
           </>
         ) : (
           <p className="max-w-[520px] text-[13px] leading-[18px] text-pretty text-muted">
-            {talks || board?.state === "starting" ? `The ${name} is waking up. That can take ten seconds.` : !board || board.state === "no_board" ? `It works without a computer. With the ${name} plugged into this one, you also see here what it feels.` : `${screen.big} ${screen.small}`}
+            {talks || board?.state === "starting" ? `The ${name} is waking up. That can take ten seconds.` : !board || board.state === "no_board" ? `It works without a computer. With the ${name} plugged into this one, you also see here what it feels.` : `This project’s code isn’t running on the ${name} right now.`}
           </p>
         )}
       </div>
