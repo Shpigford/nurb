@@ -619,9 +619,14 @@ pub async fn people_ask(app: AppHandle, door: State<'_, Door>, kind: String, abo
     if let Some((shows, step)) = people.start(kind == "publish").map_err(other)? {
         return crate::private_window::open_people(&app, shows, step, Some((kind, about))).map_err(other);
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        let (shows, by) = question(&app, &kind, about)?;
-        crate::private_window::put(&app, by, shows).map_err(|why| json!({ "code": "other", "says": why }))
+    tauri::async_runtime::spawn_blocking(move || match question(&app, &kind, about.clone()) {
+        Ok((shows, by)) => crate::private_window::put(&app, by, shows).map_err(other),
+        // The session ended elsewhere, and is forgotten by now: they sign in, and the question follows.
+        Err(why) if why["code"] == "signed_out" => match people.start(kind == "publish").map_err(other)? {
+            Some((shows, step)) => crate::private_window::open_people(&app, shows, step, Some((kind, about))).map_err(other),
+            None => Err(why),
+        },
+        Err(why) => Err(why),
     })
     .await
     .map_err(|_| json!({ "code": "other", "says": "That didn’t work. Try again." }))?
