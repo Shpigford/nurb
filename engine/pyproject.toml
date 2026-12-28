@@ -57,6 +57,7 @@ module-name = "nurb"
 source-include = [
     "src/nurb/doctrine.md",
     "src/nurb/topics/**/*.md",
+    "src/nurb/topics/LICENSE",
     "src/nurb/brand/*",
     "src/nurb/fonts/*",
     "src/nurb/starter_parts/**/*",
@@ -68,6 +69,6 @@ source-include = [
     "src/nurb/lasers.json",
     "src/nurb/cutters.json",
     "src/nurb/cnc.json",
-    "src/nurb/board_kinds.json",
+    "src/nurb/board_data/*.json",
     "src/nurb/workbench/**/*",
 ]

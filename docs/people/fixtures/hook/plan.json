@@ -1,0 +1,1 @@
+{"nurb":1,"need":[{"name":"3D printer","kind":"printer","why":"The files are laid out for a bed of 256 × 256 mm"}],"prints":{"bed":[256,256,256],"rows":[{"name":"Coat hook","count":1,"say":"PLA, roughly 13 g. No supports.","picture":"print-1"}]},"pictures":{"print-1":{"size":[360,252]}}}

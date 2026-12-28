@@ -101,6 +101,7 @@ class Scene:
         for p in map_.places.values():
             count[p.device["name"]] = count.get(p.device["name"], 0) + 1
         self.bare = set()  # parts whose cable is drawn another way
+        self.cord_seen = 260.0  # mm of a cable from outside that are seen
         self.strength, self.slack = DONE, 0.0  # how strong the other wires are, and how far this one has slipped out, in mm
         self.several = {c for c, p in map_.places.items() if count[p.device["name"]] > 1}
         self.levels = [(p, *_bounds(p.out(*q) for q in p.face.items[0].points)) for c, p in map_.places.items() if c not in map_.outside]
@@ -462,7 +463,7 @@ class Scene:
             c.fill(box(-3.4, -5, 6.8, 5, 0.4), "#b8c0c8")
             c.fill(box(-5.4, -19, 10.8, 14.4, 1.6), "#16191d" if not self.dark else "#2b323b")
             c.fill(box(-2, -24, 4, 6, 0.8), "#16191d" if not self.dark else "#2b323b")
-            c.line(poly([(0, -23), (0, -260)], False), "#16191d" if not self.dark else "#4b5563", 3, flat=True)
+            c.line(poly([(0, -23), (0, -self.cord_seen)], False), "#16191d" if not self.dark else "#4b5563", 3, flat=True)
 
 
 def _cut(points, much):
@@ -605,6 +606,72 @@ def picture(map_, step, width, height, dark=False, words=True, bare=False):
             _hand(c, near, place, pin, kind, look, R)
         _caption(c, look, words, to, R, width, 0 if tall or place is place_t else spots[1][0] + small + 10)
     return c
+
+
+CORD = 36.0  # mm of that cable on a page, which has better use for its room
+READ = 6.0  # points to a mm from which the names on a board can be read at arm's length on a workbench
+
+
+def whole(map_, width, height, dark=False):
+    """([the picture of everything with all its wires, and under it the boards where the wires go, larger], what didn't fit
+    in there and wants a page of its own, as `draw(width, height)`, or None): for paper, where nobody can zoom, and for a phone."""
+    map_ = usb_free(map_)
+    scene = Scene(map_, len(map_.record["joins"]) + 1, dark)
+    scene.strength, scene.cord_seen = 1.0, CORD
+    x0, y0, x1, y1 = map_.bounds()
+    for called, _ in map_.cords.values():
+        place = map_.places[called]
+        port = next((p for p, kind in place.face.ends.items() if kind == "port"), None)
+        (x, y), (ox, oy) = (place.pin(port), place.leaves(port)) if port else (place.out(place.face.w / 2, 0), place.away(0, -1))
+        x, y = x + ox * CORD, y + oy * CORD
+        x0, y0, x1, y1 = min(x0, x - 6), min(y0, y), max(x1, x + 6), max(y1, y)
+    pins = [map_.places[d].pin(p) for wires in map_.wires.values() for w in wires for d, p in (w.tail, w.head) if d in map_.clusters[map_.hub]]
+    near = _bounds(pins) if pins else None
+    if near:  # with the names beside the pins, and two and a half rows more, so no name is cut through
+        near = near[0] - 11, near[1] - 6.35, near[2] + 11, near[3] + 6.35
+
+    def fits(area, w, h, most):
+        return min(w / (area[2] - area[0]), h / (area[3] - area[1]), most)
+
+    def draw(c, area, k, top, w, h, framed):
+        middle = (area[0] + area[2]) / 2, (area[1] + area[3]) / 2
+        view = View(k, middle, (w / 2, top + h / 2))
+        if framed:
+            half = (area[2] - area[0]) * k / 2, (area[3] - area[1]) * k / 2
+            frame = box(w / 2 - half[0], top + h / 2 - half[1], 2 * half[0], 2 * half[1], 8)
+            with c.inside(frame):
+                scene.draw(c, view)
+            c.line(frame, scene.look["ink"], 1.4)
+        else:
+            scene.draw(c, view)
+            _groups(c, map_, scene.look, k, view.at)
+        return view
+
+    everything, gap = (x0 - 1, y0, x1 + 1, y1 + 3), 16
+    k = fits(everything, width - 4, height, 8.0)
+    c = Canvas(width, height)
+    if near is None or k >= READ:
+        draw(c, everything, k, 0, width, (y1 - y0 + 3) * k, False)
+        return c, None
+    k = min(k, fits(everything, width - 4, height * 0.55, 8.0))
+    tall = (everything[3] - everything[1]) * k
+    view = draw(c, everything, k, 0, width, tall, False)
+    (a, b), (e, f) = view.at(near[0], near[1]), view.at(near[2], near[3])
+    c.line(box(a, b, e - a, f - b, 4), scene.look["ground"], 2.6)  # or it is lost on a black board
+    c.line(box(a, b, e - a, f - b, 4), scene.look["ink"], 1.2, dash=(3, 2.5))
+    left = height - tall - gap
+    closer = fits(near, width - 4, left - 2, 11.0)
+    if closer >= READ:
+        draw(c, near, closer, tall + gap, width, (near[3] - near[1]) * closer + 2, True)
+        return c, None
+
+    def alone(w, h):
+        page = Canvas(w, h)
+        closer = fits(near, w - 4, h - 4, 14.0)
+        draw(page, near, closer, 0, w, (near[3] - near[1]) * closer + 4, True)
+        return page
+
+    return c, alone
 
 
 def _caption(c, look, words, to, R, width, left=0):
@@ -1289,9 +1356,11 @@ def _put(c, scene, place, view, seen=None):
         scene._item(c, view, place, item)
 
 
-def water(record, width, height, dark=False):
+def water(map_, width, height, dark=False):
     """What may get wet, as it lies in the water and stands in the earth, and beside it what stays dry, with its plug pulled."""
-    map_ = Map(record)
+    # Laying the wires anew takes seconds, so its parts are put elsewhere on a copy.
+    record, map_ = map_.record, copy.copy(map_)
+    map_.places = {called: copy.copy(place) for called, place in map_.places.items()}
     scene = Scene(map_, len(record["joins"]), dark)
     c, look = Canvas(width, height), scene.look
     pumps, tips = wiring_words._wet(map_)

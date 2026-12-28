@@ -20,6 +20,8 @@ DOCTRINE = pathlib.Path(__file__).with_name("doctrine.md")
 TOPICS = pathlib.Path(__file__).with_name("topics")
 # One bought part to a page, read by the name known() has for it: "electronics-parts/air", or several at once with commas.
 PARTS = "electronics-parts"
+# One of CircuitPython's drivers to a page, or the ones that some words can mean: "electronics-drivers/bme280".
+DRIVERS = "electronics-drivers"
 
 # Cards describe work this contract has no tool for, so they would read as instructions
 # the model cannot follow. Assemblies stay: they are written with write_part_source.
@@ -37,7 +39,8 @@ PREAMBLE = (
 # The one way a new thing starts without a sketch. Said only while nurb does electronics.
 ELECTRONICS_FIRST = (
     "A new thing with a board, a motor, a sensor or lights in it starts another way: no sketch and no question first, but "
-    "read_guide(topic=\"electronics-start\"), then show_things_needed, which puts on the stage what it takes, and then your answer."
+    "read_guide(topic=\"electronics-start\"), then show_things_needed, which puts on the stage what it takes, and then your answer. "
+    "A board, sensor or motor they only name or show in a photo starts with read_guide(topic=\"electronics-new\")."
 )
 
 # Every line was measured against build123d 0.15.0, which is what nurb pins. A part
@@ -120,8 +123,12 @@ def _split_sections(text):
 
 def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
+    from . import going_online
+
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
+        if path.stem == "electronics-online" and not going_online.OPEN:
+            continue  # what nurb refuses isn't taught
         head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (fields, body.strip())
@@ -197,14 +204,23 @@ def parts():
 
 
 def _parts_text(names):
-    from . import known_parts
+    from . import known_parts, learned
 
     known = parts()
     wanted = list(dict.fromkeys(name.strip() for name in names.split(",") if name.strip()))
-    if not wanted or (lost := [name for name in wanted if name not in known]):
-        raise LookupError(f"There is no page for {', '.join(lost) if wanted else 'that'}. The parts are: {', '.join(known)}.")
+    # Every board of the book has a page too, by its id or by what somebody calls it.
+    boards = {name: page for name in wanted if name not in known and (page := known_parts.board_page(name))}
+    # And what somebody looked up for this person comes first.
+    for name in wanted:
+        if name not in known and (mine := learned.find(name)):
+            boards[name] = "\n\n".join(map(learned.page, mine[:2]))
+    if not wanted or (lost := [name for name in wanted if name not in known and name not in boards]):
+        raise LookupError(f"There is no page for {', '.join(lost) if wanted else 'that'}. The parts are: {', '.join(known)}. For one the person has, look it up: read_guide(topic=\"electronics-new\").")
     pages = []
     for name in wanted:
+        if name in boards:
+            pages.append(boards[name])
+            continue
         body = known[name][1]
         sizes = [known_parts.measures(one) for one in dict.fromkeys(re.findall(r'known\("(\w+)"', body)) if one == name or one not in known]
         pages += [body, *filter(None, sizes)]
@@ -217,9 +233,20 @@ def topic_text(slug):
 
     if slug.startswith(f"{PARTS}/"):
         return _parts_text(slug.partition("/")[2])
+    if slug.startswith(f"{DRIVERS}/"):
+        from . import board_drivers, board_finding, db
+
+        try:
+            return f"# nurb {__version__} guide: {DRIVERS}\n\n{board_drivers.page(slug.partition('/')[2], db.home() / 'board-files')}"
+        except board_finding.Trouble as wrong:
+            raise LookupError(wrong.plain) from None
     functions, _, body = topics()[slug]
     if slug == PARTS:
         body = body.replace("PAGES", "\n".join(f"- `{name}`: {covers}" for name, (covers, _) in parts().items()))
+        from . import learned
+
+        if mine := learned.index():
+            body += f"\n\n**Looked up for this person before,** each with its page here too:\n\n{mine}"
     if slug == "grip-lids":
         from . import starters
 

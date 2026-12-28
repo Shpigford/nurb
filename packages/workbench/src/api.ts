@@ -169,6 +169,8 @@ export interface Part {
   sketch?: Sketch | null
   /** What an electronics project takes, until there is a shape. */
   needed?: WhatItTakes
+  /** A thing nurb had never heard of, looked up for them, until there is a shape. Older engines send none. */
+  looked_up?: WhatIsKnown
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
   default_slice?: SliceResult | null
   labels?: PartLabel[]
@@ -519,6 +521,16 @@ export interface WhatItTakes {
   /** What it costs together, and that a computer is needed once. Older engines send none. */
   words?: string[]
   groups: { title: string; things: { name: string; note: string; url: string; width: number; height: number }[] }[]
+}
+
+/** What an agent found out about a board, sensor or motor. What nobody knows yet is in `open`, with a "?" as its value. */
+export interface WhatIsKnown {
+  title: string
+  under?: string
+  rows: { what: string; value: string; note?: string }[]
+  open_title: string
+  open: { what: string; value: string; note?: string }[]
+  picture: { url: string; width: number; height: number; says: string }
 }
 
 export function absolute(url: string): string {
@@ -2215,7 +2227,7 @@ export async function comparePrint(partId: string, exportId: string, kind: strin
 export interface BoardState {
   state:
     | "no_board" | "other_board" | "two_boards" | "needs_python" | "old_python" | "closed" | "no_drive" | "locked"
-    | "ready" | "other_project" | "newer_here" | "changed_there" | "starting" | "running" | "stopped" | "working" | "busy"
+    | "which" | "press" | "ready" | "other_project" | "newer_here" | "changed_there" | "starting" | "running" | "stopped" | "working" | "busy"
   /** One plain sentence about it, and with "working" the step nurb is at. With "starting" the code is on the board and the program hasn't said a word of its own yet, so nobody knows whether it works. */
   says: string
   /** With "working": what the person has to do now, like pressing the board's button. */
@@ -2229,6 +2241,21 @@ export interface BoardState {
   hash?: string
   /** A check that failed. Nothing goes on the board until it is fixed. */
   blocked?: string
+  /** With "which": nurb watches which cable goes and comes back, and opens no port before the yes. `which` is the question a yes is to. */
+  step?: "pull" | "push" | "yes" | "printer"
+  which?: number
+  /** How many things hang on this computer that could be the board. */
+  things?: number
+  /** One that says itself that it is a 3D printer hangs there too, or did a moment ago. */
+  printer?: boolean
+  /** It was plugged in while nurb was watching, without coming out first. */
+  new?: boolean
+  /** While somebody presses the buttons on the board: what for, how often it only started again, and what to say next. "on" is nurb putting its first software on it. */
+  buttons?: { step: "hold" | "on" | "start"; again?: number; hint?: "order" | "normal" | "one" | "chat" }
+  /** With "press": what is printed beside the button to hold and the one to press, where nurb knows it. */
+  names?: [string, string]
+  /** What the board looks like, so somebody finds it on their desk. */
+  color?: string
   /** What the program printed last, by name. */
   values?: Record<string, string>
   /** What time its clock says, "14:32", and how many minutes that is away from this computer's. */
@@ -2244,6 +2271,8 @@ export interface BoardState {
   loses?: boolean
   /** With "other_board": why nurb puts nothing on that one, when there is more to say than that it is another. */
   why_not?: string
+  /** With "other_board": it is the right one, and nurb can't put CircuitPython on it. */
+  bare?: boolean
   /** The servo that nurb holds right now where its arm goes on, by its name in the design. */
   holds?: string
   /** Why the last attempt failed. */
@@ -2303,6 +2332,10 @@ export const fetchBoard = (projectId: string) => get<BoardAnswer>(projectUrl(pro
 export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(projectUrl(projectId, "board/yes"), { hash })
 /** `copy` is where what was on the board before is kept. An old board is updated first. */
 export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
+/** Whether what somebody just plugged in is the board. After a yes nurb opens its port, and before that none. */
+export const thatOne = (projectId: string, which: number, yes: boolean) => post<unknown>(projectUrl(projectId, "board/which"), { which, yes })
+/** Nobody is at the step with the buttons any more. */
+export const leaveBoard = (projectId: string) => post<unknown>(projectUrl(projectId, "board/leave"), {})
 /** A new board can't be asked anything yet, so this gives it CircuitPython before the first check of a wire. */
 export const updateBoard = (projectId: string) => post<{ copy: string | null }>(projectUrl(projectId, "board/update"), {})
 /** `test` is the one that is meant: a wire can have another number by now, and a motor never runs by mistake. */

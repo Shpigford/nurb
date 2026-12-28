@@ -88,6 +88,7 @@ const ACTIVITY: [RegExp, string][] = [
   [/^sketch_part$/, "sketching the part"],
   [/^show_inside$/, "looking inside the case"],
   [/^show_things_needed$/, "laying out what it takes"],
+  [/^save_component$/, "checking what it found out"],
   [/^show$/, "pointing at the part"],
   [/^record_measurement$/, "noting the sizes"],
   [/^profile_object$/, "checking the scan"],
@@ -100,6 +101,9 @@ const ACTIVITY: [RegExp, string][] = [
   [/^export_document$/, "drawing the pages"],
   [/^(export|slice)/, "preparing the print"],
 ];
+
+// A search of the web is a "search" for some agents, like one in files, so its name says which. Each writes it its own way.
+const LOOKS_UP = /web[ _-]?(search|fetch)|search(ing|es|ed)?( for .*)?( on| in)? the web|open[ _]page|read[ _]url|on (the )?web$/i;
 
 // How long a silence lasts before the line says how long. A model can think for
 // twenty minutes with nothing to show, and a line that never changes reads as a hang.
@@ -127,6 +131,7 @@ export function activity(items: Item[], quietMs = 0): string {
     const item = items[i];
     if (item.kind !== "step" || item.step.status !== "running") continue;
     const tool = (item.tool ?? "").replace(/^mcp__nurb__/, "");
+    if (item.toolKind === "fetch" || LOOKS_UP.test(tool)) return "looking something up";
     return ACTIVITY.find(([pattern]) => pattern.test(tool))?.[1] ?? "working";
   }
   if (quietMs < QUIET_MS) return "thinking";

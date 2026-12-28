@@ -23,7 +23,7 @@ import tempfile
 import threading
 import time
 
-from . import board_finding, circuit, consent, crew, db, programs
+from . import board_book, circuit, consent, crew, db, programs
 from .platform_support import patiently
 from .week_run import LEFT
 
@@ -267,7 +267,7 @@ def plan(record, board):
     w = circuit._Wired(record)
     pins, chips, motors, buttons, water = {}, {}, {}, set(), False
     runs = record["devices"][board].get("runs")
-    held = {pin.removeprefix("board.") for pin in board_finding.BOARDS.get(runs, {}).get("held_low", ())}
+    held = board_book.BOARDS.get(runs, {}).get("held_low", ())
     for (d, p), it in w.pins.items():
         if d != board or "code" not in it:
             continue
@@ -298,10 +298,9 @@ def plan(record, board):
                             motors[hung] = w.devices[hung].get("pumps", 0)
     if not motors:
         return None
-    kind = board_finding.BOARDS.get(runs)
-    if kind is None:
+    if "why_not" in board_book.BOARDS.get(runs, {"why_not": ""}):
         raise ValueError(f"nurb can't pretend to be {w.devices[board]['name']} yet")
-    names = kind["pins"]
+    names = board_book.names(runs)
     if gone := [name for name in pins if name not in names]:
         raise ValueError(f"{w.devices[board]['name']} has no pin that its language calls board.{gone[0]}")
     buttons = sorted({names[name] for name in buttons} | {names[name] for name in names if name.startswith("BUTTON_")})
@@ -311,9 +310,9 @@ def plan(record, board):
 
 def of_board(kind):
     """What the pretend board needs to know of a real one. It loads nothing of nurb's, so it is told."""
-    known = board_finding.BOARDS[kind]
+    known = board_book.BOARDS[kind]
     return {
-        "names": known["pins"], "measures": sorted(known["measures"]), "watchdog": known["watchdog"], "dog_most": known.get("dog_most"), "pages": known["pages"],
+        "names": board_book.names(kind), "measures": sorted(board_book.measures(kind)), "watchdog": known["watchdog"], "dog_most": known.get("dog_most"), "pages": known["pages"],
         "adds": known.get("adds", False), "own_cable": known.get("own_cable", False), "sticks": known.get("sticks", False),
     }
 

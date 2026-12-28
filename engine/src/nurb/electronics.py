@@ -13,7 +13,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from . import circuit, color, making, own_words, part_face, quotes
+from . import circuit, color, going_online, making, own_words, part_face, quotes
 from .assembly import _recorder
 from .scenery import glass_of_water, potted_plant
 
@@ -54,7 +54,7 @@ def _pin(does, **said):
             said[k] = list(v)
         elif k == "fed":
             said[k] = [v] if isinstance(v, str) else list(v)
-        elif k in ("analog", "converter", "optional", "parallel"):
+        elif k in ("analog", "converter", "optional", "parallel", "rests_off"):
             said[k] = True
         elif not isinstance(v, str) or not v.strip():
             raise ValueError(f"{does}(): {k} is a word or two, not {v!r}")
@@ -89,9 +89,10 @@ def io(volts, high=None, gives=None, analog=False, code=None, bus=None, busy=Non
     return _pin("io", volts=volts, high=volts if high is None else high, gives=gives, analog=analog, code=code, bus=bus, busy=busy, at=at, label=label, end=end, count=count, reads=reads, pulls_up=pulls_up, pulls_to=pulls_to)
 
 
-def out(volts, analog=False, gives=None, at=None, *, label=None, end=None, count=None, pulls_up=None, pulls_to=None):
-    """A pin that always drives its wire, like a sensor's signal: `volts` at most. A button is out(0) and ground()."""
-    return _pin("out", volts=volts, analog=analog, gives=gives, at=at, label=label, end=end, count=count, pulls_up=pulls_up, pulls_to=pulls_to)
+def out(volts, analog=False, gives=None, at=None, *, label=None, end=None, count=None, pulls_up=None, pulls_to=None, pulls_down=None):
+    """A pin that always drives its wire, like a sensor's signal: `volts` at most. A button is out(0) and ground(). `pulls_down`
+    is the ohms of the resistor that alone brings it to 0 V, when nothing else in the thing does."""
+    return _pin("out", volts=volts, analog=analog, gives=gives, at=at, label=label, end=end, count=count, pulls_up=pulls_up, pulls_to=pulls_to, pulls_down=pulls_down)
 
 
 def back(at=None, *, label=None, end=None, count=None):
@@ -99,10 +100,11 @@ def back(at=None, *, label=None, end=None, count=None):
     return _pin("back", at=at, label=label, end=end, count=count)
 
 
-def switch(limit, by, at=None, *, label=None, end=None, count=None, peak=None):
+def switch(limit, by, at=None, *, label=None, end=None, count=None, peak=None, rests_off=False):
     """A driver's output that joins a motor's or lamp's lead to ground when the pin `by` of the same thing says so. It
-    carries `limit` mA all the time, and `peak` for a moment."""
-    return _pin("switch", limit=limit, by=by, at=at, label=label, end=end, count=count, peak=peak)
+    carries `limit` mA all the time, and `peak` for a moment. `rests_off` when a resistor in it keeps it off while nothing
+    drives `by`, as its schematic or its maker says."""
+    return _pin("switch", limit=limit, by=by, at=at, label=label, end=end, count=count, peak=peak, rests_off=rests_off)
 
 
 def pad(at=None, *, label=None, end=None, count=None):
@@ -121,7 +123,7 @@ class Component:
     record: dict
 
 
-def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), feels=None, pumps=None, face=None, comes_with=()):
+def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs_like=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), feels=None, pumps=None, face=None, comes_with=()):
     """What one thing to buy is: its pins, their limits, and who says so.
 
     name: what to ask for in the shop.
@@ -132,6 +134,7 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     one_of: needs of which one is enough, like [("USB", "BAT")].
     own: mA it draws for itself, like a board with its screen on.
     runs: the board, when code goes on it, like "clue_nrf52840_express".
+    runs_like: instead of runs, for a board nurb's book doesn't have: the id of the one there whose program runs on it too.
     motor: True for anything with a coil: a motor, a pump, a relay without a board, a solenoid.
     always: True for a motor that runs whenever there is power, like a fan.
     diode: True for a driver that has the diode a motor needs.
@@ -152,6 +155,8 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     if not isinstance(pins, dict) or not pins or not all(isinstance(p, str) and p.strip() and isinstance(it, Pin) for p, it in pins.items()):
         raise ValueError(f'{name} needs its pins, like pins={{"VCC": need(3.3), "GND": ground()}}')
     sources, proven = ([tuple(one) if isinstance(one, (tuple, list)) else (one,) for one in given or ()] for given in (sources, proven))
+    if runs and runs_like:
+        raise ValueError(f"{name}: say runs for a board of nurb's book, or runs_like for one that only runs the same program")
     linked = lambda rows, most=2: all(2 <= len(one) <= most and all(isinstance(s, str) and s.strip() for s in one) and circuit.link_ok(one[1]) for one in rows)  # noqa: E731
     if not linked(proven):
         raise ValueError(f'{name}: proven names the motor and where its maker says so, like proven=[("Submersible pump, 3 V", "https://...")]')
@@ -205,7 +210,7 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
             raise ValueError(f"{name}: one_of names needs, the pins its power can come in by")
     if either:
         record["either"] = groups(either, "either")
-    record.update({k: v for k, v in (("runs", runs), ("motor", bool(motor)), ("always", bool(always)), ("diode", bool(diode)), ("isolated", bool(isolated)), ("proven", [list(one) for one in proven]), ("comes_with", [list(one) for one in comes_with])) if v})
+    record.update({k: v for k, v in (("runs", runs or runs_like), ("like", bool(runs_like)), ("motor", bool(motor)), ("always", bool(always)), ("diode", bool(diode)), ("isolated", bool(isolated)), ("proven", [list(one) for one in proven]), ("comes_with", [list(one) for one in comes_with])) if v})
     if feels is not None and not (isinstance(feels, (tuple, list)) and len(feels) == 3 and feels[0] == "water" and all(type(v) in (int, float) and 0 <= v <= 65535 for v in feels[1:]) and feels[1] != feels[2]):
         raise ValueError(f'{name}: feels is ("water", what it gives in air, what it gives in water), like ("water", 2.6, 1.2), not {feels!r}')
     if pumps is not None and not (type(pumps) in (int, float) and 0 < pumps <= 1000):
@@ -228,7 +233,7 @@ class Said:
     """What an assembly said about its electronics, while it runs."""
 
     def __init__(self):
-        self.devices, self.joins, self.programs, self.most, self.words, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, [], [], [], {}
+        self.devices, self.joins, self.programs, self.most, self.words, self.talks, self.tells, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, {}, {}, [], [], [], {}
         self.nests = 0  # smaller assemblies with electronics of their own that use() placed
 
 
@@ -259,7 +264,8 @@ SIDES = ("above", "below", "left", "right", "in front", "behind")
 
 def known(name, **size):
     """One of the bought parts nurb knows, as component() would return it: `known("air")`. Its page has the names:
-    read_guide(topic="electronics-parts"). A load cell comes in sizes: known("load_cell", kg=1)."""
+    read_guide(topic="electronics-parts"). A load cell comes in sizes: known("load_cell", kg=1), and a board by its id
+    in the size somebody measured."""
     from . import known_parts
 
     return known_parts.known(name, **size)
@@ -268,7 +274,7 @@ def known(name, **size):
 def chain(*boards, far=()):
     """Everything with the small 4-pin plug on one line, a cable from each to the next: chain(pico, air, screen).
 
-    boards: what device() returned, in the order they lie in the case. The board with the program first: a CLUE, a Pico, which
+    boards: what device() returned, in the order they lie in the case. The board with the program first: a CLUE, a Pico or another board, which
         takes the cable that ends in four single sockets, or a Pico and the screw board it sits in: chain(pico, screws, air).
     far: a list of those whose cable has to be 500 mm and not 300, like a sensor in a freezer: chain(pico, button, air, far=[air])
     The program finds the line by itself, and so do the ready pieces in it.
@@ -468,7 +474,7 @@ def plug(a, b, pins, how=None, through=None, signals=None):
     _join("plug()", "plug", [((a, x), (b, y)) for x, y in pins.items()], through, how=how, signals={p: _word(name, "a signal") for p, name in signals.items()} if signals else None)
 
 
-def runs(board, program, most=None, says=None, numbers=None, tries=None):
+def runs(board, program, most=None, says=None, numbers=None, tries=None, talks_to=None, called=None, tells=None):
     """Say which program of the project runs on this board, by its name.
 
     most: how long what it switches may run: {"pump": (3, 7)} is 3 seconds at a time and 7 times in any 24 hours. nurb holds the
@@ -481,21 +487,32 @@ def runs(board, program, most=None, says=None, numbers=None, tries=None):
     rec, said = _said("runs()")
     if rec.missing is not None:
         return
-    called = getattr(board, "_nurb_called", None)
-    if called not in said.devices:
+    on = getattr(board, "_nurb_called", None)
+    if on not in said.devices:
         raise ValueError("runs() needs what device() returned for the board")
-    if "runs" not in said.devices[called]:
-        raise ValueError(f"nurb can't put code on {said.devices[called]['name']}: its component() doesn't say which board it runs= as")
-    said.programs[called] = _word(program, "the program's name")
+    if "runs" not in said.devices[on]:
+        raise ValueError(f"nurb can't put code on {said.devices[on]['name']}: its component() doesn't say which board it runs= as")
+    said.programs[on] = _word(program, "the program's name")
     if most is not None:
         if not isinstance(most, dict) or not all(isinstance(two, (tuple, list)) and len(two) == 2 and all(type(v) in (int, float) and 0 < v <= 86400 for v in two) for two in most.values()):
             raise ValueError('runs(): most is the seconds at a time and the times in a day for each motor, like most={"pump": (3, 7)}')
         if lost := [motor for motor in most if motor not in said.devices]:
             raise ValueError(f"runs(): most names {lost[0]!r}, and no device() is called that")
-        said.most[called] = {motor: list(two) for motor, two in most.items()}
+        said.most[on] = {motor: list(two) for motor, two in most.items()}
+    if talks_to is not None or called is not None or tells is not None:
+        try:
+            hosts = going_online.hosts(talks_to or ())
+            if called is not None or tells is not None:
+                said.tells[on] = going_online.sentences(called, tells)
+                hosts = going_online.hosts(list(dict.fromkeys([*hosts, going_online.RELAY])))
+            elif going_online.RELAY in hosts:
+                raise ValueError(f"{going_online.RELAY} is for messages to a phone. Leave it out, and say which: called=\"the freezer alarm\", tells={{\"too_warm\": \"The freezer is getting warm.\"}}")
+            said.talks[on] = hosts
+        except ValueError as why:
+            raise ValueError(f"runs(): {why}") from None
     if says is not None or numbers is not None or tries is not None:
         try:
-            said.words[called] = own_words.kept(says or {}, numbers or {}, tries)
+            said.words[on] = own_words.kept(says or {}, numbers or {}, tries)
         except ValueError as why:
             raise ValueError(f"runs(): {why}") from None
 
@@ -531,7 +548,7 @@ def settled(rec, returned, at):
             if called in pieces:
                 raise ValueError(f"{called!r} is returned twice. Call device() once for each, with a name of its own")
             pieces[called] = str(at[id(solid)])
-    devices, joins, programs, prefix, most, words, waters, rooms, left = {}, [], {}, {}, dict(said.most), dict(said.words), [], [], []
+    devices, joins, programs, prefix, most, words, talks, tells, waters, rooms, left = {}, [], {}, {}, dict(said.most), dict(said.words), dict(said.talks), dict(said.tells), [], [], []
 
     def add(called, record):
         if called in devices:
@@ -564,6 +581,8 @@ def settled(rec, returned, at):
                 **({"through_piece": f"{place}.{join['through_piece']}"} if "through_piece" in join else {}),
             })
         programs.update({before + called: program for called, program in inner["programs"].items()})
+        talks.update({before + board: list(row) for board, row in inner.get("talks", {}).items()})
+        tells.update({before + board: row for board, row in inner.get("tells", {}).items()})
         most.update({before + board: {before + motor: two for motor, two in row.items()} for board, row in inner.get("most", {}).items()})
         words.update({before + board: row for board, row in inner.get("words", {}).items()})
         waters += [{**row, "pump": before + row["pump"]} for row in inner.get("water", ())]
@@ -597,7 +616,7 @@ def settled(rec, returned, at):
     waters += said.waters
     rooms += said.rooms
     left += said.left_out
-    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {})}
 
 
 def _at(point):

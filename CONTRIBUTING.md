@@ -138,7 +138,7 @@ The parts in `engine/examples/` are the calibration set, asserted against dimens
 
 Models are compared in the blind design vote in `study/` ([study.nurb.app](https://study.nurb.app)). See `study/README.md`.
 
-CI runs the pytest suite (`.github/workflows/engine.yml`) and the package and desktop tests (`.github/workflows/ui.yml`) on every push and PR. The engine job builds every part in `engine/examples/`, which exercises the rules against the real library on a machine they were not calibrated on. The Windows workflow (`.github/workflows/windows.yml`) checks native locks, CAD builds and export, desktop Rust tests, isolated Credential Manager storage, and the NSIS installer on Windows x64. The Linux workflow (`.github/workflows/linux.yml`) runs the desktop Rust tests on Ubuntu 22.04 and, on main, builds the AppImage and .deb the release ships.
+CI runs the pytest suite (`.github/workflows/engine.yml`) and the package and desktop tests (`.github/workflows/ui.yml`) on main and on every PR from a fork. A PR from a branch of this repository runs the quick checks, and everything with the label `full-round`. The engine job builds every part in `engine/examples/`, which exercises the rules against the real library on a machine they were not calibrated on. The Windows workflow (`.github/workflows/windows.yml`) checks native locks, CAD builds and export, desktop Rust tests, isolated Credential Manager storage, and the NSIS installer on Windows x64. The Linux workflow (`.github/workflows/linux.yml`) runs the desktop Rust tests on Ubuntu 22.04 and, while main's version isn't released yet, builds the AppImage and .deb the release ships.
 
 ## The desktop app
 

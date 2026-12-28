@@ -5,11 +5,10 @@ UF2 format copied onto it becomes the board's program. The board then restarts b
 that vanishes is how it looks when it worked.
 
 - What was on the board is kept first: its files, and the program itself, where the loader hands it out. A
-  Pico's doesn't, and then the page says so before anybody presses the button (`loses` in board_kinds.py).
+  Pico's doesn't, and then the page says so before anybody presses the button (`loses` in board_book.py).
 - A loader older than 0.6.1 loses a file as big as today's CircuitPython (the maker's own notes say
   so), so the loader is updated first. One older than 0.4.0 can't update itself, and nurb says so.
-- The files come from their maker, over https, only when somebody has asked for this. nurb knows their
-  size and hash, and takes no others.
+- The files come from their maker, only when somebody has asked for this (board_tools.py).
 - The loader writes as it goes, so a cable pulled in the middle can leave a board that doesn't show
   itself any more. Its loader is still there: the board's button brings it back, and the
   update starts over. nurb says so wherever that can be.
@@ -17,39 +16,18 @@ that vanishes is how it looks when it worked.
 """
 
 import contextlib
-import hashlib
 import os
 import pathlib
 import time
-import urllib.error
-import urllib.request
 
 from . import board_copy, board_kept
+from .board_drive import Drive, closed, on_drive
 from .board_finding import BOARDS, Trouble, by_hand
+from .board_tools import fetch
 from .board_wire import knock
 
 STEP = 64 * 1024
 SETTLES = 10  # seconds until a board that got all of a program has left its loader
-
-
-def fetch(it, folder):
-    """One of the maker's files, from this computer or from its maker. Never one that isn't exactly the known one."""
-    path = pathlib.Path(folder) / f"{it['sha256'][:16]}.uf2"
-    with contextlib.suppress(OSError):
-        if hashlib.sha256(data := path.read_bytes()).hexdigest() == it["sha256"]:
-            return data
-    try:
-        with urllib.request.urlopen(urllib.request.Request(it["url"], headers={"User-Agent": "nurb"}), timeout=30) as answer:
-            data = answer.read(it["size"] + 1)
-    except (urllib.error.URLError, TimeoutError, OSError):
-        raise Trouble("offline", "nurb couldn't get CircuitPython from its maker. Check the internet connection and try again.") from None
-    if hashlib.sha256(data).hexdigest() != it["sha256"]:
-        raise Trouble("offline", "What came from CircuitPython's maker isn't the file nurb knows, so nurb didn't use it. Try again later.")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_suffix(".part")
-    part.write_bytes(data)
-    os.replace(part, path)
-    return data
 
 
 def _send(drive, data, arrived=lambda part: None):
@@ -70,7 +48,7 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None, do
     `look()` gives the one Found board of this kind that is plugged in, or None. `wire_to(port)` opens its line,
     `backup` is a new folder, `files` the folder for downloads. `say(words, press)` tells the person what happens,
     and `press` is what they have to do, when nurb can't. Returns the Found board, and how many files were kept."""
-    if board not in BOARDS:
+    if BOARDS.get(board, {}).get("install") != "uf2" or "python" not in BOARDS[board]:
         raise Trouble("unknown_board", "nurb can't update this board yet. Its maker's website says how to put CircuitPython on it.")
     known, name, press = BOARDS[board], BOARDS[board]["name"], by_hand(board, "to_loader")
 
@@ -86,8 +64,8 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None, do
 
     first = look()
     say("Getting CircuitPython", done=0.0)
-    python = fetch(known["python"], files)
-    loader = fetch(known["loader_file"], files) if "loader_file" in known else None
+    python = fetch(known["python"], files, "CircuitPython")
+    loader = fetch(known["loader_file"], files, "CircuitPython") if "loader_file" in known else None
     now = look()
     if now is None:
         raise Trouble("gone", f"The {name} isn't plugged in.")
@@ -108,7 +86,7 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None, do
         if not found.drive:
             found = wait(lambda f: f.mode == "loader" and f.drive, 20) or found
         if not found.drive:
-            raise board_copy.closed() if found.closed else Trouble("no_drive", f"The {name} is ready for the update, and its drive doesn't show up on this computer. Unplug it, plug it in again and try once more.")
+            raise closed() if found.closed else Trouble("no_drive", f"The {name} is ready for the update, and its drive doesn't show up on this computer. Unplug it, plug it in again and try once more.")
         if found.read_only:
             raise Trouble("read_only", f"This computer doesn't let nurb write on the drive of the {name}.")
         program = backup / "program.uf2"
@@ -148,9 +126,9 @@ def _keep_files(found, wire_to, backup):
         wire = wire_to(found.port)
         board_copy.quiet(wire)
     try:
-        return board_copy.keep(found.drive, backup)
+        return board_copy.keep(Drive(found.drive), backup)
     except OSError as wrong:
-        if (trouble := board_copy.on_drive(wrong, found.board)).why == "gone":
+        if (trouble := on_drive(wrong, found.board)).why == "gone":
             trouble = Trouble("gone", "nurb couldn't copy what is on the board, so it changed nothing. Plug it in again and try once more.")
         raise trouble from None
     finally:
@@ -166,6 +144,8 @@ def _keep_program(drive, to):
         return 0
     except OSError:
         raise Trouble("gone", "nurb couldn't copy the program that is on the board, so it changed nothing. Plug it in again and try once more.") from None
+    if board_kept.holds_words(data):
+        return 0
     to.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     to.write_bytes(data)
     board_kept.close(to.parent)

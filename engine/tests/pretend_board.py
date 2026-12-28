@@ -5,6 +5,9 @@ it stops on Ctrl-C, holds a raw REPL, waits in safe mode after its watchdog has 
 has a watchdog that a soft restart doesn't clear. It starts what code.py says. The lines nurb sends really run, in Python, against
 pretend modules. And it has what makes a real one hard: `late` seconds until a write of the
 computer's reaches it, a cable that can be pulled at any file operation, and a deaf program.
+
+With `serial` it is one behind a USB chip: no drive, so only the board itself writes, a restart leaves the line open and
+says a few words of its own, and bytes get `lost` on the way in.
 """
 
 import binascii
@@ -23,7 +26,7 @@ from nurb.board_finding import Port, Trouble
 
 UID = "4C5E1A2B3D4F6071"
 # What a CLUE has besides the modules below, as far as the programs here use it.
-BUILT_IN = {"struct", "displayio", "neopixel_write", "terminalio", "vectorio", "watchdog"}
+BUILT_IN = {"busio", "math", "struct", "displayio", "neopixel_write", "terminalio", "vectorio", "watchdog"}
 PRESS = b"\r\nPress any key to enter the REPL. Use CTRL-D to reload.\r\n"
 OUT = "Adafruit CircuitPython {} on 2026-11-30; Adafruit CLUE nRF52840 Express with nRF52840\r\nBoard ID:{}\r\nUID:{}\r\n"
 
@@ -41,10 +44,14 @@ class Reset(BaseException):
     pass
 
 
+class Cut(BaseException):
+    """The power went."""
+
+
 class Board:
     """`wire()` gives the line to it. `plugged` goes False when somebody pulls the cable."""
 
-    def __init__(self, folder, dog=None, dog_goes=False, late=0.0, deaf=False, safe=False, board="clue_nrf52840_express", uid=UID, speaks=b"nurb soil=1.42 state=happy\r\n"):
+    def __init__(self, folder, dog=None, dog_goes=False, late=0.0, deaf=False, safe=False, board="clue_nrf52840_express", uid=UID, speaks=b"nurb soil=1.42 state=happy\r\n", serial=False, lost=(), card=False):
         self.folder, self.board, self.uid = pathlib.Path(folder), board, uid
         self.late, self.deaf, self.safe, self.speaks = late, deaf, safe, speaks
         self.dog_goes = dog_goes  # a Pico's watchdog can be switched off
@@ -54,7 +61,13 @@ class Board:
         self.restarts, self.ran, self.plugged, self.life = 0, [], True, 0
         self.size = None  # of its storage: the same as the drive's, when not set
         self.volts, self.motor, self.motor_ran = lambda: 1.42, 0, 0.0  # what its pins read, and the motor on one
+        # Networks and their passwords, the one it is on, whether nurb.app answers, what a router says to everybody, and the day.
+        self.air, self.joined, self.answers, self.router, self.day = {"Home": "right horse", "Next door": "theirs"}, None, True, None, None
+        self.knows = None  # the key and the room of a thing that nurb.app knows
         self.turned = []  # every pulse a servo on one of them got, in millionths of a second, and 0 when it was let go
+        self.serial, self.lost, self.came = serial, set(lost), 0  # which bytes of all that are sent to it get lost
+        self.card = card  # somebody's own, in /sd
+        self.steps, self.cut, self.locked, self.room = 0, None, False, None  # its power goes at change number `cut` of its storage
         self.lock = threading.RLock()
         self.seen = [(0.0, self._disk())]
         self.first = self._program()[1]
@@ -77,7 +90,7 @@ class Board:
             now = self._disk()
             if now != self.seen[-1][1]:
                 self.seen.append((time.monotonic(), now))
-                if self.mode in ("running", "ended") and not self.safe:
+                if self.mode in ("running", "ended") and not self.safe and not self.serial:
                     self._start()
             if self.dog and time.monotonic() - self.fed > self.dog:
                 self.restarts += 1
@@ -118,6 +131,10 @@ class Board:
 
     def _reset(self, safe=False):
         """A hard restart: the line is cut, and what it says before somebody listens again is lost."""
+        if self.serial:
+            self.job, self.safe, self.line = None, safe, b""
+            self.out += b"ets Jul 29 2019 12:21:46\r\n\r\nrst:0xc (SW_CPU_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)\r\n\xf0\x80"
+            return self._start()
         self.life += 1
         self.stop, self.job, self.safe = True, None, safe
         self.out = b""
@@ -138,6 +155,9 @@ class Board:
         if self.deaf:
             return
         for b in (data[i:i + 1] for i in range(len(data))):
+            self.came += 1
+            if self.came in self.lost:
+                continue
             with self.lock:
                 self._key(b)
 
@@ -206,7 +226,11 @@ class Board:
         def reset():
             raise Reset
 
+        disk = Storage(self)
+
         def opened(name, mode="r"):
+            if mode in ("wb", "r+b"):
+                return disk.open(name, mode)
             data = self.has().get(name.strip("/"))
             if data is None:
                 raise OSError(2, name)
@@ -244,11 +268,6 @@ class Board:
             def __init__(self, pin):
                 pass
 
-        def stat(path):
-            name = path.strip("/")
-            if not any(n == name or n.startswith(name + "/") for n in self.has()):
-                raise OSError(2, path)
-
         class Dog:
             timeout = self.dog
 
@@ -265,17 +284,78 @@ class Board:
                     raise RuntimeError("WatchDogTimer cannot be deinitialized once mode is set to RESET")
                 board.dog = None
 
-        dog = Dog()
+        class Radio:
+            enabled = True
+
+            def start_scanning_networks(self):
+                return [types.SimpleNamespace(ssid=name, rssi=-40 - 10 * n) for n, name in enumerate(["", *board.air])]
+
+            def stop_scanning_networks(self):
+                pass
+
+            start_station = stop_scanning_networks
+
+            def stop_station(self):
+                board.joined = None
+
+            def connect(self, ssid, password=b"", *, timeout=0):
+                assert 0 < timeout <= 5, "longer than a watchdog waits"
+                if board.joined == ssid:
+                    return  # as a real one: the password isn't looked at
+                if board.router:
+                    raise ConnectionError(board.router)
+                if ssid not in board.air:
+                    raise ConnectionError("No network with that ssid")
+                if board.air[ssid] != password:
+                    raise ConnectionError("Authentication failure")
+                board.joined = ssid
+
+        class Socket:
+            def settimeout(self, seconds):
+                assert seconds <= 5
+
+            def connect(self, where):
+                assert board.joined and board.day, "a certificate can't be judged without the day"
+                if not board.answers:
+                    raise OSError(116)
+
+            said = b""
+
+            def send(self, part):  # it takes what it has room for
+                self.asked = getattr(self, "asked", b"") + part[:50]
+                return len(part[:50])
+
+            def answer(self):
+                asked = self.asked.decode()
+                return b"HTTP/1.1 " + (b"200" if asked.startswith("POST /v1/thing ") and board.knows and f"Bearer {board.knows[0]}\r\n" in asked and f"X-Nurb-Room: {board.knows[1]}\r\n" in asked and asked.endswith("\r\n\r\n{}") else b"404" if asked.startswith("HEAD") else b"401")
+
+            def close(self):
+                pass
+
+            def recv_into(self, into):
+                self.said = self.said or self.answer()
+                n = min(9, len(into))  # and gives what has come so far
+                into[:n], self.said = self.said[:n], self.said[n:]
+                return n
+
+        class Clock:
+            def __setattr__(self, name, value):
+                board.day = value
+
+        radio, dog = Radio(), Dog()
         reason = "supervisor.SafeModeReason." + ("USER" if self.safe else "NONE")
         made = {
             "microcontroller": dict(watchdog=dog, reset=reset, cpu=types.SimpleNamespace(uid=bytes.fromhex(self.uid))),
             "board": dict(board_id=self.board, P0=0, P1=1, P2=2),
             "pwmio": dict(PWMOut=PWM), "analogio": dict(AnalogIn=Analog), "digitalio": dict(DigitalInOut=Digital, Pull=types.SimpleNamespace(UP=1)),
             "supervisor": dict(runtime=types.SimpleNamespace(safe_mode_reason=reason)),
-            "binascii": dict(crc32=binascii.crc32),
-            "sys": dict(path=["", "/", ".frozen", "/lib"]),
-            "os": dict(stat=stat, sync=lambda: None, statvfs=lambda path: (1, 1, self.size or shutil.disk_usage(self.folder).total)),
-            "time": dict(sleep=nap, monotonic=time.monotonic),
+            "binascii": dict(crc32=binascii.crc32, a2b_base64=binascii.a2b_base64, b2a_base64=binascii.b2a_base64),
+            "sys": dict(path=["", "/", ".frozen", "/lib"], modules={}),
+            "wifi": dict(radio=radio), "rtc": dict(RTC=Clock), "socketpool": dict(SocketPool=lambda radio: types.SimpleNamespace(socket=Socket)),
+            "ssl": dict(create_default_context=lambda: types.SimpleNamespace(wrap_socket=lambda socket, server_hostname: socket)),
+            "gc": dict(collect=lambda: None),
+            "os": {n: getattr(disk, n) for n in ("stat", "statvfs", "listdir", "mkdir", "remove", "rename", "rmdir", "sync")} | {"uname": lambda: types.SimpleNamespace(release="11.0.1")},
+            "time": dict(sleep=nap, monotonic=time.monotonic, struct_time=tuple),
         }
         return {k: types.SimpleNamespace(**v) for k, v in made.items()}, opened
 
@@ -291,6 +371,10 @@ class Board:
         def bring(name, *_, **__):
             if name in BUILT_IN and name not in have:
                 return types.SimpleNamespace()
+            if name == "nurb_private" and "nurb_private.py" in self.has():
+                words = {}
+                exec(self.has()["nurb_private.py"].decode(), {}, words)
+                return types.SimpleNamespace(**words)
             if name not in have:
                 raise ImportError(name)
             return have[name]
@@ -303,6 +387,9 @@ class Board:
                 self.restarts += 1
                 self._reset()
             return
+        except Cut:
+            self.plugged = False
+            return
         except KeyboardInterrupt:
             wrong = b'Traceback (most recent call last):\r\n  File "<stdin>", line 7, in <module>\r\nKeyboardInterrupt: \r\n'
         except SyntaxError as exc:
@@ -313,6 +400,103 @@ class Board:
             if self.life == life:
                 self.out += b"\x04" + wrong + b"\x04>"
                 self.job = None
+
+
+class Storage:
+    """What the lines on the board see of its files. Only a board without a drive may change them, one step at a time."""
+
+    def __init__(self, board):
+        self.board = board
+
+    def _names(self):
+        out = {n: len(data) for n, data in self.board.has().items()}
+        for n in list(out):
+            out |= dict.fromkeys(map(str, pathlib.PurePosixPath(n).parents))
+        if self.board.serial:
+            out |= {p.relative_to(self.board.folder).as_posix(): None for p in self.board.folder.rglob("*") if p.is_dir()}
+        if self.board.card:
+            out |= {"sd": None, "sd/film.mov": 32_000_000_000}
+        return out
+
+    def stat(self, path):
+        name = path.strip("/") or "."
+        if name not in (names := {".": None, **self._names()}):
+            raise OSError(2, path)
+        return (0x4000 if names[name] is None else 0x8000, 0, 0, 0, 0, 0, names[name] or 0, 0, 0, 0)
+
+    def listdir(self, path):
+        if not self.stat(path)[0] & 0x4000:
+            raise OSError(2, path)
+        at = path.strip("/")
+        return [n.rpartition("/")[2] for n in self._names() if n != "." and n.rpartition("/")[0] == at]
+
+    def statvfs(self, path):
+        if self.board.card and path.strip("/").startswith("sd"):
+            return 512, 512, 62_500_000, 1, 1
+        use = shutil.disk_usage(self.board.folder)
+        return 1, 1, self.board.size or use.total, use.free if self.board.room is None else self.board.room, 0
+
+    def _step(self, half=lambda: None):
+        """One change. At number `cut` the power goes, with half of it done."""
+        if not self.board.serial or self.board.locked:
+            raise OSError(30, "locked")
+        self.board.steps += 1
+        if self.board.steps == self.board.cut:
+            half()
+            raise Cut
+
+    def open(self, name, mode):
+        path, board, step = self.board.folder / name.strip("/"), self.board, self._step
+        if mode == "r+b":
+            self.stat(name)
+
+        class File:
+            def __enter__(self):
+                step()
+                self.file = open(path, mode)
+                return self
+
+            def __exit__(self, *_):
+                self.file.close()
+                board.look()
+
+            def seek(self, at):
+                self.file.seek(at)
+
+            def write(self, data):
+                if board.room is not None and board.room < len(data):
+                    raise OSError(28, "full")
+                step(lambda: self.file.write(data[:len(data) // 2]))
+                self.file.write(data)
+                if board.room is not None:
+                    board.room -= len(data)
+
+        return File()
+
+    def _change(self, act):
+        self._step()
+        act()
+        self.board.look()
+
+    def mkdir(self, path):
+        self._change((self.board.folder / path.strip("/")).mkdir)
+
+    def rmdir(self, path):
+        self._change((self.board.folder / path.strip("/")).rmdir)
+
+    def remove(self, path):
+        self.stat(path)
+        self._change((self.board.folder / path.strip("/")).unlink)
+
+    def rename(self, path, to):
+        """As CircuitPython's: the one that is there goes first, so for a moment there is neither."""
+        with contextlib.suppress(OSError):
+            self.stat(to)
+            self.remove(to)
+        self._change(lambda: os.rename(self.board.folder / path.strip("/"), self.board.folder / to.strip("/")))
+
+    def sync(self):
+        pass
 
 
 class Line:
@@ -348,6 +532,9 @@ def again(board):
     """`reopen` for board_copy: wait until the board has restarted, and take the line up again."""
 
     def reopen(wire, seconds):
+        if board.serial:
+            time.sleep(0.05)
+            return wire
         end = time.monotonic() + seconds
         with contextlib.suppress(Trouble):
             while time.monotonic() < end:

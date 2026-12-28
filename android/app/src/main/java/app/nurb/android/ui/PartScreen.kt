@@ -350,7 +350,7 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
                 if (now.optBoolean("retry")) SmallButton("Try again", enabled = model.supports("chat.retry")) { model.command("chat.retry", json("chat" to id)) }
             }
         }) }
-        if (model.busy) add("busy" to { Working(now?.stringOrNull("doing")) })
+        if (model.busy) add("busy" to { Working(now?.stringOrNull("doing")); AlertsOffer(model, Modifier.padding(top = 14.dp)) })
         now?.optJSONArray("questions")?.objects()?.forEach { question -> add("q" + question.optInt("id") to { Question(model, id, question) }) }
         model.history.optJSONArray("asks")?.objects()?.filter { it.optBoolean("open") }?.forEach { ask -> add("ask" + ask.optString("id") to { SizeCard(model, ask) }) }
         // Keep delivery status next to the composer even when questions fill the sheet.

@@ -7,14 +7,22 @@ on:
       - "relay/**"
       - ".github/workflows/relay.yml"
   pull_request:
+    types: [opened, reopened, synchronize, closed]
     paths:
       - "relay/**"
       - ".github/workflows/relay.yml"
 
 # The relay has its own lockfile and is not part of the npm workspace. This checks it;
 # it never deploys it.
+# Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
+# ref of a merged pull request is main.
+concurrency:
+  group: relay-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   relay:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     defaults:
       run:
