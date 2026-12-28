@@ -1,0 +1,262 @@
+"""Other people's published projects: finding one, looking at it, and a copy of it in the library.
+
+What is asked for goes over the private line, because only the app knows whether the site is open, and a press on Open can
+build somebody else's code. The site is asked without a session, and never hears what tools somebody has or what they look
+for: this computer goes through the newest projects itself.
+
+The page can't load anything from another host. So the pictures come through here, and only ones a project named.
+"""
+
+import functools
+import hashlib
+import json
+import re
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from . import cnc, cutter, db, laser, machines, owned, pages, plain, private_line, published, published_plan, share
+
+TIMEOUT = 20
+ENOUGH, PAGES = 12, 8  # projects that fit before one answer goes back, and pages of the site read for it at most
+KEPT = 400  # addresses of pictures known at a time
+OFFLINE = "nurb can’t reach nurb.app. Check your internet connection and try again."
+GONE = "This project isn’t there any more. Whoever made it may have taken it down."
+NEWER = "This project was made with a newer nurb. Update nurb, then open it again."
+BROKEN = "This project didn’t arrive in one piece. Try again."
+
+_pictures, _lock = {}, threading.Lock()  # {(project, a file's fingerprint or that of its address): (site, address)}
+
+
+class _Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_):
+        return None
+
+
+_open = urllib.request.build_opener(_Stay).open
+
+
+def _get(host, url, most):
+    """The bytes at an address. Only https, except when the site itself is one on this computer."""
+    if not url.startswith("https://") and not (host.startswith("http://") and urllib.parse.urlsplit(url).hostname in ("127.0.0.1", "localhost")):
+        raise private_line.No(BROKEN, "address")
+    try:
+        with _open(urllib.request.Request(url, headers={"User-Agent": "nurb"}), timeout=TIMEOUT) as answer:
+            data = answer.read(most + 1)
+    except urllib.error.HTTPError as why:
+        if why.code in (404, 410):
+            raise private_line.No(GONE, "gone") from None
+        raise private_line.No("nurb.app can’t show this right now. Try again in a few minutes.", "other") from None
+    except OSError:
+        raise private_line.No(OFFLINE, "offline") from None
+    if len(data) > most:
+        raise private_line.No(BROKEN, "big")
+    return data
+
+
+def _ask(host, path):
+    try:
+        said = json.loads(_get(host, f"{host}/api/v1{path}", 4 * published.MB))
+    except ValueError:
+        said = None
+    if not isinstance(said, dict):
+        raise private_line.No(OFFLINE, "offline")  # a café's own page is an answer too
+    return said
+
+
+def _name(host, project, sha256, address):
+    if isinstance(address, str):
+        with _lock:
+            _pictures.pop((project, sha256), None)
+            _pictures[project, sha256] = host, address
+            while len(_pictures) > KEPT:
+                del _pictures[next(iter(_pictures))]
+
+
+def named(host, whose, address):
+    """A name of its own for each address, so a new picture never comes out of the page's cache as the old one."""
+    name = hashlib.sha256(address.encode()).hexdigest()
+    _name(host, whose, name, address)
+    return name
+
+
+def _text(value, most=200):
+    return value[:most] if isinstance(value, str) else ""
+
+
+def _id(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9]{10}", value):
+        raise private_line.No(GONE, "gone")
+    return value
+
+
+# --- what somebody can make ---------------------------------------------------
+
+
+def kind(name):
+    """What a tool is, whatever it is called: a table saw and "Saw" are both a saw."""
+    said = name.casefold()
+    if re.search(r"3d[ -]?printer", said):
+        return "printer"
+    for one, words in (("cnc", cnc.MACHINE), ("laser", laser.LASER), ("cutter", cutter.CUTTER)):
+        if words.search(said):
+            return one
+    # A drill bit is no drill, and a hole saw goes on one.
+    return next((one for one, words in (("saw", r"(?<!hole )saw\b(?! ?blade)"), ("drill", r"\bdrill\b(?! ?bit)")) if re.search(words, said)), said.strip())
+
+
+def mine():
+    """The kinds of tools somebody has said they have. Empty while nurb knows of none."""
+    have = owned.read()
+    return {kind(one["name"]) for one in have["tools"]} | ({"printer"} if owned.has_printer(have) or machines.read() else set())
+
+
+def can(project, have):
+    """Is every tool this project names one they have? One nurb doesn't know counts as missing, unless theirs is called the
+    same. A project that says nothing of what it takes doesn't fit, because nobody knows."""
+    return bool(project["tools"] or project["made_with"]) and {kind(one) for one in project["tools"]} <= have
+
+
+def _means(project, words):
+    said = " ".join([project["title"], project["made_with"], project["by"]["shown"], project["by"]["name"], *project["tools"]]).casefold()
+    return all(word in said for word in words)
+
+
+# --- finding ------------------------------------------------------------------
+
+
+def _card(host, one):
+    if not isinstance(one, dict) or not re.fullmatch(r"[A-Za-z0-9]{10}", str(one.get("id"))) or not _text(one.get("title")):
+        return None
+    by = one["by"] if isinstance(one.get("by"), dict) else {}
+    tile = named(host, one["id"], one["picture"]) if isinstance(one.get("picture"), str) else None
+    return {
+        "id": one["id"], "title": _text(one["title"]), "by": {"name": _text(by.get("name")), "shown": _text(by.get("shown")) or _text(by.get("name"))},
+        "tools": [_text(tool) for tool in one.get("tools") or () if isinstance(tool, str)], "made_with": _text(one.get("made_with")),
+        "picture": tile, "photo": one.get("is_photo") is True,
+    }
+
+
+def find(about):
+    """The newest projects from `next` on that fit: `words` to look for, and `mine` for only what their tools can make. `next`
+    in the answer goes on from there, and is None at the end."""
+    host, following = about["host"], about.get("next")
+    words, have = _text(about.get("words")).casefold().split(), mine() if about.get("mine") else None
+    fit = []
+    for _ in range(PAGES):
+        said = _ask(host, "/projects" + (f"?next={urllib.parse.quote(following, safe='')}" if following else ""))
+        cards = [card for one in said.get("projects") or () if (card := _card(host, one))]
+        fit += [card for card in cards if (have is None or can(card, have)) and _means(card, words)]
+        following = said.get("next") if isinstance(said.get("next"), str) else None
+        if not following or len(fit) >= ENOUGH:
+            break
+    return {"projects": fit, "next": following}
+
+
+def _project(host, id, version=None):
+    """(what the site tells of it, its list as nurb reads it)."""
+    said = _ask(host, f"/projects/{id}" + (f"/versions/{version}" if version else ""))
+    if said.get("shown") is not True or not isinstance(said.get("list"), dict):
+        raise private_line.No(GONE, "gone")
+    try:
+        return said, published.read(json.dumps(said["list"]).encode()).said
+    except published.Refused as why:
+        raise private_line.No(NEWER if why.code == "newer" else BROKEN, why.code) from None
+
+
+def _file(host, said, entry):
+    address = (said.get("addresses") or {}).get(entry["sha256"])
+    if not isinstance(address, str):
+        raise private_line.No(BROKEN, "missing")
+    data = _get(host, address, entry["bytes"])
+    try:
+        published.same(entry, data)
+    except published.Refused:
+        raise private_line.No(BROKEN, "differs") from None
+    return data
+
+
+def look(about):
+    """One project before somebody opens it: what it is, who made it, and its plan. A project without a plan, or with one
+    from a newer nurb, is told by its list."""
+    host, id = about["host"], _id(about.get("id"))
+    said, listed = _project(host, id)
+    files = {one["path"]: one for one in listed["files"]}
+    plan = None
+    if entry := files.get("plan.json"):
+        try:
+            plan = published_plan.read(_file(host, said, entry))
+        except published.Refused:
+            pass
+    shown = next((one for one in listed["files"] if one["kind"] == "photo"), None) or files.get("picture.png")
+    pictures = {path: one["sha256"] for path, one in files.items() if one["kind"] == "step"}
+    for sha256 in [*pictures.values(), *([shown["sha256"]] if shown else [])]:
+        _name(host, said["id"], sha256, (said.get("addresses") or {}).get(sha256))
+    by, have = said.get("by") if isinstance(said.get("by"), dict) else {}, mine()
+    # The plan says itself which of its tools is a saw. Bits and glue have no kind, and are never said to be here.
+    needs = {one["name"]: one.get("kind") for one in plan.get("need", ())} if plan else {name: kind(name) for name in listed.get("tools") or ()}
+    return {
+        "id": _id(said.get("id")), "version": said.get("version"), "title": listed["title"], "about": listed.get("about") or "",
+        "by": {"name": _text(by.get("name")), "shown": _text(by.get("shown")) or _text(by.get("name"))},
+        # The page of whoever made it, for the browser. The name goes into an address, so nothing else may be in it.
+        "page": f"{host}/@{by['name']}" if re.fullmatch(r"[a-z][a-z0-9-]{2,19}", _text(by.get("name"))) else None,
+        "tools": listed.get("tools") or [], "pieces": listed.get("pieces") or [], "buy": listed.get("buy") or [], "plan": plan,
+        "picture": shown and shown["sha256"], "photo": bool(shown and shown["kind"] == "photo"), "pictures": pictures,
+        "have": [name for name, what in needs.items() if what in have],
+    }
+
+
+@functools.lru_cache(maxsize=200)
+def _picture(host, address):
+    data = _get(host, address, 8 * published.MB)
+    known = next((media for head, media in ((b"\x89PNG", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"RIFF", "image/webp")) if data.startswith(head)), None)
+    return (data, known) if known else None
+
+
+def picture(project, sha256):
+    """(bytes, media type) of a picture that a search or a look named, or None."""
+    with _lock:
+        found = _pictures.get((project, sha256))
+    try:
+        return _picture(*found) if found else None
+    except private_line.No:
+        return None
+
+
+# --- opening ------------------------------------------------------------------
+
+
+def questions(library):
+    """`library` gives the connection, with the store's lock held."""
+
+    def take(about):
+        """A copy in the library, of the very version they looked at. It builds at once when its code is plain and this system
+        opens such a one with a click. Otherwise the part asks "Trust and build" first, as after a link."""
+        host, id, version = about["host"], _id(about.get("id")), about.get("version")
+        if type(version) is not int:
+            raise private_line.No(GONE, "gone")
+        said, listed = _project(host, id, version)
+        data = _file(host, said, next(one for one in listed["files"] if one["kind"] == "design"))
+        try:
+            published.look("design", "design.json", data)
+            design = json.loads(data)
+            if (design.get("fixed") is True) != (listed["kind"] == "fixed"):
+                raise published.Refused("design", "kind")
+            by = said.get("by") if isinstance(said.get("by"), dict) else {}
+            origin = {"host": urllib.parse.urlsplit(host).netloc.lower(), "id": said["id"], "version": version, "title": listed["title"], "name": by.get("shown") or by.get("name"), "license": listed["license"]}
+            at_once = plain.one_click(design)
+            with library() as conn:
+                # Called what it was called where they found it, and not by its maker's working name.
+                project_id, name = share.land(conn, design | {"title": listed["title"]}, origin)
+                db.rename_project(conn, project_id, listed["title"])
+                if at_once:
+                    db.approve_project(conn, project_id)
+                    pages.allow_project(conn, project_id)
+        except published.Refused as why:
+            raise private_line.No(NEWER if why.code == "newer" else BROKEN, why.code) from None
+        except share.ShareError as why:
+            raise private_line.No(str(why), "refused") from None
+        return {"project_id": project_id, "part": name}
+
+    return {"find": find, "found": look, "take": take}
