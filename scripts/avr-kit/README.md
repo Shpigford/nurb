@@ -9,7 +9,7 @@ nurb will put C++ onto the Arduino Uno, Nano, Mega and Leonardo. The programs th
 - `sign.py`: signs a finished kit and has Apple check it. It runs on the Mac with the certificate, because GitHub has none.
 - `try.py` and `compare.py`: build programs for the four boards with a kit, and hold the results against Arduino's own.
 
-The workflow `avr-kit` does all of it except signing. It builds the kit twice, on two machines, and wants the same file from both.
+The workflow `avr-kit` does all of it except signing. It is started by hand (`gh workflow run avr-kit.yml`), and with `-f twice=true` it builds on two Macs and wants the same file from both.
 
 ## What is in it
 

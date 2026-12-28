@@ -2,8 +2,14 @@ name: avr-kit
 
 # Builds the kit that turns C++ into a program for an Arduino Uno on Macs with an Apple chip, and
 # holds what it makes against Arduino's own kit. It publishes nothing: the files stay with the run.
+# Started by hand only: a build takes a Mac for 40 minutes, and all of the owner's projects share those.
 on:
   workflow_dispatch:
+    inputs:
+      twice:
+        description: Build on a second Mac too, and compare the files
+        type: boolean
+        default: false
   push:
     branches: [avr-kit]
     paths: ["scripts/avr-kit/**", ".github/workflows/avr-kit.yml"]
@@ -17,10 +23,9 @@ concurrency:
 
 jobs:
   build:
-    # Twice, on two machines and in two folders, to see that the same file comes out.
     strategy:
       matrix:
-        folder: [kit, somewhere/else/with a longer name]
+        folder: ${{ fromJSON((github.event_name == 'push' || inputs.twice) && '["kit", "another/place"]' || '["kit"]') }}
     runs-on: macos-26
     timeout-minutes: 90
     steps:
@@ -77,6 +82,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-      - run: cat kit/kit.json again/kit.json; cmp kit/avr-kit-*-macos-arm64.tar.xz again/avr-kit-*-macos-arm64.tar.xz && cmp kit/avr-kit-*-sources.tar again/avr-kit-*-sources.tar && echo "both builds are the same file"
+      - name: Is it the same file from both Macs
+        run: |
+          cat */kit.json
+          [ ! -d again ] || { cmp kit/avr-kit-*-macos-arm64.tar.xz again/avr-kit-*-macos-arm64.tar.xz; cmp kit/avr-kit-*-sources.tar again/avr-kit-*-sources.tar; echo "both builds are the same file"; }
       - if: always()
         run: python3 scripts/avr-kit/compare.py result-arduino-macos-15-intel/*.json result-arduino-ubuntu*/*.json result-arduino-windows*/*.json result-ours-*/*.json

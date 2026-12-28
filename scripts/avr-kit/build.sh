@@ -5,6 +5,7 @@
 #   build.sh <work folder> [step ...]      steps: fetch unpack tools binutils gcc libc avrdude pack
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); mkdir -p "$1"; WORK=$(cd "$1" && pwd); shift
+case $WORK in *[[:space:]]*) echo "GCC can't be built in a folder with a space in its name: $WORK"; exit 1;; esac
 SRC=$WORK/src; BUILD=$WORK/build; ROOT=$WORK/root; TOOLS=$WORK/tools; DL=${AVR_KIT_DOWNLOADS:-$WORK/downloads}
 JOBS=${JOBS:-$(sysctl -n hw.ncpu)}
 # No such folder is ever made. The programs find their files from where they lie themselves.
@@ -41,7 +42,7 @@ tools() {
 binutils() {
   rm -rf "$BUILD/binutils"; mkdir -p "$BUILD/binutils"; cd "$BUILD/binutils"
   CC=clang CXX=clang++ CFLAGS="$FLAGS" CXXFLAGS="$FLAGS" ../../src/binutils/configure -q --build=$HOST --host=$HOST --target=avr --prefix=$PREFIX \
-    --disable-nls --disable-werror --disable-libdecnumber --disable-gdb --disable-readline --disable-sim --with-system-zlib
+    --disable-nls --disable-werror --disable-libdecnumber --disable-gdb --disable-readline --disable-sim --with-system-zlib --enable-deterministic-archives
   make -s -j"$JOBS" MAKEINFO=true; make -s install MAKEINFO=true DESTDIR="$ROOT"
 }
 gcc() {
