@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { useEffect, useState, type ReactNode, type Ref } from "react"
+import { useEffect, useState, type CSSProperties, type ReactNode, type Ref } from "react"
 import { Button, Icon, useIsDark } from "@nurb/ui"
 import { sawWheel, testOnBoard, type BoardState, type Circuit, type FirstMark, type FirstTurn, type WireGroup } from "./api"
 import type { ShownStep } from "./closing"
@@ -60,7 +60,7 @@ function Pointer({ mark, to, says, side }: { mark: FirstMark; to?: [number, numb
       <path d={`M${to[0]} ${to[1]}L${end[0]} ${end[1]}`} stroke="var(--color-ground)" strokeWidth={9 * k} />
       <path d={`M${to[0]} ${to[1]}L${end[0]} ${end[1]}`} stroke="var(--color-ink)" strokeWidth={3.5 * k} />
       <circle cx={to[0]} cy={to[1]} r={9 * k} fill="var(--color-ink)" stroke="var(--color-ground)" strokeWidth={4 * k} />
-      <text x={end[0] + way * 14 * k} y={end[1] + 11 * k} textAnchor={side === "right" ? "start" : "end"} fontSize={36 * k} fontWeight="600" fill="var(--color-ink)">{says}</text>
+      <text x={end[0] + way * 14 * k} y={end[1] + 11 * k} textAnchor={side === "right" ? "start" : "end"} style={{ "--k": k } as CSSProperties} className="fill-ink text-[length:calc(36px*var(--k))] font-semibold [@media(max-height:760px)]:text-[length:calc(56px*var(--k))]">{says}</text>
     </g>
   )
 }
@@ -93,7 +93,7 @@ function Cable({ mark, moves }: { mark: FirstMark; moves: "in" | "out" | "still"
   const [x, y] = [70 * k, mark.height - 250 * k]
   const from = [x + 220 * k, y + 150 * k]
   const line = "var(--color-ink)"
-  const tip = [plug[0] - 60 * k, plug[1] - 90 * k]
+  const tip = mark.behind ? [plug[0] - 130 * k, plug[1] - 40 * k] : [plug[0] - 60 * k, plug[1] - 90 * k]
   return (
     <g>
       <g transform={`translate(${x} ${y}) scale(${3.4 * k})`}><Laptop dark={dark} /></g>
@@ -315,13 +315,12 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
               <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className={clsx("flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-2 text-[13px] leading-[18px] focus-visible:outline-2 focus-visible:outline-accent", more ? "text-ink" : "text-muted hover:text-ink")}>
                 Something else <Icon name={more ? "chevron-up" : "chevron-down"} className="size-3" />
               </button>
-              {more ? (
-                <div className="flex shrink-0 gap-2">
+              {/* Its room is kept, so the answers don't move when it opens. */}
+              <div className={clsx("flex h-9 shrink-0 gap-2", !more && "invisible")}>
                   {/* The second one can only be the wheel that is left, so another answer there means that the first was wrong. */}
                   {at.other ? null : <Button size="md" onClick={() => go(at.n ? { is: "turn", n: 0 } : { is: "turn", n: 0, other: true })}>The other wheel turned</Button>}
                   <Button size="md" onClick={() => go({ is: "still", what: at.n })}>It didn’t turn</Button>
-                </div>
-              ) : null}
+              </div>
             </div>, null, `Did the ${say(wheel)} wheel go forward?`,
             at.other ? "You saw this one turn. nurb swaps left and right for you." : at.n ? "Press the button on the robot again and watch this one. It turns second." : "Missed it? Press the button on the robot again. It does the same once more.",
           )
