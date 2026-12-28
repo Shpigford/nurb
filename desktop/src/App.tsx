@@ -64,7 +64,7 @@ import MyPage, { Face } from "./MyPage";
 import { useMine } from "./useMine";
 import type { OtherProject } from "./others";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
-import SideBar from "./SideBar";
+import SideBar, { BAR, ROOM } from "./SideBar";
 import WindowControls, { TrafficLights } from "./WindowControls";
 import { addTab, closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
 import Settings, { lastSection, type AboutInfo, type SettingsLink } from "./Settings";
@@ -1376,7 +1376,7 @@ function App() {
 
   const app = (
     // Its 86 px and the 16 beside it, which every page leaves free.
-    <div className="contents" style={{ "--side-bar": "102px" } as CSSProperties}>
+    <div className="contents" style={{ "--side-bar": `${ROOM}px` } as CSSProperties}>
       <SideBar
         at={place}
         places={[
@@ -1385,7 +1385,7 @@ function App() {
           ...(person
             ? [
                 { id: "find", label: "Find", icon: "search" as const, onGo: () => goFind() },
-                { id: "page", label: "My page", icon: "user" as const, picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-[22px] rounded-[4px]" : "size-10"} /> : undefined, onGo: goPage },
+                { id: "page", label: "My page", icon: "user" as const, picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? (BAR === "today" ? "size-[22px] rounded-[4px]" : "size-5 rounded-[4px]") : BAR === "today" ? "size-10" : "size-9"} /> : undefined, onGo: goPage },
               ]
             : []),
         ]}
