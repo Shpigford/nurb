@@ -18,6 +18,10 @@ describe("the last step", () => {
     expect(screen.getByText("“The front glows.”")).toBeInTheDocument()
     expect(screen.getByRole("status")).toHaveTextContent("It works without a computer.")
   })
+  it("needs no quotes in somebody's own project", () => {
+    render(page(null, { circuit: { ...circuit, programs: [{ ...circuit.programs[0], own: true }] } }))
+    expect(screen.getByText("The front glows.")).toBeInTheDocument()
+  })
   it("shows each state as it comes, and asks whether somebody sees it too", () => {
     const { rerender } = render(page(board("daytime")))
     rerender(page(board("waiting")))

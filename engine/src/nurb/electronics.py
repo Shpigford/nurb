@@ -423,10 +423,10 @@ def runs(board, program, most=None, says=None, numbers=None, tries=None):
 
     most: how long what it switches may run: {"pump": (3, 7)} is 3 seconds at a time and 7 times in any 24 hours. nurb holds the
         program to it in a pretend week.
-    says: a sentence for people for each state the program prints, like {"guarding": "The fox is watching the cookies."}. The page
-        shows it in place of the word. A number in it is one of the program's line: "It heard {barks} barks."
+    says: a sentence for people for each state the program prints, like {"guarding": "The fox is watching the cookies."}.
+        A number in it is one of the program's line: "It heard {barks} barks."
     numbers: what a number in that line is called, and its unit: {"temp_c": ("Freezer", "°C")}.
-    tries: how somebody sees it work: what they do, what happens, and its state: ("Walk past in the dark.", "It glows.", "glowing").
+    tries: how somebody sees it work: ("Walk past in the dark.", "It glows.", "glowing").
     """
     rec, said = _said("runs()")
     if rec.missing is not None:

@@ -28,8 +28,8 @@ export function whatHappened(tries: string[], board: BoardState | undefined): st
 }
 
 /**
- * The last step: somebody does what the project was made for and sees it work. The words are the project's own, so they are
- * in quotes, and so is what its board says meanwhile. The board can be anywhere: this holds nobody up.
+ * The last step: somebody does what the project was made for and sees it work. The words are the project's own, and a
+ * stranger's are in quotes, as on the live card. The board can be anywhere: this holds nobody up.
  */
 export default function TryIt({ desk, circuit, tries, picture, onFault, onAsk }: {
   desk: Desk | null
@@ -48,7 +48,7 @@ export default function TryIt({ desk, circuit, tries, picture, onFault, onAsk }:
   const works = tries[2] !== undefined && heard.slice(1).some(({ state }) => state === tries[2])
   const name = board?.board ?? "board"
   const loose = talks && /wire|plug/.test(heard.at(-1)?.state ?? "") ? signalWire(circuit)?.n : undefined
-  const [big, small] = !tries.length ? ["Do what it’s made for, and see whether it does it.", "This project doesn’t say how to try it."] : [`“${curly(tries[0])}”`, `“${curly(tries[1])}”`]
+  const [big, small] = !tries.length ? ["Do what it’s made for, and see whether it does it.", "This project doesn’t say how to try it."] : tries.map((said) => (circuit.programs[0]?.own ? curly(said) : `“${curly(said)}”`))
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="relative min-h-[160px] flex-1">{picture}</div>

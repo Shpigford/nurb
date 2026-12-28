@@ -741,6 +741,7 @@ def test_the_last_step_is_the_one_where_somebody_sees_it_work():
     tries = ["Press the button.", "It beeps once.", "pressed"]
     told = words({**runs, "words": {"brain": {"says": {"pressed": "Somebody pressed it."}, "tries": tries}}})
     assert told["try"] == tries and told["on_paper"] == "“Press the button. It beeps once.”"
+    assert words({**runs, "own": True, "words": {"brain": {"tries": tries[:2]}}})["on_paper"] == "Press the button. It beeps once."
     # A plant that drinks keeps its own, and only that.
     plant = [step["text"] for step in wiring_steps.of(record(PICO, "thirsty_plant")).after()]
     assert "Watch the first drink." in plant and "Try it." not in plant

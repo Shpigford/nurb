@@ -512,11 +512,11 @@ def watch(map_, board, record):
 
 def tried(record):
     """The last step: somebody sees it work. Only the design knows how, and without that this says less. None for something
-    that pumps water by itself and doesn't say: its plug says when the first drink comes."""
+    that pumps water by itself and doesn't say: its plug says when the first drink comes. A stranger's words are in quotes."""
     tries = next((row["tries"] for row in record.get("words", {}).values() if "tries" in row), None)
     if tries is None and any("submersible" in device["name"].lower() for device in record["devices"].values()):
         return None
-    how = f"“{tries[0]} {tries[1]}”" if tries else "Do what it’s made for, and see whether it does it. If it doesn’t, ask in the chat."
+    how = (f"{tries[0]} {tries[1]}" if record.get("own") else f"“{tries[0]} {tries[1]}”") if tries else "Do what it’s made for, and see whether it does it. If it doesn’t, ask in the chat."
     return {"text": "Try it.", **({"on_paper": how, "try": tries or []} if record["programs"] else {"more": how})}
 
 

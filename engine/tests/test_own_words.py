@@ -72,7 +72,6 @@ def test_every_sentence_in_the_guide_is_one_that_works():
     assert found > 18
 
 
-<<<<<<< HEAD
 def test_only_a_project_without_anybody_elses_program_is_ones_own(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path))
     monkeypatch.setenv("NURB_ELECTRONICS", "1")
@@ -92,7 +91,8 @@ def test_only_a_project_without_anybody_elses_program_is_ones_own(tmp_path, monk
         assert own() is False
     finally:
         conn.close()
-=======
+
+
 TRIES = ("Cover the small window with your hand and walk past.", "The front glows.", "Glowing?")
 
 
@@ -119,4 +119,3 @@ def test_an_agent_hears_that_nobody_can_try_it():
     # A plant has its first drink.
     pump = {"name": "Submersible pump", "pins": {"red": {"does": "need", "volts": 3.0}}, "sources": [["What", "printed on it"]], "unsure": []}
     assert not lacks({**record, "devices": {**record["devices"], "pump": pump}})
->>>>>>> 4777d22e (End every project with a step where somebody sees it work, in the project's own words)
