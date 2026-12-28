@@ -8,7 +8,10 @@ const RIGHT_ONE = "https://github.com/Shpigford/nurb/releases/latest/download/nu
 export default function WrongMac({ onAnyway }: { onAnyway: () => void }) {
   return (
     <>
-      <h1 className="font-display mt-5 text-[22px] leading-7 tracking-[-0.02em] text-ink">This nurb is for Intel Macs. Yours has an Apple chip.</h1>
+      <h1 className="font-display mt-5 text-[22px] leading-7 tracking-[-0.02em] text-ink">
+        This nurb is for Intel Macs.<br />
+        Yours has an Apple chip.
+      </h1>
       <p className="mt-2 text-[14px] leading-[22px] text-ink-soft">
         Once the right one has downloaded, quit this nurb, open nurb.dmg and drag nurb into Applications.
       </p>
