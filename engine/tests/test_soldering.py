@@ -306,3 +306,14 @@ def test_what_lasts_for_many_projects_is_not_the_price_of_this_one():
     alone, whole = needed.words(parts), needed.words([*parts, *supplies])
     assert whole[0] == alone[0] and whole[1].startswith("About $43 more for wire, solder and their tools") and whole[2:] == alone[1:]
     assert not any("more for wire" in line for line in needed.words([*parts, thing("Terminal block, no parts to solder")]))
+
+
+@pytest.mark.parametrize("name", ["pico", "motion", "daylight"])
+def test_a_part_to_solder_looks_like_the_same_part_with_plugs(name):
+    """Its solder points were put on after its colors, and it stood in the case in the orange of something without any."""
+    from nurb.color import coloring
+
+    looks = lambda **how: {color for color, _ in coloring(known_parts.true_shape(known_parts.known(name, **how))).regions}  # noqa: E731
+    base = lambda **how: coloring(known_parts.true_shape(known_parts.known(name, **how))).base_color  # noqa: E731
+    assert base(soldered=True) == base() and "#c6ced8" in looks(soldered=True)
+    assert looks() - {"#15181c"} <= looks(soldered=True), "only the pins of a Pico are gone"

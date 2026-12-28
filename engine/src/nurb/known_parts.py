@@ -1098,16 +1098,18 @@ def true_shape(kind):
             color = {"screen": "#0b0d10", "pins": "#15181c", "usb": "#c2c8cf", "plug": "#f1efe8", "terminal": part_face.TERMINALS.get(it.get("color", "green"))}.get(it["piece"]) or part_face.BODIES[it.get("color", "black")]
         solid += body
         stands.append((color, body))
-    solid = add_color(solid, part_face.BOARDS[recipe["color"]][0])
-    for color, body in stands:
-        solid = add_color(solid, color, body)
     # What the solder needs on the side without the names: its points stand 2 mm out there, so nothing else may.
     for it in recipe["pieces"] if any(pin.get("end") == "hole" for pin in kind.record["pins"].values()) else ():
         if it["piece"] == "pins" and not it.get("header"):
             (x0, y0), (x1, y1) = it["from"], it["to"]
             points = at((x0 + x1) / 2, (y0 + y1) / 2, -TIN / 2) * Box(abs(x1 - x0) + 2, abs(y1 - y0) + 2, TIN)
-            solid = add_color(solid + points, "#c6ced8", points)
+            solid += points
+            stands.append(("#c6ced8", points))
         elif it["piece"] == "usb" and kind.record.get("runs", "").startswith("raspberry_pi_pico"):  # its port is on that side too
             port = at(w / 2, 2.8 - 1.3, -1.35) * Box(8, 5.6, 2.7)
-            solid = add_color(solid + port, "#c2c8cf", port)
+            solid += port
+            stands.append(("#c2c8cf", port))
+    solid = add_color(solid, part_face.BOARDS[recipe["color"]][0])
+    for color, body in stands:
+        solid = add_color(solid, color, body)
     return solid
