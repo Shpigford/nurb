@@ -10,6 +10,8 @@ Other dependencies: trimesh (MIT), manifold3d (Apache-2.0) for the mesh booleans
 
 The drawing reader renders PDFs with [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (Apache-2.0 or BSD-3-Clause). Its wheels include PDFium and the accompanying third-party licenses.
 
+What nurb knows of each board is in `engine/src/nurb/board_data/boards.json`. Its names, USB numbers, pins and built-in modules are read from the sources of [CircuitPython](https://github.com/adafruit/circuitpython), [TinyUF2](https://github.com/adafruit/tinyuf2), the [Adafruit nRF52 Bootloader](https://github.com/adafruit/Adafruit_nRF52_Bootloader) and [uf2-samdx1](https://github.com/adafruit/uf2-samdx1), all MIT, by `scripts/gather_boards.py`. No file of theirs is copied, and CircuitPython itself comes from its maker when somebody puts it on a board.
+
 nurb talks to boards on USB with [pyserial](https://github.com/pyserial/pyserial) (BSD-3-Clause).
 
 Fill the plate nests copies with [spyrrow](https://github.com/PaulDL-RS/spyrrow) (MIT), which wraps the [sparrow](https://github.com/JeroenGar/sparrow) solver (MIT) and its collision engine [jagua-rs](https://github.com/JeroenGar/jagua-rs) (MPL-2.0). The Windows runtime archive includes the published wheel unmodified, and other platforms install it. The links above have the source.

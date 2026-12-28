@@ -5,7 +5,7 @@
     { "id": "words", "name": "Words and pictures", "line": "A name, a logo or a code on anything." },
     { "id": "real", "name": "Starting from something real", "line": "A photo, a measurement, a scan or a file you downloaded." },
     { "id": "print", "name": "Getting it printed", "line": "Parts that come off the bed working the first time." },
-    { "id": "act", "name": "Noticing and doing", "line": "A small board, a few parts and a USB charger. Nothing to solder." },
+    { "id": "act", "name": "Electronics", "line": "Gadgets that notice something and then do something. Nothing to solder." },
     { "id": "make", "name": "Made with your other tools", "line": "Plans and files for a saw, a laser, a Cricut or a CNC router, each checked against your design." },
     { "id": "share", "name": "Sets and sharing", "line": "Parts that belong together, and getting them to other people." }
   ],
@@ -114,7 +114,7 @@
     { "section": "make", "name": "Vinyl, iron-on, card and felt", "line": "Labels, shirts, folded boxes and stencils for a Cricut or a machine like it.", "add": "pieces cut on my Cricut", "topic": "cutting-machine", "words": ["cricut", "vinyl", "iron-on", "sticker", "decal", "cardstock", "felt", "stencil"] },
     { "section": "make", "name": "CNC router pieces", "line": "Slots, tabs and pockets in thick sheet, with the inside corners cleared for your round bit.", "add": "pieces cut on my CNC router", "topic": "cnc-router", "words": ["cnc", "x-carve", "shapeoko", "router bit", "plywood"] },
     { "section": "make", "name": "Metal parts you order", "line": "A DXF to upload to a cutting service, and a page at true size to check on paper first.", "add": "a metal part I can order", "words": ["metal", "sheet metal", "aluminum", "aluminium", "brass", "dxf"] },
-    { "section": "make", "name": "More than one tool", "line": "Tell nurb what you own and your AI can combine it, like printed feet on a plywood stool.", "words": ["tools", "combine", "mixed", "saw", "printer", "laser"] },
+    { "section": "make", "name": "More than one tool", "line": "Tell nurb what you own and nurb can combine it, like printed feet on a plywood stool.", "words": ["tools", "combine", "mixed", "saw", "printer", "laser"] },
 
     { "section": "share", "name": "Parts that match each other", "line": "A set of bins and rails that share their sizes.", "add": "sizes shared with my other parts", "topic": "shared-files", "words": ["set", "matching", "system", "series", "family", "together"] },
     { "section": "share", "name": "Project chats", "line": "Ask why a part was designed that way and find the original discussion in your project's chats.", "topic": "project-chats", "words": ["chat", "project", "history", "conversation", "decision", "design", "why"] },
