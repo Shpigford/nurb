@@ -240,19 +240,32 @@ def test_a_program_that_breaks_out_gets_no_result(body, why):
     assert time.monotonic() - began < 30
 
 
+@pytest.fixture(params=["held by macOS", "watched"])
+def limit(request, monkeypatch):
+    """Each of the two ways a Mac's memory is kept, with nurb itself too busy to look."""
+    if request.param == "watched":
+        monkeypatch.setattr(weeks, "held", lambda: False)
+    elif not weeks.held():
+        pytest.skip("this macOS holds no limit")
+    monkeypatch.setattr(weeks, "footprint", lambda pid: 0)
+
+
 @MAC
 @pytest.mark.parametrize("piece", ["bytearray(b'x' * 50_000_000)", "bytearray(b'x') * 50_000_000", "bytearray(b'x') * 5000"])
-def test_macos_itself_holds_the_memory_when_nobody_looks(monkeypatch, piece):
+def test_the_memory_is_kept_when_nurb_has_no_time_to_look(limit, piece):
     """nurb looks 20 times a second, and later on a busy computer. A program had 1.5 GB by then."""
-    monkeypatch.setattr(weeks, "footprint", lambda pid: 0)
+    began = time.monotonic()
     assert attack(f"x = []\nwhile len(x) * len({piece}) < 3_000_000_000: x.append({piece})")["why"] == "it took too much memory"
+    assert time.monotonic() - began < 20
 
 
 @MAC
-def test_no_program_runs_on_a_mac_that_doesnt_hold_it(monkeypatch):
-    assert weeks.held()
-    monkeypatch.setattr(weeks, "held", lambda: False)
-    assert attack("pass") == {"case": "dry", "ended": "stopped", "why": "this Mac doesn't hold a program to its memory"}
+def test_a_week_goes_on_beside_its_watcher_and_not_without_one(limit, monkeypatch, tmp_path):
+    assert attack("raise Exception('it ran')")["stops"][0][2].startswith("Exception: it ran")
+    if not weeks.held():
+        (tmp_path / "gone.py").write_text("print('looking')")
+        monkeypatch.setattr(weeks, "WATCHER", tmp_path / "gone.py")
+        assert attack("while True: pass")["why"] == "nurb couldn't watch it"
 
 
 @MAC
@@ -362,12 +375,14 @@ def save(conn, project_id, name, source, tool="save_code", **more):
     assert not said.is_error, said.content[0].text
 
 
-@pytest.mark.parametrize("platform", ["darwin", "win32", "linux"])
-def test_nobody_elses_program_runs_before_the_yes(conn, tmp_path, monkeypatch, platform):
+@pytest.mark.parametrize("platform, held", [("darwin", True), ("darwin", False), ("win32", False), ("linux", False)])
+def test_nobody_elses_program_runs_before_the_yes(conn, tmp_path, monkeypatch, platform, held):
+    """And never where the system itself doesn't hold it. One's own runs everywhere."""
     monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(weeks, "held", lambda: held)
     may = lambda project_id: weeks.may_run(conn, project_id, "thirsty", SIGNALS)[1]  # noqa: E731
     theirs, _ = folder.import_folder(conn, PLANT)
-    walls = platform == "darwin"
+    walls = held
     asked = "yes" if walls else "elsewhere"  # without walls no yes would change it, so nobody is told that one would
     assert may(theirs) == asked
     db.approve_project(conn, theirs)
