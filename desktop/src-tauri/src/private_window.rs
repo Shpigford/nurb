@@ -122,7 +122,12 @@ fn put(app: &AppHandle, by: By, shows: Value) -> Result<(), String> {
     // A test must not take the screen from the person who works on this computer.
     #[cfg(debug_assertions)]
     if std::env::var_os("NURB_TEST_HOOK_PORT").is_some() {
-        window = window.focused(false).visible(false);
+        // "x,y" puts it there instead, for pictures of it.
+        let at = std::env::var("NURB_TEST_PRIVATE_AT").ok().and_then(|at| at.split_once(',').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))));
+        window = match at {
+            Some((x, y)) => window.focused(false).position(x, y),
+            None => window.focused(false).visible(false),
+        };
     }
     window.build().map(|_| ()).map_err(|e| {
         app.state::<Private>().open.lock().unwrap().take();

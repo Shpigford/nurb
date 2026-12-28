@@ -359,7 +359,7 @@ function App() {
   // Another computer's engine has its own folder and its own library, so nothing on
   // this computer's disk is read or written while this one uses it.
   const [ownEngine, setOwnEngine] = useState<boolean | null>(null);
-  const wifiDoor = useWifiDoor(ownEngine === true, () => setSettingsSection("phones"));
+  const wifiDoor = useWifiDoor(ownEngine === true, () => setSettingsSection("phones"), () => setSettingsSection((section) => (section === "phones" ? null : section)));
   useEffect(() => {
     readEngine().then((engine) => setOwnEngine(!engine), () => setOwnEngine(true));
   }, []);

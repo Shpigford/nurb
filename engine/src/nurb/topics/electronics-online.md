@@ -43,7 +43,7 @@ runs(pico, "freezer", called="the freezer alarm", tells={"too_warm": "The freeze
 - The program sends one with `online.tell("too_warm")`, its state written out. One the design has no sentence for is refused.
 - The phone shows that sentence and nothing else, so it can't carry a number. `says=` is what the page shows, and those sentences go to no phone.
 - `called` begins with "the", because the phone also says "Nothing was heard from the freezer alarm".
-- The person needs nurb's app on that phone, connected under Phones in nurb's Settings. Say so before anything is bought.
+- The person needs nurb's app on that phone, connected under Devices in nurb's Settings. Say so before anything is bought.
 - They say yes to these sentences on the phone, and nurb asks them for it. When one changes, they are asked again. So write only what they would want to be called for.
 
 When nothing was heard from it for three hours, the phone says that too. So call `online.fine()` only when the sensors are really fine: a thing with a broken sensor must fall silent.

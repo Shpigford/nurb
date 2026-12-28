@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { WifiDoor } from "@nurb/workbench/wifi";
@@ -17,8 +17,8 @@ async function open(kind: string, project: string, board: string) {
   }
 }
 
-/** For the part page: the window where somebody types their Wi-Fi, and the phones it can ask. Null with another computer's engine, because the board is at that one. */
-export function useWifiDoor(own: boolean, connectPhone: () => void): WifiDoor | null {
+/** For the part page: the window where somebody types their Wi-Fi, and the phones it can ask. `connected` leads back once the phone somebody went to connect is there. Null with another computer's engine, because the board is at that one. */
+export function useWifiDoor(own: boolean, connectPhone: () => void, connected: () => void): WifiDoor | null {
   const [state, setState] = useState<PhonesState | null>(null);
   useEffect(() => {
     if (!own) return;
@@ -31,14 +31,26 @@ export function useWifiDoor(own: boolean, connectPhone: () => void): WifiDoor | 
       void stop.then((off) => off());
     };
   }, [own]);
+  const phones = state?.phones.filter((phone) => !phone.computer).length ?? 0;
+  const waiting = useRef(false);
+  useEffect(() => {
+    if (!phones || !waiting.current) return;
+    waiting.current = false;
+    // Long enough to read that it is connected.
+    const back = setTimeout(connected, 1500);
+    return () => clearTimeout(back);
+  }, [phones]);
   return useMemo(
     () =>
       own && {
-        phones: state?.phones.filter((phone) => !phone.computer).length ?? 0,
+        phones,
         things: state?.things ?? [],
         ask: (project: string, board: string) => invoke("wifi_messages", { project, board }),
         open,
-        connectPhone,
+        connectPhone: () => {
+          waiting.current = true;
+          connectPhone();
+        },
       } || null,
     // Without `connectPhone`: it always opens the same place, and is a new function each time.
     [own, state],
