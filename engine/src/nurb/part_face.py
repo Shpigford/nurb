@@ -33,6 +33,8 @@ TERMINALS = {"green": "#2f9e57", "orange": "#e2bd7c", "black": "#30363d", "blue"
 GOLD, SILVER, DARK, HOLE = "#c9a45c", "#cfd5da", "#15181c", "#0d0f12"
 SIDES = {"left": (-1, 0), "right": (1, 0), "top": (0, -1), "bottom": (0, 1)}
 FREE = ("pin", "socket", "block", "hole", "screw", "clamp", "bare")  # the ends of single wires, and any other `end` is a plug's kind
+# The four pins of the small plug that sensors have in common, in their order, and the color each wire has in every such cable.
+SMALL_PLUG = {"QT GND": "black", "QT 3V": "red", "QT SDA": "blue", "QT SCL": "yellow"}
 OWN = ("lead", "cable", "socket")  # wires that come with the part, so they lie there loose before their turn
 MOST, FAR = 400, 400  # pieces, and mm
 
@@ -63,8 +65,8 @@ PIECES = {  # what each needs, and what it may have
     "shield": ({"at": _PLACE, "size": _PLACE}, {"name": _WORD}),
     "round": ({"at": _PLACE, "across": _NUMBER}, {"kind": ("can", "mesh", "lens", "plain"), "color": tuple(BODIES)}),
     "usb": ({"at": _PLACE}, {"size": _PLACE, "side": tuple(SIDES)}),
-    "plug": ({"at": _PLACE, "size": _PLACE, "names": _WORDS}, {"wires": _NUMBER}),
-    "terminal": ({"at": _PLACE, "size": _PLACE, "wires_from": tuple(SIDES)}, {"names": _WORDS, "wires": _NUMBER, "kind": ("screw", "spring"), "color": tuple(TERMINALS)}),
+    "plug": ({"at": _PLACE, "size": _PLACE, "names": _WORDS}, {"wires": _NUMBER, "printed": _YES}),
+    "terminal": ({"at": _PLACE, "size": _PLACE, "wires_from": tuple(SIDES)}, {"names": _WORDS, "wires": _NUMBER, "kind": ("screw", "spring"), "color": tuple(TERMINALS), "names_on": _YES}),
     "box": ({"at": _PLACE, "size": _PLACE}, {"color": tuple(BODIES), "name": _WORD, "corner": _NUMBER, "high": _NUMBER}),
     "light": ({"at": _PLACES}, {"color": tuple(LIGHTS)}),
     "small": ({"at": _PLACES}, {}),
@@ -318,6 +320,8 @@ class Face:
                 self.flat.append(lambda c, x=x, y=y: (c.fill(ring(x, y, 0.95), GOLD), c.fill(ring(x, y, 0.5), HOLE)))
             side = p.get("names_go") or (("right" if x < self.w / 2 else "left") if up else ("below" if y < self.h / 2 else "above"))
             gap = 1.75 if header else 1.45
+            if not name:  # nothing is printed there at all
+                continue
             if not printed:  # it isn't on this side of the board, so it stands beside it
                 left = x < self.w / 2
                 self.outside.append((name, -1.1 if left else self.w + 1.1, y + 0.6, "right" if left else "left"))
@@ -500,6 +504,8 @@ class Face:
 
         for i, (name, (a, b)) in enumerate(zip(names, spots)):
             self._pin(p, i, name, a, b, "socket", way)
+            if not p.get("printed", True):
+                continue
             if along:
                 self._write_name(name, x + w / 2 + (i - (n - 1) / 2) * 5.2, y + h + 2.2 if oy < 0 else y - 1, 1.75)
             else:
@@ -544,9 +550,12 @@ class Face:
                     c.line(ring(a, b, r), "#8b949c", 0.2)
                     c.line(poly([(a - r * 0.7, b), (a + r * 0.7, b)], False), "#6d757e", 0.36, flat=True)
 
+        on = p.get("names_on") and ox  # beside its screws, where a board that sits on this one leaves no room for them
         for i, (name, (u, v)) in enumerate(zip(names, mouths)):
             self._pin(p, i, name, u, v, "clamp" if spring else "terminal", (ox, oy))
-            if ox:
+            if on:
+                self.top.append(lambda c, name=name, v=v: c.text(x + 0.25 if ox > 0 else x + w - 0.25, v + 0.42, name, 1.15, "#ffffff", anchor="left" if ox > 0 else "right"))
+            elif ox:
                 self._write_name(name, x - 1 if ox > 0 else x + w + 1, v + 0.6, 1.6, "right" if ox > 0 else "left")
             else:
                 self._write_name(name, u, y - 1 if oy > 0 else y + h + 2, min(1.7, pitch * 0.9 / (max(1, len(name)) * 0.62)))

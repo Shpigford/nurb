@@ -134,7 +134,9 @@ class Map:
             for d, p in (end for pair in join["pairs"] for end in pair):
                 if n not in self.cords:
                     wired.setdefault(d, []).append(p)
-        self.places = {called: Place(called, device, wired.get(called, ())) for called, device in record["devices"].items()}
+        # A cable from plug to plug is drawn as the wires it is.
+        cables = {join["cable"] for join in record["joins"] if "cable" in join} - set(wired)
+        self.places = {called: Place(called, device, wired.get(called, ())) for called, device in record["devices"].items() if called not in cables}
         self.outside = {away for _, away in self.cords.values()} - set(wired)
         self.stacked, self.docked, self.wires = {}, {}, {}
         for n, join in enumerate(record["joins"], 1):
@@ -170,7 +172,7 @@ class Map:
                 self.wires[n] = [Wire(n, rows[0][side], rows[0][1 - side], [face.colors[pair[side][1]] for pair in rows], [(pair[side], pair[1 - side]) for pair in rows])]
                 return
         out = []
-        named = [next((color for _, p in pair if (color := part_face.color_in(p))), None) for pair in ends]
+        named = [next((color for _, p in pair if (color := part_face.SMALL_PLUG.get(p) or part_face.color_in(p))), None) for pair in ends]
         spare = itertools.cycle([c for c in ("yellow", "blue", "green", "white", "orange", "purple", "brown") if c not in named] or ["gray"])
         for pair, kind, own in zip(ends, kinds, named):
             tail, head = pair if kind[0] in OWN or kind[1] not in OWN else pair[::-1]

@@ -169,6 +169,16 @@ def test_the_other_ways_to_take_a_name_from_wiring():
         assert programs.check("one", {"one": text, "helper": "import wiring\nwiring.PUMP\n"}, SIGNALS) == []
 
 
+def test_a_ready_piece_brings_what_it_shares_with_others(conn, project):
+    said = call(conn, "write_code", project, name="screen", source="ready")
+    assert said["passed"] and said["findings"] == []
+    assert {row["name"] for row in db.programs_of(conn, project)} == {"chain", "screen", "words"}
+    call(conn, "write_code", project, name="motion", source="ready")
+    assert {row["name"] for row in db.programs_of(conn, project)} == {"chain", "motion", "screen", "words"}
+    lost = call(conn, "write_code", project, name="shared", source="ready")
+    assert "no ready program shared" in lost and "clue_own" in lost
+
+
 def test_writing_reading_and_a_small_edit(conn, project, wired):
     for name in ("memory", "watering", "thirsty"):
         said = call(conn, "write_code", project, name=name, source=CODE[name])

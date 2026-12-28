@@ -499,6 +499,10 @@
         ],
         "description": "The picture for a thing that is no board. A cable with a plug at one end and single sockets at the other is plug_to_sockets, and wires is bare wire."
        },
+       "known": {
+        "type": "string",
+        "description": "For a part nurb knows, its name in read_guide(topic=\"electronics-parts\"), like \"air\": it brings the picture, so leave out face and drawing."
+       },
        "face": {
         "type": "object",
         "description": "The picture for a board or another bought part: the recipe component() takes, from read_guide(topic=\"part-faces\")."

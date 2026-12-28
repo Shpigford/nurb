@@ -107,8 +107,9 @@ def hole(map_, end):
     if place.kind(pin) not in ("clamp", "terminal") or len(row) < 2 or any(set(row) <= set(pair) for pair in device.get("either", ())):
         return None
     down = place.face.outs[pin][0] != 0  # the holes lie one under the other
-    row = sorted(row, key=lambda p: place.face.pins[p][1 if down else 0])
-    i, count = row.index(pin), len(row)
+    # A hole that the design doesn't use is still one that somebody counts.
+    row = sorted([(place.face.pins[p], p, None) for p in row] + [(at, None, says) for at, says in place.face.others.get(place.face.rows[pin], ())], key=lambda it: it[0][1 if down else 0])
+    i, count = next(i for i, (_, p, _) in enumerate(row) if p == pin), len(row)
     first, last = ("upper", "lower") if down else ("left", "right")
     if count == 2:
         which = (first, last)[i]
@@ -118,7 +119,7 @@ def hole(map_, end):
         near, side = (i, "top" if down else "left") if i < count - 1 - i else (count - 1 - i, "bottom" if down else "right")
         which = f"{ORDER[near]} hole from the {side}" if near < 3 else f"hole number {i + 1} from the {'top' if down else 'left'}"
     which += "" if "hole" in which else " hole"
-    names = [printed(map_, (called, p)) for p in row]
+    names = [printed(map_, (called, p)) if p else says for _, p, says in row]
     return f"the {which}, marked {names[i]}" if names.count(names[i]) == 1 else f"the {which} of {names[i]}"
 
 
@@ -131,6 +132,9 @@ def title(map_, n):
     join = map_.record["joins"][n - 1]
     if n in map_.cords:
         return f"Plug the {spoken(map_, map_.cords[n][1])} into the {spoken(map_, map_.cords[n][0])}."
+    if "cable" in join:
+        (a, _), (b, _) = join["pairs"][0]
+        return f"Connect the {spoken(map_, a)} and the {spoken(map_, b)} with a {_small(short(map_.record['devices'][join['cable']]['name']))}."
     if n in map_.docked:
         plug, into = map_.docked[n]
         return f"Push the {spoken(map_, plug)}’s plug into the {spoken(map_, into)}."
@@ -197,6 +201,9 @@ def sentence(map_, n):
         loose = f" Not tight yet: {number(later) if later < posts else 'all'} of them get{'s' if later == 1 else ''} a wire." if later else ""
         own = next((d for d in map_.stacked[n] if any("screw" in what.lower() for what, _ in map_.record["devices"][d].get("comes_with", ()))), None)
         return f"Put in the {number(posts)} screws{f' that came with the {spoken(map_, own)}' if own else ''}.{loose}"
+    if "cable" in join and not how:
+        free = [spoken(map_, d) for d, p in join["pairs"][0] if map_.record["devices"][d]["pins"][p].get("count", 1) > 1]
+        return "Either end goes into either one." + (f" On the {free[0]} both sockets do the same." if len(free) == 1 else " Both sockets on a board do the same." if free else "")
     wires = _wires(map_, n)
     if not wires or len(wires) > 1:
         return how

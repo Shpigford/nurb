@@ -1,0 +1,38 @@
+"""The ready program pieces for the parts on nurb's own pages, against pretend parts, in Python and in CircuitPython itself."""
+
+import os
+import pathlib
+import subprocess
+import sys
+
+import pytest
+
+import nurb
+from nurb import programs
+
+READY = pathlib.Path(nurb.__file__).parent / "ready"
+PIECES = sorted(folder.name for folder in READY.iterdir() if (folder / f"{folder.name}.py").is_file() and folder.name not in ("thirsty", "waterer"))
+RUNNER = pathlib.Path(__file__).with_name("parts_on_a_board.py")
+CLUE, PICO = "clue_nrf52840_express", "raspberry_pi_pico"
+CIRCUITPYTHON = os.environ.get("NURB_CIRCUITPYTHON")
+
+
+@pytest.mark.parametrize("interpreter", ["python", "circuitpython"])
+@pytest.mark.parametrize("board", [PICO, CLUE])
+@pytest.mark.parametrize("piece", PIECES)
+def test_it_does_what_its_page_says(piece, board, interpreter):
+    if piece == "clue_own" and board != CLUE:
+        pytest.skip("a CLUE's own")
+    if interpreter == "circuitpython" and not CIRCUITPYTHON:
+        pytest.skip("NURB_CIRCUITPYTHON doesn't name CircuitPython's interpreter")
+    command = [CIRCUITPYTHON] if interpreter == "circuitpython" else [sys.executable, "-B"]
+    ran = subprocess.run([*command, RUNNER, READY / piece, piece, board], capture_output=True, text=True, timeout=60)
+    assert ran.stdout.strip() == "good", ran.stdout[-2000:] + ran.stderr[-2000:]
+
+
+@pytest.mark.parametrize("piece", PIECES)
+def test_nurb_has_nothing_to_say_about_it(piece):
+    code = {path.stem: path.read_text(encoding="utf-8") for folder in (READY / piece, READY / "shared") for path in folder.glob("*.py")}
+    wired = {name: signal for name, signal in (("scl", "board.GP5"), ("sda", "board.GP4"), ("door", "board.GP14"), ("servo", "board.GP16"), ("fan", "board.GP15")) if f"wiring.{name.upper()}" in "".join(code[one] for one in programs.group(piece, code))}
+    assert not programs.name_problem(piece)
+    assert programs.check(piece, code, wired, CLUE if piece == "clue_own" else PICO) == []

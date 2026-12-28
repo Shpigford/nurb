@@ -29,7 +29,6 @@ def code(topic):
 def built(tmp_path_factory):
     folder = tmp_path_factory.mktemp("plant")
     (folder / "parts").mkdir()
-    (folder / "parts_used.py").write_text(code("electronics-parts"))
     (folder / "parts" / "basil_waterer.py").write_text(code("electronics-plant"))
     (folder / "parts" / "box.py").write_text(BOX.format(name="box", high=44, color="#f2b632", less=" - Pos(0, 0, 2.4) * extrude(RectangleRounded(width - 4.8, depth - 4.8, 11.6), 44) - Pos(-14, 33, 8) * Box(15, 12, 12) - Pos(18, 33, 34) * Box(16, 12, 24)"))
     (folder / "parts" / "lid.py").write_text(BOX.format(name="lid", high=2.4, color="#f7efe0", less=""))
@@ -130,7 +129,7 @@ def test_an_agent_takes_a_program_with_all_it_needs(tmp_path, monkeypatch):
     assert not write("watering", "PULSE = 1\n").is_error
     said = write("waterer")
     assert said.is_error and "its own watering" in said.content[0].text
-    assert "thirsty and waterer" in write("robot").content[0].text
+    assert "thirsty, waterer" in write("robot").content[0].text
     conn.close()
 
 
