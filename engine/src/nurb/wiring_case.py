@@ -172,7 +172,7 @@ class _Case:
         from . import instructions
 
         on, arm, name, which = it["on"], it["arm"], self.name(it["on"]), wiring_arm.ARMS[it["arm"].kind]
-        servo, way, bag = self.name(it["servo"]), arm.points(self.meshes(on)), f"It came in the bag with {self.name(it['servo'])}."
+        servo, way, bag = self.name(it["servo"]), arm.points(self.meshes(on), self.table.corners[0]), f"It came in the bag with {self.name(it['servo'])}."
         page = lambda said: {"ids": [], "ways": {}, "page": said}  # noqa: E731
         points = f"It points {way}, exactly as in the picture." if way else "Turn it exactly as in the picture."
         turn = page({**wiring_words.turned(self.table.map, it["called"], it["at"]), **({"pictures": [(instructions._scene([*(m for i in there for m in self.meshes(i)), *self.power["cable"]]), self.power["eye"], "")]} if self.power and "eye" in self.power else {})})
@@ -183,7 +183,7 @@ class _Case:
             # Only what is close under the shaft's end, or one would look into a box that is cut open.
             planes = [(sign * axis, float(sign * axis @ arm.tip) - (7 if sign * axis @ arm.out > 0.9 else 26)) for axis in np.eye(3) for sign in (1, -1)]
             near = [cut for i in blocks for m in self.meshes(i) if (cut := _cut([m], planes))]
-            return [(instructions._scene([*(m for cut in near for m in cut), *extra]), max(instructions.CORNERS, key=lambda c: float(c @ side)), "")]
+            return [(instructions._scene([*(m for cut in near for m in cut), *extra]), max(self.table.corners, key=lambda c: float(c @ side)), "")]
 
         def lay(said, more, blocks, side=1):
             return {"ids": [], "ways": {}, "tilt": False, "said": said, "more": more, "names": [it["servo"]], "then": arm.arm(), "shots": close(blocks, [*arm.arm(14 * side), *arm.arrow(3.2 if side > 0 else -3.2, side)], arm.out * side)}
@@ -475,7 +475,7 @@ class _Case:
                 out = holes[0][0]
                 cable = [_tube(_curve([out - way * 4, out + way * 14, out + way * 30 - UP * 12, out + way * 38 - UP * 50]), 1.9, "#23282E")]
             scene += cable
-            self.power = {**said, "inside": lid, "cable": cable, "shot": (instructions._scene(scene), max(instructions.CORNERS, key=lambda c: float(c @ way)))}
+            self.power = {**said, "inside": lid, "cable": cable, "shot": (instructions._scene(scene), max(self.table.corners, key=lambda c: float(c @ way)))}
             return
         found = self.reached(board, case)
         if found is None:
@@ -487,7 +487,7 @@ class _Case:
         # A hollow stand that the plug goes into would hide it.
         seen = [i for i in case if not ((self.span(i)[0] < at + out * 14).all() and (at + out * 14 < self.span(i)[1]).all())]
         scene = [m for i in (self.boards, *seen, *within) for m in self.meshes(i)]
-        eye = max(instructions.CORNERS, key=lambda c: (float(c @ out) > 0.3, abs(way[2]) < 0.5 or c[2] > 0, float(c @ -way)))
+        eye = max(self.table.corners, key=lambda c: (float(c @ out) > 0.3, abs(way[2]) < 0.5 or c[2] > 0, float(c @ -way)))
         self.power = {**said, "inside": None, "at": at, "out": out, "eye": eye, "shot": (instructions._scene([*scene, *(m for i in self.turns for m in self.meshes(i)), *_usb(at, out, flat)]), eye),
                       "cable": _usb(at - out * 9, out, flat)}
 

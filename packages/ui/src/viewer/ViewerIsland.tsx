@@ -43,6 +43,9 @@ import {
   frameBed,
   frameCamera,
   frameScene,
+  ISO,
+  SEATED,
+  visibleFrom,
   isScene,
   sharpEdgeMark,
   glowMesh,
@@ -792,8 +795,8 @@ function frameWhole(h: Holder): void {
 /** All of it, from the side it is best seen from. */
 function frameHome(h: Holder): void {
   if (!h.controls) return
-  if (h.part && isScene(h.part)) frameScene(h.camera, h.controls, h.part.children, h.box)
-  else frameCamera(h.camera, h.controls, h.box)
+  if (h.part && isScene(h.part)) frameScene(h.camera, h.controls, h.part.children, h.box, visibleFrom(h.part, SEATED))
+  else frameCamera(h.camera, h.controls, h.box, h.part ? visibleFrom(h.part, ISO) : undefined)
 }
 
 /** Plate the part and decide the camera: keep it when it still sees the part, else restore the caller's, else frame. */

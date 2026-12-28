@@ -1,0 +1,3603 @@
+{
+  "version": 2,
+  "font-faces": [
+    [
+      "/Library/Fonts/SF-Pro-Italic.ttf",
+      "SF Pro",
+      "Regular Italic",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-Thin.otf",
+      "SF Pro Display",
+      "Thin",
+      200,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Rounded-Medium.otf",
+      "SF Compact Rounded",
+      "Medium",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkExtraLarge-RegularItalic.otf",
+      "New York Extra Large",
+      "Regular Italic",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkExtraLarge-BlackItalic.otf",
+      "New York Extra Large",
+      "Black Italic",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Rounded-Heavy.otf",
+      "SF Compact Rounded",
+      "Heavy",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkMedium-RegularItalic.otf",
+      "New York Medium",
+      "Regular Italic",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-SemiboldItalic.otf",
+      "SF Pro Display",
+      "Semibold Italic",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkSmall-BoldItalic.otf",
+      "New York Small",
+      "Bold Italic",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-Black.otf",
+      "SF Compact Text",
+      "Black",
+      900,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-Semibold.otf",
+      "SF Compact Text",
+      "Semibold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro.ttf",
+      "SF Pro",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-UltralightItalic.otf",
+      "SF Pro Text",
+      "Ultralight Italic",
+      100,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkExtraLarge-Medium.otf",
+      "New York Extra Large",
+      "Medium",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkSmall-Bold.otf",
+      "New York Small",
+      "Bold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-Heavy.otf",
+      "SF Pro Text",
+      "Heavy",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkExtraLarge-Bold.otf",
+      "New York Extra Large",
+      "Bold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkSmall-BlackItalic.otf",
+      "New York Small",
+      "Black Italic",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkMedium-HeavyItalic.otf",
+      "New York Medium",
+      "Heavy Italic",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Mono-Bold.otf",
+      "SF Mono",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-RegularItalic.otf",
+      "SF Pro Display",
+      "Regular Italic",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Display-Black.otf",
+      "SF Compact Display",
+      "Black",
+      900,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-UltralightItalic.otf",
+      "SF Compact Text",
+      "Ultralight Italic",
+      200,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-Light.otf",
+      "SF Pro Display",
+      "Light",
+      300,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Display-Semibold.otf",
+      "SF Compact Display",
+      "Semibold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Rounded-Semibold.otf",
+      "SF Pro Rounded",
+      "Semibold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-Regular.otf",
+      "SF Pro Display",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Display-Ultralight.otf",
+      "SF Compact Display",
+      "Ultralight",
+      100,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Mono-Light.otf",
+      "SF Mono",
+      "Light",
+      300,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-MediumItalic.otf",
+      "SF Pro Text",
+      "Medium Italic",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkSmall-Medium.otf",
+      "New York Small",
+      "Medium",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkLarge-BlackItalic.otf",
+      "New York Large",
+      "Black Italic",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkLarge-Medium.otf",
+      "New York Large",
+      "Medium",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkLarge-Black.otf",
+      "New York Large",
+      "Black",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-Bold.otf",
+      "SF Pro Display",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Rounded-Regular.otf",
+      "SF Pro Rounded",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkMedium-Medium.otf",
+      "New York Medium",
+      "Medium",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkExtraLarge-Semibold.otf",
+      "New York Extra Large",
+      "Semibold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Mono-Regular.otf",
+      "SF Mono",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkMedium-BlackItalic.otf",
+      "New York Medium",
+      "Black Italic",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkMedium-Heavy.otf",
+      "New York Medium",
+      "Heavy",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkSmall-HeavyItalic.otf",
+      "New York Small",
+      "Heavy Italic",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-Medium.otf",
+      "SF Pro Display",
+      "Medium",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-Thin.otf",
+      "SF Compact Text",
+      "Thin",
+      300,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkLarge-HeavyItalic.otf",
+      "New York Large",
+      "Heavy Italic",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Mono-Heavy.otf",
+      "SF Mono",
+      "Heavy",
+      900,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+      "Arial Unicode MS",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkExtraLarge-Heavy.otf",
+      "New York Extra Large",
+      "Heavy",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-RegularItalic.otf",
+      "SF Compact Text",
+      "Italic",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-Heavy.otf",
+      "SF Pro Display",
+      "Heavy",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Mono-BoldItalic.otf",
+      "SF Mono",
+      "Bold Italic",
+      700,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Display-Bold.otf",
+      "SF Compact Display",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Mono-MediumItalic.otf",
+      "SF Mono",
+      "Medium Italic",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkSmall-Black.otf",
+      "New York Small",
+      "Black",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Mono-RegularItalic.otf",
+      "SF Mono",
+      "Regular Italic",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Display-Thin.otf",
+      "SF Compact Display",
+      "Thin",
+      300,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkLarge-SemiboldItalic.otf",
+      "New York Large",
+      "Semibold Italic",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Rounded-Light.otf",
+      "SF Compact Rounded",
+      "Light",
+      300,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Rounded-Regular.otf",
+      "SF Compact Rounded",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Rounded-Ultralight.otf",
+      "SF Compact Rounded",
+      "Ultralight",
+      100,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkExtraLarge-BoldItalic.otf",
+      "New York Extra Large",
+      "Bold Italic",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkExtraLarge-MediumItalic.otf",
+      "New York Extra Large",
+      "Medium Italic",
+      500,
+      5
+    ],
+    [
+      "/System/Library/Fonts/NewYork.ttf",
+      ".New York",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Display-Regular.otf",
+      "SF Compact Display",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact.ttf",
+      "SF Compact",
+      "Black",
+      1000,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkExtraLarge-HeavyItalic.otf",
+      "New York Extra Large",
+      "Heavy Italic",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-Bold.otf",
+      "SF Compact Text",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkLarge-MediumItalic.otf",
+      "New York Large",
+      "Medium Italic",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-Light.otf",
+      "SF Pro Text",
+      "Light",
+      300,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Rounded-Black.otf",
+      "SF Pro Rounded",
+      "Black",
+      900,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Rounded-Semibold.otf",
+      "SF Compact Rounded",
+      "Semibold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-Semibold.otf",
+      "SF Pro Display",
+      "Semibold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkMedium-SemiboldItalic.otf",
+      "New York Medium",
+      "Semibold Italic",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-BoldItalic.otf",
+      "SF Compact Text",
+      "Bold Italic",
+      700,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkSmall-SemiboldItalic.otf",
+      "New York Small",
+      "Semibold Italic",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Mono-Semibold.otf",
+      "SF Mono",
+      "Semibold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Rounded-Black.otf",
+      "SF Compact Rounded",
+      "Black",
+      900,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-BlackItalic.otf",
+      "SF Pro Text",
+      "Black Italic",
+      900,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-Black.otf",
+      "SF Pro Text",
+      "Black",
+      900,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkMedium-BoldItalic.otf",
+      "New York Medium",
+      "Bold Italic",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Display-Medium.otf",
+      "SF Compact Display",
+      "Medium",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Rounded-Light.otf",
+      "SF Pro Rounded",
+      "Light",
+      300,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-Heavy.otf",
+      "SF Compact Text",
+      "Heavy",
+      900,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-Regular.otf",
+      "SF Pro Text",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-Ultralight.otf",
+      "SF Pro Text",
+      "Ultralight",
+      100,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-Bold.otf",
+      "SF Pro Text",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-ThinItalic.otf",
+      "SF Compact Text",
+      "Thin Italic",
+      300,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Rounded-Bold.otf",
+      "SF Compact Rounded",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-Thin.otf",
+      "SF Pro Text",
+      "Thin",
+      200,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Display-Heavy.otf",
+      "SF Compact Display",
+      "Heavy",
+      900,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Rounded-Thin.otf",
+      "SF Compact Rounded",
+      "Thin",
+      200,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-LightItalic.otf",
+      "SF Compact Text",
+      "Light Italic",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/NewYorkItalic.ttf",
+      ".New York",
+      "Regular Italic",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-MediumItalic.otf",
+      "SF Pro Display",
+      "Medium Italic",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkMedium-MediumItalic.otf",
+      "New York Medium",
+      "Medium Italic",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkLarge-Bold.otf",
+      "New York Large",
+      "Bold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkMedium-Bold.otf",
+      "New York Medium",
+      "Bold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-HeavyItalic.otf",
+      "SF Compact Text",
+      "Heavy Italic",
+      900,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkLarge-Heavy.otf",
+      "New York Large",
+      "Heavy",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkExtraLarge-SemiboldItalic.otf",
+      "New York Extra Large",
+      "Semibold Italic",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-HeavyItalic.otf",
+      "SF Pro Display",
+      "Heavy Italic",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkSmall-Semibold.otf",
+      "New York Small",
+      "Semibold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-Ultralight.otf",
+      "SF Pro Display",
+      "Ultralight",
+      100,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-UltralightItalic.otf",
+      "SF Pro Display",
+      "Ultralight Italic",
+      100,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-LightItalic.otf",
+      "SF Pro Display",
+      "Light Italic",
+      300,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-MediumItalic.otf",
+      "SF Compact Text",
+      "Medium Italic",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Rounded-Thin.otf",
+      "SF Pro Rounded",
+      "Thin",
+      200,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkExtraLarge-Regular.otf",
+      "New York Extra Large",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Mono-SemiboldItalic.otf",
+      "SF Mono",
+      "Semibold Italic",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-Ultralight.otf",
+      "SF Compact Text",
+      "Ultralight",
+      100,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkSmall-RegularItalic.otf",
+      "New York Small",
+      "Regular Italic",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkMedium-Black.otf",
+      "New York Medium",
+      "Black",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-BlackItalic.otf",
+      "SF Compact Text",
+      "Black Italic",
+      900,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-ThinItalic.otf",
+      "SF Pro Text",
+      "Thin Italic",
+      200,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Display-Light.otf",
+      "SF Compact Display",
+      "Light",
+      300,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkLarge-Regular.otf",
+      "New York Large",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkSmall-Heavy.otf",
+      "New York Small",
+      "Heavy",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Mono-Medium.otf",
+      "SF Mono",
+      "Medium",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkLarge-Semibold.otf",
+      "New York Large",
+      "Semibold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-Medium.otf",
+      "SF Compact Text",
+      "Medium",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-BlackItalic.otf",
+      "SF Pro Display",
+      "Black Italic",
+      900,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-Black.otf",
+      "SF Pro Display",
+      "Black",
+      900,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Rounded-Medium.otf",
+      "SF Pro Rounded",
+      "Medium",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkExtraLarge-Black.otf",
+      "New York Extra Large",
+      "Black",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Italic.ttf",
+      "SF Compact",
+      "Black Italic",
+      1000,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-BoldItalic.otf",
+      "SF Pro Text",
+      "Bold Italic",
+      700,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-RegularItalic.otf",
+      "SF Pro Text",
+      "Regular Italic",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkLarge-RegularItalic.otf",
+      "New York Large",
+      "Regular Italic",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-Semibold.otf",
+      "SF Pro Text",
+      "Semibold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Mono-LightItalic.otf",
+      "SF Mono",
+      "Light Italic",
+      300,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-HeavyItalic.otf",
+      "SF Pro Text",
+      "Heavy Italic",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkMedium-Regular.otf",
+      "New York Medium",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-ThinItalic.otf",
+      "SF Pro Display",
+      "Thin Italic",
+      200,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-SemiboldItalic.otf",
+      "SF Compact Text",
+      "Semibold Italic",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-LightItalic.otf",
+      "SF Pro Text",
+      "Light Italic",
+      300,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkMedium-Semibold.otf",
+      "New York Medium",
+      "Semibold",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkLarge-BoldItalic.otf",
+      "New York Large",
+      "Bold Italic",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Mono-HeavyItalic.otf",
+      "SF Mono",
+      "Heavy Italic",
+      900,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkSmall-Regular.otf",
+      "New York Small",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Rounded-Ultralight.otf",
+      "SF Pro Rounded",
+      "Ultralight",
+      100,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-Medium.otf",
+      "SF Pro Text",
+      "Medium",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/NewYorkSmall-MediumItalic.otf",
+      "New York Small",
+      "Medium Italic",
+      500,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Rounded-Heavy.otf",
+      "SF Pro Rounded",
+      "Heavy",
+      800,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-Regular.otf",
+      "SF Compact Text",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Display-BoldItalic.otf",
+      "SF Pro Display",
+      "Bold Italic",
+      700,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Rounded-Bold.otf",
+      "SF Pro Rounded",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Pro-Text-SemiboldItalic.otf",
+      "SF Pro Text",
+      "Semibold Italic",
+      600,
+      5
+    ],
+    [
+      "/Library/Fonts/SF-Compact-Text-Light.otf",
+      "SF Compact Text",
+      "Light",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+      "Apple SD Gothic Neo",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Menlo.ttc",
+      "Menlo",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/STHeiti Medium.ttc",
+      "Heiti TC",
+      "Medium",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Symbol.ttf",
+      "Symbol",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Geneva.ttf",
+      "Geneva",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Hiragino Sans GB.ttc",
+      "Hiragino Sans GB",
+      "W3",
+      300,
+      5
+    ],
+    [
+      "/System/Library/Fonts/LastResort.otf",
+      ".LastResort",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/NotoSerifMyanmar.ttc",
+      "Noto Serif Myanmar Blk",
+      "Regular",
+      900,
+      5
+    ],
+    [
+      "/System/Library/Fonts/HelveticaNeue.ttc",
+      "Helvetica Neue",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFNSMono.ttf",
+      ".SF NS Mono",
+      "Light",
+      295,
+      5
+    ],
+    [
+      "/System/Library/Fonts/\u30d2\u30e9\u30ad\u3099\u30ce\u89d2\u30b3\u3099\u30b7\u30c3\u30af W8.ttc",
+      "Hiragino Sans",
+      "W8",
+      800,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Noteworthy.ttc",
+      "Noteworthy",
+      "Light",
+      300,
+      5
+    ],
+    [
+      "/System/Library/Fonts/NotoSansOriya.ttc",
+      "Noto Sans Oriya",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/\u30d2\u30e9\u30ad\u3099\u30ce\u89d2\u30b3\u3099\u30b7\u30c3\u30af W9.ttc",
+      "Hiragino Sans",
+      "W9",
+      900,
+      5
+    ],
+    [
+      "/System/Library/Fonts/ThonburiUI.ttc",
+      ".ThonburiUI",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFGeorgian.ttf",
+      ".SF Georgian",
+      "Regular",
+      400,
+      1
+    ],
+    [
+      "/System/Library/Fonts/SFHebrew.ttf",
+      ".SF Hebrew",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Optima.ttc",
+      "Optima",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/ZapfDingbats.ttf",
+      "Zapf Dingbats",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFArmenian.ttf",
+      ".SF Armenian",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Apple Braille.ttf",
+      "Apple Braille",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Avenir Next Condensed.ttc",
+      "Avenir Next Condensed",
+      "Bold",
+      700,
+      3
+    ],
+    [
+      "/System/Library/Fonts/LucidaGrande.ttc",
+      "Lucida Grande",
+      "Regular",
+      500,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Courier.ttc",
+      "Courier",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFCompact.ttf",
+      ".SF Compact",
+      "Black",
+      1000,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Apple Braille Outline 6 Dot.ttf",
+      "Apple Braille",
+      "Outline 6 Dot",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/KohinoorTelugu.ttc",
+      "Kohinoor Telugu",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Apple Braille Pinpoint 6 Dot.ttf",
+      "Apple Braille",
+      "Pinpoint 6 Dot",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/MuktaMahee.ttc",
+      "MuktaMahee Regular",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFNSMonoItalic.ttf",
+      ".SF NS Mono",
+      "Light Italic",
+      295,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFNS.ttf",
+      ".SF NS",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFCamera.ttf",
+      ".SF Camera",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Avenir.ttc",
+      "Avenir Book",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Kohinoor.ttc",
+      "Kohinoor Devanagari",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/NotoSansMyanmar.ttc",
+      "Noto Sans Myanmar Blk",
+      "Regular",
+      900,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFArmenianRounded.ttf",
+      ".SF Armenian Rounded",
+      "Regular",
+      400,
+      1
+    ],
+    [
+      "/System/Library/Fonts/\u30d2\u30e9\u30ad\u3099\u30ce\u660e\u671d ProN.ttc",
+      "Hiragino Mincho ProN",
+      "W3",
+      300,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansLepcha-Regular.ttf",
+      "Noto Sans Lepcha",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/AlBayan.ttc",
+      "Al Bayan",
+      "Plain",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Webdings.ttf",
+      "Webdings",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansMandaic-Regular.ttf",
+      "Noto Sans Mandaic",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Rockwell.ttc",
+      "Rockwell",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Zapfino.ttf",
+      "Zapfino",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansCaucasianAlbanian-Regular.ttf",
+      "Noto Sans CaucAlban",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Trebuchet MS Italic.ttf",
+      "Trebuchet MS",
+      "Italic",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansOldHungarian-Regular.ttf",
+      "Noto Sans OldHung",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Georgia.ttf",
+      "Georgia",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Savoye LET.ttc",
+      "Savoye LET",
+      "Plain",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/PTSans.ttc",
+      "PT Sans",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansSaurashtra-Regular.ttf",
+      "Noto Sans Saurashtra",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansMultani-Regular.ttf",
+      "Noto Sans Multani",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansHatran-Regular.ttf",
+      "Noto Sans Hatran",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Verdana Bold.ttf",
+      "Verdana",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Bodoni 72 Smallcaps Book.ttf",
+      "Bodoni 72 Smallcaps",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansInscriptionalPahlavi-Regular.ttf",
+      "Noto Sans InsPahlavi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansHanunoo-Regular.ttf",
+      "Noto Sans Hanunoo",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Times New Roman Bold Italic.ttf",
+      "Times New Roman",
+      "Bold Italic",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/SukhumvitSet.ttc",
+      "Sukhumvit Set",
+      "Thin",
+      250,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Silom.ttf",
+      "Silom",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansBhaiksuki-Regular.ttf",
+      "Noto Sans Bhaiksuki",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansCham-Regular.ttf",
+      "Noto Sans Cham",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansManichaean-Regular.ttf",
+      "Noto Sans Manichaean",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansNKo-Regular.ttf",
+      "Noto Sans NKo",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Verdana Italic.ttf",
+      "Verdana",
+      "Italic",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansKayahLi-Regular.ttf",
+      "Noto Sans Kayah Li",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansOsage-Regular.ttf",
+      "Noto Sans Osage",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Nadeem.ttc",
+      "Nadeem",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansAdlam-Regular.ttf",
+      "Noto Sans Adlam",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/KufiStandardGK.ttc",
+      "KufiStandardGK",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansPahawhHmong-Regular.ttf",
+      "Noto Sans Pahawh Hmong",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Times New Roman Italic.ttf",
+      "Times New Roman",
+      "Italic",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansMro-Regular.ttf",
+      "Noto Sans Mro",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansAvestan-Regular.ttf",
+      "Noto Sans Avestan",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Bradley Hand Bold.ttf",
+      "Bradley Hand",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansMiao-Regular.ttf",
+      "Noto Sans Miao",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Arial Narrow Italic.ttf",
+      "Arial Narrow",
+      "Italic",
+      400,
+      3
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansBassaVah-Regular.ttf",
+      "Noto Sans Bassa Vah",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXGeneralItalic.otf",
+      "STIXGeneral",
+      "Italic",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansSyriac-Regular.ttf",
+      "Noto Sans Syriac",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansMendeKikakui-Regular.ttf",
+      "Noto Sans Mende Kikakui",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Kannada Sangam MN.ttc",
+      "Kannada Sangam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Papyrus.ttc",
+      "Papyrus",
+      "Condensed",
+      400,
+      3
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Seravek.ttc",
+      "Seravek",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
+      "AppleGothic",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Iowan Old Style.ttc",
+      "Iowan Old Style",
+      "Roman",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXTwoText-Italic.ttf",
+      "STIX Two Text",
+      "Italic",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansLydian-Regular.ttf",
+      "Noto Sans Lydian",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf",
+      "DIN Condensed",
+      "Bold",
+      700,
+      3
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansChakma-Regular.ttf",
+      "Noto Sans Chakma",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansNabataean-Regular.ttf",
+      "Noto Sans Nabataean",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Kailasa.ttc",
+      "Kailasa",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Charter.ttc",
+      "Charter",
+      "Roman",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSerifNyiakengPuachueHmong-Regular.ttf",
+      "Noto Serif Hmong Nyiakeng",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Farisi.ttf",
+      "Farisi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+      "Arial",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Trebuchet MS.ttf",
+      "Trebuchet MS",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Mishafi.ttf",
+      "Mishafi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansDuployan-Regular.ttf",
+      "Noto Sans Duployan",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Academy Engraved LET Fonts.ttf",
+      "Academy Engraved LET",
+      "Plain",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansSoraSompeng-Regular.ttf",
+      "Noto Sans SoraSomp",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Marion.ttc",
+      "Marion",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Trattatello.ttf",
+      "Trattatello",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Sinhala MN.ttc",
+      "Sinhala MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansRejang-Regular.ttf",
+      "Noto Sans Rejang",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansUgaritic-Regular.ttf",
+      "Noto Sans Ugaritic",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Corsiva.ttc",
+      "Corsiva Hebrew",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansLycian-Regular.ttf",
+      "Noto Sans Lycian",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/BigCaslon.ttf",
+      "Big Caslon",
+      "Medium",
+      500,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansWarangCiti-Regular.ttf",
+      "Noto Sans WarangCiti",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Courier New Bold.ttf",
+      "Courier New",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NISC18030.ttf",
+      "GB18030 Bitmap",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansHanifiRohingya-Regular.ttf",
+      "Noto Sans HanifiRohg",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansTirhuta-Regular.ttf",
+      "Noto Sans Tirhuta",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Al Nile.ttc",
+      "Al Nile",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXIntUpSmReg.otf",
+      "STIXIntegralsUpSm",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/SuperClarendon.ttc",
+      "Superclarendon",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Baghdad.ttc",
+      "Baghdad",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXGeneral.otf",
+      "STIXGeneral",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Athelas.ttc",
+      "Athelas",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXIntUpDBol.otf",
+      "STIXIntegralsUpD",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/AmericanTypewriter.ttc",
+      "American Typewriter",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Lao Sangam MN.ttf",
+      "Lao Sangam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansTaiLe-Regular.ttf",
+      "Noto Sans Tai Le",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansThaana-Regular.ttf",
+      "Noto Sans Thaana",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Luminari.ttf",
+      "Luminari",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXVar.otf",
+      "STIXVariants",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Malayalam MN.ttc",
+      "Malayalam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXSizOneSymBol.otf",
+      "STIXSizeOneSym",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Muna.ttc",
+      "Muna",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
+      "Times New Roman",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Brush Script.ttf",
+      "Brush Script MT",
+      "Italic",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Bodoni 72 OS.ttc",
+      "Bodoni 72 Oldstyle",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Myanmar MN.ttc",
+      "Myanmar MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansJavanese-Regular.otf",
+      "Noto Sans Javanese",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Georgia Italic.ttf",
+      "Georgia",
+      "Italic",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Courier New Italic.ttf",
+      "Courier New",
+      "Italic",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Telugu MN.ttc",
+      "Telugu MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Myanmar Sangam MN.ttc",
+      "Myanmar Sangam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Chalkduster.ttf",
+      "Chalkduster",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXIntUpSmBol.otf",
+      "STIXIntegralsUpSm",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXIntUpDReg.otf",
+      "STIXIntegralsUpD",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansSundanese-Regular.ttf",
+      "Noto Sans Sundanese",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc",
+      "Devanagari Sangam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Phosphate.ttc",
+      "Phosphate",
+      "Inline",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Apple Chancery.ttf",
+      "Apple Chancery",
+      "Chancery",
+      0,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/AppleMyungjo.ttf",
+      "AppleMyungjo",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXSizOneSymReg.otf",
+      "STIXSizeOneSym",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansOlChiki-Regular.ttf",
+      "Noto Sans Ol Chiki",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansGunjalaGondi-Regular.otf",
+      "Noto Sans Gunjala Gondi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Futura.ttc",
+      "Futura",
+      "Medium",
+      500,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansCarian-Regular.ttf",
+      "Noto Sans Carian",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Copperplate.ttc",
+      "Copperplate",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/PTMono.ttc",
+      "PT Mono",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Thonburi.ttc",
+      "Thonburi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Farah.ttc",
+      "Farah",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansNagMundari-Regular.ttf",
+      "Noto Sans Nag Mundari",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Arial Narrow Bold Italic.ttf",
+      "Arial Narrow",
+      "Bold Italic",
+      700,
+      3
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Malayalam Sangam MN.ttc",
+      "Malayalam Sangam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansModi-Regular.ttf",
+      "Noto Sans Modi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/ChalkboardSE.ttc",
+      "Chalkboard SE",
+      "Light",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/ITFDevanagari.ttc",
+      "ITF Devanagari",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansMeroitic-Regular.ttf",
+      "Noto Sans Meroitic",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Bangla MN.ttc",
+      "Bangla MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXNonUniBol.otf",
+      "STIXNonUnicode",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansPalmyrene-Regular.ttf",
+      "Noto Sans Palmyrene",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansPhagsPa-Regular.ttf",
+      "Noto Sans PhagsPa",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Arial Narrow.ttf",
+      "Arial Narrow",
+      "Regular",
+      400,
+      3
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansSiddham-Regular.otf",
+      "Noto Sans Siddham",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansYi-Regular.ttf",
+      "Noto Sans Yi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Bangla Sangam MN.ttc",
+      "Bangla Sangam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansPsalterPahlavi-Regular.ttf",
+      "Noto Sans PsaPahlavi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Tamil MN.ttc",
+      "Tamil MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansLimbu-Regular.ttf",
+      "Noto Sans Limbu",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansCypriot-Regular.ttf",
+      "Noto Sans Cypriot",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Gurmukhi Sangam MN.ttc",
+      "Gurmukhi Sangam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/GujaratiMT.ttc",
+      "Gujarati MT",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Diwan Kufi.ttc",
+      "Diwan Kufi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansBamum-Regular.ttf",
+      "Noto Sans Bamum",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansLisu-Regular.ttf",
+      "Noto Sans Lisu",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Courier New.ttf",
+      "Courier New",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Wingdings 3.ttf",
+      "Wingdings 3",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansMahajani-Regular.ttf",
+      "Noto Sans Mahajani",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Wingdings 2.ttf",
+      "Wingdings 2",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansGlagolitic-Regular.ttf",
+      "Noto Sans Glagolitic",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Hoefler Text Ornaments.ttf",
+      "Hoefler Text Ornaments",
+      "Ornaments",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Tamil Sangam MN.ttc",
+      "Tamil Sangam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSerifAhom-Regular.ttf",
+      "Noto Serif Ahom",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Bodoni Ornaments.ttf",
+      "Bodoni Ornaments",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansVai-Regular.ttf",
+      "Noto Sans Vai",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansTagbanwa-Regular.ttf",
+      "Noto Sans Tagbanwa",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Cochin.ttc",
+      "Cochin",
+      "Regular",
+      500,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXTwoText.ttf",
+      "STIX Two Text",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Skia.ttf",
+      "Skia",
+      "Regular",
+      5,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansPhoenician-Regular.ttf",
+      "Noto Sans Phoenician",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Trebuchet MS Bold Italic.ttf",
+      "Trebuchet MS",
+      "Bold Italic",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/DevanagariMT.ttc",
+      "Devanagari MT",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Kannada MN.ttc",
+      "Kannada MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXTwoMath.otf",
+      "STIX Two Math",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Beirut.ttc",
+      "Beirut",
+      "Regular",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Impact.ttf",
+      "Impact",
+      "Regular",
+      400,
+      3
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Kokonor.ttf",
+      "Kokonor",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansKaithi-Regular.ttf",
+      "Noto Sans Kaithi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NewPeninimMT.ttc",
+      "New Peninim MT",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXIntUpBol.otf",
+      "STIXIntegralsUp",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSerifBalinese-Regular.ttf",
+      "Noto Serif Balinese",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansTakri-Regular.ttf",
+      "Noto Sans Takri",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansMasaramGondi-Regular.otf",
+      "Noto Sans Masaram Gondi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Gurmukhi MN.ttc",
+      "Gurmukhi MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXSizThreeSymBol.otf",
+      "STIXSizeThreeSym",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansEgyptianHieroglyphs-Regular.ttf",
+      "Noto Sans EgyptHiero",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansSamaritan-Regular.ttf",
+      "Noto Sans Samaritan",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansElbasan-Regular.ttf",
+      "Noto Sans Elbasan",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/PartyLET-plain.ttf",
+      "Party LET",
+      "Plain",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansKharoshthi-Regular.ttf",
+      "Noto Sans Kharoshthi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Tahoma Bold.ttf",
+      "Tahoma",
+      "\u0388\u03bd\u03c4\u03bf\u03bd\u03b1",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Arial.ttf",
+      "Arial",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Diwan Thuluth.ttf",
+      "Diwan Thuluth",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansTagalog-Regular.ttf",
+      "Noto Sans Tagalog",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Ayuthaya.ttf",
+      "Ayuthaya",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXIntUpReg.otf",
+      "STIXIntegralsUp",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Sinhala Sangam MN.ttc",
+      "Sinhala Sangam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Khmer Sangam MN.ttf",
+      "Khmer Sangam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/PTSerif.ttc",
+      "PT Serif",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXSizThreeSymReg.otf",
+      "STIXSizeThreeSym",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/SnellRoundhand.ttc",
+      "Snell Roundhand",
+      "Regular",
+      500,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansSunuwar-Regular.otf",
+      "Noto Sans Sunuwar",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansSharada-Regular.ttf",
+      "Noto Sans Sharada",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Chalkboard.ttc",
+      "Chalkboard",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/KefaIII.ttf",
+      "Kefa III",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansKhojki-Regular.ttf",
+      "Noto Sans Khojki",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Bodoni 72.ttc",
+      "Bodoni 72",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansNewTaiLue-Regular.ttf",
+      "Noto Sans NewTaiLue",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansInscriptionalParthian-Regular.ttf",
+      "Noto Sans InsParthi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXNonUni.otf",
+      "STIXNonUnicode",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Mshtakan.ttc",
+      "Mshtakan",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Trebuchet MS Bold.ttf",
+      "Trebuchet MS",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansBuhid-Regular.ttf",
+      "Noto Sans Buhid",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Lao MN.ttc",
+      "Lao MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Sana.ttc",
+      "Sana",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Arial Black.ttf",
+      "Arial Black",
+      "Regular",
+      900,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Baskerville.ttc",
+      "Baskerville",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Courier New Bold Italic.ttf",
+      "Courier New",
+      "Bold Italic",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Comic Sans MS.ttf",
+      "Comic Sans MS",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansKhudawadi-Regular.ttf",
+      "Noto Sans Khudawadi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/InaiMathi-MN.ttc",
+      "InaiMathi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSerifYezidi-Regular.otf",
+      "Noto Serif Yezidi",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansBuginese-Regular.ttf",
+      "Noto Sans Buginese",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Telugu Sangam MN.ttc",
+      "Telugu Sangam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Hoefler Text.ttc",
+      "Hoefler Text",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansLinearB-Regular.ttf",
+      "Noto Sans Linear B",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf",
+      "DIN Alternate",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Wingdings.ttf",
+      "Wingdings",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansNewa-Regular.ttf",
+      "Noto Sans Newa",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Sathu.ttf",
+      "Sathu",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Gujarati Sangam MN.ttc",
+      "Gujarati Sangam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansSylotiNagri-Regular.ttf",
+      "Noto Sans Syloti Nagri",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf",
+      "Arial",
+      "Bold Italic",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXSizTwoSymBol.otf",
+      "STIXSizeTwoSym",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Galvji.ttc",
+      "Galvji",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansOldPersian-Regular.ttf",
+      "Noto Sans OldPersian",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Tahoma.ttf",
+      "Tahoma",
+      "\u039a\u03b1\u03bd\u03bf\u03bd\u03b9\u03ba\u03ac",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/EuphemiaCAS.ttc",
+      "Euphemia UCAS",
+      "Normal",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/PlantagenetCherokee.ttf",
+      "Plantagenet Cherokee",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Didot.ttc",
+      "Didot",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Georgia Bold.ttf",
+      "Georgia",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansLinearA-Regular.ttf",
+      "Noto Sans Linear A",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXIntSmReg.otf",
+      "STIXIntegralsSm",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXNonUniIta.otf",
+      "STIXNonUnicode",
+      "Italic",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXSizFourSymReg.otf",
+      "STIXSizeFourSym",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Verdana Bold Italic.ttf",
+      "Verdana",
+      "Bold Italic",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Microsoft Sans Serif.ttf",
+      "Microsoft Sans Serif",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansCuneiform-Regular.ttf",
+      "Noto Sans Cuneiform",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Georgia Bold Italic.ttf",
+      "Georgia",
+      "Bold Italic",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansBatak-Regular.ttf",
+      "Noto Sans Batak",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Arial Rounded Bold.ttf",
+      "Arial Rounded MT Bold",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf",
+      "Times New Roman",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXSizTwoSymReg.otf",
+      "STIXSizeTwoSym",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Khmer MN.ttc",
+      "Khmer MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansWancho-Regular.ttf",
+      "Noto Sans Wancho",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXGeneralBolIta.otf",
+      "STIXGeneral",
+      "Bold Italic",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Krungthep.ttf",
+      "Krungthep",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansOldSouthArabian-Regular.ttf",
+      "Noto Sans OldSouArab",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Oriya MN.ttc",
+      "Oriya MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXSizFourSymBol.otf",
+      "STIXSizeFourSym",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXIntSmBol.otf",
+      "STIXIntegralsSm",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansPauCinHau-Regular.ttf",
+      "Noto Sans PauCinHau",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansMarchen-Regular.ttf",
+      "Noto Sans Marchen",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansOldItalic-Regular.ttf",
+      "Noto Sans Old Italic",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansGothic-Regular.ttf",
+      "Noto Sans Gothic",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Gurmukhi.ttf",
+      "Gurmukhi MT",
+      "Regular",
+      500,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Al Tarikh.ttc",
+      "Al Tarikh",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXNonUniBolIta.otf",
+      "STIXNonUnicode",
+      "Bold Italic",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Raanana.ttc",
+      "Raanana",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Andale Mono.ttf",
+      "Andale Mono",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/GillSans.ttc",
+      "Gill Sans",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Mishafi Gold.ttf",
+      "Mishafi Gold",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Herculanum.ttf",
+      "Herculanum",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansTaiViet-Regular.ttf",
+      "Noto Sans Tai Viet",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Damascus.ttc",
+      "Damascus",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Waseem.ttc",
+      "Waseem",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansImperialAramaic-Regular.ttf",
+      "Noto Sans ImpAramaic",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXIntDReg.otf",
+      "STIXIntegralsD",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/PTSerifCaption.ttc",
+      "PT Serif Caption",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXVarBol.otf",
+      "STIXVariants",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Comic Sans MS Bold.ttf",
+      "Comic Sans MS",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansCoptic-Regular.ttf",
+      "Noto Sans Coptic",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXSizFiveSymReg.otf",
+      "STIXSizeFiveSym",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Arial Italic.ttf",
+      "Arial",
+      "Italic",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansTifinagh-Regular.otf",
+      "Noto Sans Tifinagh",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansOldTurkic-Regular.ttf",
+      "Noto Sans Old Turkic",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/SignPainter.ttc",
+      "SignPainter-HouseScript",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Oriya Sangam MN.ttc",
+      "Oriya Sangam MN",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXGeneralBol.otf",
+      "STIXGeneral",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansMongolian-Regular.ttf",
+      "Noto Sans Mongolian",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Verdana.ttf",
+      "Verdana",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Shree714.ttc",
+      "Shree Devanagari 714",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansOldPermic-Regular.ttf",
+      "Noto Sans Old Permic",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/STIXIntDBol.otf",
+      "STIXIntegralsD",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Songti.ttc",
+      "Songti SC",
+      "Black",
+      900,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansTaiTham-Regular.ttf",
+      "Noto Sans Tai Tham",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansMeeteiMayek-Regular.ttf",
+      "Noto Sans MeeteiMayek",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansOldNorthArabian-Regular.ttf",
+      "Noto Sans OldNorArab",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/DecoTypeNaskh.ttc",
+      "DecoType Naskh",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/NotoSansOsmanya-Regular.ttf",
+      "Noto Sans Osmanya",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Supplemental/Arial Narrow Bold.ttf",
+      "Arial Narrow",
+      "Bold",
+      700,
+      3
+    ],
+    [
+      "/System/Library/Fonts/Avenir Next.ttc",
+      "Avenir Next",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/KohinoorGujarati.ttc",
+      "Kohinoor Gujarati",
+      "Bold",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/AquaKana.ttc",
+      ".Aqua Kana",
+      "Regular",
+      300,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Palatino.ttc",
+      "Palatino",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Monaco.ttf",
+      "Monaco",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Apple Symbols.ttf",
+      "Apple Symbols",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/NotoNastaliq.ttc",
+      "Noto Nastaliq Urdu",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/STHeiti Light.ttc",
+      "Heiti TC",
+      "Light",
+      300,
+      5
+    ],
+    [
+      "/System/Library/Fonts/GeezaPro.ttc",
+      "Geeza Pro",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFCompactItalic.ttf",
+      ".SF Compact",
+      "Black Italic",
+      1000,
+      5
+    ],
+    [
+      "/System/Library/Fonts/\u30d2\u30e9\u30ad\u3099\u30ce\u89d2\u30b3\u3099\u30b7\u30c3\u30af W7.ttc",
+      "Hiragino Sans",
+      "W7",
+      700,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Times.ttc",
+      "Times",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/ADTNumeric.ttc",
+      ".SF Numeric",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/\u30d2\u30e9\u30ad\u3099\u30ce\u4e38\u30b3\u3099 ProN W4.ttc",
+      "Hiragino Maru Gothic Pro",
+      "W4",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/\u30d2\u30e9\u30ad\u3099\u30ce\u89d2\u30b3\u3099\u30b7\u30c3\u30af W6.ttc",
+      "Hiragino Sans",
+      "W6",
+      600,
+      5
+    ],
+    [
+      "/System/Library/Fonts/\u30d2\u30e9\u30ad\u3099\u30ce\u89d2\u30b3\u3099\u30b7\u30c3\u30af W4.ttc",
+      "Hiragino Sans",
+      "W4",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/NotoSansKannada.ttc",
+      "Noto Sans Kannada Thin",
+      "Regular",
+      100,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFArabic.ttf",
+      ".SF Arabic",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFNSRounded.ttf",
+      ".SF NS Rounded",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/\u30d2\u30e9\u30ad\u3099\u30ce\u89d2\u30b3\u3099\u30b7\u30c3\u30af W5.ttc",
+      "Hiragino Sans",
+      "W5",
+      500,
+      5
+    ],
+    [
+      "/System/Library/Fonts/CJKSymbolsFallback.ttc",
+      ".CJK Symbols Fallback HK",
+      "Regular",
+      542,
+      5
+    ],
+    [
+      "/System/Library/Fonts/DecoTypeNastaleeqUrdu.ttc",
+      ".DecoType Nastaleeq Urdu UI",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/MarkerFelt.ttc",
+      "Marker Felt",
+      "Thin",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Apple Braille Pinpoint 8 Dot.ttf",
+      "Apple Braille",
+      "Pinpoint 8 Dot",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Keyboard.ttf",
+      ".Keyboard",
+      "Regular",
+      100,
+      5
+    ],
+    [
+      "/System/Library/Fonts/\u30d2\u30e9\u30ad\u3099\u30ce\u89d2\u30b3\u3099\u30b7\u30c3\u30af W1.ttc",
+      "Hiragino Sans",
+      "W1",
+      200,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFIndia.ttc",
+      ".SF Bangla",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFGeorgianRounded.ttf",
+      ".SF Georgian Rounded",
+      "Regular",
+      400,
+      1
+    ],
+    [
+      "/System/Library/Fonts/SFCompactRounded.ttf",
+      ".SF Compact Rounded",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/ArialHB.ttc",
+      "Arial Hebrew",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Apple Braille Outline 8 Dot.ttf",
+      "Apple Braille",
+      "Outline 8 Dot",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/\u30d2\u30e9\u30ad\u3099\u30ce\u89d2\u30b3\u3099\u30b7\u30c3\u30af W0.ttc",
+      "Hiragino Sans",
+      "W0",
+      100,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Apple Color Emoji.ttc",
+      "Apple Color Emoji",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/\u30d2\u30e9\u30ad\u3099\u30ce\u89d2\u30b3\u3099\u30b7\u30c3\u30af W2.ttc",
+      "Hiragino Sans",
+      "W2",
+      250,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFNSItalic.ttf",
+      ".SF NS",
+      "Regular Italic",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/Helvetica.ttc",
+      "Helvetica",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/KohinoorBangla.ttc",
+      "Kohinoor Bangla",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFArabicRounded.ttf",
+      ".SF Arabic Rounded",
+      "Regular",
+      400,
+      5
+    ],
+    [
+      "/System/Library/Fonts/NotoSansArmenian.ttc",
+      "Noto Sans Armenian Blk",
+      "Regular",
+      900,
+      5
+    ],
+    [
+      "/System/Library/Fonts/\u30d2\u30e9\u30ad\u3099\u30ce\u89d2\u30b3\u3099\u30b7\u30c3\u30af W3.ttc",
+      "Hiragino Sans",
+      "W3",
+      300,
+      5
+    ],
+    [
+      "/System/Library/Fonts/SFHebrewRounded.ttf",
+      ".SF Hebrew Rounded",
+      "Regular",
+      400,
+      5
+    ]
+  ]
+}

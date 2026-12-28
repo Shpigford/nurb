@@ -1212,4 +1212,4 @@ def test_the_arm_lies_in_the_groove_that_was_cut_for_it():
         arm = wiring_arm.Arm(servo, [("lid", lid)], (0, 0, 1), "two sides", over)
         low, high = arm.arm()[0][1].bounds
         assert high[1] - low[1] > 30 > 8 > high[0] - low[0] and abs(arm.high) < 1.5, (over, low, high)
-        assert arm.through and arm.points([("lid", lid)]) is None
+        assert arm.through and arm.points([("lid", lid)], (0.7, -0.75, 0.6)) is None
