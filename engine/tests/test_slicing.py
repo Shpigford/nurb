@@ -1451,3 +1451,20 @@ def test_a_piece_the_slicer_left_out_gives_no_weight(tmp_path):
     assert slice_with({}) == 18.28
     with pytest.raises(slicing.Unavailable, match="every piece"):
         slice_with({}, counted=True)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS asks")
+@pytest.mark.parametrize("does, stuck", [("time.sleep(60)", True), ("end = time.time() + 3\nwhile time.time() < end: pass", False)])
+def test_a_slicer_that_only_waits_is_ended_and_one_at_work_is_not(tmp_path, monkeypatch, does, stuck):
+    """After a crash macOS asks a slicer about its old windows, where nobody sees it, and it waits for good."""
+    import time
+
+    monkeypatch.setattr(slicing, "IDLE", 0.7)
+    began, out = time.monotonic(), tmp_path / "a (1)"
+    command = [sys.executable, "-c", f"import time\n{does}", "--outputdir", str(out)]
+    if not stuck:
+        assert slicing._start(command, "/Applications/BambuStudio.app/Contents/MacOS/BambuStudio", out, 30).returncode == 0
+        return
+    with pytest.raises(slicing.Unavailable, match="Open Bambu Studio once, answer its question, then print again$"):
+        slicing._start(command, "/Applications/BambuStudio.app/Contents/MacOS/BambuStudio", out, 30)
+    assert time.monotonic() - began < 15
