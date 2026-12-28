@@ -63,7 +63,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   /** Works the steps out again, and gives new `steps`. */
   onRetry: () => void
   /** What a step shows under its title and its button at the right, in place of pictures and Next. */
-  own?: (step: ShownStep, next: () => void, button: Ref<HTMLButtonElement>, picture: ReactNode) => { body: ReactNode; button?: ReactNode } | null
+  own?: (step: ShownStep, next: () => void, button: Ref<HTMLButtonElement>, picture: ReactNode) => { body: ReactNode; button?: ReactNode; /** Something comes before the step: this in place of its own words, its checks and Back. */ first?: { title: string; more: string; back?: ReactNode } } | null
   className?: string
 }) {
   const dark = useIsDark()
@@ -163,6 +163,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   const shown = step.check ? step.pictures.slice(checking?.look ?? 0).slice(0, 1) : step.pictures
   const several = shown.length > 1
   const mine = own?.(step, () => go(1), next, step.pictures[0] && <Picture key={`${version.current.n}:${step.pictures[0].url}`} src={picture(step.pictures[0].url)} alt={step.text} failed={failed} onError={onLost} />)
+  const first = mine?.first
   return (
     <section
       ref={panel}
@@ -179,12 +180,12 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           </div>
         ) : (
           <p role="status" className="text-[20px] leading-[26px] font-semibold text-pretty text-ink">
-            {numbered ? `${step.heading}. ` : ""}{step.text}
+            {numbered ? `${step.heading}. ` : ""}{first?.title ?? step.text}
           </p>
         )}
-        {step.more ? <p className="-mt-2.5 text-[13px] leading-[18px] text-pretty text-ink-soft">{step.more}</p> : null}
+        {(first?.more ?? step.more) ? <p className="-mt-2.5 text-[13px] leading-[18px] text-pretty text-ink-soft">{first?.more ?? step.more}</p> : null}
         {way.on ? <p role="note" className="-mt-2 text-[14px] leading-5 font-semibold text-pretty text-ink">Take the USB cable out before you touch a wire or a plug.</p> : null}
-        {step.use ? (
+        {step.use && !first ? (
           <p className="-mt-2 text-[14px] leading-5 text-ink">
             <span className="text-muted">Use</span>&ensp;{step.use}
           </p>
@@ -203,7 +204,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
             </Button>
           </div>
         ) : null}
-        {step.hardware.length ? (
+        {step.hardware.length && !first ? (
           <ul aria-label="For this step" className="flex flex-wrap gap-x-6 gap-y-2">
             {step.hardware.map((item) => (
               <li key={item.name} className="flex items-center gap-2 text-[13px] leading-[18px] text-ink-soft">
@@ -265,7 +266,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           ))}
         </div>
         )}
-        {step.notes ? (
+        {step.notes && !first ? (
           <dl className="flex shrink-0 flex-col gap-3">
             {step.notes.map(({ title, text }) => (
               <div key={title}>
@@ -275,7 +276,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
             ))}
           </dl>
         ) : null}
-        {checking ? (
+        {checking && !first ? (
           <div className="flex shrink-0 flex-col gap-3 pb-2">
             {step.check?.test === "feel" ? <div className="h-[78px]">{checking.readings.length ? <Readings values={checking.readings} words={checking.fault ? undefined : step.check.wet} done={checking.done} /> : null}</div> : null}
             <div role="status" className="flex min-h-[52px] flex-col items-center gap-1 text-center">
@@ -309,11 +310,11 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
         ) : null}
       </div>
       <footer className="flex h-14 shrink-0 items-center justify-between border-t border-line-soft px-3">
-        {trying?.phase === "asked" ? (
+        {first?.back ?? (trying?.phase === "asked" ? (
           <SilentButton trying={trying} onSilent={() => onFault?.(trying.wires ?? step.check?.wires ?? [])} />
         ) : (
           <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
-        )}
+        ))}
         <span className="text-label font-normal text-muted tabular-nums">{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
         {mine?.button ? mine.button : trying && motor ? (
           <MotorButton ref={next} trying={trying} motor={motor} onHums={() => onStep(at + 1)} />

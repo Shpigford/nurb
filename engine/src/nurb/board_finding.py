@@ -39,6 +39,7 @@ class Port:
     usb: tuple  # (vendor, product)
     serial: str
     product: str = ""
+    still: bool = False  # opened without moving the lines that restart a board (board_which.py)
 
 
 @dataclass(frozen=True)
