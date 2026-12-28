@@ -137,7 +137,8 @@
     { "section": "act", "name": "Use a board or sensor nurb has never seen", "line": "Say what’s printed on it or send a photo, and nurb looks it up on the web.", "topic": "electronics-new", "words": ["hobby electronics", "no idea what it is", "found this", "old board", "lying around", "sensor", "microcontroller"] },
     { "section": "act", "name": "Use a sensor or screen you have", "line": "Say the name printed on it. nurb knows how to talk to hundreds of them.", "topic": "electronics-drivers", "words": ["hobby electronics", "driver", "sensor board", "display", "led strip", "bme280"] },
     { "section": "act", "name": "A case for the boards", "line": "Room for each plug, and a look inside before you print.", "topic": "electronics-case", "words": ["hobby electronics", "see-through", "inside"] },
-    { "section": "act", "name": "One wire at a time", "line": "Every wire in its own picture, with the names printed on your board.", "topic": "part-faces", "words": ["hobby electronics", "wiring", "soldering", "breadboard"] },
+    { "section": "act", "name": "One wire at a time", "line": "Every wire in its own picture, with the names printed on your board.", "topic": "part-faces", "words": ["hobby electronics", "wiring"] },
+    { "section": "act", "name": "Solder it, or use a breadboard", "line": "Each joint in its own picture. Say so if you’d rather not solder.", "topic": "soldering", "words": ["hobby electronics", "soldering", "solder", "breadboard", "wires"] },
     { "section": "act", "name": "The code on the board", "line": "Written for your wires, and put on with one button.", "topic": "live-board", "words": ["hobby electronics", "code", "program", "pico", "microcontroller", "sensors"] }
   ]
 }
