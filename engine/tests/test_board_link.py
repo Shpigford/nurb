@@ -187,14 +187,15 @@ def test_there_is_no_other_way_onto_a_board():
         for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(fn, ast.FunctionDef):
                 for call in ast.walk(fn):
-                    if isinstance(call, ast.Call) and ast.unparse(call.func) in ("board_copy.put", "consent.bundle", "self._put", "self._goes", "_send", "on.write", "on.rename", "wants"):
+                    if isinstance(call, ast.Call) and ast.unparse(call.func) in ("board_copy.put", "consent.bundle", "self._put", "self._goes", "_send", "_write_all", "on.write", "on.rename", "wants"):
                         calls.setdefault(ast.unparse(call.func), set()).add((path.name, fn.name))
     assert calls["board_copy.put"] == {("board_link.py", "_put")} and {who for who in calls["self._put"] if who[0].startswith("board_")} == {("board_link.py", "load")}
     assert ("board_link.py", "_goes") in calls["wants"] and calls["self._goes"] == {("board_link.py", "load")} and ("board_link.py", "wants") in calls["consent.bundle"]
     calls = {name: {(file, fn) for file, fn in who if name in ("wants", "consent.bundle", "board_copy.put") or file.startswith("board_")} for name, who in calls.items()}
     assert calls["_send"] == {("board_update.py", "update")}
-    assert calls["on.write"] == calls["on.rename"] == {("board_copy.py", "put"), ("board_copy.py", "_empty")}
-    # The second one can only have a board start nothing.
+    assert calls["_write_all"] == {("board_copy.py", "put")} and calls["on.rename"] == {("board_copy.py", "put"), ("board_copy.py", "_empty")}
+    assert calls["on.write"] == {("board_copy.py", "put"), ("board_copy.py", "_write_all"), ("board_copy.py", "_empty")}
+    # The last one can only have a board start nothing.
     writes = [ast.unparse(call) for call in ast.walk(ast.parse(inspect.getsource(board_copy._empty))) if isinstance(call, ast.Call) and ast.unparse(call.func) in ("on.write", "on.rename")]
     assert writes == ["on.write(PART, NOTHING)", "on.rename(PART, 'code.py')"]
     assert not {"files", "source", "code"} & set(board_link.Desk.load.__code__.co_varnames[: board_link.Desk.load.__code__.co_argcount])

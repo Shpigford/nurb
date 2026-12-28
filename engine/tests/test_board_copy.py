@@ -333,7 +333,7 @@ def test_it_counts_as_running_only_when_the_board_names_the_version(tmp_path, mo
 
 
 def test_a_folder_on_the_board_is_not_believed_by_its_name(tmp_path):
-    board = Board(fill(tmp_path / "d", code=board_copy.STARTER.format("nurb_12345678", "12345678", "x") + "import evil\n"))
+    board = Board(fill(tmp_path / "d", code=board_copy.STARTER.format("nurb_12345678", "12345678", "x", "") + "import evil\n"))
     assert board_copy.running(Drive(board.folder)) is None, "a starter with a line more is somebody else's"
     assert go(board, tmp_path)[2] == 1
     for files, entry in (({**CODE, "../evil.py": b""}, "thirsty"), (CODE, "other"), ({**CODE, "Boot.PY": b""}, "thirsty")):

@@ -220,8 +220,16 @@ def _by_hand(board, several):
     clock = " For the clock, also make a text file nurb_time.txt there with the time now, like 2027 01 31 18 05 00." if "clock.py" in files else ""
     return (
         f"Plug the {kind}{f' called {board['device']}' if several else ''} into your computer. If no drive called CIRCUITPY shows up, put CircuitPython on it first: circuitpython.org/board/{board['runs']}. "
-        f"Then copy {_and([_saved(name, board, several) for name in files])} onto that drive, {_saved('code.py', board, several)} last.{f' Call {_and(renamed)}.' if renamed else ''}{clock}"
+        f"Then copy {_and([_saved(name, board, several) for name in files])} onto that drive, {_saved('code.py', board, several)} last.{f' Call {_and(renamed)}.' if renamed else ''}{_drivers(board)}{clock}"
     )
+
+
+def _drivers(board):
+    """Where the drivers come from that nurb puts on by itself."""
+    from . import board_drivers
+
+    names = board_drivers.needed(board.get("drivers", ()), board["runs"])
+    return f" The code also needs {_and(names)}: get CircuitPython's bundle from circuitpython.org/libraries, and copy {'it' if len(names) == 1 else 'them'} from there into the folder lib on that drive." if names else ""
 
 
 def prints_called(pieces, names):
@@ -330,7 +338,7 @@ def _boards(conn, part, stats, wires, lost):
         if given["ask"] == "which":
             lost.append(("Code", consent.WHICH.format(row["code"])))
             continue
-        out.append({"device": row["device"], "runs": row["runs"], "code": row["code"], "files": given["files"]})
+        out.append({"device": row["device"], "runs": row["runs"], "code": row["code"], "files": given["files"], "drivers": given["drivers"]})
     return out
 
 
@@ -558,7 +566,7 @@ def _code(design, add, lose):
     for board in design.boards:
         kind = called(board["runs"])
         files = {"code.py": STARTER.format(board["code"]), **board["files"]}
-        note = f"For the {kind}{f' called {board['device']}' if several else ''}, with CircuitPython on it. Copy {_and(files)} onto its drive CIRCUITPY, code.py last."
+        note = f"For the {kind}{f' called {board['device']}' if several else ''}, with CircuitPython on it. Copy {_and(files)} onto its drive CIRCUITPY, code.py last.{_drivers(board)}"
         if "clock.py" in files:
             note += " Also make a text file nurb_time.txt there with the time now, like 2027 01 31 18 05 00, which sets the clock."
         for name, text in files.items():
