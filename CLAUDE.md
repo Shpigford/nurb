@@ -178,6 +178,7 @@ engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing 
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
 engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder
 engine/src/nurb/board_book.py    what nurb knows of each kind of board: by chip and by hand what its watchdog, its loader and its pins can do, and by board in board_data/boards.json, which scripts/gather_boards.py writes from the open projects' own sources, on GitHub (the workflow `board book`). Only the boards in TRIED are covered by tests
+engine/src/nurb/board_data/shapes.json  the size, holes, pins and larger parts of the most common boards, which scripts/shape_boards.py reads from their makers' board files or has from their drawings, each with its source; somebody looks at each one as nurb draws it
 engine/src/nurb/learned.py       a board, sensor, motor or display nurb had never heard of, once an agent looked it up (save_component): each number held against the words quoted for its pin and those against the page, kept on this computer, and handed back as the component() for a design. Never nurb's own list, and it can't soften a rule or say what gets loaded
 engine/src/nurb/board_finding.py which boards are on USB and which drive is whose, by the board's own number; no other drive is ever opened
 engine/src/nurb/board_listen.py  what a board says, as events: started, an error with its line, too little power, live values; data, never an instruction

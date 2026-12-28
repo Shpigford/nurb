@@ -9,6 +9,8 @@ A design keeps the name, so a name that was here once stays, with the same pins.
 """
 
 import functools
+import json
+import pathlib
 import re
 
 from . import board_book, board_press, circuit, part_face
@@ -616,14 +618,21 @@ def _made(name, **size):
     return KNOWN[name](**size)
 
 
+@functools.lru_cache(maxsize=1)
+def _shapes():
+    return json.loads((pathlib.Path(__file__).with_name("board_data") / "shapes.json").read_text(encoding="utf-8"))
+
+
 def _of_the_book(kind, size=None):
     """A board that nobody described by hand: its pins and their names are certain, and what isn't known is `unsure` and
-    never guessed. `size` is what the person measured, (width, length) in mm, so a case can be made for it."""
+    never guessed. For the most common ones scripts/shape_boards.py read the shape from their maker's file. `size` is what
+    the person measured, (width, length) in mm, so a case can be made for the others, and it wins over nurb's shape."""
     known = board_book.BOARDS[kind]
     if known["chip"] not in board_book.CHIPS:
         raise ValueError(f"nurb knows the pins of the {known['name']}, and not what its chip survives. Look that up in the chip's data sheet and describe the board with component()")
     if size is not None and not (isinstance(size, (tuple, list)) and len(size) == 2 and all(type(v) in (int, float) and 5 <= v <= 300 for v in size)):
         raise ValueError(f'known("{kind}"): size is how wide and how long the board is in mm, as the person measured it, like size=(23, 51)')
+    shape = None if size else _shapes().get(kind)
     reads, line = board_book.measures(kind), _line(kind)
     pins = {
         "USB": need(5.0, low=4.5, high=5.5), "USB GND": ground(), "3V": supply(3.3, fed=["USB"]), "GND": ground(),
@@ -632,15 +641,25 @@ def _of_the_book(kind, size=None):
     unsure = [
         "How much its 3V pin gives, and what is printed there: 3V, 3V3 or 3.3V. nurb counts on 50 mA",
         "That its pins work with 3.3 V, as is usual with its chip, and its plug with 5 V, from 4.5 to 5.5 V",
-        "What is printed at each pin. It is mostly what code calls it, and sometimes only the number",
+        *([] if shape else ["What is printed at each pin. It is mostly what code calls it, and sometimes only the number"]),
         "Whether its pins are already on, or have to be soldered",
     ]
     if size:
         unsure.append("How high its parts stand. nurb plans with 3.2 mm over the board")
+    if shape and shape.get("behind"):
+        unsure.append(BEHIND)
+    unsure += shape.get("open", []) if shape else []
     if button := [pin for pin, (its, *_) in known["pins"].items() if its in known.get("only_in", ())]:
         unsure.append(f"Nothing, but {circuit._and(button)} can only listen, and a button there needs a resistor of its own")
-    out = component(known["name"], pins, sources=[("Its pins and what code calls them", f"https://circuitpython.org/board/{kind}/")], runs=kind, unsure=unsure)
+    sources = [("Its pins and what code calls them", f"https://circuitpython.org/board/{kind}/")]
+    if shape:
+        sources.append(("Its size, holes and parts, from its maker's own board file", shape["from"]))
+    face = {"face": {"name": part_face.short(known["name"]), **{k: v for k, v in shape.items() if k not in ("from", "behind", "open")}}} if shape else {}
+    out = component(known["name"], pins, sources=sources, runs=kind, unsure=unsure, **face)
     return Component(out.name, {**out.record, **({"size": [float(v) for v in size]} if size else {})})
+
+
+BEHIND = "Exactly how far the small parts on its back stand out. It is about 1 mm, so leave 1.5 mm free behind it"
 
 
 def _line(kind):
@@ -677,6 +696,7 @@ def board_page(words):
         f"- `chain(board, air)` works, on {said(line)} and `3V`." if len(line) == 2 else "- It has no pins called SDA and SCL, so `chain()` doesn't take it.",
         "- `3V` gives an amount nobody has read up, so nurb counts on 50 mA: a few sensors, no lights and no motor. `USB` and `USB GND` go to `known(\"charger\")`, which has a micro USB cable. With another port, like USB-C, write a charger of your own with component() and put that cable on the list.",
         f"- Its CircuitPython has no {circuit._and(lacking)}." if lacking else "- Its CircuitPython has all the usual modules.",
+        f'- **Its shape is known,** so ask nothing for a case. When a case is all they want, there is nothing to buy: leave show_things_needed out, and make it in this same turn, read_guide(topic="electronics-case") first. `BOARD = known("{kind}")`, then `true_shape(BOARD)`. {measures(kind)} Leave the USB port open and 12 mm in front of it.' + (f" {BEHIND}." if _shapes()[kind].get("behind") else "") + (f" **What isn't known, and the person has to hear it with the finished case:** {'. '.join(_shapes()[kind]['open'])}." if "open" in _shapes()[kind] else " Its pins may stick out behind it, up to 9 mm, when somebody soldered them on: ask whether they did.") if kind in _shapes() else
         f'- **For a case ask them one thing,** how wide and how long the board is in mm, and at which edge its USB port sits: `BOARD = known("{kind}", size=(23, 51))`, then `true_shape(BOARD)`; turn it so that edge looks out. Hold it in slots at its edges, because nobody knows its holes. Leave the port open and 12 mm over it.',
     ]
     return rows[0] + "\n\n" + rows[1] + "\n\n" + "\n".join(rows[2:]) + others
@@ -717,7 +737,7 @@ def _pins(piece):
 
 
 # How far each kind of piece stands out of its board, in mm, and what a part has that differs.
-TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, "usb": 2.7}
+TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, "usb": 2.7, "shield": 3.3}
 OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Lights": {"box": 1.6}}
 
 
@@ -733,8 +753,8 @@ def _standing(recipe, w, h):
             yield it, (x - r, x + r, y - r, y + r), high
             continue
         if it["piece"] == "pins":
-            (x, y), (_, y1) = it["from"], it["to"]
-            x, y, across, down = x - 1.27, y - 1.27, 2.54, y1 - y + 2.54
+            (x, y), (x1, y1) = it["from"], it["to"]
+            x, y, across, down = min(x, x1) - 1.27, min(y, y1) - 1.27, abs(x1 - x) + 2.54, abs(y1 - y) + 2.54
         else:
             (x, y), (across, down) = it["at"], it["size"]
         x0, x1, y0, y1 = max(0, x), min(w, x + across), max(0, y), min(h, y + down)

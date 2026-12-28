@@ -233,10 +233,14 @@ def by_line(kind):
     return known.get("install") == "esp" and known["carry"] == "serial" and "python" in known
 
 
+# What people call a board that its own name doesn't say.
+ALSO = {"sunton_esp32_2432S028": "2432S028R ESP32-2432S028R cheap yellow display CYD 2.8 inch touch screen"}
+
+
 def find(asked_for):
     """[id] of up to five boards that somebody can mean by these words, the likeliest first: by name, maker and id. A word few boards have says the most."""
     asked, rank = words(asked_for), []
-    every = [(kind, words(known["name"]), words(f"{known['name']} {known['maker'] or ''} {kind}")) for kind, known in BOARDS.items()]
+    every = [(kind, words(known["name"]), words(f"{known['name']} {known['maker'] or ''} {kind} {ALSO.get(kind, '')}")) for kind, known in BOARDS.items()]
     says = {}
     for word in asked:
         fits = [kind for kind, _, its in every if any(one == word or len(word) > 3 and one.startswith(word) for one in its)]
