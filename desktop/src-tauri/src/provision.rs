@@ -581,6 +581,19 @@ pub fn wrong_mac(launcher: tauri::State<Launcher>) -> bool {
     crate::translated() && launcher.paths().is_some_and(|paths| never_set_up(&read_stamp(paths)))
 }
 
+/// Whether GitHub can be reached, where most of what setup downloads comes from. The page's rules
+/// don't let it ask any site itself.
+#[tauri::command]
+pub async fn online() -> bool {
+    tauri::async_runtime::spawn_blocking(|| {
+        use std::net::{TcpStream, ToSocketAddrs};
+        let mut found = ("github.com", 443).to_socket_addrs().into_iter().flatten();
+        found.any(|address| TcpStream::connect_timeout(&address, Duration::from_secs(4)).is_ok())
+    })
+    .await
+    .unwrap_or(false)
+}
+
 /// The chat runtime is the last thing setup installs, so without it nobody has used this nurb yet.
 fn never_set_up(stamp: &Stamp) -> bool {
     stamp.node.is_empty()

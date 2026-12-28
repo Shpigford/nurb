@@ -702,6 +702,7 @@ pub fn run() {
             own_model::own_model_save,
             provision::provision_status,
             provision::wrong_mac,
+            provision::online,
             provision::parts_import_ok,
             provision::provision,
             provision::about_info
