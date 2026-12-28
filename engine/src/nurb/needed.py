@@ -47,7 +47,7 @@ def checked(things, said, photos, saved):
             raise Refused(f"{name}: nurb doesn't help with mains wiring. Use a finished USB charger or power supply, or a smart plug, and say so to the person.")
         if wrong_length := _wrong_length(thing):
             raise Refused(wrong_length)
-        if where == HAVE:
+        if where == HAVE and not learned.read().get(thing.get("known"), {}).get("theirs"):
             _known(name, _plain(f"{name} {thing['note']}"), _plain(thing.get("known_from", "")), heard, known, photos)
         if face := learned.face(thing.get("known")):
             thing = {**{key: value for key, value in thing.items() if key != "known"}, "face": face}

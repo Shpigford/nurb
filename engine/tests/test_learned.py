@@ -106,13 +106,14 @@ def test_a_number_counts_only_for_the_pin_it_is_said_about(conn, home):
     (pins(BOARD, **{"8": {"does": "io", "volts": 5.0, "code": "board.GP8"}}), "no pin of the RP2040 takes more than 3.6 V"),
     (pins(BOARD, **{"8": {"does": "io", "volts": 3.3, "high": 5.5, "code": "board.GP8"}}), "no pin of the RP2040 takes more than 3.6 V"),
     (pins(BOARD, **{"8": {"does": "io", "volts": 3.3, "code": "board.D99"}}), "has no pin that its language calls board.D99"),
+    (pins(BOARD, **{"29": {"does": "io", "volts": 3.3, "code": "board.GP29"}}), "with that number is board.A3 there"),
     (pins(BOARD, **{"8": {"does": "io", "volts": 3.3, "code": "board.GP8", "analog": True}}), "can't measure a voltage"),
     (without(BOARD, chip="ESP32-S3"), "has another chip"),
     (without(BOARD, runs_like="https://somewhere.example/evil.uf2"), "is none"),
     (pins(BOARD, **{"8": {"does": "true_shape"}}), "say what the pin does"),
     (pins(BOARD, **{"8": "ground"}), "say what the pin does"),
     (without(BOARD, "runs_like"), "Leave `code` out"),
-    (without(BOARD, sources=[{"says": "Runs on 5 V", "from": "maker", "about": ["5V"]}]), "needs its link and a quote"),
+    (without(BOARD, sources=[{"says": "Runs on 5 V", "from": "maker", "about": ["5V"]}]), "needs its link"),
 ])
 def test_what_an_agent_found_never_softens_a_rule(conn, home, change, why):
     wrong, _ = call(conn, "save_component", project_id=home, **change)
@@ -148,3 +149,73 @@ def test_a_board_that_only_runs_like_a_pico_is_no_pico(conn, home):
     said = circuit.told(record)
     assert "not_held_off" in {f["rule"] for f in said["findings"]}
     assert "The Purple board should work. nurb hasn't tried this one yet." in circuit.check_first(record, said["findings"])
+
+
+# ---------------------------------------------------------------- on the stage
+
+
+def stage(conn, project):
+    return learned.of(conn, db.draft_of(conn, project))
+
+
+FACE = {"size": [26, 62], "color": "black", "pieces": [{"piece": "pins", "names": ["?", "?", "7"], "from": [2, 14], "to": [2, 20]}, {"piece": "pins", "names": ["5V", "GND"], "from": [24, 14], "to": [24, 17]}]}
+
+
+def test_the_stage_says_what_was_found_and_what_nobody_knows(conn, home):
+    asks = [{"what": "Two holes at the top left", "why": "Your thumb is on them"}, {"what": "How long it is", "why": "For the case", "size": "high"}]
+    call(conn, "save_component", project_id=home, **{**BOARD, "called": ["the purple one"], "face": FACE}, facts=[{"what": "Its light", "value": "RGB", "from": "photo"}], open=asks)
+    seen = stage(conn, home)
+    assert seen["title"] == "What I found out" and [row["value"] for row in seen["open"]] == ["?", "?"]
+    rows = {row["what"]: row for row in seen["rows"]}
+    assert rows["Holes for wires"]["value"] == "3 of 5" and rows["Runs on"] == {"what": "Runs on", "value": "5 volts", "note": "You said so"}
+    assert rows["Its light"]["note"] == "Read on your photo" and "Its size" not in rows
+    record = learned.last(conn, home, BOARD["name"])
+    assert learned.picture(record)[:4] == learned.picture(record, dark=True)[:4] == b"\x89PNG"
+    call(conn, "save_component", project_id=home, name=BOARD["name"], face={**FACE, "pieces": FACE["pieces"][1:]})
+    seen = stage(conn, home)
+    assert seen["title"] == "nurb knows this one now" and "the purple one" in seen["under"] and not seen["open"]
+    assert {row["what"]: row for row in seen["rows"]}["Its size"] == {"what": "Its size", "value": "62 × 26 mm"}
+
+
+def test_a_list_of_what_it_takes_comes_after_it(conn, home):
+    call(conn, "save_component", project_id=home, **FORK)
+    assert [row["value"] for row in stage(conn, home)["rows"]] == ["3", "3.3 to 5.5 volts", "98 × 23 mm"]
+    call(conn, "show_things_needed", project_id=home, things=[{"name": "Soft tube", "note": "6 mm inside", "where": "get"}])
+    assert stage(conn, home) is None
+
+
+def test_a_refusal_keeps_the_rest_so_only_the_fault_is_sent_again(conn, home):
+    wrong, _ = call(conn, "save_component", project_id=home, **pins(FORK, EN={"does": "need", "high": 9.0}))
+    assert "send only the name and what changes" in wrong
+    _, said = call(conn, "save_component", project_id=home, name=FORK["name"], pins={"EN": None})
+    assert said["saved"] and "'EN'" not in said["source"] and "'VCC'" in said["source"]
+
+
+def test_one_nobody_says_anything_about_has_no_pins_and_a_guess_is_called_one(conn, home):
+    """An agent made up a ground pin, only to be allowed to save."""
+    bare = {"name": "HW-364A", "kind": "electronics", "chip": "ESP8266", "sources": [{"says": "It has a small screen", "from": "photo"}], "face": {"size": [32, 58], "color": "blue", "guessed": ["height"], "pieces": []}}
+    _, said = call(conn, "save_component", project_id=home, **bare)
+    assert said["saved"] and "source" not in said and "nothing is wired" in said["no_pins"]
+    rows = {row["what"]: row for row in stage(conn, home)["rows"]}
+    assert rows["Its size"]["value"] == "about 58 × 32 mm" and "guess" in rows["Its size"]["note"] and "Holes for wires" not in rows
+    assert "read_guide(topic=\"part-faces\")" in call(conn, "save_component", project_id=home, name="Unknown thing", sources=bare["sources"])[1]["no_face"]
+    assert learned.picture(learned.last(conn, home, "Unknown thing"))[:4] == b"\x89PNG"
+    assert "is a guess" in guide.topic_text("electronics-parts/hw-364a")
+
+
+def test_a_question_mark_is_always_asked_about(conn, home):
+    wrong, _ = call(conn, "save_component", project_id=home, **BOARD, face=FACE)
+    assert 'There is a "?" on the face' in wrong
+
+
+def test_a_thing_gets_its_real_name_once_somebody_reads_it(conn, home):
+    call(conn, "save_component", project_id=home, **{**BOARD, "name": "Purple board from a drawer"})
+    _, said = call(conn, "save_component", project_id=home, name="Maker's Board 7", was="Purple board from a drawer")
+    assert list(learned.read()) == [said["saved"]] == ["maker_s_board_7"] and "board.GP7" in said["source"]
+
+
+def test_what_they_showed_is_theirs_on_the_first_list(conn, home):
+    call(conn, "save_component", project_id=home, **FORK)
+    row = {"name": "The black fork", "note": "Feels the soil", "where": "have", "known": "soil_sensor_capacitive", "known_from": "Found this in a drawer"}
+    assert call(conn, "show_things_needed", project_id=home, things=[row])[1]
+    assert "nothing says" in call(conn, "show_things_needed", project_id=home, things=[{**row, "known": "motion"}])[0]
