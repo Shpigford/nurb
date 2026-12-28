@@ -786,7 +786,7 @@ def check_first(record, findings):
     current = list(dict.fromkeys(name(f) for f in facts if f["rule"] == "current_unknown"))
     numbers = [name(f) for f in facts if f["rule"] != "current_unknown" and name(f) not in current]
     out = [
-        f"nurb's own tests don't cover the {known['name']}. It should work."
+        f"The {known['name']} should work. nurb hasn't tried this one yet."
         for kind in dict.fromkeys(record["devices"][d].get("runs") for d in record["programs"]) if "why_not" not in (known := board_book.BOARDS.get(kind, {"why_not": ""})) and not known["tried"]
     ]
     if current:
