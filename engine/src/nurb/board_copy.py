@@ -24,14 +24,13 @@ import errno
 import hashlib
 import itertools
 import json
-import os
 import pathlib
 import re
 import time
 import zlib
 
 from . import board_kept, programs
-from .board_drive import Drive, full, on_drive
+from .board_drive import full, on_drive
 from .board_finding import Trouble, by_hand, fits
 
 OURS = re.compile(r"[a-z][a-z0-9_]{0,59}\.(?:py|mpy|bmp)")
@@ -109,6 +108,8 @@ def ask(wire, code, seconds=5):
         said, wrong, got = _answer(wire, got, seconds)
         if said.startswith(mark):
             return said[len(mark) :], wrong
+        if wrong and not said:
+            break  # they didn't arrive whole, so not even the first one ran
     raise Trouble("busy", STOPPED)
 
 

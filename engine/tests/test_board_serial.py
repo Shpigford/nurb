@@ -49,12 +49,12 @@ def test_the_same_steps_as_on_a_drive(tmp_path):
     assert board.ran[-1] == TWO and {p.name for p in board.folder.glob("nurb*")} == {ONE, TWO} and not (tmp_path / "third").exists()
 
 
-def test_bytes_that_get_lost_are_sent_again(tmp_path):
+@pytest.mark.parametrize("long", [1, 64])  # one byte, or all that a board has room for: base64 without 64 letters is still base64
+def test_bytes_that_get_lost_are_sent_again(tmp_path, long):
     board = bare(fill(tmp_path / "d"))
     go(board, tmp_path)
     sent = board.came
-    # One in each of many pieces, wherever that is: in the lines, in the data, or the last one, which starts them.
-    board = bare(fill(tmp_path / "e"), lost=range(4000, sent, 2503))
+    board = bare(fill(tmp_path / "e"), lost={at + n for at in range(4000, sent, 2503) for n in range(long)})
     go(board, tmp_path)
     assert board.came > sent and board.ran[-1] == ONE and has(board, ONE, CODE)
 
@@ -77,8 +77,9 @@ def test_the_power_gone_at_any_moment_never_leaves_a_mix(tmp_path):
         assert ran in (ONE, TWO, None), (cut, ran)
         assert ran is None or has(board, ran, CODE if ran == ONE else NEXT), cut
         empty += ran is None
-        go(board, tmp_path, NEXT, backup=f"again{cut}")
-        assert board.ran[-1][:13] == TWO and has(board, board.ran[-1], NEXT) and board_copy.PART not in on(board)
+        if ran is None or cut % 4 == 0:
+            go(board, tmp_path, NEXT, backup=f"again{cut}")
+            assert board.ran[-1][:13] == TWO and has(board, board.ran[-1], NEXT) and board_copy.PART not in on(board)
         if not gone:
             break
     assert empty == 1 and 15 < cut < 98

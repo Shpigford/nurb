@@ -136,7 +136,6 @@ class Files:
         for at in range(0, max(1, len(data)), PIECE):
             piece = data[at:at + PIECE]
             self._do(TAKE.format(f"/{name}", "r+b" if at else "wb", at, base64.b64encode(piece).decode(), zlib.crc32(piece)))
-        self.settle()
 
     def rename(self, name, to):
         """`to` is replaced when it is there. The board removes that one first, so for a moment there is neither."""
