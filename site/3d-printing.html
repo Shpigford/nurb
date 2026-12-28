@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI CAD for 3D printing: describe a part, print it · nurb</title>
-<meta name="description" content="Tell the AI you already use what you need. nurb models the 3D-printable part in front of you, checks it for the printer you own, and opens it in your slicer. No CAD software.">
+<meta name="description" content="nurb is a free app that designs what you describe, with an AI like ChatGPT. It checks the design for your 3D printer and opens it in your slicer. You don't have to learn CAD.">
 <meta property="og:title" content="AI CAD for 3D printing: describe a part, print it · nurb">
-<meta property="og:description" content="You talk to your AI. It designs the 3D-printable part while you watch, and nurb checks it for your printer. No CAD software.">
+<meta property="og:description" content="A free app that designs what you describe and checks it for your 3D printer. You don't have to learn CAD.">
 <meta property="og:url" content="https://nurb.app/3d-printing">
 <meta property="og:image" content="https://nurb.app/og-3d-printing.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Seven printed planters with herbs, under the words Describe a part. Watch it build. Print it.">
+<meta property="og:image:alt" content="Seven printed planters with herbs, under the words Describe it. See it in 3D. 3D print it.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://nurb.app/3d-printing">
 <link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
@@ -113,14 +113,14 @@
   </header>
   <section class="scene">
     <div class="words">
-      <p class="said">Wall planters for my kitchen herbs, printed and nothing else.</p>
-      <h1>Describe a part.<br>Watch it build.<br>Print it.</h1>
-      <p class="lead">Say what you need in plain words. Your AI models it in front of you, nurb checks it for the printer you own, and you open it in your slicer.</p>
+      <p class="said">For example: “Wall planters for my kitchen herbs.”</p>
+      <h1>Describe it.<br>See it in 3D.<br>3D print it.</h1>
+      <p class="lead">nurb is a free app for Mac, Windows and Linux. Say what you need, and nurb designs it with an AI like ChatGPT and checks it for your 3D printer. Then you print it.</p>
       <a class="btn big-btn on-desk on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
       <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
       <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
       <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2F3d-printing">Send the link to my computer</a>
-      <p class="price">Free. Filament not included.</p>
+      <p class="price">It works with a free ChatGPT account.</p>
     </div>
     <span class="cast wall"><picture><img src="pictures/planters.webp" width="1442" height="732" alt="Seven faceted wall planters in teal, yellow, white and orange, each with a green herb"></picture></span>
   </section>
@@ -130,20 +130,20 @@
 <section class="band" id="checks">
   <div class="wrap found">
     <div class="head">
-      <h2>Nine hours of printing.<br>Checked before it starts.</h2>
-      <p class="lead">Every version is checked for the printer you own. A problem shows up on the spot it’s about, not on the bed.</p>
+      <h2>nurb finds problems<br>before you print.</h2>
+      <p class="lead">A 3D print can take hours, so nurb checks your design first. If something would go wrong, it shows you where, and fixes it when you ask. It looks for:</p>
     </div>
     <div class="list">
       <picture><source media="(prefers-color-scheme: dark)" srcset="shots/checks-dark-small.webp 1044w, shots/checks-dark.webp 2088w" sizes="(max-width: 900px) calc(100vw - 40px), 660px"><img src="shots/checks.webp" srcset="shots/checks-small.webp 1044w, shots/checks.webp 2088w" sizes="(max-width: 900px) calc(100vw - 40px), 660px" width="2088" height="1648" loading="lazy" alt="A birdhouse partway through in nurb, with red marks on three spots. A red card says 1 problem to fix: an underside leaning 90 degrees out. Past 45 it droops as it prints"></picture>
       <dl>
-        <div><dt>Steep slopes</dt><dd>Overhangs that sag or peel away.</dd></div>
-        <div><dt>Thin walls</dt><dd>Finer than your nozzle can lay down.</dd></div>
-        <div><dt>Tiny details</dt><dd>Shapes that would print as a smear.</dd></div>
-        <div><dt>Mid-air starts</dt><dd>Material with nothing under it.</dd></div>
-        <div><dt>Top-heavy shapes</dt><dd>Parts that tip over before they finish.</dd></div>
-        <div><dt>Loose pieces</dt><dd>A part that quietly came apart into two.</dd></div>
-        <div><dt>Sealed hollows</dt><dd>A space with no way out.</dd></div>
-        <div><dt>The wrong size</dt><dd>Too big for the printer you own.</dd></div>
+        <div><dt>Steep slopes</dt><dd>Parts that would sag while they print.</dd></div>
+        <div><dt>Thin walls</dt><dd>Thinner than your printer can print.</dd></div>
+        <div><dt>Tiny details</dt><dd>Shapes too small to come out clean.</dd></div>
+        <div><dt>Mid-air starts</dt><dd>Plastic with nothing under it to hold it up.</dd></div>
+        <div><dt>Top-heavy shapes</dt><dd>Parts that could tip over while they print.</dd></div>
+        <div><dt>Loose pieces</dt><dd>One part that would come out as two.</dd></div>
+        <div><dt>Closed hollows</dt><dd>Empty space inside, with no opening.</dd></div>
+        <div><dt>The wrong size</dt><dd>Too big for your printer.</dd></div>
       </dl>
     </div>
   </div>
@@ -151,40 +151,40 @@
 
 <section class="wrap sec" id="plate">
   <div class="head">
-    <h2>See it on your printer’s bed.</h2>
-    <p class="lead">It lies the way it prints. Turn it to another side, and see which screws to have ready.</p>
+    <h2>See how it will print.</h2>
+    <p class="lead">nurb shows your design on your own printer, the way it will be printed. You also see how long it takes and which screws you’ll need.</p>
   </div>
   <picture class="shot"><source media="(prefers-color-scheme: dark)" srcset="shots/print-dark-small.webp 1044w, shots/print-dark.webp 2088w" sizes="(max-width: 1440px) calc(100vw - 40px), 1312px"><img src="shots/print.webp" srcset="shots/print-small.webp 1044w, shots/print.webp 2088w" sizes="(max-width: 1440px) calc(100vw - 40px), 1312px" width="2088" height="1392" loading="lazy" alt="Birdhouse walls on the bed of a Bambu Lab P1S. The card beside them says no supports needed, 7 h 9 min, 357 g from Bambu Studio, and four M4 screws"></picture>
   <div class="cols">
-    <div><h3>125 printers</h3><p>From Bambu Lab, Prusa and Creality to Voron, Elegoo and Anycubic. The bed and the checks follow yours.</p></div>
-    <div><h3>Your slicer</h3><p>Open it in Bambu Studio, OrcaSlicer, Flash Studio or PrusaSlicer. The print time comes from there.</p></div>
-    <div><h3>Copies</h3><p>Say how many, and nurb fills the bed. A big set spreads over as many beds as it needs.</p></div>
+    <div><h3>125 printers</h3><p>nurb knows 125 printers, from Bambu Lab, Prusa, Creality and others. It checks your design for the one you have.</p></div>
+    <div><h3>Your slicer</h3><p>A slicer is the program that gets a design ready for your printer. nurb opens your design in the one you use: Bambu Studio, OrcaSlicer, Flash Studio or PrusaSlicer.</p></div>
+    <div><h3>Copies</h3><p>Say how many you want, and nurb arranges them to print together. If they don’t all fit, it splits them into several prints.</p></div>
   </div>
 </section>
 
 <section class="wrap sec on" id="fit">
   <div class="head">
-    <h2>Know it fits.</h2>
-    <p class="lead">Print a thin slice of just the spots that have to fit. Say how it went, then start the long print and go to bed.</p>
+    <h2>Test the fit before a long print.</h2>
+    <p class="lead">Does it have to fit something you own? nurb can make a small test piece that prints quickly. Tell nurb how it fits, and it adjusts the design.</p>
   </div>
   <div class="two">
     <div>
       <div class="clip"><picture class="shot"><source media="(prefers-color-scheme: dark)" srcset="shots/hinge-dark-small.webp 1044w, shots/hinge-dark.webp 2088w" sizes="(max-width: 600px) calc(100vw - 40px), (max-width: 1440px) 50vw, 636px"><img src="shots/hinge.webp" srcset="shots/hinge-small.webp 1044w, shots/hinge.webp 2088w" sizes="(max-width: 600px) calc(100vw - 40px), (max-width: 1440px) 50vw, 636px" width="2088" height="1648" loading="lazy" alt="A teal battery case in nurb, its cream lid partway open"></picture><video width="1860" height="1468" muted playsinline preload="none" aria-label="The cream lid of a teal battery case swings shut on its hinge while the angle counts up to 180 degrees"><source media="(prefers-color-scheme: dark)" src="shots/hinge-dark.mp4" type="video/mp4"><source src="shots/hinge.mp4" type="video/mp4"></video></div>
-      <h3>Swing the lid first</h3>
-      <p>Drag a hinge and watch it move. nurb marks where a latch catches or two pieces hit.</p>
+      <h3>Try what moves</h3>
+      <p>Open a lid or a hinge on screen, like on this battery case. nurb marks where two pieces would hit each other.</p>
     </div>
     <div id="colors">
       <picture class="shot"><source media="(prefers-color-scheme: dark)" srcset="shots/colors-dark-small.webp 1044w, shots/colors-dark.webp 2088w" sizes="(max-width: 600px) calc(100vw - 40px), (max-width: 1440px) 50vw, 636px"><img src="shots/colors.webp" srcset="shots/colors-small.webp 1044w, shots/colors.webp 2088w" sizes="(max-width: 600px) calc(100vw - 40px), (max-width: 1440px) 50vw, 636px" width="2088" height="1648" loading="lazy" alt="In nurb’s chat, somebody asks: Make it say Luna. Beside it, a navy bone-shaped sign says Luna in cream letters, with an orange paw print"></picture>
-      <h3>New name? Just say so</h3>
-      <p>“Make it say Luna.” “Make the letters blue.” One sentence is enough. Each color gets its own filament in the file.</p>
+      <h3>Change it by asking</h3>
+      <p>Write “Make it say Luna” or “Make the letters blue”, and nurb changes the design. If your printer can print in several colors, the file is ready for that.</p>
     </div>
   </div>
 </section>
 
 <section class="wrap sec on" id="big">
   <div class="head">
-    <h2>Go as big as you like.</h2>
-    <p class="lead">31 printed pieces: two cases, 24 drawers, four feet and a tray, held together by four long screws. It started as one message.</p>
+    <h2>nurb designs big projects too.</h2>
+    <p class="lead">It splits them into pieces that fit your printer and go together. This cabinet, for example, is made of 31 printed pieces, and it started as one message.</p>
   </div>
   <div class="clip"><picture class="shot"><source media="(prefers-color-scheme: dark)" srcset="shots/cabinet-dark-small.webp 1440w, shots/cabinet-dark.webp 2880w" sizes="(max-width: 1440px) calc(100vw - 40px), 1312px"><img src="shots/cabinet.webp" srcset="shots/cabinet-small.webp 1440w, shots/cabinet.webp 2880w" sizes="(max-width: 1440px) calc(100vw - 40px), 1312px" width="2880" height="1648" loading="lazy" alt="A cabinet pulled apart in nurb: two cases, 24 rainbow-colored drawers, a tray and feet, beside the chat that made it"></picture><video width="2400" height="1374" muted playsinline preload="none" aria-label="A cabinet with 24 rainbow-colored drawers pulls apart into its two cases, drawers, tray and feet"><source media="(prefers-color-scheme: dark)" src="shots/cabinet-dark.mp4" type="video/mp4"><source src="shots/cabinet.mp4" type="video/mp4"></video></div>
 </section>
@@ -192,8 +192,8 @@
 <section class="stage-flat">
   <div class="wrap other">
     <div>
-      <h2>Got a saw or a laser too?</h2>
-      <p class="lead">This lamp’s shade is printed and its arms are laser-cut. Tick your other tools, and nurb combines them when that makes a better thing. If you only print, everything stays printed.</p>
+      <h2>Do you have other tools too?</h2>
+      <p class="lead">If you also have a saw or a laser cutter, tell nurb, and it can mix printed parts with wooden ones. This lamp, for example, has a printed shade and laser-cut arms. If you only have a 3D printer, everything is printed.</p>
       <a class="go" href="/">See what else you can make</a>
     </div>
     <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-apart-dark.webp"><img src="pictures/lamp-apart.webp" width="1340" height="1658" loading="lazy" alt="A desk lamp pulled apart: laser-cut arms and base, a printed orange shade, black knobs and bolts"></picture>
@@ -202,7 +202,7 @@
 
 <section class="wrap sec start" id="start">
   <div class="ask">
-    <div><h2>Start with a sentence.</h2><p class="lead">One download, and it sets itself up. It’s free.</p></div>
+    <div><h2>Try it with your own idea.</h2><p class="lead">Download nurb, connect your ChatGPT account or another AI, and write what you want to make. You do all of it in nurb, and nurb is free.</p></div>
     <a class="btn big-btn on-desk on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
       <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
       <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
@@ -216,10 +216,11 @@
     <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="72" height="20" alt="nurb" loading="lazy"></picture></a>
     <nav aria-label="More">
       <a href="/changelog">What’s new</a>
+      <a href="/ios">iPhone and iPad</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
       <a href="/privacy">Privacy</a>
     </nav>
-    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>This one was left over.</p>
+    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>One screw left over. There always is.</p>
   </div>
 </footer>
 

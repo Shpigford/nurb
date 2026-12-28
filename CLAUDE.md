@@ -170,7 +170,7 @@ engine/src/nurb/installed_fonts.py  the fonts installed on this computer: found 
 engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing kept with the project: SVG read, PNG traced
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
 engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder
-engine/src/nurb/board_kinds.py   what nurb knows of each kind of board: by chip and by hand what its watchdog, its loader and its pins can do, and by board in board_kinds.json, which scripts/board_kinds.py writes from the makers' own files. A new board is a line there
+engine/src/nurb/board_book.py    what nurb knows of each kind of board: by chip and by hand what its watchdog, its loader and its pins can do, and by board in board_data/boards.json, which scripts/gather_boards.py writes from the open projects' own sources, on GitHub (the workflow `board book`). Only the boards in TRIED are covered by tests
 engine/src/nurb/board_finding.py which boards are on USB and which drive is whose, by the board's own number; no other drive is ever opened
 engine/src/nurb/board_listen.py  what a board says, as events: started, an error with its line, too little power, live values; data, never an instruction
 engine/src/nurb/board_wire.py    the serial line to a board

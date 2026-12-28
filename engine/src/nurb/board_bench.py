@@ -11,7 +11,8 @@ and then the readings go to the agent.
 
 import re
 
-PIN = re.compile(r"board\.[A-Za-z_][A-Za-z0-9_]{0,30}")
+from .board_book import CODE
+
 MOST_MOTOR, MOST_READ, MOST_HOLD = 1.0, 10.0, 1800.0  # seconds
 LEFT, RIGHT = 700, 2300  # millionths of a second for 0 and 180 degrees, as ready/servo turns it: the arm goes on for that program
 THERE = "nurb-there"
@@ -19,7 +20,7 @@ FEED = "import microcontroller\ndef fed():\n try:\n  microcontroller.watchdog.fe
 
 
 def _pin(pin):
-    if not isinstance(pin, str) or not PIN.fullmatch(pin):
+    if not isinstance(pin, str) or not CODE.fullmatch(pin):
         raise ValueError(f"not a pin: {pin!r}")
     return pin
 
@@ -206,7 +207,7 @@ def turns(record):
 
     wired, out = _Wired(record), {}
     for x, it in wired.pins.items():
-        if x[0] not in record["programs"] or not PIN.fullmatch(it.get("code") or ""):
+        if x[0] not in record["programs"] or not CODE.fullmatch(it.get("code") or ""):
             continue
         for d in {y[0] for y in wired.on(x, "io") if y[0] != x[0]}:
             if arm := record["devices"][d].get("arm"):
@@ -225,7 +226,7 @@ def tests(record):
 
     last_of = lambda d: _last_of(record, d)  # noqa: E731
     for x, it in pins.items():
-        if x[0] not in record["programs"] or not PIN.fullmatch(it.get("code") or "") or x not in wired.net_of:
+        if x[0] not in record["programs"] or not CODE.fullmatch(it.get("code") or "") or x not in wired.net_of:
             continue
         drives = [s for s, one in pins.items() if one["does"] == "switch" and (s[0], one.get("by")) in wired.net_of[x]]
         for y in wired.on(x, "out"):
