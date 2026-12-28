@@ -169,7 +169,8 @@ button.btn { border: 0; cursor: pointer; }
 .flush + .site-foot { border-top: 0; }
 .site-foot .wrap { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-top: 40px; padding-bottom: 40px; }
 .site-foot .logo img { width: 72px; height: 20px; }
-.site-foot nav { display: flex; gap: 24px; }
+.site-foot nav { display: flex; gap: 24px; flex-wrap: wrap; }
+.site-foot nav a { white-space: nowrap; }
 .site-foot nav a, .site-foot .left-over { font-size: 15px; line-height: 22px; color: var(--muted); }
 .site-foot nav a:hover { color: var(--ink); }
 .site-foot .left-over { display: flex; align-items: center; gap: 10px; }
