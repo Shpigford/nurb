@@ -58,11 +58,14 @@ def _work():
 def shut(glb, hardware, record):
     from . import instructions, wiring_steps
 
-    steps = instructions.assembly_plan(glb, "", lambda name: name.replace("_", " "), hardware=hardware, wired=wiring_steps.of(record))
+    wired = wiring_steps.of(record)
+    steps = instructions.assembly_plan(glb, "", lambda name: name.replace("_", " "), hardware=hardware, wired=wired)
     return [
         {"rule": "screw_shut", "severity": "warn", "where": [], "plain": f"No screwdriver gets to {'the screw' if one['many'] == 1 else f'''{one['many']} screws'''} at the {one['holds']}: {one['by']} in the way when {'it goes' if one['many'] == 1 else 'they go'} in."}
         for step in steps if (one := step.get("shut"))
     ] + [
         {"rule": "board_loose", "severity": "warn", "where": [], "plain": f"Nothing holds {one['what']} in {one['in']}: {'they' if one['what'].endswith('s') else 'it'} can slide about or fall out."}
         for step in steps if (one := step.get("loose"))
+    ] + [
+        {"rule": "place_open", "severity": "warn", "where": [], "plain": f"The design doesn't show what {what} is stuck to."} for what in dict.fromkeys(wired.nowhere)
     ]

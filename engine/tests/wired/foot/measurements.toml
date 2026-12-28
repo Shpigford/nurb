@@ -1,0 +1,10 @@
+[jar_diameter]
+value = 140.0
+unit = "mm"
+how = "user stated, 14 cm across"
+
+[jar_height]
+value = 200.0
+unit = "mm"
+how = "user stated 20 cm tall; taken as the top of the lid, which they did not say"
+provisional = true

@@ -68,10 +68,10 @@ CATCHES = {"thread": 0.5, "snap": 0.15, "teeth": 0.3}
 # A bought thing that holds others together, by what people call it, so it waits for all of them.
 # The word has to be what the thing is: a "screw terminal board" is a board, and so is one "with screw holes".
 FASTENS = re.compile(
-    r"(?<!\bwith )(?<!\bfor )\b(screw|bolt|nut|washer|nail|rivet|dowel|staple|brad|lag|confirmat|cam lock|(zip |cable |twist )tie|strap|clamp|clip|velcro|tape|(cotter|split|spring|locking|clevis) pin)s?"
+    r"(?<!\bwith )(?<!\bfor )\b(screw|bolt|nut|washer|nail|rivet|dowel|staple|brad|lag|confirmat|cam lock|(zip |cable |twist )tie|strap|clamp|clip|velcro|tape|(mounting|adhesive|sticky) (strip|pad|square)|(cotter|split|spring|locking|clevis) pin)s?"
     r"(?= *$| *[^a-z -]| (in|into|for|to|through|with|and|m\d|set|kit|pack|pin|anchor|plug|eye|hook|cap)\b)"
 )
-TAPE = re.compile(r"\b(tape|velcro)(?= *$| *[^a-z -])", re.I)  # also "Double-sided tape, 60 mm piece"
+TAPE = re.compile(r"\b(tape|velcro|(mounting|adhesive|sticky) (strip|pad|square)s?)(?= *$| *[^a-z -])", re.I)  # also "Double-sided tape, 60 mm piece"
 # And one that sits in the first it touches, however many are around it. Anything else that touches several,
 # like a circuit board shut in a box, holds nothing together: it is a piece with a step of its own.
 SITS = re.compile(r"\b(caster|castor|wheel|hinge|slide|bearing|magnet|foot|feet|insert|handle|knob|latch|spring)s?\b")
@@ -111,6 +111,18 @@ def hardware_pieces(glb_bytes):
     """Every screw, insert and nut in a build on its own: {name, kind, piece, mouth, way,
     mesh}. Empty for a build from before the GLB carried them."""
     return [_hardware(name, row, mesh) for name, row, mesh in _rows(glb_bytes) if "way" in row and row.get("listed") is not False]
+
+
+def _magnets(leaves, things, wired):
+    """The same with the magnet that comes with a door switch, for a design that calls it bought: it gets a step of its own
+    beside the switch. Only when there is one for each switch, because a round magnet in a lid is hardware."""
+    from .board_bench import magnetic
+
+    many = sum(magnetic(wired.record["devices"][called]["name"]) for called in wired.devices.values())
+    mine = [place for place, leaf in leaves.items() if leaf.get("how") == "bought" and place not in wired.devices and re.search(r"\bmagnet\b", leaf["label"], re.I)]
+    if not many or len(mine) != many:
+        return leaves, things
+    return {place: leaf for place, leaf in leaves.items() if place not in mine}, things + [{"name": leaves[place]["label"], "label": leaves[place]["label"], "meshes": leaves[place]["meshes"]} for place in mine]
 
 
 def _dishes(leaves, things, own):
@@ -189,6 +201,9 @@ def _touched(leaves, sizes, own=()):
             gaps = {p: gap(place, p, NEAR) for p in by}
             near = min(gaps, key=gaps.get)
             touched = [near] if gaps[near] < NEAR else []
+        if not touched and own and TAPE.search(leaves[place]["label"]) and (rest := [p for p in leaves if p not in bought or p in own]):
+            # Between a magnet and a lid, which are only shown: tape is still no piece with a step of its own.
+            touched = [min(rest, key=lambda p: np.linalg.norm(np.maximum(0, np.maximum(boxes[p][0] - high, low - boxes[p][1]))))]
         if touched:
             out[place] = touched
     return out
@@ -739,6 +754,14 @@ def _owned(item, leaves):
     return min(gaps, key=gaps.get)
 
 
+def _flat_on(item, meshes):
+    """This piece of tape as somebody puts it on these: with its flat side, from where it lies."""
+    (low, high), thing = _span(_of([item])), np.mean(_span(meshes), axis=0)
+    flat = np.eye(3)[int(np.argmin(high - low))]
+    way = flat * (float(np.sign((thing - (low + high) / 2) @ flat)) or 1.0)
+    return {**item, "way": way, "mouth": (low + high) / 2 - way * float((high - low) @ flat) / 2}
+
+
 def _pulled(item, around, size):
     """A piece of hardware drawn clear of the part it goes in, with a dashed line to its hole."""
     import trimesh
@@ -787,7 +810,7 @@ def _many(items, wired=False):
         noun = _noun(item["name"]) if item["kind"] == "bought" else plain(item["name"]) if item["kind"] == "board" else NOUNS.get(item["kind"], item["kind"].replace("_", " "))
         counts[noun] = counts.get(noun, 0) + 1
     # Nobody counts tape, they cut it.
-    said = [_inside_a_sentence(noun) if TAPE.search(noun) else f"{n} {_plural(noun) if n > 1 else noun}" for noun, n in counts.items()]
+    said = [_inside_a_sentence(noun) if re.search(r"\b(tape|velcro)\b", noun, re.I) else f"{n} {_plural(noun) if n > 1 else noun}" for noun, n in counts.items()]
     return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
 
 
@@ -957,7 +980,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     _called(list(leaves.values()), named, title)
     every, bought = leaves, {}
     if wired:
-        leaves, things = _dishes(leaves, things, wired.devices)
+        leaves, things = _magnets(*_dishes(leaves, things, wired.devices), wired)
     if mixed := any("how" in leaf for leaf in every.values()):
         bought = _in_reach(leaves, wired.devices if wired else ())
         for leaf in leaves.values():
@@ -1387,8 +1410,10 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
     def when(item):
         """The step this goes with. What only sits in a piece goes on with the first one it touches, not the last, and
         tape on one side of a box when the box gets to its place."""
+        if (given := next((n for n, step in enumerate(steps) if any(item is one for one in step.get("tape", ()))), None)) is not None:
+            return given
         at = [step_of[home[p]] for p in item["through"] if home[p] in step_of]
-        if TAPE.search(item["name"]) and len(set(at)) == 1:
+        if TAPE.search(item["name"]) and item.get("fastens", True) and len(set(at)) == 1:
             # A small case of its own is closed on the table, and gets to its place in a later step.
             own = next((n for n, step in enumerate(steps) if n > at[0] and step.get("near") and "brings" in step and home[item["through"][0]] == step["brings"][0]), lands)
             if own is not None and at[0] < own:
@@ -1490,12 +1515,18 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
                 said.append(f"Glue the {_listed([_plural(noun) if nouns.count(noun) > 1 else noun for noun in dict.fromkeys(nouns)])} in place{name}.")
             glues += [row["glue"] for item in mine for row in item.get("glued") or ()]
             text = " ".join(([] if alone else [text]) + said)
-            text = re.sub(r"^(Fasten .+ to the box)\. Fasten it with", r"\1 with", text)
+            text = re.sub(r"^((?:Fasten .+ to the box|Stick .+))\. Fasten (?:it|them) with", lambda m: m[1] + ("," if ", " in m[1] else "") + " with", text)
+            if "back" in step:  # tape goes on the thing in the hand first, and that is where somebody looks for it
+                tape = [item for item in mine if TAPE.search(item["name"])]
+                pictures = [*_labelled(_hardware_views(step["back"], [_flat_on(item, step["back"]) for item in tape], {item["piece"]: {"meshes": step["back"]} for item in tape}, _size(step["back"]), eyes), eyes[0]), *pictures]
+                front, under, into = [], tape, True
             pictures += _labelled(_hardware_views(standing, [item for item in mine if not into or not any(item is one for one in (*front, *under))], leaves, _size(standing), eyes), eyes[0])
             if order and (hidden := [item for item in _driven(mine) if not TAPE.search(item["name"]) and _shut_off(item, standing)]):
                 step["more"] = " ".join(filter(None, [step.get("more"), f"nurb sees no straight way for a screwdriver to {'this screw' if len(hidden) == 1 else 'these screws' if len(hidden) == len(mine) else f'{len(hidden)} of these screws'}. Ask for a change in the chat before you print."]))
                 by = [b["label"] for i, b in blocks.items() if i in there and any(_shut_off(item, [m for m in standing if any(m[1] is one for _, one in now[i])]) for item in hidden)]
                 shut_off = {"many": len(hidden), "holds": blocks[(ids or [home[hidden[0]["through"][0]]])[0]]["label"], "by": f"the {_listed(by)} {'is' if len(by) == 1 else 'are'}" if by else "something is"}
+            if any(item.get("nowhere") for item in mine):
+                step["more"] = " ".join(filter(None, [step.get("more"), "The design doesn’t show what it goes on. Ask for that in the chat before you print."]))
             standing = standing + _of(mine)
         if kept and "said" not in step:
             text = f"{text} That holds {_some(blocks, kept, there)} in place."
