@@ -51,6 +51,7 @@ from dataclasses import dataclass, field, replace
 
 from . import making, progress
 from .inplace import MOVING
+from .platform_support import portable_component
 from .registry import PartDef, declared, param_docs, parameter_controls
 
 # Findings come from checks.py's vocabulary so an assembly's report reads exactly like
@@ -265,7 +266,8 @@ def _stamp(root, path=None):
 
 def _sibling(root, name):
     path = root / "parts" / f"{name.replace('-', '_')}.py"
-    if not path.is_file():
+    # A name and never a path: what use() finds is run.
+    if not portable_component(name) or not path.is_file():
         raise FileNotFoundError(f"no part named {name!r} ({path} does not exist)")
     return path
 

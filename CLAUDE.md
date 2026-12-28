@@ -214,6 +214,7 @@ engine/src/nurb/project_pages.py the shopping list and the whole wiring as pages
 engine/src/nurb/project_plan.py  the same plan for a page on a screen: what it takes, cuts, prints, steps and wires as words and numbers, with a clear picture beside each
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library
 engine/src/nurb/published.py     a published project as a list and its files: written, read, and refused with a reason; docs/people/PROTOCOL.md is its contract with the site
+engine/src/nurb/plain.py         which code of a published design is plain, so that it can open with one click, and on which systems it does: a list of what is allowed, read off the code without running it; when something common and harmless asks, widen it here
 engine/src/nurb/published_plan.py  its plan.json, how to make the thing as words, numbers and pictures for the project page: what may be in it, and that the pictures fit
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
 engine/src/nurb/starters.py      the finished parts New part offers, from starter_parts/, each with its picture, and the ones for other tools with what each needs
