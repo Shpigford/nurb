@@ -224,15 +224,34 @@ export const waters = (circuit: Circuit) =>
 /** Its sensor is learned with a button that has a B on it: a CLUE's own, or one that is wired. */
 const learns = (circuit: Circuit) => waters(circuit) && (circuit.devices.some((d) => d.runs?.startsWith("clue")) || circuit.programs.some(({ signals }) => "button_b" in signals))
 
+const has = (what: object, name: string) => Object.prototype.hasOwnProperty.call(what, name)
 const UNITS: Record<string, string> = { c: "°C", f: "°F", cm: "cm", mm: "mm", lux: "lux", percent: "%", volts: "V" }
 const ALONE: Record<string, string> = { cm: "Distance", mm: "Distance", lux: "Light" }
 
 /** What a number in the program's line is called, and the number with its unit when the name ends in one: "temp_c" is Temp, in °C. */
-export function measured(name: string, value = ""): { name: string; value: string } {
+export function measured(name: string, value = "", circuit?: Circuit): { name: string; value: string } {
+  const given = circuit?.programs[0]?.numbers
+  if (given && has(given, name)) return { name: given[name][0], value: `${value.replace("-", "−")} ${given[name][1] ?? ""}`.trim() }
   const parts = name.split("_")
   const unit = parts.length > 1 || ALONE[name] ? UNITS[parts.at(-1)!] : undefined
   const said = ALONE[name] ?? (unit ? parts.slice(0, -1) : parts).join(" ")
   return { name: said[0].toUpperCase() + said.slice(1), value: unit ? `${value.replace("-", "−")} ${unit}` : value.replace("-", "−") }
+}
+
+/** As `own_words.plain` in the engine. */
+const plain = (state: string) => state.replace(/[_\s]+/g, " ").replace(/^[ ?!.]+|[ ?!.]+$/g, "").toLowerCase()
+
+/** The project's own sentence for what its board says right now, in quotes because nurb didn't write it, or null. A number in it is the board's, and without that number it isn't said. */
+export function ownWords(circuit: Circuit, values: Record<string, string>): string | null {
+  const says = circuit.programs[0]?.says
+  const state = plain(values.state ?? "")
+  if (!says || !has(says, state)) return null
+  let whole = true
+  const said = says[state].replace(/\{([a-z0-9_]+)\}/g, (_, name: string) => {
+    if (!values[name] || number(values[name]) === null) whole = false
+    return measured(name, values[name] ?? "", circuit).value
+  })
+  return whole ? `“${curly(said)}”` : null
 }
 
 /** What a program says it is up to, as a sentence. */
@@ -285,8 +304,19 @@ export function causes(circuit: Circuit, tests: BoardTests, wires: number[]): { 
   return { looks: found.length && rest.length ? [found, rest] : [mine.length ? mine : wires], test, motor }
 }
 
-/** Every number in here is one the board said itself. */
+/** What the card says of a board. Every number in here is one the board said itself. */
 export function liveWords(board: BoardState, circuit: Circuit, again?: string | null): LiveWords {
+  const words = nurbsWords(board, circuit, again)
+  const state = board.values?.state
+  const own = board.state === "running" && state ? ownWords(circuit, board.values!) : null
+  if (!own) return words
+  const whose = `This project’s words for “${plain(state!)}”.`
+  // For a plant nurb knows more: how long it waits, and which wire to look at.
+  const more = waters(circuit) ? [...words.big.slice(1), words.small].filter((line) => line && !line.startsWith("That’s what")) : []
+  return { ...words, big: [own], small: [whose, ...more].join(" ") }
+}
+
+function nurbsWords(board: BoardState, circuit: Circuit, again?: string | null): LiveWords {
   const name = board.board ?? "board"
   const values = board.values ?? {}
   const [each, wait, most] = [number(values.each), number(values.wait), number(values.most)]

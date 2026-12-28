@@ -15,7 +15,7 @@ const finite = (text: string | undefined) => (text === undefined || !Number.isFi
 export const isAlive = (board: BoardState | undefined) => !!board && (["starting", "running", "stopped", "newer_here", "changed_there"].includes(board.state) || (board.state === "working" && !!board.story))
 
 /** What the sensor read since nurb hears the board, with a drop for each drink. Wet is up, where the program says which way that is. */
-function Curve({ story, values }: { story: BoardStory; values: Record<string, string> }) {
+function Curve({ story, name, values }: { story: BoardStory; name: string; values: Record<string, string> }) {
   const color = useIsDark() ? "#58b4f0" : "#2a7fc0"
   const from = story.since!
   const to = Math.max(story.points.at(-1)![0], from + 1)
@@ -33,7 +33,7 @@ function Curve({ story, values }: { story: BoardStory; values: Record<string, st
   // None while the sensor says nothing.
   const last = runs.at(-1)!.at(-1)
   return (
-    <svg viewBox={`0 0 ${WIDE} ${HIGH + 6}`} className="w-full" role="img" aria-label={`${measured(story.name!).name} since ${clock(from)}`}>
+    <svg viewBox={`0 0 ${WIDE} ${HIGH + 6}`} className="w-full" role="img" aria-label={`${name} since ${clock(from)}`}>
       {drawn.map((run, n) => <path key={n} d={`${path(run)}L${run.at(-1)![0]} ${HIGH}L${run[0][0]} ${HIGH}Z`} fill={color} opacity=".1" />)}
       {known && line !== null ? <path d={`M0 ${y(line)}H${WIDE}`} stroke="var(--color-panel-edge)" strokeDasharray="3 3" /> : null}
       {drawn.map((run, n) => <path key={n} d={path(run)} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />)}
@@ -95,13 +95,13 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
       {!quiet && story?.name ? (
         <div className={`${section} flex flex-col gap-2 pt-3 pb-3.5`}>
           <div className="flex items-baseline justify-between">
-            <h2 className="text-label text-ink">{measured(story.name).name}</h2>
+            <h2 className="text-label text-ink">{measured(story.name, "", circuit).name}</h2>
             {plant ? values.drinks !== undefined && long ? <span className="text-caption text-muted">{plural(story.drinks.length, "drink")}</span> : null
-              : finite(values[story.name]) !== null ? <span className="text-label text-ink">{measured(story.name, values[story.name]).value}</span> : null}
+              : finite(values[story.name]) !== null ? <span className="text-label text-ink">{measured(story.name, values[story.name], circuit).value}</span> : null}
           </div>
           {long ? (
             <>
-              <Curve story={story} values={values} />
+              <Curve story={story} name={measured(story.name, "", circuit).name} values={values} />
               <div className="text-caption flex justify-between text-muted">
                 <span>{clock(story.since!)}</span>
                 {plant && finite(values.thirsty) !== null ? <span>below the line it’s thirsty</span> : null}

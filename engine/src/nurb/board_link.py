@@ -20,7 +20,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import board_bench, board_copy, board_finding, board_kept, board_story, board_update, db
+from . import board_bench, board_copy, board_finding, board_kept, board_story, board_update, db, own_words
 from .board_finding import BOARDS, OLDEST, Trouble, by_hand, fits, same_loader
 from .board_listen import Listener, plain
 from .platform_support import patiently
@@ -330,6 +330,8 @@ class Desk:
         # The program's own words only while its board is the one that is listened to.
         said = self.log(10) if state["state"] in ("starting", "running", "stopped", "newer_here", "changed_there") else []
         out["printed"] = [[ago, _printed(event)] for ago, event in said if event["is"] in ("values", "said")][-20:]
+        if own := next((said for row in (told or {}).get("programs", ()) if (said := own_words.said(row, state.get("values") or {}))), None):
+            out["in_the_projects_words"] = own  # what the person reads on the card
         out["wires"] = circuit_lines(told)
         out["tests"] = {str(n): {"test": it["test"], "says": it["says"]} for n, it in sorted(board_bench.tests(record).items())} if record else {}
         return out

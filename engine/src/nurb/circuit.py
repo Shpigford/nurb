@@ -14,7 +14,7 @@ import math
 import os
 import re
 
-from . import part_face, programs, quotes
+from . import own_words, part_face, programs, quotes
 
 FAIL, WARN = "fail", "warn"
 ORDER = {FAIL: 0, WARN: 1}
@@ -186,6 +186,9 @@ def clean(record):
     need(isinstance(most, dict) and all(board in programs and isinstance(row, dict) for board, row in most.items()))
     need(all(motor in devices and isinstance(two, (list, tuple)) and len(two) == 2 for row in most.values() for motor, two in row.items()))
     most = {board: {motor: [number(two[0], 86400), number(two[1], 86400)] for motor, two in row.items()} for board, row in most.items()}
+    words = record.get("words", {})
+    need(isinstance(words, dict) and all(board in programs and isinstance(row, dict) for board, row in words.items()))
+    words = {board: own_words.kept(row.get("says", {}), row.get("numbers", {})) for board, row in words.items()}
     waters = record.get("water", [])
     need(isinstance(waters, list) and len(waters) <= MOST_DEVICES and all(isinstance(row, dict) and isinstance(row.get("pump"), str) and row["pump"] in devices for row in waters))
     waters = [{"pump": row["pump"], **{k: [text(what, 40), number(ml, 1e6)] for k in ("holds", "catches") for what, ml in [pair(row.get(k))]}} for row in waters]
@@ -194,7 +197,7 @@ def clean(record):
     looks = record.get("looks", {})
     need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
     looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
-    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {})}
 
 
 def link_ok(link):
@@ -748,7 +751,7 @@ def told(record, code=None, looked=None):
              **({"wire": name} if (name := _jumper(record, join)) else {}), **({"drives": True} if join.get("signal") and _drives(wired, join) else {})}
             for n, join in enumerate(record["joins"], 1)
         ],
-        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
+        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **record.get("words", {}).get(d, {}), **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
         **({"rooms": record["rooms"]} if record.get("rooms") else {}),
         **({"ports": record["ports"]} if record.get("ports") else {}),
         "to_do": unfinished(record),

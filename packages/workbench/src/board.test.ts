@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 import type { BoardState, Circuit } from "./api"
-import { codeScreen, drinking, faceOf, happened, liveWords, measured, screenOf, split } from "./board"
+import { codeScreen, drinking, faceOf, happened, liveWords, measured, ownWords, screenOf, split } from "./board"
 
 const plant: Circuit = {
   devices: [{ called: "clue", name: "CLUE", runs: "clue", pins: [] }, { called: "pump", name: "Submersible pump, 3 V", pins: [] }],
@@ -143,4 +143,23 @@ it("names a number and its unit from the program's own word", () => {
   expect(measured("cm", "61")).toEqual({ name: "Distance", value: "61 cm" })
   expect(measured("warm_minutes", "3")).toEqual({ name: "Warm minutes", value: "3" })
   expect([measured("c", "3"), measured("barks", "12")]).toEqual([{ name: "C", value: "3" }, { name: "Barks", value: "12" }])
+})
+
+it("shows a project's own sentence as the project's, with the board's numbers, and only for that state", () => {
+  const fox: Circuit = { devices: [{ called: "pico", name: "Pico", runs: "raspberry_pi_pico", pins: [] }], joins: [], programs: [{ device: "pico", code: "guard", signals: {}, says: { guarding: "The fox is watching the cookies.", listening: "It heard {barks} so far.", "wire loose": "Its plug may be loose." }, numbers: { barks: ["Dog", "barks"] } }] }
+  expect(liveWords(running({ state: "guarding" }), fox)).toEqual({ big: ["“The fox is watching the cookies.”"], small: "This project’s words for “guarding”." })
+  expect(ownWords(fox, { state: "listening", barks: "12" })).toBe("“It heard 12 barks so far.”")
+  expect(liveWords(running({ state: "listening", barks: "none" }), fox).big, "without its number").toEqual(["Listening."])
+  expect(ownWords(fox, { state: "Wire_loose?" })).toBe("“Its plug may be loose.”")
+  for (const state of ["alarm", "constructor", "__proto__", "?"]) expect(ownWords(fox, { state })).toBeNull()
+  expect(measured("barks", "12", fox)).toEqual({ name: "Dog", value: "12 barks" })
+  expect(measured("constructor", "1", fox).name).toBe("Constructor")
+  // What nurb says of the board itself stays nurb's.
+  expect(liveWords(board({ state: "stopped", says: "The program ended.", values: { state: "guarding" } }), fox).big).toEqual(["The program ended."])
+})
+
+it("keeps what nurb knows of a plant beside the plant's own sentence", () => {
+  const own: Circuit = { ...plant, programs: [{ ...plant.programs[0], says: { drinking: "The plant is getting a drink.", "wire loose": "It can’t feel anything." } }] }
+  expect(liveWords(running({ state: "drinking", drank: "2.0", wait: "600" }), own)).toMatchObject({ big: ["“The plant is getting a drink.”"], small: "This project’s words for “drinking”. Watering for 2 seconds. Then it waits 10 minutes and feels again." })
+  expect(liveWords(running({ state: "wire_loose" }), own)).toMatchObject({ small: "This project’s words for “wire loose”. The yellow wire is probably loose.", wire: 4, offer: "wire" })
 })

@@ -7,6 +7,8 @@ covers: a knob to turn and press, for choosing a time or how bright
 
 `save_code(name="knob", source="ready")`: `knob.clicks()` counts from its start, more to the right and less to the left, 20 to a turn. `knob.pressed()` is True once for each press: ask ten times a second. None is a loose plug.
 
+For its states in `runs()`: `says={"check_knob_plug": "The knob doesn't answer. Its plug may be loose."}, numbers={"clicks": "Knob"}`
+
 **It has no end and no mark,** so something has to show the value: the screen, or how many of the ten lights are on.
 
 Board 25.4 x 25.4 mm, four holes of 2.5 mm, 20.3 mm apart, the shaft in the middle.
