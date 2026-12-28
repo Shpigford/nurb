@@ -90,6 +90,7 @@ LABELS = {
     "screws_meet": "screws collide",
     "hole_edge": "hole near edge",
     "tipping": "may tip over",
+    "standing": "tips over",
     "screw_fit": "screw length",
     "insert_wall": "insert wall",
     "nut_slot": "nut access",
@@ -221,6 +222,7 @@ ACROSS = (
     "nfc_metal",
     "bulb_clearance",
     "vase",
+    "standing",  # Whether the finished thing stays up where it stands: `standing`.
     "near_color",  # A color against the ones the project's other parts use.
 )
 
