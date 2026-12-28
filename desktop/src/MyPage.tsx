@@ -223,7 +223,7 @@ function Filled({ name, page, seen, made, parts, onOpen, older, onOlder }: { nam
 function Nothing({ person, parts, onPreview }: { person: Person; parts: LibraryPart[]; onPreview: (part: LibraryPart) => void }) {
   const dark = useIsDark();
   const [error, setError] = useState("");
-  const start = couldPublish(parts);
+  const start = person.offers ? couldPublish(parts) : [];
   const named = person.email !== null && person.name;
   return (
     <div className="flex flex-col pt-9 pl-5">

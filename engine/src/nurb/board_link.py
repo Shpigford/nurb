@@ -34,7 +34,7 @@ from .board_listen import Listener, only, plain
 from .board_press import JTAG, LOADERS, Press, by_press
 from .board_serial import Files
 from .board_which import Which, on_a_line, still
-from .platform_support import patiently
+from .platform_support import kept_json, patiently
 
 LEASE = 30
 HOLDS = 600  # seconds longer for a board that somebody showed with its cable: letting go of it means that they do it again
@@ -55,21 +55,40 @@ def _file():
     return db.home() / "boards.json"
 
 
-def _known():
+_book = threading.RLock()  # whoever reads boards.json or writes it
+
+
+def _known(changing=False):
     """{board number: {"projects": [ids a person pressed the button for], "project", "rev", "private": what of its program may be
     told, for the words that nurb put on it, or missing, "versions": see `board_versions`, or missing}}"""
-    try:
-        saved = json.loads(_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}  # one that can't be read means that somebody presses once more
+    with _book:
+        saved = kept_json(_file(), {}, changing)  # one that can't be read means that somebody presses once more
     return {uid: {**it, **({"versions": board_versions.sound(it["versions"])} if "versions" in it else {})} for uid, it in saved.items() if isinstance(it, dict) and isinstance(it.get("projects"), list)} if isinstance(saved, dict) else {}
 
 
+@contextlib.contextmanager
+def _changing():
+    """What nurb knows of every board, to change it: nobody else does meanwhile. Where it can't be read nothing is written, or the
+    other boards would be forgotten."""
+    with _book:
+        try:
+            known = _known(changing=True)
+            before = json.dumps(known)
+            yield known
+            if json.dumps(known) != before:
+                _save(known)
+        except OSError as wrong:
+            raise Trouble("held", "nurb couldn't write down what is on this board now, because another program has that file open. Try it once more.") from wrong
+
+
 def _remember(uid, project, rev, version=None, private=None):
-    known = _known()
+    with _changing() as known:
+        _noted(known, uid, project, rev, version, private)
+
+
+def _noted(known, uid, project, rev, version, private):
     it = known.get(uid, {"projects": []})
     known[uid] = {"projects": sorted({*it["projects"], project}), "project": project, "rev": rev, **({"versions": versions} if (versions := board_versions.noted(it.get("versions", []), version, time.time()) if version else it.get("versions")) else {}), **({"private": private} if private else {})}
-    _save(known)
 
 
 def _save(known):
@@ -443,13 +462,12 @@ class Desk:
         else:
             return
         if heard.found != found:
-            known = _known()
-            if known.get(uid, {}).get("rev") != has[0]:
-                return  # a copy just went on, and nurb hasn't looked at the board since
+            with _changing() as known:
+                if known.get(uid, {}).get("rev") != has[0]:
+                    return  # a copy just went on, and nurb hasn't looked at the board since
+                if one := next((v for v in reversed(known.get(uid, {}).get("versions", [])) if v["rev"] == has[0]), None):
+                    one |= {"worked": found == "worked", "failed": found == "failed"}
             heard.found = found
-            if one := next((v for v in reversed(known.get(uid, {}).get("versions", [])) if v["rev"] == has[0]), None):
-                one |= {"worked": found == "worked", "failed": found == "failed"}
-                _save(known)
         heard.broke = False
 
     def _note_versions(self, found, has):
@@ -460,9 +478,8 @@ class Desk:
             its = _known().get(board.uid, {})
             program = wanted.get(its.get("project"))
             if program and "versions" not in its and has.get(board.uid) == (_rev(program, its.get("private")), True):
-                known = _known()
-                known[board.uid]["versions"] = board_versions.noted([], board_versions.of(program, its["project"], has[board.uid][0]), time.time())
-                _save(known)
+                with _changing() as known:
+                    known[board.uid]["versions"] = board_versions.noted([], board_versions.of(program, its["project"], has[board.uid][0]), time.time())
 
     def _changes(self, board, was, program):
         """The numbers with a name at the top of the programs that the board has otherwise: [[on the board, here]]."""
@@ -976,9 +993,8 @@ class Desk:
         def placed():
             # Whatever goes wrong from here on: these are this project's, and not the one's whose were there before.
             self.private_on[board.uid] = True
-            known = _known()
-            known[board.uid] = {**known.get(board.uid, {"projects": [], "project": None, "rev": None}), "private": typed.told(program)}
-            _save(known)
+            with _changing() as known:
+                known[board.uid] = {**known.get(board.uid, {"projects": [], "project": None, "rev": None}), "private": typed.told(program)}
             typed.there()
 
         files, more = (program["files"] | typed.files, {"private": typed.words, "last": last, "placed": placed}) if typed else (program["files"], {})
@@ -1302,10 +1318,8 @@ class Desk:
             self.private_on[uid] = False
             if self.met and self.met.uid == uid:
                 self.met_has = None, False
-            known = _known()
-            if uid in known:
-                known[uid].pop("private", None)
-                _save(known)
+            with _changing() as known:
+                known.get(uid, {}).pop("private", None)
 
     # ---- testing one wire
 

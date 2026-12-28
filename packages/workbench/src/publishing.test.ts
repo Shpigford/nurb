@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 import type { Publishable } from "./api"
-import { changes, dayOf, fileRows, openSaid, photoIn, reasonSaid, standing, stillOpen, takeOut, type SiteProject } from "./publishing"
+import { changes, dayOf, fileRows, openSaid, photoIn, reasonSaid, onlyDown, standing, stillOpen, takeOut, type SiteProject } from "./publishing"
 
 const project: SiteProject = { id: "a", address: "https://nurb.app/@maya/bench", state: "public", shown: true, latest: 1 }
 const ready = { exposed: [], sources: [], asks: [], files: [], pieces: [], size_mm: [1372, 380, 460] } as unknown as Publishable
@@ -54,4 +54,14 @@ test("the files are one row for each kind, and an update says what is another on
   expect(changes(before, { ...ready, pieces: [{ name: "Slat", count: 17 }, { name: "Brace", count: 2 }] }, (mm) => String(mm[0]))).toEqual([
     { what: "Size", was: "1219", now: "1372" }, { what: "Slat", was: "15", now: "17" }, { what: "Brace", was: "None", now: "2" }, { what: "Shelf", was: "2", now: "None" },
   ])
+})
+
+test("an app the site takes nothing new from can only look and take down", () => {
+  const up = { id: "a", address: "nurb.app/@maya/bench", state: "public" as const, shown: true, latest: 1 }
+  const reason = { code: "child", where: "photos/1.jpg", say: "x" }
+  expect(standing(onlyDown({ project: up, changed: true }))).toBe("public")
+  expect(standing(onlyDown({ project: { ...up, refused: { version: 2, state: "refused", reason } } }))).toBe("public")
+  const held = onlyDown({ project: { ...up, waiting: { version: 2, state: "held", reason } } })
+  expect([standing(held), photoIn(held!.project!.waiting!.reason)]).toEqual(["held", null])
+  for (const none of [null, { project: null }, { project: null, down: true }, { project: { ...up, state: "down" as const, shown: false } }, { project: { ...up, state: "new" as const, shown: false, latest: 0 } }]) expect(onlyDown(none)).toBeNull()
 })

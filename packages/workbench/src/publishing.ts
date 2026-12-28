@@ -53,6 +53,16 @@ export function standing(at: Publication | null): Standing {
   return at?.changed ? "changed" : "public"
 }
 
+/** What is left of it when the site takes nothing new from this nurb, or null when nothing is: a page that is up can still be looked at
+ *  and taken down. */
+export function onlyDown(at: Publication | null): Publication | null {
+  const project = at?.project
+  if (!project || !(project.shown || project.state === "hidden" || ["checking", "held"].includes(project.waiting?.state ?? ""))) return null
+  const { waiting } = project
+  // Leaving a photo out would send another version.
+  return { project: { ...project, refused: null, waiting: waiting && { ...waiting, reason: waiting.reason && { ...waiting.reason, where: undefined } } }, changed: false }
+}
+
 const DAY = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "long", timeZone: "UTC" })
 /** "December 12" for the day a version became public. */
 export const dayOf = (on: string) => DAY.format(new Date(`${on}T00:00:00Z`))

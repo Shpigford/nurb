@@ -217,7 +217,7 @@ function App() {
   const { publish, person, stands, preview } = usePublishing();
   const { marks, face } = useMine(person, libraryKnown, stands);
   // Whoever closes the site takes Find and My page with it.
-  useEffect(() => { if ((screen === "find" || screen === "page") && !publish) setScreen("library"); }, [screen, publish]);
+  useEffect(() => { if ((screen === "find" || screen === "page") && !person) setScreen("library"); }, [screen, person]);
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsLink | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -1382,10 +1382,10 @@ function App() {
         places={[
           { id: "library", label: "Library", icon: "grid", keys: shortcut("["), onGo: goLibrary },
           // Only once there is a site with projects on it.
-          ...(publish
+          ...(person
             ? [
                 { id: "find", label: "Find", icon: "search" as const, onGo: () => goFind() },
-                { id: "page", label: "My page", icon: "user" as const, picture: person?.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-[22px] rounded-[4px]" : "size-10"} /> : undefined, onGo: goPage },
+                { id: "page", label: "My page", icon: "user" as const, picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-[22px] rounded-[4px]" : "size-10"} /> : undefined, onGo: goPage },
               ]
             : []),
         ]}
@@ -1508,7 +1508,7 @@ function App() {
         />
       </div>
 
-      {findShown && publish ? (
+      {findShown && person ? (
         <div data-screen="find" hidden={screen !== "find"}>
           <Find
             hidden={screen !== "find"}
@@ -1527,7 +1527,7 @@ function App() {
         </div>
       ) : null}
 
-      {pageShown && publish && person ? (
+      {pageShown && person ? (
         <div data-screen="page" hidden={screen !== "page"}>
           <MyPage
             hidden={screen !== "page"}
@@ -1552,7 +1552,7 @@ function App() {
           hidden={screen !== "library"}
           tickedRef={tickedRef}
           marks={marks}
-          onFind={publish ? goFind : undefined}
+          onFind={person ? goFind : undefined}
           chat={(onClose, ideas, onSend, seed, onSeed) => served && (
             <LibraryChat
               ideas={ideas}
