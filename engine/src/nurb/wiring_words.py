@@ -369,7 +369,7 @@ def wires_in(map_, numbers):
     turned = f"The {below[0]}’s names are only on its underside, so lay it with its chips down." if below else ""
     push = f"Push {'each' if both or len(wires) > 1 else 'the bare'} end in from the side with the names until its colored cover meets the board. Bend the copper over a little underneath."
     how = dict.fromkeys(_big(join["how"].rstrip(".")) + "." for join in joins if join.get("how"))
-    return {"text": text, "more": " ".join(filter(None, [USB_OUT, turned, push, *how])), "says": " ".join(f"{words}." for words in captions_of(map_, numbers))}
+    return {"text": text, "more": " ".join(filter(None, [turned, push, *how])), "says": " ".join(f"{words}." for words in captions_of(map_, numbers))}
 
 
 def captions_of(map_, numbers):
@@ -403,7 +403,7 @@ def turn_over(map_, numbers):
     what = f"Turn the {spoken(map_, boards[0])} over" if len(boards) == 1 else f"Turn {'both' if len(boards) == 2 else f'all {number(len(boards))}'} boards over"
     chips = next((spoken(map_, called) for called in boards if names_below(map_, called)), None)
     return {"text": f"{what} and solder {'the wire' if many == 1 else f'the {many} wires'}.",
-            "more": " ".join(filter(None, [USB_OUT, "Every hole with a wire end in it gets a joint.", f"On the {chips} that is the side with the chips." if chips else ""])),
+            "more": " ".join(filter(None, ["Every hole with a wire end in it gets a joint.", f"On the {chips} that is the side with the chips." if chips else ""])),
             "says": "The iron on the ring and the wire, then the solder. Done is a small shiny hill.", "joints": joints(map_, numbers),
             "compare": {"text": "Compare it with these.", "more": "Loose and too much can both be done again. No wire has to come out."}}
 
@@ -416,7 +416,7 @@ def join_wires(map_, numbers):
     text = f"Join the {mine} two wires to the {theirs}." if len(wires) == 2 else f"Join the {mine} {pairs[0][0]} wire to the {theirs}."
     meet = ", ".join(f"{a} to {b}" for a, b in pairs)
     tube = "the tubes until they sit" if len(wires) > 1 else "the tube until it sits"
-    return {"text": text, "more": f"{USB_OUT} {_big(meet)}. Heat {tube} tight, with a heat gun or the side of the hot iron.", "says": "The tube goes on first, far from the ends. Twist, solder, push the tube over the joint, then heat it."}
+    return {"text": text, "more": f"{_big(meet)}. Heat {tube} tight, with a heat gun or the side of the hot iron.", "says": "The tube goes on first, far from the ends. Twist, solder, push the tube over the joint, then heat it."}
 
 
 def tug_soldered(map_, numbers, closed=True):

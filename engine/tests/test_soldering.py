@@ -121,8 +121,9 @@ def test_wires_go_in_two_at_a_time_and_the_boards_are_turned_once_for_each_part(
     assert [step.get("wires") for step in steps] == [[], [1, 2], [3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [5], [6], [5, 6], [7, 8]]
     assert [step["joints"] for step in steps if "joints" in step] == [8, 4]  # both ends of each wire
     assert "eight times" in steps[3]["more"]
-    # With a hot iron or a loose wire in the hand no cable is in. The page for one joint and the cutting have no board in them.
-    assert [step["more"].startswith("Pull the USB cable out first.") for step in steps] == [False, True, True, False, True, True, True, True, True]
+    # Said once for the wires of each part, before the first of them is in somebody's hand.
+    assert [step["more"].startswith("Pull the USB cable out first.") for step in steps] == [False, True, False, False, False, True, False, False, True]
+    assert steps[0]["tools"] == ["Wire cutter", "Wire stripper"] and steps[3]["use"] == "Soldering iron, solder, wire cutter"
     assert steps[-1]["more"].index("Red to red, black to black") < steps[-1]["more"].index("tubes")
 
 

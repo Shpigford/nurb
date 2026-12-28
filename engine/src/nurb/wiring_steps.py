@@ -265,23 +265,25 @@ class Table:
         if "cut" not in told and any(circuit.cut_from_roll(self.record, self.record["joins"][n - 1]) for n in numbers):
             told.add("cut")
             said, rows = wiring_words.cut_wires(self.map)
-            out.append({**said, "tools": [step_tools.STRIPPER], "wires": [], "pictures": [(Alone(lambda *size: solder_picture.cut(rows, *size)), None, "")]})
+            out.append({**said, "tools": [step_tools.CUTTER, step_tools.STRIPPER], "wires": [], "pictures": [(Alone(lambda *size: solder_picture.cut(rows, *size)), None, "")]})
         part, here, before, others = self._part(numbers)
+        first = len(out)
         for some in steps:
             if holes:
                 out.append({**wiring_words.wires_in(self.map, some), "wire": some[0], "wires": list(some), "draws": True, "pictures": [(Goes(part, [here[n] for n in some], others), None, "")]})
             else:
                 out.append({**wiring_words.join_wires(self.map, some), "wire": some[0], "wires": list(some), "tools": [step_tools.IRON], "pictures": [(Alone(self._tubes(some)), None, "")]})
+        out[first]["more"] = f"{wiring_words.USB_OUT} {out[first]['more']}"  # once for all the wires of a part: said in each step, nobody reads it any more
         if not holes:
             return out
         color = lambda: solder_picture.board_color(self.map, numbers)  # noqa: E731
         compare = Alone(solder_picture.compare), None, ""
         turn = Alone(lambda *size: solder_picture.turn(part, [here[n] for n in numbers], before, *size)), None, ""
-        if first := "joint" not in told:
+        if new := "joint" not in told:
             told.add("joint")
-            out.append({**wiring_words.how_joint(wiring_words.joints(self.map, numbers)), "wires": numbers, "tools": [step_tools.IRON, step_tools.STRIPPER], "pictures": [(Alone(lambda *size: solder_picture.how(color(), *size)), None, "")]})
+            out.append({**wiring_words.how_joint(wiring_words.joints(self.map, numbers)), "wires": numbers, "tools": [step_tools.IRON, step_tools.CUTTER], "use": step_tools.said([step_tools.IRON, "Solder", step_tools.CUTTER]), "pictures": [(Alone(lambda *size: solder_picture.how(color(), *size)), None, "")]})
         # On paper the three to compare it with are there once, and on the screen whenever somebody asks.
-        out.append({**wiring_words.turn_over(self.map, numbers), "wires": numbers, "pictures": [turn, compare], "printed": [turn, compare] if first else [turn]})
+        out.append({**wiring_words.turn_over(self.map, numbers), "wires": numbers, "pictures": [turn, compare], "printed": [turn, compare] if new else [turn]})
         return out
 
     def _part(self, numbers):
