@@ -392,6 +392,16 @@ export interface LibraryPart extends CardPart {
   folder: boolean
   /** It came from somebody else, by a link or from nurb.app. */
   opened?: boolean
+  finished?: Pick<Finished, "steps" | "printed">
+}
+
+/** What somebody made of a design for real, as far as nurb saw it. */
+export interface Finished {
+  steps?: { count: number; on: string }
+  /** When its print finished. */
+  printed?: string
+  /** nurb has asked about it, or shall never ask. */
+  asked: boolean
 }
 
 export interface ApplyResult {
@@ -1273,6 +1283,8 @@ export interface AssemblyStep {
   turn?: { device: string; at: number }
   /** The step where somebody sees the first drink. */
   watch?: WatchStep
+  /** A step of the first try of something that drives. */
+  first?: FirstStep
   /** The step where somebody tries it, in the project’s own words: what to do, what happens then, and the state its board says for it. Empty when the design doesn’t say. */
   try?: string[]
   hardware: { url: string; count: number; name: string }[]
@@ -1296,6 +1308,42 @@ export interface WatchStep {
   /** What starts it again once the glass is full. */
   again?: string
   flow?: { d: string; width: number; height: number }
+}
+
+/** Where things are on one picture of the first try, in its own pixels. What the case hides isn't there. */
+export interface FirstMark {
+  width: number
+  height: number
+  /** Which wheel is in front. */
+  side: "left" | "right"
+  battery?: [number, number]
+  button?: [number, number]
+  usb?: [number, number]
+  /** The socket is on the other side, and `usb` is where the cable goes behind the robot. */
+  behind?: boolean
+  stand?: [number, number]
+  /** Its face, where the design has a screen that looks ahead: the left top, right top and left bottom corner. */
+  face?: [[number, number], [number, number], [number, number]]
+  /** Over that wheel, the way it turns when it goes forward. */
+  arrow: [number, number][]
+  /** On the floor, from each wheel back along the way it came. */
+  tracks?: [number, number][][]
+}
+
+/** One of the four steps in which something that drives moves for the first time. */
+export interface FirstStep {
+  is: "stand" | "wheels" | "code" | "drive"
+  /** Where its switch is, in a sentence, and where its button is when only the board has one. */
+  switch?: string
+  button?: string
+  marks: FirstMark[]
+}
+
+/** A motor of it, in the order nurb's test turns them, and which wheel the person saw then. */
+export interface FirstTurn {
+  motor: string
+  wheel?: string
+  forward?: boolean
 }
 
 /** A thing the job takes. A count of 0 is "some". */
@@ -2043,13 +2091,13 @@ export interface SharedPeek {
   walled?: boolean
 }
 
-export function peekSharedPart(link: string): Promise<SharedPeek> {
-  return post("/api/shares/peek", { link })
+export function peekSharedPart(link: string, projects = false): Promise<SharedPeek> {
+  return post("/api/shares/peek", { link, projects })
 }
 
 /** Copy a part someone shared into this library. With the `mark` of what the person saw and trusts, it builds too. */
-export function openSharedPart(link: string, trusted?: string): Promise<{ project_id: string; part: string }> {
-  return post("/api/shares/open", { link, trusted })
+export function openSharedPart(link: string, trusted?: string, projects = false): Promise<{ project_id: string; part: string }> {
+  return post("/api/shares/open", { link, trusted, projects })
 }
 
 export async function renamePart(
@@ -2275,6 +2323,8 @@ export interface BoardState {
   state:
     | "no_board" | "other_board" | "two_boards" | "needs_python" | "old_python" | "closed" | "no_drive" | "locked"
     | "which" | "press" | "ready" | "other_project" | "newer_here" | "changed_there" | "starting" | "running" | "stopped" | "working" | "busy"
+    /** nurb's own test for the wheels is on it. */
+    | "testing"
   /** One plain sentence about it, and with "working" the step nurb is at. With "starting" the code is on the board and the program hasn't said a word of its own yet, so nobody knows whether it works. */
   says: string
   /** With "working": what the person has to do now, like pressing the board's button. */
@@ -2283,6 +2333,8 @@ export interface BoardState {
   version?: string | null
   /** Whether somebody pressed the button for this project on this board. Until then no agent may load it. */
   pressed?: boolean
+  /** Only for what drives: what the person saw on the stand, and whether that is all. `again` is new code since, whose first drive is a gentle one. */
+  first?: { turns: FirstTurn[]; head: boolean; passed: boolean; again?: boolean }
   /** The code needs a yes first: to the project, to somebody else's code, or to one that acts as a keyboard. `hash` is what the yes is to. */
   ask?: "project" | "code" | "keyboard"
   hash?: string
@@ -2390,6 +2442,10 @@ export const fetchBoard = (projectId: string) => get<BoardAnswer>(projectUrl(pro
 export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(projectUrl(projectId, "board/yes"), { hash })
 /** `copy` is where what was on the board before is kept. An old board is updated first. */
 export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
+/** nurb's own test for the wheels, before any other code. */
+export const testOnBoard = (projectId: string) => post<{ rev: string }>(projectUrl(projectId, "board/try"), {})
+/** What somebody saw as that test turned one motor: which wheel, and whether it went forward. */
+export const sawWheel = (projectId: string, turn: string, wheel: string, forward: boolean) => post<{ board: BoardState }>(projectUrl(projectId, "board/saw"), { turn, wheel, forward })
 /** Brings that version back in the history and on the board. `window` is for one that needs the app's own window for its last press. */
 export const goBackOnBoard = (projectId: string, rev: string) => post<{ rev?: string; copy?: string | null; window?: boolean }>(projectUrl(projectId, "board/back"), { rev })
 /** Whether what somebody just plugged in is the board. After a yes nurb opens its port, and before that none. */
@@ -2527,6 +2583,10 @@ export interface PagePlan {
   /** Missing for a design whose plan nurb can't make. */
   pictures?: Record<string, { size: [number, number]; dark?: boolean }>
 }
+
+export const fetchFinished = (partId: string) => get<Finished>(partUrl(partId, "finished"))
+/** `file` is the whole design handed out to print, and `never` ends the question for every project. */
+export const sayFinished = (partId: string, said: { steps?: number; file?: string; asked?: true; never?: true }) => post<Finished>(partUrl(partId, "finished"), said)
 
 const publishUrl = (id: string, tail = "") => partUrl(id, `publishing${tail}`)
 

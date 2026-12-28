@@ -146,6 +146,8 @@ class _Case:
         then = on_it + ([] if not rest else (None if self.standing(later) else self.around(rest, bool(carried))) or self.way_of(rest)) + stand(later)
         then += self.magnets(then)
         self.nowhere(inside)
+        for it in self.arms.values():  # one that a servo turns, like a head with eyes in it, goes onto the shaft instead
+            it["case"] = {base: small.pop(base) for base, (_, lid) in list(small.items()) if {base, lid} & {it["on"], *it["mates"]}}
         for base, (ids, _) in small.items():
             step = next(step for step in then if base in step["ids"])
             at = then.index(step)
@@ -188,7 +190,7 @@ class _Case:
                     start = k + 1
             end = next((k for k in range(start, len(steps)) if steps[k].get("lands") or any(self.blocked(on, i, out) for i in steps[k]["ids"])), len(steps))
             if ahead:
-                steps[0]["apart"] = on
+                steps[0]["apart"] = next(iter(it.get("case", ())), on)
             steps = [*ahead, *steps[:end], *main, *steps[end:]]
             boxed += len(ahead)
         return steps
@@ -222,17 +224,21 @@ class _Case:
             return {"ids": [], "ways": {}, "tilt": False, "said": f"Fasten the arm with the smallest screw from the bag of {servo}.", "more": "It goes into the middle of the shaft. Stop as soon as it is tight.", "tools": [step_tools.PHILLIPS], "names": [it["servo"]],
                     "then": arm.screw(), "shots": close(blocks, [*arm.arm(), *arm.screw(15), *arm.arrow(4.5)], arm.out)}
 
-        if it["mates"]:
+        case = it.get("case")  # closed on the table first, and then it is one piece
+        whole = [*case, *(i for ids, lid in case.values() for i in (*ids, lid))] if case else [on]
+        if it["mates"] and not case:
             ahead = self.lying(on, [], -arm.out, f"Take {name}, the side for {servo} towards you.", [])
             ahead.append(lay(f"Lay {which} into {name}.", f"{bag} Its collar, the part with the teeth inside, looks at you.", [on], -1))
             ahead += [self.step([j], f"Put {self.name(j)} on {name}, over the arm.", -arm.out) for j in it["mates"]]
             push = self.closes(on, f"Push {name} onto the shaft of {servo}.", arm.out, True, more=points)
             return ahead, [turn, push, *([fasten([*there, on, *it["mates"]])] if arm.through else []), out]
+        ahead, base = (self.packed(case), next(iter(case))) if case else ([], on)
+        ahead += [self.step([j], f"Put {self.name(j)} on {name}.", arm.out) for j in it["mates"] if j not in whole]
         if arm.over:
-            put = self.step([on], f"Lay {name} over the shaft of {servo}.", arm.out, near=True, more=points)
-            return [], [turn, put, lay(f"Press {which} onto the shaft.", f"{bag} It lies on {name} and takes it along.", [*there, on]), fasten([*there, on]), out]
-        put = self.step([on], f"Put {name} over the arm.", arm.out, near=True, more=points)
-        return [], [turn, lay(f"Press {which} onto the shaft of {servo}.", f"{bag} Its sides point as in the picture.", there), fasten(there), out, put]
+            put = self.closes(base, f"Lay {name} over the shaft of {servo}.", arm.out, bool(case), near=True, more=points)
+            return ahead, [turn, put, lay(f"Press {which} onto the shaft.", f"{bag} It lies on {name} and takes it along.", [*there, *whole]), fasten([*there, *whole]), out]
+        put = self.closes(base, f"Put {name} over the arm.", arm.out, bool(case), near=True, more=points)
+        return ahead, [turn, lay(f"Press {which} onto the shaft of {servo}.", f"{bag} Its sides point as in the picture.", there), fasten(there), out, put]
 
     def small(self, inside):
         """{a small case of its own: (what lies in it, its lid)}, on a cable away from the boards."""

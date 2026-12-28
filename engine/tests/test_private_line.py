@@ -82,6 +82,26 @@ def test_a_kind_nobody_offers_is_refused(line):
     assert set(serve.PRIVATE) <= {"wifi", "wifi_off", "wifi_online", "publish", "take-down"}
 
 
+def test_several_requests_go_at_once_for_the_one_that_runs(monkeypatch):
+    here, meet = object(), threading.Barrier(8, timeout=10)
+    monkeypatch.setattr(private_line._asking, "on", here, raising=False)
+
+    def work(one):
+        meet.wait()  # only when eight are at it together
+        return one, private_line._asking.on is here
+
+    assert private_line.together(work, range(8)) == [(one, True) for one in range(8)]
+    begun = []
+
+    def breaks(one):
+        begun.append(one)
+        raise OSError("no answer")
+
+    with pytest.raises(OSError):
+        private_line.together(breaks, range(100))
+    assert len(begun) < 100
+
+
 def test_what_takes_a_while_to_find_out_is_found_out_once(line):
     looked = []
     line.line.kinds["slow"] = lambda about: (lambda: looked.append(1) or {"title": "Heard", "buttons": [{"act": "go"}]}, "this"), lambda *given: None

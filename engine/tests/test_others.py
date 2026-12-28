@@ -2,13 +2,13 @@
 
 import contextlib
 import threading
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import people_server
 import pytest
 from test_plate import conn  # noqa: F401  (a fixture)
 
-from nurb import db, others, owned, plain, private_line
+from nurb import db, others, owned, plain, private_line, share
 
 
 @pytest.fixture
@@ -83,7 +83,7 @@ def test_open_makes_a_copy_that_asks_only_when_it_has_to(conn, site, monkeypatch
     id = site.put_up("bench", "ruth", "Ruth Adair")
     made = take({"host": site.host, "id": id, "version": 1})
     project = db.get_project(conn, made["project_id"])
-    assert bool(project["needs_approval"]) is not one_click
+    assert project["needs_approval"] == (db.ONLY_BEHIND_WALLS if one_click else 1)
     part = next(row for row in db.parts_of(conn, made["project_id"]) if row["name"] == made["part"])
     credit = dict(db.origin_of(conn, part["id"]))
     assert (credit["id"], credit["version"], credit["name"], credit["license"]) == (id, 1, "Ruth Adair", "CC-BY-NC-4.0")
@@ -102,6 +102,47 @@ def test_open_makes_a_copy_that_asks_only_when_it_has_to(conn, site, monkeypatch
     with pytest.raises(private_line.No, match="isn’t there any more"):
         take({"host": site.host, "id": id, "version": 1})
     assert count() == before
+
+
+def test_only_the_sites_own_word_makes_it_a_link_from_before(site, monkeypatch):
+    why = lambda id: pytest.raises(private_line.No, others.look, {"host": site.host, "id": id}).value.code  # noqa: E731
+    id = site.put_up("bench", "ruth", "Ruth Adair")
+    assert others.look({"host": site.host, "id": id})["title"] == "Hall bench"
+    assert why("nobody0000") == "unknown"
+    site.take_down("ruth", b"", id)
+    assert why(id) == "gone"
+    # A page that isn't the site's answer says nothing about it.
+    monkeypatch.setattr(others, "_says", lambda _: None)
+    assert why("nobody0000") == "gone"
+
+
+@pytest.mark.parametrize("project", [None, "QJFRdg4NEq/3"])
+def test_a_link_that_became_a_project_is_not_opened_without_its_credit(monkeypatch, project):
+    class Answer(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            if project:
+                self.send_header("Nurb-Project", project)
+            self.end_headers()
+            self.wfile.write(b'{"name": "bench"}')
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(share, "HOST", f"http://127.0.0.1:{server.server_port}")
+    try:
+        # A nurb that knows no projects opens it as the link it was.
+        assert share.fetch("nurb://open/SckGVebnAF") == {"name": "bench"}
+        if project:
+            with pytest.raises(share.ShareError, match="Open it once more"):
+                share.fetch("nurb://open/SckGVebnAF", projects=True)
+        else:
+            assert share.fetch("nurb://open/SckGVebnAF", projects=True) == {"name": "bench"}
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_pictures_come_only_from_a_safe_address():

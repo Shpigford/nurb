@@ -94,13 +94,16 @@ import {
   type Part,
   type PartBuild,
   type PartLabel,
+  type Finished,
   type Project,
   type SliceResult,
 } from "./api"
+import { useFinished } from "./useFinished"
 import { RevisionCompare } from "./RevisionCompare"
 import { HistoryMenu, RevisionBanner, restoreSaid, useRevisionHistory } from "./History"
 import { ShareMenu } from "./Share"
 import { useLive } from "./live"
+import type { Mark } from "./mine"
 import { progressLine, useProgress } from "./progress"
 import { ShowPointer, foundThere, useFollowing, useShownFrame } from "./following"
 import { activity } from "./activity"
@@ -217,6 +220,8 @@ export interface PublishView {
   leave: () => void
   button: (design: PublishDesign) => ReactNode
   screen: (design: PublishDesign) => ReactNode
+  /** What nurb asks once, after they put it together or its print finished. */
+  question: (design: PublishDesign, made: { part: Part; after: "steps" | "print"; finished: Finished; /** Something is being worked on, and then nobody is asked. */ busy: boolean; say: (said: { asked?: true; never?: true }) => void }) => ReactNode
 }
 
 export function conversationHidden(): boolean {
@@ -336,6 +341,7 @@ export default function PartView({
   onCopyText,
   onOpenLink,
   publish,
+  marks,
   onStartFrom,
 }: {
   project: Project | null
@@ -425,6 +431,8 @@ export default function PartView({
   onCopyText?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
   publish?: PublishView
+  /** Which designs others can see on nurb.app, by id. */
+  marks?: Record<string, Mark>
 }) {
   const projectId = project?.id ?? null
   const [localPartHidden, setLocalPartHidden] = useState(conversationHidden)
@@ -592,6 +600,7 @@ export default function PartView({
   const lastPlace = useRef<HTMLDivElement>(null)
   const publishPart = part && !libraryOpen ? part.id : null
   useEffect(() => publish?.onPart(publishPart), [publishPart])
+  const { finished, say: sayMade } = useFinished(publishPart)
   // A new build is another design than the one that was sent.
   useEffect(() => { if (publishPart) publish?.look() }, [part?.build?.id, part?.revision_id])
   const openPrint = (fill?: string) => {
@@ -1889,6 +1898,7 @@ export default function PartView({
         onMake: canPrint ? () => { publish.leave(); openPrint() } : undefined,
       }
     : null
+  const question = (after: "steps" | "print") => publish && publishable && part && finished && !part.archived ? publish.question(publishable, { part, after, finished, busy: building || !!designer, say: sayMade }) : undefined
   const publishing = !!publish?.open && !!publishable && !libraryOpen
 
   const headerEl = (
@@ -2117,6 +2127,7 @@ export default function PartView({
             <FolderOverview
               key={project.id}
               folder={project.name}
+              marks={marks}
               exportProps={{
                 dragRegion,
                 suggest: onSuggestExportSettings, choose: onChooseExportFolder, save, manage: onManagePrinters,
@@ -2176,6 +2187,8 @@ export default function PartView({
           onKeepFile={onKeepFile ?? save}
           onOpenLink={onOpenLink}
           onMake={() => openPrint()}
+          onBuilt={(steps) => sayMade({ steps })}
+          closing={question("steps")}
         />
       ) : cuts && (sheet !== null || making?.printed === 0) ? (
         <SheetMake
@@ -2269,6 +2282,9 @@ export default function PartView({
             printed()
           })}
           onExport={(format) => (format ? runExport(format) : openInSlicer())}
+          // Pieces that still go together aren't the thing yet.
+          onHanded={assembles(part) ? undefined : (name) => sayMade({ file: name ?? `${fileName.current}.3mf` })}
+          after={question("print")}
           onDesign={() => setOpen("design")}
         />
       ) : (
@@ -2609,7 +2625,13 @@ export default function PartView({
               onAsk={askByHand}
             />
           ) : undefined}
-          problem={wrong ? <Trouble key={part.id} wrong={wrong} onAsk={askForFix} /> : null}
+          problem={
+            build && project?.needs_approval && !viewing ? (
+              <ApproveBuild inCard projectId={project.id} what={spokenName(part)} walled={project.walled} />
+            ) : wrong ? (
+              <Trouble key={part.id} wrong={wrong} onAsk={askForFix} />
+            ) : null
+          }
           print={
             <>
               {viewing ? null : (

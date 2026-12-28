@@ -192,12 +192,18 @@ def cutout(glb):
     return raster.encode_png(drawn(round(400 * (LONG + 60) / max(drawn(400).shape[:2]))))
 
 
-def _request(method, url, body=None, headers=None, raw=False):
+MOVED = "This link has just become a page of its own. Open it once more."
+
+
+def _request(method, url, body=None, headers=None, raw=False, moved=False):
+    """`moved` asks for a link that has become a project to be refused."""
     request = urllib.request.Request(url, data=body, method=method, headers=headers or {})
     request.add_header("User-Agent", "nurb")
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             data = response.read()
+            if moved and response.headers.get("Nurb-Project"):
+                raise ShareError(MOVED)
             return data if raw else json.loads(data or b"{}")
     except urllib.error.HTTPError as exc:
         try:
@@ -245,13 +251,13 @@ def remove(existing):
             raise
 
 
-def fetch(link):
-    """The bundle behind a link someone was sent."""
+def fetch(link, projects=False):
+    """The bundle behind a link someone was sent. An app that knows `projects` opens those with their credit and not here."""
     found = share_id(link)
     if found is None:
         raise ShareError("that is not a nurb share link. It looks like nurb.app/s/ and ten letters and numbers.")
     try:
-        return _request("GET", f"{HOST}/s/{found}/part.json")
+        return _request("GET", f"{HOST}/s/{found}/part.json", moved=projects)
     except ShareError as exc:
         if "404" in str(exc) or "no shared part" in str(exc):
             raise ShareError("that link was taken down, or it was never shared.") from None
@@ -263,10 +269,10 @@ def mark(shared):
     return hashlib.sha256(json.dumps(shared, sort_keys=True).encode()).hexdigest()
 
 
-def peek(link):
+def peek(link, projects=False):
     """What the app shows before opening a link: the part's name, its picture, and how
     many numbers come with it. Nothing is copied or built yet."""
-    shared = fetch(link)
+    shared = fetch(link, projects)
     if shared.get("format") not in (FORMAT, MIXED, WIRED):
         raise ShareError(NEWER)
     png = _request("GET", f"{HOST}/s/{share_id(link)}/part.png", raw=True)
