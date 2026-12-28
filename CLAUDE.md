@@ -329,6 +329,8 @@ A piece is printed unless its solid went through `made()`. A project with a piec
 
 The light in `packages/ui/src/viewer/light.ts` is set by measurement so a face that looks up shows its material's own color. A material's color is therefore the color it is seen in, and nothing is dimmed to suit the light. A material that is not lit takes `toneMapped: false`. The share page repeats the light and the body colors, so change both together.
 
+Every modal opens and fades through `useModal` (`packages/ui/src/motion/useModal.ts`) and the class `modal`, or `modal-over` for an overlay that isn't a `<dialog>`. Mount it to open it, unmount it to close it, and never call `showModal` yourself.
+
 ### Tool names stay boring
 
 The tools' user is a language model, while the app's user is a person; both surfaces are real and neither substitutes for the other. An agent that has never seen this server can guess `run_build`, `read_findings`, `write_part_source`. It cannot guess a themed alias. Every clever name is an indirection that degrades in a fresh context. The brand can be distinctive; the interface cannot.

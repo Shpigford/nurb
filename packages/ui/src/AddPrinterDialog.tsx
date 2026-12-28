@@ -4,6 +4,7 @@ import Button, { IconButton } from "./Button"
 import Icon from "./Icon"
 import PanelStrip from "./PanelStrip"
 import SegmentedControl from "./motion/SegmentedControl"
+import { useModal } from "./motion/useModal"
 
 /** A shipped profile, as the catalogue lists it. */
 export interface PrinterCatalogueEntry {
@@ -57,6 +58,7 @@ export default function AddPrinterDialog({
   onCreateCustom,
   onClose,
 }: AddPrinterDialogProps) {
+  const over = useModal<HTMLDivElement>()
   const [mode, setMode] = useState<"catalog" | "custom">("catalog")
   const [query, setQuery] = useState("")
   const [picked, setPicked] = useState<string | null>(null)
@@ -129,7 +131,8 @@ export default function AddPrinterDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/30 p-6"
+      ref={over}
+      className="modal-over fixed inset-0 z-50 flex items-center justify-center bg-scrim/30 p-6"
       onClick={(event) => event.target === event.currentTarget && onClose()}
     >
       <div

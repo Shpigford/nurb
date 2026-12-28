@@ -25,7 +25,7 @@ export default function PrivateScrim() {
       aria-hidden="true"
       // Escape belongs to the modal itself, which says when it is gone.
       onCancel={(event) => event.preventDefault()}
-      className={`m-auto size-0 border-0 p-0 outline-none backdrop:transition-colors ${leaving ? "backdrop:bg-scrim/0 backdrop:duration-[140ms]" : "backdrop:bg-scrim/30 backdrop:duration-[240ms] starting:backdrop:bg-scrim/0"}`}
+      className={`modal m-auto size-0 border-0 p-0 outline-none backdrop:[transition:background-color_var(--modal-out)] ${leaving ? "backdrop:bg-scrim/0" : "backdrop:bg-scrim/30"}`}
     />
   );
 }
