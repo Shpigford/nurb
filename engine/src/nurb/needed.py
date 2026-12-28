@@ -290,7 +290,7 @@ def _drawing(thing):
     if "face" in thing:
         return None
     name = electronics.known(thing["known"]).record["name"] if thing.get("known") else thing["name"]
-    return DRAWINGS.get(thing.get("drawing")) or _by_name(name) or _by_name(thing["name"])
+    return next((what for pattern, what in ENDS if re.search(pattern, name, re.I)), None) or DRAWINGS.get(thing.get("drawing")) or _by_name(name) or _by_name(thing["name"])
 
 
 def _extent(thing):
@@ -435,17 +435,22 @@ def _strands(c, dark, colors, left, right):
         if dark and color == "black":
             edge = "#97a3b1"
         y = 5 + n * 7
-        close = 11 + (n - (len(colors) - 1) / 2) * 3 + (len(colors) - 3) * 3.5  # wires of one plug start side by side
-        ends = [close if end == "plug" else y for end in (left, right)]
+        close = 12 + (n - 1) * 3.4 if left == "box" else 11 + (n - (len(colors) - 1) / 2) * 3 + (len(colors) - 3) * 3.5  # wires of one plug start side by side
+        ends = [close if end in ("plug", "box") else y for end in (left, right)]
         path = [("m", (12, ends[0])), ("c", (28, ends[0] - 4, 44, ends[1] + 4, 60, ends[1]))]
         c.line(path, edge, 2.6)
         c.line(path, core, 2)
         for end, x, out, at in ((left, 12, -1, ends[0]), (right, 60, 1, ends[1])):
-            if end != "plug":
+            if end not in ("plug", "box"):
                 c.fill(box(min(x, x + out * 10), at - 1.9, 10, 3.8, 0.4), "#2b3036" if not dark else "#59626d")
             if end == "pin":
                 c.line(poly([(x + out * 10, at), (x + out * 15, at)], False), "#c9a45c", 1.1, flat=True)
     tall = len(colors) * 3 + 3
+    if left == "box":
+        c.fill(box(-3, 5.4, 15, 13.2, 0.6), "#2b3036" if not dark else "#59626d")
+        for y in (8.6, 12, 15.4):
+            c.fill(box(-3, y - 1.2, 9, 2.4, 0.2), "#0f1215")
+            c.line(poly([(-1.6, y), (6, y)], False), "#c9a45c", 0.9, flat=True)
     for end, x in ((left, 3), (right, 60)):
         if end == "plug":
             c.fill(box(x, 11 + (len(colors) - 3) * 3.5 - tall / 2, 9, tall, 0.8), "#f4f1e8")
@@ -458,6 +463,15 @@ def _plug_to_sockets(c, dark):
 
 def _plug_to_plug(c, dark):
     _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "plug")
+
+
+def _plug_to_pins(c, dark):
+    _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "pin")
+
+
+def _servo_adapter(c, dark):
+    """A black box with three pins in it, for the plug of a servo, and three single pins."""
+    _strands(c, dark, ("black", "red", "white"), "box", "pin")
 
 
 def _jumper_wires(c, dark):
@@ -551,6 +565,7 @@ def _screwdriver(c, dark):
 
 # What a thing on either list looks like by its name, when nothing else says it: the first that fits.
 BY_NAME = [
+    *(ENDS := [(r"\bservo\b.*\bcable|\b5515\b", ((-4, 2, 81, 20), _servo_adapter)), (r"\b17261\b|\bcable\b.*\bfour (single )?sockets\b", ((2, 1, 69, 28), lambda c, dark: _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "socket"))), (r"\b17912\b|\bcable\b.*\bfour (single )?pins\b", ((2, 1, 75, 28), _plug_to_pins))]),  # how these end is known
     (r"\bscrewdriver", ((0, 3, 62, 14), _screwdriver)), (r"\bjumper", DRAWINGS["jumper_wires"]), (r"\bcharger|power supply|adapter", DRAWINGS["charger"]), (r"\bscrews?\b", DRAWINGS["screws"]),
     (r"\busb\b.*\bcable", DRAWINGS["usb_cable"]),
     (r"^(?!.*(socket|pin\b|pins\b(?! at))).*\b(qwiic|stemma)\b.*\bcable|^small 4-pin cable", DRAWINGS["plug_to_plug"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"\bcoin (battery|cell)|\bcr\W?1220", ((0.5, 0.5, 29, 29), _coin)), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),

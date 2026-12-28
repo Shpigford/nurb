@@ -153,5 +153,6 @@ def test_the_wires_in_the_box_are_shown_and_leave_by_their_own_opening(built):
     close = next(s for s in steps if s["text"] == "Close it with the lid.")
     assert [label for *_, label in close["pictures"]] == ["", "How the wires lie in it"]
     # And everything on the first page has its picture, also what the design doesn't show.
-    assert {name.split(",")[0] for _, _, name in steps[0]["things"]} >= {"Raspberry Pi Pico H", "Motor driver", "Cable for the motor driver", "USB charger", "Jumper wire", "Small screwdriver"}
+    assert {name.split(",")[0] for _, _, name in steps[0]["things"]} >= {"Raspberry Pi Pico H", "Motor driver", "Cable for the motor driver", "USB charger", "Jumper wire"}
+    assert not any("screwdriver" in name.lower() for _, _, name in steps[0]["things"]), "the driver has tabs"
     assert all(np.ptp(np.asarray(instructions.picture(steps[0], n, 240, 180))) > 100 for n in range(len(steps[0]["pictures"]), len(steps[0]["pictures"]) + len(steps[0]["things"])))
