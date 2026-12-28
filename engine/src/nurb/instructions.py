@@ -659,14 +659,18 @@ def _order_pieces(blocks):
 # ---- where each screw goes, and drawing it ----
 
 
-def _through(item, meshes):
+def _through(item, meshes, end=False):
     """Does this screw or pin pass through these meshes? It does when there is wall on
-    both sides of it somewhere along its length: a hole, or a slot however long."""
+    both sides of it somewhere along its length: a hole, or a slot however long. With `end`,
+    only its last quarter counts, and only wall that its thread can bite in."""
     import trimesh
 
     way = item["way"]
     body = item["mesh"][1].vertices - item["mouth"]
     along = body @ way
+    if end:
+        body = body[along > along.max() - np.ptp(along) / 4]
+        along = body @ way
     radius = np.linalg.norm(body - np.outer(along, way), axis=1).max() + 0.6
     # From just under the top of the head, which a cap over it may rest on.
     line = item["mouth"] + np.outer(np.linspace(along.min() + 0.3, along.max(), max(12, int(np.ptp(along)))), way)
@@ -864,12 +868,13 @@ def hex_key(names):
     return f"{keys.pop()} mm hex key" if len(keys) == 1 and None not in keys else None
 
 
-def tools_for(names):
-    """What a person picks up to put these in: "Drill, 7/64 in bit, screwdriver". None for nothing bought that fastens."""
+def tools_for(names, printed):
+    """What a person picks up to put these in: "Drill, 7/64 in bit, screwdriver". None for nothing bought that fastens.
+    The ones in `printed` have their hole already."""
     out = []
     for name in names:
         low = name.lower()
-        if re.search(r"\b(screw|lag|confirmat)s?\b", low) and not re.search(r"\b(machine|cap|set|thumb) screw|^\s*m\d", low):
+        if name not in printed and re.search(r"\b(screw|lag|confirmat)s?\b", low) and not re.search(r"\b(machine|cap|set|thumb) screw|^\s*m\d", low):
             gauge, wide = re.search(r"#\s*(\d+)\b", name), re.match(r"\s*(\d+(?:\.\d+)?)\s*(?:mm\s*)?[×x]", name)
             bit = PILOTS.get(int(gauge[1])) if gauge else f"{round(float(wide[1]) * 1.3) / 2:g} mm" if wide and "mm" in low and 2 < float(wide[1]) < 9 else None
             out += ["Drill", *([f"{bit} bit"] if bit else ["a bit thinner than the screw"]), "screwdriver"]
@@ -958,6 +963,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         for leaf in leaves.values():
             leaf["mixed"] = True
         leaves = {place: leaf for place, leaf in leaves.items() if place not in bought}
+        # Nobody drills for a screw that ends in a hole the printer made. One of the same name in wood keeps its drill.
+        ends = [(plain(item["name"]), any(_through(item, leaf["meshes"], end=True) for leaf in leaves.values() if "how" not in leaf)) for item in bought.values() if item["fastens"]]
+        printed = {name for name, _ in ends} - {name for name, there in ends if not there}
     blocks = _blocks(leaves, things, named)
     eyes = _eyes(glb_bytes)
     if wired:
@@ -1127,7 +1135,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         if wired and wired.record.get("left_out"):
             plan[0]["groups"].append({"title": "Not needed any more", "text": " ".join(f"{one['name']}: {one['why']}" for one in wired.record["left_out"])})
         for step in plan:
-            if step["heading"].isdigit() and (use := step.get("use") or (wired and hex_key(name for *_, name in step["hardware"])) or tools_for(name for *_, name in step["hardware"])):
+            if step["heading"].isdigit() and (use := step.get("use") or (wired and hex_key(name for *_, name in step["hardware"])) or tools_for((name for *_, name in step["hardware"]), printed)):
                 step["use"] = use
             # These names come with a multiplication sign, and the counts beside them are written 2x.
             step["text"] = plain(step["text"])

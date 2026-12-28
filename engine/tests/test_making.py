@@ -125,6 +125,55 @@ def write(root, name, body, kind="part"):
     (root / "parts" / f"{name}.py").write_text(f"from nurb import *\n\n@{kind}\ndef {name}():\n{body}", encoding="utf-8")
 
 
+BRACKET = """from nurb import *
+
+@part
+def bracket(hole=2.4):
+    body = Pos(0, 0, 3) * Box(60, 30, 6) + Pos(0, 0, 14) * Box(12, 12, 16)
+    for x in (-22, 22):
+        body -= Pos(x, 0, 0) * Cylinder(1.8, 30)
+    return body - Pos(0, 0, 16) * Cylinder(hole / 2, 14) if hole else body
+"""
+
+CAP = """from nurb import *
+
+@part
+def cap(across=30.0):
+    return Pos(0, 0, 24) * Box(across, across, 4) - Pos(0, 0, 24) * Cylinder(1.8, 10)
+"""
+
+BLOCK = """from nurb import *
+
+@part
+def block(across=200.0):
+    return Pos(0, 0, -9) * Box(across, 80, 18) - [Pos(x, 0, 0) * Cylinder(1.2, 14) for x in (-22, 22)]
+"""
+
+HELD = """from nurb import *
+
+@assembly
+def held(hole=2.4, wood=True):
+    def screw(x, z, name):
+        return made(Pos(x, 0, z) * (Pos(0, 0, 1) * Cylinder(3, 2) + Pos(0, 0, -6) * Cylinder(1.5, 12)), "bought", name)
+
+    shelf = made(Pos(0, 0, -9) * Box(200, 80, 18), "sheet", "Shelf", material="18 mm plywood") if wood else use("block")
+    return [use("bracket", hole=hole), use("cap"), shelf, screw(0, 26, "3 × 12 mm self-tapping screw"), *(screw(x, 6, "3 × 12 mm wood screw") for x in (-22, 22))]
+"""
+
+
+@pytest.mark.parametrize("wood, hole, cap, foot", [
+    (True, 2.4, "Screwdriver", "Drill, 2 mm bit, screwdriver"),
+    (True, 0, "Drill, 2 mm bit, screwdriver", "Drill, 2 mm bit, screwdriver"),  # the design forgot it
+    (False, 2.4, "Screwdriver", "Screwdriver"),
+])
+def test_nobody_drills_a_hole_that_the_printer_made(root, wood, hole, cap, foot):
+    """A printed post has its hole, and a bit that goes in too deep comes out at the front. The same bracket on wood still needs one there."""
+    for name, source in {"bracket": BRACKET, "cap": CAP, "block": BLOCK, "held": HELD}.items():
+        (root / "parts" / f"{name}.py").write_text(source, encoding="utf-8")
+    use = {name: step.get("use") for step in steps(build(root, "held", wood=wood, hole=hole), "Bracket") if step["heading"].isdigit() for *_, name in step["hardware"]}
+    assert use == {"3 x 12 mm self-tapping screw": cap, "3 x 12 mm wood screw": foot}
+
+
 # --- the mark ---
 
 
