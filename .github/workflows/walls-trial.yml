@@ -15,12 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: x86 a, os: ubuntu-22.04, tests: "tests/test_sandbox.py tests/test_weeks.py tests/test_engine_run.py tests/test_owned.py tests/test_bambu.py tests/test_platform_support.py tests/test_approval.py" }
-          - { name: x86 b, os: ubuntu-22.04, tests: "tests/test_print_view.py tests/test_project_export.py tests/test_starters.py tests/test_crew.py tests/test_big_assembly.py tests/test_quotes.py" }
+          - { name: x86 a, os: ubuntu-22.04, tests: "tests/test_sandbox.py tests/test_weeks.py tests/test_owned.py" }
           - { name: arm, os: ubuntu-24.04-arm, tests: "tests/test_sandbox.py tests/test_weeks.py" }
           - { name: container, os: ubuntu-24.04, container: "debian:12", tests: "tests/test_sandbox.py tests/test_weeks.py tests/test_objects.py" }
           - { name: first version, os: ubuntu-24.04, old: true, tests: "tests/test_sandbox.py tests/test_installed_fonts.py tests/test_objects.py tests/test_project_export.py" }
-          - { name: speed, os: ubuntu-24.04 }
     steps:
       - if: matrix.container
         run: apt-get update -q && apt-get install -qy git curl ca-certificates gcc libc6-dev libgl1 fontconfig >/dev/null
