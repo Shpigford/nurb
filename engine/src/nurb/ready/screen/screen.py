@@ -9,7 +9,10 @@ from chain import bus, talk
 
 _screen = _shown = _line = None
 
-START = (                                       # from the screen's data sheet
+# START and how BusDisplay is called are from Adafruit's driver, adafruit_displayio_ssd1306: MIT license,
+# Copyright (c) 2019 Scott Shawcroft for Adafruit Industries.
+# https://github.com/adafruit/Adafruit_CircuitPython_DisplayIO_SSD1306
+START = (
     b"\xae\x00\x20\x01\x00\x81\x01\xcf\xa1\x00\xa6\x00\xc8\x00\xa8\x01\x3f\xd5\x01\x80"
     b"\xd9\x01\xf1\xda\x01\x12\xdb\x01\x40\x8d\x01\x14\xaf\x00"
 )

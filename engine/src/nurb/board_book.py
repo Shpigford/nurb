@@ -15,6 +15,8 @@ nurb doesn't know is left out of a record and never guessed. A record is flat, w
                    loader. Several each, and two boards can have the same, so a number alone proves nothing
     loader_id, label, by_id, bytes   what the loader's drive says, its name, its name on Linux, and its size
     to_loader, to_safe     what a person does with its button
+    buttons        what is printed beside the button to hold and the one to press, for an ESP32-S2 or S3. Only from a photo or the
+                   maker's words: with a guess somebody presses the wrong one. None has it yet, and then they find them first
     pins           {what the board calls a pin: [the chip's own pin, its other names in code...]}
     measures       the chip's pins that read volts
     only_in        the chip's pins that can switch nothing and have no resistor inside, so a button there needs one of its own

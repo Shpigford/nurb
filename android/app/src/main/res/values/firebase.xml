@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- nurb's project at Firebase, for alerts. These four are public: they are in every copy of the app, and they only say which project it is. What may send is a key in the relay's secrets. Your own build needs your own project. -->
+<resources>
+    <string name="google_app_id" translatable="false">1:704358270745:android:e6025d494f5ef7ccaa2788</string>
+    <string name="google_api_key" translatable="false">AIzaSyAjRa1-BOndrDi5kdO-giwHr-kluQFYK2c</string>
+    <string name="gcm_defaultSenderId" translatable="false">704358270745</string>
+    <string name="project_id" translatable="false">nurb-play</string>
+</resources>
