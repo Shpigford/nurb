@@ -350,7 +350,7 @@ impl People {
         path.query_pairs_mut().append_pair("shown", shown);
         let path = format!("{}?{}", path.path(), path.query().unwrap_or_default());
         match self.ask(Method::GET, &path, Some(&kept.session), None).await {
-            Ok(said) if said["state"] == "free" => json!({ "fine": "This name is available. You can change it once a year." }),
+            Ok(said) if said["state"] == "free" => json!({ "fine": "This address is available. You can change it once a year." }),
             Ok(said) if said["state"] == "taken" => taken(&said),
             Ok(said) if said["state"] == "held" => json!({ "wrong": format!("“{name}” is kept for its owner.") }),
             // The press says what is wrong, if it still is.
@@ -388,7 +388,7 @@ fn could_be_a_name(name: &str) -> bool {
 /// Somebody has it, and up to three that are free.
 fn taken(said: &Value) -> Value {
     let free: Vec<&str> = said["free"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|name| could_be_a_name(name)).take(3).collect();
-    json!({ "wrong": if free.is_empty() { "Somebody has this name. Try another one." } else { "Somebody has this name. These are available:" }, "ideas": free })
+    json!({ "wrong": if free.is_empty() { "Somebody has this address. Try another one." } else { "Somebody has this address. These are available:" }, "ideas": free })
 }
 
 fn email(publishing: bool, had: &str, no: Option<No>) -> Value {
@@ -400,7 +400,11 @@ fn email(publishing: bool, had: &str, no: Option<No>) -> Value {
     json!({
         "account": true,
         "title": if publishing { "Your first page needs a name on it" } else { "Sign in to nurb" },
-        "before": [[["We send a code to your email address. There’s no password. Nobody else sees the address.", false]]],
+        "before": [[[if publishing {
+            "You get a small public page with your name and what you publish. For that we send a code to your email address. There’s no password, and nobody else sees the address."
+        } else {
+            "We send a code to your email address. There’s no password, and nobody else sees the address."
+        }, false]]],
         "fields": [{ "name": "email", "label": "Your email address", "kind": "email", "value": had, "wrong": wrong }],
         "problem": problem,
         "buttons": [{ "act": "leave", "label": "Not now", "look": "plain" }, { "act": "send", "label": "Send me a code", "look": "accent" }],
@@ -455,7 +459,7 @@ fn name(site: &str, back: bool, had: &Value) -> Value {
             { "name": "name", "label": "The address of your page", "kind": "name", "prefix": format!("{site}/@"), "value": had["name"], "seen": had["seen"], "most": 20 },
             { "name": "is_16", "label": "Are you 16 or older?", "kind": "choice", "value": had["is_16"], "choices": [["yes", "Yes"], ["no", "No"]] },
         ],
-        "after": [[["By pressing ", false], ["This is me", true], [", you agree to the ", false], ["house rules", false, "open:rules"], [" and the\u{a0}", false], ["terms", false, "open:terms"], [".", false]]],
+        "after": [[["By pressing ", false], ["“This is me”", true], [", you agree to the ", false], ["house rules", false, "open:rules"], [" and the\u{a0}", false], ["terms", false, "open:terms"], [".", false]]],
         "problem": had["problem"],
         "buttons": [
             if back { json!({ "act": "back", "label": "Back", "look": "plain", "empty": true }) } else { json!({ "act": "leave", "label": "Not now", "look": "plain" }) },
