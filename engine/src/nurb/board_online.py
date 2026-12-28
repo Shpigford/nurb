@@ -1,6 +1,6 @@
 """A thing somebody made goes on their Wi-Fi: from the app's own window onto the board, and off it again.
 
-These are the kinds "wifi" and "wifi_off" of `private_line`, and the only way to a program with private words. What a press
+These are the kinds "wifi", "wifi_off" and "wifi_online" (for a test message, later) of `private_line`, and the only way to a program with private words. What a press
 is for is one whole: this board, these files, whom they talk to, the thing and its list of sentences. `_exactly` gathers
 it, the line compares it at the press, and `Desk.load` looks once more right before the password is written.
 
@@ -52,7 +52,7 @@ class Online:
         self.tried = {}  # board number -> (the network's name, the names it heard)
 
     def kinds(self):
-        return {"wifi": (_told(self.look), _told(self.do)), "wifi_off": (_told(self.look_off), _told(self.do_off))}
+        return {"wifi": (_told(self.look), _told(self.do)), "wifi_off": (_told(self.look_off), _told(self.do_off)), "wifi_online": (_told(self.look_online), _told(self.do))}
 
     # ---- on it
 
@@ -62,8 +62,8 @@ class Online:
         private = program["private"]
         if not private:
             raise No("Its program doesn’t go online, so there is nothing to type.")
-        if more := [name for name in private["names"] if name not in (*going_online.WIFI, *going_online.THING)]:
-            raise No(f"Its program asks for more than your Wi-Fi ({', '.join(more)}), and nurb can’t ask for that yet.")
+        if going_online.WIFI[0] not in private["names"]:
+            raise No("Its program asks for something and never goes online, and nurb can’t ask for that yet.")
         messages = going_online.RELAY in program["talks_to"] and bool(program["tells"])
         if messages and not (thing and listed):
             raise No("Set up its messages to your phone first.")
@@ -72,7 +72,8 @@ class Online:
             raise No(f"The {called(program['board'])} needs today’s CircuitPython first. Close this and put that on it.")
         title, picture = self.desk.drawn(project, program["device"])
         return {"project": project, "device": program["device"], "uid": board.uid, "program": program, "messages": messages,
-                "thing": thing if messages else None, "list": listed if messages else None, "title": title, "picture": picture}
+                "thing": thing if messages else None, "list": listed if messages else None, "title": title, "picture": picture,
+                "asks": {name: program["asks"].get(name, name) for name in private["names"] if name not in (*going_online.WIFI, *going_online.THING)}}
 
     def look(self, about):
         until = time.monotonic() + 12
@@ -81,14 +82,15 @@ class Online:
         return (lambda: _told(self._first)(exactly, until)), exactly
 
     def _first(self, it, until):
-        if self.desk.keeps(it):
+        # What the board says is wrong can't be what stays on it.
+        if self.desk.keeps(it) and self.desk.online(self.desk.the_one(it["program"]["board"])) not in ("wrong_password", "refused"):
             return wifi_words.again(it["title"], going_online.said(it["program"]["talks_to"]), it["messages"], it["program"]["private"]["stranger"], it["picture"])
         return self._ask(it, until=until)
 
     def _ask(self, it, network="", wrong=None, until=math.inf):
         heard = self.tried[it["uid"]][1] if wrong else self.desk.hears(it["project"], it["program"]["board"], it["uid"], until)
         self.tried[it["uid"]] = network, heard
-        return wifi_words.ask(it["title"], going_online.said(it["program"]["talks_to"]), network, heard, it["messages"], it["program"]["private"]["stranger"], it["picture"], wrong)
+        return wifi_words.ask(it["title"], going_online.said(it["program"]["talks_to"]), network, heard, it["messages"], it["program"]["private"]["stranger"], it["picture"], wrong, it["asks"])
 
     def do(self, it, act, words, stop, thing):
         title, picture = it["title"], it["picture"]
@@ -96,6 +98,8 @@ class Online:
         if act == "test":
             if not thing or not thing.came:
                 raise No(FAILED)
+            if thing.came == "quiet":
+                return self._join(it, network)  # nurb.app hears from it that way, and the app tries the message once more
             return wifi_words.tested(title, thing.came, thing.phones, picture)
         if act == "another":
             return self._ask(it)
@@ -103,12 +107,13 @@ class Online:
             return wifi_words.not_heard(title, network, board=picture)
         if act == "connect":
             network = words.get("network", network)
-            if wrong := _wrong(network, words["password"]):
+            own = [(name, words[name]) for name in it["asks"]]
+            if wrong := _wrong(network, words["password"], own):
                 return self._ask(it, network, wrong) if "network" in words else wifi_words.refused(title, network, _esp(it), picture, wrong["password"])
             if it["messages"] and not (thing and thing.key):
                 raise No(FAILED)
             self.tried[it["uid"]] = network, heard
-            self._load(it, board_wifi.private(network, words["password"], thing if it["messages"] else None), stop, thing)
+            self._load(it, board_wifi.private(network, words["password"], thing if it["messages"] else None, own), stop, thing)
         elif act == "keep":
             if not self.desk.keeps(it):
                 raise No(CHANGED)
@@ -144,9 +149,18 @@ class Online:
         return {
             "online": lambda: wifi_words.online(title, it["messages"], picture),
             "joined": lambda: wifi_words.no_answer(title, picture),
-            "refused": lambda: wifi_words.refused(title, network, _esp(it), picture) if network else self._ask(it),
+            # Nothing that was typed is kept, so what else the design asks for is asked for again with the password.
+            "refused": lambda: wifi_words.refused(title, network, _esp(it), picture) if network and not it["asks"] else self._ask(it, network, {"password": "This password doesn’t seem right."} if network else None),
             "missing": lambda: wifi_words.not_heard(title, network, heard, picture) if network else self._ask(it),
         }.get(came, lambda: wifi_words.no_reason(title, picture))()
+
+    # ---- a test message, once it is online
+
+    def look_online(self, about):
+        exactly = self._exactly(about)
+        if not exactly["messages"] or not self.desk.keeps(exactly):
+            raise No("Put its code on the board first.")
+        return wifi_words.online(exactly["title"], True, exactly["picture"]), exactly
 
     # ---- and off it
 
@@ -179,14 +193,14 @@ def _about(about):
     return about["project"], about.get("board"), *numbers
 
 
-def _wrong(network, password=None):
+def _wrong(network, password=None, own=()):
     """{field: what is wrong} for words that no Wi-Fi has, or None."""
     for name, words in (("network", (network, "")), *([("password", (network, password))] if password is not None else [])):
         try:
             board_wifi.private(*words)
         except ValueError as why:
             return {name: str(why)}
-    return None
+    return next(({name: wrong} for name, word in own if (wrong := board_wifi.fault(word))), None)
 
 
 def _esp(it):

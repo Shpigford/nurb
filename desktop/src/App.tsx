@@ -64,6 +64,7 @@ import { addTab, closeTab, keepProjects, openTab, readTabs, renameInTabs, settle
 import Settings, { lastSection, type AboutInfo, type SettingsLink } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
 import { readEngine } from "./phones";
+import { useWifiDoor } from "./wifiDoor";
 
 /** What the picker needs to know about the part it is placing. */
 type PickTarget = { id: string | null; name: string; title?: string | null; project_id: string; folder: boolean };
@@ -358,6 +359,7 @@ function App() {
   // Another computer's engine has its own folder and its own library, so nothing on
   // this computer's disk is read or written while this one uses it.
   const [ownEngine, setOwnEngine] = useState<boolean | null>(null);
+  const wifiDoor = useWifiDoor(ownEngine === true, () => setSettingsSection("phones"));
   useEffect(() => {
     readEngine().then((engine) => setOwnEngine(!engine), () => setOwnEngine(true));
   }, []);
@@ -1381,6 +1383,7 @@ function App() {
           onSuggestExportSettings={(input) => invoke("suggest_export_settings", { agent: defaultAgent, input })}
           onOpenInSlicer={ownEngine ? openInSlicer : undefined}
           onShowFolder={ownEngine ? showFolder : undefined}
+          wifiDoor={wifiDoor}
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           dragRegion

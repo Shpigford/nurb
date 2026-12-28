@@ -132,6 +132,7 @@ import { useParamBuild } from "./useParamBuild"
 import type { CopiesPrinter } from "./Copies"
 import AssembleView from "./AssembleView"
 import { drinking, screenOf, useBoard } from "./board"
+import type { WifiDoor } from "./wifi"
 import BoardCard, { isAlive } from "./BoardCard"
 import MakeView from "./Making"
 import OrderView, { orderRows, useOrder } from "./Order"
@@ -305,6 +306,7 @@ export default function PartView({
   onPickFeature,
   onOpenInSlicer,
   onShowFolder,
+  wifiDoor = null,
   onCopyText,
   onOpenLink,
   onStartFrom,
@@ -388,6 +390,8 @@ export default function PartView({
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
   /** Shows a folder that the engine made on this computer. */
   onShowFolder?: (path: string) => void
+  /** What the app has for a board that goes online. A browser has none. */
+  wifiDoor?: WifiDoor | null
   /** The desktop's clipboard and browser; a page in a browser uses its own. */
   onCopyText?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
@@ -959,7 +963,7 @@ export default function PartView({
   const onPrint = open === "print" && canPrint
   const canAssemble = canPrint && assembles(part)
   const circuit = viewing || part?.archived ? null : circuitOf(part)
-  const desk = useBoard(projectId, !!circuit)
+  const desk = useBoard(projectId, !!circuit, circuit, wifiDoor)
   // In place of the print card while the board of this design is plugged in.
   const alive = !!circuit && !!desk && isAlive(desk.board)
   const making = makingOf(part)

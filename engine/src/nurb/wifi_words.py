@@ -61,22 +61,30 @@ def _password(label, wrong=None):
     return {"name": "password", "label": label, "secret": True, **({"wrong": wrong} if wrong else {})}
 
 
+SECRET = re.compile(r"KEY|TOKEN|PASS|SECRET|PIN$")
+
+
+def _own(name, question, wrong=None):
+    """A word of the design's own, with the design's question for it."""
+    return {"name": name, "label": question, **({"secret": True} if SECRET.search(name) else {}), **({"wrong": wrong} if wrong else {})}
+
+
 def _trying(title, board):
     _, it = called(title)
     return {"title": "Going online…", "picture": _picture(title, "trying", board), "before": [_line(f"Your {it} is trying the password. This can take half a minute. Leave the cable in.")]}
 
 
-def ask(title, hosts, network="", heard=(), messages=False, stranger=False, board=None, wrong=None):
-    """Before the first try. `wrong` is {field: what no Wi-Fi has}, when that was typed. `heard` are the names the board hears right now: one that is missing there says nothing, because
+def ask(title, hosts, network="", heard=(), messages=False, stranger=False, board=None, wrong=None, asks=None):
+    """Before the first try. `asks` is {name: question} for what else the design asks for. `wrong` is {field: what no Wi-Fi has}, when that was typed. `heard` are the names the board hears right now: one that is missing there says nothing, because
     a board can miss some. `hosts` is whom the program talks to."""
     whole, it = called(title)
     name = {"name": "network", "label": "Name of your Wi-Fi", "value": network, "heard": {"names": sorted(set(heard)), "says": f"Your {it} can hear this network."}, **({"wrong": wrong["network"]} if wrong and "network" in wrong else {})}
     only = messages and tuple(hosts) == ("nurb.app",)
     return {
         "title": f"Connect your {whole} to your Wi-Fi", "picture": _picture(title, "to_board", board),
-        "fields": [name, _password("Its password", (wrong or {}).get("password"))],
+        "fields": [name, _password("Its password", (wrong or {}).get("password")), *(_own(word, question, (wrong or {}).get(word)) for word, question in (asks or {}).items())],
         "after": [
-            _line(_bold("Somebody else wrote its program."), " It can read the password and send it on.") if stranger else _line(_bold(f"The password stays on the {it},"), " not in nurb or the chat."),
+            _line(_bold("Somebody else wrote its program."), " It can read the password and send it on.") if stranger else _line(_bold(f"{'All of this' if asks else 'The password'} stays on the {it},"), " not in nurb or the chat."),
             _goes(it, hosts, only and not stranger),
             UNPLUG],
         "buttons": [NOT_NOW, _button("connect", "Connect it to my Wi-Fi", "accent")], "working": _trying(title, board)}

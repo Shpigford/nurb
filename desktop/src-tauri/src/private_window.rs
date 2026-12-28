@@ -60,12 +60,37 @@ struct Open {
 /// Asks the engine what a press would do, and shows that. `kind` is one of `serve.PRIVATE`,
 /// and `about` names the thing with its number, when it sends messages.
 /// Blocks, so never on the main thread.
-#[cfg_attr(not(debug_assertions), allow(dead_code))] // nothing uses it yet
 pub fn open(app: &AppHandle, kind: &str, about: Value) -> Result<(), String> {
     let line = app.state::<crate::supervisor::Supervisor>().private_line()?;
     let thing = about["thing"].as_str().map(str::to_string);
     let said = line.ask(json!({ "what": "look", "kind": kind, "about": about }), LOOK)?;
     put(app, By::Engine { line, ticket: said["ticket"].clone(), thing }, said["shows"].clone())
+}
+
+/// Asks the phones whether this board's thing may send them messages, with the sentences as
+/// the engine has them. False for a design that says nothing on a phone.
+#[tauri::command]
+pub async fn wifi_messages(app: AppHandle, project: String, board: String) -> Result<bool, String> {
+    Ok(crate::phone::offered(&app, &project, &board).await?.is_some())
+}
+
+/// Opens the window for the Wi-Fi of a project's board: `wifi` puts its program on with it,
+/// `wifi_online` sends a test message and `wifi_off` takes it off. The page hears
+/// `private-closed` when it is gone.
+#[tauri::command]
+pub async fn wifi_window(app: AppHandle, kind: String, project: String, board: String) -> Result<(), String> {
+    let mut about = json!({ "project": project, "board": board });
+    match kind.as_str() {
+        "wifi" | "wifi_online" => {
+            // Once more, because a sentence may have changed since the phone was asked.
+            if let Some((thing, list)) = crate::phone::offered(&app, &project, &board).await? {
+                (about["thing"], about["list"]) = (json!(thing), json!(list));
+            }
+        }
+        "wifi_off" => about["thing"] = json!(crate::phone::things(&app).and_then(|phones| phones.things.find(&project, &board))),
+        _ => return Err("nurb has no such window.".into()),
+    }
+    tauri::async_runtime::spawn_blocking(move || open(&app, &kind, about)).await.map_err(|error| error.to_string())?
 }
 
 /// Shows a screen of signing in.
@@ -195,14 +220,34 @@ pub fn private_link(window: WebviewWindow, private: State<Private>, which: Strin
     window.opener().open_url(to.ok_or("There is no such link.")?, None::<&str>).map_err(|e| e.to_string())
 }
 
-/// Sends the press to the engine. A thing that sends messages needs more: its board gets a key
-/// with the password, a test goes out from here, and one whose Wi-Fi is off is taken off.
-/// `wanted` is false once the window was closed, and then nothing reaches the engine.
-pub(crate) async fn pressed(line: &Arc<Line>, thing: Option<(Things, String)>, mut asked: Value, wanted: impl Fn() -> bool) -> Result<Value, String> {
+/// Sends the press to the engine. A test message goes out only when nurb.app heard from the
+/// board lately. When it hasn't, the engine has the board say hello, and it is tried once more.
+pub(crate) async fn pressed(line: &Arc<Line>, thing: Option<(Things, String)>, asked: Value, wanted: impl Fn() -> bool) -> Result<Value, String> {
+    let testing = asked["act"] == "test" && thing.is_some();
+    let mut tested = match &thing {
+        Some((things, id)) if testing => Some(things.things.test(id).await),
+        _ => None,
+    };
+    let quiet = tested.as_ref().is_some_and(|tested| tested.came == "quiet");
+    let said = press(line, &thing, asked.clone(), json!(tested), &wanted).await?;
+    let on = said["shows"]["buttons"].as_array().is_some_and(|buttons| buttons.iter().any(|button| button["act"] == "test"));
+    let (Some((things, id)), true) = (&thing, quiet && on && wanted()) else { return Ok(said) };
+    let again = things.things.test(id).await;
+    // It was heard a moment ago, so another silence is something else.
+    tested = Some(if again.came == "quiet" { crate::phone::FAILED } else { again });
+    let mut asked = asked;
+    (asked["ticket"], asked["words"]) = (said["ticket"].clone(), json!({}));
+    press(line, &thing, asked, json!(tested), &wanted).await
+}
+
+/// One press. A thing that sends messages needs more than others: its board gets a key with the
+/// password, and one whose Wi-Fi is off is taken off. `wanted` is false once the window was
+/// closed, and then nothing reaches the engine.
+async fn press(line: &Arc<Line>, thing: &Option<(Things, String)>, mut asked: Value, tested: Value, wanted: &impl Fn() -> bool) -> Result<Value, String> {
     let mut gives = false;
-    if let Some((things, id)) = &thing {
-        if asked["act"] == "test" {
-            asked["tested"] = json!(things.things.test(id).await);
+    if let Some((things, id)) = thing {
+        if !tested.is_null() {
+            asked["tested"] = tested;
         // Whatever holds the password on the board is written anew then, and the key with it.
         } else if asked["act"] != "off" && asked["words"].get("password").is_some() {
             asked["thing"] = json!(things.thing_key(id).await?);
@@ -218,7 +263,7 @@ pub(crate) async fn pressed(line: &Arc<Line>, thing: Option<(Things, String)>, m
     // Without an answer nobody knows which key the board has. Then the new one counts, because
     // the old one is off the board before anything else is on it.
     let said = said?;
-    if let Some((things, id)) = &thing {
+    if let Some((things, id)) = thing {
         if gives {
             things.things.settle(id, said["key"] == true);
         }
@@ -251,4 +296,6 @@ pub fn closed(app: &AppHandle) {
         // On its own, because this runs on the main thread.
         std::thread::spawn(move || line.ask(json!({ "what": "stop", "ticket": ticket }), LOOK));
     }
+    use tauri::Emitter;
+    let _ = app.emit_to("main", "private-closed", ());
 }

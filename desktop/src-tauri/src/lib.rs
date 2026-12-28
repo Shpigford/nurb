@@ -682,6 +682,8 @@ pub fn run() {
             private_window::private_check,
             private_window::private_link,
             private_window::private_leave,
+            private_window::wifi_messages,
+            private_window::wifi_window,
             people::people_state,
             people::people_sign_in,
             people::people_sign_out,

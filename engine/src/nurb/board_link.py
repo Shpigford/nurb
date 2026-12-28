@@ -26,7 +26,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import board_bench, board_copy, board_drivers, board_esp, board_finding, board_kept, board_story, board_update, board_wifi, db, going_online, own_words
+from . import board_bench, board_copy, board_drivers, board_esp, board_finding, board_kept, board_story, board_update, board_wifi, db, going_online, own_words, wifi_words
 from .board_book import by_line
 from .board_drive import Drive, closed
 from .board_finding import BOARDS, OLDEST, Found, Port, Trouble, by_hand, fits, same_loader
@@ -90,7 +90,8 @@ def _ready(board):
 
 def wants(conn, project, device=None):
     """What a project's design wants on a board: {"device", "name", "board", "rev", "ask", "hash", "blocked", "files",
-    "private": None or what a person types for it: its "names", the "numbers" and "says" that may be told, and whether a "stranger" wrote it}, or None
+    "called": how a design is said that a person types something for, whole and short,
+    "private": None or what they type: its "names", the "numbers" and "says" that may be told, and whether a "stranger" wrote it}, or None
     for a design without a program. `device` picks one when there are several boards."""
     from . import circuit, consent, programs
 
@@ -101,7 +102,7 @@ def wants(conn, project, device=None):
                 continue
             name, signals = program["code"], program["signals"]
             code = {row["name"]: row["source"] for row in db.programs_of(conn, project) if row["source"] is not None}
-            out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}, "drivers": [], "talks_to": program.get("talks_to", []), "tells": program.get("tells"), "private": None}
+            out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}, "drivers": [], "talks_to": program.get("talks_to", []), "tells": program.get("tells"), "asks": program.get("asks") or {}, "private": None}
             if on_a_line(out["board"]):
                 # Somebody has to find it among other things on the desk, so nurb says what it looks like.
                 _, record = _circuit(conn, project)
@@ -112,11 +113,12 @@ def wants(conn, project, device=None):
             files = {path: text.encode() for path, text in goes["files"].items()}
             # The keyboard is a question for the person, and consent asks it. A maker's page that says something else today is for
             # who designs it: the wires on the desk are the same as yesterday.
-            wrong = [f for f in (*told["findings"], *programs.check(name, code, signals, out["board"], program.get("talks_to", ()), program.get("moves", False), program.get("tells"))) if f["severity"] == "fail" and f["rule"] not in ("acts_as_keyboard", "not_in_source")]
+            wrong = [f for f in (*told["findings"], *programs.check(name, code, signals, out["board"], program.get("talks_to", ()), program.get("moves", False), program.get("tells"), program.get("asks"))) if f["severity"] == "fail" and f["rule"] not in ("acts_as_keyboard", "not_in_source")]
             out |= {"rev": board_copy.revision(files), "hash": goes["hash"], "files": files, "drivers": goes["drivers"]}
             if going_online.OPEN and (names := _asks_for(goes["files"], out["talks_to"])):
                 came = any(db.came_in(conn, row["id"]) for row in db.programs_of(conn, project) if f"{row['name']}.py" in files)
                 out["private"] = {"names": names, "numbers": sorted({*program.get("numbers", {}), *(slot for text in program.get("says", {}).values() for slot in own_words.SLOT.findall(text))}), "says": sorted(program.get("says", {})), "stranger": came}
+                out["called"] = wifi_words.called(told.get("part") or "")
             if goes["ask"] == "which":
                 # Not a yes or a no: the chat settles it, so nothing goes on until then.
                 return {**out, "blocked": consent.WHICH.format(name)}
@@ -199,6 +201,7 @@ class _Heard:
         self.ear, self.lines, self.values = Listener(), deque(maxlen=LINES), deque(maxlen=LINES)
         self.trouble, self.rev, self.ended = None, None, False
         self.clock = None  # what time it said last, and when
+        self.online = None  # the last word of nurb's own piece about the internet. It says each only when it changes
         self.spoke = False  # the program said something of its own since it started, so it got past its first lines
 
     def feed(self, data):
@@ -214,8 +217,10 @@ class _Heard:
             if kind == "clock":
                 self.clock = time.time(), event["time"]
                 continue
+            if kind == "online":
+                self.online = event["how"]
             if kind in ("started", "running"):
-                self.clock = None
+                self.clock = self.online = None
                 self.trouble, self.ended = None, False
                 self.rev = event.get("rev", self.rev)
             elif kind in ("error", "safe_mode"):
@@ -296,14 +301,16 @@ class Desk:
         name = board_finding.called(program["board"])
         with self.lock:
             job, found, has, last = self.job, self.found, self.has, self.last.get(project)
+        # Whether a password is on it, only a board with CircuitPython can say.
+        online = {"wifi": False, "called": program["called"]} if program["private"] else {}
         if job:
-            busy = {"state": "working", "says": job["step"], **({"press": job["press"]} if job["press"] else {}), **({"progress": job["progress"]} if job["progress"] is not None else {}), **({"buttons": job["buttons"], "board": name, **_names(program["board"])} if job.get("buttons") else {})}
+            busy = {"state": "working", "says": job["step"], **({"press": job["press"]} if job["press"] else {}), **({"progress": job["progress"]} if job["progress"] is not None else {}), **({"buttons": job["buttons"], "board": name, **_names(program["board"])} if job.get("buttons") else {}), **online}
             return busy if job["project"] == project else {"state": "busy", "says": "nurb is working on a board for another project."}
         mine = [f for f in found if fits(program["board"], f.board) or same_loader(program["board"], f)]
         if on_a_line(program["board"]) and self.met is None and (asks := self.which.told()):
             last = {"last": last} if last and last["why"] != "gone" else {}  # that the cable came out, they know
             return {"state": "which", "says": f"nurb can't tell which cable goes to the {name}, and what hangs on another one could be a 3D printer. So it opens none until a person shows it: in Assemble, at the step for the code, they pull the cable out of the {name} and push it in again.", "board": _shortly(program["board"]), **asks, **({"color": program["color"]} if program.get("color") else {}), **last}
-        extra = {"last": last} if last else {}
+        extra = {**({"last": last} if last else {}), **online}
         if (tried := self.tried.get(project)) and time.monotonic() - tried[0] < 600:
             extra["tried"] = tried[1]
         if (holds := self.holds) and holds[0] == project and time.monotonic() < holds[2]:
@@ -377,6 +384,7 @@ class Desk:
                 "values": heard.values[-1][1] if heard.values else {},
                 **({"story": self.stories[board.uid].told(time.time())} if board.uid in self.stories else {}),
                 **({"clock": heard.clock[1], "clock_off": _off(*heard.clock)} if heard.clock and time.time() - heard.clock[0] < 90 else {}),
+                **({"online": heard.online} if heard.online else {}),
                 **({"trouble": heard.trouble} if heard.trouble else {}),
                 **({"ended": True} if heard.ended else {}),
             }
@@ -1060,12 +1068,22 @@ class Desk:
 
     def drawn(self, project, device):
         """(what the design is called, a picture of its board or None)."""
-        from . import wifi_words
-
         with self.read() as conn:
             told, record = _circuit(conn, project)
         its = (record or {}).get("devices", {}).get(device)
         return (told or {}).get("part") or "", wifi_words.pictured(its) if its else None
+
+    def offers(self, project, device):
+        """What the app asks a phone about before the window: `going_online.offer`, or None for a thing that sends no messages."""
+        program = self.goes(project, device)
+        if not program["private"] or not program["tells"] or going_online.RELAY not in program["talks_to"]:
+            return None
+        return going_online.offer(project, program["device"], program["tells"])
+
+    def online(self, board):
+        """The last word this board had about the internet, or None."""
+        with self.lock:
+            return self.heard.online if self.on == board.uid else None
 
     def the_one(self, kind):
         """The one board of this kind that is plugged in, as long as nurb isn't at work on one."""

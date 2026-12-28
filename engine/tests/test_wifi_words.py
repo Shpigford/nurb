@@ -10,6 +10,7 @@ from nurb import wifi_words as words
 T = "Freezer Alarm"
 SCREENS = {
     "ask": words.ask(T, ["nurb.app"], "Birkenweg", ["Birkenweg"], messages=True), "stranger": words.ask(T, ["nurb.app", "api.open-meteo.com"], stranger=True, messages=True),
+    "asks": words.ask(T, ["api.open-meteo.com"], asks={"PLACE": "Which town is the weather for?", "SERVICE_KEY": "What is your key for it?"}),
     "refused": words.refused(T, "Birkenweg"), "refused_esp": words.refused(T, "Birkenweg", other_reason=True), "missing": words.not_heard(T, "Birkenwek"),
     "fast": words.not_heard(T, "Birkenweg 5G", ["Birkenweg"]), "no_reason": words.no_reason(T), "no_answer": words.no_answer(T),
     "online": words.online(T, messages=True), "again": words.again(T, ["nurb.app"], messages=True), "again_stranger": words.again(T, ["nurb.app"], messages=True, stranger=True), "take_off": words.take_off(T, messages=True), "is_off": words.is_off(T),
@@ -73,3 +74,8 @@ def test_the_board_is_shown_as_it_looks():
 def test_a_test_message_is_on_its_way_and_never_said_to_have_arrived():
     assert "your phone" in said(SCREENS["sent"]) and "2 phones" in said(words.tested(T, "sent", 2)) and "arrived" not in said(SCREENS["sent"])
     assert [SCREENS[n]["buttons"][-1]["label"] for n in ("sent", "nobody", "quiet", "failed")] == ["Close", "Try again", "Try again", "Try again"]
+
+
+def test_a_word_that_opens_something_is_hidden_as_it_is_typed():
+    place, key = SCREENS["asks"]["fields"][2:]
+    assert "secret" not in place and key["secret"] is True and "All of this stays on the alarm" in said(SCREENS["asks"])

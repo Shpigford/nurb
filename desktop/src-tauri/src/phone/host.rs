@@ -555,7 +555,6 @@ impl Phones {
     }
 
     /// Puts something up for the phones to be asked about. Its id, and the list its board's program needs.
-    #[cfg_attr(not(debug_assertions), allow(dead_code))] // nothing on the page offers it yet
     pub fn thing_offer(&self, offer: things::Offer) -> Result<(String, String), String> {
         let made = self.things.offer(offer)?;
         self.show();
@@ -563,7 +562,6 @@ impl Phones {
     }
 
     /// A new key for a thing's board. Worth trying the relay again for at once.
-    #[cfg_attr(not(debug_assertions), allow(dead_code))] // the window for somebody's Wi-Fi is not there yet
     pub async fn thing_key(&self, id: &str) -> Result<things::Given, String> {
         let room = hex(&self.identity()?.room());
         let offline = self.inner().link != Link::Online;
@@ -574,7 +572,6 @@ impl Phones {
     }
 
     /// Takes a thing off. The relay hears it now, or as soon as it can, also with no phone left.
-    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     pub fn thing_off(&self, id: &str) -> Result<(), String> {
         let saved = self.things.off(id);
         self.relist();

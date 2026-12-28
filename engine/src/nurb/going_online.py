@@ -8,7 +8,7 @@
 - What it can say on a phone is in the design too: runs(called=..., tells={state: sentence}). A program names one of those
   states, written out, and nothing else can be sent.
 - A password is never in a program. It says the name of one, like nurb_private.WIFI_PASSWORD, and the person types it as the
-  code goes on the board.
+  code goes on the board. For a word of its own the design has the question that they read then: runs(asks={NAME: question}).
 """
 
 import ast
@@ -24,6 +24,7 @@ RELAY = "relay.nurb.app"
 HOST = re.compile(r"(?=.{4,100}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}")
 MOST = 8  # addresses
 SAYS = 20  # sentences, as many as the relay takes
+ASKS, QUESTION = 4, 60  # words of a design's own that a person types, and the letters of the question for one
 # The piece as nurb has ever written it. A project keeps the one it began with, so a hash is never taken away.
 PIECES = frozenset({
     "0c5d3c1deaba6464a950ee6184df1ba75899ace079f4dc42ad2e0579396bc3fd",
@@ -120,6 +121,18 @@ def sentences(called, tells):
     return {"called": called, "says": says}
 
 
+def questions(asks):
+    """{name: the question somebody reads} for the words of its own that a design asks for. Raises ValueError with what is wrong."""
+    if not isinstance(asks, dict) or not 1 <= len(asks) <= ASKS or not all(isinstance(name, str) and NAME.fullmatch(name) for name in asks):
+        raise ValueError(f'asks is up to {ASKS} words that the program takes from {PRIVATE}, each with the question somebody reads, like asks={{"PLACE": "Which town is the weather for?"}}')
+    if known := next((name for name in asks if name in (*WIFI, *THING)), None):
+        raise ValueError(f"asks: nurb asks for {known} itself. Leave it out")
+    for name, question in asks.items():
+        if why := own_words._fault(question, QUESTION):
+            raise ValueError(f"asks: the question for {name} {why}")
+    return {name: " ".join(question.split()) for name, question in asks.items()}
+
+
 def offer(project, board, tells):
     """What the app needs to ask a phone about this thing: things.rs, `Offer`."""
     name = tells["called"][4:]
@@ -166,7 +179,7 @@ def unsaid(trees, tells):
     return out
 
 
-def check(one, tree, brings, network, talks_to, moves, tells=None):
+def check(one, tree, brings, network, talks_to, moves, tells=None, asks=None):
     """[(rule, what is wrong)] with the way this program goes online. `brings` is all it imports, also through a driver, and
     `network` what of that is a network."""
     found = []
@@ -180,6 +193,8 @@ def check(one, tree, brings, network, talks_to, moves, tells=None):
             found.append(("private_use", f"Line {line} of {one}.py takes {name}, which only the piece {PIECE} needs."))
         elif not NAME.fullmatch(name):
             found.append(("private_use", f"Line {line} of {one}.py: a private word has a name in capitals, like {PRIVATE}.PLACE."))
+        elif name not in (asks or {}):
+            found.append(("no_question", f'Line {line} of {one}.py takes {name}, and the design doesn\'t say what to ask the person for it. Add the question they read: runs(..., asks={{"{name}": "Which town is the weather for?"}}), in your own words.'))
     for n in ast.walk(tree):
         if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "print" and any(isinstance(a, ast.Attribute) and getattr(a.value, "id", None) == PRIVATE for a in ast.walk(n)):
             found.append(("private_use", f"Line {n.lineno} of {one}.py prints a private word, and nurb shows what a board prints."))

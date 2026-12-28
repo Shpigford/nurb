@@ -2256,6 +2256,12 @@ export interface BoardState {
   names?: [string, string]
   /** What the board looks like, so somebody finds it on their desk. */
   color?: string
+  /** Only for a program that goes online: whether somebody's Wi-Fi is on the board. Such a program goes on it from the app's own window alone. */
+  wifi?: boolean
+  /** With it, what this design is called in a sentence, whole and short: "freezer alarm", "alarm". */
+  called?: [string, string]
+  /** The last word of nurb's own piece on the board about the internet. */
+  online?: "yes" | "wrong_password" | "not_found" | "no_wifi" | "no_answer" | "refused"
   /** What the program printed last, by name. */
   values?: Record<string, string>
   /** What time its clock says, "14:32", and how many minutes that is away from this computer's. */
@@ -2355,7 +2361,7 @@ export interface Circuit {
   /** `piece` is its number in the assembly, for one that is drawn. */
   devices: { called: string; name: string; piece?: string; runs?: string | null; /** Of its glass, in mm. */ screen?: [number, number]; pins: { pin: string; does: string }[] }[]
   joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string; /** It turns something on, and brings in nothing a sensor reads. */ drives?: boolean }[]
-  programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek; /** The project’s own sentence for a state, with {names} of numbers in it. A stranger’s design brings a stranger’s: see `own`. */ says?: Record<string, string>; /** What a number in the program’s line is called, and its unit. */ numbers?: Record<string, string[]>; /** How somebody tries it: what to do, what happens, and the state that says so. */ tries?: string[]; /** The person’s own project, and no program in it came from somebody else. */ own?: boolean }[]
+  programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek; /** The project’s own sentence for a state, with {names} of numbers in it. A stranger’s design brings a stranger’s: see `own`. */ says?: Record<string, string>; /** What a number in the program’s line is called, and its unit. */ numbers?: Record<string, string[]>; /** How somebody tries it: what to do, what happens, and the state that says so. */ tries?: string[]; /** The person’s own project, and no program in it came from somebody else. */ own?: boolean; /** What it can say on a phone. */ tells?: { called: string; says: [string, string][] } }[]
 }
 
 /** What the program does in a pretend week, which nurb runs on this computer in the background. */

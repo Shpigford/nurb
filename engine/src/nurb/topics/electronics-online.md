@@ -43,7 +43,8 @@ runs(pico, "freezer", called="the freezer alarm", tells={"too_warm": "The freeze
 - The program sends one with `online.tell("too_warm")`, its state written out. One the design has no sentence for is refused.
 - The phone shows that sentence and nothing else, so it can't carry a number. `says=` is what the page shows, and those sentences go to no phone.
 - `called` begins with "the", because the phone also says "Nothing was heard from the freezer alarm".
-- The person says yes to these sentences on their phone, and nurb asks them for it. When one changes, they are asked again. So write only what they would want to be called for.
+- The person needs nurb's app on that phone, connected under Phones in nurb's Settings. Say so before anything is bought.
+- They say yes to these sentences on the phone, and nurb asks them for it. When one changes, they are asked again. So write only what they would want to be called for.
 
 When nothing was heard from it for three hours, the phone says that too. So call `online.fine()` only when the sensors are really fine: a thing with a broken sensor must fall silent.
 
@@ -51,4 +52,4 @@ When nothing was heard from it for three hours, the phone says that too. So call
 
 **Never ask for a password in the chat, and never write one down.** The person types the Wi-Fi in a window of the app when the code goes on the board, and nurb doesn't keep it. When somebody writes theirs in the chat, say that the AI's company has it now and that a new password is the safe way.
 
-Another word that isn't for everybody, like where they live, or a key of a service, is a name in capitals: `import nurb_private`, then `nurb_private.PLACE`. The person types it in the same window. Don't print it. For the weather, a tenth of a degree is near enough: say so when you ask for the place.
+Another word that isn't for everybody, like where they live, or a key of a service, is a name in capitals: `import nurb_private`, then `nurb_private.PLACE`. Give the design the question the person reads for it, or it is refused: `runs(..., asks={"PLACE": "Which town is the weather for?"})`. They type it in the same window. Don't print it. For the weather, a tenth of a degree is near enough: say so when you ask for the place.

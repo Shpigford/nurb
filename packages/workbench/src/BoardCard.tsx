@@ -3,6 +3,8 @@ import { Button, useIsDark } from "@nurb/ui"
 import type { BoardState, BoardStory, Circuit } from "./api"
 import { clock, happened, liveWords, measured, plural, triedWords, waters, type Desk } from "./board"
 import { whatFailed } from "./CodeStep"
+import { goesOnline, wifiWords } from "./wifi"
+import WifiRow from "./WifiRow"
 
 const WIDE = 286
 const HIGH = 64
@@ -58,7 +60,9 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
 }) {
   const { board } = desk
   const words = liveWords(board, circuit, desk.again)
-  const { big, small, wire } = words
+  // What goes online needs the phone's yes and the app's own window first, and says here how far that is.
+  const stop = words.offer === "put" && !board.ask && goesOnline(board) && !desk.putting ? wifiWords(board, desk.wifi) : null
+  const { big, small, wire } = stop ? { ...words, big: [stop.big], small: stop.small } : words
   // A yes is given only where the code can be read.
   const offer = words.offer === "put" && board.ask ? "look" : words.offer
   // What a test in the chat came to is asked about once.
@@ -116,7 +120,12 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
           {offer === "wire" ? <Button variant="accent" size="md" className="w-full" onClick={() => onWire([wire!])}>Show me the wire</Button>
             : offer === "look" ? <Button variant="accent" size="md" className="w-full" onClick={onLook}>Look at the new code</Button>
             : offer === "fix" ? onAsk ? <Button size="md" icon="chat" className="w-full" title="Writes the request in the chat for you to send" onClick={() => onAsk(whatFailed(board))}>Ask for a fix</Button> : null
-            : <Button variant="accent" size="md" className="w-full" disabled={asked} onClick={desk.put}>{asked ? "Putting it on…" : board.state === "stopped" ? "Start it again" : "Put it on the board"}</Button>}
+            : stop && stop.offer.do !== "put" ? (
+              <div className="flex flex-col gap-2">
+                <Button variant="accent" size="md" className="w-full" disabled={stop.offer.do === "wait"} onClick={desk.wifi.door?.connectPhone}>{stop.offer.label}</Button>
+                {stop.goOn ? <Button size="md" className="w-full" onClick={desk.wifi.goOn}>Go on without my phone</Button> : null}
+              </div>
+            ) : <Button variant="accent" size="md" className="w-full" disabled={asked} onClick={desk.put}>{asked ? "Putting it on…" : board.state === "stopped" ? "Start it again" : "Put it on the board"}</Button>}
         </div>
       ) : story?.happened.length ? (
         <ul className={`${section} flex flex-col gap-1.5 pt-2.5 pb-3`} aria-label="What happened">
@@ -128,6 +137,7 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
           ))}
         </ul>
       ) : null}
+      <WifiRow desk={desk} circuit={circuit} />
     </aside>
   )
 }
