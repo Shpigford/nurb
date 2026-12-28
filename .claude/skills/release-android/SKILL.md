@@ -19,7 +19,7 @@ git tag -l 'android-v*' | sort -V | tail -1
 git log --oneline <that tag>..origin/main -- android/ ios/nurb/Demo.bundle packages/ui/fonts
 ```
 
-No `android-v` tag yet means 0.1.4 (5) was the last one, at `31becc86`. If nothing changed, say so and stop.
+If nothing changed, say so and stop.
 
 Pick the version: minor for something a person can newly do, patch for fixes. `versionCode` always goes up by one, because Google refuses one it has seen, also after a refused review. Draft `android/Play/whats_new.txt` in the site's voice (see `/changelog`), at most 500 characters. If something needs a newer nurb on the computer, say which.
 
