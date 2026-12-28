@@ -80,6 +80,19 @@ DRAWN = {
         {"piece": "usb", "at": [4.4, -1.4], "size": [8.93, 7.6], "side": "top"}, {"piece": "button", "at": [4.4, 16.2], "size": 2.8}, {"piece": "button", "at": [13.5, 16.2], "size": 2.8},
         row("5V GND 3V3 29 28 27 26 15 14", [1.38, 1.59], [1.38, 21.91], printed=False), row("0 1 2 3 4 5 6 7 8", [16.62, 1.59], [16.62, 21.91], printed=False), row("13 12 11 10 9", [3.92, 22.12], [14.08, 22.12], printed=False),
     ]},
+    # Sold by many, all after this one
+    "makergo_esp32c3_supermini": {"from": "https://www.nologo.tech/product/esp32/esp32c3/esp32c3supermini/esp32C3SuperMini.html", "size": [18, 22.52], "color": "black", "corner": 0.3, "pieces": [
+        {"piece": "usb", "at": [4.15, -1.95], "size": [9.3, 7.8], "side": "top"}, {"piece": "button", "at": [6.1, 8.7], "size": 2.8}, {"piece": "button", "at": [11.6, 8.7], "size": 2.8},
+        row("5 6 7 8 9 10 20 21", [1.38, 1.5], [1.38, 19.28], printed=False), row("5V G 3.3 4 3 2 1 0", [16.62, 1.5], [16.62, 19.28], printed=False),
+    ]},
+    # Seen from its screen. It has no rows of pins, only sockets on its back.
+    "sunton_esp32_2432S028": {"from": "https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/blob/main/OriginalDocumentation/2-Specification/ESP32-2432S028%20Specifications-EN.pdf", "size": [86, 50], "color": "yellow", "corner": 4, "guessed": ["how thick its screen is"], "pieces": [
+        {"piece": "hole", "at": [[4, 4], [82, 4], [4, 46], [82, 46]], "across": 3.2}, {"piece": "screen", "at": [8.3, 0], "size": [69.2, 50]},
+    ], "open": [
+        "How thick it is: its maker gives no height for the screen, nor for the sockets and the radio on its back",
+        "nurb plans with 5 mm in front of it and 10 mm behind it. Make both sizes the person can change, and say so",
+        "Its USB port is on the back, in the short edge left of the screen, its middle 15.6 mm from the upper edge",
+    ]},
     "seeeduino_xiao": xiao("XIAO-SAMD21-DIP"), "seeeduino_xiao_rp2040": xiao("XIAO-RP2040-DIP"), "seeed_xiao_esp32c3": xiao("XIAO-ESP32-C3-DIP"),
 }
 # Boards that differ in nothing one can see
@@ -190,7 +203,7 @@ def _ends(drawn, k):
     return min(at), max(at)
 
 
-PLACE = {"3V": "3V", "3.3V": "3V", "3V3": "3V", "GND": "GND", "G": "GND"}
+PLACE = {"3V": "3V", "3.3": "3V", "3.3V": "3V", "3V3": "3V", "GND": "GND", "G": "GND"}
 OTHER = {"MO": ("MOSI",), "CO": ("MOSI",), "MI": ("MISO",), "CI": ("MISO",), "CLK": ("SCK", "CLK")}
 NO_CODE = {"BAT", "EN", "USB", "RST", "AREF", "NC", "RAW", "D-", "D+", "5V", "VHI", "+", "DB"}
 

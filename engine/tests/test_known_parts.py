@@ -478,12 +478,18 @@ def test_a_common_board_has_its_makers_shape():
         face = part_face.of(board.record)
         assert [one for one in face.wrong if "hole" not in one] == [], kind
         lines = [pin for piece in board.record["face"]["pieces"] if piece["piece"] == "pins" for pin in piece["pins"] if pin]
-        assert {"3V", "GND"} < set(lines) <= set(board.record["pins"]), kind
+        assert set(lines) <= set(board.record["pins"]) and ({"3V", "GND"} < set(lines) or not lines), kind
     # What reaches over the edge belongs to the shape: a case has to leave room for this one's radio.
     assert round(true_shape(known("espressif_esp32_devkitc_v4_wroom_32e")).bounding_box().size.Y, 1) == 54.3
     size = true_shape(known(FEATHER)).bounding_box().size
     # Its plug reaches over the edge, which a shape cut at the board's edge leaves out, and the battery's socket is the highest.
     assert (round(size.X, 1), round(size.Y, 1), round(size.Z, 1)) == (50.8, 22.9, 7.1)
+    # Its maker says how big it is and where its holes are, and not how thick. So that is said and not asked.
+    yellow = known("sunton_esp32_2432S028")
+    size = true_shape(yellow).bounding_box().size
+    assert (round(size.X, 1), round(size.Y, 1)) == (86, 50) and any("no height" in one for one in yellow.record["unsure"])
+    page = guide.topic_text("electronics-parts/sunton_esp32_2432S028")
+    assert "holes of 3.2" in page and "no height" in page and "soldered them on" not in page
     page = guide.topic_text(f"electronics-parts/{FEATHER}")
     assert "ask nothing for a case" in page and "50.8 x 22.9" in page and "holes of 2.5" in page
     assert "ask them one thing" in guide.topic_text("electronics-parts/lolin_s2_mini")

@@ -648,12 +648,13 @@ def _of_the_book(kind, size=None):
         unsure.append("How high its parts stand. nurb plans with 3.2 mm over the board")
     if shape and shape.get("behind"):
         unsure.append(BEHIND)
+    unsure += shape.get("open", []) if shape else []
     if button := [pin for pin, (its, *_) in known["pins"].items() if its in known.get("only_in", ())]:
         unsure.append(f"Nothing, but {circuit._and(button)} can only listen, and a button there needs a resistor of its own")
     sources = [("Its pins and what code calls them", f"https://circuitpython.org/board/{kind}/")]
     if shape:
         sources.append(("Its size, holes and parts, from its maker's own board file", shape["from"]))
-    face = {"face": {"name": part_face.short(known["name"]), **{k: v for k, v in shape.items() if k not in ("from", "behind")}}} if shape else {}
+    face = {"face": {"name": part_face.short(known["name"]), **{k: v for k, v in shape.items() if k not in ("from", "behind", "open")}}} if shape else {}
     out = component(known["name"], pins, sources=sources, runs=kind, unsure=unsure, **face)
     return Component(out.name, {**out.record, **({"size": [float(v) for v in size]} if size else {})})
 
@@ -695,7 +696,7 @@ def board_page(words):
         f"- `chain(board, air)` works, on {said(line)} and `3V`." if len(line) == 2 else "- It has no pins called SDA and SCL, so `chain()` doesn't take it.",
         "- `3V` gives an amount nobody has read up, so nurb counts on 50 mA: a few sensors, no lights and no motor. `USB` and `USB GND` go to `known(\"charger\")`, which has a micro USB cable. With another port, like USB-C, write a charger of your own with component() and put that cable on the list.",
         f"- Its CircuitPython has no {circuit._and(lacking)}." if lacking else "- Its CircuitPython has all the usual modules.",
-        f'- **Its shape is known,** so ask nothing for a case: `BOARD = known("{kind}")`, then `true_shape(BOARD)`. {measures(kind)} Leave the USB port open and 12 mm in front of it.' + (f" {BEHIND}." if _shapes()[kind].get("behind") else "") + " Its pins may stick out behind it, up to 9 mm, when somebody soldered them on: ask whether they did." if kind in _shapes() else
+        f'- **Its shape is known,** so ask nothing for a case: `BOARD = known("{kind}")`, then `true_shape(BOARD)`. {measures(kind)} Leave the USB port open and 12 mm in front of it.' + (f" {BEHIND}." if _shapes()[kind].get("behind") else "") + (f" **What isn't known:** {'. '.join(_shapes()[kind]['open'])}." if "open" in _shapes()[kind] else " Its pins may stick out behind it, up to 9 mm, when somebody soldered them on: ask whether they did.") if kind in _shapes() else
         f'- **For a case ask them one thing,** how wide and how long the board is in mm, and at which edge its USB port sits: `BOARD = known("{kind}", size=(23, 51))`, then `true_shape(BOARD)`; turn it so that edge looks out. Hold it in slots at its edges, because nobody knows its holes. Leave the port open and 12 mm over it.',
     ]
     return rows[0] + "\n\n" + rows[1] + "\n\n" + "\n".join(rows[2:]) + others
