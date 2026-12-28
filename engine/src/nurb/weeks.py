@@ -5,8 +5,8 @@ This is the one place where nurb runs a program that was written for a board. It
 (`week_run.py`), started and watched from here. That process gets the program and a few numbers, through a pipe, and
 gives back numbers, which are read like anything a stranger could have written.
 
-Whose program runs: never one of somebody else's before the person said yes to exactly these files (see consent.py). On
-Windows and Linux there are no walls around the process, so there only a program that was written on this computer runs.
+Whose program runs: never one of somebody else's before the person said yes to exactly these files (see consent.py). Where
+there are no walls around the process (`sandbox.walled`), only a program that was written on this computer runs.
 """
 
 import collections
@@ -23,7 +23,7 @@ import tempfile
 import threading
 import time
 
-from . import board_book, circuit, consent, crew, db, going_online, programs
+from . import board_book, circuit, consent, crew, db, going_online, programs, sandbox
 from .platform_support import patiently
 from .week_run import LEFT
 
@@ -88,7 +88,10 @@ HOLDS = ("/usr/sbin/taskpolicy", "-m")  # in MB of 1024 * 1024
 
 @functools.cache
 def held():
-    """Whether this Mac really does that. Looked at once, with a program that takes 150 MB and may have 50."""
+    """Whether the system itself holds a program to its memory. On Linux it does (`week_run.limits`). A Mac is looked at once,
+    with a program that takes 150 MB and may have 50."""
+    if sys.platform != "darwin":
+        return sys.platform == "linux"
     try:
         return subprocess.run([*HOLDS, "50", sys.executable, "-S", "-E", "-c", "x = bytearray(b'x') * 150_000_000"], env={}, timeout=60,
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == -signal.SIGKILL
@@ -387,7 +390,7 @@ def may_run(conn, project_id, name, signals):
     when it was written on another computer and this one has no walls to run it in, or holds no program to its memory."""
     said = consent.bundle(conn, project_id, name, signals)
     files = {path.removesuffix(".py"): text for path, text in said["files"].items()}
-    if not _ours(conn, project_id, {one: text for one, text in files.items() if one != programs.WIRING}) and not (sys.platform == "darwin" and held()):
+    if not _ours(conn, project_id, {one: text for one, text in files.items() if one != programs.WIRING}) and not (sandbox.walled() and held()):
         return None, "elsewhere"  # first, because no yes changes that
     if said["ask"]:
         return None, "yes"
