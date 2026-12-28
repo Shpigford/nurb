@@ -44,7 +44,7 @@ BUCKAROO = component(
     same=[("3V", "MOTOR+")],
     proven=[("Submersible pump, 3 V (4546)", "https://www.adafruit.com/product/4534")],
     comes_with=[("screw", 5)],
-    sources=[("The pump is switched by pin 2 through a BSS138, with a diode and a resistor that keeps it off", BUCK_BOARD), ("A BSS138 carries 200 mA", "https://www.diodes.com/assets/Datasheets/BSS138.pdf", "Continuous ID 200 mA"), ("Its five screws are in the package", "https://learn.adafruit.com/adafruit-bonsai-buckaroo", "The Bonsai Buckaroo ships with screws for attaching to your micro:bit or CLUE")],
+    sources=[("The pump is switched by pin 2 through a BSS138, with a diode and a resistor that keeps it off", BUCK_BOARD), ("A BSS138 carries 200 mA", "https://www.diodes.com/assets/Datasheets/BSS138.pdf", "Continuous ID 200 mA"), ("Its five screws are in the package", "https://learn.adafruit.com/adafruit-bonsai-buckaroo/pinouts", "The Bonsai Buckaroo ships with screws for attaching to your micro:bit or CLUE")],
     unsure=["How far 3V may be from 3.3 V. nurb plans with 3.0 to 3.6 V"],
     face={
         "name": "Bonsai Buckaroo",

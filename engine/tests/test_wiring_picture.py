@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from nurb import board_bench, board_story, circuit, db, engine_run, inside, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
+from nurb import board_bench, board_story, circuit, db, electronics, engine_run, inside, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box
 from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map, Place
@@ -400,9 +400,7 @@ def test_the_caption_says_which_row_when_a_name_is_in_more_than_one():
 
 def water(**parts):
     """A Pico with a pump on its driver and a soil sensor, from the parts that the guide hands an agent."""
-    names = {}
-    exec(re.search(r"```python\n(.*?)```", (pathlib.Path(circuit.__file__).parent / "topics" / "electronics-parts.md").read_text(encoding="utf-8"), re.S)[1], names)  # noqa: S102
-    things = {"pico": names["PICO"], "driver": names["DRIVER"], "pump": names["PUMP"], "soil": names["SOIL"], "cable": names["DRIVER_CABLE"], "charger": names["CHARGER"], **parts}
+    things = {**{name: electronics.known(part) for name, part in (("pico", "pico"), ("driver", "driver"), ("pump", "pump"), ("soil", "soil"), ("cable", "driver_cable"), ("charger", "charger"))}, **parts}
     made = table(things, ["cable.red pico.VSYS red", "cable.black pico.GND black", "cable.white pico.GP15 white", "soil.VCC pico.3V3 red", "soil.GND pico.GND black", "soil.AOUT pico.GP26 blue", "pump.red driver.OUT+ red", "pump.black driver.OUT- black"])
     for unseen in ("cable", "charger"):
         del made["devices"][unseen]["piece"]

@@ -17,6 +17,8 @@ DOCTRINE = pathlib.Path(__file__).with_name("doctrine.md")
 # it writes a part, and rules point it there when a build finds that problem, so a
 # remedy is read when it is needed instead of riding in the core on every call.
 TOPICS = pathlib.Path(__file__).with_name("topics")
+# One bought part to a page, read by the name known() has for it: "electronics-parts/air", or several at once with commas.
+PARTS = "electronics-parts"
 
 # Cards describe work this contract has no tool for, so they would read as instructions
 # the model cannot follow. Assemblies stay: they are written with write_part_source.
@@ -185,11 +187,33 @@ def index():
     return "\n".join(lines)
 
 
+def parts():
+    """{name: (what it is for, its page)} for every bought part nurb knows, in the order an agent chooses in."""
+    found = {}
+    for path in (TOPICS / "parts").glob("*.md"):
+        head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
+        fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
+        found[path.stem] = (int(fields["place"]), fields["covers"], body.strip())
+    return {name: (covers, body) for name, (_, covers, body) in sorted(found.items(), key=lambda one: one[1][0])}
+
+
+def _parts_text(names):
+    known = parts()
+    wanted = list(dict.fromkeys(name.strip() for name in names.split(",") if name.strip()))
+    if not wanted or (lost := [name for name in wanted if name not in known]):
+        raise LookupError(f"There is no page for {', '.join(lost) if wanted else 'that'}. The parts are: {', '.join(known)}.")
+    return "\n\n".join([f"# nurb {__version__} guide: {PARTS}", *(known[name][1] for name in wanted)])
+
+
 def topic_text(slug):
     """One topic, with the signatures of the helpers it documents."""
     from . import api
 
+    if slug.startswith(f"{PARTS}/") and circuit.on():
+        return _parts_text(slug.partition("/")[2])
     functions, _, body = topics()[slug]
+    if slug == PARTS:
+        body = body.replace("PAGES", "\n".join(f"- `{name}`: {covers}" for name, (covers, _) in parts().items()))
     if slug == "grip-lids":
         from . import starters
 
