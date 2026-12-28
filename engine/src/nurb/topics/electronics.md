@@ -7,7 +7,7 @@ The wires are part of the assembly's source, and nurb checks them after every bu
 
 A new wish starts with `read_guide(topic="electronics-start")`: what to say first, and which parts to choose.
 
-**Parts nurb knows come first,** by name, with cables and tried programs: `known("motion")`, `chain(pico, motion, lights)`. `read_guide(topic="electronics-parts")` lists them. `component()` is for the rest.
+**Parts nurb knows come first,** by name, with cables and tried programs: `known("motion")`, `chain(pico, motion, lights)`. `read_guide(topic="electronics-parts")` lists them. For the rest: `electronics-new`.
 
 **Say no, and name what to use instead:** mains wiring (a finished USB charger, a smart plug), loose lithium cells and homemade packs (a power bank, a holder for AA or AAA), and anything somebody's safety hangs on. Start from USB power.
 
@@ -26,7 +26,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 # in the assembly's own file, which imports nurb.electronics too
     clue = device(CLUE, at * board, called="clue", front="-Y")      # which way its printed side looks
-    charger = device(CHARGER, called="charger")      # nothing to draw, still on the list to buy
+    charger = device(CHARGER, called="charger")      # not drawn, still bought
     plug(charger, clue, {"USB": "USB", "GND": "GND"}, how="Plug it in last")
     wire((sensor, "AOUT"), (clue, "1"), "yellow", signal="soil", how="under the screw", through=back)
     runs(clue, "thirsty")
