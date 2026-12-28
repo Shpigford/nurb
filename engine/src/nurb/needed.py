@@ -64,6 +64,8 @@ def checked(things, said, photos, saved):
             wrong += [f"{name}: {one}" for one in _face(row).wrong]
         elif "drawing" in thing:
             row["drawing"] = _drawn_as(thing["drawing"], name)
+        if where == GET and SCREWS.match(name):
+            row["note"] = "Wait: the design says which ones"
         out.append(row)
     if FEEDS.search(heard) and ANIMAL.search(heard) and any(BOARD.search(one["name"]) for one in out) and not any(one.get("known") == "clock" for one in out):
         raise Refused('An animal\'s food never depends on a board that forgets the time when the power fails. Put the clock on the list, "known": "clock", and its coin battery CR1220: read_guide(topic="electronics-parts/clock").')
@@ -84,8 +86,9 @@ def _tools(things, saved):
 FEEDS = re.compile(r"\b(feed|feeds|fed|feeder|feeding)\b")
 ANIMAL = re.compile(r"\b(cats?|dogs?|fish|fishes|guppy|guppies|birds?|hamsters?|rabbits?|bunny|bunnies|chickens?|hens?|turtles?|pets?|animals?|horses?|goats?|mice|mouse|rats?|parrots?|tank|aquarium)\b")
 BOARD = re.compile(r"\b(pico|clue)\b", re.I)
+SCREWS = re.compile(r"(?!.*\b(with|for)\b)[^,]*\bscrews?\s*(,|$)", re.I)  # and no switch with three of them
 # What else is bought for nearly every one of these, and what it costs where the parts are.
-ALSO = [(r"\bmicro\W?usb\b.*\bcable|\bcable\b.*\bmicro\W?usb\b", 2.95), (r"\bcr\W?1220\b", 0.95), (r"\bscd\W?40\b", 44.95), (r"\bscrewdriver\b(?!.*\bset\b)", 1.50), (r"\bhex key", 12.50)]
+ALSO = [(r"\bmicro\W?usb\b.*\bcable|\bcable\b.*\bmicro\W?usb\b", 2.95), (r"\bcr\W?1220\b", 0.95), (r"\bscd\W?40\b", 44.95), (r"\bscrewdriver\b(?!.*\bset\b)", 1.50), (r"\bhex key", 12.50), (r"^soft tube\b", 1.50), (JUMPERS := r"\bjumper wires?\b", 1.95)]
 
 
 def _numbered(thing):
@@ -106,19 +109,22 @@ def words(things):
     from . import known_parts
 
     total, unknown, out = 0.0, [], []
+    screws = any(one["where"] == GET and SCREWS.match(one["name"]) for one in things)
     for one in things:
-        if one["where"] != GET:
+        if one["where"] != GET or SCREWS.match(one["name"]):
             continue
         each = next((price for pattern, price in ALSO if re.search(pattern, one["name"], re.I)), None) or known_parts.PRICES.get(one.get("known"))
         if each is None:
             unknown.append(one["name"])
         else:
-            total += each * (int(many[1]) if (many := MANY.match(one["name"])) else 1)
+            total += each * (int(many[1]) if (many := MANY.match(one["name"])) and not re.search(JUMPERS, one["name"], re.I) else 1)  # those come 20 in a pack
     listed = " and ".join([", ".join(unknown[:-1]), unknown[-1]] if len(unknown) > 1 else unknown)
     if total:
-        out.append(f"About ${round(total)} to buy, without shipping. Prices from {known_parts.READ}, in US dollars.{f' Not counted, because nurb has no price: {listed}.' if unknown else ''}")
+        out.append(f"About ${round(total)} to buy, without shipping{' and the screws' if screws else ''}. Prices from {known_parts.READ}, in US dollars.{f' Not counted, because nurb has no price: {listed}.' if unknown else ''}")
     elif unknown:
         out.append(f"nurb has no price for {listed}.")
+    if screws:
+        out.append("Wait with the screws: their size and number come with the design. Order everything then, and you order once.")
     if any(BOARD.search(one["name"]) for one in things):
         out.append("You also need a computer with a USB port, once, to put the code on. The micro USB cable for it has to carry data, and not only charge.")
     return out
