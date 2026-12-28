@@ -2,9 +2,9 @@ import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { BoardAnswer, BoardState, Circuit, PretendWeek } from "./api"
-import { useBoard } from "./board"
+import { liveWords, useBoard } from "./board"
 import BoardCard from "./BoardCard"
-import CodeStep, { CodeButton } from "./CodeStep"
+import CodeStep, { CodeButton, whatFailed } from "./CodeStep"
 import { FakeSocket, installSocket } from "./socket-stub"
 
 const plant: Circuit = {
@@ -153,6 +153,8 @@ it("offers the version that worked first when the code stops with an error, and 
   answer.board = { state: "stopped", says: "The program on the CLUE stopped in line 4 of thirsty.", board: "CLUE", trouble: { is: "error", said: "" }, back }
   render(<Page />)
   const card = within(await screen.findByRole("complementary", { name: "On the board" }))
+  expect(card.getByText("The new code stopped with an error.")).toBeInTheDocument()
+  expect(card.queryByText(/line 4/)).toBeNull()
   expect(card.getByText(/ran without an error\. The new one stays in History\./)).toBeInTheDocument()
   expect(card.queryByRole("button", { name: "More for the code on the board" })).toBeNull()
   await userEvent.click(card.getByRole("button", { name: "Go back to the one that worked" }))
@@ -163,6 +165,7 @@ it("says so when the code that worked doesn't fit the wires any more, and offers
   answer.board = { state: "stopped", says: "The program on the CLUE stopped.", board: "CLUE", trouble: { is: "error", said: "" }, back: { ...back, fits: false } }
   render(<Page />)
   expect(await screen.findByText(/the wiring in the design has changed since/)).toBeInTheDocument()
+  expect(screen.getAllByText("The code stopped with an error.").length).toBeGreaterThan(0)
   expect(screen.queryByRole("button", { name: "Go back to the one that worked" })).toBeNull()
 })
 
@@ -187,4 +190,14 @@ it("doesn't blame the code when somebody pressed the board's button", async () =
   render(<Page />)
   expect((await screen.findAllByRole("button", { name: "Start it again" })).length).toBeGreaterThan(0)
   expect(screen.queryByRole("button", { name: "Go back to the one that worked" })).toBeNull()
+})
+
+it("hands the line and the file to the fix, and says too little memory as it is", async () => {
+  const says = "The program on the CLUE stopped in line 4 of thirsty."
+  const board: BoardState = { state: "stopped", says, board: "CLUE", trouble: { is: "error", kind: "OSError", said: "" } }
+  expect(whatFailed(board)).toContain(says)
+  expect(liveWords(board, plant).big).toEqual(["The code stopped with an error."])
+  expect(liveWords({ ...board, says: "The program needs more memory than the CLUE has.", trouble: { is: "error", kind: "MemoryError", said: "" } }, plant).big).toEqual(["The program needs more memory than the CLUE has."])
+  const newer = liveWords({ ...board, back: { ...back, newer: true } }, plant)
+  expect([newer.big[0], newer.small.endsWith("This one stays in History.")]).toEqual(["The code stopped with an error.", true])
 })
