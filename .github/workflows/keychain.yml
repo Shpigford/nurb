@@ -1,0 +1,58 @@
+name: keychain
+
+# Keeps a secret in a real macOS keychain, the way the released app does. A debug build uses a file, so no other check goes
+# there. It builds the desktop core on a Mac, so it runs only when what it is about changes, and by hand.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+    paths:
+      - "desktop/src-tauri/src/phone/book.rs"
+      - "desktop/src-tauri/src/people.rs"
+      - ".github/workflows/keychain.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
+# ref of a merged pull request is main.
+concurrency:
+  group: keychain-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  mac:
+    if: github.event.action != 'closed'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.1"
+          enable-cache: true
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+          cache-on-failure: true
+      - run: npm ci
+      - name: Build the UI and the workbench page the engine wheel carries
+        run: |
+          npm run build --workspace packages/ui
+          npm run build --workspace packages/workbench
+      - name: Stage the locked engine and uv sidecar
+        run: npm run stage --workspace desktop
+      - name: Test a secret in a real keychain
+        working-directory: desktop/src-tauri
+        run: |
+          security create-keychain -p test "$RUNNER_TEMP/test.keychain-db"
+          security default-keychain -s "$RUNNER_TEMP/test.keychain-db"
+          security unlock-keychain -p test "$RUNNER_TEMP/test.keychain-db"
+          cargo test --locked --lib phone::book::tests::the_keychain_keeps_the_identity -- --ignored --exact | tee "$RUNNER_TEMP/keychain.txt"
+          # A name that matches no test passes too.
+          grep -q "1 passed" "$RUNNER_TEMP/keychain.txt"
