@@ -243,7 +243,7 @@ function onTheDesk(board: BoardState | null, putting: boolean, circuit: Circuit 
   if (!board) return { big: "Looking for the board.", small: "", ...missing }
   if (board.state === "working" || (putting && board.state !== "running")) {
     if (/^Connecting/.test(board.says)) return { big: `${board.says}.`, small: "Please leave the cable in.", ...still, offer: { do: "wait", label: "Connecting…" } }
-    const updating = /CircuitPython|updat|loader|ready$/i.test(board.says) || !!board.press
+    const updating = /CircuitPython|updat|loader|copy of|ready$/i.test(board.says) || !!board.press
     const step = board.state === "working" ? board.says : ""
     const label = { ...still, offer: { do: "wait", label: "Putting it on…" }, progress: board.progress } as const
     if (board.press) return { big: split(board.press)[0], small: split(board.press)[1], ...label }

@@ -38,7 +38,7 @@ class Typed:
 
     def __init__(self, exactly, words, stop, there):
         self.program, self.uid, self.words, self.stop, self.there = exactly["program"], exactly["uid"], words, stop, there
-        self.files = board_wifi.sentences(exactly["list"], exactly["program"]["tells"]) if exactly["list"] else {}
+        self.files = exactly["beside"]
         self.project, self.thing, self.list = exactly["project"], exactly["thing"], exactly["list"]
 
     def told(self, program):
@@ -72,7 +72,7 @@ class Online:
             raise No(f"The {called(program['board'])} needs today’s CircuitPython first. Close this and put that on it.")
         title, picture = self.desk.drawn(project, program["device"])
         return {"project": project, "device": program["device"], "uid": board.uid, "program": program, "messages": messages,
-                "thing": thing if messages else None, "list": listed if messages else None, "title": title, "picture": picture,
+                "thing": thing if messages else None, "list": listed if messages else None, "title": title, "picture": picture, "beside": self.desk.beside(program, listed if messages else None),
                 "asks": {name: program["asks"].get(name, name) for name in private["names"] if name not in (*going_online.WIFI, *going_online.THING)}}
 
     def look(self, about):

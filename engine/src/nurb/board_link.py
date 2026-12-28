@@ -102,7 +102,7 @@ def wants(conn, project, device=None):
                 continue
             name, signals = program["code"], program["signals"]
             code = {row["name"]: row["source"] for row in db.programs_of(conn, project) if row["source"] is not None}
-            out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}, "drivers": [], "talks_to": program.get("talks_to", []), "tells": program.get("tells"), "asks": program.get("asks") or {}, "private": None}
+            out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}, "drivers": [], "talks_to": program.get("talks_to", []), "tells": program.get("tells"), "asks": program.get("asks") or {}, "moves": program.get("moves", True), "private": None}
             if on_a_line(out["board"]):
                 # Somebody has to find it among other things on the desk, so nurb says what it looks like.
                 _, record = _circuit(conn, project)
@@ -180,9 +180,14 @@ def _off(at, said):
 
 
 def _rev(program, private):
-    """The version of nurb's that this program comes to on a board, with the list of sentences that went on beside it."""
-    listed = (private or {}).get("list") if program["private"] and program["tells"] else None
-    return board_copy.revision(program["files"] | board_wifi.sentences(listed, program["tells"])) if listed else program["rev"]
+    """The version of nurb's that this program comes to on a board, with the file about its sentences that went on beside it."""
+    return board_copy.revision(program["files"] | beside(program, (private or {}).get("list"))) if program["private"] else program["rev"]
+
+
+def beside(program, listed):
+    """{name: content} that goes on a board beside a program that goes online. `listed` is the number of its list of sentences."""
+    listed = listed if program["tells"] else None
+    return board_wifi.sentences(listed, program["tells"] if listed else None, program["moves"])
 
 
 def _words_on(on):
@@ -1079,6 +1084,8 @@ class Desk:
         if not program["private"] or not program["tells"] or going_online.RELAY not in program["talks_to"]:
             return None
         return going_online.offer(project, program["device"], program["tells"])
+
+    beside = staticmethod(beside)
 
     def online(self, board):
         """The last word this board had about the internet, or None."""
