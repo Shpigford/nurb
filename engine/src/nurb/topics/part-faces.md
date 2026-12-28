@@ -40,11 +40,11 @@ SCREEN = component("Small screen, 0.96 in", pins={...}, sources=[...], face={
 | `round` | `at`, `across` | `kind`: can, mesh, lens, plain. `color` |
 | `usb` | `at`, `size`, `side`: top, bottom, left, right | May reach over the edge |
 | `plug` | `at`, `size`, `names` | A white socket with its cable. May reach over the edge. `"printed": False` when no names stand beside it |
-| `terminal` | `at`, `size`, `names`, `wires_from`: a side | `kind`: screw or spring. `color`: green, orange, black, blue. `names_on`: True writes them beside the screws |
+| `terminal` | `at`, `size`, `names`, `wires_from`: a side | `kind`: screw or spring. `color`: green, orange, black, blue, white. `names_on`: True writes them beside the screws |
 | `box` | `at`, `size` | Any other body: `color`, `name`, `corner`, `high`. Under 0.5 high it is an area printed on the board, and a word can lie on it |
 | `light`, `small` | `at`: a list of centers | Tiny parts, two or three. A light has a `color` |
 | `antenna` · `line` · `word` | `at` · `from`, `to` · `at`, `says`, `high` | `turned`: True for a word that reads downward |
-| `lead` | `names`, `at`, `side` | Loose wires out of one cable, like a pump's |
+| `lead` | `names`, `at`, `side` | Loose wires out of one cable, like a pump's. `around`: the color of that cable, black, white or gray, or none when the wires come out one by one. `housing`: the color of the plug at their end, black, white or red |
 | `cable` | `names`, `colors`, `at`, `side` | One flat cable with a plug, like a servo's |
 | `which` | `at`, `high` | Where nurb writes which one of several it is: "knee" |
 

@@ -140,11 +140,13 @@ private fun PartTile(model: NurbModel, pictures: List<String>, name: String, det
     observe()
     val palette = LocalPalette.current
     // Tried again when the computer connects, since a picture this phone has not saved needs it; the light picture stands in for a missing dark one.
+    // A part that was built again has a new picture, and the old one stays until that is here.
+    var shown by remember { mutableStateOf<String?>(null) }
     val image by produceState<ImageBitmap?>(null, pictures, model.ready) {
-        if (value != null) return@produceState
         for (name in pictures) {
-            value = runCatching { withContext(Dispatchers.Default) { thumbnail(model.loadBlob(name).await())?.asImageBitmap() } }.getOrNull()
-            if (value != null) break
+            if (name == shown) break
+            val found = runCatching { withContext(Dispatchers.Default) { thumbnail(model.loadBlob(name).await())?.asImageBitmap() } }.getOrNull() ?: continue
+            value = found; shown = name; break
         }
     }
     val shape = RoundedCornerShape(16.dp)

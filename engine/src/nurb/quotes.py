@@ -28,7 +28,7 @@ _RANGE = re.compile(r"\s*(?:-|~|/|,|\.\.\.?|…|to|and|or)\s*", re.I)
 FEWEST = 3  # words and numbers: "5 V" stands on every page
 MOST = 400  # letters
 
-_FIELDS = {**dict.fromkeys(("volts", "low", "high", "reads"), ("V", 1)), **dict.fromkeys(("gives", "takes", "peak", "limit"), ("A", 1e-3)), "pulls_up": ("O", 1), "watts": ("W", 1)}
+FIELDS = {**dict.fromkeys(("volts", "low", "high", "reads"), ("V", 1)), **dict.fromkeys(("gives", "takes", "peak", "limit"), ("A", 1e-3)), "pulls_up": ("O", 1), "watts": ("W", 1)}
 
 
 def _pieces(text):
@@ -102,7 +102,7 @@ def stands(quote, text):
 _SHOWN = {"V": ("V", 1), "A": ("mA", 1e3), "O": ("ohms", 1), "W": ("W", 1)}
 
 
-def _show(number):
+def show(number):
     unit, size = _SHOWN[number[0]]
     return f"{float(number[1]) * size:g} {unit}"
 
@@ -128,22 +128,24 @@ def check(record, looked=None):
         for p, it in kind["pins"].items():
             if re.search(rf"(?<![\w+-]){re.escape(p)}(?![\w+-])", unsure):
                 continue
-            for field, (measures, size) in _FIELDS.items():
+            for field, (measures, size) in FIELDS.items():
                 if value := it.get(field):
                     number = measures, f"{value * size:.6g}"
                     if number not in said:
                         missing.setdefault(number, []).append(p)
         if missing:
-            rows = [f"{_show(number)} ({pins[0]}{f' and {len(pins) - 1} more' if len(pins) > 1 else ''})" for number, pins in missing.items()]
+            rows = [f"{show(number)} ({pins[0]}{f' and {len(pins) - 1} more' if len(pins) > 1 else ''})" for number, pins in missing.items()]
             found.append({
                 "rule": "no_quote", "severity": WARN, "where": [f"{d}.{pins[0]}" for pins in missing.values() if pins[0] in kind["pins"]],
                 "plain": f"Nobody quotes where these numbers of {kind['name']} come from: {', '.join(rows[:6])}{f' and {len(rows) - 6} more' if len(rows) > 6 else ''}.",
             })
+        closed = set()  # said once for each page, however many numbers are from it
         for _, link, *quote in kind["sources"]:
             state = (looked or {}).get((link, *quote)) if quote else None
             where = {"where": [d]}
             if state == "missing":
                 found.append({"rule": "not_in_source", "severity": FAIL, "plain": f"The page doesn't say \"{quote[0]}\", which {kind['name']} quotes from {link}. Look again.", **where})
-            elif state == "closed":
+            elif state == "closed" and link not in closed:
+                closed.add(link)
                 found.append({"rule": "source_closed", "severity": WARN, "plain": f"nurb couldn't read {link}, where numbers of {kind['name']} are from. Some sites don't let programs in. Take another page of the maker's, like the datasheet.", **where})
     return found

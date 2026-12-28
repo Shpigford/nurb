@@ -172,6 +172,25 @@ def picture(glb):
     return out.getvalue()
 
 
+LONG = 1600  # pixels of a cutout's longer side, at least
+
+
+def cutout(glb):
+    """The thing by itself, for a page with a ground of its own, light or dark: nothing behind it and nothing under it,
+    seen as every other, and cropped to it. A shown thing whose color the design gives belongs to it, like the pot of a plant
+    that is watered. A plain one is only there to check against, and a desk or a wall is where it goes."""
+    from . import raster
+    from .instructions import PLACES
+
+    def drawn(side):
+        shot = raster.frame(glb, "iso", side, side, ghost=False, shadow=None, scene=lambda name: not PLACES.search(name))
+        rows, columns = (shot[..., 3].any(axis=axis).nonzero()[0] for axis in (1, 0))
+        return shot[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
+
+    # Small once, to see how much of the frame it fills.
+    return raster.encode_png(drawn(round(400 * (LONG + 60) / max(drawn(400).shape[:2]))))
+
+
 def _request(method, url, body=None, headers=None, raw=False):
     request = urllib.request.Request(url, data=body, method=method, headers=headers or {})
     request.add_header("User-Agent", "nurb")
@@ -262,8 +281,9 @@ def peek(link):
     }
 
 
-def land(conn, shared):
-    """A shared bundle as a new part in this library. Returns (project id, part name)."""
+def checked(shared):
+    """What a shared bundle holds, once everything in it is something nurb knows: (name, modules, parts, programs,
+    files, measurements). A ShareError says why it can't be opened. Nothing is written and nothing in it runs."""
     if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED):
         raise ShareError(NEWER)
     name, source = shared.get("name"), shared.get("source")
@@ -354,6 +374,12 @@ def land(conn, shared):
             or not math.isfinite(row["value"])
         ):
             raise ShareError("this shared part carries a measurement nurb cannot read, so it was not opened.")
+    return name, modules, parts, code, files, rows
+
+
+def land(conn, shared):
+    """A shared bundle as a new part in this library. Returns (project id, part name)."""
+    name, modules, parts, code, files, rows = checked(shared)
     with db.transaction(conn):
         project_id = db.create_project(conn, name, needs_approval=True)
         for path, content in files:

@@ -1,6 +1,6 @@
 {
   "name": "@nurb/ui",
-  "version": "1.46.0",
+  "version": "1.47.1",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -24,6 +24,7 @@
     "fonts:fetch": "node scripts/fetch-satoshi.mjs",
     "prepublishOnly": "npm run build",
     "test": "vitest run",
+    "share:build": "vite build --config vite.share.config.ts",
     "gallery": "vite --config gallery/vite.config.ts",
     "gallery:build": "vite build --config gallery/vite.config.ts",
     "gallery:shots": "node gallery/shots.mjs",

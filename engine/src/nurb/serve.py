@@ -28,12 +28,12 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 
-from . import bambu, board_link, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, weeks, workshop
-from .lettered import letter
+from . import bambu, board_link, board_online, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, private_line, project_files, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
+PRIVATE = {}  # what the app may ask for over `private_line`: {kind: (look, do)}
 LOCK = "serve.lock"
 CONNECT = "connect.json"
 
@@ -144,6 +144,49 @@ class SameOrigin:
                 await send({"type": "http.response.body", "body": said})
                 return
         await self.app(scope, receive, send)
+
+
+class HearsOut:
+    """Take in the rest of a request before hanging up.
+
+    A refusal is often sent before all of the request has arrived. Uvicorn then closes the connection when it wasn't
+    to be kept, and closing one with something unread resets it: the caller reads "connection reset" and never the
+    answer. On Windows two bytes at the wrong moment are enough. So the answer goes out at once, and its end waits.
+    """
+
+    PATIENT = 5  # seconds for a caller that never sends the rest
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        # One that asks before it sends (Expect) has nothing on its way.
+        if scope["type"] != "http" or _header(scope, b"content-length") in ("", "0") and not _header(scope, b"transfer-encoding") or _header(scope, b"expect"):
+            return await self.app(scope, receive, send)
+        heard, asking = False, 0
+
+        async def listen():
+            nonlocal heard, asking
+            asking += 1
+            try:
+                message = await receive()
+            finally:
+                asking -= 1
+            heard = heard or message["type"] != "http.request" or not message.get("more_body", False)
+            return message
+
+        async def answer(message):
+            if message["type"] != "http.response.body" or message.get("more_body", False) or heard or asking:
+                return await send(message)
+            import anyio
+
+            await send({**message, "more_body": True})
+            with anyio.move_on_after(self.PATIENT):
+                while not heard:
+                    await listen()
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+        await self.app(scope, listen, answer)
 
 
 class AlreadyServing(Exception):
@@ -349,7 +392,7 @@ def _render_url(project_id, name, run_id):
 
 
 def _thumbnail_url(project_id, name, run_id):
-    return f"/thumbnail/{project_id}/{name}.png?run={run_id}"
+    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=2"  # what `raster` draws changed: a page keeps a picture for a year by its address
 
 
 # Run id to the library card's picture. A run's geometry never changes, so neither
@@ -984,12 +1027,26 @@ def _shown(conn, part, run):
     return run if run["status"] == "ok" else db.latest_ok_run(conn, part["id"])
 
 
+def _wrong_wires(conn, part, record):
+    """What is wrong with the wires for the person. A piece of a bigger design gets its power there."""
+    found = circuit.problems(record)
+    if any(f["rule"] in circuit.FROM_THE_WHOLE for f in found) and circuit.is_piece(conn, part):
+        return [f for f in found if f["rule"] not in circuit.FROM_THE_WHOLE]
+    return found
+
+
 def _page_stats(conn, part, stats):
     """A build's stats as the page reads them, with its electronics checked against the project's programs as they are now."""
     wired = circuit.of_part(conn, part, stats)
+    check = (wired or {}).get("check_first") if stats.get("making") else None
+    tools = [{"how": "bought", "name": name, "count": 1} for name in (wired or {}).get("tools", ())] if stats.get("making") else []
+    if wired:  # each screw with what turns it, as the steps say it
+        spelled = lambda rows: [{**row, "name": step_tools.spelled(row["name"])} for row in rows]  # noqa: E731
+        stats = {**stats, **({"making": {**stats["making"], "rows": spelled(stats["making"]["rows"])}} if stats.get("making") else {}), **({"hardware": spelled(stats["hardware"])} if stats.get("hardware") else {})}
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {}),
+            **({"making": {**stats["making"], "rows": [*stats["making"]["rows"], *tools], **({"check": check} if check else {})}} if check or tools else {}),
             # Whether there is something to see in its case.
-            **({"inside": True} if wired and circuit.on() and any("front" in d for d in stats["_circuit"]["devices"].values()) else {})}
+            **({"inside": True} if wired and any("front" in d for d in stats["_circuit"]["devices"].values()) else {})}
 
 
 def _drawn(run):
@@ -1026,7 +1083,7 @@ def _part_build(conn, project_id, part, run):
         "undo": undo and {**undo, "bbox": (was := json.loads(shown["stats"])).get("drawn_bbox") or was.get("bbox")},
         # With the face: the viewer glows the guilty triangles from it.
         # A wrong wire is one too: found before anybody buys a part, and it keeps nobody from printing.
-        "findings": [*findings, *requirements.notices(results), *(circuit.problems(stats["_circuit"]) if ok and circuit.on() and stats.get("_circuit") else [])],
+        "findings": [*findings, *requirements.notices(results), *(_wrong_wires(conn, part, stats["_circuit"]) if ok and stats.get("_circuit") else [])],
         **({"requirements": results} if results else {}),
         "stats": _page_stats(conn, part, stats),
         # Measured from the geometry on screen, so it dies with it: a new good build
@@ -1146,8 +1203,6 @@ def _program_view(conn, project_id, part, program, revision):
 
 def _program_of_revision(conn, part, revision_id):
     """The program this design runs whose version this is, or None. A version of another project's is nobody's."""
-    if not circuit.on():
-        return None
     return next((row for row in db.programs_run_by(conn, part) if db.get_revision(conn, row["id"], revision_id)), None)
 
 
@@ -1295,7 +1350,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
                                          inside=bool((build or {}).get("stats", {}).get("inside")),
-                                         wired=next_steps.journey((build or {}).get("stats", {}).get("circuit") if circuit.on() else None, print_compare.printed(conn, part["project_id"])),
+                                         wired=next_steps.journey((build or {}).get("stats", {}).get("circuit"), print_compare.printed(conn, part["project_id"])),
                                          sizes=sum(units.is_size(p) and p.get("name") not in poses for p in params) + sum(map(units.is_size, loose)),
                                          words=[p["name"] for p in params if p.get("kind") == "str" and p.get("default")],
                                          bolder=any(f.get("rule") == "text" and " too " in f.get("message", "") for f in (build or {}).get("findings") or ())
@@ -1309,7 +1364,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         # The agent's rough shape, on the stage until a build takes its place.
         "sketch": sketch.of(part["id"], shown["revision_id"] if shown else None),
         # What an electronics project takes, on the stage until there is a shape.
-        **({"needed": takes} if circuit.on() and shown is None and (takes := needed.of(conn, part)) else {}),
+        **({} if shown is not None else {"looked_up": found} if (found := learned.of(conn, part)) else {"needed": takes} if (takes := needed.of(conn, part)) else {}),
     }
 
 
@@ -3165,8 +3220,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         offered, named = await query(ids)
         # Called what the assembly steps call it.
-        makes = {(p["make"], p["name"]): {**p, "label": named.get(p["name"], (None, p["name"]))[1]} for p in bed.made["pieces"] if "make" in p}
-        letter([makes[n] for n in sorted(makes)], lambda a, b: (a["make"], a["name"]) == (b["make"], b["name"]))
+        makes = project_files.prints_called(bed.made["pieces"], {name: title for name, (_, title) in named.items()})
         return JSONResponse({
             **{k: v for k, v in bed.made.items() if k in ("bed", "arranger", "colors", "beside", "in_place")},
             # A piece is laid on another side by its own part's id.
@@ -3175,7 +3229,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             "finer": {**bed.made["finer"], "offered": offered} if bed.made.get("finer") else None,
             "files": len(bed.files()),
             "plates": [
-                {"pieces": p["pieces"], "colors": p["colors"], "nozzle": p.get("nozzle"), "glb_url": f"/api/parts/{part_id}/print/{bed.version}/{i}.glb"}
+                {"pieces": p["pieces"], "colors": p["colors"], "nozzle": p.get("nozzle"), "tower": p.get("tower"), "crowded": p.get("crowded", False), "glb_url": f"/api/parts/{part_id}/print/{bed.version}/{i}.glb"}
                 for i, p in enumerate(bed.made["plates"])
             ],
         }, headers={"Cache-Control": "no-store"})
@@ -3257,6 +3311,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     colors = made["colors"] if slicer["multicolor"] else None
                     try:
                         return slicer["job"](model, gcode, colors, made["tuned"]["settings"], arrange)[0][0], gcode
+                    except slicing.Waiting:
+                        return None, None
                     except slicing.Unavailable:
                         # The same way out as for a price: the time without the changes of filament.
                         return (slicer["job"](model, gcode, None, made["tuned"]["settings"], arrange)[0][0], gcode) if colors and arrange else (None, None)
@@ -3358,9 +3414,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
-            rows = db.list_revisions(conn, part["id"])
-            if circuit.on():
-                rows = db.with_programs(conn, part, rows)
+            rows = db.with_programs(conn, part, db.list_revisions(conn, part["id"]))
             return {"revisions": [_revision_entry(part["project_id"], part, row) for row in rows]}
 
         return await acted(work)
@@ -3563,65 +3617,30 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run = _run_for(conn, part, _values(conn, part, sent.get("values")))
             if run["glb"] is None:
                 raise _Refused(409, failures.said(run["error"]))
-            rows = conn.execute("SELECT name, title FROM parts WHERE project_id = ?", (part["project_id"],))
-            names = {row["name"]: row["title"] or row["name"].replace("_", " ").capitalize() for row in rows}
-            hardware = json.loads(run["stats"] or "{}").get("hardware") or []
-            waiting = {"project_id": part["project_id"], "part_name": part["name"]}
-            again = engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")
-            return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again, waiting, sheets_of(run), laser_of(run), cutter_of(conn, part["id"], run), cnc_of(run), wires_of(conn, part, run)
+            try:
+                return project_files.together(conn, part, run)
+            except project_files.Miswired as why:
+                raise _Miswired(409, str(why)) from None
 
-        run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, bit, wires = await query(prepare)
+        its = await query(prepare)
+        cut, beam, blade, bit = its.cut, its.beam, its.blade, its.bit
         # Another sheet or saw is another plan, though the build is the same.
-        basis = names, cut and (cut["unit"], [s["sheet_said"] for s in cut["stocks"]], len(cut["sheets"])), beam and [(s["material"], s["size"]) for s in beam["sheets"]], blade and [(s["material"], s["mirrored"]) for s in blade["sheets"]], bit and [(s["material"], s["size"], s["bit"]) for s in bit["sheets"]]
-        basis = *basis, wires and json.dumps(wires, sort_keys=True)
+        basis = its.names, cut and (cut["unit"], [s["sheet_said"] for s in cut["stocks"]], len(cut["sheets"])), beam and [(s["material"], s["size"]) for s in beam["sheets"]], blade and [(s["material"], s["mirrored"]) for s in blade["sheets"]], bit and [(s["material"], s["size"], s["bit"]) for s in bit["sheets"]]
+        basis = *basis, its.wires and json.dumps(its.wires, sort_keys=True)
         async with one_plan:
-            kept = plans.get(run_id)
+            kept = plans.get(its.run_id)
             if not kept or kept[0] != basis:
-                await make_plan(run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, bit, wires, basis)
-            return run_id, title, plans[run_id][1]
+                await make_plan(its, basis)
+            return its.run_id, its.title, plans[its.run_id][1]
 
-    def wires_of(conn, part, run):
-        """The electronics of a build for its steps, or None. Refused while a check of the wiring fails: nobody is led
-        into connecting something that breaks."""
-        stats = json.loads(run["stats"] or "{}")
-        if not circuit.on() or not stats.get("_circuit"):
-            return None
-        bad = circuit.problems(stats["_circuit"])
-        told = None if bad else circuit.of_part(conn, part, stats)
-        bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL]
-        if bad:
-            raise _Miswired(409, bad[0]["message"])  # the words Design has for it
-        return {**weeks.with_dry(told, stats["_circuit"]), "own": all(row["own"] for row in told["programs"])}
-
-    def sheets_of(run, *, say=False):
-        """The checked cut plan of a build: None when nothing in it is cut from sheet, and False, or
-        why with `say`, when nurb won't give one."""
-        stats = json.loads(run["stats"] or "{}")
-        if not any(row["how"] == "sheet" for row in (stats.get("making") or {}).get("rows", ())):
-            return None
-        try:
-            return sheets.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read())
-        except sheets.Refused as why:
-            if say:
-                raise
-            print(f"no cut list: {why}", flush=True)
-            return False
-
-    async def make_plan(run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, bit, wires, basis):
-        from . import instructions, raster, wiring_steps  # trimesh and the page fonts, only when asked
-
-        def work():
-            drawn = glb
-            if instructions.outdated(glb):
-                # Built by a nurb from before a build said where each part and screw goes.
-                drawn = engine_run.picture_geometry(*again)
-            with progress.heard(engine_run._telling(waiting)):
-                return instructions.assembly_plan(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware, sawn=cut, beamed=beam, bladed=blade, routed=bit, wired=wires and wiring_steps.of(wires))
+    async def make_plan(its, basis):
+        from . import raster
 
         try:
-            steps = await anyio.to_thread.run_sync(work)
+            steps = await anyio.to_thread.run_sync(its.steps)
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
+        run_id = its.run_id
         plans[run_id] = (basis, steps)
         for old in list(plans)[:-FILLS_KEPT]:
             plans.pop(old, None)
@@ -3640,7 +3659,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn") if step.get(k)},
                 **({"try": step["try"]} if "try" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],
@@ -3663,7 +3682,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return JSONResponse(steps[params["step"]]["pictures"][0][0].way(width / 2, height / 2))
 
     async def part_step_picture(request):
-        from . import instructions, raster
+        from . import instructions, raster, seat
 
         params = request.path_params
         steps = plans.get(params["run_id"], (None, []))[1]
@@ -3674,6 +3693,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         # Twice what the page shows it at. Several share the page, so they are drawn smaller.
         width, height = (instructions.STEP_PICTURE if len(step["pictures"]) == 1 else (720, 600)) if big else (240, 180)
         dark = request.query_params.get("theme") == "dark"
+        if big and hasattr(step["pictures"][params["picture"]][0], "drawn"):
+            width, height = seat.SIZE
         if big and hasattr(step["pictures"][params["picture"]][0], "pixels"):
             # One of the wiring lays itself out for the room it gets, and its words stay readable in it.
             width, height = _asked_size(request)
@@ -3699,7 +3720,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         from . import wiring_steps
 
         record = json.loads(run["stats"] or "{}").get("_circuit")
-        if not circuit.on() or not record:
+        if not record:
             raise _Refused(404, "this design has no wiring")
         return wiring_steps.of(record)
 
@@ -3731,7 +3752,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             part = _part_row(conn, request.path_params["part_id"])
             run = _run_for(conn, part, _values(conn, part, sent.get("values")))
             record = json.loads(run["stats"] or "{}").get("_circuit")
-            if not circuit.on() or not record or run["glb"] is None:
+            if not record or run["glb"] is None:
                 raise _Refused(404, "this design has no electronics to look at")
             return run["id"], record, run["glb"]
 
@@ -3746,7 +3767,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def read(conn):
             run = _run_row(conn, request.path_params["run_id"])
             record = json.loads(run["stats"] or "{}").get("_circuit") if run else None
-            if not record or run["glb"] is None or not circuit.on():
+            if not record or run["glb"] is None:
                 raise _Refused(404, "that build is gone")
             return record, run["glb"]
 
@@ -3780,13 +3801,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def part_instructions(request):
         """The same steps as a PDF: the button's own, with no agent in the loop."""
         run_id, title, steps = await plan_of(request)
-        from . import document, instructions, raster
+        from . import raster
 
         try:
-            body = await anyio.to_thread.run_sync(lambda: document.pdf(instructions.drawn(steps, title)))
-            # The cut list goes first, because the cutting does.
-            if cut := await query(lambda conn: sheets_of(_run_row(conn, run_id))):
-                body = await anyio.to_thread.run_sync(lambda: cutlist.before(cutlist.pdf(cut, title, "letter"), body))
+            cut = await query(lambda conn: project_files.sheets_of(_run_row(conn, run_id)))
+            body = await anyio.to_thread.run_sync(lambda: project_files.steps_pdf(steps, title, cut))
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
         headers = {"Content-Disposition": _named(f"{title} instructions.pdf"), "Cache-Control": "no-store"}
@@ -3813,7 +3832,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             _, _, run = cut_run(conn, request, sent)
             try:
-                plan = sheets_of(run, say=True)
+                plan = project_files.sheets_of(run, say=True)
             except sheets.Refused as why:
                 cut = json.loads(run["stats"] or "{}").get("_cut") or []
                 return {"refused": str(why).split("\n"), **cutlist.sizes_shown(*sheets.stocks_of(cut, have := owned.read()), sheets.saw_of(have))}
@@ -3823,21 +3842,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
-    def laser_of(run, *, say=False):
-        """The checked laser files of a build, the way `sheets_of` answers for a saw."""
-        stats = json.loads(run["stats"] or "{}")
-        if not any(row["how"] == "laser" for row in (stats.get("making") or {}).get("rows", ())):
-            return None
-        try:
-            # Laying odd shapes out can take seconds, and nothing else has to wait for it.
-            with engine_run.store_released():
-                return laser.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read())
-        except sheets.Refused as why:
-            if say:
-                raise
-            print(f"no laser file: {why}", flush=True)
-            return False
-
     async def part_laser(request):
         """The pieces laid out for the laser, or why there is no file and what to do about it."""
         sent = await body_of(request)
@@ -3845,7 +3849,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             _, _, run = cut_run(conn, request, sent)
             try:
-                plan = laser_of(run, say=True)
+                plan = project_files.laser_of(run, say=True)
             except sheets.Refused as why:
                 rows = json.loads(run["stats"] or "{}").get("_laser") or []
                 return {"refused": str(why).split("\n"), **laser.sizes_shown(*laser.stocks_of(rows, owned.read()))}
@@ -3865,7 +3869,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part, _, run = cut_run(conn, request, sent)
-            title = part["title"] or part["name"].replace("_", " ").capitalize()
+            title = project_files.titled(part)
             try:
                 if test:
                     rows = [row for row in json.loads(run["stats"] or "{}").get("_laser") or [] if row["material"] == test]
@@ -3874,32 +3878,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     if not rows or verdict["verdict"] != "ok":
                         raise _Refused(409, verdict["say"] if rows else "The design changed, and that material is no longer in it.")
                     return f"Fit test, {test}.svg".replace("/", "-").replace('"', ""), laser.fit_test(unit, stocks[0]["room"] if stocks else laser.AREA)[0]
-                plan = laser_of(run, say=True)
+                return project_files.sheet_file(laser, project_files.laser_of(run, say=True), number, title)
             except sheets.Refused as why:
                 raise _Refused(409, str(why).replace("\n", " ")) from None
-            sheet = next((sheet for sheet in plan["sheets"] if sheet["number"] == number), None) if plan else None
-            if sheet is None:
-                raise _Refused(409, "The design changed, and that sheet is no longer in it.")
-            return laser.filename(plan, sheet, title), sheet["file"]
 
         filename, body = await query(work)
         headers = {"Content-Disposition": _named(filename), "Cache-Control": "no-store"}
         return Response(body, media_type="image/svg+xml", headers=headers)
-
-    def cutter_of(conn, part_id, run, *, say=False):
-        """The checked files for a cutting machine, the way `laser_of` answers for a laser."""
-        stats = json.loads(run["stats"] or "{}")
-        if not any(row["how"] == "cutter" for row in (stats.get("making") or {}).get("rows", ())):
-            return None
-        have = cutter.writing(owned.read(), db.said_by_person(conn, part_id))
-        try:
-            with engine_run.store_released():
-                return cutter.made(stats, json.loads(run["findings"] or "[]"), run["glb"], have)
-        except sheets.Refused as why:
-            if say:
-                raise
-            print(f"no cutting file: {why}", flush=True)
-            return False
 
     async def part_cutter(request):
         """The pieces laid out on the mat, or why there is no file and what to do about it."""
@@ -3908,7 +3893,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             _, _, run = cut_run(conn, request, sent)
             try:
-                plan = cutter_of(conn, request.path_params["part_id"], run, say=True)
+                plan = project_files.cutter_of(conn, request.path_params["part_id"], run, say=True)
             except sheets.Refused as why:
                 rows = json.loads(run["stats"] or "{}").get("_cutter") or []
                 return {"refused": str(why).split("\n"), **cutter.sizes_shown(*cutter.stocks_of(rows, cutter.writing(owned.read(), db.said_by_person(conn, request.path_params["part_id"]))))}
@@ -3927,32 +3912,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part, _, run = cut_run(conn, request, sent)
-            title = part["title"] or part["name"].replace("_", " ").capitalize()
+            title = project_files.titled(part)
             try:
-                plan = cutter_of(conn, request.path_params["part_id"], run, say=True)
+                return project_files.sheet_file(cutter, project_files.cutter_of(conn, request.path_params["part_id"], run, say=True), number, title)
             except sheets.Refused as why:
                 raise _Refused(409, str(why).replace("\n", " ")) from None
-            sheet = next((sheet for sheet in plan["sheets"] if sheet["number"] == number), None) if plan else None
-            if sheet is None:
-                raise _Refused(409, "The design changed, and that mat is no longer in it.")
-            return cutter.filename(plan, sheet, title), sheet["file"]
 
         filename, body = await query(work)
         return Response(body, media_type="image/svg+xml", headers={"Content-Disposition": _named(filename), "Cache-Control": "no-store"})
-
-    def cnc_of(run, *, say=False):
-        """The checked files for a CNC router, the way `laser_of` answers for a laser."""
-        stats = json.loads(run["stats"] or "{}")
-        if not any(row["how"] == "cnc" for row in (stats.get("making") or {}).get("rows", ())):
-            return None
-        try:
-            with engine_run.store_released():
-                return cnc.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read())
-        except sheets.Refused as why:
-            if say:
-                raise
-            print(f"no CNC file: {why}", flush=True)
-            return False
 
     async def part_cnc(request):
         """The pieces laid out for the CNC router, or why there is no file and what to do about it."""
@@ -3961,7 +3928,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             _, _, run = cut_run(conn, request, sent)
             try:
-                plan = cnc_of(run, say=True)
+                plan = project_files.cnc_of(run, say=True)
             except sheets.Refused as why:
                 rows = json.loads(run["stats"] or "{}").get("_cnc") or []
                 return {"refused": str(why).split("\n"), **cnc.sizes_shown(*cnc.stocks_of(rows, owned.read()))}
@@ -3980,15 +3947,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part, _, run = cut_run(conn, request, sent)
-            title = part["title"] or part["name"].replace("_", " ").capitalize()
+            title = project_files.titled(part)
             try:
-                plan = cnc_of(run, say=True)
+                return project_files.sheet_file(cnc, project_files.cnc_of(run, say=True), number, title)
             except sheets.Refused as why:
                 raise _Refused(409, str(why).replace("\n", " ")) from None
-            sheet = next((sheet for sheet in plan["sheets"] if sheet["number"] == number), None) if plan else None
-            if sheet is None:
-                raise _Refused(409, "The design changed, and that sheet is no longer in it.")
-            return cnc.filename(plan, sheet, title), sheet["file"]
 
         filename, body = await query(work)
         return Response(body, media_type="image/svg+xml", headers={"Content-Disposition": _named(filename), "Cache-Control": "no-store"})
@@ -4002,9 +3965,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part, _, run = cut_run(conn, request, sent)
-            title = part["title"] or part["name"].replace("_", " ").capitalize()
+            title = project_files.titled(part)
             try:
-                plan = sheets_of(run, say=True)
+                plan = project_files.sheets_of(run, say=True)
                 if plan is None:
                     raise _Refused(409, "Nothing in this design is cut from sheet.")
                 return title, cutlist.pdf(plan, title, paper)
@@ -4021,7 +3984,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             _, _, run = cut_run(conn, request, sent)
-            return {**ordered.shown(*order_of(run)), "glb_url": f"/api/parts/{request.path_params['part_id']}/order/{run['id']}.glb"}
+            try:
+                found = project_files.order_of(run)
+            except sheets.Refused as why:
+                raise _Refused(409, str(why)) from None
+            return {**ordered.shown(*found), "glb_url": f"/api/parts/{request.path_params['part_id']}/order/{run['id']}.glb"}
 
         return await acted(work)
 
@@ -4039,20 +4006,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
         body = await anyio.to_thread.run_sync(lambda: ordered.laid(rows, glb))
         return Response(body, media_type="model/gltf-binary", headers={"Cache-Control": "private, max-age=86400"})
 
-    def order_of(run, name=None):
-        """(unit, rows) of what a build orders, each checked. With `name`, that one row or a refusal."""
-        unit, rows = ordered.made(json.loads(run["stats"] or "{}"), json.loads(run["findings"] or "[]"), run["glb"], owned.read())
-        if name is not None:
-            row = next((row for row in rows if row["name"] == name), None)
-            if row is None:
-                raise _Refused(409, "The design changed, and that piece is no longer in it.")
-            if "refused" in row:
-                raise _Refused(409, row["refused"])
-            return unit, row
-        if not rows:
-            raise _Refused(409, "Nothing in this design is ordered.")
-        return unit, rows
-
     async def part_order_file(request):
         """One ordered piece as the DXF to upload, or as a page at true size. Without a name, the pages of every piece in one file."""
         sent = await body_of(request)
@@ -4063,27 +4016,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part, _, run = cut_run(conn, request, sent)
-            unit, row = order_of(run, name)
-            title = part["title"] or part["name"].replace("_", " ").capitalize()
-            if name is None:
-                body, left = None, []
-                for one in row:
-                    try:
-                        page = None if "refused" in one else on_paper(one, title, unit, paper)
-                    except _Refused as why:
-                        left.append(why.said)  # one too big for paper doesn't keep the others from it
-                        continue
-                    body = cutlist.before(body, page) if body and page else body or page
-                if body is None:
-                    raise _Refused(409, " ".join(left or [one["refused"] for one in row]))
-                return f"{title} on paper.pdf", body, " ".join(left)
-            if paper is None:
-                return ordered.filename(row, unit), row["file"], ""
-            return f"{row['name']} on paper.pdf", on_paper(row, title, unit, paper), ""
-
-        def on_paper(row, title, unit, paper):
+            title = project_files.titled(part)
             try:
-                return true_size.pdf(row, row["outer"], row["inner"], title, ordered.line(row, unit), paper, [(u, v, wide, f"{kind} {sheets.exact(wide, unit)} {unit}") for u, v, wide, kind in ordered.mouths(row)])
+                unit, row = project_files.order_of(run, name)
+                if name is None:
+                    body, _, left = project_files.all_on_paper(row, title, unit, paper)
+                    return f"{title} on paper.pdf", body, " ".join(left)
+                if paper is None:
+                    return ordered.filename(row, unit), row["file"], ""
+                return f"{row['name']} on paper.pdf", project_files.on_paper(row, title, unit, paper), ""
             except sheets.Refused as why:
                 raise _Refused(409, str(why)) from None
 
@@ -4575,12 +4516,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     try:
                         try:
                             (took, used), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"], arrange)
-                        except slicing.Unavailable:
-                            if not colors:
+                        except slicing.Unavailable as exc:
+                            if not colors or isinstance(exc, slicing.Waiting):
                                 raise
-                            # Bambu Studio refuses some multi-filament slices from the command
-                            # line, every one on a two-nozzle H2C. One filament still prices
-                            # the part, without the purge, which beats no estimate at all.
+                            # A slicer refuses some multi-filament slices from the command
+                            # line. One filament still prices the part, without the purge,
+                            # which beats no estimate at all.
                             data, filename, colors, tuned = geometry(False)
                             model = pathlib.Path(scratch) / filename
                             model.write_bytes(data)
@@ -5065,6 +5006,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             try:
                 saved = workshop.remove_hardware(request.path_params["name"])
+                learned.forget(request.path_params["name"])
             except ValueError as exc:
                 raise _Refused(404, str(exc)) from None
             db.changed("workshop", "workshop", None)
@@ -5444,6 +5386,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
         thing, dark = await query(read), request.query_params.get("theme") == "dark"
         return Response(await anyio.to_thread.run_sync(lambda: needed.picture(thing, dark)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
+    async def looked_up_picture(request):
+        """A thing nurb had never heard of, drawn for the stage."""
+
+        def read(conn):
+            row = conn.execute("SELECT payload FROM messages WHERE id = ?", (request.path_params["message_id"],)).fetchone()
+            if not (one := json.loads(row["payload"] or "{}").get("learned") if row else None):
+                raise _Refused(404, "that drawing is gone")
+            return one
+
+        one, dark = await query(read), request.query_params.get("theme") == "dark"
+        return Response(await anyio.to_thread.run_sync(lambda: learned.picture(one, dark)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
     async def projects(request):
         return JSONResponse({"projects": await query(_projects)})
 
@@ -5523,11 +5477,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 db.add_message(conn, project_id, "assistant", words, {"scoped": True, "board": what}, part=told["part"])
 
     desk = board_link.Desk(library, lambda project_id: fan_out("board", project_id, project_id), news=board_news)
+    PRIVATE.update(board_online.Online(desk).kinds())
 
     async def on_desk(work, *args, **more):
         """One thing with the board that is plugged in. It can take a minute, so it never holds the library."""
-        if not circuit.on():
-            raise _Refused(404, "no board here")
         try:
             return JSONResponse(await anyio.to_thread.run_sync(lambda: work(*args, **more)))
         except board_finding.Trouble as wrong:
@@ -5556,7 +5509,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             found = desk.picture(request.path_params["project_id"], request.query_params.get("device") or None)
             return found and raster.encode_png(wiring_desk.pixels(found[0], request.query_params.get("theme") == "dark"))
 
-        body = await anyio.to_thread.run_sync(draw) if circuit.on() else None
+        body = await anyio.to_thread.run_sync(draw)
         if body is None:
             raise _Refused(404, "no board here")
         return Response(body, media_type="image/png", headers={"Cache-Control": "no-cache"})
@@ -5565,9 +5518,20 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         return await on_desk(desk.say_yes, request.path_params["project_id"], word(sent, "hash", "Say which code this yes is to."), word(sent, "device", "device is a word") or None)
 
+    async def project_board_which(request):
+        """The person answers whether what they just plugged in is the board."""
+        sent, project_id = await body_of(request), request.path_params["project_id"]
+        if type(sent.get("which")) is not int or type(sent.get("yes")) is not bool:
+            raise _Refused(400, "which is the number of the question, and yes is true or false")
+        return await on_desk(desk.connect, project_id, sent["which"], word(sent, "device", "device is a word") or None) if sent["yes"] else await on_desk(desk.not_that, project_id)
+
     async def project_board_load(request):
         sent = await body_of(request)
         return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None)
+
+    async def project_board_leave(request):
+        """The person went back from the step where they press the buttons on the board."""
+        return await on_desk(desk.leave, request.path_params["project_id"])
 
     async def project_board_update(request):
         sent = await body_of(request)
@@ -5598,6 +5562,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
         if type(wire) is not int or type(moving) not in (int, type(None)) or step not in ("first", "changed", "moving"):
             raise _Refused(400, "wire is a wire's number, and step is first, changed or moving")
         return await on_desk(desk.test, request.path_params["project_id"], wire, "person", step=step, moving=moving, kind=kind)
+
+    async def project_board_turn(request):
+        servo = (await body_of(request)).get("device")
+        if not isinstance(servo, str):
+            raise _Refused(400, "device is the servo's name in the design")
+        return await on_desk(desk.turn, request.path_params["project_id"], servo)
+
+    async def project_board_let_go(request):
+        return await on_desk(desk.let_go)
 
     async def project_board_rest(request):
         return await on_desk(desk.rest)
@@ -5664,6 +5637,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects", endpoint=projects),
         Route("/api/parts/{part_id}/inside", endpoint=answering(part_inside), methods=["POST"]),
         Route("/api/inside/{run_id}/{called}.png", endpoint=answering(inside_picture)),
+        Route("/api/looked-up/{message_id}.png", endpoint=answering(looked_up_picture)),
         Route("/api/needed/{message_id}/{n:int}.png", endpoint=answering(needed_picture)),
         Route("/api/projects", endpoint=answering(project_create), methods=["POST"]),
         Route("/api/import", endpoint=answering(project_import), methods=["POST"]),
@@ -5703,10 +5677,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board", endpoint=answering(project_board)),
         Route("/api/projects/{project_id}/board/picture.png", endpoint=answering(project_board_picture)),
         Route("/api/projects/{project_id}/board/yes", endpoint=answering(project_board_yes), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/which", endpoint=answering(project_board_which), methods=["POST"]),
         Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/leave", endpoint=answering(project_board_leave), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/turn", endpoint=answering(project_board_turn), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/let-go", endpoint=answering(project_board_let_go), methods=["POST"]),
         Route("/api/projects/{project_id}/board/rest", endpoint=answering(project_board_rest), methods=["POST"]),
         Route("/api/projects/{project_id}/system", endpoint=answering(project_system)),
         Route("/api/projects/{project_id}/settings", endpoint=answering(project_setting), methods=["POST"]),
@@ -5949,6 +5927,7 @@ def run(port=None):
     # thread holding the GIL inside OCCT cannot keep it quiet.
     if hasattr(signal, "SIGUSR1"):
         faulthandler.register(signal.SIGUSR1, all_threads=True)
+    line = private_line.take()  # before anything is started
     # Which app started this engine, 0 for none, so the next one knows an engine that a crash
     # left behind from one that a person started. Taken out, so nothing started here inherits it.
     app_pid = int(os.environ.pop("NURB_APP_PID", 0))
@@ -6011,6 +5990,7 @@ def run(port=None):
         routes=routes,
         lifespan=lifespan,
         middleware=[
+            Middleware(HearsOut),
             Middleware(
                 TrustedHostMiddleware,
                 allowed_hosts=["127.0.0.1", "localhost"],
@@ -6031,6 +6011,8 @@ def run(port=None):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url, "app": app_pid})
     print(f"  serving {url}", flush=True)
+    if line is not None:
+        private_line.Line(PRIVATE).listen(line)
     try:
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit

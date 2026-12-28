@@ -23,12 +23,17 @@ def _trouble(wrong):
 
 
 class Wire:
-    def __init__(self, device):
+    def __init__(self, device, still=False):
+        """`still` is for a board behind a USB chip: there the chip's two control lines restart it."""
         import serial
 
         try:
             # Exclusive: two programs that read one board each get half of what it says.
-            self.port = serial.Serial(device, 115200, timeout=0.05, write_timeout=5, exclusive=True)
+            self.port = serial.Serial(None, 115200, timeout=0.05, write_timeout=5, exclusive=True)
+            self.port.port = device
+            if still:
+                self.port.dtr = self.port.rts = False
+            self.port.open()
         except (OSError, ValueError) as wrong:
             raise _trouble(wrong) from None
 

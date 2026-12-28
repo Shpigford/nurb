@@ -57,6 +57,10 @@ def printed(map_, end):
     return map_.record["devices"][called]["pins"].get(pin, {}).get("label") or (says or pin).replace("-", "−")
 
 
+def place_of(map_, wire):
+    return map_.places[wire.tail[0]]
+
+
 def _wires(map_, n):
     return map_.wires.get(n, [])
 
@@ -134,6 +138,40 @@ def _into(map_, wire):
     return which
 
 
+def own_end(map_, wire):
+    """What is at the end of a wire that came with its part: "bare", "pin", "socket", "block" or "plug", and None for any other wire."""
+    place, pin = map_.places[wire.tail[0]], wire.tail[1]
+    if place.kind(pin) not in OWN:
+        return None
+    end = place.device["pins"].get(map_.named(wire.tail[0], pin), {}).get("end") or "bare"
+    if end in ("bare", "pin", "socket", "block"):
+        return end
+    return None if place.kind(pin) == "socket" else "plug"  # a socket on a board takes the plug of a cable, and has none itself
+
+
+def _of(name):
+    """"the pump's", "the batteries'"."""
+    return f"{name}’" if name.endswith("s") else f"{name}’s"
+
+
+def _in_hand(map_, wire):
+    """(what to do first, what then goes into the screw or the clamp): a bare end, a metal pin, or a jumper wire in between."""
+    jumper, end = circuit._jumper(map_.record, map_.record["joins"][wire.n - 1]), own_end(map_, wire)
+    if jumper and jumper.endswith("pin to pin"):
+        first = "Take a jumper wire with a pin at both ends."
+        if end in ("block", "socket"):
+            first += f" Push one pin into the {wire.colors[0]} wire’s hole, {'in the block at the end of the cable' if end == 'block' else 'in the little socket at its end'}."
+        return first, "other pin" if end else "pin"
+    return "", "metal pin" if end == "pin" or jumper else "bare end"
+
+
+def _colors_meet(map_, n):
+    """[(the color at the part's own plug, the color it meets in the cable)] where two cables join, or []."""
+    plug, into = map_.docked[n]
+    face, mine = map_.places[into].face, {p: color for p, _, color in cable(map_.places[plug].device)}
+    return [(face.colors[pair[into]], mine[pair[plug]]) for pair in map(dict, map_.pairs[n])] if all(face.ends[pair[into]] == "cable" for pair in map(dict, map_.pairs[n])) else []
+
+
 def _plug_of(name):
     return f"the plug of the {name}" if name.startswith("cable ") else f"the {name}’s plug"
 
@@ -147,6 +185,8 @@ def title(map_, n):
         return f"Connect the {spoken(map_, a)} and the {spoken(map_, b)} with a {_small(short(map_.record['devices'][join['cable']]['name']))}."
     if n in map_.docked:
         plug, into = map_.docked[n]
+        if _colors_meet(map_, n):
+            return f"Push the {_of(spoken(map_, into))} plug into the {spoken(map_, plug)}."
         return f"Push {_plug_of(spoken(map_, plug))} into the {spoken(map_, into)}."
     if n in map_.stacked:
         over, under = map_.stacked[n]
@@ -159,6 +199,8 @@ def title(map_, n):
     to = printed(map_, wire.head)
     if wire.flat:
         return f"Push {_plug_of(spoken(map_, wire.tail[0]))} onto the pins marked {to}."
+    if len(wires) > 1 and own_end(map_, wire) == "plug":
+        return f"Push the {_of(spoken(map_, wire.tail[0]))} plug into the {spoken(map_, wire.head[0])}."
     if len(wires) > 1:
         return f"Connect the {spoken(map_, wire.tail[0])} to the {spoken(map_, wire.head[0])}."
     into = _into(map_, wire) or (to if re.search(r"\w", to) else f"the hole marked {to}")
@@ -198,22 +240,33 @@ def _others(map_, wire):
     return f" Now tighten the other {number(posts - later) if posts - later > 1 else 'one'} too." if posts > later else ""
 
 
+def _which_socket(map_, n, boards):
+    """Which of two sockets that do the same: either one, or the one that has no cable in it yet."""
+    twins = [d for d in boards if len({row for p, row in map_.places[d].face.rows.items() if map_.named(d, p) in {q for pair in map_.record["joins"][n - 1]["pairs"] for e, q in pair if e == d}}) > 1]
+    full = [d for d in twins if any(other < n for (called, _), other in map_.sockets.items() if called == d)]
+    if full:
+        return f"On the {_listed([spoken(map_, d) for d in full])}, take the socket that’s still free."
+    return f"On the {spoken(map_, twins[0])} both sockets do the same." if len(twins) == 1 else "Both sockets on a board do the same." if twins else ""
+
+
 def sentence(map_, n):
     join = map_.record["joins"][n - 1]
     how = join.get("how", "")
     how = _big(how.rstrip(".")) + "." if how else ""
     if n in map_.docked:
         # Only a socket that somebody described says which way round, and a guess would break something.
-        known = map_.places[map_.docked[n][1]].kind(next(p for pair in join["pairs"] for d, p in pair if d == map_.docked[n][1])) == "socket"
-        return " ".join(filter(None, [f"It goes in with the {_edge_wire(map_, n)}, as in the picture." if known else "", how]))
+        plug, into = map_.docked[n]
+        if meet := _colors_meet(map_, n):
+            return " ".join(filter(None, [f"The plug is at the end of the {_of(spoken(map_, into))} own cable. {_big(', '.join(f'{a} goes to {b}' if i == 0 else f'{a} to {b}' for i, (a, b) in enumerate(meet)))}. It also fits the wrong way round, so look at the colors.", how]))
+        known = map_.places[into].kind(next(p for pair in map_.pairs[n] for d, p in pair if d == into)) == "socket"
+        return " ".join(filter(None, [f"It goes in with the {_edge_wire(map_, n)}, as in the picture." if known else "", _which_socket(map_, n, [into]), how]))
     if n in map_.stacked and map_.places[map_.stacked[n][0]].screwed:
         posts, later = _posts(map_, n)
         loose = f" Not tight yet: {number(later) if later < posts else 'all'} of them get{'s' if later == 1 else ''} a wire." if later else ""
         own = next((d for d in map_.stacked[n] if any("screw" in what.lower() for what, _ in map_.record["devices"][d].get("comes_with", ()))), None)
         return f"Put in the {number(posts)} screws{f' that came with the {spoken(map_, own)}' if own else ''}.{loose}"
     if "cable" in join and not how:
-        free = [spoken(map_, d) for d, p in join["pairs"][0] if map_.record["devices"][d]["pins"][p].get("count", 1) > 1]
-        return "Either end goes into either one." + (f" On the {free[0]} both sockets do the same." if len(free) == 1 else " Both sockets on a board do the same." if free else "")
+        return " ".join(filter(None, ["Either end goes into either one.", _which_socket(map_, n, [d for d, _ in join["pairs"][0]])]))
     wires = _wires(map_, n)
     if not wires or len(wires) > 1:
         return how
@@ -222,22 +275,24 @@ def sentence(map_, n):
     if wire.flat and head == "post":
         inner, outer = _edge(map_.places[wire.head[0]], wire)
         return f"{_big(inner)} next to the number, {outer} at the edge of the board."
+    first, end = _in_hand(map_, wire)
+    first = first and first + " "
     if head == "screw":
-        return "Loosen the screw, wind the bare end round it clockwise, tighten. Then tug gently." + _others(map_, wire)
+        return f"{first}Loosen the screw, {'wind the bare end round it clockwise' if end == 'bare end' else f'push the {end} under it'}, tighten. Then tug gently." + _others(map_, wire)
     if head == "clamp" and _either(map_, wire) and _before(map_, wire, wire.head):
-        return "Press the tab of the empty hole, push the bare end in, let go."
+        return f"{first}Press the tab of the empty hole, push the {end} in, let go."
     if head == "clamp":
         same = f" Either hole works, the {spoken(map_, wire.tail[0])} runs both ways round." if _either(map_, wire) else ""
-        return "Press the tab, push the bare end in, let go." + same
+        return f"{first}Press the tab, push the {end} in, let go." + same
     if head == "terminal":
-        return f"Loosen the screw, push the bare end in, tighten. {'The same at both ends. ' if tail == 'terminal' else ''}Then tug gently."
+        return f"{first}Loosen the screw, push the {end} in, tighten. {'The same at both ends. ' if tail == 'terminal' else ''}Then tug gently."
     if not how and head == "post" and map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "block":
         return f"Take a jumper wire of any color: it has a pin at one end and a socket at the other. Push its pin into the {wire.colors[0]} wire’s hole, in the block at the end of the cable. Its other end goes onto the board."
     if not how and head == "post" and map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "socket":
         return f"The {wire.colors[0]} wire ends in a little black socket. Push it straight onto this metal pin, as far as it goes."
     if tail == "terminal":
         second = any(wire.tail in (w.tail, w.head) for w in _before(map_, wire, wire.tail))
-        return " ".join(filter(None, [f"At the {spoken(map_, wire.tail[0])}, loosen the screw, push the bare end in{' beside the first wire' if second else ''}, tighten.", how]))
+        return " ".join(filter(None, [f"At the {spoken(map_, wire.tail[0])}, loosen the screw, push the {end} in{' beside the first wire' if second else ''}, tighten.", how]))
     return how
 
 
@@ -291,6 +346,8 @@ def captions(map_, n):
     if not wires:
         return "", ""
     wire = wires[0]
+    if len(wires) > 1 and own_end(map_, wire) == "plug":
+        return f"The {spoken(map_, wire.head[0])}", f"The {_of(spoken(map_, wire.tail[0]))} plug"
     if len(wires) > 1:  # one plug with several wires, and no one of them is meant
         return tuple(f"The {spoken(map_, d)}" for d in (wire.head[0], wire.tail[0]))
     tail, head = _kinds(map_, wire)
@@ -310,14 +367,18 @@ def captions(map_, n):
         there = f"On {to}" + (f", {ORDER[i] if i < 3 else 'last' if i == len(row) - 1 else f'number {i + 1}'} in its group" if 2 < len(row) < 9 else "") + f", {_edge(place, wire)[1]} at the edge"
     else:
         there = f"{to}{_among(map_, wire.head)}{_which_row(map_, wire.head)}"
-    name = spoken(map_, wire.tail[0])
-    if tail == "lead":
-        here = f"{color}, where the {name if name.endswith('cable') else f'{name}’s cable'} splits"
+    name, end = spoken(map_, wire.tail[0]), own_end(map_, wire)
+    if end == "block":
+        here = f"A jumper wire into the {wire.colors[0]} wire’s hole"
+    elif end == "pin":
+        here = f"The metal pin of the {wire.colors[0]} wire"
+    elif tail == "lead" and (end == "socket" or place_of(map_, wire).face.around == "none"):
+        here = f"The loose end of the {wire.colors[0]} wire"
+    elif tail == "lead":
+        here = f"{color}, where the {name if name.endswith('cable') else f'{_of(name)} cable'} splits"
     elif tail == "cable":
         several = sum(d["name"] == map_.record["devices"][wire.tail[0]]["name"] for d in map_.record["devices"].values()) > 1
         here = f"The cable with “{name}” on it" if several else f"The {name}’s cable"
-    elif map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "block" and head == "post":
-        here = f"A jumper wire into the {wire.colors[0]} wire’s hole"
     elif tail == "socket":
         here = f"The loose end of the {wire.colors[0]} wire" if cable(map_.places[wire.tail[0]].device) else f"{color} comes from {start}"
     else:
@@ -399,11 +460,11 @@ def check(map_, n, test, board, code=None, last=None):
     pins = map_.record["devices"][called]["pins"]
     what, name = spoken(map_, called), thing(map_, board)
     # The wires of a cable that is plugged into it are its own too: {the end of one: the pin that wire is on}.
-    ends = {(called, p): (called, p) for p in pins}
+    ends = {(called, p): (called, map_.named(called, p)) for p in (*pins, *map_.places[called].face.stands_for)}
     for m, (plug, into) in map_.docked.items():
         if into == called:
-            to = {pair[plug]: pair[into] for pair in (dict(map(tuple, pair)) for pair in map_.record["joins"][m - 1]["pairs"])}
-            ends |= {(plug, wire): (called, to[at]) for at, wire, _ in cable(map_.places[plug].device) if at in to}
+            to = {pair[plug]: pair[into] for pair in map(dict, map_.pairs[m])}
+            ends |= {(plug, wire): (called, map_.named(called, to[at])) for at, wire, _ in cable(map_.places[plug].device) if at in to}
     own = [w for w in wires if w.tail in ends or w.head in ends]  # none for a board that is only pushed on
     mine, other = (lambda w: ends[w.tail] if w.tail in ends else ends[w.head]), (lambda w: w.head if w.tail in ends else w.tail)
     count = f"{'both' if len(own) == 2 else f'all {number(len(own))}'} wires" if len(own) > 1 else "the wire"
@@ -424,9 +485,9 @@ def check(map_, n, test, board, code=None, last=None):
             press, works = f"{key} on the {what}", f"{key} works."  # one of several buttons
         if board_bench.magnetic(map_.record["devices"][called]["name"]):
             states |= {"ready": [f"Hold the magnet beside the {what} now.", "Start with it a hand away, then bring it close."], "works": [works, right]}
-            return {"text": f"Plug in USB and hold the magnet beside the {what}.", "more": f"nurb checks {'its wires' if own else 'how it sits'}.", "states": states, "thing": called}
+            return {"text": f"Plug in USB and hold the magnet beside the {what}.", "more": f"The magnet is the block without a cable. nurb checks {'the wires' if own else 'how the switch sits'}.", "states": states, "thing": called, "wires": [w.n for w in own]}
         states |= {"ready": [f"Press {press} now.", "nurb waits five seconds for it."], "works": [works, right]}
-        return {"text": f"Plug in USB and press {press}.", "more": f"nurb checks {'its wires' if own else 'how it sits'}.", "states": states, "thing": called}
+        return {"text": f"Plug in USB and press {press}.", "more": f"nurb checks {'its wires' if own else 'how it sits'}.", "states": states, "thing": called, "wires": [w.n for w in own]}
     signal = next((w for w in own if pins[mine(w)[1]]["does"] == "out"), own[-1] if own else None)
     plus = next((w for w in own if pins[mine(w)[1]]["does"] == "need"), None)
     screws = all(map_.places[other(w)[0]].kind(other(w)[1]) == "screw" for w in own)
@@ -466,6 +527,14 @@ def unplug(map_, n):
     then = f"Now it’s safe to add the {spoken(map_, wires[0].tail[0])}." if wires else "Now it’s safe to go on."
     return {"text": "Unplug USB.", "more": "Always before you touch a wire.", "states": {
         "in": ["The board still has power.", "nurb sees when the cable is out."], "out": ["The cable is out. Go on.", then], "waited": ["Is the cable out? Then go on.", then]}}
+
+
+def turned(map_, servo, at):
+    """The step that turns a servo to where the design stands as it is drawn, right before its arm goes on."""
+    board = thing(map_, next(iter(map_.record["programs"]), map_.hub))
+    what = spoken(map_, servo)
+    return {"text": f"Turn the {what} to its starting position.", "more": f"Plug the {board} into your computer. nurb turns the {what} and holds it there. Keep your fingers off its shaft.",
+            "on_paper": f"Plug the {board} into your computer and open this step in nurb. It has the button for that.", "turn": {"device": servo, "at": at}}
 
 
 def _ml(row):
@@ -520,7 +589,16 @@ def tried(record):
     if tries is None and any("submersible" in device["name"].lower() for device in record["devices"].values()):
         return None
     how = (f"{tries[0]} {tries[1]}" if record.get("own") else f"“{tries[0]} {tries[1]}”") if tries else "Do what it’s made for, and see whether it does it. If it doesn’t, ask in the chat."
-    return {"text": "Try it.", **({"on_paper": how, "try": tries or []} if record["programs"] else {"more": how})}
+    clock = {"more": "Is its clock right? Plug it into the computer with nurb for a moment, and this step tells you."} if any(circuit.CLOCK.search(device["name"]) for device in record["devices"].values()) and record["programs"] else {}
+    return {"text": "Try it.", **clock, **({"on_paper": how, "try": tries or []} if record["programs"] else {"more": how})}
+
+
+def early(map_):
+    """The same while the box is still open: a loose wire is found and pushed in again without a screwdriver."""
+    said = tried(map_.record)
+    board = spoken(map_, next(iter(map_.record["programs"])))
+    return {**said, "text": "Try it before you close the box.", "more": f"Plug the USB cable into the {board}. If something is loose, you still get to every wire.",
+            "on_paper": f"{said['on_paper']} If it doesn’t, you still get to every wire."}
 
 
 def begins(record):
@@ -551,9 +629,10 @@ def tug(map_, steps, closed=True):
     else:
         title = f"Tug {'both' if len(wires) == 2 else f'all {number(len(wires))}'} {f'{name} ' if len(whose) == 1 else ''}wires."
     through = next((join["through"] for n, join in enumerate(map_.record["joins"], 1) if closed and n in steps and "through" in join), None)
+    end = _in_hand(map_, first)[1].replace("other pin", "pin")
     fix = {
-        "screw": "Loosen its screw, wind the bare end round it clockwise, tighten.", "clamp": "Press its tab, push the bare end in, let go.",
-        "terminal": "Loosen its screw, push the bare end in, tighten.", "post": "Push it back on, all the way.",
+        "screw": f"Loosen its screw, {'wind the bare end round it clockwise' if end == 'bare end' else f'push the {end} under it'}, tighten.", "clamp": f"Press its tab, push the {end} in, let go.",
+        "terminal": f"Loosen its screw, push the {end} in, tighten.", "post": "Push it back on, all the way.",
     }.get(_kinds(map_, first)[1], "Push it back in, all the way.")
     return title, f"Unplug USB{f' and open the {through}' if through else ''} first. {'It' if one else 'One'} comes out? {fix}"
 

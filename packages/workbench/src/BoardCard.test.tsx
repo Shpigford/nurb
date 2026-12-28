@@ -96,7 +96,7 @@ it("follows the board as it talks, and leads to the wire that is loose", async (
 
 it("says what came of the pretend week, holds nobody up for it, and says before the yes that the code runs here", async () => {
   const step = (week: PretendWeek, ask?: "code") => {
-    const desk = { board: { state: "ready" as const, says: "", board: "CLUE", ...(ask ? { ask, hash: "a" } : {}) }, tests: {}, asks: ask ? { hash: "a", can: [], code: [] } : null, picture: null, putting: false, copy: null, put: () => {}, refresh: () => {} }
+    const desk = { board: { state: "ready" as const, says: "", board: "CLUE", ...(ask ? { ask, hash: "a" } : {}) }, tests: {}, asks: ask ? { hash: "a", can: [], code: [] } : null, picture: null, putting: false, copy: null, put: () => {}, press: () => {}, leave: () => {}, that: () => {}, refresh: () => {} }
     return <><CodeStep desk={desk} circuit={{ ...plant, programs: [{ ...plant.programs[0], week }] }} projectId="p1" /><CodeButton desk={desk} onNext={() => {}} /></>
   }
   const { rerender } = render(step({ state: "running", short: "I’m running the code through a pretend week." }))
@@ -112,7 +112,7 @@ it("says what came of the pretend week, holds nobody up for it, and says before 
 })
 
 it("says that something was kept without its path, and has a button where a folder can be opened", () => {
-  const desk = { board: { state: "running" as const, says: "", board: "CLUE", values: { state: "happy" } }, tests: {}, asks: null, picture: null, putting: false, copy: "/somewhere/board-copies/CLUE 1", put: () => {}, refresh: () => {} }
+  const desk = { board: { state: "running" as const, says: "", board: "CLUE", values: { state: "happy" } }, tests: {}, asks: null, picture: null, putting: false, copy: "/somewhere/board-copies/CLUE 1", put: () => {}, press: () => {}, leave: () => {}, that: () => {}, refresh: () => {} }
   const open = vi.fn()
   const { rerender } = render(<CodeStep desk={desk} circuit={plant} projectId="p1" onShowFolder={open} />)
   expect(screen.getByText("nurb kept what was on it before.")).toBeInTheDocument()

@@ -44,9 +44,7 @@ def home(tmp_path, monkeypatch):
 
 
 def tool_names():
-    from nurb import mcp_server
-
-    return sorted(tool["name"] for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8")) if tool["name"] not in mcp_server.ELECTRONICS_TOOLS)
+    return sorted(tool["name"] for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8")))
 
 
 def free_port():
@@ -278,6 +276,31 @@ def test_health_says_when_the_engine_is_busy(home):
             with pytest.raises(urllib.error.HTTPError):
                 urllib.request.urlopen(call)
             assert busy() == wanted
+
+
+def test_a_refusal_arrives_while_the_request_is_still_on_its_way(home):
+    """It used to arrive as "connection reset", because the engine hung up on what it hadn't read."""
+    def ask(path, size, headers):
+        caller = http.client.HTTPConnection(host, int(port), timeout=10)
+        try:
+            caller.request("POST", path, body=b"x" * size, headers={"Connection": "close", **headers})
+            answer = caller.getresponse()
+            return answer.status, answer.read()
+        finally:
+            caller.close()
+
+    with serving(home, free_port()) as url:
+        host, port = url.removeprefix("http://").split(":")
+        for size in (2, 3_000_000):
+            for path, headers, status in (("/mcp", {"Authorization": "Bearer wrong"}, 401), ("/api/nope", {}, 404), ("/api/projects", {"Origin": "https://elsewhere.example"}, 403), ("/health", {"Host": "elsewhere.example"}, 400)):
+                got, said = ask(path, size, headers)
+                assert got == status and said, (path, size)
+        # Nobody waits for the answer of a caller who never sends the rest.
+        with socket.create_connection((host, int(port)), timeout=4) as caller:
+            caller.sendall(b"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer wrong\r\nContent-Length: 9\r\n\r\n")
+            said = b""
+            while b"bad token" not in said:
+                said += caller.recv(1000)
 
 
 def test_the_page_is_the_one_that_hangs_up(home):

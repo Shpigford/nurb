@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inside, labels, learned, library_story, machines, needed, objects, owned, pages, part_face, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -77,9 +77,6 @@ class Refused(Exception):
 # Tools whose work is the app's own: the serve lends them its slice and export, which
 # take seconds to minutes and must not hold the lock the app reads and builds under.
 LENT_TOOLS = {"slice_part", "export_part", "export_plate", "look_at_board", "check_wire", "load_board"}
-
-# Tools for programs on boards. No agent is told of them until electronics has its screens (see `circuit.on`).
-ELECTRONICS_TOOLS = {"save_code", "edit_code", "rename_code", "delete_code", "choose_code", "show_things_needed", "show_inside", "look_at_board", "check_wire", "load_board"}  # listed only while circuit.on()
 
 
 class Later:
@@ -325,8 +322,8 @@ def _wiring(conn, part, stats):
     wired = circuit.of_part(conn, part, stats)
     if not wired:
         return None
-    first = needed.last_shown(conn, part["project_id"]) if circuit.on() else None
-    differs = needed.changes(first, stats) if first else None
+    first = needed.list_of(conn, part)
+    differs = needed.changes(first, stats, None if wired.get("looking") else wired.get("tools")) if first else None
     return {**circuit.brief(wired, pages.waiting(part["project_id"])), **({"list_changed": differs} if differs else {})}
 
 
@@ -420,6 +417,13 @@ def _motion_note(stats, source, params):
     )
 
 
+def _hidden_note(glb):
+    """Word for the agent when what stands around the design hides it from every side nurb could look from."""
+    if glb is None or facing.of(glb, raster.VIEW)[1] >= facing.HIDDEN:
+        return {}
+    return {"hidden_note": "The person can't see the design: what obstacle() shows around it hides it from every side. Make that smaller or lower, leave a side open, or give it clear=True in add_color()."}
+
+
 def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     """Build one part and shape the run into what the model reads back."""
     if saved:
@@ -434,6 +438,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         "passed": status == "ok" and not any(f["severity"] == "fail" for f in findings),
         # Up here because some agents read only the start of a reply.
         "motion_note": _motion_note(result["stats"], part_row["source"], result["params"]),
+        **_hidden_note(result["glb_bytes"]),
         "error": result.get("traceback") or result["error"],
         "findings": findings,
         "guides": guide.for_findings(findings) or None,
@@ -1865,7 +1870,7 @@ def get_project(conn, args, base_url):
     part_name = args.get("part_name")
     pinned = spec_module.current(conn, project["id"], part_name)
     archived_names = [row["name"] for row in rows if row["kind"] == "part" and row["archived"]]
-    kept = db.programs_of(conn, project["id"]) if circuit.on() else []
+    kept = db.programs_of(conn, project["id"])
     if part_name is not None:
         rows = [row for row in [*rows, *kept] if row["name"] == part_name]
         if not rows:
@@ -1915,7 +1920,7 @@ def get_project(conn, args, base_url):
     if readings := photo_readings.latest(conn, project, part_name):
         payload["photo_readings"] = readings
         payload["photo_note"] = "Opening as seen in the original image, never a measurement. User corrections (user_opening) and the current request take priority."
-    if circuit.on() and (things := needed.last_shown(conn, project["id"])):
+    if things := needed.last_shown(conn, project["id"]):
         payload["things_shown"] = [f"{one['name']} ({one['note']}), {needed.WHERE[one['where']]}" for one in things]
         payload["things_note"] = "The list that is on the person's screen. They may have ordered it, so design with exactly these."
     if part_name is None and kept:
@@ -1994,8 +1999,7 @@ def create_project(conn, args, base_url):
     return _ok({
         "id": project_id,
         "name": name,
-        "next": f"{NEVER} For anything else, call sketch_part now, before the guide: a rough shape is on the person's screen while you plan."
-                + (f" {guide.ELECTRONICS_FIRST}" if circuit.on() else ""),
+        "next": f"{NEVER} For anything else, call sketch_part now, before the guide: a rough shape is on the person's screen while you plan. {guide.ELECTRONICS_FIRST}",
     })
 
 
@@ -2065,10 +2069,64 @@ def show_things_needed(conn, args, base_url):
     db.changed("sketch", row["id"], project["id"])
     return _ok({
         "shown": [{"title": group["title"], "things": [one["name"] for _, one in group["things"]]} for group in needed.groups(things)],
+        "under_it": needed.words(things),
         **({"faces_to_fix": wrong} if wrong else {}),
-        "next": "It is on the person's screen, so don't list it in the chat. Now answer: what it will be, in two or three sentences, and at most one question. "
+        "next": "It is on the person's screen, so don't list it in the chat. Say the total of under_it in your answer too, the same number and never one of your own, with what isn't counted, that they should wait with the screws when it says so, and that a computer is needed once. Now answer: what it will be, in two or three sentences, and at most one question. "
                 "With a question, end your turn. Without one, go on with sketch_part.",
     })
+
+
+_refused = {}  # (project, name) -> what was sent of a thing that isn't right yet, so nobody writes all of it twice
+
+
+def save_component(conn, args, base_url):
+    from .holes import hardware_name
+
+    project = _project(conn, args["project_id"])
+    name = " ".join(args["name"].split())
+    try:
+        row = _to_sketch(conn, project, args.get("part_name"))
+    except Refused:  # it is about no design in particular
+        row = None
+    # What they answered comes with a second call, which only says what is new.
+    was = " ".join(args.get("was", name).split())
+    before = _refused.get((project["id"], name.lower())) or {key: value for key, value in learned.last(conn, project["id"], was).items() if key not in ("open", "unread", "hardware")}
+    given = {**before, **args, "name": name, "pins": {pin: it for pin, it in {**before.get("pins", {}), **args.get("pins", {})}.items() if it}}
+    if "sources" not in given:
+        raise Refused(f"The first time, {name} needs its sources: read_guide(topic=\"electronics-new\").")
+    try:
+        with engine_run.store_released():  # it may wait for the pages
+            record, closed = learned.checked(given)
+    except learned.Refused as refused:
+        _refused.clear()  # one at a time is enough
+        _refused[project["id"], name.lower()] = given
+        raise Refused(f"{refused}\nnurb has kept the rest, so send only the name and what changes.") from None
+    _refused.clear()
+    record["kind"], record["theirs"] = given.get("kind", "other"), bool(given.get("theirs"))
+    known = None
+    if not record["open"]:
+        if was != name:
+            learned.drop(was)
+        if record["theirs"]:
+            for kind in (record["kind"], "electronics"):  # that list takes a name without a number only for the second
+                item = {"kind": kind, "size": name.replace(",", "")}
+                try:
+                    workshop.save_hardware(item)
+                except (ValueError, TypeError):
+                    continue  # and one it doesn't take at all, nurb knows all the same
+                record["hardware"] = hardware_name(workshop._clean(item))
+                db.changed("workshop", "workshop", None)
+                break
+        known = learned.keep(record)
+    _record(conn, project["id"], learned.TOOL, args.get("note"), f"knows {name} now" if known else f"looked up {name}", {"learned": record, **({"for_part": row["id"]} if row else {})})
+    wrong = part_face.of({"name": name, "pins": {}, "face": record["face"]}).wrong if "face" in record else []
+    more = {**({"faces_to_fix": wrong} if wrong else {}), **({} if "face" in record else {"no_face": "The stage has only a block with its name. Send a face too, with what you know of its looks: read_guide(topic=\"part-faces\")."}), **({"not_opened": closed, "about_these": "nurb couldn't open these pages, so nobody has checked their numbers. When the maker has another page with the same number, like the data sheet, take that one and send it again."} if closed else {})}
+    if row and row["current_revision_id"] is None:
+        sketch.drop(row["id"])
+        db.changed("sketch", row["id"], project["id"])
+    if not known:
+        return _ok({"saved": False, "asks": [one["what"] for one in record["open"]], **more, "next": "Ask them exactly these things now, in one message and in plain words, and end your turn. Then call save_component again with the same name, only what they told you, and what is still open."})
+    return _ok({"saved": known, **({"source": learned.source(record)} if record["pins"] else {"no_pins": learned.NO_PINS}), **more, "next": f"nurb knows it from now on, in every project: read_guide(topic=\"electronics-parts/{known}\") has it." + (" Copy `source` into parts_used.py as it is when a design takes it." if record["pins"] else "") + " It is on the stage, so show_things_needed waits until they say what they want to make."})
 
 
 def _measurement(row):
@@ -3226,7 +3284,7 @@ def _code_answer(conn, project_id, name, **said):
         for program in told["programs"]
         if program["code"] in code and name in programs.group(program["code"], code)
     ]
-    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind)] or programs.check(name, code)
+    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind, program.get("talks_to", ()), program.get("moves", False), program.get("tells"))] or programs.check(name, code)
     return _ok({
         **said,
         "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program, _ in boards],
@@ -3246,7 +3304,7 @@ def _save_code(conn, project, name, source, note, tool, was=None):
         raise Refused(f"Not saved. {name} does not parse: {exc}") from None
     if line := programs.password_in(source):
         # Once it is saved, it is in the history and on every computer that syncs.
-        raise Refused(f"Not saved. Line {line} has a password in it. {programs.NO_WIFI}. Leave it out, and tell the person that plainly.")
+        raise Refused(f"Not saved. Line {line} has a password in it. {programs.no_password()}. Leave it out, and tell the person that plainly.")
     row, change = _program(conn, project["id"], name), {}
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):
@@ -3271,8 +3329,9 @@ def _save_code(conn, project, name, source, note, tool, was=None):
 def _ready(conn, project, name):
     """A program of nurb's own that is tried and tested, with the files it takes along. Returns what save_code answers."""
     folder = pathlib.Path(__file__).parent / "ready" / name
-    if programs.name_problem(name) or name == "shared" or not folder.is_dir():
-        raise Refused(f"nurb has no ready program {name}. It has {', '.join(sorted(one.name for one in folder.parent.iterdir() if (one / f'{one.name}.py').is_file()))}: write any other one yourself.")
+    has = sorted(one.name for one in folder.parent.iterdir() if (one / f"{one.name}.py").is_file() and (going_online.OPEN or one.name != going_online.PIECE))
+    if name not in has:
+        raise Refused(f"nurb has no ready program {name}. It has {', '.join(has)}: write any other one yourself.")
     # What it imports comes first, so that it is whole when it is checked. Some of that several pieces have in common.
     own = sorted(folder.glob("*.py"), key=lambda path: path.stem == name)
     wanted = {one for path in own for one in programs.imports(path.read_text(encoding="utf-8"))}
@@ -3995,6 +4054,7 @@ HANDLERS = {
     "create_project": create_project,
     "sketch_part": sketch_part,
     "show_things_needed": show_things_needed,
+    "save_component": save_component,
     "show_inside": show_inside,
     "read_guide": read_guide,
     "pin_spec": pin_spec,
@@ -4066,7 +4126,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
     `lent` is the serve's slice and export for the tools in LENT_TOOLS, and `unlocked`
     runs a Later's work with the caller's lock let go."""
     tool = BY_NAME.get(name)
-    if tool is None or name in ELECTRONICS_TOOLS and not circuit.on():
+    if tool is None:
         return _error(f"unknown tool {name}")
     problem = _schema_error(tool, arguments)
     if problem:
@@ -4087,7 +4147,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
                 f"{arguments['part_name']} was just renamed to {renamed}; use {renamed} for that part. "
                 "A new part needs a different name for now."
             )
-        if circuit.on() and name in ("write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source"):
+        if name in ("write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source"):
             pages.allow(arguments.get("source") or arguments.get("new_string"))
         if name in BUILD_TOOLS:
             result = HANDLERS[name](conn, arguments, base_url, deadline=deadline)
@@ -4194,7 +4254,7 @@ def make_server(conn, base_url, lock=None, lent=None):
             return work()
 
     async def on_list_tools(ctx, params):
-        return types.ListToolsResult(tools=[tool for tool in TOOLS if tool.name not in ELECTRONICS_TOOLS or circuit.on()])
+        return types.ListToolsResult(tools=TOOLS)
 
     async def on_call_tool(ctx, params):
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
@@ -4264,7 +4324,7 @@ def make_server(conn, base_url, lock=None, lent=None):
     return Server(
         "nurb",
         version=__version__,
-        instructions=INSTRUCTIONS.format(base_url=base_url) + (f" {guide.ELECTRONICS_FIRST}" if circuit.on() else ""),
+        instructions=f"{INSTRUCTIONS.format(base_url=base_url)} {guide.ELECTRONICS_FIRST}",
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
         on_list_resources=on_list_resources,

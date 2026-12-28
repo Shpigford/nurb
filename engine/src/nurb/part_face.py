@@ -29,7 +29,7 @@ BOARDS = {  # a board and what is printed on it
 BODIES = {"black": "#2b3036", "gray": "#4a5057", "blue": "#2b62b8", "silver": "#cdd3d9", "yellow": "#e3b93a", "green": "#2f9e57", "white": "#f1efe8", "orange": "#e2bd7c", "cream": "#e6e0ca", "sky": "#1d63b8", "red": "#c23a32", "brown": "#7a5238"}
 LIGHT_BODIES = ("silver", "yellow", "white", "orange", "cream")
 LIGHTS = {"white": "#f3d68a", "red": "#e0382b", "green": "#35b56a", "blue": "#4a90e8"}
-TERMINALS = {"green": "#2f9e57", "orange": "#e2bd7c", "black": "#30363d", "blue": "#2b62b8"}
+TERMINALS = {"green": "#2f9e57", "orange": "#e2bd7c", "black": "#30363d", "blue": "#2b62b8", "white": "#efe9d9"}
 GOLD, SILVER, DARK, HOLE = "#c9a45c", "#cfd5da", "#15181c", "#0d0f12"
 SIDES = {"left": (-1, 0), "right": (1, 0), "top": (0, -1), "bottom": (0, 1)}
 FREE = ("pin", "socket", "block", "hole", "screw", "clamp", "bare")  # the ends of single wires, and any other `end` is a plug's kind
@@ -74,7 +74,7 @@ PIECES = {  # what each needs, and what it may have
     "line": ({"from": _PLACE, "to": _PLACE}, {"thick": _NUMBER}),
     "word": ({"at": _PLACE, "says": _WORD}, {"high": _NUMBER, "align": ("left", "middle", "right"), "turned": _YES}),
     # Things that are no boards.
-    "lead": ({"names": _WORDS, "at": _PLACE, "side": tuple(SIDES)}, {}),
+    "lead": ({"names": _WORDS, "at": _PLACE, "side": tuple(SIDES)}, {"around": ("black", "white", "gray", "none"), "housing": ("black", "white", "red")}),
     "cable": ({"names": _WORDS, "colors": _WORDS, "at": _PLACE, "side": tuple(SIDES)}, {}),
     "which": ({"at": _PLACE}, {"high": _NUMBER}),
 }
@@ -170,6 +170,8 @@ def plain(device, flip=False):
     """A recipe from the pins alone: the right names in a readable order, and nothing that might not be there. `flip`
     puts them at the other side, for a part that lies to the left of what it is wired to."""
     if wires := cable(device):
+        if all(device["pins"][plug].get("end") == "servo" for plug, _, _ in wires):  # a black box with pins in it, for the plug of a servo
+            return {"size": [2.54 * len(wires) + 1.6, 14], "color": "black", "corner": 0.4, "thick": 4.4, "pieces": [{"piece": "connector", "wires": wires, "pins_in_it": True}]}
         return {"size": [2.5 * len(wires) + 2.4, 7.4], "color": "white", "corner": 0.6, "thick": 4.4, "pieces": [{"piece": "connector", "wires": wires}]}
     pins, word = device["pins"], short(device["name"])
     names, size = list(pins), device.get("size")
@@ -215,6 +217,13 @@ class Item:
         self.points = flattened(path, 8)
 
 
+def asked(c, x, y, r, paper, ink):
+    """A round "?" where nurb doesn't know."""
+    c.fill(ring(x, y, r), paper)
+    c.line(ring(x, y, r), ink, r * 0.13, dash=[r * 0.42, r * 0.3], flat=True)
+    c.text(x, y + r * 0.47, "?", r * 1.3, ink)
+
+
 def _wide(text, high):
     return len(text) * high * 0.62
 
@@ -232,6 +241,7 @@ class Face:
         self.stands_for = {}  # {"GND 2": "GND"}, for a name that is there more than once
         self.taken = {p for piece in recipe["pieces"] for p in (piece.get("pins") or piece.get("names") or ())}
         self.boxes, self.words, self.wrong, self.outside, self.which = [], [], [], [], None
+        self.around, self.housing = "black", None  # of its own cable: what is round the wires, and the color of the plug at their end
         self.flat, self.top, self.stand = [], [], []
         for n, piece in enumerate(recipe["pieces"], 1):
             self.now = n
@@ -314,6 +324,9 @@ class Face:
             posts = list(spots)
             self._on(strip, 2.5, "#090b0d", lambda c: (c.fill(strip, DARK), [c.fill(box(x - 0.42, y - 0.42, 0.84, 0.84, 0.1), "#e6cf97") for x, y in posts]), "post", names)
         for i, (name, (x, y)) in enumerate(zip(names, spots)):
+            if name == "?":  # nobody could read it, and a guess there would be believed
+                self.top.append(lambda c, x=x, y=y: asked(c, x, y, min(1.6, step * 0.48), "#ffffff", "#15181c"))
+                continue
             self._pin(p, i, name, x, y, "post" if header else "hole", way)
             self._box("pin", x - 0.5, y - 0.5, 1, 1)
             if not header:
@@ -514,11 +527,15 @@ class Face:
 
     def _draw_connector(self, p):
         """The plug of a cable as it lies in the hand: its open side up on the page, and a wire out of its back for each pin."""
+        boxed = p.get("pins_in_it")
         for i, (plug, wire, color) in enumerate(p["wires"]):
-            x = 2.45 + 2.5 * i
+            x = 2.07 + 2.54 * i if boxed else 2.45 + 2.5 * i
             self._pin({}, i, plug, x, 0, "mate", (0, -1))
             self._pin({}, i, wire, x, self.h, "socket", (0, 1))
             core = wire_colors(color)[0]
+            if boxed:
+                self.flat.append(lambda c, x=x, core=core: (c.fill(box(x - 0.9, 0.5, 1.8, 7.4, 0.2), "#33393f"), c.fill(box(x - 0.32, 1.6, 0.64, 6.3, 0.2), "#e0b765"), c.fill(box(x - 0.75, self.h - 1.5, 1.5, 1.5, 0.2), core)))
+                continue
             self.flat.append(lambda c, x=x, core=core: (c.fill(box(x - 0.55, 0.7, 1.1, 2.6, 0.2), "#8f949a"), c.fill(box(x - 0.75, self.h - 1.5, 1.5, 1.5, 0.2), core)))
         self.flat.append(lambda c: c.line(box(0, 0, self.w, self.h, 0.6), "#b9b5a7", 0.22))
 
@@ -588,7 +605,9 @@ class Face:
         self._write_name(p["says"], *p["at"], p.get("high", 1.8), p.get("align", "middle"), turned=p.get("turned", False))
 
     def _draw_lead(self, p):
-        """One cable that splits into single wires, like a pump's."""
+        """One cable that splits into single wires, like a pump's. `around` is the color of what is round them, or none when they
+        come out one by one, and `housing` that of the plug at their end."""
+        self.around, self.housing = p.get("around", "black"), p.get("housing")
         (x, y), (ox, oy) = p["at"], SIDES[p["side"]]
         for i, name in enumerate(p["names"]):
             self._pin(p, i, name, x, y, "lead", (ox, oy))

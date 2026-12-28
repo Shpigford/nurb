@@ -74,7 +74,6 @@ def test_every_sentence_in_the_guide_is_one_that_works():
 
 def test_only_a_project_without_anybody_elses_program_is_ones_own(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path))
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     conn = db.connect(tmp_path / "x.db")
     try:
         project = db.create_project(conn, "Fox", folder=True)
@@ -119,3 +118,18 @@ def test_an_agent_hears_that_nobody_can_try_it():
     # A plant has its first drink.
     pump = {"name": "Submersible pump", "pins": {"red": {"does": "need", "volts": 3.0}}, "sources": [["What", "printed on it"]], "unsure": []}
     assert not lacks({**record, "devices": {**record["devices"], "pump": pump}})
+
+
+def test_what_goes_by_the_clock_has_something_to_press():
+    part = lambda name: {"name": name, "pins": {"A": {"does": "io", "volts": 3.3}}, "sources": [["What", "printed on it"]], "unsure": []}  # noqa: E731
+    clock, servo = part("Clock, Adafruit PCF8523 (5189), and its coin battery, CR1220"), part("Micro servo, TowerPro SG92R (169)")
+
+    def lacks(*devices):
+        record = {"devices": {f"d{n}": one for n, one in enumerate(devices)}, "joins": [], "programs": {}, "looks": {"shown": ["Your floor"], "plain": False}}
+        return any("nothing to press" in line for line in circuit.unfinished(circuit.clean(record)))
+
+    assert lacks(clock, servo) and lacks(clock, part("Buzzer, SparkFun Qwiic Buzzer (BOB-24474)"))
+    for pressed in ("Button with a light, SparkFun Qwiic Button (BOB-15932)", "Turning knob, Adafruit I2C QT Rotary Encoder with encoder (5880)", "Adafruit CLUE (4500)"):
+        assert not lacks(clock, servo, part(pressed))
+    # Only shown, or by no hour at all.
+    assert not lacks(clock, part("Small screen, Adafruit OLED (326)"), part("Light sensor, Adafruit VEML7700 (4162)")) and not lacks(servo)

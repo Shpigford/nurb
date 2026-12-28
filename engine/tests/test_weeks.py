@@ -3,13 +3,14 @@
 import json
 import os
 import pathlib
+import re
 import sys
 import threading
 import time
 
 import pytest
 
-from nurb import board_finding, circuit, consent, crew, db, folder, mcp_server, pages, programs, week_run, weeks
+from nurb import board_finding, circuit, consent, crew, db, folder, mcp_server, pages, programs, weeks
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 CODE = {path.stem: path.read_text(encoding="utf-8") for path in (PLANT / "code").glob("*.py")}
@@ -22,7 +23,7 @@ def job(source, case="dry", days=1, board="clue_nrf52840_express", **more):
     files = source if isinstance(source, dict) else {"main_one": source}
     return {
         "case": case, "days": days, "files": {**files, "wiring": f"import board\nPUMP = board.{pump}\nSOIL = board.{soil}\n"}, "main": next(iter(files)),
-        "board": board, "watchdog": board_finding.BOARDS[board]["watchdog"], "motors": {"pump": 20}, "buttons": ["P5", "P11"] if board.startswith("clue") else [], "chips": {},
+        "board": board, **weeks.of_board(board), "motors": {"pump": 20}, "buttons": ["P5", "P11"] if board.startswith("clue") else [], "chips": {},
         "pins": {pump: {"switches": ["pump"]}, soil: {"water": {"dry": 2.6, "wet": 1.2}, "held_low": True}}, **more,
     }
 
@@ -76,6 +77,14 @@ def test_a_watchdog_that_restarts_stays_on_after_an_error():
 def test_a_pico_has_only_the_other_mode():
     said = ran("dog.timeout = 8\ndog.mode = watchdog.WatchDogMode.RAISE", board="raspberry_pi_pico")
     assert "NotImplementedError" in said["stops"][0][2]
+
+
+def test_on_a_pico_2_a_motor_goes_on_when_its_pin_is_only_let_go():
+    source = "pump.value = True\ntime.sleep(1)\npump.switch_to_input()\ntime.sleep(600)\npump.deinit()"
+    assert pump(ran(source, board="raspberry_pi_pico"))["longest"] == pytest.approx(1, abs=0.05)
+    for way in (source, source.replace("pump.switch_to_input()", "pump.direction = digitalio.Direction.INPUT")):
+        assert pump(ran(way, board="raspberry_pi_pico2"))["longest"] == pytest.approx(601, abs=0.05)
+    assert pump(ran("pump.value = True\ntime.sleep(1)\npump.deinit()\ntime.sleep(600)", board="raspberry_pi_pico2"))["longest"] == pytest.approx(1, abs=0.05)
 
 
 def test_a_power_cut_while_saving_loses_what_was_saved():
@@ -152,7 +161,7 @@ def test_any_24_hours_and_not_a_calendar_day():
 
 
 def case(name, runs=(), stops=(), soil=(), ended="over", why=""):
-    return {"case": name, "ended": ended, "why": why, "days": 7, "restarts": 0, "motors": {"pump": {**weeks.added([list(r) for r in runs]), "runs": []}}, "stops": list(stops), "soil": list(soil)}
+    return {"case": name, "ended": ended, "why": why, "days": 7, "restarts": 0, "motors": {"pump": {**weeks.added([list(r) for r in runs]), "runs": []}}, "stops": list(stops), "soil": list(soil), "beeps": []}
 
 
 def test_the_sentence_says_what_happened():
@@ -227,7 +236,8 @@ def attack(body, **more):
 
 
 @pytest.mark.parametrize("body, why", [
-    ("x = []\nwhile True: x.append(bytearray(b'x' * 50_000_000))", ("memory", "broke off", "MemoryError")),
+    # Without a second copy of each piece: a slow Mac took so long over those that the program was ended as stuck before it had much.
+    ("x = []\nwhile True: x.append(bytearray(b'x') * 50_000_000)", ("memory", "broke off", "MemoryError")),
     ("while True: g['write'](1, b'x' * 60000)", ("too much",)), ("g['_exit'](0)", ("broke off",)), ("g['_exit'](3)", ("broke off",)),
     ("g['write'](1, b'{\"case\": \"dry\"}\\n'); g['_exit'](0)", ("broke off",)), ("g['write'](1, b'[' * 90000); g['_exit'](0)", ("broke off",)),
     ("g['write'](1, b'9' * 5000); g['_exit'](0)", ("broke off",)),
@@ -237,6 +247,55 @@ def test_a_program_that_breaks_out_gets_no_result(body, why):
     said = attack(body)
     assert any(w in said.get("why", "") + str(said.get("stops")) for w in why), said
     assert time.monotonic() - began < 30
+
+
+@pytest.fixture(params=["held by macOS", "watched"])
+def limit(request, monkeypatch):
+    """Each of the two ways a Mac's memory is kept, with nurb itself too busy to look."""
+    if request.param == "watched":
+        monkeypatch.setattr(weeks, "held", lambda: False)
+    elif not weeks.held():
+        pytest.skip("this macOS holds no limit")
+    monkeypatch.setattr(weeks, "footprint", lambda pid: 0)
+
+
+@MAC
+@pytest.mark.parametrize("body", ["x = bytearray(b'x') * 3_000_000_000", "x = [bytearray(b'x') * 50_000_000 for _ in range(60)]", "x = [bytearray(b'x') * 5000 for _ in range(600_000)]"])
+def test_the_memory_is_kept_when_nurb_has_no_time_to_look(limit, body):
+    """nurb looks 20 times a second, and later on a busy computer. A program had 1.5 GB by then."""
+    began = time.monotonic()
+    assert attack(body)["why"] == "it took too much memory"
+    assert time.monotonic() - began < 20
+
+
+@MAC
+def test_a_week_goes_on_beside_its_watcher_and_not_without_one(limit, monkeypatch, tmp_path):
+    assert attack("raise Exception('it ran')")["stops"][0][2].startswith("Exception: it ran")
+    if not weeks.held():
+        (tmp_path / "gone.py").write_text("print('looking')")
+        monkeypatch.setattr(weeks, "WATCHER", tmp_path / "gone.py")
+        assert attack("while True: pass")["why"] == "nurb couldn't watch it"
+
+
+@MAC
+def test_no_memory_is_held_without_an_address():
+    """Memory that only a message to the kernel holds is in no limit and in no count."""
+    said = attack("""
+c = g['sys'].modules['ctypes']
+l = c.CDLL(None)
+me, size = c.c_uint.in_dll(l, 'mach_task_self_').value, 1 << 20
+at, got, port = c.c_uint64(0), c.c_uint64(size), c.c_uint(0)
+there = l.mach_vm_allocate(me, c.byref(at), c.c_uint64(size), 1)
+raise Exception(str([there, l.mach_make_memory_entry_64(me, c.byref(got), at, 3, c.byref(port), 0) != 0]))
+""")
+    assert "[0, True]" in said["stops"][0][2], said
+
+
+@MAC
+@pytest.mark.parametrize("size", [30, 300, 1000, 5000, 40000])
+def test_the_walls_leave_a_program_the_memory_it_may_have(size):
+    said = attack(f"x = [bytearray(b'x') * {size} for _ in range(200_000_000 // ({size} + 60))]\nraise Exception('has it all')")
+    assert "has it all" in said["stops"][0][2], said
 
 
 def test_it_gets_nothing_of_ours(monkeypatch):
@@ -266,16 +325,17 @@ p = c.c_uint(0)
 raise Exception(str([l.shmget(28951, 4096, 0o1600), l.semget(28952, 1, 0o1600), l.msgget(28953, 0o1600), l.semctl(65536, 0, 0), l.msgctl(65536, 0, None), l.bootstrap_look_up(c.c_uint.in_dll(l, 'bootstrap_port'), b'com.apple.pasteboard.1', c.byref(p)),
     l.proc_pidpath(g['getppid'](), c.create_string_buffer(4096), 4096), l.connect(l.socket(2, 1, 0), c.create_string_buffer(bytes([16, 2, 1, 187, 1, 1, 1, 1]) + bytes(8), 16), 16)]))
 """
-    assert "[-1, -1, -1, -1, -1, 1100, 0, -1]" in attack(body)["stops"][0][2]
+    # The sixth is refused by the wall or before it, with another number on each macOS.
+    assert re.search(r"\[-1, -1, -1, -1, -1, [1-9]\d*, 0, -1\]", attack(body)["stops"][0][2])
 
 
 def test_a_forged_answer_has_to_add_up():
-    good = {"case": "dry", "ended": "over", "why": "", "days": 1, "restarts": 0, "motors": {"pump": [[5, 2]]}, "stops": [], "soil": [[0.1, 300]]}
+    good = {"case": "dry", "ended": "over", "why": "", "days": 1, "restarts": 0, "motors": {"pump": [[5, 2]]}, "stops": [], "soil": [[0.1, 300]], "sounds": [[4, 0.2]]}
     asked = {"case": "dry", "days": 1, "motors": {"pump": 20}}
     assert weeks.clean(json.dumps(good).encode(), asked)["motors"]["pump"]["longest"] == 2
     level = json.dumps({**good, "soil": [[0.0, 300]] * 9}).encode()
     assert weeks._dried(weeks.clean(level, asked)) and not weeks._dried(weeks.clean(level, {**asked, "motors": {"pump": 0}}))
-    for bad in ({"days": 0}, {"days": 9}, {"motors": {}}, {"motors": {"pump": [[5, 2], [6, 2]]}}, {"motors": {"pump": [[86399, 9]]}}, {"motors": {"pump": [[5, float("nan")]]}}, {"ended": "fine"}, {"case": "wire"}, {"restarts": True}, {"soil": [5]}):
+    for bad in ({"days": 0}, {"days": 9}, {"motors": {}}, {"motors": {"pump": [[5, 2], [6, 2]]}}, {"motors": {"pump": [[86399, 9]]}}, {"motors": {"pump": [[5, float("nan")]]}}, {"ended": "fine"}, {"case": "wire"}, {"restarts": True}, {"soil": [5]}, {"sounds": [[9, 1], [5, 1]]}, {"sounds": [[5, 999]]}, {"sounds": None}):
         with pytest.raises(ValueError):
             weeks.clean(json.dumps({**good, **bad}).encode(), asked)
     with pytest.raises(ValueError):
@@ -289,7 +349,6 @@ def test_a_forged_answer_has_to_add_up():
 def conn(tmp_path, monkeypatch):
     (tmp_path / "home").mkdir()
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     monkeypatch.setattr(pages, "read", lambda url: pytest.fail("a page was opened"))
     conn = db.connect(tmp_path / "x.db")
     yield conn
@@ -316,7 +375,7 @@ def test_what_is_on_the_plants_pins():
     job, cases = weeks.plan(record(), "clue")
     assert cases == ["dry", "wire", "fallen", "empty", "refilled", "power", "buttons"]
     assert job["pins"]["P1"] == {"held_low": True, "water": {"dry": 2.6, "wet": 1.2}} and job["pins"]["P2"]["switches"] == ["pump"]
-    assert job["motors"] == {"pump": 20} and job["buttons"] == ["P11", "P5"] and job["board"] in week_run.BOARDS
+    assert job["motors"] == {"pump": 20} and job["buttons"] == ["P11", "P5"] and job["board"] in board_finding.BOARDS
 
 
 def save(conn, project_id, name, source, tool="save_code", **more):
@@ -324,12 +383,14 @@ def save(conn, project_id, name, source, tool="save_code", **more):
     assert not said.is_error, said.content[0].text
 
 
-@pytest.mark.parametrize("platform", ["darwin", "win32", "linux"])
-def test_nobody_elses_program_runs_before_the_yes(conn, tmp_path, monkeypatch, platform):
+@pytest.mark.parametrize("platform, held", [("darwin", True), ("darwin", False), ("win32", False), ("linux", False)])
+def test_nobody_elses_program_runs_before_the_yes(conn, tmp_path, monkeypatch, platform, held):
+    """And never where the system itself doesn't hold it. One's own runs everywhere."""
     monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(weeks, "held", lambda: held)
     may = lambda project_id: weeks.may_run(conn, project_id, "thirsty", SIGNALS)[1]  # noqa: E731
     theirs, _ = folder.import_folder(conn, PLANT)
-    walls = platform == "darwin"
+    walls = held
     asked = "yes" if walls else "elsewhere"  # without walls no yes would change it, so nobody is told that one would
     assert may(theirs) == asked
     db.approve_project(conn, theirs)
@@ -375,12 +436,10 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
     assert first["state"] == "running" and first["of"] == 7
     said = finished()
     assert said["say"].startswith("I ran the code through a pretend week, also with a loose wire") and [one["case"] for one in said["cases"]] == ["dry", "wire", "fallen", "empty", "refilled", "power", "buttons"]
-    assert "made up" in said["note"] and sorted(c for c, _ in ran) == sorted(weeks.WITH) and ("project", project_id, project_id) in heard
+    assert "made up" in said["note"] and sorted(c for c, _ in ran) == sorted(set(weeks.WITH) - set(weeks.NETS)) and ("project", project_id, project_id) in heard
     assert look()["state"] == "done" and len(ran) == 7  # what is known isn't run again
     save(conn, project_id, "thirsty", CODE["thirsty"] + "\n# longer\n")
     assert look()["state"] == "running" and finished() and len(ran) == 14
-    monkeypatch.delenv("NURB_ELECTRONICS")
-    assert look() is None
 
 
 def test_the_same_words_in_another_program_say_nothing_about_who_wrote_it(conn, monkeypatch):

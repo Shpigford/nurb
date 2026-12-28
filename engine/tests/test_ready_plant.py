@@ -49,7 +49,8 @@ def test_nothing_is_open_and_the_steps_name_the_things_on_the_table(built):
         assert words in said, said
     close = said.index("Close it with the lid.")
     assert said.index("Put the motor driver into the box.") < close
-    assert steps[close]["more"].startswith("Lead both cables out through the opening first.")
+    lie = steps[said.index("Lay the wires as in the picture.")]
+    assert lie["more"].startswith("Lead both cables out through the opening first.") and "Lead both" not in steps[close]["more"], "said once, where one sees it"
     # The sensor's cable is there once the sensor is, and the last plug is seen at the closed box.
     assert not hasattr(steps[-2]["pictures"][0][0], "pixels"), "the plug is drawn at the box and not at bare boards"
 
@@ -120,7 +121,6 @@ def test_nurb_refuses_nothing_in_its_own_programs(name, board):
 
 def test_an_agent_takes_a_program_with_all_it_needs(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     conn = db.connect()
     project = db.create_project(conn, "Plant", folder=True)
     write = lambda name, source="ready": mcp_server.dispatch(conn, "save_code", {"project_id": project, "name": name, "source": source}, "http://x")  # noqa: E731
@@ -145,13 +145,18 @@ def test_the_wires_in_the_box_are_shown_and_leave_by_their_own_opening(built):
     lies = inside.in_the_box(record, found["glb_bytes"])
     assert len(lies) == 8, "three to the driver, three to the sensor and two to the pump"
     # The window for the plug is at x -14 and the opening for the cables at 18, both in the wall at y 33.
-    out = [points[-1] for _, points in lies if points[-1][1] > 30]
+    out = [points[-1] for _, points, *_ in lies if points[-1][1] > 30]
     assert len(out) == 5 and all(point[0] > 8 for point in out), out
     # Those through the driver's cable end at the driver, although the design doesn't show that cable.
-    assert sum(points[-1][0] > 0 and points[-1][1] < 15 or points[0][0] > 0 and points[0][1] < 15 and points[-1][1] < 30 for _, points in lies) == 3
+    assert sum(points[-1][0] > 0 and points[-1][1] < 15 or points[0][0] > 0 and points[0][1] < 15 and points[-1][1] < 30 for _, points, *_ in lies) == 3
     steps = instructions.assembly_plan(found["glb_bytes"], "Waterer", str.capitalize, hardware=[], wired=wiring_steps.of(record))
-    close = next(s for s in steps if s["text"] == "Close it with the lid.")
-    assert [label for *_, label in close["pictures"]] == ["", "How the wires lie in it"]
+    at = {s["text"]: n for n, s in enumerate(steps)}
+    lie = steps[at["Lay the wires as in the picture."]]
+    # All that are connected by then: also the ones to the sensor and the pump, up to the opening they leave by.
+    drawn = [mesh.bounds for _, mesh in lie["pictures"][0][0].meshes if mesh.metadata.get("wire")]
+    assert len(drawn) == 8 and sum(bounds[1][1] > 30 for bounds in drawn) == 5 and all(bounds[1][1] < 45 for bounds in drawn), drawn
+    assert len(lie["pictures"]) == 1 and at["Lay the wires as in the picture."] < at["Close it with the lid."], "large, and while the box is still open"
     # And everything on the first page has its picture, also what the design doesn't show.
-    assert {name.split(",")[0] for _, _, name in steps[0]["things"]} >= {"Raspberry Pi Pico H", "Motor driver", "Cable for the motor driver", "USB charger", "Jumper wire", "Small screwdriver"}
+    assert {name.split(",")[0] for _, _, name in steps[0]["things"]} >= {"Raspberry Pi Pico H", "Motor driver", "Cable for the motor driver", "USB charger", "Jumper wire"}
+    assert not any("screwdriver" in name.lower() for _, _, name in steps[0]["things"]), "the driver has tabs"
     assert all(np.ptp(np.asarray(instructions.picture(steps[0], n, 240, 180))) > 100 for n in range(len(steps[0]["pictures"]), len(steps[0]["pictures"]) + len(steps[0]["things"])))

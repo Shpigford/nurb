@@ -5,6 +5,7 @@
     { "id": "words", "name": "Words and pictures", "line": "A name, a logo or a code on anything." },
     { "id": "real", "name": "Starting from something real", "line": "A photo, a measurement, a scan or a file you downloaded." },
     { "id": "print", "name": "Getting it printed", "line": "Parts that come off the bed working the first time." },
+    { "id": "act", "name": "Electronics", "line": "Gadgets that notice something and then do something. Nothing to solder." },
     { "id": "make", "name": "Made with your other tools", "line": "Plans and files for a saw, a laser, a Cricut or a CNC router, each checked against your design." },
     { "id": "share", "name": "Sets and sharing", "line": "Parts that belong together, and getting them to other people." }
   ],
@@ -113,7 +114,7 @@
     { "section": "make", "name": "Vinyl, iron-on, card and felt", "line": "Labels, shirts, folded boxes and stencils for a Cricut or a machine like it.", "add": "pieces cut on my Cricut", "topic": "cutting-machine", "words": ["cricut", "vinyl", "iron-on", "sticker", "decal", "cardstock", "felt", "stencil"] },
     { "section": "make", "name": "CNC router pieces", "line": "Slots, tabs and pockets in thick sheet, with the inside corners cleared for your round bit.", "add": "pieces cut on my CNC router", "topic": "cnc-router", "words": ["cnc", "x-carve", "shapeoko", "router bit", "plywood"] },
     { "section": "make", "name": "Metal parts you order", "line": "A DXF to upload to a cutting service, and a page at true size to check on paper first.", "add": "a metal part I can order", "words": ["metal", "sheet metal", "aluminum", "aluminium", "brass", "dxf"] },
-    { "section": "make", "name": "More than one tool", "line": "Tell nurb what you own and your AI can combine it, like printed feet on a plywood stool.", "words": ["tools", "combine", "mixed", "saw", "printer", "laser"] },
+    { "section": "make", "name": "More than one tool", "line": "Tell nurb what you own and nurb can combine it, like printed feet on a plywood stool.", "words": ["tools", "combine", "mixed", "saw", "printer", "laser"] },
 
     { "section": "share", "name": "Parts that match each other", "line": "A set of bins and rails that share their sizes.", "add": "sizes shared with my other parts", "topic": "shared-files", "words": ["set", "matching", "system", "series", "family", "together"] },
     { "section": "share", "name": "Project chats", "line": "Ask why a part was designed that way and find the original discussion in your project's chats.", "topic": "project-chats", "words": ["chat", "project", "history", "conversation", "decision", "design", "why"] },
@@ -122,6 +123,19 @@
     { "section": "share", "name": "Hardware lists", "line": "Every screw, insert, magnet and bearing it needs, counted.", "words": ["hardware", "bom", "screws", "parts list", "shopping"] },
     { "section": "share", "name": "Share a part as a link", "line": "Anyone can see it, and open it in nurb to change it.", "words": ["share", "link", "send", "friend", "publish"] },
     { "section": "share", "name": "Show it with what it holds", "line": "The phone on the stand, the tool in the holder.", "add": "the object it holds shown beside it", "words": ["preview", "beside", "alongside", "context"] },
-    { "section": "share", "name": "Keep going from your iPhone", "line": "Ask for changes from the couch while your computer builds.", "words": ["iphone", "ipad", "phone", "mobile", "couch", "remote"] }
+    { "section": "share", "name": "Keep going from your iPhone", "line": "Ask for changes from the couch while your computer builds.", "words": ["iphone", "ipad", "phone", "mobile", "couch", "remote"] },
+    { "section": "act", "name": "Water a plant", "line": "Feels when the soil is dry, and pumps a little from a glass.", "add": "a pump that waters the plant", "topic": "electronics-plant", "words": ["hobby electronics", "basil", "houseplant", "watering", "water itself", "waters itself", "dry soil"] },
+    { "section": "act", "name": "Notice somebody", "line": "Knows when you walk by, or that you’re still sitting there.", "add": "a sensor that notices somebody", "topic": "electronics-start", "words": ["hobby electronics", "motion sensor", "walks by", "sit too long", "sitting too long", "too long"] },
+    { "section": "act", "name": "Know a door is open", "line": "On a mailbox, a freezer or a cookie jar. A small magnet tells it.", "add": "a sensor for an open door", "words": ["hobby electronics", "door sensor", "mailbox", "left open", "cookie jar"] },
+    { "section": "act", "name": "Feel the shaking stop", "line": "So it knows that the washing machine is done.", "add": "a sensor that feels shaking", "words": ["hobby electronics", "washing machine", "washer is done", "dryer", "laundry", "vibration"] },
+    { "section": "act", "name": "Listen for a loud noise", "line": "Counts the barks, and records nothing.", "add": "a microphone that counts loud noises", "words": ["hobby electronics", "bark", "barking", "noise", "microphone"] },
+    { "section": "act", "name": "Watch the temperature", "line": "Tells you when the freezer gets warm.", "add": "a temperature sensor", "words": ["hobby electronics", "temperature", "thermometer", "gets warm", "too warm"] },
+    { "section": "act", "name": "Tell dark from light", "line": "For a light that only comes on at night.", "add": "a light sensor", "words": ["hobby electronics", "light sensor", "gets dark", "only at night"] },
+    { "section": "act", "name": "Weigh something", "line": "See how much is left before it runs out.", "add": "a small scale", "words": ["hobby electronics", "weigh", "weighs", "how much is left"] },
+    { "section": "act", "name": "Beep, glow or show words", "line": "Three ways to tell you, right where it stands.", "add": "a beeper and a small light", "topic": "electronics", "words": ["hobby electronics", "beep", "beeper", "buzzer", "alarm", "warns me", "reminds me"] },
+    { "section": "act", "name": "Wave, turn or push", "line": "A small motor moves a flag, a wheel or a latch.", "add": "a small motor", "topic": "electronics-parts", "words": ["hobby electronics", "servo", "small motor", "waves a flag", "turns itself"] },
+    { "section": "act", "name": "A case for the boards", "line": "Room for each plug, and a look inside before you print.", "topic": "electronics-case", "words": ["hobby electronics", "see-through", "inside"] },
+    { "section": "act", "name": "One wire at a time", "line": "Every wire in its own picture, with the names printed on your board.", "topic": "part-faces", "words": ["hobby electronics", "wiring", "soldering", "breadboard"] },
+    { "section": "act", "name": "The code on the board", "line": "Written for your wires, and put on with one button.", "topic": "live-board", "words": ["hobby electronics", "code", "program", "pico", "microcontroller", "sensors"] }
   ]
 }

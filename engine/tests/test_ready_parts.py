@@ -11,7 +11,7 @@ import nurb
 from nurb import programs
 
 READY = pathlib.Path(nurb.__file__).parent / "ready"
-PIECES = sorted(folder.name for folder in READY.iterdir() if (folder / f"{folder.name}.py").is_file() and folder.name not in ("thirsty", "waterer"))
+PIECES = sorted(folder.name for folder in READY.iterdir() if (folder / f"{folder.name}.py").is_file() and folder.name not in ("online", "thirsty", "waterer"))
 RUNNER = pathlib.Path(__file__).with_name("parts_on_a_board.py")
 CLUE, PICO = "clue_nrf52840_express", "raspberry_pi_pico"
 CIRCUITPYTHON = os.environ.get("NURB_CIRCUITPYTHON")
@@ -27,7 +27,8 @@ def test_it_does_what_its_page_says(piece, board, interpreter):
         pytest.skip("NURB_CIRCUITPYTHON doesn't name CircuitPython's interpreter")
     command = [CIRCUITPYTHON] if interpreter == "circuitpython" else [sys.executable, "-B"]
     ran = subprocess.run([*command, RUNNER, READY / piece, piece, board], capture_output=True, text=True, timeout=60)
-    assert ran.stdout.strip() == "good", ran.stdout[-2000:] + ran.stderr[-2000:]
+    said = [line for line in ran.stdout.splitlines() if not line.startswith("nurb clock ")]  # its time, for the last step
+    assert said == ["good"], ran.stdout[-2000:] + ran.stderr[-2000:]
 
 
 @pytest.mark.parametrize("piece", PIECES)

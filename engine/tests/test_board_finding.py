@@ -7,6 +7,7 @@ import pytest
 from pretend_board import UID, fill
 
 from nurb import board_finding
+from nurb.board_book import BOARDS, TRIED
 from nurb.board_finding import Mount, Port
 
 CLUE = Port("/dev/cu.usbmodem1", (0x239A, 0x8072), UID, "CLUE nRF52840 Express")
@@ -35,6 +36,40 @@ def test_nothing_is_opened_without_a_board_and_no_other_drive_counts(tmp_path, m
     monkeypatch.setattr(board_finding, "mounts", lambda: [Mount(str(copied), label="COPIED")])
     monkeypatch.setattr(board_finding, "about", lambda path: pytest.fail("opened a drive"))
     assert board_finding.boards([]) == []
+
+
+def test_the_loader_of_an_esp32_is_known_by_its_number_and_its_name_together(tmp_path):
+    def tiny(name, board):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "INFO_UF2.TXT").write_text(f"TinyUF2 Bootloader 0.35.0 - tinyusb (0.18.0)\r\nModel: X\r\nBoard-ID: {board}\r\n", newline="")
+        (folder / "AUTORUN.INF").write_text("[Autorun]\r\nIcon=FAVICON.ICO\r\n")
+        return Mount(str(folder), label=name)
+
+    def sees(kind, drive):
+        one, = board_finding.boards([Port("COM5", BOARDS[kind]["loader"][0], "7CDFA1")], [drive])
+        return one.mode, one.board, one.version, one.drive == drive.path
+
+    atom = tiny("CORES3BOOT", "ESP32S3-AtomS3-01")  # a CoreS3 calls itself an AtomS3
+    assert sees("m5stack_cores3", atom) == ("loader", "m5stack_cores3", (0, 35, 0), True)
+    assert sees("m5stack_atoms3", atom) == ("loader", "m5stack_atoms3", (0, 35, 0), True)
+    small = tiny("YDESP32S3", "ESP32S3-N8R8")  # and these two have one number
+    assert BOARDS["yd_esp32_s3_n8r8"]["loader"] == BOARDS["yd_esp32_s3_n16r8"]["loader"]
+    assert sees("yd_esp32_s3_n16r8", small) == ("loader", "yd_esp32_s3_n8r8", (0, 35, 0), True)
+    found, = board_finding.boards([Port("COM5", BOARDS["yd_esp32_s3_n8r8"]["loader"][0], "7CDFA1")], [small])
+    assert board_finding.same_loader("yd_esp32_s3_n8r8", found) and not board_finding.same_loader("yd_esp32_s3_n16r8", found), "the file for 16 MB never goes on 8 MB"
+    assert sees("lolin_s3", small)[3] is False
+
+
+def test_every_loader_nurb_installs_with_is_found(tmp_path):
+    for kind, known in BOARDS.items():
+        if known["install"] != "uf2" or "bytes" in known or "why_not" in known:
+            continue
+        folder = tmp_path / kind
+        folder.mkdir()
+        (folder / "INFO_UF2.TXT").write_text(f"{'Tiny' if known['chip'].startswith('esp') else ''}UF2 Bootloader v3.15.0\r\nModel: X\r\nBoard-ID: {known['loader_id']}\r\n", newline="")
+        one, = board_finding.boards([Port("COM5", known["loader"][0], "1")], [Mount(str(folder))])
+        assert one.mode == "loader" and one.drive and board_finding.same_loader(kind, one) and one.board == kind, (kind, one)
 
 
 def test_two_boards_of_one_kind_are_told_apart_or_left_alone(tmp_path):
@@ -75,16 +110,18 @@ def test_a_new_pico_is_a_drive_and_nothing_else(tmp_path):
     two = Mount(str(rp2(tmp_path / "RPI-RP2 1")), label="RPI-RP2", size=128 * 1024**2)
     assert [f.drive for f in board_finding.boards([], [drive, two])] == [None, None], "which of the two is meant?"
     newer = Mount(str(rp2(tmp_path / "RP2350", "RP2350", "1.0")), label="RP2350", size=128 * 1024**2)
-    assert board_finding.boards([], [newer])[0].name == "Pico 2"
+    one, = board_finding.boards([], [newer])
+    assert (one.board, one.name, one.version) == ("raspberry_pi_pico2", "Pico 2", (1, 0, 0))
+    assert {f.board for f in board_finding.boards([], [drive, newer])} == {"raspberry_pi_pico", "raspberry_pi_pico2"}
 
 
-@pytest.mark.parametrize("name", ["RPI-RP2", "RPI-RP2 1", "RPI-RP21"])
+@pytest.mark.parametrize("name", ["RPI-RP2", "RPI-RP2 1", "RPI-RP21", "RP2350", "RP23501"])
 def test_a_new_pico_is_found_through_each_systems_own_list(tmp_path, monkeypatch, name):
     """From the text the system gives to the board, with nothing set by hand between."""
     import shutil
     import types
 
-    where = rp2(tmp_path / name)
+    where = rp2(tmp_path / name, "RPI-RP2" if name.startswith("RPI") else "RP2350")
     monkeypatch.setattr(shutil, "disk_usage", lambda p: types.SimpleNamespace(total=134_193_152))
     texts = {
         "darwin": (board_finding._mac, f"/dev/disk9s1 on {where} (msdos, local, nodev, nosuid, noowners, fskit)\n"),
@@ -119,10 +156,11 @@ def test_a_design_for_a_pico_runs_on_a_pico_w_and_on_nothing_else():
     fits = board_finding.fits
     assert fits("raspberry_pi_pico", "raspberry_pi_pico") and fits("raspberry_pi_pico", "raspberry_pi_pico_w")
     assert not fits("raspberry_pi_pico_w", "raspberry_pi_pico") and not fits("raspberry_pi_pico", "raspberry_pi_pico2") and not fits("x", None)
+    assert fits("raspberry_pi_pico2", "raspberry_pi_pico2_w") and not fits("raspberry_pi_pico2", "raspberry_pi_pico")
 
 
 def test_every_board_says_what_to_do_by_hand():
-    for board in ("clue_nrf52840_express", "raspberry_pi_pico", "raspberry_pi_pico_w"):
+    for board in TRIED:
         for what in ("to_loader", "to_safe"):
             assert board_finding.called(board) in board_finding.by_hand(board, what)
     assert "small button" not in board_finding.by_hand("raspberry_pi_pico", "to_safe") and board_finding.by_hand("another", "to_safe").startswith("Unplug")
@@ -197,3 +235,11 @@ def test_linux_mounts_only_the_boards_own_drive(tmp_path, monkeypatch):
     assert not board_finding.mount_by_hand("RPI_RP2", tmp_path, run)
     (tmp_path / "usb-RPI_RP2_E0C9125B0D9B-0_0-part1").touch()
     assert board_finding.mount_by_hand("RPI_RP2", tmp_path, run) and asked[-1] == "usb-RPI_RP2_E0C9125B0D9B-0_0-part1"
+
+
+def test_a_stick_named_like_some_boards_loader_is_never_opened(tmp_path, monkeypatch):
+    """The book has the drive names of hundreds of loaders. Only those that have no number of their own are looked at without a board on USB."""
+    monkeypatch.setattr(board_finding, "about", lambda path: pytest.fail("opened a drive"))
+    names = {known["label"] for known in board_finding.BOARDS.values() if "label" in known and "by_id" not in known}
+    assert "FEATHERBOOT" in names
+    assert board_finding.boards([], [Mount(str(tmp_path), label=name, size=32 * 1024 * 1024) for name in names]) == []

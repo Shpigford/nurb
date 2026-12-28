@@ -2,7 +2,7 @@ from nurb import *
 from nurb.electronics import *
 
 @assembly
-def hallway_light():
+def hallway_light(floor_thick=4.0):
     stand = Pos(0,0,60)*Rot(0,0,180)*Rot(90,0,0)
     case = stand*use("lantern")
     back = stand*Pos(0,0,52.4)*Rot(0,180,0)*use("lantern_back")
@@ -19,6 +19,6 @@ def hallway_light():
     for x in [1.61,19.39]:
         room(pico,"behind",25,"Push-on wire sockets",at=(x,35.5),wide=3)
     runs(pico,"hall_glow")
-    floor=obstacle(add_color(Pos(0,20,-2)*Box(195,115,4),"#bb926f"),"Hallway floor")
+    floor=obstacle(add_color(Pos(0,20,-floor_thick/2)*Box(195,115,floor_thick),"#bb926f"),"Hallway floor")
     return [case,back,pico,motion,daylight,lights,floor]
 

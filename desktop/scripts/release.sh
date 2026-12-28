@@ -23,7 +23,8 @@ set -euo pipefail
 # /releases/latest/download links never point at a release without its DMGs.
 #
 # A Mac cannot build the Windows installer, so CI builds it (and signs it for
-# SmartScreen, see .github/workflows/windows.yml) on the push of this commit.
+# SmartScreen, see .github/workflows/windows.yml) on the push of this commit, as long as
+# its version isn't released, or by hand.
 # This script waits for that run, downloads the installer and signs it with the
 # updater key, which stays on this Mac: the installer is also the update.
 # Linux is the same: .github/workflows/linux.yml builds the AppImage and .deb on
@@ -278,16 +279,16 @@ fi
 
 COMMIT="$(git rev-parse HEAD)"
 # Found now, so a missing Windows or Linux build stops the release before the long Mac one.
-WINDOWS_RUN=$(gh run list --repo "$REPO" --workflow windows.yml --commit "$COMMIT" --event push \
-  --json databaseId -q '.[0].databaseId')
+WINDOWS_RUN=$(gh run list --repo "$REPO" --workflow windows.yml --commit "$COMMIT" \
+  --json databaseId,event -q '[.[] | select(.event != "pull_request")][0].databaseId // empty')
 if [ -z "$WINDOWS_RUN" ]; then
-  echo "❌ No Windows build ran for $COMMIT. Push it to main and let the windows workflow run."
+  echo "❌ No Windows build ran for $COMMIT. Start one with: gh workflow run windows.yml --ref main"
   exit 1
 fi
-LINUX_RUN=$(gh run list --repo "$REPO" --workflow linux.yml --commit "$COMMIT" --event push \
-  --json databaseId -q '.[0].databaseId')
+LINUX_RUN=$(gh run list --repo "$REPO" --workflow linux.yml --commit "$COMMIT" \
+  --json databaseId,event -q '[.[] | select(.event != "pull_request")][0].databaseId // empty')
 if [ -z "$LINUX_RUN" ]; then
-  echo "❌ No Linux build ran for $COMMIT. Push it to main and let the linux workflow run."
+  echo "❌ No Linux build ran for $COMMIT. Start one with: gh workflow run linux.yml --ref main"
   exit 1
 fi
 

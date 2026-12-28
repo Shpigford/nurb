@@ -20,7 +20,6 @@ BUILD = engine_run.run_build
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     # A program is only ever read: a build would be a mistake too.
     monkeypatch.setattr(engine_run, "run_build", lambda *_, **__: pytest.fail("a program was built"))
     conn = db.connect(tmp_path / "x.db", check_same_thread=False)
@@ -111,8 +110,8 @@ def test_what_the_boards_python_cannot_read(line, fine):
 
 
 @pytest.mark.parametrize("line, lacks", [
-    ("from adafruit_clue import clue", "adafruit_clue"), ("import neopixel", "neopixel"), ("import adafruit_display_text.label", "adafruit_display_text"),
-    ("import dataclasses", "dataclasses"), ("from itertools import chain", "itertools"), ("import asyncio", "asyncio"), ("import helper", "helper"), ("import machine", "machine"),
+    ("from adafruit_clue import clue", None), ("import neopixel", None), ("import adafruit_display_text.label", None), ("import adafruit_bme999", "adafruit_bme999"),
+    ("import dataclasses", "dataclasses"), ("from itertools import chain", "itertools"), ("import asyncio", None), ("import helper", "helper"), ("import machine", "machine"),
     ("import time, board, displayio, vectorio, terminalio, analogio, pwmio, watchdog, microcontroller", None), ("import json, math, random, re, struct, os, sys", None), ("from micropython import const", None),
     ("from adafruit_bus_device.i2c_device import I2CDevice", None), ("import adafruit_pixelbuf, neopixel_write", None), ("import wiring", None), ("import mine", None),
 ])
@@ -138,13 +137,12 @@ def test_only_a_watchdogs_own_time_counts():
     assert pico("dog = microcontroller.watchdog\ndog.timeout = 30") == [("fail", "watchdog_long")]
 
 
-def test_what_the_guide_shows_is_heard(monkeypatch):
+def test_what_the_guide_shows_is_heard():
     import re
 
     from nurb import guide
     from nurb.board_listen import Listener
 
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     line = re.search(r'`print\("(nurb [^"]+)"\)`', guide.topic_text("electronics"))[1]
     assert Listener().feed(line.encode() + b"\r\n") == [{"is": "values", "values": {"soil": "1.42", "state": "happy"}}]
 
@@ -257,14 +255,6 @@ def test_nothing_runs(conn, project, tmp_path):
     assert said["passed"] and "only read it" in said["note"] and not ran.exists()
 
 
-def test_agents_hear_nothing_of_it_until_electronics_is_on(conn, project, monkeypatch):
-    call(conn, "save_code", project, name="thirsty", source="X = 1\n")
-    monkeypatch.delenv("NURB_ELECTRONICS")
-    assert "programs" not in call(conn, "get_project", project)
-    assert call(conn, "save_code", project, name="other", source="X = 1\n") == "unknown tool save_code"
-    assert len(db.programs_of(conn, project)) == 1
-
-
 def test_the_whole_plant(conn, tmp_path, monkeypatch):
     """Its wires, its programs and one step back, as a real project: built once, and never again for a program."""
     project, _ = folder.import_folder(conn, PLANT.parent)
@@ -298,3 +288,23 @@ def test_a_program_not_written_yet_is_missing_and_no_fault(conn):
     BUILD(conn, design["id"])
     [told] = circuit.of_project(conn, project)
     assert told["programs"][0]["missing"] and not {row["rule"] for row in told["findings"]} & {"not_wired", "code_broken"}
+
+
+@pytest.mark.parametrize("lines, rule", [
+    ("b = digitalio.DigitalInOut(board.GP14)\nb.switch_to_input(digitalio.Pull.UP)", None),
+    ("b = digitalio.DigitalInOut(board.GP14)\nb.switch_to_input(digitalio.Pull.DOWN)", "pull_down"),
+    ("from digitalio import Pull\nb = digitalio.DigitalInOut(board.GP14)\nb.pull = Pull.DOWN", "pull_down"),
+    ("import keypad\nk = keypad.Keys((board.GP14,), value_when_pressed=False)", None), ("import keypad\nk = keypad.Keys((board.GP14,), False)", None),
+    ("import keypad\nk = keypad.Keys((board.GP14,), value_when_pressed=True)", "pull_down"), ("import keypad\nk = keypad.Keys((board.GP14,), True, pull=False)", None),
+    ("import keypad\nk = keypad.KeyMatrix((board.GP1,), (board.GP2,))", None), ("import keypad\nk = keypad.KeyMatrix((board.GP1,), (board.GP2,), columns_to_anodes=False)", "pull_down"),
+    ("import touchio\nt = touchio.TouchIn(board.GP14)", "pull_down"),
+    ("p = digitalio.DigitalInOut(board.GP15)\np.switch_to_output(True)\np.value = False\np.deinit()", None),
+    ("p = digitalio.DigitalInOut(board.GP15)\np.switch_to_output(True)\np.switch_to_input()", "lets_go"),
+    ("p = digitalio.DigitalInOut(board.GP15)\np.switch_to_output(True, digitalio.DriveMode.OPEN_DRAIN)", "lets_go"),
+    ("import pwmio\np = pwmio.PWMOut(board.GP15, frequency=20000)\np.duty_cycle = 0", None),
+])
+def test_a_pico_2_must_not_be_left_to_hold_a_pin_down_by_itself(lines, rule):
+    """Its first edition has a fault, E9, and nurb can't see which edition it is."""
+    fails = lambda board: [f["rule"] for f in programs.check("main", {"main": f"import board\nimport digitalio\n{lines}\n"}, None, board) if f["severity"] == "fail"]  # noqa: E731
+    assert fails("raspberry_pi_pico2") == fails("raspberry_pi_pico2_w") == ([rule] if rule else [])
+    assert fails("raspberry_pi_pico") == []

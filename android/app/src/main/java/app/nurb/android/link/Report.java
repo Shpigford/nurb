@@ -29,7 +29,7 @@ public final class Report {
         try (Response answer = http.newBuilder().callTimeout(15, TimeUnit.SECONDS).build().newCall(request).execute()) {
             if (answer.code() == 429) throw new IOException("That is a lot of reports at once. Try again later.");
             if (!answer.isSuccessful()) throw new IOException(FAILED);
-        } catch (IOException e) { throw e.getMessage() != null && e.getMessage().startsWith("That is") ? e : new IOException(FAILED, e); }
+        } catch (IOException e) { throw e.getMessage() != null && e.getMessage().startsWith("That is") ? e : new IOException(FAILED); }
     }
     private static final String FAILED = "The report could not be sent. Check the internet connection, or write to hello@nurb.app.";
     private static String cut(String text, int most) { return text.length() <= most ? text : text.substring(0, most); }

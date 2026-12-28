@@ -19,6 +19,16 @@
 			remoteGlobalIDString = 4E5552420000000000000023;
 			remoteInfo = Share;
 		};
+		4E5552420000000000000030 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Notify.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		4E5552420000000000000031 = {isa = PBXFileSystemSynchronizedRootGroup; path = Notify; sourceTree = "<group>"; };
+		4E5552420000000000000032 = {isa = PBXBuildFile; fileRef = 4E5552420000000000000030; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		4E555242000000000000003A = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4E5552420000000000000002;
+			proxyType = 1;
+			remoteGlobalIDString = 4E5552420000000000000033;
+			remoteInfo = Notify;
+		};
 		4E5552420000000000000020 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Share.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		4E5552420000000000000021 = {isa = PBXFileSystemSynchronizedRootGroup; path = Share; sourceTree = "<group>"; };
 		4E5552420000000000000022 = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
@@ -35,6 +45,7 @@
 				4E5552420000000000000008,
 				4E5552420000000000000009,
 				4E5552420000000000000021,
+				4E5552420000000000000031,
 				4E5552420000000000000022,
 				4E555242000000000000000B,
 				4E555242000000000000000C,
@@ -56,6 +67,7 @@
 				4E5552420000000000000004,
 				4E5552420000000000000005,
 				4E5552420000000000000020,
+				4E5552420000000000000030,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -74,6 +86,7 @@
 			);
 			dependencies = (
 				4E555242000000000000002D,
+				4E555242000000000000003B,
 			);
 			fileSystemSynchronizedGroups = (
 				4E5552420000000000000008,
@@ -154,6 +167,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				4E555242000000000000002B,
+				4E5552420000000000000032,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -162,6 +176,93 @@
 			isa = PBXTargetDependency;
 			target = 4E5552420000000000000023;
 			targetProxy = 4E555242000000000000002C;
+		};
+		4E5552420000000000000033 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4E5552420000000000000034;
+			buildPhases = (
+				4E5552420000000000000037,
+				4E5552420000000000000038,
+				4E5552420000000000000039,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				4E5552420000000000000031,
+				4E5552420000000000000022,
+			);
+			name = Notify;
+			productName = Notify;
+			productReference = 4E5552420000000000000030;
+			productType = "com.apple.product-type.app-extension";
+		};
+		4E5552420000000000000037 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E5552420000000000000038 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E5552420000000000000039 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E555242000000000000003B = {
+			isa = PBXTargetDependency;
+			target = 4E5552420000000000000033;
+			targetProxy = 4E555242000000000000003A;
+		};
+		4E5552420000000000000035 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "";
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Configs/Share.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Configs/Notify-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = nurb;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NURB_BUNDLE_ID).notify";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Debug;
+		};
+		4E5552420000000000000036 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Configs/Share.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Configs/Notify-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = nurb;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NURB_BUNDLE_ID).notify";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Release;
+		};
+		4E5552420000000000000034 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4E5552420000000000000035,
+				4E5552420000000000000036,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
 		};
 		4E5552420000000000000002 = {
 			isa = PBXProject;
@@ -191,6 +292,7 @@
 				4E5552420000000000000003,
 				4E5552420000000000000012,
 				4E5552420000000000000023,
+				4E5552420000000000000033,
 			);
 		};
 		4E5552420000000000000011 = {

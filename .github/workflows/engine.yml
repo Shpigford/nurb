@@ -5,40 +5,74 @@ on:
     branches: [main]
     paths:
       - "engine/**"
+      - "desktop/src-tauri/src/acp/shut.sb"
       - "desktop/benchmarks/hardware/*.py"
       - "desktop/benchmarks/hardware/*.jsonl"
       - "packages/workbench/**"
       - ".github/workflows/engine.yml"
+  workflow_dispatch:
   pull_request:
+    types: [opened, reopened, synchronize, labeled, closed]
     paths:
       - "engine/**"
+      - "desktop/src-tauri/src/acp/shut.sb"
       - "desktop/benchmarks/hardware/*.py"
       - "desktop/benchmarks/hardware/*.jsonl"
       - "packages/workbench/**"
-      - ".github/workflows/engine.yml"
+      - ".github/**"
 
-# A new push to a pull request makes the run before it worthless.
+# Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
+# ref of a merged pull request is main.
 concurrency:
-  group: engine-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: engine-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The complete round is about 150 machine minutes. It runs on main, one at a time and always on the newest state: GitHub
+# lets the running one finish and keeps only the newest that waits. Our own pull requests run `quick`, or everything
+# with the label full-round. Other people's always run everything. All repositories of the owner share the machines,
+# so no round takes them all, and main's takes the fewest.
 jobs:
+  quick:
+    if: github.event.action != 'closed' && !(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - run: uv sync --locked --all-extras --dev
+        working-directory: engine
+
+      - name: Test what changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONUTF8: "1"
+        run: |
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')
+          tests=$(python3 .github/scripts/quick_tests.py <<<"$files")
+          echo "$tests"
+          cd engine && uv run pytest -q -n auto --dist worksteal $tests
+
   test:
-    # Windows runs the whole suite too: it has no build sandbox, and its paths, home
-    # folder and processes all differ. Gated tests say why in their skip reason.
-    runs-on: ${{ matrix.os }}
-    # The suite is about 28 CPU-minutes on a runner, so it is split by a hash of each
-    # test's id (tests/conftest.py). Public repos run parallel jobs for free. Windows
-    # runs it about 1.4x slower, so it gets eight shards to Linux's six.
+    if: &full github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
+    runs-on: ubuntu-latest
+    # A part takes 6 to 15 minutes. One that hangs would hold up main's next round for hours.
+    timeout-minutes: &limit 30
+    # The suite is split by a hash of each test's id (tests/conftest.py).
+    env:
+      SHARDS: 6
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'pull_request' && 6 || 3 }}
       matrix:
-        os: [ubuntu-latest, windows-2022]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
-        exclude:
-          - { os: ubuntu-latest, shard: 6 }
-          - { os: ubuntu-latest, shard: 7 }
-    steps:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps: &suite
       - uses: actions/checkout@v4
 
       - uses: astral-sh/setup-uv@v5
@@ -61,18 +95,37 @@ jobs:
       # The suite is CPU-bound OCCT builds and parallelizes almost perfectly: -n auto
       # cut it 3x on a laptop and the runner has four cores. worksteal keeps one slow
       # test from leaving the other workers idle at the end.
-      - run: uv run pytest -q -n auto --dist worksteal
+      # A test that takes ten minutes hangs. Its place in the code is printed, so the log names it.
+      - run: uv run pytest -q -n auto --dist worksteal -o faulthandler_timeout=600
         working-directory: engine
         env:
           PYTHONUTF8: "1"
-          NURB_TEST_SHARD: ${{ matrix.shard }}/${{ matrix.os == 'windows-2022' && 8 || 6 }}
+          NURB_TEST_SHARD: ${{ matrix.shard }}/${{ env.SHARDS }}
+
+  # Windows runs the whole suite too: it has no build sandbox, and its paths, home folder and
+  # processes all differ. Gated tests say why in their skip reason. It is about 1.4x slower.
+  windows:
+    if: *full
+    runs-on: windows-2022
+    timeout-minutes: *limit
+    env:
+      SHARDS: 8
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ github.event_name == 'pull_request' && 4 || 2 }}
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps: *suite
 
   # The build sandbox is macOS's own, and what a rule means can differ by version. So parts
   # are built inside it on every version there is a runner for.
   sandbox:
+    if: *full
     runs-on: ${{ matrix.os }}
+    timeout-minutes: *limit
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'pull_request' && 3 || 1 }}
       matrix:
         os: [macos-15-intel, macos-15, macos-26]
     steps:

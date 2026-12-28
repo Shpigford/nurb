@@ -4,10 +4,12 @@
 import { DurableObject } from "cloudflare:workers";
 import { DAY_BYTES, DAY_FRAMES, ROOM_PUSHES } from "./limits";
 import { alert, Push, reaches, type Alert, type PushEnv } from "./push";
+import { report, Reports, type ReportEnv } from "./reports";
+import { senders, taken, thing, Things, type Follow, type Sender, type ThingEnv } from "./things";
 
-export { Push };
+export { Push, Reports, Things };
 
-export interface Env extends PushEnv {
+export interface Env extends PushEnv, ReportEnv, ThingEnv {
   ROOM: DurableObjectNamespace<Room>;
   CODE: DurableObjectNamespace<Code>;
   PUSH: DurableObjectNamespace<Push>;
@@ -37,9 +39,14 @@ const refuse = (status: number, wait?: number) =>
 
 export default {
   async fetch(request: Request, env: Env) {
-    if (env.RELAY !== "on") return refuse(503, 3600);
     const path = new URL(request.url).pathname;
+    // A phone can take a yes back with everything else off.
+    if (env.RELAY !== "on" && !(path === "/v1/follow" && request.method === "DELETE")) return refuse(503, 3600);
     const ip = request.headers.get("CF-Connecting-IP") ?? "";
+    if (path === "/v1/report") return report(request, env);
+    if (path === "/v1/thing" || path === "/v1/follow") {
+      return thing(request, env, path, (room, join, asked) => env.ROOM.getByName(room).follow(join, asked));
+    }
     // A device that cannot scan the squares finds the computer by the six letters under them.
     if (path === "/v1/code") {
       const find = request.headers.get("X-Nurb-Code") ?? "";
@@ -74,6 +81,8 @@ export class Room extends DurableObject<Env> {
     pushes: 0,
   };
   private unsaved = 0;
+  /** One and the same, so what this says to it arrives in order. One that failed is no use any more. */
+  private things?: DurableObjectStub<Things>;
 
   async fetch(request: Request) {
     const hash = request.headers.get("X-Hash")!;
@@ -148,12 +157,50 @@ export class Room extends DurableObject<Env> {
     return this.ctx.storage.kv.get<Record<string, number>>("phones") ?? {};
   }
 
+  /** The phones that are paired, or null when this room is new or forgotten. */
+  phones() {
+    return this.ctx.storage.kv.get("phones") ? this.paired() : null;
+  }
+
+  private paired = () => Object.entries(this.allowed()).flatMap(([join, until]) => (until === 0 ? [join] : []));
+
+  private async asked<T>(room: string, ask: (things: DurableObjectStub<Things>) => Promise<T>): Promise<T | 502> {
+    this.things ??= this.env.THINGS_OF.getByName(room);
+    try {
+      return await ask(this.things);
+    } catch {
+      this.things = undefined;
+      return 502;
+    }
+  }
+
+  /** A phone's yes to a thing goes through here, because only the room knows its phones. */
+  async follow(join: string, asked: Follow): Promise<number> {
+    const room = this.ctx.storage.kv.get<string>("things");
+    if (!this.paired().includes(join)) return 403;
+    return room ? this.asked(room, (things) => things.follow(join, asked)) : 404;
+  }
+
+  private async senders(host: WebSocket, id: number, list: Sender[]) {
+    const { room } = host.deserializeAttachment() as { room: string };
+    if (list.length && taken(this.env)) this.ctx.storage.kv.put("things", room);
+    const failed = await this.asked(room, (things) => things.senders(room, list, this.paired()));
+    if (!list.length && !failed) this.ctx.storage.kv.delete("things");
+    tell(host, { t: "senders", id, status: failed ?? (taken(this.env) || !list.length ? 200 : 503) });
+  }
+
+  private async test(host: WebSocket, id: number, thing: string) {
+    const { room } = host.deserializeAttachment() as { room: string };
+    const answer = taken(this.env) ? await this.asked(room, (things) => things.sendTest(thing)) : 503;
+    tell(host, { t: "tested", id, ...(typeof answer === "number" ? { status: answer, phones: 0 } : answer) });
+  }
+
   private host() {
     return this.ctx.getWebSockets("host").find((socket) => socket.readyState === WebSocket.OPEN);
   }
 
   private control(host: WebSocket, text: string) {
-    let said: { t?: unknown; allow?: unknown; conn?: unknown; id?: unknown };
+    let said: { t?: unknown; allow?: unknown; conn?: unknown; id?: unknown; things?: unknown; thing?: unknown };
     try {
       said = JSON.parse(text) ?? {};
     } catch {
@@ -174,7 +221,16 @@ export class Room extends DurableObject<Env> {
       for (const socket of this.ctx.getWebSockets("phone")) {
         if (!((socket.deserializeAttachment() as Phone).join in allowed)) end(socket, 4003, "removed");
       }
-      tell(host, { t: "phones", push: reaches(this.env), printAlerts: true });
+      // Only a room with things has any phones to take off there.
+      const things = this.ctx.storage.kv.get<string>("things");
+      if (things) this.ctx.waitUntil(this.asked(things, (stub) => stub.phones(this.paired())));
+      tell(host, { t: "phones", push: reaches(this.env), printAlerts: true, ...(this.env.FCM_KEY && { android: true }), ...(taken(this.env) && { things: true }) });
+    } else if (said.t === "senders" && typeof said.id === "number") {
+      const list = senders(said.things);
+      if (!list) return end(host, 1008, "bad control");
+      this.ctx.waitUntil(this.senders(host, said.id, list));
+    } else if (said.t === "test" && typeof said.id === "number" && typeof said.thing === "string") {
+      this.ctx.waitUntil(this.test(host, said.id, said.thing));
     } else if (said.t === "drop" && typeof said.conn === "number") {
       for (const socket of this.ctx.getWebSockets(`conn:${said.conn}`)) end(socket, 4002, "dropped");
     } else if (said.t === "push" && typeof said.id === "number") {

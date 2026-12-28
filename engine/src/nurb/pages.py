@@ -22,10 +22,10 @@ import threading
 import time
 import urllib.parse
 
-from . import circuit, db, quotes
+from . import db, quotes
 
 MOST_BYTES = 40_000_000
-SECONDS = 20  # for all of it
+SECONDS = 60  # for all of it: a board's datasheet has 18 MB, and nobody waits for it
 MOVES = 5
 KEPT = {"ok": 30 * 86400, "closed": 86400}
 AGAIN = 600  # seconds, after no internet
@@ -213,7 +213,7 @@ def allow_project(conn, project_id):
 def looked(record, project_id):
     """{(link, quote): "found", "missing" or "closed"} for what is known, and asks for the rest in the background."""
     wanted = {(link, quote[0]) for kind in record["devices"].values() for _, link, *quote in kind["sources"] if quote and quotes.web(link)}
-    if not wanted or not circuit.on():
+    if not wanted:
         return {}
     allowed, out = None, {}
     for link, quote in wanted:
@@ -236,6 +236,19 @@ def looked(record, project_id):
             if _named(link) in allowed:
                 _want(link, project_id)
     return out
+
+
+def look(rows, seconds):
+    """The same for (link, quote) rows an agent on this computer just sent, waiting this long for the pages. What is missing from the answer nobody could look at."""
+    allow(" ".join(link for link, _ in rows))
+    record, ends = {"devices": {"it": {"sources": [("", *row) for row in rows]}}}, time.monotonic() + seconds
+    while True:
+        out = looked(record, "")
+        with _lock:
+            busy = any(link in _waiting for link, _ in rows)
+        if not busy or time.monotonic() > ends:
+            return looked(record, "") if not busy else out
+        time.sleep(0.1)
 
 
 def waiting(project_id):
@@ -273,7 +286,7 @@ def _work():
             _held_back[url] = time.monotonic() + AGAIN
         with _lock:
             projects = _waiting.pop(url, ())
-        for project_id in projects:
+        for project_id in filter(None, projects):
             db.changed("project", project_id, project_id)
 
 

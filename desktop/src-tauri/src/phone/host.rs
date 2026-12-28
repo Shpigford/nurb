@@ -18,6 +18,7 @@ use super::book::{b64, code_find, code_secret, hex, new_code, unb64, Book, Ident
 use super::channel::{Channel, Greeting, Heard, Key, Say, CHUNK};
 use super::chat::{self, Watching, Who};
 use super::ops::{self, reply, trouble, Id, Op, Sent, Size, Trouble};
+use super::things::{self, Things};
 use crate::turns::{Activity, Message, News, Project};
 
 pub type Later<T> = Pin<Box<dyn Future<Output = T> + Send>>;
@@ -169,6 +170,8 @@ pub struct State {
     pub code: Option<Code>,
     /// The code was used by this phone, so the screen can say so.
     pub joined: Option<String>,
+    /// What somebody made that sends messages, and which phones said yes to it.
+    pub things: Vec<things::Shown>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -243,6 +246,7 @@ struct Inner {
 
 pub struct Phones {
     desk: Arc<dyn Desk>,
+    pub things: Things,
     vault: Vault,
     /// New every launch, so a phone knows when the count of events began again.
     epoch: String,
@@ -275,6 +279,7 @@ impl Phones {
     pub fn new(desk: Arc<dyn Desk>, vault: Vault, dir: &Path) -> Arc<Self> {
         Arc::new(Self {
             desk,
+            things: Things::load(dir),
             vault,
             epoch: uuid::Uuid::new_v4().simple().to_string(),
             inner: Mutex::new(Inner {
@@ -309,9 +314,14 @@ impl Phones {
         self.alerted.notified().await;
     }
 
-    /// What the relay said it can alert.
-    pub fn reaches(&self, kinds: &Value) {
-        self.inner().reaches = serde_json::from_value(kinds.clone()).unwrap_or_default();
+    /// What the relay said it can alert. Android has a field of its own there, because an
+    /// older nurb would offer it to the phone and then refuse its token.
+    pub fn reaches(&self, said: &Value) {
+        let mut kinds: Vec<String> = serde_json::from_value(said["push"].clone()).unwrap_or_default();
+        if said["android"] == true {
+            kinds.push("android".into());
+        }
+        self.inner().reaches = kinds;
     }
 
     /// It was looking when it was said, so there is nothing to tell it.
@@ -376,7 +386,7 @@ impl Phones {
         self.alerted.notify_one();
     }
 
-    /// Apple no longer knows this phone by that name.
+    /// Apple or Google no longer knows this phone by that name.
     fn unreachable(&self, id: &str, token: &str) {
         let mut inner = self.inner();
         let Some(phone) = inner.book.phones.iter_mut().find(|phone| phone.id == id) else { return };
@@ -425,7 +435,9 @@ impl Phones {
 
     pub fn state(&self) -> State {
         let inner = self.inner();
+        let named = |id: &str| inner.book.phones.iter().find(|phone| phone.id == id).map(|phone| phone.name.clone());
         State {
+            things: self.things.shown(named),
             computer: self.desk.name(),
             link: inner.link,
             joined: inner.joined.clone(),
@@ -481,7 +493,7 @@ impl Phones {
     /// Whether there is anyone to be connected for.
     pub fn wanted(&self) -> bool {
         let inner = self.inner();
-        !inner.book.phones.is_empty() || inner.offer.is_some() || inner.book.owed
+        !inner.book.phones.is_empty() || inner.offer.is_some() || inner.book.owed || self.things.owed()
     }
 
     /// The relay has the list as it is now, so it knows of every removal.
@@ -542,6 +554,42 @@ impl Phones {
         }
     }
 
+    /// Puts something up for the phones to be asked about. Its id, and the list its board's program needs.
+    #[cfg_attr(not(debug_assertions), allow(dead_code))] // nothing on the page offers it yet
+    pub fn thing_offer(&self, offer: things::Offer) -> Result<(String, String), String> {
+        let made = self.things.offer(offer)?;
+        self.show();
+        Ok(made)
+    }
+
+    /// A new key for a thing's board. Worth trying the relay again for at once.
+    #[cfg_attr(not(debug_assertions), allow(dead_code))] // the window for somebody's Wi-Fi is not there yet
+    pub async fn thing_key(&self, id: &str) -> Result<things::Given, String> {
+        let room = hex(&self.identity()?.room());
+        let offline = self.inner().link != Link::Online;
+        if offline {
+            self.relist();
+        }
+        self.things.key(id, room, things::PATIENCE).await
+    }
+
+    /// Takes a thing off. The relay hears it now, or as soon as it can, also with no phone left.
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
+    pub fn thing_off(&self, id: &str) -> Result<(), String> {
+        let saved = self.things.off(id);
+        self.relist();
+        self.stir();
+        saved
+    }
+
+    /// The relay answered about the things.
+    pub fn answered(&self, said: &Value, at: u64) {
+        if self.things.answered(said, at) {
+            self.stir();
+            self.show();
+        }
+    }
+
     /// Forgets a phone. Its next frame is already refused when this returns; the relay
     /// then closes its connection and turns it away.
     pub fn remove(&self, id: &str) -> Result<(), String> {
@@ -555,6 +603,7 @@ impl Phones {
             inner.uploads.retain(|upload| upload.phone != id);
             inner.waiting.retain(|(phone, _)| phone != id);
             inner.alerts.retain(|alert| alert.phone != id);
+            self.things.forget(id);
             inner.book.save()
         };
         self.relist();
@@ -960,7 +1009,12 @@ impl Phones {
                 "seq": seq,
                 // Nothing is kept to replay yet, so a phone that missed any event reads again.
                 "reset": epoch != self.epoch || after != seq,
-                "ops": ops::OPS.iter().filter(|op| self.computer(phone) || !matches!(**op, "http" | "ws.open")).collect::<Vec<_>>(),
+                "ops": ops::OPS.iter().filter(|op| match **op {
+                    "http" | "ws.open" => self.computer(phone),
+                    // Only where the relay passes such messages on.
+                    "things.list" | "things.answer" => self.things.on(),
+                    _ => true,
+                }).collect::<Vec<_>>(),
                 // The ways a size can be measured that this engine takes, so a newer phone
                 // offers only those.
                 "how": ["calipers", "ruler", "camera", "lookup"],
@@ -1008,6 +1062,12 @@ impl Phones {
             Op::ScanBegin { scan, size, sha256 } => self.begin(phone, scan, size, sha256, UploadKind::Scan, None),
             Op::FileBegin { file, name, size, sha256 } => self.begin(phone, file, size, sha256, UploadKind::File, Some(name)),
             Op::Alerts { token, env } => self.set_alerts(phone, token, env),
+            Op::Things {} => Ok(self.things.list()),
+            Op::AnswerThing { thing, list, yes } => {
+                self.things.answer(phone, &thing, &list, yes);
+                self.show();
+                Ok(json!({}))
+            }
             Op::OpenPart { part } => self.open_part(&part).await,
             Op::File { part } => self.file(&part).await,
             Op::Review { part } => self.review(&part).await,
@@ -1073,7 +1133,7 @@ pub struct Out {
 pub enum Put {
     Frame(u32, Vec<u8>),
     Drop(u32),
-    /// An alert, for the relay to hand to Apple.
+    /// Something for the relay itself, like an alert to hand to Apple.
     Push(String),
 }
 
@@ -1087,6 +1147,7 @@ pub struct Line {
     pushed: HashMap<u32, (Alert, String)>,
     pushes: u32,
     pub print_alerts: Option<bool>,
+    pub android: Option<bool>,
 }
 
 impl Drop for Line {
@@ -1106,7 +1167,7 @@ impl Drop for Line {
 
 impl Line {
     pub fn new(phones: Arc<Phones>, identity: Identity, answers: mpsc::UnboundedSender<Out>) -> Self {
-        Self { phones, identity, conns: HashMap::new(), answers, pushed: HashMap::new(), pushes: 0, print_alerts: None }
+        Self { phones, identity, conns: HashMap::new(), answers, pushed: HashMap::new(), pushes: 0, print_alerts: None, android: None }
     }
 
     /// Sends the alerts that are waiting, except to a phone that shows that conversation. One
@@ -1116,9 +1177,13 @@ impl Line {
         let waiting = std::mem::take(&mut self.phones.inner().alerts);
         let mut out = Vec::new();
         for alert in waiting {
-            // Older relays close the socket on an unknown kind. Wait for this socket's greeting.
-            if alert.kind.starts_with("print_") && self.print_alerts != Some(true) {
-                if self.print_alerts.is_none() {
+            let to = self.phones.inner().book.phones.iter().find(|known| known.id == alert.phone).and_then(|phone| phone.alerts.clone());
+            let Some(to) = to else { continue };
+            // Older relays close the socket on a kind or a phone they don't know. Wait for this socket's greeting.
+            let print = if alert.kind.starts_with("print_") { self.print_alerts } else { Some(true) };
+            let android = if to.env == "android" { self.android } else { Some(true) };
+            if print != Some(true) || android != Some(true) {
+                if print.is_none() || android.is_none() {
                     self.phones.inner().alerts.push_back(alert);
                 }
                 continue;
@@ -1135,8 +1200,6 @@ impl Line {
                 self.phones.inner().alerts.push_back(alert);
                 continue;
             }
-            let to = self.phones.inner().book.phones.iter().find(|known| known.id == alert.phone).and_then(|phone| phone.alerts.clone());
-            let Some(to) = to else { continue };
             self.pushes += 1;
             let push = json!({ "t": "push", "id": self.pushes, "token": to.token, "env": to.env, "kind": alert.kind, "ref": ops::alert_ref(&alert.about) });
             self.pushed.insert(self.pushes, (alert, to.token));
@@ -1145,7 +1208,7 @@ impl Line {
         out
     }
 
-    /// What Apple said about one.
+    /// What Apple or Google said about one.
     pub fn pushed(&mut self, id: u32, status: u64) {
         let Some((alert, token)) = self.pushed.remove(&id) else { return };
         if status == 410 {

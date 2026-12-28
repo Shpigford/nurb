@@ -1,0 +1,12 @@
+#!/bin/sh
+# What people reported about a reply, newest first, or `delete 12` for one of them. The key is what REPORTS_KEY was set to, and is read from this Mac's Keychain.
+set -e
+key="${REPORTS_KEY:-$(security find-generic-password -s nurb-reports-key -w)}"
+at="${RELAY_URL:-https://relay.nurb.app}/v1/report"
+# Handed over on standard input and not the command line, where any program on this computer could read it.
+ask() { printf 'header = "Authorization: Bearer %s"\n' "$key" | curl -sSf -K - "$@"; }
+if [ "$1" = delete ]; then ask -X DELETE "$at?id=${2:?which number}"; echo "Deleted $2"; exit; fi
+ask "$at" | python3 -c 'import json, sys
+found = json.load(sys.stdin)
+for r in found: print("Number", r["id"], "on", r["day"], "\nWhat they said:", r["reason"] or "(nothing)", "\nThe reply:", r["reply"], "\n")
+print(len(found), "in the last 30 days" + (", and maybe older ones. Delete some to see them." if len(found) == 200 else ""))'

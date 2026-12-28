@@ -7,6 +7,7 @@ The Android app and the shared demo parts remain subject to the repository's [FS
 | [AndroidX Core](https://developer.android.com/jetpack/androidx/releases/core) | Android file sharing | Apache-2.0 |
 | [Kotlin](https://github.com/JetBrains/kotlin) | Application language and standard library | Apache-2.0 |
 | [OkHttp and Okio](https://github.com/square/okhttp) | TLS websocket transport | Apache-2.0 |
+| [Firebase Cloud Messaging](https://github.com/firebase/firebase-android-sdk) | Alerts | Apache-2.0 |
 | [Bouncy Castle](https://www.bouncycastle.org/licence.html) | X25519 and ChaCha20-Poly1305 primitives for Noise | MIT |
 | [Instrument Sans](https://github.com/Instrument/instrument-sans) | App typeface | SIL Open Font License 1.1 |
 
@@ -14,7 +15,7 @@ Instrument Sans's complete license is packaged at `assets/fonts/OFL.txt`. The re
 
 ## Apache License 2.0
 
-AndroidX, Kotlin, OkHttp and Okio use this license.
+AndroidX, Kotlin, OkHttp, Okio and Firebase use this license.
 
 ```text
 Apache License

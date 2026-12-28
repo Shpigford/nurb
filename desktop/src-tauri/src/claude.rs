@@ -431,8 +431,8 @@ fn assistant_block(block: &Value) -> Option<ChatEvent> {
             Some(ChatEvent::ToolCall {
                 id: string_of(block, "id")?,
                 part_write: crate::acp::PartWrite::from_input(Some(&title), input),
+                kind: if LOOKS_UP.split(',').any(|tool| tool == title) { "fetch" } else { "nurb" }.into(),
                 title,
-                kind: "nurb".into(),
                 status: "in_progress".into(),
                 input: input.and_then(|input| capped(input.to_string())),
                 output: None,
@@ -480,8 +480,13 @@ fn result_text(content: Option<&Value>) -> String {
     }
 }
 
-/// The argv after the binary. The tool switches are the whole security story:
-/// every built-in tool off, only the nurb MCP server allowed.
+/// Of Claude's own tools it gets the two that look things up: a search, and reading one public page. A board nobody
+/// at nurb has heard of is only known on its maker's page.
+const LOOKS_UP: &str = "WebSearch,WebFetch";
+
+/// The argv after the binary. The tool switches are the whole security story: every built-in tool that reaches this
+/// computer stays off, the terminal and files above all, and only the nurb MCP server and the web are allowed. The page
+/// reader refuses localhost and speaks only https, so it can't read the engine beside the tools.
 pub(crate) fn spawn_args(
     mcp_url: &str,
     token: &str,
@@ -521,7 +526,7 @@ pub(crate) fn spawn_args(
     .collect();
     args.push(mcp.to_string());
     args.extend(
-        ["--tools", "", "--allowedTools", "mcp__nurb__*"]
+        ["--tools", LOOKS_UP, "--allowedTools", &format!("mcp__nurb__*,{LOOKS_UP}")]
             .iter()
             .map(|arg| (*arg).to_string()),
     );
@@ -544,15 +549,15 @@ pub(crate) fn spawn_args(
     args.push(session.to_string());
     args.push("--append-system-prompt".into());
     if project_id == crate::turns::LIBRARY {
-        args.push(format!("{}{}{}{}", crate::acp::LIBRARY_CONTEXT, crate::acp::first_word(), crate::acp::SMALL_CHANGE, crate::acp::IN_CHAT));
+        args.push(format!("{}{}{}{}{}{}", crate::acp::LIBRARY_CONTEXT, crate::acp::FIRST_WORD, crate::acp::SMALL_CHANGE, crate::acp::LOOK_UP, crate::acp::IN_CHAT, sandbox::OPENS_NOTHING));
         return args;
     }
     args.push(format!(
         "You are inside the nurb desktop app, working on nurb project_id \"{project_id}\". \
-         Everything goes through the nurb tools; there are no files to edit. \
+         Everything about the design goes through the nurb tools; there are no files to edit. \
          Call read_guide once before writing or redesigning a part. \
-         The user is a hobbyist who makes things with the tools on their list: plain words, no code and no file names unless asked.{}{}{}",
-        crate::acp::first_word(), crate::acp::SMALL_CHANGE, crate::acp::IN_CHAT
+         The user is a hobbyist who makes things with the tools on their list: plain words, no code and no file names unless asked.{}{}{}{}{}",
+        crate::acp::FIRST_WORD, crate::acp::SMALL_CHANGE, crate::acp::LOOK_UP, crate::acp::IN_CHAT, sandbox::OPENS_NOTHING
     ));
     args
 }
@@ -1110,7 +1115,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tools_are_the_nurb_server_and_nothing_else() {
+    fn the_tools_are_the_nurb_server_and_looking_things_up() {
         let args = spawn_args("http://127.0.0.1:7373", "secret", "box", Some("opus"), Some("high"), false, "sid", false);
         let library = spawn_args("http://x", "t", crate::turns::LIBRARY, None, None, false, "sid", false).join(" ");
         assert!(library.contains(&format!("/mcp?library={}", crate::turns::library_origin())));
@@ -1119,7 +1124,7 @@ mod tests {
         assert!(joined.contains("--strict-mcp-config"));
         assert!(joined.contains("http://127.0.0.1:7373/mcp"));
         assert!(joined.contains("Bearer secret"));
-        assert!(joined.contains("--allowedTools mcp__nurb__*"));
+        assert!(joined.contains("--tools WebSearch,WebFetch --allowedTools mcp__nurb__*,WebSearch,WebFetch "));
         assert!(joined.contains("--model opus"));
         assert!(joined.contains("project_id \"box\""));
         assert!(joined.contains("--session-id sid"));

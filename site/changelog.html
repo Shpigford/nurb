@@ -38,6 +38,10 @@
   .release li > span b { font: 700 17px/26px var(--display); letter-spacing: -.01em; color: var(--ink); }
   .release li > span code { font: 500 14px var(--mono); color: var(--ink); }
   .release li > span a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+  /* A release with one big thing in it opens with that thing. */
+  .open { position: relative; display: block; max-width: 760px; height: 380px; margin-bottom: 32px; overflow: hidden; border-radius: 12px; background: var(--stage); }
+  .open img { position: absolute; right: 24px; bottom: 24px; width: auto; height: 332px; }
+  .open span { position: absolute; left: 32px; top: 30px; width: 320px; font: 700 48px/50px var(--display); letter-spacing: -.03em; color: var(--ink); }
   @media (max-width: 900px) {
     .page-head .intro { padding: 40px 0 40px; }
     .page-head h1 { font-size: 46px; line-height: 48px; }
@@ -46,6 +50,7 @@
     .release { flex-direction: column; gap: 20px; padding: 36px 0; }
     .release .meta { width: auto; flex-direction: row; align-items: baseline; gap: 12px; }
     .release .ver { font-size: 24px; }
+    .open { height: 370px; } .open img { right: 14px; bottom: 14px; height: 252px; } .open span { left: 20px; top: 20px; width: 280px; font-size: 36px; line-height: 39px; }
     .release li { grid-template-columns: 1fr; gap: 8px; }
     .release li > .tag { margin-top: 0; }
   }
@@ -81,6 +86,38 @@
       <li><b class="tag new">new</b><span><b>nurb for Android.</b> Ask for a part from your phone or tablet, turn it around in 3D, and answer when a size matters. nurb on your computer does the designing. <a href="/android">Get it on Google Play</a>.</span></li>
       <li><b class="tag new">new</b><span><b>Write without a connection.</b> Your message and its photos wait on the phone, and go out when your computer is back.</span></li>
     </ul>
+  </article>
+  <article class="release" id="v1.47.1">
+    <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.47.1</span><time datetime="2026-12-28">December 28, 2026</time></div>
+    <ul>
+      <li><b class="tag">improved</b><span><b>Order once.</b> The first shopping list now says to wait with the screws, because the design decides their size and number. The chat and the list give you the same total.</span></li>
+      <li><b class="tag">improved</b><span><b>Every wire is in the picture.</b> You see all the wires in the box, in your older designs too. If cable is left over, Assemble tells you how much and where to lay it in a loop.</span></li>
+      <li><b class="tag">improved</b><span><b>Pictures closer to the real thing.</b> Lights shine on the side that has them, names stand the right way up, and you see as many screws as you need, up to four.</span></li>
+      <li><b class="tag">improved</b><span><b>The right nurb for your Mac.</b> Took the Intel download for a Mac with an Apple chip? nurb tells you before it sets anything up, and gets you the right one. If you already run the Intel nurb 1.47.0 there, this update brings the right one.</span></li>
+      <li><b class="tag">fixed</b><span>Setting up the Intel nurb on a Mac with an Apple chip could stop at the AI assistant, and Try again didn’t help.</span></li>
+      <li><b class="tag">fixed</b><span>If the internet drops while nurb sets itself up, it goes on by itself when you’re back online.</span></li>
+    </ul>
+  </article>
+  <article class="release" id="v1.47.0">
+    <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.47.0</span><time datetime="2026-12-28">December 28, 2026</time></div>
+    <div>
+    <a class="open" href="/electronics"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/basil-left-dark.webp"><img src="/pictures/basil-left.webp" width="1441" height="1416" alt="A basil in a pot, a glass of water and a smiling yellow box that waters it"></picture><span>Your basil can water itself.</span></a>
+    <ul>
+      <li><b class="tag new">new</b><span><b>Make things that do something.</b> Say “I want my basil to water itself”. nurb shows you what to buy, designs the case, draws every wire and writes the code. Nothing to solder.</span></li>
+      <li><b class="tag new">new</b><span><b>It doesn’t stop at plants.</b> A fox that guards the cookie jar. A desk buddy that notices you’ve been sitting too long. A counter for how often the dog really barked. Sensors, lights, beepers, small motors and a little screen, by name, with the parts that go with them.</span></li>
+      <li><b class="tag new">new</b><span><b>One wire at a time.</b> Assemble shows each wire in its own picture, with the names printed on your board. Boards get screwed in while a screwdriver still reaches them. And before the pump gets its turn, nurb asks the soil sensor whether its wires are right.</span></li>
+      <li><b class="tag new">new</b><span><b>The code goes on with one button.</b> Then you watch it live: how dry the soil is, and when the basil had its last drink. Too much water? Say “Make it water less.”</span></li>
+      <li><b class="tag new">new</b><span><b>A pretend week before the real one.</b> When there’s a pump, nurb plays the code through a whole week first: with a loose wire, an empty glass and a power cut.</span></li>
+      <li><b class="tag new">new</b><span><b>Which board to buy:</b> a Raspberry Pi Pico H or WH, the ones with their pins already on, or an Adafruit CLUE. The Pico 2 doesn’t work with nurb yet. Your thing beeps, glows, moves or shows words right where it stands. Nothing goes over Wi-Fi yet.</span></li>
+      <li><b class="tag">improved</b><span><b>Room for the purge tower.</b> Printing in several colors? nurb keeps a spot on the plate for the tower, so it no longer lands on a part. You see where it stands before you print.</span></li>
+      <li><b class="tag">improved</b><span><b>No more bare walls.</b> nurb opens a design from the side where you can see it, even when it was drawn facing the other way.</span></li>
+      <li><b class="tag">improved</b><span><b>Older assemblies get the new checks.</b> Open one, and nurb looks at it again by itself.</span></li>
+      <li><b class="tag">improved</b><span><b>The right nurb for your Mac.</b> If your Mac has an Apple chip and still runs the Intel nurb, it moves to the right one by itself, with the update after this one.</span></li>
+      <li><b class="tag">improved</b><span>Adding a part somebody shared asks you once, not twice.</span></li>
+      <li><b class="tag">fixed</b><span>Making two PDFs at the same moment, like a cut list and the building steps, could close nurb. Now they take turns.</span></li>
+      <li><b class="tag">fixed</b><span>If Bambu Studio waits for an answer nobody can see, nurb on a Mac tells you, and you don’t wait for minutes.</span></li>
+    </ul>
+    </div>
   </article>
   <article class="release" id="v1.46.0">
     <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.46.0</span><time datetime="2026-12-27">December 27, 2026</time></div>
@@ -1191,10 +1228,11 @@
     <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="72" height="20" alt="nurb" loading="lazy"></picture></a>
     <nav aria-label="More">
       <a href="/changelog">What’s new</a>
+      <a href="/ios">iPhone and iPad</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
       <a href="/privacy">Privacy</a>
     </nav>
-    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>This one was left over.</p>
+    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>One screw left over. There always is.</p>
   </div>
 </footer>
 

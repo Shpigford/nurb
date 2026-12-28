@@ -8,6 +8,7 @@ import importlib.util
 import pathlib
 import sys
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import trimesh
@@ -1027,7 +1028,21 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
     return [solid for _, solid in placed]
 
 
-def plates(pieces, bed=(256.0, 256.0, 256.0), gap=5.0, split=False, front=0.0):
+class _Box:
+    """A solid's box in plain numbers, because the rows ask for it over and over."""
+
+    def __init__(self, box):
+        self.min, self.size = SimpleNamespace(X=box.min.X, Y=box.min.Y, Z=box.min.Z), SimpleNamespace(X=box.size.X, Y=box.size.Y)
+
+
+class Plate(list):
+    """What lies on one plate, [(key, solid), ...], and the tower beside it."""
+
+    tower = None  # (x0, y0, x1, y1, height) of the tower a slicer purges into, from the bed's middle
+    crowded = False  # it needs one and there is no room
+
+
+def plates(pieces, bed=(256.0, 256.0, 256.0), gap=5.0, split=False, front=0.0, purging=None):
     """`pieces`, (key, solid) pairs, laid out flat: [[(key, moved solid), ...], ...].
 
     Rows run along X in the order given and wrap at the bed's width; each plate is
@@ -1039,28 +1054,45 @@ def plates(pieces, bed=(256.0, 256.0, 256.0), gap=5.0, split=False, front=0.0):
 
     `front` is a band along the bed's front edge (-Y) the rows leave empty, where the
     printer draws its start lines, so a plate here is one plate in the slicer too.
+
+    `purging(solids)` says what the tower for a plate of these takes: (the `nest.Bed` without its
+    place, the tower as `Plate` has it), or None when they print in one filament. The rows go
+    around it, and what has no room beside it starts the next plate.
     """
     from build123d import Pos
 
     from .color import moved as carried
 
+    boxed = [(key, solid, _Box(solid.bounding_box())) for key, solid in pieces]
     room = bed[1] - front
-    layout, x, y, row = [[]], 0.0, 0.0, 0.0
-    for key, solid in pieces:
-        box = solid.bounding_box()
-        if x and x + box.size.X > bed[0]:
-            x, y, row = 0.0, y + row + gap, 0.0
-        if split and y and y + box.size.Y > room:
-            layout.append([])
-            x, y, row = 0.0, 0.0, 0.0
-        layout[-1].append((key, solid, box, x, y))
-        x += box.size.X + gap
-        row = max(row, box.size.Y)
+    if purging is None or not boxed:
+        groups = [([(*piece, x, y) for piece, x, y in plate], None) for plate in _rows(boxed, bed[0], room, gap, split)]
+    else:
+        groups, group = [], []
+
+        def close():
+            beside = purging([solid for _, solid, _ in group])
+            laid = _beside_tower(group, beside[0], gap, front - bed[1] / 2, not split) if beside else None
+            groups.append(([(*piece, x, y) for piece, x, y in laid or _rows(group, bed[0], room, gap, False)[0]], (laid, beside)))
+
+        for piece in boxed:
+            if split and group:
+                beside = purging([solid for _, solid, _ in [*group, piece]])
+                if not (_beside_tower([*group, piece], beside[0], gap, front - bed[1] / 2, False) if beside else len(_rows([*group, piece], bed[0], room, gap, True)) == 1):
+                    close()
+                    group = []
+            group.append(piece)
+        close()
     out = []
-    for placed in layout:
+    for placed, purged in groups:
+        plate = Plate()
+        laid, beside = purged or (None, None)
+        plate.tower, plate.crowded = beside[1] if laid else None, bool(beside) and not laid
         width = max((px + box.size.X for _, _, box, px, _ in placed), default=0.0)
         depth = max((py + box.size.Y for _, _, box, _, py in placed), default=0.0)
-        if depth <= room:
+        if laid:
+            across, begin = 0.0, 0.0  # around the tower they are where they are
+        elif depth <= room:
             begin = (front - depth) / 2
         elif depth <= bed[1] and all(py == 0 for *_, py in placed):
             # One row deeper than the band leaves but no deeper than the bed still fits:
@@ -1071,11 +1103,61 @@ def plates(pieces, bed=(256.0, 256.0, 256.0), gap=5.0, split=False, front=0.0):
             # A set deeper than the bed starts at the band, so the rows that do not
             # fit are the last ones rather than half at each end.
             begin = front - bed[1] / 2
-        out.append([
-            (key, carried(solid, Pos(px - box.min.X - width / 2, py - box.min.Y + begin, -box.min.Z)))
+        if not laid:
+            across = -width / 2
+        plate += [
+            (key, carried(solid, Pos(px - box.min.X + across, py - box.min.Y + begin, -box.min.Z)))
             for key, solid, box, px, py in placed
-        ])
+        ]
+        out.append(plate)
     return out
+
+
+def _rows(pieces, wide, deep, gap, split):
+    """[[(piece, x, y), ...], ...], from 0, 0, the pieces being (key, solid, box)."""
+    layout, x, y, row = [[]], 0.0, 0.0, 0.0
+    for piece in pieces:
+        size = piece[2].size
+        if x and x + size.X > wide:
+            x, y, row = 0.0, y + row + gap, 0.0
+        if split and y and y + size.Y > deep:
+            layout.append([])
+            x, y, row = 0.0, 0.0, 0.0
+        layout[-1].append((piece, x, y))
+        x += size.X + gap
+        row = max(row, size.Y)
+    return layout
+
+
+def _beside_tower(pieces, bed, gap, front, over):
+    """[(piece, x, y), ...] in rows from the front, clear of the tower's corner at the back left, or None
+    when they do not all fit. `over` lets them run on past the back."""
+    x0, y0, x1, y1 = bed.room
+    _, tower, beside, _ = bed.corners[-1]
+    y0 = max(y0, front)
+    out, x, y, row = [], x0, y0, 0.0
+    for piece in pieces:
+        w, d = piece[2].size.X, piece[2].size.Y
+        for again in (False, True):
+            at = max(x, beside) if y + d > tower + 1e-6 else x
+            if at + w <= x1 + 1e-6:
+                break
+            if again or x == x0:
+                if not over:
+                    return None
+                break
+            x, y, row = x0, y + row + gap, 0.0
+        if not over and y + d > y1 + 1e-6:
+            return None
+        out.append((piece, at, y))
+        x, row = at + w + gap, max(row, d)
+    # In the middle, as far as the tower lets them.
+    right = max(x1 - max(at + p[2].size.X for p, at, _ in out), 0.0) / 2
+    back = max(y1 - max(at + p[2].size.Y for p, _, at in out), 0.0) / 2
+    for dx, dy in ((right, back), (right, 0.0), (0.0, back), (0.0, 0.0)):
+        if all(ax + dx >= beside - 1e-6 or ay + dy + p[2].size.Y <= tower + 1e-6 for p, ax, ay in out):
+            break
+    return [(p, ax + dx, ay + dy) for p, ax, ay in out]
 
 
 def on_plate(solid, bed):

@@ -44,15 +44,33 @@ cd android
 #### Blockers
 
 ### Phase 2: What the iPhone app has that this one does not
-**Status:** Not started
+**Status:** Partly done in 1.0.0
 
-- Push notifications when a part is ready.
-- Scanning an object and measuring with the camera.
-- Editing and deleting a waiting message.
-- A tablet layout with the conversation beside the model.
+Done: editing and deleting a waiting message, messages that wait for the computer, the six-letter code, and a tablet layout with the conversation beside the model.
+
+Alerts are built and wait for their release, see Phase 4. Left, for after the public version: pointing at a spot on the part, scanning an object and measuring with the camera.
+
+### Phase 4: Alerts
+**Status:** Built and tried through Google itself, not released. It waits for the versions of the computer and the relay that go with it, the privacy page and Google's answer to the application
+
+The phone hears when a part is ready or needs an answer, when a print finished or stopped, and what something a person made has to say. `relay/PROTOCOL.md` has the contract, under Alerts and Things somebody made.
+
+- **Google hears of a phone only after its person asked for alerts.** Firebase's own start is off in the manifest, there is no Analytics, and `Alerts.refresh` registers after the yes. What Google carries is a kind and scrambled numbers. The words are written on the phone, in `alerts/Alerts.kt` and `alerts/Things.kt`.
+- **`res/values/firebase.xml` holds the four public numbers of the Firebase project.** They are in every copy of the app anyway, and can't send anything. Without that file the app offers no alerts. Google's Gradle plugin isn't used. The API key among them opens two services, Firebase Installations and FCM Registration, and only for `app.nurb.android` signed with one of three keys: Google Play's, the upload key and the release Mac's debug key. **A build signed with any other key gets no alerts, and says so nowhere.** Another debug key goes into the key's Android apps in Google's console, as its SHA-1. The same package name with `.fresh` isn't among them.
+- **What may send** is the service account `nurb-relay-alerts`. Its own role, "Send alerts only", has the single permission `cloudmessaging.messages.create`. Its key exists only as the relay's secret `FCM_KEY`: the pair was made in memory and Google got the public half. A new one is made the same way, never with Google's download.
+- **Google takes alerts for a deleted id for a while**, so a phone that left its computer drops what still comes, until it is paired again.
+- **A yes to a thing goes from the phone to the relay itself**, with a key only the phone has, and taking it back works without the computer. Without internet it counts on the phone at once, and the relay hears of it when nurb is opened again.
+
+#### Evidence
+- On an Android 15 emulator, against the real relay code on this computer, with small programs in place of the computer, the board and Google: all of it in light and dark, with the largest text, with the app closed, and without a connection. 64 unit tests pass.
+- On 2026-12-28 through Google itself, from a local relay with the real key to the same emulator: a finished print, a stopped one, a thing's sentence and a test, each within about 2 seconds, also with the app closed and in the shrunk release build.
+- Not tried: a real phone, a real board, a real print.
+
+#### Testing it without Google
+A debug build takes `--es relay ws://127.0.0.1:<port> --es stand_in <22 letters>` with `am start`, after `adb reverse`, and keeps both. Then `adb shell am broadcast -f 32 -n app.nurb.android/.TestAlerts --es kind print_finished --es ref <32 hex>` is a message from Google. The relay takes `FCM_URL` for a stand-in on its side.
 
 ### Phase 3: Release
-**Status:** In progress. Version 0.1.4 (5) went to the closed testing track on 2026-12-23, with its notes and pictures, and is in Google's review. Testers have 0.1.3 (4) until it passes
+**Status:** In progress. Testers have 1.0.0 (6) since 2026-12-27, and the application for production went to Google on 2026-12-28. Google usually answers within 7 days. The same build is meant to become the public version
 
 #### Tasks completed
 - `android/bin/release` builds the signed bundle for Play and an APK from the same build. The upload key is `~/.android/nurb-upload.jks` on the release machine, never in the repo, and its password is the Keychain item `nurb-android-upload`. Play App Signing holds the key that signs what people install.
@@ -66,16 +84,21 @@ cd android
 - A release build paired with a real Mac, loaded the library and drew a part.
 
 #### Left
-- A feature graphic (1024 x 500).
-- A `/release-android` skill, like `/release-ios`, once there is a Play account to upload to.
+- Done on 2026-12-28: the service that takes reports about a reply (#1008) runs, and 1.0.0 shows Report under each reply by itself. `relay/README.md` says how to read them and how to turn them off.
+- Google's answer to the application, then the owner's OK for the public version. The new texts for the public store page (`android/Play/listing.toml`) go up with it. `android/bin/play status` shows that they differ until then.
+- Data safety names public links, Google's code scanner and, since 2026-12-28, reports as "Messages: Other in-app messages". That last change is in Google's review.
+
+#### What 1.0.0 fixed
+- A part came one 65 KB piece at a time with 95 seconds in all, so a 5 MB project never opened. Eight pieces are on the way at once now, as the protocol allows. On a busy Mac the same project took 4 to 17 seconds.
+- The app asked for a pairing link that the computer no longer shows. It takes the six-letter code.
+- Without a connection Send was gray and nothing said why. A message waits on the phone, survives a restart and goes out by itself, with its photos and files.
+- Before Android 10 a `SurfaceView` erases everything it may draw on, so the 3D view is clipped. Without that, a black bar covers the part's name.
+- The colors are those of the library's pictures (`raster.py`), not the desktop's old light. The iPhone app still has the old light.
+
+#### Testing it without a phone
+An emulator without a window (`-no-window -gpu host`) runs everything but the code scanner. Pair it with a debug build of the desktop app that has its own `HOME`, `XDG_CONFIG_HOME` and `NURB_DESKTOP_DATA`: `phones_offer` and `phones_state` through the test hook give the code and the link, and `ios/bin/stub-claude` stands in for the AI. Set `ANDROID_SERIAL` to the emulator, or Gradle may install on a phone that is plugged in.
 
 #### Releasing a version
-0.1.4 (5) needs nurb 1.43 on the computer for most of what is new. It signs replies nurb instead of the model, as the computer does (`SPEAKER` in `PartScreen.kt`); the model keeps its name in the question before the first send and in its own errors. Tapping the line under a part's model also shows its hardware, or what to cut, order and buy. Its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. The next version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
+1.0.0 (6) needs nurb 1.43 on the computer for most things, and works with 1.46.0 and with the electronics projects on main. Its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. The next version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
 
-1. On the merged main, with nothing uncommitted: `cd android && ./gradlew testDebugUnitTest lintDebug`, then `ANDROID_SERIAL=<device> ./gradlew connectedDebugAndroidTest -Pfresh`.
-2. To try the release build on a phone first: `bin/release -Pfresh`, then `adb install -r app/build/outputs/apk/release/app-release.apk`. It installs beside the copy from Play.
-3. `bin/release`, always after any `-Pfresh` build, which writes to the same file. It needs the upload key and its Keychain password, and writes `app/build/outputs/bundle/release/app-release.aab`.
-4. Check that the bundle is the real one: `unzip -p app/build/outputs/bundle/release/app-release.aab base/manifest/AndroidManifest.xml | strings | grep app.nurb.android` must not say `app.nurb.android.fresh`.
-5. In Play Console, open nurb, then Test and release, Testing, Closed testing, Manage track on the current track, Create new release. Upload the bundle. It has to read 5 (0.1.4).
-6. Paste `android/Play/whats_new.txt` between the `<en-US>` tags, then Next, and Save and publish. Google reviews it before testers get it.
-7. For new pictures, open Grow users, Store presence, Main store listing, and replace the phone screenshots with the four in `android/Play`, in the order of their names. The title and both descriptions on that page are kept in `android/Play/listing.toml`.
+The `/release-android` skill has the steps, and `android/bin/play` talks to Google: `status` changes nothing, and the others send only with `--send`.

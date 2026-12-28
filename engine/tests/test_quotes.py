@@ -26,7 +26,7 @@ def test_the_same_words_and_numbers(quote, page, stands):
     ("1.2V/1.8V/ 3.3V", {"1.2 V", "1.8 V", "3.3 V"}), ("4 pins, 5 V", {"5 V"}), ("pin 3V3 and 2 more", set()), ("from -3 V", {"-3 V"}), ("a 10K pull-up", {"10000 ohms"}), ("2 x 1.5V", {"1.5 V"}),
 ])
 def test_numbers_and_the_range_they_are_in(text, found):
-    assert {quotes._show(number) for number in quotes.numbers(text)} == found
+    assert {quotes.show(number) for number in quotes.numbers(text)} == found
 
 
 def said(sources, unsure=(), looked=None):
@@ -53,6 +53,7 @@ def test_what_the_page_answered():
     assert said(source, looked={(PAGE, QUOTE): "found"})[0] == []
     assert said(source, looked={(PAGE, QUOTE): "missing"})[0] == [("fail", "not_in_source")]
     assert said(source, looked={(PAGE, QUOTE): "closed"})[0] == [("warn", "source_closed")]
+    assert said(source * 3, looked={(PAGE, QUOTE): "closed"})[0] == [("warn", "source_closed")], "said once for each page"
 
 
 @pytest.mark.parametrize("quote, why", [("5 V", "too short"), ("x" * 500, "at most"), ("", "where its numbers"), (7, "where its numbers")])

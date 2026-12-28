@@ -18,46 +18,11 @@ import sys
 import time
 from dataclasses import dataclass
 
+from .board_book import BOARDS
+
 MOST_BYTES = 64 * 1024 * 1024
 MOST_LOADER = 136 * 1024 * 1024  # a Pico's loader says that it has 128 MB
 OLDEST = (10, 0, 0)  # the CircuitPython nurb's code is written for
-
-# What nurb knows how to update. Every other board with CircuitPython on it is found by its files alone.
-# What nurb knows of each board. Every other one with CircuitPython on it is found by its files alone.
-_PICO = {
-    "sketch": ((0x2E8A, 0x0005), (0x2E8A, 0x000A), (0x2E8A, 0xF00A)),  # with MicroPython, or a program made with the maker's tools or Arduino
-    "loader": (0x2E8A, 0x0003),
-    "loader_id": "RPI-RP2",
-    "label": "RPI-RP2",
-    "bytes": 128 * 1024 * 1024,  # what the boot program in the chip says of its made-up drive
-    "watchdog": "RESET",  # it has no other mode, and stopping the program switches it off
-    "to_loader": "Unplug the {}. Hold the white button on it down, plug it in again, then let go.",
-    "to_safe": "Unplug the {} and plug it in again. Press its white button once, within a second. Then try again.",
-    "loses": True,  # its loader gives no copy of the program that is on it
-}
-BOARDS = {
-    "clue_nrf52840_express": {
-        "name": "CLUE",
-        "runs": (0x239A, 0x8072),
-        "sketch": ((0x239A, 0x8071),),  # with a program from Arduino on it, as it leaves the factory
-        "loader": (0x239A, 0x0071),
-        "loader_id": "nRF52840-CLUE-revA",
-        "watchdog": "RAISE",  # RESET can never be switched off there
-        "held_low": ("board.P0", "board.P1", "board.P2"),  # resistors pull these to 0 V, so one with nothing on it reads 0
-        "to_loader": "Press the small button on the back of the {} twice, quickly.",
-        "to_safe": "Press the small button on the back of the {}. When the light blinks yellow, press it once more. Then try again.",
-    },
-    # The same pins as a Pico W, and a design for the one runs on the other.
-    "raspberry_pi_pico": {"name": "Pico", "runs": (0x239A, 0x80F4), "also": ("raspberry_pi_pico_w",), **_PICO},
-    "raspberry_pi_pico_w": {"name": "Pico W", "runs": (0x239A, 0x8120), **_PICO, "sketch": ()},
-    **{
-        kind: {
-            "name": name, "runs": runs, "sketch": (), "loader": (0x2E8A, 0x000F), "loader_id": "RP2350", "label": "RP2350", "bytes": 128 * 1024 * 1024, "watchdog": "RESET",
-            "why_not": "Some of them have a fault that can switch a motor on by itself while they start, so nurb doesn't use them yet.",
-        }
-        for kind, name, runs in (("raspberry_pi_pico2", "Pico 2", (0x2E8A, 0x000B)), ("raspberry_pi_pico2_w", "Pico 2 W", (0x239A, 0x8162)))
-    },
-}
 
 
 class Trouble(Exception):
@@ -74,6 +39,7 @@ class Port:
     usb: tuple  # (vendor, product)
     serial: str
     product: str = ""
+    still: bool = False  # opened without moving the lines that restart a board (board_which.py)
 
 
 @dataclass(frozen=True)
@@ -112,7 +78,7 @@ def fits(kind, board):
 
 def same_loader(kind, found):
     """Whether a board in its loader can be the kind that is meant: a Pico and a Pico W look the same there."""
-    return found.mode == "loader" and found.board in BOARDS and kind in BOARDS and BOARDS[found.board]["loader"] == BOARDS[kind]["loader"]
+    return found.mode == "loader" and found.board in BOARDS and kind in BOARDS and all(BOARDS[found.board].get(key) == BOARDS[kind].get(key) for key in ("loader", "loader_id"))
 
 
 def by_hand(board, what):
@@ -232,13 +198,13 @@ def about(drive):
             version = _number(text, r"CircuitPython (\d+)\.(\d+)\.(\d+)")
             return {"mode": "python", "board": board[1], "version": version, "uid": uid[1].upper() if uid else None}
     if text := _start_of(drive, "INFO_UF2.TXT"):
-        # A loader's drive is made up as it is read, and holds these three. A stick with more on it is somebody's own.
-        if {n.upper() for n in os.listdir(drive) if not n.startswith(".")} - {"INFO_UF2.TXT", "INDEX.HTM", "CURRENT.UF2", "SYSTEM VOLUME INFORMATION"}:
+        # A loader's drive is made up as it is read, and holds these, on some boards with a picture. A stick with more on it is somebody's own.
+        if {n.upper() for n in os.listdir(drive) if not n.startswith(".")} - {"INFO_UF2.TXT", "INDEX.HTM", "CURRENT.UF2", "AUTORUN.INF", "FAVICON.ICO", "SYSTEM VOLUME INFORMATION"}:
             return None
         its = re.search(r"^Board-ID:\s*(\S{1,80})\s*$", text, re.M)
-        if its and text.startswith("UF2 Bootloader"):
-            board = next((b for b, known in BOARDS.items() if known["loader_id"] == its[1]), None)
-            return {"mode": "loader", "board": board, "version": _number(text, r"^UF2 Bootloader v?(\d+)\.(\d+)(?:\.(\d+))?"), "uid": None}
+        if its and text.startswith(("UF2 Bootloader", "TinyUF2 Bootloader")):  # the second is an ESP32's
+            board = next((b for b, known in BOARDS.items() if known.get("loader_id") == its[1]), None)
+            return {"mode": "loader", "board": board, "loader_id": its[1], "version": _number(text, r"^(?:Tiny)?UF2 Bootloader v?(\d+)\.(\d+)(?:\.(\d+))?"), "uid": None}
     return None
 
 
@@ -246,7 +212,7 @@ def boards(seen=None, drives=None):
     """[Found] for every board on USB. A drive that can't be matched to exactly one board is left out."""
     seen = ports() if seen is None else seen
     seen = [p for p in seen if p.serial or any(p.usb in _usb(k) for k in BOARDS.values())]
-    told, closed, bare = [], False, tuple({known["label"] for known in BOARDS.values() if "label" in known})
+    told, closed, bare = [], False, tuple({known["label"] for known in BOARDS.values() if "by_id" in known})
     for mount in mounts() if drives is None else drives:
         # Without a board on a serial line, only a drive with the name of a loader that has no such line is looked at.
         if not mount.label.startswith(bare) and (not seen or mount.size > MOST_BYTES):
@@ -258,10 +224,12 @@ def boards(seen=None, drives=None):
             closed = True
     out = []
     for port in seen:
-        board, mode = next(((b, m) for b, k in BOARDS.items() for m, ids in (("python", (k["runs"],)), ("loader", (k["loader"],)), ("other", k["sketch"])) if port.usb in ids), (None, None))
+        board, mode = next(((b, m) for b, k in BOARDS.items() for m, ids in (("python", k["runs"]), ("loader", k["loader"]), ("other", k["sketch"])) if port.usb in ids), (None, None))
         if mode == "loader":
-            # It gives no number, so it counts only while there is one of each.
-            mine = [(m, it) for m, it in told if it["mode"] == "loader" and it["board"] == board]
+            # It gives no number, so it counts only while there is one of each. Two kinds can have the same number on USB, or
+            # the same name on the drive, and only both together say which it is.
+            kinds = {k.get("loader_id"): b for b, k in BOARDS.items() if port.usb in k["loader"]}
+            mine = [(m, {**it, "board": kinds[it["loader_id"]]}) for m, it in told if it["mode"] == "loader" and it["loader_id"] in kinds]
             if sum(p.usb == port.usb for p in seen) != 1:
                 mine = []
         else:
@@ -275,13 +243,24 @@ def boards(seen=None, drives=None):
     # Its size is part of it: a copy of its two files on somebody's stick is still a stick.
     lone = [(m, it) for m, it in told if it["mode"] == "loader" and (size := BOARDS.get(it["board"], {}).get("bytes")) and abs(m.size - size) < size // 20]
     for mount, it in lone:
-        port = Port("", BOARDS[it["board"]]["loader"], "", called(it["board"]))
+        port = Port("", BOARDS[it["board"]]["loader"][0], "", called(it["board"]))
         out.append(Found("loader", port, it["board"], mount.path if len(lone) == 1 else None, mount.read_only, it["version"]))
     return out
 
 
+def mount_loaders():
+    """The same for the loaders without a number, while there is one of a name."""
+    for name in numberless():
+        mount_by_hand(name)
+
+
 def _usb(known):
-    return known["runs"], *known["sketch"], known["loader"]
+    return *known["runs"], *known["sketch"], *known["loader"]
+
+
+def numberless():
+    """What Linux calls the loaders that have no number."""
+    return {known["by_id"]: None for known in BOARDS.values() if "by_id" in known}
 
 
 def _same(it, port, board, seen, told):
@@ -304,12 +283,12 @@ _tried = {}
 
 def mount_by_hand(uid, by_id="/dev/disk/by-id", run=subprocess.run):
     """Ask Linux to mount the drive of one board, where nothing does that by itself. The device is named
-    after the board's own number, so it can be no other drive. "RPI_RP2" is the name a Pico's loader has there."""
-    if not sys.platform.startswith("linux") or not re.fullmatch(r"[0-9A-F]{8,64}|RPI_RP2", uid) or time.monotonic() - _tried.get(uid, -60) < 10:
+    after the board's own number, so it can be no other drive. One of numberless() is the name a Pico's loader has there."""
+    if not sys.platform.startswith("linux") or not (uid in numberless() or re.fullmatch(r"[0-9A-F]{8,64}", uid)) or time.monotonic() - _tried.get(uid, -60) < 10:
         return False
     names = sorted(p for p in pathlib.Path(by_id).glob("usb-*") if re.search(rf"[-_]{uid}[-_]", p.name.upper()))
     parts = [p for p in names if "-part" in p.name] or names
-    if not parts or uid == "RPI_RP2" and len(parts) != 1:
+    if not parts or uid in numberless() and len(parts) != 1:
         return False
     _tried[uid] = time.monotonic()
     try:

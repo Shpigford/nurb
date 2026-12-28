@@ -3,7 +3,7 @@
 A test is picked by the number of the wire and one of the words here. nurb writes the lines that run, and
 nobody else does: a limit on the computer can't stop code that already runs on a board. So each test ends
 by itself on the board, also when the computer goes away, and leaves the pin off. A motor runs for one
-second at most.
+second at most. A servo is held at one angle for half an hour at most, while a person puts its arm on.
 
 What a reading means is a small table in plain code. Where it has no answer it says so (`means` gives None),
 and then the readings go to the agent.
@@ -11,13 +11,16 @@ and then the readings go to the agent.
 
 import re
 
-PIN = re.compile(r"board\.[A-Za-z_][A-Za-z0-9_]{0,30}")
-MOST_MOTOR, MOST_READ = 1.0, 10.0  # seconds
+from .board_book import CODE
+
+MOST_MOTOR, MOST_READ, MOST_HOLD = 1.0, 10.0, 1800.0  # seconds
+LEFT, RIGHT = 700, 2300  # millionths of a second for 0 and 180 degrees, as ready/servo turns it: the arm goes on for that program
+THERE = "nurb-there"
 FEED = "import microcontroller\ndef fed():\n try:\n  microcontroller.watchdog.feed()\n except Exception:\n  pass\n"
 
 
 def _pin(pin):
-    if not isinstance(pin, str) or not PIN.fullmatch(pin):
+    if not isinstance(pin, str) or not CODE.fullmatch(pin):
         raise ValueError(f"not a pin: {pin!r}")
     return pin
 
@@ -51,6 +54,38 @@ try:
   p.duty_cycle = 65535 * n // 10
   fed()
   time.sleep({_within(seconds, MOST_MOTOR) / 10})
+finally:
+ p.duty_cycle = 0
+ p.deinit()
+"""
+
+
+def _pulse(degrees):
+    degrees = float(degrees)
+    if not 0 <= degrees <= 180:
+        raise ValueError(f"not an angle of a servo: {degrees}")
+    return int((LEFT + (RIGHT - LEFT) * degrees / 180) * 65535 / 20000)
+
+
+def turn(pin, at, to, seconds=MOST_HOLD):
+    """Lines that turn a servo to `at` and hold it there. It comes from a little way toward `to`, so that somebody sees
+    it turn also when it stood at `at` already, or from the middle when that is no way. They say THERE once it stands, and go on until somebody stops them."""
+    at, to = float(at), float(to)
+    way = max(-40.0, min(40.0, to - at if abs(to - at) >= 15 else 90 - at or 40))
+    return f"""{FEED}import board, pwmio, time
+p = pwmio.PWMOut({_pin(pin)}, frequency=50, duty_cycle=0)
+def wait(seconds):
+ end = time.monotonic() + seconds
+ while time.monotonic() < end:
+  fed()
+  time.sleep(0.02)
+try:
+ p.duty_cycle = {_pulse(at + way)}
+ wait(0.8)
+ p.duty_cycle = {_pulse(at)}
+ wait(0.6)
+ print('{THERE}')
+ wait({_within(seconds, MOST_HOLD)})
 finally:
  p.duty_cycle = 0
  p.deinit()
@@ -120,6 +155,66 @@ def jumped(rounds):
     return worst if worst is not None and spread[worst] > 0.3 and spread[worst] > 2 * max(others, default=0) else None
 
 
+def _last_of(record, d):
+    """The number of the last wire or plug of this thing."""
+    return max(n for n, join in enumerate(record["joins"], 1) if any(end[0] == d for pair in join["pairs"] for end in pair))
+
+
+MOVES = re.compile(r"\b(pump|motor|fan|servo|relay|solenoid|valve|heat\w*|kettle|stove|iron)\b", re.I)
+SHOWS = re.compile(r"\b(lights?|leds?|lamps?|bulbs?|buzzer|beeper|speaker)\b", re.I)
+
+
+def drives(record):
+    """Whether something in this design can do harm when what it waits for never comes right: a pump, a motor, a heater.
+    Which part its program asks before it runs that thing nobody can read off a program, so it counts for all of them.
+    What a driver switches counts too, unless its name says that it only shines or sounds."""
+    from .circuit import _Wired
+
+    wired, devices = _Wired(record), record["devices"]
+    if any(kind.get("motor") or MOVES.search(kind["name"]) and not {"switch"} & (does := {pin["does"] for pin in kind["pins"].values()}) and does != {"pad"} for kind in devices.values()):
+        return True
+    switched = {d for s, pin in wired.pins.items() if pin["does"] == "switch" for d, _ in wired.net_of.get(s, ()) if d != s[0]}
+    return any(not SHOWS.search(devices[d]["name"]) and not all(pin["does"] == "pad" for pin in devices[d]["pins"].values()) for d in switched)
+
+
+def joins_of(record, d):
+    """The numbers of every wire and plug of a thing, and of the wires of a cable that is plugged into it: the steps that put it in."""
+    ends = [{end[0] for pair in join["pairs"] for end in pair} for join in record["joins"]]
+    return [n for n, both in enumerate(ends, 1) if both & _with_cables(record, d, ends)]
+
+
+def _with_cables(record, d, ends):
+    """This thing and the cables plugged into it. A cable has one plug: a board that only passes pins on takes several."""
+    plugs = [both for join, both in zip(record["joins"], ends) if join["kind"] == "plug"]
+    passes = lambda e: all(it["does"] == "pad" for it in record["devices"][e]["pins"].values())  # noqa: E731
+    return {d, *(e for both in plugs if d in both for e in both if passes(e) and sum(e in one for one in plugs) == 1)}
+
+
+def _wires_of(record, d):
+    """The numbers of a thing's wires, also of those at the other end of a cable that only passes them on."""
+    ends = [{end[0] for pair in join["pairs"] for end in pair} for join in record["joins"]]
+    mine = _with_cables(record, d, ends)
+    return [n for n, (join, both) in enumerate(zip(record["joins"], ends), 1) if both & mine and join["kind"] == "wire"] or [_last_of(record, d)]
+
+
+def turns(record):
+    """The servos that have to stand at an angle while their arm goes on: {n: {"device", "pin", "test", "servo", "at", "to", "says", "wires"}}.
+    `wires` are the numbers of those to look at when it doesn't turn: its own, and those of the cable it is plugged into.
+
+    They are no `tests`: those run on the way, and an agent may ask for them. This one only turns when a person presses,
+    because only they can see that nothing is on its shaft."""
+    from .circuit import _Wired
+
+    wired, out = _Wired(record), {}
+    for x, it in wired.pins.items():
+        if x[0] not in record["programs"] or not CODE.fullmatch(it.get("code") or ""):
+            continue
+        for d in {y[0] for y in wired.on(x, "io") if y[0] != x[0]}:
+            if arm := record["devices"][d].get("arm"):
+                out[_last_of(record, d)] = {"device": x[0], "pin": it["code"], "test": "turn", "servo": d, "at": arm["at"], "to": arm["to"], "says": f"nurb turns {record['devices'][d]['name']}.", "wires": _wires_of(record, d)}
+    return out
+
+
 def tests(record):
     """What can be tested, by the number of the wire that makes it possible: {n: {"device", "pin", "test", "says"}}.
 
@@ -129,11 +224,9 @@ def tests(record):
     wired, out = _Wired(record), {}
     pins, devices = wired.pins, record["devices"]
 
-    def last_of(d):
-        return max(n for n, join in enumerate(record["joins"], 1) if any(end[0] == d for pair in join["pairs"] for end in pair))
-
+    last_of = lambda d: _last_of(record, d)  # noqa: E731
     for x, it in pins.items():
-        if x[0] not in record["programs"] or not PIN.fullmatch(it.get("code") or "") or x not in wired.net_of:
+        if x[0] not in record["programs"] or not CODE.fullmatch(it.get("code") or "") or x not in wired.net_of:
             continue
         drives = [s for s, one in pins.items() if one["does"] == "switch" and (s[0], one.get("by")) in wired.net_of[x]]
         for y in wired.on(x, "out"):
@@ -141,7 +234,7 @@ def tests(record):
             if pins[y].get("analog") and it.get("analog"):
                 out[last_of(y[0])] = {"device": x[0], "pin": it["code"], "test": "feel", "says": f"nurb reads {name}."}
             elif pins[y].get("volts") == 0 and not drives:  # reading a button puts a little voltage on its pin, enough to turn a motor driver on
-                out[last_of(y[0])] = {"device": x[0], "pin": it["code"], "test": "pressed", "says": f"Hold the magnet beside {name} now." if magnetic(name) else f"Press {name} now.", "magnetic": magnetic(name)}
+                out[last_of(y[0])] = {"device": x[0], "pin": it["code"], "test": "pressed", "says": f"Hold the magnet beside {name} now." if magnetic(name) else f"Press {name} now.", "magnetic": magnetic(name), "wired": any(record["joins"][n - 1]["kind"] == "wire" for n in joins_of(record, y[0]))}
         for s in drives:
             for d in {y[0] for y in wired.on(s, "back") if devices[y[0]].get("motor")}:
                 out[last_of(d)] = {"device": x[0], "pin": it["code"], "test": "nudge", "says": f"{devices[d]['name']} runs for half a second. Listen for it."}

@@ -1218,3 +1218,326 @@ async fn printers_only_expose_status_and_send_to_every_subscriber_without_chat()
         }
     }
 }
+
+#[tokio::test]
+async fn an_android_phone_gets_alerts_only_from_a_relay_that_reaches_it() {
+    const GOOGLE: &str = "cT5_x-9aQkS0:APA91bHun4MxP5egoKMwt2KZFBaFUH-1RYqx_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let mut computer = Computer::new();
+    computer.phones.reaches(&json!({ "push": ["production"], "android": true }));
+    let mut phone = paired(&mut computer, 1);
+    let hello = phone.get(&mut computer, "hello", json!({ "proto": 1, "min": 1, "app": "1.0.0", "epoch": "", "after": 0 })).await;
+    assert_eq!(hello["ok"]["alerts"], json!(["production", "android"]));
+    // What an older relay says has no Android in it, and a list never does.
+    computer.phones.reaches(&json!({ "push": ["production"] }));
+    let hello = phone.get(&mut computer, "hello", json!({ "proto": 1, "min": 1, "app": "1.0.0", "epoch": "", "after": 0 })).await;
+    assert_eq!(hello["ok"]["alerts"], json!(["production"]));
+    for bad in [json!({ "token": GOOGLE, "env": "sandbox" }), json!({ "token": format!("{GOOGLE}/x"), "env": "android" }), json!({ "token": "short", "env": "android" }), json!({ "token": "a".repeat(1025), "env": "android" })] {
+        assert_eq!(phone.get(&mut computer, "alerts.set", bad).await["err"]["code"], "bad_request");
+    }
+    for good in ["cXz5b0kMTe6-_x9aQkS0Wd", GOOGLE] {
+        assert_eq!(phone.get(&mut computer, "alerts.set", json!({ "token": good, "env": "android" })).await["ok"], json!({}));
+    }
+    computer.phones.print_ended(true);
+    computer.line.print_alerts = Some(true);
+    assert!(computer.line.alerts(now()).is_empty(), "the relay has not said yet");
+    computer.line.android = Some(true);
+    let pushes = computer.line.alerts(now());
+    let [Put::Push(body)] = &pushes[..] else { panic!() };
+    let push: Value = serde_json::from_str(body).unwrap();
+    assert_eq!((&push["env"], &push["token"], &push["kind"]), (&json!("android"), &json!(GOOGLE), &json!("print_finished")));
+    // An older relay would end the connection over it, so nothing goes there and nothing waits.
+    computer.line.android = Some(false);
+    computer.phones.print_ended(false);
+    assert!(computer.line.alerts(now()).is_empty());
+    computer.line.android = Some(true);
+    assert!(computer.line.alerts(now()).is_empty());
+}
+
+fn freezer(says: &[&str]) -> things::Offer {
+    things::Offer {
+        project: "p".into(),
+        board: "pico".into(),
+        name: "Freezer alarm".into(),
+        called: "the freezer  alarm".into(),
+        says: says.iter().map(|said| said.to_string()).collect(),
+    }
+}
+
+const WARM: &[&str] = &["The freezer is getting warm.", "The freezer is cold again."];
+
+impl Computer {
+    /// What the relay hears about things now, each message as it is.
+    fn relay_hears(&self, at: u64) -> Vec<Value> {
+        self.phones.things.outgoing(at).iter().map(|text| serde_json::from_str(text).unwrap()).collect()
+    }
+
+    /// The relay takes the list that is due, and gives it back.
+    fn relay_takes(&self) -> Value {
+        let heard = self.relay_hears(now());
+        let [list] = &heard[..] else { panic!("{heard:?}") };
+        self.phones.answered(&json!({ "t": "senders", "id": list["id"], "status": 200 }), now());
+        list["things"].clone()
+    }
+}
+
+#[tokio::test]
+async fn a_phone_is_offered_things_only_where_the_relay_passes_their_messages_on() {
+    let mut computer = Computer::new();
+    let mut phone = paired(&mut computer, 1);
+    let hello = json!({ "proto": 1 });
+    let offers = |said: &Value| said["ok"]["ops"].as_array().unwrap().iter().filter(|op| op.as_str().unwrap().starts_with("things.")).count();
+    let (thing, list) = computer.phones.thing_offer(freezer(WARM)).unwrap();
+    assert_eq!(offers(&phone.get(&mut computer, "hello", hello.clone()).await), 0);
+    // An older relay would end the connection over words it doesn't know.
+    computer.phones.things.greeted(false);
+    assert!(computer.relay_hears(now()).is_empty());
+    assert_eq!(offers(&phone.get(&mut computer, "hello", hello.clone()).await), 0);
+
+    computer.phones.things.lost();
+    computer.phones.things.greeted(true);
+    assert_eq!(offers(&phone.get(&mut computer, "hello", hello).await), 2);
+    // Nobody is asked before the relay knows these very words.
+    assert_eq!(phone.get(&mut computer, "things.list", json!({})).await["ok"], json!({ "things": [] }));
+    let sent = computer.relay_takes();
+    assert_eq!((&sent[0]["thing"], &sent[0]["list"], sent[0]["key"].as_str().unwrap().len()), (&json!(thing), &json!(list), 64));
+    assert_eq!(
+        phone.get(&mut computer, "things.list", json!({})).await["ok"]["things"],
+        json!([{ "thing": thing, "list": list, "name": "Freezer alarm", "called": "the freezer alarm", "says": WARM }])
+    );
+    assert!(computer.relay_hears(now() + 1_000_000).is_empty(), "it is said once");
+}
+
+#[tokio::test]
+async fn an_answer_counts_for_the_words_it_was_given_to() {
+    let mut computer = Computer::new();
+    let mut phone = paired(&mut computer, 1);
+    computer.phones.things.greeted(true);
+    let (thing, list) = computer.phones.thing_offer(freezer(WARM)).unwrap();
+    computer.relay_takes();
+    let shown = |computer: &Computer| {
+        let things = computer.phones.state().things;
+        (things[0].ready, things[0].yes.clone(), things[0].no.clone())
+    };
+    let sam = || vec!["Sam's iPhone".to_string()];
+    let yes = json!({ "thing": thing, "list": list, "yes": true });
+    for _ in 0..2 {
+        assert_eq!(phone.get(&mut computer, "things.answer", yes.clone()).await["ok"], json!({}));
+        assert_eq!(shown(&computer), (true, sam(), vec![]));
+    }
+    // Stopped on the phone later.
+    phone.get(&mut computer, "things.answer", json!({ "thing": thing, "list": list, "yes": false })).await;
+    assert_eq!(shown(&computer), (true, vec![], sam()));
+    phone.get(&mut computer, "things.answer", yes.clone()).await;
+
+    // The same words again are nothing new. Others are another question.
+    assert_eq!(computer.phones.thing_offer(freezer(WARM)).unwrap(), (thing.clone(), list.clone()));
+    assert!(computer.relay_hears(now()).is_empty());
+    let (same, other) = computer.phones.thing_offer(freezer(&["The freezer is cold again.", "The freezer is getting warm."])).unwrap();
+    assert!(same == thing && other != list, "the order is what the numbers mean");
+    assert_eq!(phone.get(&mut computer, "things.list", json!({})).await["ok"], json!({ "things": [] }));
+    phone.get(&mut computer, "things.answer", yes).await;
+    assert_eq!(shown(&computer), (false, vec![], vec![]));
+    let key = computer.relay_takes()[0]["key"].clone();
+    phone.get(&mut computer, "things.answer", json!({ "thing": thing, "list": other, "yes": true })).await;
+    assert_eq!(shown(&computer), (true, sam(), vec![]));
+
+    // All of it is there after a restart, and the board's key is still the one it has.
+    let again = Phones::new(computer.desk.clone(), Vault::File(computer.dir.join("key.json")), &computer.dir);
+    again.things.greeted(true);
+    let sent: Value = serde_json::from_str(&again.things.outgoing(now())[0]).unwrap();
+    assert_eq!((&sent["things"][0]["key"], &sent["things"][0]["list"]), (&key, &json!(other)));
+    assert_eq!(again.state().things[0].yes, sam());
+    // And gone with the phone.
+    let id = again.state().phones[0].id.clone();
+    again.remove(&id).unwrap();
+    assert!(again.state().things[0].yes.is_empty());
+}
+
+#[tokio::test]
+async fn a_board_gets_its_key_once_the_relay_has_it_and_a_copy_that_failed_changes_nothing() {
+    let mut computer = Computer::new();
+    paired(&mut computer, 1);
+    computer.phones.things.greeted(true);
+    let (thing, _) = computer.phones.thing_offer(freezer(WARM)).unwrap();
+    let first = computer.relay_takes()[0]["key"].clone();
+    let give = |computer: &Computer| {
+        let (phones, thing) = (computer.phones.clone(), thing.clone());
+        tokio::spawn(async move { phones.thing_key(&thing).await })
+    };
+    let asked = give(&computer);
+    until("the new key's hash", || computer.phones.things.inner_due()).await;
+    assert!(!asked.is_finished());
+    let sent = computer.relay_takes()[0]["key"].clone();
+    let given = asked.await.unwrap().unwrap();
+    assert_eq!(sent, json!(hex(&Sha256::digest(&given.key))));
+    assert_eq!((given.key.len(), given.room), (43, hex(&computer.phones.identity().unwrap().room())));
+    let kept = std::fs::read_to_string(computer.dir.join("things.json")).unwrap();
+    assert!(!kept.contains(&given.key), "only its hash stays here");
+
+    // A second try before the first one was settled, and neither got onto the board.
+    let asked = give(&computer);
+    until("another hash", || computer.phones.things.inner_due()).await;
+    computer.relay_takes();
+    asked.await.unwrap().unwrap();
+    computer.phones.things.settle(&thing, false);
+    assert_eq!(computer.relay_takes()[0]["key"], first);
+    // This one did, and what is settled stays so.
+    let asked = give(&computer);
+    until("a third hash", || computer.phones.things.inner_due()).await;
+    let third = computer.relay_takes()[0]["key"].clone();
+    asked.await.unwrap().unwrap();
+    computer.phones.things.settle(&thing, true);
+    computer.phones.things.settle(&thing, false);
+    assert!(computer.relay_hears(now()).is_empty());
+    computer.phones.things.lost();
+    computer.phones.things.greeted(true);
+    assert_eq!(computer.relay_takes()[0]["key"], third);
+}
+
+#[tokio::test]
+async fn without_the_relay_no_key_is_given_out() {
+    let mut computer = Computer::new();
+    paired(&mut computer, 1);
+    let (thing, _) = computer.phones.thing_offer(freezer(WARM)).unwrap();
+    let soon = std::time::Duration::from_millis(20);
+    assert!(computer.phones.things.key(&thing, String::new(), soon).await.err().unwrap().contains("internet"));
+    computer.phones.things.greeted(false);
+    assert!(computer.phones.thing_key(&thing).await.err().unwrap().contains("right now"));
+    assert!(computer.phones.thing_key("nothing").await.is_err());
+}
+
+#[test]
+fn a_thing_taken_off_offline_is_told_to_the_relay_later_even_with_no_phone_left() {
+    let mut computer = Computer::new();
+    paired(&mut computer, 1);
+    computer.phones.things.greeted(true);
+    let (thing, _) = computer.phones.thing_offer(freezer(WARM)).unwrap();
+    computer.relay_takes();
+    computer.phones.things.lost();
+    computer.phones.thing_off(&thing).unwrap();
+    let id = computer.phones.state().phones[0].id.clone();
+    computer.phones.remove(&id).unwrap();
+    // nurb is closed before it is online again.
+    let again = Phones::new(computer.desk.clone(), Vault::File(computer.dir.join("key.json")), &computer.dir);
+    again.settled();
+    assert!(again.wanted(), "it connects only to say so");
+    // Not to a relay that doesn't take them now, where nothing is sent either.
+    again.things.greeted(false);
+    again.things.lost();
+    assert!(!again.wanted());
+    again.things.greeted(true);
+    let hears = |at| again.things.outgoing(at).iter().map(|text| serde_json::from_str::<Value>(text).unwrap()).collect::<Vec<_>>();
+    let sent = hears(0);
+    assert_eq!(sent[0]["things"], json!([]));
+    // One the relay couldn't take is sent again after a while, and one it never answered too.
+    again.answered(&json!({ "t": "senders", "id": sent[0]["id"], "status": 502 }), 0);
+    assert!(hears(29_000).is_empty() && again.wanted());
+    assert_eq!(hears(700_000).len(), 1);
+    assert_eq!(hears(1_400_000).len(), 1);
+    again.answered(&json!({ "t": "senders", "id": sent[0]["id"], "status": 200 }), 0);
+    assert!(!again.wanted() && hears(9_000_000).is_empty());
+    let third = Phones::new(computer.desk.clone(), Vault::File(computer.dir.join("key.json")), &computer.dir);
+    assert!(!third.wanted());
+}
+
+#[tokio::test]
+async fn a_test_message_says_what_became_of_it() {
+    let mut computer = Computer::new();
+    paired(&mut computer, 1);
+    let (thing, _) = computer.phones.thing_offer(freezer(WARM)).unwrap();
+    assert_eq!(computer.phones.things.test(&thing).await.came, "failed", "not connected");
+    computer.phones.things.greeted(true);
+    computer.relay_takes();
+    for (said, tells) in [
+        (json!({ "status": 200, "phones": 2 }), "sent"),
+        (json!({ "status": 200, "phones": 0 }), "nobody"),
+        (json!({ "status": 409 }), "quiet"),
+        (json!({ "status": 429 }), "failed"),
+        (json!({ "status": 502 }), "failed"),
+    ] {
+        let (phones, id) = (computer.phones.clone(), thing.clone());
+        let asked = tokio::spawn(async move { phones.things.test(&id).await });
+        let mut heard = Vec::new();
+        while heard.is_empty() {
+            tokio::task::yield_now().await;
+            heard = computer.relay_hears(now());
+        }
+        assert_eq!((&heard[0]["t"], &heard[0]["thing"]), (&json!("test"), &json!(thing)));
+        let mut answer = said;
+        (answer["t"], answer["id"]) = (json!("tested"), heard[0]["id"].clone());
+        computer.phones.answered(&answer, now());
+        assert_eq!(asked.await.unwrap(), things::Tested { came: tells, phones: if tells == "sent" { 2 } else { 0 } });
+    }
+}
+
+#[test]
+fn what_a_phone_could_not_show_whole_is_never_offered() {
+    let computer = Computer::new();
+    let long = "a".repeat(121);
+    for says in [&[][..], &[" "], &[long.as_str()], &["x"; 21]] {
+        assert!(computer.phones.thing_offer(freezer(says)).is_err());
+    }
+    assert!(computer.phones.thing_offer(things::Offer { name: "b".repeat(41), ..freezer(WARM) }).is_err());
+    for board in 0..10 {
+        computer.phones.thing_offer(things::Offer { board: board.to_string(), ..freezer(WARM) }).unwrap();
+    }
+    assert!(computer.phones.thing_offer(freezer(WARM)).unwrap_err().contains("Ten"));
+    assert_eq!(computer.phones.state().things.len(), 10);
+}
+
+/// The window's press on one side, the engine's own half on the other, and the relay by hand.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_brings_the_key_and_what_the_board_has_by_then_is_what_counts() {
+    let (line, mut child, _log) = crate::private_line::tests::engine(
+        "shows = {'title': 'Wi-Fi', 'fields': [{'name': 'password'}], 'buttons': [{'act': a, 'empty': True} for a in ('connect', 'off', 'test')]}\n\
+         def do(exactly, act, words, stop, thing):\n    \
+             if act == 'test': return {**shows, 'fields': [], 'title': f'{thing.came} {thing.phones}'}\n    \
+             if act == 'connect': assert len(thing.key) == 43 and len(thing.room) == 64\n    \
+             if words['password'] == 'early': raise private_line.No('The cable is out.')\n    \
+             if act == 'connect': thing.there = True\n    \
+             if words['password'] == 'late': raise private_line.No('No Wi-Fi.')\n\
+         private_line.Line({'wifi': (lambda about: (shows, None), do)}).listen(line)",
+    );
+    let mut computer = Computer::new();
+    paired(&mut computer, 1);
+    computer.phones.things.greeted(true);
+    let (thing, _) = computer.phones.thing_offer(freezer(WARM)).unwrap();
+    let first = computer.relay_takes()[0]["key"].clone();
+    let seen = |line: &crate::private_line::Line| line.ask(json!({ "what": "look", "kind": "wifi", "about": null }), std::time::Duration::from_secs(20)).unwrap()["ticket"].clone();
+    let press = |act: &str, words: Value, wanted: bool| {
+        let (line, phones, thing, ticket, act) = (line.clone(), computer.phones.clone(), thing.clone(), seen(&line), act.to_string());
+        tokio::spawn(async move {
+            crate::private_window::pressed(&line, Some((phones, thing)), json!({ "what": "do", "ticket": ticket, "act": act, "words": words }), || wanted).await
+        })
+    };
+    for (word, wanted, says, there) in [("early", true, "The cable is out.", false), ("right", false, "Stopped.", false), ("late", true, "No Wi-Fi.", true), ("right", true, "", true)] {
+        let pressed = press("connect", json!({ "password": word }), wanted);
+        until("the key's hash", || computer.phones.things.inner_due()).await;
+        let new = computer.relay_takes()[0]["key"].clone();
+        let said = pressed.await.unwrap();
+        assert_eq!(said.err().unwrap_or_default(), says);
+        // What the relay believes after it is what the board has.
+        if there {
+            assert!(computer.relay_hears(now()).is_empty(), "{word}");
+            computer.phones.things.lost();
+            computer.phones.things.greeted(true);
+            assert_eq!(computer.relay_takes()[0]["key"], new);
+        } else {
+            assert_eq!(computer.relay_takes()[0]["key"], first, "{word}");
+        }
+    }
+    // A test goes to the relay from here, and the engine only finds the words for it.
+    let pressed = press("test", json!({ "password": "" }), true);
+    until("a test", || computer.phones.things.inner_asks()).await;
+    let asked = computer.relay_hears(now()).remove(0);
+    computer.phones.answered(&json!({ "t": "tested", "id": asked["id"], "status": 200, "phones": 2 }), now());
+    assert_eq!(pressed.await.unwrap().unwrap()["shows"]["title"], "sent 2");
+    // Its Wi-Fi didn't come off, and then it did.
+    assert!(press("off", json!({ "password": "early" }), true).await.unwrap().is_err());
+    assert_eq!(computer.phones.state().things.len(), 1);
+    press("off", json!({ "password": "" }), true).await.unwrap().unwrap();
+    assert!(computer.phones.state().things.is_empty());
+    assert_eq!(computer.relay_takes(), json!([]));
+    child.kill().unwrap();
+    child.wait().unwrap();
+}

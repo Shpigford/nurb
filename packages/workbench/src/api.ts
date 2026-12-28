@@ -81,6 +81,8 @@ export interface MadeRow {
 
 /** How a build's pieces are made, when they are not all printed. Without it, they are. */
 export interface Making {
+  /** What to look at before buying, where a maker doesn't publish it. */
+  check?: string
   /** How many of the pieces are prints. */
   printed: number
   rows: MadeRow[]
@@ -167,6 +169,8 @@ export interface Part {
   sketch?: Sketch | null
   /** What an electronics project takes, until there is a shape. */
   needed?: WhatItTakes
+  /** A thing nurb had never heard of, looked up for them, until there is a shape. Older engines send none. */
+  looked_up?: WhatIsKnown
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
   default_slice?: SliceResult | null
   labels?: PartLabel[]
@@ -514,7 +518,19 @@ export function resolveBase(): Promise<string> | null {
 /** What a project takes, in the rows the stage shows. The pictures are the engine's, with their size in px. */
 export interface WhatItTakes {
   id: string
+  /** What it costs together, and that a computer is needed once. Older engines send none. */
+  words?: string[]
   groups: { title: string; things: { name: string; note: string; url: string; width: number; height: number }[] }[]
+}
+
+/** What an agent found out about a board, sensor or motor. What nobody knows yet is in `open`, with a "?" as its value. */
+export interface WhatIsKnown {
+  title: string
+  under?: string
+  rows: { what: string; value: string; note?: string }[]
+  open_title: string
+  open: { what: string; value: string; note?: string }[]
+  picture: { url: string; width: number; height: number; says: string }
 }
 
 export function absolute(url: string): string {
@@ -527,11 +543,14 @@ export function absolute(url: string): string {
  */
 export class ApiError extends Error {
   status: number
+  /** One word for what is wrong, where the server gives one: a board does. */
+  why?: string
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, why?: string) {
     super(message)
     this.name = "ApiError"
     this.status = status
+    this.why = why
   }
 }
 
@@ -540,8 +559,8 @@ export class ApiError extends Error {
 async function refusal(res: Response, fallback: string): Promise<ApiError> {
   const text = (await res.text()).trim()
   try {
-    const said = JSON.parse(text) as { error?: string }
-    if (said.error) return new ApiError(said.error, res.status)
+    const said = JSON.parse(text) as { error?: string; why?: string }
+    if (said.error) return new ApiError(said.error, res.status, said.why)
   } catch {
     // Not every failure gets as far as the json writer.
   }
@@ -1085,7 +1104,7 @@ export interface PrintBed {
   in_place?: boolean
   /** How many sets of plates one color each comes to. */
   colors: number
-  plates: { pieces: number[]; colors: (string | null)[]; nozzle?: string | null; glb_url: string }[]
+  plates: (Purging & { pieces: number[]; colors: (string | null)[]; nozzle?: string | null; glb_url: string })[]
   /** How many files the plates come to when they go out apart: one for each color or nozzle. */
   files?: number
   /** The pieces a finer nozzle prints sharper. Null when it would change nothing. */
@@ -1203,6 +1222,8 @@ export interface AssemblyStep {
   code?: boolean
   /** What nurb checks on the real board before the next step. */
   check?: WireCheck
+  /** A servo that turns to where its arm goes on, by its name in the design. nurb holds it there until the step where USB comes out. */
+  turn?: { device: string; at: number }
   /** The step where somebody sees the first drink. */
   watch?: WatchStep
   /** The step where somebody tries it, in the project’s own words: what to do, what happens then, and the state its board says for it. Empty when the design doesn’t say. */
@@ -1252,11 +1273,15 @@ export interface AssemblyPlan {
 
 /** A step where nurb looks at the board on the desk: a sensor feels, a motor runs for a moment, the cable comes out. */
 export interface WireCheck {
-  test: "feel" | "pressed" | "nudge" | "unplug"
+  test: "feel" | "pressed" | "nudge" | "turn" | "unplug"
   /** The wire that made the test possible, for `testWire`. */
   wire?: number
   /** Wires to look at when it fails. */
   wires?: number[]
+  /** The numbers of the steps that put this part in, as `AssemblyStep.wire` has them. */
+  part?: number[]
+  /** Nothing in the design can do harm when this never works, so somebody may go on without it. */
+  harmless?: boolean
   /** What each picture of the step shows: the USB plug out or in, or the sensor in water. */
   looks: ("out" | "in" | "water")[]
   /** A line and a smaller one for each state. */
@@ -1267,9 +1292,11 @@ export interface WireCheck {
   run?: string
 }
 
-/** A motor that a person can run for half a second, and what to say meanwhile. */
+/** A motor that a person can run for half a second, or a servo that turns and is held there, and what to say meanwhile. */
 export interface Motor {
   wire: number
+  /** The servo to turn instead, by its name in the design. */
+  servo?: string
   /** "Run the pump" */
   run: string
   states: Record<string, [string, string]>
@@ -1345,6 +1372,14 @@ export interface PlatePiece {
 
 export type PlateChoice = { count?: number; on?: boolean; machine_id?: string | null }
 
+/** The tower a slicer purges into on a plate in several colors, as the engine lays the parts around it. */
+export interface Purging {
+  /** Where it will stand, [x0, y0, x1, y1, height] from the bed's middle. */
+  tower?: [number, number, number, number, number] | null
+  /** The plate needs one and has no room for it. */
+  crowded?: boolean
+}
+
 export interface PlateLayout {
   printers?: { id: string; name: string }[]
   project_machine_id?: string
@@ -1362,7 +1397,7 @@ export interface PlateLayout {
   /** How many plates the set takes once split. */
   needed: number
   items: PlateItem[]
-  plates: {
+  plates: (Purging & {
     pieces: PlatePiece[]
     glb_url: string | null
     machine_id?: string
@@ -1371,7 +1406,7 @@ export interface PlateLayout {
     bed?: [number, number]
     arranger?: string | null
     opener?: Slicer | null
-  }[]
+  })[]
 }
 
 export function fetchPlate(projectId: string): Promise<PlateLayout> {
@@ -2192,7 +2227,7 @@ export async function comparePrint(partId: string, exportId: string, kind: strin
 export interface BoardState {
   state:
     | "no_board" | "other_board" | "two_boards" | "needs_python" | "old_python" | "closed" | "no_drive" | "locked"
-    | "ready" | "other_project" | "newer_here" | "changed_there" | "starting" | "running" | "stopped" | "working" | "busy"
+    | "which" | "press" | "ready" | "other_project" | "newer_here" | "changed_there" | "starting" | "running" | "stopped" | "working" | "busy"
   /** One plain sentence about it, and with "working" the step nurb is at. With "starting" the code is on the board and the program hasn't said a word of its own yet, so nobody knows whether it works. */
   says: string
   /** With "working": what the person has to do now, like pressing the board's button. */
@@ -2206,8 +2241,26 @@ export interface BoardState {
   hash?: string
   /** A check that failed. Nothing goes on the board until it is fixed. */
   blocked?: string
+  /** With "which": nurb watches which cable goes and comes back, and opens no port before the yes. `which` is the question a yes is to. */
+  step?: "pull" | "push" | "yes" | "printer"
+  which?: number
+  /** How many things hang on this computer that could be the board. */
+  things?: number
+  /** One that says itself that it is a 3D printer hangs there too, or did a moment ago. */
+  printer?: boolean
+  /** It was plugged in while nurb was watching, without coming out first. */
+  new?: boolean
+  /** While somebody presses the buttons on the board: what for, how often it only started again, and what to say next. "on" is nurb putting its first software on it. */
+  buttons?: { step: "hold" | "on" | "start"; again?: number; hint?: "order" | "normal" | "one" | "chat" }
+  /** With "press": what is printed beside the button to hold and the one to press, where nurb knows it. */
+  names?: [string, string]
+  /** What the board looks like, so somebody finds it on their desk. */
+  color?: string
   /** What the program printed last, by name. */
   values?: Record<string, string>
+  /** What time its clock says, "14:32", and how many minutes that is away from this computer's. */
+  clock?: string
+  clock_off?: number
   ended?: boolean
   trouble?: { is: "error" | "safe_mode"; kind?: string; said: string; why?: string; at?: { file: string; line: number; in: string | null } | null }
   /** With "working": how much is done, from 0 to 1. It never goes back. */
@@ -2218,6 +2271,10 @@ export interface BoardState {
   loses?: boolean
   /** With "other_board": why nurb puts nothing on that one, when there is more to say than that it is another. */
   why_not?: string
+  /** With "other_board": it is the right one, and nurb can't put CircuitPython on it. */
+  bare?: boolean
+  /** The servo that nurb holds right now where its arm goes on, by its name in the design. */
+  holds?: string
   /** Why the last attempt failed. */
   last?: { why: string; says: string }
   /** With "no_board": nurb has looked for a while. */
@@ -2275,13 +2332,22 @@ export const fetchBoard = (projectId: string) => get<BoardAnswer>(projectUrl(pro
 export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(projectUrl(projectId, "board/yes"), { hash })
 /** `copy` is where what was on the board before is kept. An old board is updated first. */
 export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
+/** Whether what somebody just plugged in is the board. After a yes nurb opens its port, and before that none. */
+export const thatOne = (projectId: string, which: number, yes: boolean) => post<unknown>(projectUrl(projectId, "board/which"), { which, yes })
+/** Nobody is at the step with the buttons any more. */
+export const leaveBoard = (projectId: string) => post<unknown>(projectUrl(projectId, "board/leave"), {})
 /** A new board can't be asked anything yet, so this gives it CircuitPython before the first check of a wire. */
 export const updateBoard = (projectId: string) => post<{ copy: string | null }>(projectUrl(projectId, "board/update"), {})
 /** `test` is the one that is meant: a wire can have another number by now, and a motor never runs by mistake. */
+/** nurb is still at the last test, like the one of a page that somebody just left. That is over in a moment and says nothing about a wire. */
+export const stillBusy = (failure: unknown) => failure instanceof ApiError && failure.why === "busy_here"
 export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
 /** Takes back one change to a program, when it is the last one. */
 export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })
 /** The tests are over, so the board's own program runs again. */
+/** Turns a servo to the angle the design says and holds it there. `wires` are the ones to look at when it doesn’t move. */
+export const turnServo = (projectId: string, device: string) => post<WireTest & { wires: number[] }>(projectUrl(projectId, "board/turn"), { device })
+export const letGoServo = (projectId: string) => post<unknown>(projectUrl(projectId, "board/let-go"), {})
 export const restBoard = (projectId: string) => post<unknown>(projectUrl(projectId, "board/rest"), {})
 
 /** A design's wires and programs, as the engine tells them. */
@@ -2309,7 +2375,7 @@ export function circuitOf(part: Pick<Part, "build"> | null | undefined): Circuit
 
 /** What a test of one wire on the real board found. `why` is null where plain code has no answer. */
 export interface WireTest {
-  test: "feel" | "pressed" | "nudge"
+  test: "feel" | "pressed" | "nudge" | "turn"
   why: "nothing" | "zero" | "plus" | "jumps" | "works" | "same" | "down" | null
   says: string
   volts?: { low: number; middle: number; high: number }

@@ -17,6 +17,7 @@ How the boards behave is from CircuitPython 11.0.1's own source.
 
 import array
 import binascii
+import calendar
 import collections
 import ctypes
 import errno
@@ -42,19 +43,8 @@ POT, DRIES = 1500.0, 0.12  # ml from bone dry to wet, and how much of that a pla
 LEFT = 40.0  # ml in a glass that is nearly empty
 MOST_RUNS = 5000  # of one motor
 PAGE, SAVING, ADDING = 4096, 0.08, 0.002  # what a board erases at once, the seconds in which it does and writes it again, and those to write where nothing is
+WARMS = (1.3, 4.125)  # the days on which somebody leaves the door of the freezer open. The second time it is night, and the router starts anew
 THINKS = 0.02, 2e-5  # seconds of the computer's time a program may use while a motor runs, and more for each thing it does
-
-# {board: ({another name: the pin it is}, the pins that measure)}, from each board's pins.c.
-_CLUE = {**{f"D{n}": f"P{n}" for n in range(21)}, "RX": "P0", "TX": "P1", "A2": "P0", "A3": "P1", "A4": "P2", "A5": "P3", "A6": "P4", "A7": "P10", "A0": "P12", "A1": "P16",
-         "BUTTON_A": "P5", "BUTTON_B": "P11", "SCK": "P13", "MISO": "P14", "MOSI": "P15", "L": "P17", "LED": "P17", "NEOPIXEL": "P18", "SCL": "P19", "SDA": "P20"}
-_PICO = {"GP26_A0": "GP26", "A0": "GP26", "GP27_A1": "GP27", "A1": "GP27", "GP28_A2": "GP28", "A2": "GP28", "A3": "GP29", "VOLTAGE_MONITOR": "GP29"}
-BOARDS = {
-    "clue_nrf52840_express": (
-        {**_CLUE, **{f"P{n}": f"P{n}" for n in range(21)}, **{n: n for n in ("SPEAKER", "WHITE_LEDS", "MICROPHONE_CLOCK", "MICROPHONE_DATA", "PROXIMITY_LIGHT_INTERRUPT", "ACCELEROMETER_GYRO_INTERRUPT")}},
-        {"P0", "P1", "P2", "P3", "P4", "P10", "P12", "P16"}),
-    "raspberry_pi_pico": ({**_PICO, "LED": "GP25", "SMPS_MODE": "GP23", "VBUS_SENSE": "GP24", **{f"GP{n}": f"GP{n}" for n in range(29)}}, {"GP26", "GP27", "GP28", "GP29"}),
-    "raspberry_pi_pico_w": ({**_PICO, "LED": "LED", "SMPS_MODE": "SMPS_MODE", "VBUS_SENSE": "VBUS_SENSE", **{f"GP{n}": f"GP{n}" for n in range(29) if n not in (23, 24, 25)}}, {"GP26", "GP27", "GP28", "GP29"}),
-}
 
 
 class _End(BaseException):
@@ -71,6 +61,36 @@ class PowerCut(_End):
 
 class Restart(_End):
     pass
+
+
+def warmth(t):
+    """Degrees where a temperature sensor is: -20, and for four hours, twice in a week, it gets warm up to +8 and cold again."""
+    into = next((t - day * DAY for day in WARMS if 0 <= t - day * DAY < 4 * 3600), None)
+    return -20.0 if into is None else -20 + 28 * min(1, into / 3600, (4 * 3600 - into) / 3600)
+
+
+class Net:
+    """The Wi-Fi and what is behind it. `how` is this case's trouble, or "fine"."""
+
+    def __init__(self, world, how):
+        self.w, self.how, self.joined = world, how, False
+
+    def there(self):
+        """Whether the router is there now."""
+        t = self.w.t
+        if self.how == "net_flaky":
+            return t % 1080 < 420  # seven minutes there, eleven gone
+        return self.how != "net_none" and not (self.how == "net_night" and 3 * 3600 <= t % DAY < 3 * 3600 + 240)
+
+    def on(self):
+        self.joined = self.joined and self.there()
+        return self.joined
+
+    def waits(self, seconds, most):
+        """Something takes so long, or the most that somebody waits for it, and then it is an error."""
+        self.w.pass_time(min(seconds, most))
+        if seconds > most:
+            raise OSError(116, "ETIMEDOUT")
 
 
 class CantTry(_End):
@@ -94,7 +114,7 @@ class World:
     def __init__(self, job):
         self.job, self.t, self.booted, self.dead = job, 0.0, 0.0, None
         self.end = job["days"] * DAY
-        self.nvm = bytearray(b"\xff" * PAGE * (2 if job["board"].startswith("clue") else 1))
+        self.nvm = bytearray(b"\xff" * PAGE * job["pages"])
         self.invalid, self.hung = "", False
         self.motors = {name: {"on": False, "since": 0.0, "runs": [], "ml": ml, "by": set(), "used": (0.0, 0)} for name, ml in job["motors"].items()}
         self.taken = set()  # pins somebody holds
@@ -106,9 +126,10 @@ class World:
         self.restarts, self.errors, self.level, self.ops = 0, [], [], 0
         self.dog = None  # when the watchdog bites
         self.dog_mode, self.dog_timeout = None, 0.0
-        chance = random.Random(job["case"])
+        chance = random.Random("dry" if job["case"].startswith("net_") else job["case"])
         self.noise = [chance.gauss(0, 0.004) for _ in range(4096)]
         drift = 0.5
+        self.net, self.warms, self.sounds = Net(self, job["case"] if job["case"].startswith("net_") else "fine"), 0.0, []
         self.loose = [drift := min(1.0, max(0.0, drift + chance.uniform(-0.1, 0.1))) for _ in range(4096)]
         self.n, self.wet, self.fresh = 0, 0.0, 0.0  # which bit of noise, and what the sensor last felt and until when
         self.plans = sorted(self._plans(chance), key=lambda plan: plan[0])
@@ -373,7 +394,7 @@ class Screen(Quiet):
 def board_modules(w):
     """{name: module} as a freshly started board has them."""
     job = w.job
-    names, measures = BOARDS[job["board"]]
+    names, measures, online = job["names"], job["measures"], "nurb_private" in job["files"]
     pins = {names[name]: does for name, does in job["pins"].items()}
     chip = "RESET" if job["watchdog"] == "RESET" else "RAISE"
 
@@ -413,7 +434,7 @@ def board_modules(w):
 
         def switch_to_input(self, pull=None):
             self._there()
-            if self._out:
+            if self._out and not (job["sticks"] and self._on):  # there the pin may stay up by itself, so the motor goes on
                 w.drive(self._pin, False)
             self._out, self.pull = False, pull
 
@@ -490,7 +511,7 @@ def board_modules(w):
         def __init__(self, scl=None, sda=None, *, frequency=100000, timeout=255):
             if scl is None:  # the board's own, with nothing on it that the design says
                 w.alive()
-                self._pins, self._chips = (Pin("I2C", {}),), {}
+                self._pins, self._chips = (Pin("I2C", {}),), {int(a): job["chips"][str(a)] for a in pins.get(names.get("SDA"), {}).get("sda", ())}
             else:
                 clock, data = scl.does.get("scl") if isinstance(scl, Pin) else None, sda.does.get("sda") if isinstance(sda, Pin) else None
                 if clock is None and scl.does.get("sda") or data is None and sda.does.get("scl"):
@@ -498,6 +519,7 @@ def board_modules(w):
                 self._hold(scl, sda)
                 both = set(clock or ()) & set(data or ())
                 self._chips = {int(a): chip for a, chip in job["chips"].items() if int(a) in both}
+            self._held = {}
             self._asked, self._locked = None, False
             self._lines = max(0.1, 100000 / frequency) * 1e-3
 
@@ -522,7 +544,7 @@ def board_modules(w):
         def scan(self):
             self._ready()
             w.pass_time(0.02)
-            if self._pins[0].name == "I2C" and job["board"].startswith("clue"):
+            if self._pins[0].name == "I2C" and job["own_cable"]:
                 cant("looks for the sensors on the board itself")
             return sorted(self._chips) if w.wire else []
 
@@ -530,22 +552,39 @@ def board_modules(w):
             self._ready()
             w.alive()
             w.pass_time(self._lines)
-            if self._pins[0].name == "I2C" and address not in self._chips and job["board"].startswith("clue"):
+            if self._pins[0].name == "I2C" and address not in self._chips and job["own_cable"]:
                 cant("talks to a sensor on the board itself")
-            if address not in self._chips or not w.wire and "water" in self._chips[address]:
+            if address not in self._chips or not w.wire and self._chips[address].keys() & {"water", "air"}:
                 raise OSError(errno.ENODEV, "No such device")
-            if "water" not in self._chips[address]:
+            if not self._chips[address].keys() & {"water", "air", "beeper", "press"}:
                 cant(f"talks to {self._chips[address]['name']}, which nurb can't pretend to be yet")
             return self._chips[address]
 
         def writeto(self, address, buffer, *, start=0, end=sys.maxsize):
-            self._chip(address)
-            self._asked = bytes(buffer[start:end])
+            chip = self._chip(address)
+            self._asked = said = bytes(buffer[start:end])
+            if "beeper" in chip:
+                self._held.update(zip(range(said[0], 256), said[1:]))
+                if said == b"\x08\x01" and len(w.sounds) < 5000:
+                    w.sounds.append([w.t, (self._held.get(6, 0) << 8 | self._held.get(7, 0)) / 1000])
 
         def readfrom_into(self, address, buffer, *, start=0, end=sys.maxsize):
             chip = self._chip(address)
             asked, room = self._asked, len(buffer[start:end])
-            if asked == b"\x0f\x10":  # the soil sensor's own words, from its maker's driver
+            if "air" in chip:
+                if asked not in (b"\x71", b"\xac\x33\x00"):
+                    cant("asks a sensor something nurb can't answer for it")
+                damp, warm = int(0.6 * 1048576), int((warmth(w.t) + 0.2 * w.noise[int(w.t) & 4095] + 50) / 200 * 1048576)
+                said = bytes([0x18, damp >> 12, damp >> 4 & 255, (damp & 15) << 4 | warm >> 16, warm >> 8 & 255, warm & 255])
+                crc = 0xFF
+                for byte in said:
+                    crc ^= byte
+                    for _ in range(8):
+                        crc = (crc << 1 ^ 0x31 if crc & 0x80 else crc << 1) & 0xFF
+                said += bytes([crc])
+            elif chip.keys() & {"beeper", "press"}:
+                said = b"\0" * room
+            elif asked == b"\x0f\x10":  # the soil sensor's own words, from its maker's driver
                 said = struct.pack(">H", int(min(max(w.water(chip["water"]), 0), 65535)))
             elif asked == b"\x00\x04":
                 said = struct.pack(">I", int(21.5 * 65536))
@@ -575,7 +614,7 @@ def board_modules(w):
         def __getattr__(self, name):
             if name.startswith("__"):
                 raise AttributeError(name)
-            if name in ("I2C", "STEMMA_I2C"):
+            if name in ("I2C", "STEMMA_I2C") and "SDA" in names:
                 return I2C
             if name == "SPI":
                 return SPI
@@ -608,7 +647,7 @@ def board_modules(w):
             if not where:
                 return
             # The Pico's erases nothing to write where nothing is. The CLUE's always erases the page, and only that one.
-            adds = job["board"].startswith("raspberry_pi_pico") and all(w.nvm[n] == 255 for n in where)
+            adds = job["adds"] and all(w.nvm[n] == 255 for n in where)
             for page in range(where[0] // PAGE * PAGE, where[-1] + 1, PAGE):
                 long, whole = ADDING if adds else SAVING, after[page:page + PAGE]
                 if w.cut_when_saving is not None:
@@ -636,8 +675,8 @@ def board_modules(w):
         def timeout(self, seconds):
             if not seconds * 1000 >= 1:
                 raise ValueError("Invalid timeout")
-            if chip == "RESET" and seconds > 8:
-                raise ValueError("timeout must be <= 8")
+            if job["dog_most"] and seconds > job["dog_most"]:
+                raise ValueError(f"timeout must be <= {job['dog_most']}")
             if chip == "RAISE" and w.dog_mode == "RESET":
                 raise RuntimeError("timeout cannot be changed once mode is set to RESET")
             w.dog_timeout = float(seconds)
@@ -649,7 +688,7 @@ def board_modules(w):
             w.alive()
             if mode == "RAISE" and chip == "RESET":
                 raise NotImplementedError
-            if mode is None and w.dog_mode == "RESET" and chip == "RAISE":
+            if mode is None and w.dog_mode == "RESET" and job["watchdog"] == "RAISE":
                 raise RuntimeError("WatchDogTimer cannot be deinitialized once mode is set to RESET")
             if mode and w.dog_timeout <= 0:
                 raise ValueError("Invalid timeout")
@@ -659,6 +698,127 @@ def board_modules(w):
 
         def deinit(self):
             self.mode = None
+
+    clock = {"set": 0.0}  # what its own clock is ahead of the seconds since the week began
+
+    class Radio:
+        enabled = True
+        connected = property(lambda self: w.net.on())
+        ipv4_address = property(lambda self: "192.168.1.7" if w.net.on() else None)
+
+        def connect(self, ssid, password=b"", *, channel=0, bssid=b"", timeout=None):
+            w.alive()
+            if not 8 <= len(password) <= 64:
+                raise ValueError("password length must be 8-64")
+            most = timeout or 60
+            if w.net.how == "net_password":
+                w.pass_time(min(3, most))
+                raise ConnectionError("Authentication failure")
+            if not w.net.there():
+                w.pass_time(min(4, most))
+                raise ConnectionError("No network with that ssid")
+            w.net.waits(4.9 if w.net.how == "net_slow" else 2, most)
+            w.net.joined = True
+
+        def stop_station(self):
+            w.net.joined = False
+
+        def start_station(self):
+            pass
+
+    class Socket:
+        """A plain one, and the one with a certificate round it."""
+
+        def __init__(self, wait=None, host=None):
+            self.wait, self.host, self.said, self.rest = wait, host, b"", None
+
+        def settimeout(self, seconds):
+            self.wait = seconds
+
+        def _slow(self, quick, slow):
+            w.alive()
+            if not w.net.on():
+                w.net.waits(math.inf, 600 if self.wait is None else self.wait)
+            w.net.waits(slow if w.net.how == "net_slow" else quick, 600 if self.wait is None else self.wait)
+
+        def connect(self, address):
+            if self.host is None:
+                cant("goes online without a certificate, which nurb's own piece never does")
+            # The line, the other side's certificate, and the last word about it: each may take as long as is waited.
+            for _ in range(3):
+                self._slow(0.3, 2.8)
+
+        def send(self, data):
+            self._slow(0.02, 0.5)
+            self.said += bytes(data)
+            return len(data)
+
+        def recv_into(self, into):
+            if self.rest is None:
+                self.rest = page(self.host, self.said)
+            if self.host == RELAY and w.net.how == "net_silent":
+                w.net.waits(math.inf, 600 if self.wait is None else self.wait)
+            self._slow(0.1, 2.5)
+            some, self.rest = self.rest[:len(into)], self.rest[len(into):]
+            into[:len(some)] = some
+            return len(some)
+
+        def close(self):
+            w.alive()
+
+    class Pool:
+        def __init__(self, radio):
+            pass
+
+        def socket(self, *_):
+            return Socket()
+
+        def getaddrinfo(self, host, port, *_):
+            w.alive()
+            if not w.net.on():
+                w.pass_time(14)  # two servers, and four times each
+                raise OSError(-2, "Name or service not known")
+            w.pass_time(6 if w.net.how == "net_slow" else 0.1)
+            return [(0, 0, 0, "", ("10.0.0.1", port))]
+
+    def page(host, said):
+        """What the other side answers. The relay's own words, and a weather that is made up."""
+        first = said.split(b"\r\n")[0].decode().split(" ")
+        if host == RELAY:
+            text = {"every": 3600, "phones": 1}
+        elif host == "api.open-meteo.com":
+            asked = dict(one.split("=", 1) for one in first[1].partition("?")[2].split("&") if "=" in one)
+            day = int(w.t // DAY)
+            made = lambda name, n: f"2027-01-{day + 4 + n // 24:02d}T{n % 24:02d}:00" if name == "time" else 3 if "code" in name else 1 if name == "is_day" else round(12.5 + 5 * math.sin((n - 9) / 24 * math.tau), 1)  # noqa: E731
+            text = {"latitude": 52.5, "longitude": 13.4, "utc_offset_seconds": 0}
+            hour = int(w.t % DAY // 3600)
+            if "current" in asked:
+                text["current"] = {name: made(name, hour) for name in ["time", *re.split("%2C|,", asked["current"])]}
+            for every, many, step in (("hourly", 168, 1), ("daily", 7, 24)):
+                if every in asked:
+                    text[every] = {name: [made(name, n * step)[:10 if step > 1 else 16] if name == "time" else made(name, n * step) for n in range(many)] for name in ["time", *re.split("%2C|,", asked[every])]}
+        else:
+            cant(f"asks {host} something, and nurb doesn't know what that answers")
+        text = json.dumps(text).encode()
+        at = 24 * 3600 * 5 + w.t  # the first of January 2027 is a Friday, and the week begins on the fourth, a Monday
+        now = f"{('Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu')[int(at // DAY - 2) % 7]}, {int(at // DAY) - 1:02d} Jan 2027 {int(at % DAY // 3600):02d}:{int(at % 3600 // 60):02d}:{int(at % 60):02d} GMT"
+        return f"HTTP/1.1 200 OK\r\nDate: {now}\r\nContent-Type: application/json\r\nContent-Length: {len(text)}\r\n\r\n".encode() + text
+
+    Moment = collections.namedtuple("struct_time", "tm_year tm_mon tm_mday tm_hour tm_min tm_sec tm_wday tm_yday tm_isdst")
+
+    def moment(seconds):
+        return Moment(*time.gmtime(seconds)[:9])
+
+    class Clock:
+        """It counts from the year 2000 until somebody sets it, and it forgets that when the power goes."""
+
+        @property
+        def datetime(self):
+            return moment(int(w.t - w.booted + clock["set"]) + 946684800)
+
+        @datetime.setter
+        def datetime(self, now):
+            clock["set"] = calendar.timegm((*tuple(now)[:6], 0, 0, 0)) - 946684800 - (w.t - w.booted)
 
     def restart():
         w.die(Restart())
@@ -683,7 +843,11 @@ def board_modules(w):
     enum = lambda *names: types.SimpleNamespace(**{name: name for name in names})  # noqa: E731
     chance = random.Random(7)
     return {
-        "time": module("time", sleep=sleep, monotonic=monotonic, monotonic_ns=lambda: int(exact() * 1e9), time=lambda: int(exact()) + 946684800),
+        "time": module("time", sleep=sleep, monotonic=monotonic, monotonic_ns=lambda: int(exact() * 1e9), time=lambda: int(exact() + clock["set"]) + 946684800,
+                       **({"struct_time": lambda parts: Moment(*parts), "localtime": lambda secs=None: Clock().datetime if secs is None else moment(secs)} if online else {})),
+        # Only a thing that goes online has these: a week without its cases for the network would say nothing about them.
+        **({"rtc": module("rtc", RTC=Clock), "wifi": module("wifi", radio=Radio()), "socketpool": module("socketpool", SocketPool=Pool),
+            "ssl": module("ssl", create_default_context=lambda: types.SimpleNamespace(wrap_socket=lambda plain, server_hostname=None: Socket(plain.wait, server_hostname)))} if online else {}),
         "board": Board("board"),
         "digitalio": module("digitalio", DigitalInOut=DigitalInOut, Direction=enum("INPUT", "OUTPUT"), Pull=enum("UP", "DOWN"), DriveMode=enum("PUSH_PULL", "OPEN_DRAIN")),
         "analogio": module("analogio", AnalogIn=AnalogIn),
@@ -706,6 +870,7 @@ def board_modules(w):
     }
 
 
+RELAY = "relay.nurb.app"
 HIDDEN = {"open", "input", "breakpoint", "help", "exit", "quit", "copyright", "credits", "license", "compile", "eval", "exec", "__import__", "__loader__", "__spec__"}
 
 
@@ -833,7 +998,7 @@ def answer(w, how, why=""):
     said = {
         "case": w.job["case"], "ended": "cant" if w.invalid else how, "why": (w.invalid or why)[:300], "days": min(w.t, w.end) / DAY, "restarts": w.restarts,
         "motors": {name: [[round(at, 4), round(long, 4)] for at, long in motor["runs"][:MOST_RUNS]] for name, motor in w.motors.items()},
-        "stops": [[round(at), kind, text[:300]] for at, kind, text in w.errors[:20]], "soil": w.level[:200],
+        "stops": [[round(at), kind, text[:300]] for at, kind, text in w.errors[:20]], "soil": w.level[:200], "sounds": [[round(at, 1), round(long, 2)] for at, long in w.sounds],
     }
     said = json.dumps(said).encode() + b"\n"
     while said:

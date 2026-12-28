@@ -759,7 +759,7 @@ def _slicer(root, material=None, target=None, materials=None, nozzle=None):
 
 
 def _slicer_here(root, material=None, target=None, materials=None, nozzle=None):
-    from . import slicing
+    from . import slicing, tower
 
     kit, why = slicing.kit(root, material, target, nozzle)
     if kit is None:
@@ -769,6 +769,7 @@ def _slicer_here(root, material=None, target=None, materials=None, nozzle=None):
             kit = (kit[0], kit[1], slicing.filaments(kit[0], materials), kit[3])
         machine = slicing._flatten(kit[0])
         said = {"kit": kit, "label": slicing.label(kit[3]), "front": slicing.front_band(kit[0])}
+        said["tower"] = tower.facts(machine, slicing._flatten(kit[1]), [slicing._flatten(f) for f in ([kit[2]] if not isinstance(kit[2], list) else dict.fromkeys(kit[2]))])
     except slicing.Unavailable as exc:
         return None, str(exc).splitlines()[0]
     # What laying copies out reads of it, and nothing else.
@@ -875,15 +876,83 @@ def _by_filament(pieces, material_of):
     """`pieces`, (row, solid) pairs, with those that print in the same filaments next to
     each other, each set where it first appears. The rows fill plates in this order, so
     red bins and blue bins split onto a red plate and a blue plate rather than two plates
-    that both need both colors. Colors one filament prints count as the same."""
+    that both need both colors. Colors one filament prints count as the same. And what each
+    prints in, as {id(solid): filaments}."""
     from .color import bodies, slot, slots
 
     found = [[c for c, _ in bodies(solid) or [(None, solid)]] for _, solid in pieces]
     palette = slots([c for colors in found for c in colors])
-    groups = {}
+    groups, used = {}, {}
     for (row, solid), colors in zip(pieces, found):
-        groups.setdefault((material_of(row), frozenset(slot(palette, c) for c in colors)), []).append((row, solid))
-    return [piece for group in groups.values() for piece in group]
+        material, its = material_of(row), frozenset(slot(palette, c) for c in colors)
+        groups.setdefault((material, its), []).append((row, solid))
+        used[id(solid)] = {(material, one) for one in its}
+    return [piece for group in groups.values() for piece in group], used
+
+
+def _purging(kit, bed, used, together=()):
+    """How `builder.plates` lays pieces out around the tower their slicer makes: what it takes as
+    `purging`, or None when none comes. `used` is what each solid prints in, as {id(solid): filaments}.
+
+    `together` are solids that go to the slicer as one file, which keeps the same place free on every
+    plate, big enough for all their filaments. When one of them leaves no room for it the whole file
+    goes without a tower (see `slicing.write_project`), and "crowded" comes back.
+    """
+    from . import nest, tower
+    from .printsettings import carried
+
+    if not kit or not kit.get("tower"):
+        return None
+
+    # Asked again for every piece that goes on a plate, and measuring a detailed one takes milliseconds.
+    boxes = {}
+
+    def boxed(solid):
+        if id(solid) not in boxes:
+            boxes[id(solid)] = solid.bounding_box()
+        return boxes[id(solid)]
+
+    @functools.cache
+    def around(filaments, height):
+        size = tower.size(kit["tower"], filaments, height)
+        return size, size and nest.bed_of(bed, kit["machine"], size)
+
+    def takes(solids):
+        filaments = len(set().union(*(used[id(s)] for s in solids)))
+        return (filaments, max(boxed(s).size.Z for s in solids)) if filaments > 1 else None
+
+    whole = together and takes(together)
+
+    def purging(solids):
+        its = takes(solids)
+        size, own = around(*its) if its else (None, None)
+        if size is None or all(getattr(carried(s), "vase", False) for s in solids):
+            return None
+        room = around(*whole)[1] if whole else own
+        return room, (*tower.stands(room.corners[-1][:2], size), its[1])
+
+    for solid in together:
+        beside = len(used[id(solid)]) > 1 and purging([solid])
+        if beside and builder._beside_tower([(None, solid, boxed(solid))], beside[0], 0.0, kit["front"] - bed[1] / 2, False) is None:
+            return "crowded"
+    return purging
+
+
+def _plates(pieces, bed, split, kit, used, together=False):
+    """`builder.plates`, around the tower."""
+    purging = _purging(kit, bed, used, [solid for _, solid in pieces] if together else ())
+    crowded = purging == "crowded"
+    laid = builder.plates(pieces, bed, split=split, front=kit["front"] if kit else 0.0, purging=None if crowded else purging)
+    if crowded:
+        keys = {key: used[id(solid)] for key, solid in pieces}
+        for plate in laid:
+            plate.crowded = len(set().union(*(keys[key] for key, _ in plate))) > 1
+    return laid
+
+
+def _tower_said(plate):
+    """The tower on a plate, for the page: where it stands, and whether one is missing for want of room."""
+    return {"tower": [round(at, 2) for at in plate.tower] if plate.tower else None, "crowded": plate.crowded}
 
 
 def _plate_in_process(
@@ -962,11 +1031,10 @@ def _plate_in_process(
     if strict and (broken or oversize):
         raise ValueError("Cannot include " + ", ".join(list(oversize) + [b["name"] for b in broken]) + ". Check the build and printer size.")
     sources = {item[3] if len(item) > 3 else item[0]: item[0] for item in items}
-    pieces = _by_filament(pieces, lambda row: _part_material(root, sources[row], machine))
+    pieces, used = _by_filament(pieces, lambda row: _part_material(root, sources[row], machine))
     # The rows keep clear of where the printer draws its start lines, which only the
     # slicer's profile for it knows.
     kit, _ = _slicer(root, None, target)
-    front = kit["front"] if kit else 0.0
     better = {
         i for i, (row, solid) in enumerate(pieces)
         if finer and fine.sharper(solid, _part_material(root, sources[row], machine), finer["now"], finer["size"])
@@ -984,7 +1052,10 @@ def _plate_in_process(
             raise ValueError("These plates print with two nozzle sizes. Export them one nozzle at a time.")
 
     def rows(split):
-        return [(nozzle, placed) for nozzle, group in sets for placed in builder.plates(group, bed, split=split, front=front)]
+        return [
+            (nozzle, placed) for nozzle, group in sets
+            for placed in _plates(group, bed, split, _slicer(root, None, target, nozzle=nozzle)[0] or kit if nozzle else kit, used)
+        ]
 
     # The whole set goes to the slicer unsplit, for it to arrange onto its own plates.
     laid = rows(split and plate != "all")
@@ -1008,6 +1079,7 @@ def _plate_in_process(
                     "glb": builder.plate_glb([s for _, s in placed], bed, tolerance) if placed else None,
                     "nozzle": nozzle or (finer["now"] if finer else None),
                     "finer": nozzle is not None,
+                    **_tower_said(placed),
                 }
                 for nozzle, placed in laid
             ],
@@ -1076,7 +1148,7 @@ def _copies_in_process(
     import trimesh
     from build123d import Compound, Pos, Rot
 
-    from . import nest, slicing
+    from . import nest, slicing, tower
     from .color import bodies, moved
     from .magnets import pauses
     from .meshpart import Mesh
@@ -1098,10 +1170,10 @@ def _copies_in_process(
         _copies[key] = (pieces, replace(ctx, up=orient.Z_UP), pauses(whole))
     pieces, ctx, heights = _copies[key]
     kit, _ = _slicer(root, ctx.material)
-    filaments = builder.by_filament(pieces)[1] or [None]
-    bed = nest.bed_of(ctx.bed, kit["machine"] if kit else None, len(filaments))
+    purges = tower.size(kit["tower"], len(builder.by_filament(pieces)[1] or ()), max(p.bounding_box().size.Z for p in pieces)) if kit else None
+    bed = nest.bed_of(ctx.bed, kit["machine"] if kit else None, purges)
     # With arranging off, nothing else moves the tower clear of the copies.
-    tower = {f"wipe_tower_{axis}": [f"{at:g}"] for axis, at in zip("xy", bed.tower)}
+    stands = {f"wipe_tower_{axis}": [f"{at:g}"] for axis, at in zip("xy", bed.tower)}
     if want == "outline":
         scene, outlines = trimesh.Scene(), []
         for i, solid in enumerate(pieces):
@@ -1134,12 +1206,12 @@ def _copies_in_process(
         if want == "slice":
             builder.write_3mf(by_filament, output, colors)
             tuned = dict(zip(("settings", "notes"), slicing.tuned(chosen, ctx, own=checks.presets(root)[0])))
-            tuned["settings"] = {**tuned["settings"], **tower}
+            tuned["settings"] = {**tuned["settings"], **stands}
             return {"bytes": output.read_bytes(), "filename": output.name, "colors": colors, "tuned": tuned}
         builder.write_3mf(by_filament, output, colors, heights)
         finish, note = _print_finish(root, chosen, ctx, colors, pauses=heights)
         if finish:
-            finish.update(arrange=False, settings={**finish["settings"], **tower})
+            finish.update(arrange=False, settings={**finish["settings"], **stands})
         return {"bytes": output.read_bytes(), "filename": output.name, "note": ", ".join(n for n in (count, note) if n), "finish": finish}
 
 
@@ -1215,7 +1287,8 @@ def _print_in_process(
     letters theirs. As "3mf", the one plate numbered `plate` as the file to print, or everything
     one `nozzle` prints ("all" for one nozzle for everything), for the slicer to arrange; as "slice", the same with what an estimate
     slices it with; as "closeup", one small piece for `toolpaths.picture`. Only plates split this
-    way come out here: the whole part has its own export.
+    way come out here: the whole part has its own export. As "files", every plate and every
+    different piece at once, for somebody with another printer: see `_print_files`.
     """
     import tempfile
 
@@ -1279,16 +1352,19 @@ def _print_in_process(
     for i, colors in enumerate(found):
         groups.setdefault(frozenset(slot(palette, c) for c in colors), []).append(i)
     kit, _ = _slicer(root, ctx.material)
-    front = kit["front"] if kit else 0.0
+    used = {id(solid): {(material, slot(palette, c)) for c in colors} for solid, material, colors in zip(solids, materials, found)}
     better = [i for i, solid in enumerate(solids) if finer and fine.sharper(solid, materials[i], finer["now"], finer["size"])]
     if want == "closeup" or nozzle is not None:
         return _one_nozzle(root, part_name, _through(solids, better, want, nozzle, finer), ctx, kit, want, nozzle, finer)
     small = set(better) if finer and finer["on"] else set()
     laid = [
-        (size, sorted(used), placed)
+        (size, sorted(colored), placed)
         for size, own in ((None, [i for i in range(len(solids)) if i not in small]), (finer and finer["size"], sorted(small)))
-        for used, members in (groups.items() if by_color else [(frozenset().union(*groups), range(len(solids)))])
-        for placed in builder.plates([(i, solids[i]) for i in members if i in own], ctx.bed, split=True, front=front)
+        for colored, members in (groups.items() if by_color else [(frozenset().union(*groups), range(len(solids)))])
+        for placed in _plates(
+            [(i, solids[i]) for i in members if i in own], ctx.bed, True,
+            _slicer(root, ctx.material, nozzle=size)[0] or kit if size and own else kit, used, together=not by_color,
+        )
         if placed
     ]
     if want == "glb":
@@ -1308,13 +1384,16 @@ def _print_in_process(
             "plates": [
                 {
                     "pieces": [i for i, _ in placed],
-                    "colors": [palette[n - 1] for n in used],
+                    "colors": [palette[n - 1] for n in colored],
                     "nozzle": size or (finer["now"] if finer else None),
                     "glb": _bed_glb(placed, rows, tolerance),
+                    **_tower_said(placed),
                 }
-                for size, used, placed in laid
+                for size, colored, placed in laid
             ],
         }
+    if want == "files":
+        return _print_files(rows, laid, ctx, palette, materials, finer)
     if plate is None or not 0 <= plate < len(laid):
         raise ValueError("That plate is out of date. Open Print again.")
     size, _, placed = laid[plate]
@@ -1337,6 +1416,43 @@ def _print_in_process(
         return {"bytes": output.read_bytes(), "filename": output.name, "note": ", ".join(n for n in (count, note) if n), "finish": finish}
 
 
+def _print_files(rows, laid, ctx, palette, materials, finer):
+    """Every plate as a 3MF and every different piece as an STL, all of one build. They are for any printer, so
+    they hold shapes and colors and no slicer's settings: those have one person's presets and start code in them."""
+    import tempfile
+
+    from build123d import Pos
+
+    from .color import moved
+    from .magnets import pauses
+
+    out = {"bed": list(ctx.bed), "pieces": [{**row, "material": material} for (_, row), material in zip(rows, materials)], "plates": [], "solids": []}
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch = pathlib.Path(scratch)
+        for n, (size, colored, placed) in enumerate(laid):
+            chosen = [solid for _, solid in placed]
+            plate = {"pieces": [i for i, _ in placed], "colors": [palette[c - 1] for c in colored], "nozzle": size or (finer["now"] if finer else None), "pauses": pauses(chosen), "3mf": None}
+            if all(builder.on_plate(solid, ctx.bed) for solid in chosen):
+                target = scratch / f"{n}.3mf"
+                by_filament, colors = builder.by_filament(chosen)
+                builder.write_3mf(by_filament, target, colors, plate["pauses"])
+                plate["3mf"] = target.read_bytes()
+            out["plates"].append(plate)
+        seen = {}
+        for i, (solid, row) in enumerate(rows):
+            alike = row["make"] if "make" in row else f"piece {i}"
+            if alike in seen:
+                seen[alike]["count"] += 1
+                continue
+            box = solid.bounding_box()
+            middle = box.center()
+            target = scratch / f"{i}.stl"
+            builder.write_stl(moved(solid, Pos(-middle.X, -middle.Y, -box.min.Z)), target)
+            seen[alike] = {"piece": i, "count": 1, "stl": target.read_bytes(), "glb": _bed_glb([(i, solid)], rows, 0.1)}
+        out["solids"] = list(seen.values())
+    return out
+
+
 def _through(solids, better, want, nozzle, finer):
     """What one nozzle prints: the small letters for the finer one, the rest for the usual one, and
     "all" of it when there is only that."""
@@ -1351,7 +1467,7 @@ def _one_nozzle(root, name, solids, machine, kit, want, nozzle, finer):
 
     from build123d import Pos
 
-    from . import fine, nest, slicing
+    from . import fine, nest, slicing, tower
     from .color import moved
     from .magnets import pauses
 
@@ -1366,9 +1482,9 @@ def _one_nozzle(root, name, solids, machine, kit, want, nozzle, finer):
         if want == "slice":
             return {"bytes": None}
         raise ValueError(NOTHING_ON_PLATE)
-    filaments = builder.by_filament(solids)[1] or [None]
-    bed = nest.bed_of(machine.bed, kit["machine"] if kit else None, len(filaments))
     if window:
+        purges = tower.size(kit["tower"], len(builder.by_filament(solids)[1] or ()), solids[0].bounding_box().size.Z) if kit else None
+        bed = nest.bed_of(machine.bed, kit["machine"] if kit else None, purges)
         box = solids[0].bounding_box()
         step = (bed.origin[0] - box.center().X, bed.origin[1] - box.center().Y)
         solids = [moved(solids[0], Pos(*step, -box.min.Z))]
@@ -1388,8 +1504,9 @@ def _one_nozzle(root, name, solids, machine, kit, want, nozzle, finer):
         if want in ("slice", "closeup"):
             builder.write_3mf(by_filament, output, colors)
             settings, notes = slicing.tuned(solids, machine, own=own)
-            # A two-nozzle printer refuses two filaments from the command line unless the tower stands where both reach.
-            settings = {**settings, **{f"wipe_tower_{axis}": [f"{at:g}"] for axis, at in zip("xy", bed.tower)}}
+            if window:
+                # A two-nozzle printer refuses two filaments from the command line unless the tower stands where both reach.
+                settings = {**settings, **{f"wipe_tower_{axis}": [f"{at:g}"] for axis, at in zip("xy", bed.tower)}}
             return {"bytes": output.read_bytes(), "filename": output.name, "colors": colors, "tuned": {"settings": settings, "notes": notes}, "window": window, "piece": piece}
         builder.write_3mf(by_filament, output, colors, heights)
         finish, note = _print_finish(root, solids, machine, colors, pauses=heights, nozzle=nozzle if nozzle == finer["size"] else None)
@@ -2777,6 +2894,7 @@ def _with_settings(data, filename, finish, timeout, *, required=False):
     from . import slicing
 
     machine, process, filament, exe = finish["kit"]
+    notes = list(finish["notes"])
     with tempfile.TemporaryDirectory() as scratch:
         target = pathlib.Path(scratch) / filename
         target.write_bytes(data)
@@ -2784,7 +2902,7 @@ def _with_settings(data, filename, finish, timeout, *, required=False):
             slicing.write_project(
                 target, target, machine, process, filament, exe,
                 settings=finish["settings"], colors=finish["colors"], timeout=timeout,
-                pauses=finish.get("pauses"), arrange=finish.get("arrange", True),
+                pauses=finish.get("pauses"), arrange=finish.get("arrange", True), notes=notes,
             )
         except slicing.Unavailable as exc:
             if required:
@@ -2793,7 +2911,7 @@ def _with_settings(data, filename, finish, timeout, *, required=False):
             if finish["settings"].get("enable_support") == "1":
                 note += TREE_SUPPORT_NOTE
             return data, note
-        return target.read_bytes(), ", ".join(finish["notes"])
+        return target.read_bytes(), ", ".join(notes)
 
 
 def export_part(conn, part_id, fmt, overrides=None, profile=None, timeout=BUILD_TIMEOUT_SECONDS, deadline=None):

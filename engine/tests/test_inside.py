@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import types
 from io import BytesIO
 
 import numpy as np
@@ -230,6 +231,32 @@ def test_a_wire_between_two_things_that_sit_close_is_still_drawn():
     assert not seen["lost"]
 
 
+def test_a_wire_from_one_box_to_another_leaves_both():
+    """A sensor in a little box of its own, away from the one with the board."""
+    @assembly  # noqa: F405
+    def two():
+        shell = lambda: Box(44, 34, 44) - Box(40.8, 30, 40.8) - Pos(8, 15, 12) * Rot(90, 0, 0) * Cylinder(4, 10)  # noqa: E731, F405
+        near, far = shell(), Pos(0, 90, 0) * shell()  # noqa: F405
+        board = device(BOARD, Pos(0, -4, 0) * Box(40, 1.6, 30), called="board", front="-Y")  # noqa: F405
+        soil = device(SENSOR, Pos(0, 86, 0) * Box(40, 1.6, 30), called="soil", front="-Y")  # noqa: F405
+        wire((soil, "SIG"), (board, "OUT"), "yellow", signal="soil")  # noqa: F405
+        return [near, far, board, soil]
+
+    made = two()
+    seen = inside.look(circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit))), to_glb(made))
+    assert not seen["lost"] and len(seen["cables"]) == 2 and all(row["leaves"] for row in seen["cables"])
+    for row in seen["cables"]:
+        y = np.array(row["points"][:-inside.AWAY])[:, 1]
+        low = 0 if row["ends"][0] == "board" else 90
+        assert low - 17 < y.min() and low + 17 < y.max() < low + 26, "through its own hole, and no farther"
+
+
+def test_boxes_that_touch_are_one_box():
+    shape = lambda x: types.SimpleNamespace(bounds=(np.array([x, 0, 0.0]), np.array([x + 10, 10, 10.0])))  # noqa: E731
+    boxes = inside._boxes({"a": shape(0), "b": shape(20.5), "c": shape(10.2), "d": shape(60), "not": shape(35)}, {"a", "b", "c", "d"})
+    assert sorted((b[0][0], b[1][0]) for b in boxes) == [(0, 30.5), (60, 70)]
+
+
 def test_a_sensor_in_the_pot_is_not_in_the_case_that_hooks_over_its_rim():
     """The back has a hook, so its size reaches over the pot, and the soil sensor stands within that size."""
     @assembly  # noqa: F405
@@ -307,10 +334,9 @@ def test_a_port_behind_a_closed_wall_is_found_with_and_without_its_place():
         assert record["ports"][0]["nowhere"] and "no USB plug gets to the Brain" in found["message"]
 
 
-def test_an_agent_hears_what_to_do_or_that_nobody_could_look(monkeypatch):
+def test_an_agent_hears_what_to_do_or_that_nobody_could_look():
     from nurb import checks, guide
 
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     record, [found] = usb(opening=None)
     assert "usb_not_measured" not in circuit.brief(circuit.told(record)) and found["label"] == checks.LABELS[found["rule"]]
     assert "through=back" in guide.topic_text("electronics-case") and found["rule"] in (pathlib.Path(guide.__file__).parent / "topics" / "electronics-case.md").read_text().splitlines()[1]

@@ -12,11 +12,11 @@ use super::book::{hex, Alerts};
 use super::channel::{Say, CHUNK};
 
 pub const PROTO: u32 = 1;
-pub const OPS: [&str; 30] = [
+pub const OPS: [&str; 32] = [
     "pair", "hello", "library.list", "printers.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
     "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "chat.size", "photo.begin", "photo.put",
     "alerts.set", "part.open", "part.file", "part.review", "part.link", "part.unlink", "scan.begin", "scan.put", "file.begin",
-    "file.put", "http", "ws.open",
+    "file.put", "things.list", "things.answer", "http", "ws.open",
 ];
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -100,6 +100,11 @@ pub enum Op {
         #[serde(default)]
         env: String,
     },
+    #[serde(rename = "things.list")]
+    Things {},
+    /// What the person said to one of them, once the relay has it.
+    #[serde(rename = "things.answer")]
+    AnswerThing { thing: Id, list: Id, yes: bool },
     #[serde(rename = "part.open")]
     OpenPart { part: Id },
     #[serde(rename = "part.file")]
@@ -148,10 +153,15 @@ pub fn method(method: &str) -> bool {
     matches!(method, "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")
 }
 
-/// Where alerts go, when it is something Apple could have given out.
+/// Where alerts go, when it is something Apple or Google could have given out.
 pub fn alerts(token: String, env: String) -> Option<Alerts> {
-    let plain = (64..=200).contains(&token.len()) && token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    (plain && matches!(env.as_str(), "production" | "sandbox")).then_some(Alerts { token, env })
+    let plain = match env.as_str() {
+        "production" | "sandbox" => (64..=200).contains(&token.len()) && token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+        // Google's id of an installed app has 22 characters, and the token it had before is long.
+        "android" => (16..=1024).contains(&token.len()) && token.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':')),
+        _ => false,
+    };
+    plain.then_some(Alerts { token, env })
 }
 
 /// What an alert calls a part or a conversation. The phone knows their ids and works out
