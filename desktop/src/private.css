@@ -51,6 +51,8 @@ fieldset :focus-visible + span { outline: 2px solid var(--color-accent); outline
 .card b, .card i { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card b { font-size: 16px; line-height: 24px; }
 .card i { font-style: normal; font-size: 14px; line-height: 20px; color: var(--color-ink-soft); }
+.of { padding: 10px 14px 10px 8px; }
+.of img { flex: none; width: 120px; height: 72px; object-fit: contain; }
 .card.gone { display: none; }
 .ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -4px; }
 .ideas:empty { display: none; }
@@ -58,6 +60,7 @@ fieldset :focus-visible + span { outline: 2px solid var(--color-accent); outline
 .ideas button:hover { border-color: var(--color-ink); }
 .account { font-size: 14px; line-height: 21px; }
 .account h1 { line-height: 26px; }
+.account .lines { gap: 9px; }
 .account label { font-weight: 600; line-height: 20px; }
 .account fieldset label { font-weight: 400; }
 .account .hint { font-size: 13px; line-height: 19px; color: var(--color-muted); }

@@ -131,12 +131,14 @@ def _now(text):
 
 def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
-    from . import going_online
+    from . import board_arduino, going_online
 
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
         if path.stem == "electronics-online" and not going_online.OPEN:
             continue  # what nurb refuses isn't taught
+        if path.stem == "electronics-arduino" and not board_arduino.OPEN:
+            continue
         head, _, body = _now(path.read_text(encoding="utf-8")).partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (fields, body.strip())
@@ -203,11 +205,11 @@ def index():
 
 def parts():
     """{name: (what it is for, its page)} for every bought part nurb knows, in the order an agent chooses in."""
-    from . import moving
+    from . import board_arduino, moving
 
     found = {}
     for path in (TOPICS / "parts").glob("*.md"):
-        if path.stem in moving.PARTS and not moving.OPEN:
+        if path.stem in moving.PARTS and not moving.OPEN or path.stem in board_arduino.PARTS and not board_arduino.OPEN:
             continue
         head, _, body = _now(path.read_text(encoding="utf-8")).partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
@@ -241,9 +243,16 @@ def _parts_text(names):
     return "\n\n".join([f"# nurb {__version__} guide: {PARTS}", *pages])
 
 
+# Said with the first answer once these boards are open: what they can't do decides whether the wish fits.
+ARDUINO = (
+    "### They have an Arduino Uno or a Nano\n\nRead `read_guide(topic=\"electronics-arduino\")` before you answer: it starts with what these can't do. When the wish needs one of those things, say so in one sentence and name what would do it. "
+    "Never design something smaller without a word. To buy, take a Pico."
+)
+
+
 def topic_text(slug):
     """One topic, with the signatures of the helpers it documents."""
-    from . import api
+    from . import api, board_arduino
 
     if slug.startswith(f"{PARTS}/"):
         return _parts_text(slug.partition("/")[2])
@@ -261,6 +270,8 @@ def topic_text(slug):
 
         if mine := learned.index():
             body += f"\n\n**Looked up for this person before,** each with its page here too:\n\n{mine}"
+    if slug == "electronics-start" and board_arduino.OPEN:
+        body += f"\n\n{ARDUINO}"
     if slug == "grip-lids":
         from . import starters
 

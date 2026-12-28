@@ -25,6 +25,7 @@ mod env;
 mod engine_shutdown;
 #[cfg(any(windows, target_os = "linux"))]
 mod images;
+mod kept;
 #[cfg(target_os = "linux")]
 mod linux;
 mod login;
@@ -730,6 +731,8 @@ pub fn run() {
             people::people_state,
             people::people_sign_in,
             people::people_sign_out,
+            people::people_now,
+            people::people_ask,
             serve_info,
             serve_log,
             phone::open_in_slicer,

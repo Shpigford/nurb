@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inside, labels, learned, library_story, machines, needed, objects, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inside, labels, learned, library_story, machines, moving, needed, objects, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -3290,7 +3290,7 @@ def _code_answer(conn, project_id, name, **said):
         for program in told["programs"]
         if program["code"] in code and name in programs.group(program["code"], code)
     ]
-    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind, program.get("talks_to", ()), program.get("moves", False), program.get("tells"), program.get("asks"))]
+    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind, program.get("talks_to", ()), program.get("moves", False), program.get("tells"), program.get("asks"), program.get("motors", ()))]
     if not boards:
         found = [{**row, "severity": "warn"} if row["rule"] in going_online.WAITS else row for row in programs.check(name, code)]
     return _ok({
@@ -3306,10 +3306,8 @@ def _code_answer(conn, project_id, name, **said):
 def _save_code(conn, project, name, source, note, tool, was=None):
     if problem := programs.name_problem(name):
         raise Refused(f"{problem}.")
-    try:
-        programs.parse(source)
-    except ValueError as exc:
-        raise Refused(f"Not saved. {name} does not parse: {exc}") from None
+    if why := programs.broken(source):
+        raise Refused(f"Not saved. {name} does not parse: {why}")
     if line := programs.password_in(source):
         # Once it is saved, it is in the history and on every computer that syncs.
         raise Refused(f"Not saved. Line {line} has a password in it. {programs.no_password()}. Leave it out, and tell the person that plainly.")
@@ -3317,8 +3315,8 @@ def _save_code(conn, project, name, source, note, tool, was=None):
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):
             raise Refused(f"{name} is a part or a shared file in this project; pick another name for the program")
-        if any(path["path"].lower() == f"{programs.FOLDER}/{name}.py" for path in db.project_files_of(conn, project["id"])):
-            raise Refused(f"this project already keeps a file code/{name}.py; pick another name for the program")
+        if any(path["path"].lower() == f"{programs.FOLDER}/{programs.file_name(name, source)}" for path in db.project_files_of(conn, project["id"])):
+            raise Refused(f"this project already keeps a file code/{programs.file_name(name, source)}; pick another name for the program")
         weeks.wrote(db.create_part(conn, project["id"], name, source, kind=db.CODE_KIND), source)
     elif row["source"] == source:
         return _code_answer(conn, project["id"], name, changed=False)
@@ -3337,15 +3335,15 @@ def _save_code(conn, project, name, source, note, tool, was=None):
 def _ready(conn, project, name):
     """A program of nurb's own that is tried and tested, with the files it takes along. Returns what save_code answers."""
     folder = pathlib.Path(__file__).parent / "ready" / name
-    has = sorted(one.name for one in folder.parent.iterdir() if (one / f"{one.name}.py").is_file() and (going_online.OPEN or one.name != going_online.PIECE))
+    has = sorted(one.name for one in folder.parent.iterdir() if (one / f"{one.name}.py").is_file() and (going_online.OPEN or one.name != going_online.PIECE) and (moving.OPEN or one.name not in moving.READY))
     if name not in has:
         raise Refused(f"nurb has no ready program {name}. It has {', '.join(has)}: write any other one yourself.")
     # What it imports comes first, so that it is whole when it is checked. Some of that several pieces have in common.
     own = sorted(folder.glob("*.py"), key=lambda path: path.stem == name)
     wanted = {one for path in own for one in programs.imports(path.read_text(encoding="utf-8"))}
-    files = [path for path in sorted((folder.parent / "shared").glob("*.py")) if path.stem in wanted] + own
-    # Nobody changes the piece that goes online, so another text there is an older one or a mistake, and stays in its history.
-    if held := [path.stem for path in files if path.stem != going_online.PIECE and (row := _program(conn, project["id"], path.stem)) and row["source"] != path.read_text(encoding="utf-8")]:
+    files = [path for path in sorted((folder.parent / "shared").glob("*.py")) if path.stem in wanted] + [folder.parent / one / f"{one}.py" for one in sorted(moving.READY & wanted)] + own
+    # Nobody changes the piece that goes online or the one that drives, so another text there is an older one or a mistake, and stays in its history.
+    if held := [path.stem for path in files if path.stem not in (going_online.PIECE, moving.PIECE) and (row := _program(conn, project["id"], path.stem)) and row["source"] != path.read_text(encoding="utf-8")]:
         raise Refused(f"This project has its own {' and '.join(held)}, and nurb doesn't write over it. Change it with edit_code.")
     for path in files:
         said = _save_code(conn, project, path.stem, path.read_text(encoding="utf-8"), None, "save_code")
