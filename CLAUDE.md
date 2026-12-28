@@ -144,6 +144,7 @@ engine/src/nurb/wiring_words.py  what a wire's step says, only in names that are
 engine/src/nurb/wiring_desk.py   the wired boards cut out of that picture, for the step that puts the code on
 engine/src/nurb/wiring_steps.py  the wires as steps of Assemble: the table before the case, cables through first, each wire checked on the real board where `board_bench` can, USB out before the next wire, water before the plug; also the picture for a wire that may be loose
 engine/src/nurb/wiring_case.py   the steps once the wires are in: the box shut round its boards, then each piece where it hangs, lies or stands at the pot and the glass, in the words somebody would use
+engine/src/nurb/reach.py         whether a screwdriver gets to every screw and something holds each board, beside the build: what changed last comes first, what is outdated is dropped, and `read_findings` waits for the answer. It asks the steps without their pictures (`Table(drawn=False)`), and `instructions.once` keeps what two pieces are to each other until one of them changes
 engine/src/nurb/seat.py          where a board goes in its box: the look into it with the empty spot marked, the same look with the board in its place, and what holds it, measured by how far it can still move
 engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws at any size
 engine/src/nurb/quotes.py        every number of a bought thing against the words its source quotes, and those words against the page

@@ -33,6 +33,7 @@ class Place:
         self.called, self.device, self.wired, self.face = called, device, wired, part_face.of(device, wired)
         self.turn, self.x, self.y, self.base = 0, 0.0, 0.0, 0.0
         self.reach = 0.0  # how long its own cable is drawn, with the plug at its end, for a cable that goes on from there
+        self.around = None, None  # its size, as `bounds` keeps it
         self.screwed = False  # its gold edge is screwed onto posts, so a wire goes under a screw there
 
     def out(self, x, y):
@@ -48,13 +49,21 @@ class Place:
         return a, b, c, d, self.x, self.y
 
     def bounds(self):
+        lies = self.turn, self.reach
+        if self.around[:2] != (self.face, lies):  # asked for thousands of times while the parts find their places
+            self.around = self.face, lies, self._size()
+        x0, y0, x1, y1 = self.around[2]
+        return x0 + self.x, y0 + self.y, x1 + self.x, y1 + self.y
+
+    def _size(self):
+        """The same as if it lay at 0, 0."""
         pts = [p for item in self.face.items for p in item.points]
         for p, kind in self.face.ends.items():
             if kind in OWN:
                 (x, y), (ox, oy) = self.face.pins[p], self.face.outs[p]
                 far = {"lead": LEAD + 11, "cable": max(14, self.reach), "socket": 13}[kind]
                 pts.append((x + ox * far, y + oy * far))
-        xs, ys = zip(*(self.out(*p) for p in pts))
+        xs, ys = zip(*(self.away(*p) for p in pts))
         return min(xs), min(ys), max(xs), max(ys)
 
     def put(self, x, y):
@@ -171,8 +180,9 @@ class Cable:
 
 
 class Map:
-    def __init__(self, record, stand=None):
-        """`stand` is a part that stands beside the middle with its wires on top, like a sensor over a glass."""
+    def __init__(self, record, stand=None, routed=True):
+        """`stand` is a part that stands beside the middle with its wires on top, like a sensor over a glass. Finding the way
+        of each wire on the picture is most of the work, so whoever draws nothing asks for a map that isn't `routed`."""
         self.record, self.stand = record, stand
         self.cords = {n: way for n, join in enumerate(record["joins"], 1) if (way := cord(record, join))}
         wired = {}
@@ -192,7 +202,8 @@ class Map:
                 self._sort(n, join)
         self.groups = []  # (name, x, y) under a row
         self._lay()
-        self._route()
+        if routed:
+            self._route()
 
     def _sort(self, n, join):
         """What this join is on the picture: a board on a board, a cable or single wires."""

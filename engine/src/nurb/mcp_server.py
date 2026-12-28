@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inside, labels, learned, library_story, machines, needed, objects, owned, pages, part_face, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inside, labels, learned, library_story, machines, needed, objects, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -3558,7 +3558,7 @@ def set_plate(conn, args, base_url, deadline=None):
     return _ok(_plate_answer(conn, project["id"], deadline))
 
 
-def read_findings(conn, args, base_url):
+def read_findings(conn, args, base_url, waited=False):
     project = _project(conn, args["project_id"])
     row = _part(conn, project["id"], args["part_name"])
     if row is None:
@@ -3591,6 +3591,10 @@ def read_findings(conn, args, base_url):
     }
     payload["fit_note"] = _fit_note(payload["stats"])
     payload["circuit"] = _wiring(conn, row, stats)
+    if not waited and run["status"] == "ok" and reach.looking(row["id"]):
+        with engine_run.store_released():
+            reach.wait(row["id"])
+        return read_findings(conn, args, base_url, waited=True)  # the design can be another one by now
     body = _bound_error(
         {k: v for k, v in payload.items() if v is not None},
         "middle of stored build error omitted to fit the result limit",
