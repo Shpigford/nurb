@@ -369,7 +369,7 @@ def captions(map_, n):
     if end == "block":
         here = f"A jumper wire into the {wire.colors[0]} wire’s hole"
     elif end == "pin":
-        here = f"The loose end of the {wire.colors[0]} wire, a metal pin"
+        here = f"The metal pin of the {wire.colors[0]} wire"
     elif tail == "lead" and (end == "socket" or place_of(map_, wire).face.around == "none"):
         here = f"The loose end of the {wire.colors[0]} wire"
     elif tail == "lead":

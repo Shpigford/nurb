@@ -1,6 +1,8 @@
 """The bought parts an agent takes by name: right by themselves, and good together on both boards."""
 
 import itertools
+import json
+import math
 import pathlib
 import re
 
@@ -350,3 +352,84 @@ def test_a_design_says_what_it_does_not_need_after_all():
 def test_every_part_to_buy_has_a_price_and_is_found_by_its_number():
     assert set(known_parts.KNOWN) - set(known_parts.PRICES) == {"motor", "clue", "charger"}, "no fixed price, sold out, and from the house"
     assert {number: known_parts.by_number()[number] for number in ("24474", "17261", "3894", "5189", "5190", "0193")} == {"24474": "beeper", "17261": "cable_to_sockets", "3894": "driver_cable", "5189": "clock", "5190": "co2", "0193": "soil"}
+
+
+def wired_up(things, joins):
+    """The table of these parts, each a name nurb knows or a component, without a design around them."""
+    from nurb import wiring_steps
+
+    kinds = {called: known(kind) if isinstance(kind, str) else kind for called, kind in things.items()}
+    devices = {called: {**kind.record, **({} if part_face.cable(kind.record) else {"piece": str(n), "size": [30, 20]})} for n, (called, kind) in enumerate(kinds.items())}
+    rows = [{"kind": kind, "pairs": [[list(a), list(b)] for a, b in pairs], **({"color": color} if color else {})} for kind, color, *pairs in joins]
+    return wiring_steps.Table(circuit.clean(json.loads(json.dumps({"devices": devices, "joins": rows, "programs": {}}))))
+
+
+SERVO = {"screws": "screws", "servo": "servo", "lead": "servo_cable"}, [
+    ("plug", None, (("lead", "black plug"), ("servo", "brown")), (("lead", "red plug"), ("servo", "red")), (("lead", "white plug"), ("servo", "orange"))),
+    ("wire", "red", (("lead", "red"), ("screws", "VSYS screw"))), ("wire", "black", (("lead", "black"), ("screws", "GND screw"))), ("wire", "white", (("lead", "white"), ("screws", "GP16 screw")))]
+
+
+def test_a_servo_has_a_cable_and_no_socket():
+    """Its own plug meets the adapter at the end of its own cable, each color with the one it belongs to."""
+    table = wired_up(*SERVO)
+    step = table._join(1)
+    assert step["text"] == "Push the servo’s plug into the servo adapter cable."
+    assert "at the end of the servo’s own cable" in step["more"] and "Brown goes to black, red to red, orange to white." in step["more"]
+    places = table.map.places
+    body = [places["servo"].out(*q) for q in places["servo"].face.items[0].points]
+    for plug, own in (("black plug", "brown"), ("red plug", "red"), ("white plug", "orange")):
+        (x, y), (u, v) = places["lead"].pin(plug), places["servo"].tip(own)
+        assert abs(x - u) < 0.5 and abs(y - v) < 0.5, plug  # each pin in front of the wire it belongs to
+        assert min(math.dist((x, y), q) for q in body) > 15, plug  # and nowhere near the blue case
+    for n, color in ((2, "red"), (3, "black"), (4, "white")):
+        step = table._join(n)
+        assert "push the metal pin in" in step["more"] and "bare" not in step["more"] and f"The metal pin of the {color} wire." in step["says"]
+
+
+def test_a_design_that_still_has_a_wires_old_name_gets_the_real_color():
+    @assembly
+    def old():
+        screws, driver = (device(known(kind), Box(20, 5, 20), called=kind) for kind in ("screws", "driver"))
+        servo, motor, lead = device(known("servo"), Box(9, 9, 9), called="servo"), device(known("motor"), Box(9, 9, 9), called="motor"), device(known("servo_cable"), called="lead")
+        plug(lead, servo, {"black plug": "brown", "red plug": "red", "white plug": "yellow"})
+        wire((motor, "red"), (driver, "OUT+"), "red")
+        wire((motor, "black"), (driver, "OUT-"), "black")
+        return [screws, driver, servo, motor]
+
+    record = circuit.clean(old()._nurb_scene.circuit)
+    assert [["lead", "white plug"], ["servo", "orange"]] in record["joins"][0]["pairs"]
+    assert record["joins"][2]["pairs"] == [[["motor", "blue"], ["driver", "OUT-"]]] and record["joins"][2]["color"] == "blue"
+    assert "once" not in record["devices"]["servo"]
+
+
+@pytest.mark.parametrize("name, ends", [
+    ("servo", {"servo"}), ("pump", {"bare"}), ("pump_3v", {"bare"}), ("motor", {"bare"}), ("fan", {"block"}), ("door", {"bare"}), ("load_cell", {"bare"}),
+    ("soil", {"block"}), ("batteries", {"ph2"}), ("batteries_with_wires", {"bare"}),
+])
+def test_what_is_at_the_end_of_each_parts_own_cable(name, ends):
+    """Read off the makers' own photos, December 2026."""
+    assert {pin["end"] for pin in known(name).record["pins"].values()} == ends
+
+
+def test_the_words_say_what_is_really_at_the_end_of_a_wire():
+    from nurb.electronics import component, ground, need
+
+    said = [("said so", "printed on it")]
+    probe = lambda end: component("Temperature probe", pins={"red": need(3.3, end=end), "black": ground(end=end)}, sources=said)  # noqa: E731
+    screw = ("wire", "red", (("probe", "red"), ("screws", "3V3 screw")))
+    words = lambda end: wired_up({"screws": "screws", "probe": probe(end)}, [screw])._join(1)["more"]  # noqa: E731
+    assert "push the bare end in" in words("bare") and "jumper" not in words("bare")
+    assert "push the metal pin in" in words("pin")
+    for end, where in (("socket", "in the little socket at its end"), ("block", "in the block at the end of the cable")):
+        assert "Take a jumper wire with a pin at both ends." in words(end) and where in words(end) and "push the other pin in" in words(end) and "bare" not in words(end)
+    batteries = wired_up({"clue": "clue", "batteries": "batteries"}, [("plug", None, (("batteries", "red"), ("clue", "BAT")), (("batteries", "black"), ("clue", "BAT GND")))])._join(1)
+    assert batteries["text"] == "Push the batteries’ plug into the CLUE." and "The batteries’ plug." in batteries["says"]
+
+
+def test_the_motor_driver_has_tabs_and_its_minus_on_top():
+    """As printed on the board. The other way round a fan would run backwards."""
+    face = part_face.of(known("driver").record)
+    assert face.ends["OUT+"] == face.ends["OUT-"] == "clamp" and face.pins["OUT-"][1] < face.pins["OUT+"][1]
+    table = wired_up({"screws": "screws", "driver": "driver", "fan": "fan"}, [("wire", "red", (("fan", "red"), ("driver", "OUT+")))])
+    step = table._join(1)
+    assert "lower hole, marked +" in step["text"] and "Press the tab" in step["more"] and "screw" not in step["more"]

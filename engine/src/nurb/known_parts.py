@@ -440,7 +440,7 @@ def _driver():
         sources=[("What it carries", "https://www.adafruit.com/product/5648", "1.5 Amps continuous draw, 3 Amp peak"), ("What it runs on", DRIVER_PINS, "It is rated for 3V to 30V"), ("What it takes as on", DRIVER_PINS, "The signal can be between 2.5V and 20V")],
         unsure=["SIG takes what the board gives, here 3.3 V"],
         face={"name": "Motor driver", "size": [25.4, 17.7], "color": "black", "corner": 2.5, "pieces": [
-            {"piece": "plug", "at": [-0.2, 3.9], "size": [6.5, 10.2], "names": ["In", "V+", "GND"], "pins": ["SIG", "VIN", "GND"]},
+            {"piece": "plug", "at": [-0.2, 3.9], "size": [6.5, 10.2], "names": ["In", "V+", "GND"], "pins": ["SIG", "VIN", "GND"], "printed": False},
             {"piece": "terminal", "at": [12.2, 4.9], "size": [12.6, 8.3], "wires_from": "right", "names": ["-", "+"], "pins": ["OUT-", "OUT+"], "kind": "spring", "color": "white"},
             {"piece": "chip", "at": [8.6, 1.4], "size": [2.8, 1.6]},
         ]},

@@ -567,11 +567,17 @@ def picture(map_, step, width, height, dark=False, words=True, bare=False):
         c.line(ring(*to, R), look["ink"], 2)
         if place is place_h:
             _hand(c, near, place, pin, kind, look, R)
-        _caption(c, look, words, to, R, width)
+        _caption(c, look, words, to, R, width, 0 if tall or place is place_t else spots[1][0] + small + 10)
     return c
 
 
-def _caption(c, look, words, to, R, width):
+def _caption(c, look, words, to, R, width, left=0):
+    """The words under a close-up, on two lines where one would run into what stands `left` of it."""
+    if words and wide(words, 13) + 24 > width - left and ", " in words:
+        first, words = words.split(", ", 1)
+        half = wide(first, 13) / 2 + 12
+        c.text(min(max(to[0], half + left), width - half), to[1] + R + 21, first + ",", 13, look["ink"])
+        to = to[0], to[1] + 17
     if words:
         half = wide(words, 13) / 2 + 12
         c.text(min(max(to[0], half), width - half), to[1] + R + 21, words, 13, look["ink"])
