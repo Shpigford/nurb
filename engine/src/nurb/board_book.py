@@ -23,6 +23,7 @@ nurb doesn't know is left out of a record and never guessed. A record is flat, w
     motor_ok       the chip's pins a motor's driver may hang on. A list of what is allowed: a pin nobody has read about isn't in it
     watchdog       the mode there is, "RAISE", "RESET" or "both". Without one, `modules` has no watchdog either
     held_down      its chip holds each pin at 0 V as it starts and CircuitPython doesn't change that, so a driver on the board itself stays off
+    presses        the pins of buttons that are on the board for programs, where its own names don't say so
     held_low       the pins that a resistor on the board holds at 0 V
     also           the boards that a design for this one runs on too
     modules        what its CircuitPython has built in, beside the language's own
@@ -148,6 +149,7 @@ MORE = {
     "raspberry_pi_pico_w": _WHITE_BUTTON,
     "raspberry_pi_pico2": {"also": ("raspberry_pi_pico2_w",), **_WHITE_BUTTON},
     "raspberry_pi_pico2_w": _WHITE_BUTTON,
+    "cytron_motion_2350_pro": {"presses": ("GP20", "GP21")},
 }
 _FILE = "https://downloads.circuitpython.org/bin/{0}/en_US/adafruit-circuitpython-{0}-en_US-{1}.{2}"
 TRIED = ("clue_nrf52840_express", "raspberry_pi_pico", "raspberry_pi_pico_w", "raspberry_pi_pico2", "raspberry_pi_pico2_w")
