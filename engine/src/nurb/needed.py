@@ -80,8 +80,8 @@ def _tools(things, saved):
     takes = [
         (step_tools.PHILLIPS, "For the small screws", any(re.search(r"\bscrews?\b(?! (board|terminal))", name, re.I) for name in listed) or any(one.get("known") == "buckaroo" for one in things)),
         (step_tools.FLAT, "For the screws that hold the wires", any(piece["piece"] == "terminal" and piece.get("kind") == "screw" for one in things if one.get("known") for piece in electronics.known(one["known"]).record.get("face", {}).get("pieces", ()))),
-        (step_tools.IRON, "For the solder joints", any(re.search(r"^solder\b(?!ing iron)", name, re.I) for name in listed)),
-        (step_tools.CUTTER, "To cut the wires", any(re.search(r"^solder\b(?!ing iron)|\bhook-?up wire\b", name, re.I) for name in listed)),
+        (step_tools.IRON, "For the solder joints", any(re.search(SOLDER, name, re.I) for name in listed)),
+        (step_tools.CUTTER, "To cut the wires", any(re.search(rf"{SOLDER}|\bhook-?up wire\b", name, re.I) for name in listed)),
         (step_tools.STRIPPER, "To bare the ends of the wires", any(re.search(r"\bhook-?up wire\b", name, re.I) for name in listed)),
     ]
     has = lambda name: any(step_tools.IS.search(whole) and step_tools.same(name, whole) for _, whole in saved)  # noqa: E731
@@ -98,10 +98,11 @@ def _board(thing):
     return bool(BOARD.search(thing["name"])) or thing.get("known") in board_book.BOARDS
 
 
+SOLDER = r"^solder\b(?!ing)|(?<!to )\bsolder\s*(,|$)"
 SCREWS = re.compile(r"(?!.*\b(with|for)\b)[^,]*\bscrews?\s*(,|$)", re.I)  # and no switch with three of them
 # What else is bought for nearly every one of these, and what it costs where the parts are.
 ALSO = [(r"\bmicro\W?usb\b.*\bcable|\bcable\b.*\bmicro\W?usb\b", 2.95), (r"\bcr\W?1220\b", 0.95), (r"\bscd\W?40\b", 44.95), (r"\bscrewdriver\b(?!.*\bset\b)", 1.50), (r"\bhex key", 12.50), (r"^soft tube\b", 1.50), (JUMPERS := r"\bjumper wires?\b", 1.95),
-        (r"\bhook-?up wire\b", 19.95), (r"^solder\b(?!ing)", 9.25), (r"\bheat.?shrink\b", 4.95), (r"\bwire stripper", 6.95), (r"\bwire cutter", 7.25)]  # six rolls of wire, 50 g of solder and a pack of tubes, read a day after the others
+        *(LASTS := [(r"\bhook-?up wire\b", 19.95), (SOLDER, 9.25), (r"\bheat.?shrink\b", 4.95), (r"\bwire stripper", 6.95), (r"\bwire cutter", 7.25)])]  # six rolls of wire, 50 g of solder and a pack of tubes, read a day after the others
 
 
 def _numbered(thing):
@@ -123,13 +124,15 @@ def words(things):
     """What stands under the first list, for the person: what it costs together, and that it takes a computer once."""
     from . import known_parts
 
-    total, unknown, out = 0.0, [], []
+    total, once, unknown, out = 0.0, 0.0, [], []
     screws = any(one["where"] == GET and SCREWS.match(one["name"]) for one in things)
     for one in things:
         if one["where"] != GET or SCREWS.match(one["name"]):
             continue
         each = next((price for pattern, price in ALSO if re.search(pattern, one["name"], re.I)), None) or (known_parts.PRICES | known_parts.BARE).get(one.get("known"))
-        if each is None:
+        if any(re.search(pattern, one["name"], re.I) for pattern, _ in LASTS):
+            once += each
+        elif each is None:
             unknown.append(one["name"])
         else:
             total += each * (int(many[1]) if (many := MANY.match(one["name"])) and not re.search(JUMPERS, one["name"], re.I) else 1)  # those come 20 in a pack
@@ -138,6 +141,8 @@ def words(things):
         out.append(f"About ${round(total)} to buy, without shipping{' and the screws' if screws else ''}. Prices from {known_parts.READ}, in US dollars.{f' Not counted, because nurb has no price: {listed}.' if unknown else ''}")
     elif unknown:
         out.append(f"nurb has no price for {listed}.")
+    if once:
+        out.append(f"About ${round(once)} more for wire, solder and their tools, if they aren't there yet. They last for many projects.")
     if screws:
         out.append("Wait with the screws: their size and number come with the design. Order everything then, and you order once.")
     if any(map(_board, things)):

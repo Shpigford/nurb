@@ -43,6 +43,13 @@ nurb puts these on the list itself: the wire by color with its length, measured 
 
 ### In the case
 
+**The case has to come out smaller, or the soldering was for nothing.** So work its depth out from the parts, before the first sketch, and never take one from a design with plugs:
+
+- Lay the boards flat and side by side. The deepest one decides: 2 mm of wall, 3 mm behind it, its own height, 5 mm for the wires, 2 mm of lid. That is 14 mm for a Pico and 18 mm with a motion sensor whose dome looks out of the front.
+- A row of lights lies flat too, behind a thin wall or a window in the front. On its edge, to shine down, it alone takes 30 mm.
+- A cable with plugs lies in loops beside the boards. Two parts that sit next to each other are joined by four short wires, as far as their holes go.
+- Neither smaller, cheaper nor sturdier in the end? Then take plugs.
+
 - Each wire goes in from the side with the printed names and is soldered on the other. The solder points stand 2 mm out there: leave 3 mm free, with posts or a ledge under its corners or its edges, and nothing under its holes.
 - On the side with the names a wire leaves its hole upright and bends over: 5 mm.
 - `true_shape()` of a soldered part has its solder points, 2 mm under Z 0, so nothing may be in their place. nurb warns with `no_room` when less than 5 mm is free over a hole with a wire in it.

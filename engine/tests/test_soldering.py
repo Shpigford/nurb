@@ -294,3 +294,15 @@ def holder():
 def test_a_pico_without_pins_has_its_own_price_on_the_first_list():
     [line, *_] = needed.words([{"name": "Pico without pins", "note": "", "where": "get", "known": "pico_bare"}])
     assert line.startswith("About $4 ")
+
+
+def test_what_lasts_for_many_projects_is_not_the_price_of_this_one():
+    """Six rolls of wire made a soldered night light look 30 dollars more expensive than one with plugs."""
+    from nurb import needed
+
+    thing = lambda name, **more: {"name": name, "note": "", "where": "get", **more}  # noqa: E731
+    parts = [thing("Pico without headers", known="pico_bare"), thing("LED stick", known="lights")]
+    supplies = [thing(name) for name in ("Insulated hookup wire, 22 AWG", "Electronics solder", "Wire cutter", "Wire stripper")]
+    alone, whole = needed.words(parts), needed.words([*parts, *supplies])
+    assert whole[0] == alone[0] and whole[1].startswith("About $43 more for wire, solder and their tools") and whole[2:] == alone[1:]
+    assert not any("more for wire" in line for line in needed.words([*parts, thing("Terminal block, no parts to solder")]))
