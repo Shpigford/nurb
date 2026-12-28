@@ -107,6 +107,8 @@ jobs:
           PYTHONUTF8: "1"
           NURB_TEST_SHARD: ${{ matrix.part }}/${{ env.PARTS }}
           NURB_TEST_TIMES: ${{ github.workspace }}/times.jsonl
+          # Each of the four processes would start four threads of its own for numpy. Measured: 5% slower.
+          OPENBLAS_NUM_THREADS: "1"
 
       # For .github/scripts/test_times.py.
       - uses: actions/upload-artifact@v4
