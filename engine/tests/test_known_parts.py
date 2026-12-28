@@ -12,7 +12,7 @@ from nurb.electronics import back, chain, component, device, ground, known, need
 
 READY = pathlib.Path(guide.__file__).parent / "ready"
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant" / "parts_used.py"
-ON_CABLE = ("air", "beeper", "button", "daylight", "distance", "knob", "lights", "motion", "scale", "screen", "shaking")
+ON_CABLE = ("air", "beeper", "button", "clock", "co2", "daylight", "distance", "knob", "lights", "motion", "scale", "screen", "shaking")
 OWN_WIRES = ("door", "servo", "fan", "soil", "microphone")
 PICO_ONLY = {"servo", "fan", "microphone"}  # a CLUE has no 5 V, and hears by itself
 FINE = {"peak"}  # what a small motor asks for in the moment it starts
@@ -97,7 +97,7 @@ def test_each_one_and_every_two_go_together_without_a_finding(board, many):
 
 @pytest.mark.parametrize("names", [
     ("motion", "daylight", "lights"), ("shaking", "beeper", "button"), ("air", "screen", "beeper"), ("door", "beeper", "lights"), ("distance", "screen", "button"),
-    ("knob", "screen", "beeper"), ("scale", "screen", "button"), ("servo", "door", "button"), ("air", "fan", "screen"), ("button", "beeper", "lights"), ("soil", "servo", "screen"), ("microphone", "screen", "button"),
+    ("knob", "screen", "beeper"), ("scale", "screen", "button"), ("servo", "door", "button"), ("air", "fan", "screen"), ("button", "beeper", "lights"), ("soil", "servo", "screen"), ("microphone", "screen", "button"), ("clock", "servo", "button"), ("clock", "lights", "beeper"), ("co2", "screen", "button"),
 ])
 @pytest.mark.parametrize("board", ["pico", "clue"])
 def test_three_that_people_wish_for_go_together_without_a_finding(board, names):
@@ -173,7 +173,7 @@ def test_every_page_is_for_a_part_and_every_part_has_its_program():
     assert all((READY / one / f"{one}.py").is_file() for ones in code.values() for one in ones)
     said = {name for _, body in pages.values() for name in re.findall(r'known\("(\w+)"', body)}
     assert said == set(known_parts.KNOWN)
-    assert len(guide.topic_text("electronics-parts")) < 5000 and all(len(body) < 2500 for _, body in pages.values())
+    assert len(guide.topic_text("electronics-parts")) < 5400 and all(len(body) < 2500 for _, body in pages.values())
 
 
 def test_a_page_is_read_by_itself_or_with_others():
@@ -345,3 +345,8 @@ def test_a_design_says_what_it_does_not_need_after_all():
 
     with pytest.raises(ValueError, match="a reason for the person"):
         silent()
+
+
+def test_every_part_to_buy_has_a_price_and_is_found_by_its_number():
+    assert set(known_parts.KNOWN) - set(known_parts.PRICES) == {"motor", "clue", "charger"}, "no fixed price, sold out, and from the house"
+    assert {number: known_parts.by_number()[number] for number in ("24474", "17261", "3894", "5189", "5190", "0193")} == {"24474": "beeper", "17261": "cable_to_sockets", "3894": "driver_cable", "5189": "clock", "5190": "co2", "0193": "soil"}

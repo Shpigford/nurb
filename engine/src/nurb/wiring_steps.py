@@ -200,7 +200,8 @@ class Table:
         """The code goes on once every wire is in, and before the motor that it runs is tried."""
         name = board_finding.called(self.record["devices"][next(iter(self.record["programs"]))].get("runs"))
         what = "when to water" if any("pump" in device["name"].lower() for device in self.record["devices"].values()) else "what to do"
-        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}. It’s made for exactly these wires.", "pictures": [(Boards(self), None, "")], "code": True,
+        clock = " It also sets the clock, so put the coin battery in first, its + side up. From then on it knows the time without power too. When the clocks change in spring or fall, put the code on again." if any(re.match(r"clock\b", device["name"], re.I) for device in self.record["devices"].values()) else ""
+        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}. It’s made for exactly these wires.{clock}", "pictures": [(Boards(self), None, "")], "code": True,
                 "on_paper": f"Plug the {name} into your computer and open this step in nurb. It has the button for that."}
 
     def _first_pin(self):

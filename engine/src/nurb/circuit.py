@@ -807,6 +807,16 @@ def code_of(conn, project_id):
     return {row["name"]: row["source"] for row in db.programs_of(conn, project_id) if row["source"] is not None}
 
 
+FROM_THE_WHOLE = {"no_power", "no_ground"}  # what a piece of a bigger design gets there, and can't have by itself
+
+
+def is_piece(conn, part):
+    """Whether another design of the project places this one, like the half of a case with its lights in it."""
+    from . import db, shared
+
+    return part["name"] in shared.owners({row["name"]: row["source"] for row in db.parts_of(conn, part["project_id"]) if row["kind"] == "part" and not row["archived"]})
+
+
 def of_part(conn, part, stats):
     """The circuit of one build of this part, or None for a design without one."""
     from . import db, needed, pages, reach, weeks
@@ -822,10 +832,13 @@ def of_part(conn, part, stats):
         if week := weeks.looked(conn, part, record, row["device"], row["code"], row["signals"]):
             said["findings"] = sorted([*said["findings"], *week.pop("findings")], key=lambda one: ORDER[one["severity"]])
             row["week"] = week
+    lost = needed.lost(conn, part, stats, record)
+    if (lost or any(f["rule"] in FROM_THE_WHOLE for f in said["findings"])) and is_piece(conn, part):
+        lost, said["findings"] = [], [f for f in said["findings"] if f["rule"] not in FROM_THE_WHOLE]
     shut = reach.looked(conn, part, stats, record) if not any(f["severity"] == FAIL for f in said["findings"]) else []  # Assemble has no steps yet
     if shut is None:
         said["looking"] = True
-    said["findings"] = sorted([*said["findings"], *(shut or ()), *needed.lost(conn, part, stats, record)], key=lambda one: ORDER[one["severity"]])
+    said["findings"] = sorted([*said["findings"], *(shut or ()), *lost], key=lambda one: ORDER[one["severity"]])
     return said
 
 
@@ -847,7 +860,7 @@ def of_project(conn, project_id):
 # For an agent, beside a finding it may have no way to look up: how to go on, so no project ends there.
 WAYS_OUT = {
     "current_unknown": "Can't look it up? Take a part that has its number. read_guide(topic=\"electronics-parts\") has pumps, a small motor, a fan, a servo, sensors and boards by name. If the person owns this one, ask what is printed on it, and design with the known one meanwhile.",
-    "peak": "For one small pump or motor this is fine as it is, and no reason for a second supply: take a charger of 2.4 A or more, and start it softly, over half a second, with pwmio.",
+    "peak": "For one small pump, a motor or the CO2 sensor this is fine as it is, and no reason for a second supply: take a charger of 2.4 A or more, and start it softly, over half a second, with pwmio.",
     "peak_unknown": "known(\"driver\") carries 1500 mA, five times what a motor of 300 mA draws.",
     "screw_shut": "Give the screwdriver a straight way as the box goes together: turn the screw round so its head is on the open side, move it, or let the piece in the way go in later. Then build again.",
     "list_lost": "Put it into the design, so that it has a step and stays on the list: made(Pos(...) * Cylinder(5, 3), \"bought\", \"Round magnet, 10 x 3 mm\") where it sits. Only when it really isn't needed: left_out(\"its name on the list\", \"the reason, for the person\") in the assembly, and say so in your last message too.",

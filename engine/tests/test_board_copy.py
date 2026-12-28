@@ -4,6 +4,8 @@ import errno
 import shutil
 import types
 
+import time
+
 import pytest
 from pretend_board import Board, Line, again, fill, pull
 
@@ -47,6 +49,16 @@ def test_the_first_time_keeps_what_was_there_and_starts_the_new_code(tmp_path):
     while got := wire.read(0.02):
         events += ear.feed(got)
     assert [e["is"] for e in events] == ["started", "running", "values"]
+
+
+def test_a_clock_gets_the_time_with_the_code_and_nothing_else_does(tmp_path):
+    board = Board(fill(tmp_path / "d"))
+    go(board, tmp_path)
+    assert not (board.folder / board_copy.TIME).exists()
+    before = time.time()
+    go(board, tmp_path, {**CODE, "clock.py": b"x = 1"}, backup="second")
+    told = time.mktime(time.strptime((board.folder / board_copy.TIME).read_text().strip(), "%Y %m %d %H %M %S"))
+    assert before - 1 <= told - board_copy.STARTS_IN <= time.time() + 1
 
 
 def test_the_next_version_replaces_the_one_before(tmp_path):
