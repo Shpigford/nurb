@@ -14,7 +14,7 @@ from starlette.applications import Starlette
 from starlette.testclient import TestClient
 from test_make_export import PLATE, same
 
-from nurb import consent, cutlist, db, engine_run, folder, programs, progress, project_files, project_pages, published, serve, starters, typed, wiring_picture, wiring_steps
+from nurb import consent, cutlist, db, engine_run, folder, programs, progress, project_files, project_pages, published, serve, share, starters, typed, wiring_picture, wiring_steps
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 MIXED = '''from nurb import *
@@ -94,6 +94,9 @@ def test_a_bench_with_printed_feet_has_everything_for_saw_and_printer(shop):
     assert plan["prints"]["rows"][0]["count"] == 4 and "No supports." in plan["prints"]["rows"][0]["say"]
     assert len(plan["steps"]) == sum(s["heading"].isdigit() or s["heading"] == "Done" for s in design.steps()) and plan["steps"][-1]["careful"]
     assert size < 200_000
+    with Image.open(io.BytesIO(share.cutout(run["glb"]))) as shot:
+        assert 1600 <= max(shot.size) < 1800 and shot.getpixel((0, 0))[3] == 0, "nothing behind it"
+        assert shot.getchannel("A").getbbox() == (0, 0, *shot.size), "and no empty room round it"
     # The same file as the button in Make gives, for both papers.
     for paper in ("letter", "a4"):
         page = client.post(f"/api/parts/{part['id']}/sheets/pdf", json={"values": {}, "paper": paper})
