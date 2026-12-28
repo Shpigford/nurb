@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from . import wiring_words
+from . import board_bench, wiring_words
 
 WET_PLACE = re.compile(r"glass|jar|cup|bowl|water|bucket|tank", re.I)
 WATER = re.compile(r"^((the|some|your) )?water\b", re.I)  # shown by the design, and in the glass once somebody pours it
@@ -44,6 +44,7 @@ class _Case:
         self.things = {f"shown {n}": t for n, t in enumerate(things) if t["name"] not in ("", "an obstacle")}
         self.solid, self.kept, self.lifts, self.cables, self.exit = {}, {}, None, {}, None
         self.water, self.lifted = [], []  # what the last look at the glass has in it, and the pieces that come off for it
+        self.on = None  # what the box has been put on already
         self.power = None  # {"n": the join, "inside": is it plugged in before the box closes?, "shot": the picture of the last plug}
         self.boards = next((i for i, b in blocks.items() if set(table.boards) & set(b["leaves"])), None)
 
@@ -243,16 +244,18 @@ class _Case:
         import manifold3d
 
         found = []
+        # Right through the box, or a wall at the far end of a wide one counts as open.
+        far = max(80, *(float(np.ptp(np.reshape(solid.bounding_box(), (2, 3)), axis=0).max()) for solid in solids))
         for axis in (i for i in range(3) if i != thin):
             across = 3 - axis - thin
             for sign in (1.0, -1.0):
                 free = []
                 for off in np.linspace(-0.4, 0.4, 17):
                     size, at = np.zeros(3), middle.copy()
-                    size[axis], size[thin], size[across] = 80, plug[1], plug[0]
+                    size[axis], size[thin], size[across] = far, plug[1], plug[0]
                     at[thin] += lift
                     at[across] += off * wide[across]
-                    at[axis] = (high if sign > 0 else low)[axis] + sign * 40.5
+                    at[axis] = (high if sign > 0 else low)[axis] + sign * (far / 2 + 0.5)
                     beam = manifold3d.Manifold.cube(tuple(map(float, size)), True).translate(tuple(map(float, at)))
                     if all((solid ^ beam).volume() < 0.5 for solid in solids):
                         free.append(off)
@@ -379,6 +382,7 @@ class _Case:
         if held is None:
             return []
         (i, t), what = held, "the box"
+        self.on = t
         name, (l, h), (tl, th) = self.name(t), self.span(i), tops[t]
         if l[2] < tl[2] - 1 and h[2] > th[2] + 1:
             said = f"Clip {what} onto the edge of {name}."
@@ -405,13 +409,14 @@ class _Case:
         if any(i not in at and i not in tubes for i in left) or not at:
             return None
         used = [n for n in range(len(places)) if n in at.values()]
-        names = [self.first(places[n], at, n) for n in used]
+        # Nobody puts down the freezer that the box is on already.
+        names = [self.first(places[n], at, n) for n in used if not carried or self.main(places[n], at, n) != self.on]
         dish = next((self.name(t) for n in used for t in places[n] if re.search(r"\b(saucer|tray)\b", self.things[t]["name"], re.I)), None)
-        said = f"Stand {names[0]} on {dish}, and {wiring_words._listed(['the box', *names[1:]])} next to it." if dish else f"Stand the box next to {wiring_words._listed(names)}."
-        if carried:  # the box has its place already
+        said = "" if not names else f"Stand {names[0]} on {dish}, and {wiring_words._listed(['the box', *names[1:]])} next to it." if dish else f"Stand the box next to {wiring_words._listed(names)}."
+        if carried and names:  # the box has its place already
             said = f"Stand {names[0]} on {dish}." if dish else f"Stand {wiring_words._listed(names)} next to it."
         steps = [{"ids": [], "ways": {}, "tilt": False, "said": said,
-                  "also": [m for n in used for t in places[n] if not WATER.search(self.things[t]["name"]) for m in self.things[t]["meshes"]]}]
+                  "also": [m for n in used for t in places[n] if not WATER.search(self.things[t]["name"]) for m in self.things[t]["meshes"]]}] if said else []
         self.water = [m for n in used for t in places[n] if WATER.search(self.things[t]["name"]) for m in self.things[t]["meshes"]]
         there, ends = [], []
         for n in used:
@@ -433,6 +438,8 @@ class _Case:
                         under = [f"{self.name(j)}’s cable" for j in there if at.get(j) == n and self.device(j) and any(self.inside(j, t) > 0.9 for t in places[n])]
                         out = [self.name(t) for t in through] + under if through else []
                         more = more or (f"{_big(wiring_words._listed(out))} go{'es' if len(out) == 1 else ''} through it." if out else "")
+                    if self.device(i) and board_bench.magnetic(self.table.record["devices"][self.device(i)]["name"]):
+                        more = more or "Its magnet goes on the part that moves, close beside it when that is shut."
                     steps.append(self.step([i], said, near=True, **({"more": more} if more else {})))
                 if (rise := self.rise(i, places[n])) is not None:
                     steps[-1]["near"], steps[-1]["only"] = rise, _down(self.span(i), rise)
@@ -488,10 +495,14 @@ class _Case:
         names = self.things[t]["name"], self.things[pot]["name"]
         return bool((EARTH.search(names[0]) or LEAVES.search(names[0])) and re.search(r"\bpot\b", names[1], re.I)) and self.inside(t, pot) > 0.2
 
-    def first(self, place, at, n):
-        """"your pot" or "a drinking glass", the first time somebody hears of it: the one the pieces go to."""
+    def main(self, place, at, n):
+        """What people would name of a place: the one the pieces go to."""
         mine = [i for i, k in at.items() if k == n]
-        best = max(place, key=lambda t: (not EARTH.search(self.things[t]["name"]), bool(re.search(r"\bpot\b", self.things[t]["name"], re.I)) or not LEAVES.search(self.things[t]["name"]), sum(self.touch(i, t) for i in mine), float(np.prod(np.ptp(self.span(t), axis=0)))))
+        return max(place, key=lambda t: (not EARTH.search(self.things[t]["name"]), bool(re.search(r"\bpot\b", self.things[t]["name"], re.I)) or not LEAVES.search(self.things[t]["name"]), sum(self.touch(i, t) for i in mine), float(np.prod(np.ptp(self.span(t), axis=0)))))
+
+    def first(self, place, at, n):
+        """"your pot" or "a drinking glass", the first time somebody hears of it."""
+        best = self.main(place, at, n)
         return _low(self.things[best]["name"]) if self.things[best]["name"].split()[0].lower() in ("a", "an", "your", "my", "some", "the") else self.name(best)
 
     def before(self, j, i):

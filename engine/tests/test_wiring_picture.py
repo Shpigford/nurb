@@ -935,3 +935,22 @@ def test_the_plants_usb_plug_needs_its_cable_in_before_the_case_closes():
         if join["kind"] == "plug":
             join.pop("through_piece", None)
     assert [(one["device"], one.get("nowhere")) for one in inside.ports(made, found["glb_bytes"])] == [("clue", True)]
+
+
+def test_a_plug_never_goes_through_the_closed_end_of_a_wide_box():
+    """A real design: its opening is above the Pico, and the wall at its far end is 95 mm away."""
+    found = built(HERE / "wired" / "wide", "hallway_light")
+    table = wiring_steps.of(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
+    instructions.assembly_plan(found["glb_bytes"], "Hallway light", str, hardware=[], wired=table)
+    assert table.power["out"].tolist() == [0, 0, 1]
+
+
+def test_a_magnetic_switch_is_never_pressed_and_nobody_puts_down_a_freezer():
+    found = built(HERE / "wired" / "magnet", "freezer_alarm")
+    made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    steps = instructions.assembly_plan(found["glb_bytes"], "Freezer alarm", lambda n: n.replace("_", " "), hardware=[], wired=wiring_steps.of(made))
+    said = [s["text"] for s in steps]
+    test = next(s["check"] for s in steps if s.get("check", {}).get("test") == "pressed")
+    assert "Plug in USB and hold the magnet beside the door switch." in said and "press" not in str(test["states"]).lower()
+    at = said.index("Put the box on the left freezer side.")
+    assert said[at + 1] == "Put the door switch on the left freezer side." and steps[at + 1]["more"].startswith("Its magnet goes on the part that moves")

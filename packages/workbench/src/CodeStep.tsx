@@ -7,6 +7,8 @@ import DeskPicture from "./DeskPicture"
 
 /** A copy that is over at once needs no bar. */
 const SHOW_BAR = 2000
+/** How long somebody looks for the cable before nurb says what to try. */
+const PATIENT = 15_000
 
 function Bar({ value }: { value: number }) {
   const [late, setLate] = useState(false)
@@ -53,7 +55,14 @@ function Question({ desk, name, tried }: { desk: Desk; name: string; /** A yes a
 
 /** The step that puts the code on the board, under its title. */
 export default function CodeStep({ desk, circuit, projectId, onShowFolder }: { desk: Desk | null; circuit: Circuit; projectId: string; onShowFolder?: (path: string) => void }) {
-  const board = desk?.board ?? null
+  // nurb looks for the board from the first wire on. Nobody was asked to plug it in before this step.
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), PATIENT)
+    return () => clearTimeout(timer)
+  }, [])
+  const seen = desk?.board ?? null
+  const board = seen && !late ? { ...seen, waited: false } : seen
   const name = board?.board ?? "board"
   const { big, small, cable, progress, question } = codeScreen(board, desk?.putting)
   const week = circuit.programs[0]?.week
