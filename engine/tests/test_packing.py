@@ -59,7 +59,7 @@ def test_a_print_is_packed_with_its_notes_left_at_home(conn):
     card = "# coat_hook\n\n## Design notes\n\n- Anna measured the coat.\n\n```toml\n[part]\nmin_wall = 1.0\n\n[variants.annas_desk.params]\nwidth = 30.0\n```\n"
     out, told = packed(conn, *hook(conn, card=card), {**SAID, "about": "Holds a coat.", "built": True})
     said = published.read(out.raw).said
-    assert (said["kind"], said["built"], said["tools"], told["lost"], told["fixed"]) == ("whole", True, ["3D printer"], [], None)
+    assert (said["kind"], said["built"], said["tools"], told["lost"], told["fixed"], told["asks"]) == ("whole", True, ["3D printer"], [], None, [])
     assert said["pieces"] == [{"name": "Coat hook", "how": "print", "count": 1}]
     assert [one["path"] for one in said["files"]] == ["design.json", "view.glb", "picture.png", "social.png", "files/print.3mf", "files/coat-hook.stl"]
     assert {(one["what"], one["where"]) for one in told["notes"]} == {("comment", "coat_hook"), ("card", "coat_hook"), ("sizes", "coat_hook")}
@@ -115,6 +115,7 @@ def test_a_wired_thing_carries_its_code_without_comments(conn):
 def test_a_design_that_can_not_come_along_whole_goes_as_its_shape(conn):
     source = 'import importlib\n\nfrom nurb import *\n\n\n@part\ndef coat_hook():\n    importlib.import_module("math")\n    return Box(24, 8, 70)\n'
     out, told = packed(conn, *hook(conn, source))
+    assert told["asks"] == [], "a shape needs no question, whatever made it"
     assert told["fixed"] and published.read(out.raw).said["kind"] == "fixed" and "importlib" not in out.files["design.json"].decode()
     share.land(conn, json.loads(out.files["design.json"]))
 
@@ -124,6 +125,19 @@ def test_nothing_is_packed_from_sizes_nobody_saved_or_an_old_build(conn):
     db.add_revision(conn, part["id"], HOOK.replace("24.0", "26.0"))
     with pytest.raises(packing.Refused, match="changed since"):
         packing.gather(conn, conn.execute("SELECT * FROM parts WHERE id = ?", (part["id"],)).fetchone(), run)
+
+
+def test_what_would_ask_others_first_is_said_before_the_yes(conn):
+    part, run = hook(conn, "import os\n\nfrom nurb import *\n\n\n@part\ndef coat_hook():\n    return Box(24, 8, len(os.sep) * 70)\n")
+    assert packing.gather(conn, part, run).told()["asks"] == [{"where": "coat_hook", "what": "It uses os, which can do more than draw."}]
+
+
+def test_the_whole_license_of_somebody_elses_code_comes_along_once():
+    screen = (ENGINE / "src/nurb/ready/screen/screen.py").read_text(encoding="utf-8")
+    mine = {"name": "main", "source": "import screen\n"}
+    text = packing._licenses([{"name": "screen", "source": published.quiet(screen)}, mine])
+    assert text.startswith("screen.py\n\n") and text.count("Permission is hereby granted") == 1 and "Scott Shawcroft" in text
+    assert "Scott Shawcroft" in published.quiet(screen) and packing._licenses([mine]) == ""
 
 
 def test_the_words_can_change_without_making_the_files_again(conn):

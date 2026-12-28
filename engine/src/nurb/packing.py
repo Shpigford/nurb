@@ -12,6 +12,7 @@ import base64
 import hashlib
 import io
 import json
+import pathlib
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -21,6 +22,7 @@ from . import (
     engine_run,
     making,
     og,
+    plain,
     programs,
     project_files,
     project_pages,
@@ -133,12 +135,17 @@ class Gathered:
     exposed: list  # what somebody may not want to show in the design, see `exposed`
     fixed: str | None  # why it goes along as a shape only
 
+    def asks(self):
+        """Why this won't open with one click for others: [{"where", "what"}], see `plain`."""
+        return plain.problems(json.loads(next(data for entry, data in self.entries if entry["kind"] == "design")))
+
     def told(self):
         """All of it for the page, without the files themselves."""
         return {
+            "asks": self.asks(),
             "kind": self.kind, "size_mm": self.size, "pieces": self.pieces, "buy": self.buy, "tools": self.tools, "files": [{**entry, "bytes": len(data)} for entry, data in self.entries],
             # With `in_make` there is a file as soon as the person picks their machine there, so the page can take them to it.
-            "lost": [{"what": what, "why": why, "in_make": why.endswith(project_files.PICK)} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed,
+            "lost": [{"what": what, "why": why, "in_make": why.endswith(project_files.NOT_PICKED)} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed,
         }
 
 
@@ -205,6 +212,8 @@ def _gathered(design, whole, fixed, glb):
     names = {one["name"] for one in pieces}
     entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, glb), ({"path": "picture.png", "kind": "picture"}, share.picture(glb))]
     code = {f"code/{one['name']}.py": one["source"].encode() for one in whole.get("programs") or ()}
+    if texts := _licenses(whole.get("programs") or ()):
+        entries.append(({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses", "note": "For the code in here that somebody else wrote."}, texts.encode()))
     # The card for links and the photos come later, and there has to be room for them.
     most, room = published.MOST - 1 - PHOTOS, published.WHOLE - 2 * published.MB - PHOTOS * PHOTO - sum(len(data) for _, data in entries)
     for file in made:
@@ -229,6 +238,17 @@ def _gathered(design, whole, fixed, glb):
     shown = _shown(whole)
     risks = [one for part in shown for one in (_exposed_code(part["text"], part["name"]) if part["what"] in ("part", "helper", "code") else exposed(part["text"], part["name"], prose=False))]
     return Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed)
+
+
+def _licenses(code):
+    """The whole license texts of code somebody else wrote and nurb ships, once each, under the names of the programs they are
+    for. A program is theirs as long as it carries their notice, also when the person changed the rest of it."""
+    out = []
+    for text in sorted((pathlib.Path(__file__).parent / "ready").glob("*/LICENSE")):
+        notice = {line for path in text.parent.glob("*.py") for line in published.quiet(path.read_text(encoding="utf-8")).splitlines() if line.startswith("#")}
+        if names := [f"{one['name']}.py" for one in code if notice and notice <= set(one["source"].splitlines())]:
+            out.append(f"{', '.join(names)}\n\n{text.read_text(encoding='utf-8').strip()}\n")
+    return "\n\n".join(out)
 
 
 def _shown(design):
