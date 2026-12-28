@@ -111,6 +111,11 @@ def _circuit(conn, project):
     return None, None
 
 
+def _copy(backup):
+    """The folder with what was on the board, for the page, or None when there was nothing of anybody's."""
+    return str(backup) if backup.is_dir() and board_copy.worth_a_word(backup) else None
+
+
 class _Heard:
     """What the board has said since its program started."""
 
@@ -570,8 +575,7 @@ class Desk:
             with self.lock:
                 self._story(board.uid, project).loaded(before.get("project") == project and before.get("rev") != rev)
                 self._tell_story(board.uid, list(heard.lines))
-        kept = backup.is_dir()
-        return {"rev": rev, "copy": str(backup) if kept else None, "stopped": plain(heard.trouble, name) if heard.trouble else None}
+        return {"rev": rev, "copy": _copy(backup), "stopped": plain(heard.trouble, name) if heard.trouble else None}
 
     def _goes(self, project, device):
         """What `wants` says, when all of it may go on a board right now."""
@@ -638,7 +642,7 @@ class Desk:
             self._one(kind)
             backup = self._backup(name)
             self._updated(kind, backup, say)
-        return {"copy": str(backup) if backup.is_dir() else None}
+        return {"copy": _copy(backup)}
 
     def asks(self, project, device=None):
         """For the question before somebody else's code goes on a board: what it can do, and the code itself."""
@@ -654,10 +658,11 @@ class Desk:
 
     def picture(self, project, device=None):
         """(the map of a design's wires, the board its code goes on), for the picture of the boards on the desk, or None."""
-        from . import wiring_steps
+        from . import weeks, wiring_steps
 
         with self.read() as conn:
-            _, record = _circuit(conn, project)
+            told, record = _circuit(conn, project)
+        record = record and weeks.with_dry(told, record)
         device = device or next(iter(record["programs"]), None) if record else None
         return (wiring_steps.of(record).map, device) if device else None
 
