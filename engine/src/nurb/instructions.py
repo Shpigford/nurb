@@ -1162,7 +1162,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         up = {id(mesh) for place in step.pop("raises", ()) for _, mesh in fitted[place]}
         seen = [m for m in standing if id(m[1]) not in up] + _moved([m for m in standing if id(m[1]) in up], UP * 45)
         if "first" in step:
-            plan.append(first_steps.pictures(step, standing, wired.record, every))
+            shown = {id(mesh) for thing in things for _, mesh in thing["meshes"]}  # a floor in the design would hide the stand, and the wheels would touch it
+            off_floor = [m for m in standing if id(m[1]) not in shown]
+            plan.append(first_steps.pictures(step, standing if step["first"]["is"] == "drive" else off_floor, wired.record, every))
             continue
         step = {**step, "pictures": step["pictures"] or [(_scene(seen), _corners(blocks, eyes)[0], "")]}
         if "watch" in step and (flow := _flowing(step["pictures"][0], wired, leaves)):
