@@ -215,10 +215,21 @@ def clean(record):
     left = record.get("left_out", [])
     need(isinstance(left, list) and len(left) <= 20 and all(isinstance(one, dict) for one in left))
     left = [{"name": text(one.get("name"), 60), "why": text(one.get("why"))} for one in left]
+    own = record.get("own_board")
+    if own is not None:
+        from . import own_board
+
+        need(isinstance(own, dict) and own.get("module") in devices and devices[own["module"]].get("runs") in own_board.footprints.MODULES and "board" in devices)
+        need(isinstance(own.get("rows"), list) and 0 < len(own["rows"]) <= 40 and isinstance(own.get("wires"), list) and len(own["wires"]) <= MOST_PINS)
+        rows = [{"called": called(row.get("called")), "title": text(row.get("title"), 60), "pins": [[text(p, 60), text(label, 60), to if to is None else text(to, 60)] for p, label, to in row["pins"]]} for row in own["rows"]]
+        need(all(row["called"] in devices and row["pins"] for row in rows))
+        wires = [[end(a), end(b)] for a, b in map(pair, own["wires"])]
+        own_board.lay(own.get("size"), (own["module"], devices[own["module"]]["runs"]), rows)  # raises when it can't be
+        own = {"own_board": {"module": own["module"], "size": [number(v, 1000) for v in own["size"]], "rows": rows, "wires": wires}}
     looks = record.get("looks", {})
     need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
     looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
-    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {}), **(own or {})}
 
 
 def link_ok(link):
@@ -629,7 +640,7 @@ def _held(w, say, solders=False):
                 bare.setdefault(x[0], x)
             elif one is None or other is None or join.get("solder"):
                 continue
-            elif join["kind"] == "plug" and not ({one, other} in DIRECT or one == other and one not in LOOSE):
+            elif join["kind"] == "plug" and not ({one, other} in [*DIRECT, {"block", "pin"}] or one == other and one not in LOOSE):
                 say(FAIL, "wont_fit", f"{w.pin(a)} and {w.pin(b)} don't plug into each other{'' if w.people else f': one is {one} and the other {other}'}.", a, b)
             elif join["kind"] == "wire" and _wire_for(one, other) is None:
                 say(FAIL, "wont_fit", f"No single wire goes from {w.pin(a)} to {w.pin(b)}. " + ("It takes a cable or a clamp that fits both." if w.people else f"One is {one} and the other {other}. Take the cable or the clamp that does, as a thing of its own."), a, b)
