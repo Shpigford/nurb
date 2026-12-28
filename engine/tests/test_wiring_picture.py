@@ -777,6 +777,17 @@ def test_the_last_step_is_the_one_where_somebody_sees_it_work():
     assert "Watch the first drink." in plant and "Try it." not in plant
 
 
+def test_a_second_box_gets_all_that_lies_in_it_before_its_lid():
+    """A switch on tape that never meets the lid, and connectors beside it: there were no steps at all, and Assemble stayed empty."""
+    folder = HERE / "wired" / "street"
+    found = built(folder, "street_light")
+    plan = instructions.assembly_plan(found["glb_bytes"], "street_light", lambda name: name.replace("_", " "), hardware=found["stats"].get("hardware") or [], wired=wiring_steps.of(record(folder, "street_light")))
+    said = [step["text"] for step in plan]
+    at = lambda start: next(n for n, text in enumerate(said) if text.startswith(start))  # noqa: E731
+    order = [at("Take the street case"), at("Put the door switch into the street case. Fasten it with"), at("Put the connector 1 into the street case."), at("Put the connector 2 into the street case."), at("Close it with the street lid."), at("Put the street case into your mailbox. Fasten it with")]
+    assert order == sorted(order) and "tape" in said[order[1]] and "tape" in said[order[-1]], said
+
+
 def test_no_screwdriver_is_looked_for_where_tape_holds():
     """A strip called "Thick double-sided tape, 60 mm piece" was taken for a screw nobody can reach."""
     assert all(instructions.TAPE.search(name) for name in ("Double-sided tape", "Thick double-sided tape, 60 mm piece", "Velcro (20 mm)"))

@@ -1365,8 +1365,11 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         """The step this goes with. What only sits in a piece goes on with the first one it touches, not the last, and
         tape on one side of a box when the box gets to its place."""
         at = [step_of[home[p]] for p in item["through"] if home[p] in step_of]
-        if lands is not None and TAPE.search(item["name"]) and len(set(at)) == 1 and at[0] < lands:
-            return lands
+        if TAPE.search(item["name"]) and len(set(at)) == 1:
+            # A small case of its own is closed on the table, and gets to its place in a later step.
+            own = next((n for n, step in enumerate(steps) if n > at[0] and step.get("near") and "brings" in step and home[item["through"][0]] == step["brings"][0]), lands)
+            if own is not None and at[0] < own:
+                return own
         return (joined if item.get("fastens", True) else min)(at)
 
     joined, aside = _joined(steps), {}
