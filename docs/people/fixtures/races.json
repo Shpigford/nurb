@@ -494,5 +494,23 @@
    {"by": "friend", "ask": "PUT /builds/{B}?after=1", "send": {"how": "worked", "note": "Fits.", "photo": {"bytes": 4979, "sha256": "20bfe4bd07c1cc8afcbc0f8d28c1c45b72035c5d91a3c82e330fa22d9a3cb490"}}, "answer": 409, "has": {"code": "changed"}},
    {"site": "look at build", "build": "{B}", "edit": 2, "came_to": "fine"},
    {"by": "stranger", "ask": "GET /projects/{P}/builds", "answer": 200, "has": {"builds": [{"id": "{B}", "by": "tom", "version": 1, "photo": false}]}}
+  ]},
+ {"race": "A picture is reported, and the answer gets lost",
+  "who_wins": "The same report counts once. The answer says how it is now, so it can change.",
+  "steps": [
+   {"by": "stranger", "ask": "POST /reports", "key": "early", "send": {"about": {"project": "nobody1234"}, "why": "spam"}, "answer": 404, "has": {"code": "unknown"}},
+   {"by": "laptop", "ask": "POST /projects", "send": {"design": "d1"}, "answer": 201, "keep": "P"},
+   {"by": "laptop", "ask": "POST /projects/{P}/versions?after=0", "list": "bench", "answer": 201, "has": {"version": 1, "state": "draft"}, "key": "press-1"},
+   {"by": "laptop", "upload": "bench", "to": "{P}"},
+   {"by": "laptop", "ask": "POST /projects/{P}/versions/1/publish", "yes_to": "bench", "answer": 200, "has": {"state": "checking"}},
+   {"site": "look", "project": "{P}", "version": 1, "came_to": "fine"},
+   {"by": "stranger", "ask": "POST /reports", "key": "one", "send": {"about": {"project": "{P}", "file": "20bfe4bd07c1cc8afcbc0f8d28c1c45b72035c5d91a3c82e330fa22d9a3cb490"}, "why": "private", "words": "My address is in it."}, "answer": 201, "has": {"hidden": false}},
+   {"site": "hide picture", "project": "{P}", "of": "bench", "file": "photos/1.jpg"},
+   {"by": "stranger", "ask": "POST /reports", "key": "one", "send": {"about": {"project": "{P}", "file": "20bfe4bd07c1cc8afcbc0f8d28c1c45b72035c5d91a3c82e330fa22d9a3cb490"}, "why": "private", "words": "My address is in it."}, "answer": 200, "has": {"hidden": true}},
+   {"by": "stranger", "ask": "POST /reports", "key": "one", "send": {"about": {"project": "{P}", "file": "20bfe4bd07c1cc8afcbc0f8d28c1c45b72035c5d91a3c82e330fa22d9a3cb490"}, "why": "spam"}, "answer": 409, "has": {"code": "key_used"}},
+   {"by": "stranger", "ask": "POST /reports", "key": "two", "send": {"about": {"project": "{P}", "file": "20bfe4bd07c1cc8afcbc0f8d28c1c45b72035c5d91a3c82e330fa22d9a3cb490"}, "why": "ugly"}, "answer": 422, "has": {"code": "field", "where": "why"}},
+   {"by": "stranger", "ask": "POST /reports", "key": "three", "send": {"about": {"project": "{P}", "person": "ann"}, "why": "spam"}, "answer": 422, "has": {"code": "field", "where": "about"}},
+   {"by": "stranger", "ask": "POST /reports", "key": "four", "send": {"about": {"person": "ann"}, "why": "spam"}, "answer": 201, "has": {"hidden": false}},
+   {"by": "stranger", "ask": "GET /projects/{P}", "answer": 200, "has": {"shown": true}, "without": "photos/1.jpg"}
   ]}
 ]
