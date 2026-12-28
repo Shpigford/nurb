@@ -58,13 +58,13 @@ Install the version testers have first and then this one over it, so an update i
 
 ```bash
 android/bin/play upload           # Google checks everything, and nothing is sent
-android/bin/play upload --send
+android/bin/play upload --send    # with new pictures or words: upload pictures texts --send, in one go
 git tag android-vX.Y.Z origin/main && git push origin android-vX.Y.Z
 ```
 
 It refuses a `-Pfresh` build, a bundle that isn't the version in the repo and notes that are too long. While another release is in review it stops, because sending would call that one back. Wait for that review, or ask.
 
-For the store page, with the person's yes: `android/bin/play listing`, then `--send`. Change the words in `listing.toml`, never in Play Console, or the next push undoes it. Pictures come from `ios/bin/panels <folder>`, which says how.
+For the store page alone, with the person's yes: `android/bin/play pictures texts`, then `--send`. Change the words in `listing.toml`, never in Play Console, or the next push undoes it. Pictures come from `ios/bin/panels <folder>`, which says how.
 
 For everybody, with a yes of its own, and only when `status` says the testers' version is published: `android/bin/play promote`, then `--send`. The service account may not have the right to production, because it was left out on purpose. Then Google says no, and the person does it: Closed testing, Promote release, Production.
 

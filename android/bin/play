@@ -7,10 +7,13 @@
 
     android/bin/play status                       what is where, and what differs from this repo. Changes nothing
     android/bin/play upload [--send]              the built bundle and android/Play/whats_new.txt, for the testers
-    android/bin/play listing [--send]             the texts and pictures of the store page, from android/Play
+    android/bin/play pictures [--send]            the pictures of the store page, from android/Play
+    android/bin/play texts [--send]               its title and descriptions, from android/Play/listing.toml
     android/bin/play promote [--send]             the version testers have, for everybody
 
-Without --send the last three check everything with Google and then throw it away. The key is
+Several at once go to Google together, like `play upload pictures --send`. That matters, because
+nothing more can be sent while something is in review. Without --send, Google checks everything
+and it is thrown away. The key is
 ~/.google-play/nurb.json, or the file GOOGLE_PLAY_KEY names. It is never in the repo.
 """
 import hashlib, os, pathlib, re, subprocess, sys, tomllib
@@ -43,7 +46,7 @@ def wanted():
     return code, name, notes, text
 
 
-def pictures(kind):
+def files(kind):
     return sorted(play.glob(PICTURES[kind]))
 
 
@@ -97,12 +100,12 @@ def status(edit):
     differ = [key for key in text if (live.get(key) or "").strip() != text[key]]
     for kind in PICTURES:
         there = [i["sha256"] for i in edit.ask("GET", edit.at(f"listings/en-US/{kind}")).get("images", [])]
-        if there != [hashlib.sha256(p.read_bytes()).hexdigest() for p in pictures(kind)]:
+        if there != [hashlib.sha256(p.read_bytes()).hexdigest() for p in files(kind)]:
             differ.append(kind)
     print("Store page: " + ("the same as android/Play" if not differ else "differs from android/Play in " + ", ".join(differ)))
 
 
-def upload(edit, send):
+def upload(edit):
     code, name, notes, _ = wanted()
     if not BUNDLE.is_file():
         sys.exit("There is no bundle. Build it with android/bin/release.")
@@ -120,14 +123,17 @@ def upload(edit, send):
     release = {"name": f"{name} ({code})", "versionCodes": [str(code)], "status": "completed", "releaseNotes": [{"language": "en-US", "text": notes}]}
     edit.ask("PUT", edit.at(f"tracks/{TESTERS}"), json={"track": TESTERS, "releases": [release]})
     print(f"{name} ({code}) for the testers")
-    edit.finish(send)
 
 
-def listing(edit, send):
+def texts(edit):
     *_, text = wanted()
     edit.ask("PATCH", edit.at("listings/en-US"), json=text)
+    print("the title and descriptions")
+
+
+def pictures(edit):
     for kind in PICTURES:
-        found = pictures(kind)
+        found = files(kind)
         if not found:
             print(f"{kind}: none in android/Play, so Google's stay")
             continue
@@ -136,10 +142,9 @@ def listing(edit, send):
             edit.ask("POST", f"{UPLOAD}/edits/{edit.id}/listings/en-US/{kind}", params={"uploadType": "media"}, data=picture.read_bytes(),
                      headers={"Content-Type": "image/png" if picture.suffix == ".png" else "image/jpeg"})
         print(f"{kind}: {len(found)}")
-    edit.finish(send)
 
 
-def promote(edit, send):
+def promote(edit):
     published = [r for r in edit.releases(TESTERS) if r["releaseLifecycleState"].endswith("_PUBLISHED")]
     if not published:
         sys.exit("Testers have no version that passed Google's review.")
@@ -147,12 +152,17 @@ def promote(edit, send):
     release = next(r for r in track["releases"] if r["name"] == published[0]["releaseName"])
     edit.ask("PUT", edit.at(f"tracks/{EVERYBODY}"), json={"track": EVERYBODY, "releases": [{k: release[k] for k in ("name", "versionCodes", "releaseNotes") if k in release} | {"status": "completed"}]})
     print(f"{release['name']} for everybody")
-    edit.finish(send)
 
 
 if __name__ == "__main__":
-    what, more = (sys.argv + [""])[1], sys.argv[2:]
-    if what not in ("status", "upload", "listing", "promote") or more not in ([], ["--send"]) or (what == "status" and more):
+    what, send = [a for a in sys.argv[1:] if a != "--send"], "--send" in sys.argv
+    known = {"upload": upload, "pictures": pictures, "texts": texts, "promote": promote}
+    if what != ["status"] and (not what or not set(what) <= set(known)) or (what == ["status"] and send):
         sys.exit(__doc__)
     with Edit() as edit:
-        status(edit) if what == "status" else globals()[what](edit, more == ["--send"])
+        if what == ["status"]:
+            status(edit)
+        else:
+            for one in what:
+                known[one](edit)
+            edit.finish(send)
