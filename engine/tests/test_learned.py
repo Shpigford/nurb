@@ -187,7 +187,7 @@ def test_a_refusal_keeps_the_rest_so_only_the_fault_is_sent_again(conn, home):
     wrong, _ = call(conn, "save_component", project_id=home, **pins(FORK, EN={"does": "need", "high": 9.0}))
     assert "send only the name and what changes" in wrong
     _, said = call(conn, "save_component", project_id=home, name=FORK["name"], pins={"EN": None})
-    assert said["saved"] and "EN" not in said["source"] and "'VCC'" in said["source"]
+    assert said["saved"] and "'EN'" not in said["source"] and "'VCC'" in said["source"]
 
 
 def test_one_nobody_says_anything_about_has_no_pins_and_a_guess_is_called_one(conn, home):

@@ -1,5 +1,5 @@
 functions:
-covers: a board, sensor, motor or display the person has that nurb has never heard of: finding out what it is, from its name or a photo, so that nurb knows it from then on
+covers: a board, sensor, motor or display they have that nurb doesn't know: finding out what it is, from its name or a photo
 
 ## A thing nurb doesn't know yet
 
