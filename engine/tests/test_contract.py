@@ -95,6 +95,13 @@ def test_every_tool_declares_both_hints():
         assert tool.annotations.destructive_hint is not None, tool.name
 
 
+def test_no_tool_pushes_the_first_sketch_out_of_what_codex_reads():
+    """Codex looks all the tools up at once, by name, and gets the first and the last 20,000 letters of the answer. With two
+    more names behind sketch_part its words were in the middle, and every first sketch came 1.9 seconds later."""
+    names = sorted(tool.name for tool in mcp_server.TOOLS)
+    assert names[names.index("sketch_part") + 1:] == ["slice_part", "write_part_source", "write_shared_source"]
+
+
 def test_tool_names_are_unique():
     names = [tool.name for tool in mcp_server.TOOLS]
     assert len(names) == len(set(names))

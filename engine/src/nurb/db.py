@@ -940,6 +940,7 @@ def create_part(conn, project_id, name, source, card_md=None, kind="part", note=
         )
         if kind == "part":
             _fold_container(conn, project_id)
+            _name_after_design(conn, project_id, name, source)
     changed("part", part_id, project_id)
     return part_id
 
@@ -979,6 +980,23 @@ def _fold_container(conn, project_id):
         conn.execute(
             "UPDATE messages SET part = ? WHERE project_id = ? AND part IS NULL", (names[0], project_id)
         )
+        changed("project", project_id, project_id)
+
+
+def _name_after_design(conn, project_id, name, source, was=""):
+    """A project nurb named after its first pieces ("Basil base") takes the name of the design that places them
+    ("Basil waterer"), which an agent writes last. Only as that design arrives, so a name somebody gives it later stays."""
+    if "@assembly" not in (source or "") or "@assembly" in (was or ""):
+        return
+    from . import shared
+
+    row = conn.execute("SELECT folder, name FROM projects WHERE id = ?", (project_id,)).fetchone()
+    used = shared.placed(source)
+    if not row["folder"] or not used:
+        return
+    first = [r[0] for r in conn.execute("SELECT name FROM parts WHERE project_id = ? AND kind = 'part' ORDER BY created_at LIMIT 2", (project_id,))]
+    if row["name"] in {folder_name(first), *(folder_name([one]) for one in used)}:
+        conn.execute("UPDATE projects SET name = ? WHERE id = ?", (folder_name([name]), project_id))
         changed("project", project_id, project_id)
 
 
@@ -1118,10 +1136,13 @@ def add_revision(conn, part_id, source, card_md=None, note=None):
     revision_id = new_id()
     with transaction(conn):
         row = conn.execute(
-            "SELECT project_id, current_revision_id FROM parts WHERE id = ?", (part_id,)
+            "SELECT p.project_id, p.current_revision_id, p.name, p.kind, r.source FROM parts p"
+            " LEFT JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?", (part_id,)
         ).fetchone()
         if row is None:
             raise ValueError(f"no part {part_id!r}")
+        if row["kind"] == "part":
+            _name_after_design(conn, row["project_id"], row["name"], source, row["source"])
         conn.execute(
             "INSERT INTO part_revisions (id, part_id, source, card_md, parent_id, note, created_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",

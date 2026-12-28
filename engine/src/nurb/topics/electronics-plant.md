@@ -15,7 +15,7 @@ These parts, wires and programs were tried together: the wiring has only the not
 
 ### The program
 
-Never write the watering yourself. `write_code(name="waterer", source="ready")` takes nurb's own for a Pico, with `watering` and `memory` beside it, and `write_code(name="thirsty", source="ready")` the one for a CLUE, which has a face on its screen, learns its sensor with the two buttons and needs `signal="soil"` on the sensor's wire. Both want the pump `called="pump"`. "Less water" is `PULSE` in `watering`, the seconds of one drink.
+Never write the watering yourself. `save_code(name="waterer", source="ready")` takes nurb's own for a Pico, with `watering` and `memory` beside it, and `save_code(name="thirsty", source="ready")` the one for a CLUE, which has a face on its screen, learns its sensor with the two buttons and needs `signal="soil"` on the sensor's wire. Both want the pump `called="pump"`. "Less water" is `PULSE` in `watering`, the seconds of one drink.
 
 ### The design
 
@@ -61,7 +61,7 @@ def basil_waterer(pot_height=130.0, glass_height=80.0):
     wire((pump, "red"), (driver, "OUT+"), "red")
     wire((pump, "black"), (driver, "OUT-"), "black")
     plug(charger, pico, {"USB": "USB", "GND": "USB GND"})
-    runs(pico, "waterer", most={"pump": (2, 6)})
+    runs(pico, "waterer", most={"pump": (2, 6)}, says={"happy": "The soil is wet enough, so the pump rests.", "thirsty": "The plant would like a drink.", "drinking": "The plant is getting a drink.", "stopped for today": "It has had all the water it may get for today."})
     water(pump, holds=("glass", glass.ml), catches=("saucer", plant.saucer_ml))
     room(pico, "above", 30, "For the USB plug", wide=11)  # an opening right in front of its port, and no post beside it
     return [box, lid, pico, driver, soil, pump, tube, *plant, *glass]
