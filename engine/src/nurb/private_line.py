@@ -59,8 +59,8 @@ class Thing:
 
 
 class Line:
-    """`kinds` is what the app may ask for: {kind: (look, do)}. `look(about)` gives (what the window shows, all that it would be
-    done with), and `do(that, act, words, stop, thing)` does it, with a Thing or None. `act` is the button's, `stop` is an event for somebody who doesn't want
+    """`kinds` is what the app may ask for: {kind: (look, do)}. `look(about)` gives (what the window shows, or a function
+    that finds it out when that takes a while and a press needn't do it again, all that it would be done with), and `do(that, act, words, stop, thing)` does it, with a Thing or None. `act` is the button's, `stop` is an event for somebody who doesn't want
     to wait any longer. It may take minutes, and returns what the window shows next, or None to close it."""
 
     def __init__(self, kinds, write=None):
@@ -109,6 +109,7 @@ class Line:
         return self._shown(kind, about, shows, exactly)
 
     def _shown(self, kind, about, shows, exactly):
+        shows = shows() if callable(shows) else shows
         ticket, now = secrets.token_hex(16), time.monotonic()
         with self.lock:
             self.tickets = {t: one for t, one in self.tickets.items() if one[4] > now}

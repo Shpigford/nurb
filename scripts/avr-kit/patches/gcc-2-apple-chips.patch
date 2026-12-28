@@ -1,0 +1,18 @@
+Changed by nurb on December 28, 2026.
+GCC 7 knows Macs with Intel and PowerPC chips. On an Apple chip nothing says what the host does
+for precompiled headers, so the link fails. The defaults that Linux and others use do.
+--- a/gcc/config/host-darwin.c
++++ b/gcc/config/host-darwin.c
+@@ -22,6 +22,12 @@
+ #include "coretypes.h"
+ #include "diagnostic-core.h"
+ #include "config/host-darwin.h"
++#if defined (__aarch64__)
++#include "hosthooks.h"
++#include "hosthooks-def.h"
++
++const struct host_hooks host_hooks = HOST_HOOKS_INITIALIZER;
++#endif
+ 
+ /* Yes, this is really supposed to work.  */
+ static char pch_address_space[1024*1024*1024] __attribute__((aligned (4096)));
