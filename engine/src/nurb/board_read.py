@@ -251,11 +251,11 @@ def faults(data, record, loud):
     say = lambda *words: out.append(" ".join(map(str, words)))  # noqa: E731
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as pack:
-            texts = {name.split(".")[-1] if not name.endswith(".XLN") else name[len("board-"):-4]: pack.read(name).decode("ascii") for name in pack.namelist()}
-        if set(texts) != FILES | {"PTH", "NPTH"}:
+            texts = {name.removeprefix("board."): pack.read(name).decode("ascii") for name in pack.namelist()}
+        if set(texts) != FILES | {"drl"}:
             return [f"the ZIP has {', '.join(sorted(texts))}"]
         read = {ending: _gerber(texts[ending]) for ending in FILES}
-        plated, bare = _drills(texts["PTH"]), _drills(texts["NPTH"])
+        drilled = _drills(texts["drl"])
     except (Unread, ValueError, KeyError, TypeError, IndexError, zipfile.BadZipFile) as exc:
         return [f"a file can't be read: {exc}"]
     pins, screws, (w, h), antenna = _pins(record)
@@ -280,10 +280,15 @@ def faults(data, record, loud):
 
     # The holes
     places = [one for all_ in pins.values() for one in all_]
-    vias = []
-    left = list(places)
-    for x, y, wide in plated:
-        near = next((one for one in left if math.dist(one, (x, y)) < NEAR), None)
+    vias, plated, left, open_ends = [], [], list(places), list(screws)
+    for x, y, wide in drilled:
+        near = next((one for one in (*left, *open_ends) if math.dist(one, (x, y)) < NEAR), None)
+        if near in open_ends:
+            open_ends.remove(near)
+            if not SCREW[0] <= wide <= SCREW[1]:
+                say(f"the screw hole {at((x, y))} is {wide:g} mm")
+            continue
+        plated.append((x, y, wide))
         if near is not None:
             left.remove(near)
             if not PIN[0] <= wide <= PIN[1]:
@@ -292,16 +297,8 @@ def faults(data, record, loud):
             vias.append((x, y, wide))
         else:
             say(f"a hole {at((x, y))} belongs to nothing")
-    out += [f"the hole {at(one)} is missing" for one in left]
-    left = list(screws)
-    for x, y, wide in bare:
-        near = next((one for one in left if math.dist(one, (x, y)) < NEAR), None)
-        if near is None or not SCREW[0] <= wide <= SCREW[1]:
-            say(f"the screw hole {at((x, y))} is wrong")
-        else:
-            left.remove(near)
-    out += [f"the screw hole {at(one)} is missing" for one in left]
-    holes = [_dot(*one) for one in (*plated, *bare)]
+    out += [f"the hole {at(one)} is missing" for one in left] + [f"the screw hole {at(one)} is missing" for one in open_ends]
+    holes = [_dot(*one) for one in drilled]
     if any(_between(a, b) < 0.3 for n, a in enumerate(holes) for b in holes[:n]):
         say("two holes are too close to each other")
 

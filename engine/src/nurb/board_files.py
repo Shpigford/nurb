@@ -54,10 +54,10 @@ def _at(point):
     return "X{:d}Y{:d}".format(*(round(v * 1e6) for v in point))
 
 
-def _drills(tools, plated):
-    """Excellon, its numbers with a point in them, so nobody has to guess what a zero means."""
-    kind = "Plated,1,2,PTH" if plated else "NonPlated,1,2,NPTH"
-    rows = ["M48", f"; #@! TF.FileFunction,{kind}", "FMAT,2", "METRIC", *(f"T{n}C{across:.3f}" for n, (across, _) in enumerate(tools, 1)), "%", "G90", "G05"]
+def _drills(tools):
+    """Excellon, its numbers with a point in them, so nobody has to guess what a zero means. All holes are in one file, because
+    a manufacturer's page can overlook a second one, and a screw goes through a hole with metal in it just as well."""
+    rows = ["M48", "; #@! TF.FileFunction,MixedPlating,1,2", "FMAT,2", "METRIC", *(f"T{n}C{across:.3f}" for n, (across, _) in enumerate(tools, 1)), "%", "G90", "G05"]
     for n, (_, holes) in enumerate(tools, 1):
         rows += [f"T{n}", *(f"X{x:.3f}Y{y:.3f}" for x, y in holes)]
     return "\n".join([*rows, "M30", ""])
@@ -169,9 +169,8 @@ def write(made, project, number):
     _write(out["GBO"], own_board.Word(BACK[0], (x + long / 2, middle), BACK[1]), mirrored=True)
     out["GKO"].line(_outline(laid.size, own_board.CORNER), 0.1)
     files = {f"board.{ending}": gerber.text() for ending, gerber in out.items()}
-    pins = (footprints.HOLE, [hole.at for hole in laid.holes])
-    files["board-PTH.XLN"] = _drills([pins, *([(VIA_HOLE, [via.at for via in made.vias])] if made.vias else [])], True)
-    files["board-NPTH.XLN"] = _drills([(own_board.HOLE, laid.screws)], False)
+    tools = (footprints.HOLE, [hole.at for hole in laid.holes]), (VIA_HOLE, [via.at for via in made.vias]), (own_board.HOLE, laid.screws)
+    files["board.drl"] = _drills([one for one in tools if one[1]])
     return files
 
 

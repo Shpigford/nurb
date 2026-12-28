@@ -36,7 +36,7 @@ def test_the_plants_board_passes(plant):
     one, _ = plant
     data = files.saved(one, "Thirsty plant", 1)
     assert data == files.saved(one, "Thirsty plant", 1), "the same board, the same file"
-    assert sorted(zipfile.ZipFile(io.BytesIO(data)).namelist()) == ["board-NPTH.XLN", "board-PTH.XLN", "board.GBL", "board.GBO", "board.GBS", "board.GKO", "board.GTL", "board.GTO", "board.GTS"]
+    assert sorted(zipfile.ZipFile(io.BytesIO(data)).namelist()) == ["board.GBL", "board.GBO", "board.GBS", "board.GKO", "board.GTL", "board.GTO", "board.GTS", "board.drl"]
 
 
 def test_the_reader_never_sees_the_plan():
@@ -129,10 +129,11 @@ def added(ending, *rows):
 
 
 @pytest.mark.parametrize("change, says", [
-    (replaced("board-PTH.XLN", "T1C1.020", "T1C0.800"), "and a pin needs 1"),
-    (replaced("board-PTH.XLN", "T2C0.400", "T2C2.000"), "belongs to nothing"),
-    (without("board-PTH.XLN", 3), "is missing"),
-    (without("board-NPTH.XLN", 0), "the screw hole"),
+    (replaced("board.drl", "T1C1.020", "T1C0.800"), "and a pin needs 1"),
+    (replaced("board.drl", "T2C0.400", "T2C2.000"), "belongs to nothing"),
+    (without("board.drl", 3), "is missing"),
+    (without("board.drl", -1), "the screw hole"),
+    (replaced("board.drl", "T3C2.700", "T3C1.000"), "the screw hole"),
     (without("board.GTS", 5), "the solder mask is wrong at the pin"),
     (without("board.GBS", 5), "the solder mask is wrong at the pin"),
     (added("board.GTS", "X30000000Y30000000D03*"), "and nothing is there"),
