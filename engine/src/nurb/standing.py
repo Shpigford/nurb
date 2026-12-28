@@ -47,6 +47,8 @@ WEIGHS = (
     (re.compile(r"\bTT motor\b", re.I), (27, 35)),  # 30.6: adafruit.com/product/3777
 )
 
+# What stands by itself on the same ground as the design, when it is drawn beside it.
+BESIDE = re.compile(r"\b(pot|glass|saucer|jar|bowl|mug|cup|bottle|vase|can)$", re.I)
 PLACE = re.compile(r"\b(floor|ground|table|tabletop|desk|counter|countertop|nightstand|workbench|windowsill|sideboard|shelf)$", re.I)
 FEET = re.compile(r"\b(foot|feet|caster|castor|wheel|leg)s?$", re.I)
 STANDS = re.compile(r"\b(lamp|stand|bookend|vase|stool|bench|chair|table|bookcase|bookshelf|cabinet|dresser|planter|easel|robot|cart|trolley|statue|figurine|trophy|cup)s?$", re.I)
@@ -55,9 +57,12 @@ HELD = re.compile(
     r"\b(walls?|ceiling|studs?|joists?|posts?|pole|railing|fence|pegboard|door|fridge|freezer|monitor|hang(s|er|ing)?|hooks?|pendant|mount(s|ed|ing)?|clip|clamp|clamped|under)\b", re.I)
 # In the name of one of its pieces: that piece holds it. A cabinet's own door and a stool's rail don't.
 HOLDS = re.compile(
-    r"\b(wall (screw|anchor|plug|bracket|strap)s?|tape|velcro|(mounting|adhesive|sticky) (strip|pad|square)s?|suction|stakes?|spikes?|anchors?|french cleat|anti-tip|z-clip|clamps?"
+    r"\b(wall (screw|anchor|plug|bracket|strap)s?|stakes?|spikes?|anchors?|french cleat|anti-tip|z-clip|clamps?"
     r"|into (the |your |a )?(wall|studs?|desk|table|floor|counter|shelf|ground))\b", re.I)
-LIMP = re.compile(r"\b(cables?|cords?|wires?|tub(e|ing)|hose|strings?|straps?|chains?|fabric|cloth)\b", re.I)
+# What holds it only where it touches what is around it: tape between a board and its lid doesn't.
+STICKS = re.compile(r"\b(tape|velcro|(mounting|adhesive|sticky) (strip|pad|square)s?|suction|magnets?)\b", re.I)
+# It lies where it likes, weighs little and holds nothing. Only what the thing is: a load cell with 4 wires is none.
+LIMP = re.compile(r"^[^,(]*?\b(cable|cord|wire|tube|tubing|hose|string|strap|chain|fabric|cloth)s? *($|[,(]| with\b)", re.I)
 HANGS = ("wall_screw", "strip")
 SIDES = (("front", (0, -1)), ("right", (1, 0)), ("back", (0, 1)), ("left", (-1, 0)))
 
@@ -65,11 +70,12 @@ SIDES = (("front", (0, -1)), ("right", (1, 0)), ("back", (0, 1)), ("left", (-1, 
 @dataclass(frozen=True)
 class Piece:
     """One piece of a design: its number among what the assembly places, its corners, and what it weighs as
-    (places, least, most), in grams."""
+    (places, least, most), in grams. The box and the solid stay where the design was drawn."""
 
     index: int
     name: str
-    meshes: list
+    box: np.ndarray
+    solid: object  # for what it touches
     points: np.ndarray
     loads: tuple
 
@@ -109,6 +115,7 @@ def look(shape, name, root=None, material=None):
     if HELD.search(title) or getattr(shape, "_nurb_pegboards", None) or scene is None and (not named or _used(name, root)):
         return []
     shown = [(getattr(one, "label", "") or "", one) for one in (scene.obstacles if scene else getattr(shape, "_nurb_shown", None) or ())]
+    shown = [(label, one) for label, one in shown if not LIMP.search(label)]
     if any(HELD.search(label) for label, _ in shown):
         return []
     from . import builder
@@ -117,24 +124,26 @@ def look(shape, name, root=None, material=None):
     names = [mark.name if (mark := making.of(solid)) else (called or "").replace("_", " ") for _, called, solid in solids]
     if any(HOLDS.search(one) for one in names) or any(getattr(solid, "_nurb_pegboards", None) for *_, solid in solids):
         return []
-    if not (named or any(PLACE.search(label) for label, _ in shown) or any(map(FEET.search, names))):
+    if not (named or any(PLACE.search(label) or BESIDE.search(label) for label, _ in shown) or any(map(FEET.search, names))):
         return []
     hardware = builder._hardware_by_piece(shape)
     if any(spec["kind"] in HANGS for _, spec, _ in hardware):
         return []
-    pieces = [_piece(place, called, solid, [(spec, at) for piece, spec, at in hardware if piece == place or not scene], material) for (place, _, solid), called in zip(solids, names)]
+    pieces = [_piece(place, called, solid, [(spec, at) for piece, spec, at in hardware if piece == place or not scene], material) for (place, _, solid), called in zip(solids, names) if not LIMP.search(called)]
     count = len(scene.hinges) + len(scene.statics) if scene else 1
     around = [(label, _piece(str(count + k), label, one, (), None, SHOWN)) for k, (label, one) in enumerate(shown)]
     out = []
-    for group in _groups(pieces) or ():
+    for group in _groups(pieces, [thing for _, thing in around]) or ():
         ground = _ground(group, around, named and len(group) * 2 > len(pieces))
         if ground is None:
             continue
         low, places = ground
+        if any(STICKS.search(p.name) and (p.box[0][2] < low + GROUND or _near(p, [thing for _, thing in around])) for p in group):
+            continue
         whole = group + [thing for _, thing in around if thing not in places and _near(thing, group)]
-        if any(thing.points[:, 2].min() < low + GROUND for thing in whole[len(group):]):
+        if any(thing.box[0][2] < low + GROUND for thing in whole[len(group):]):
             continue  # it leans on that, or that stands in it
-        high = max(p.points[:, 2].max() for p in group) - low
+        high = np.concatenate([p.points for p in group])[:, 2].max() - low
         if (told := _tips(whole, low, high)) or (told := _moving(whole, low, high, scene.tracks if scene else ())):
             out.append(told)
     return out
@@ -150,17 +159,15 @@ def _piece(place, name, solid, hardware, material, dense=None):
     from .builder import to_mesh
     from .holes import hardware_solid
 
-    mesh = to_mesh(solid, 0.2)
+    mesh = to_mesh(solid, 0.1)
     points = np.asarray(mesh.vertices, dtype=float)
     loads = _loads(mesh, name, making.of(solid), material, dense)
     for spec, at in hardware:
-        metal = to_mesh(at * hardware_solid(spec), 0.2)
+        metal = to_mesh(at * hardware_solid(spec), 0.1)
         weighs = BOUGHT if spec["kind"] in ("board", "bulb", "lamp_socket", "lamp_puck", "oring", "nfc_tag", "bumper") else STEEL
         loads.append((metal.center_mass, *(abs(metal.volume) / 1000 * d for d in weighs)))
-    if LIMP.search(name):  # it lies where it likes
-        points, loads = points[:0], [(at, 0.0, most) for at, _, most in loads]
     at, least, most = zip(*loads)
-    return Piece(int(place.split(".")[0]), name, [("", mesh)], points, (np.array(at, dtype=float), np.array(least), np.array(most)))
+    return Piece(int(place.split(".")[0]), name, mesh.bounds, _solid(mesh), points, (np.array(at, dtype=float), np.array(least), np.array(most)))
 
 
 def _loads(mesh, name, mark, material, dense):
@@ -181,26 +188,41 @@ def _loads(mesh, name, mark, material, dense):
     return [(middle, volume * dense[0], volume * dense[1])]
 
 
+def _solid(mesh):
+    import manifold3d
+    import trimesh
+
+    whole = trimesh.Trimesh(mesh.vertices, mesh.faces, process=False)
+    whole.merge_vertices(digits_vertex=3)
+    return manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(whole.vertices, dtype=np.float32), tri_verts=np.asarray(whole.faces, dtype=np.uint32)))
+
+
 def _near(one, others):
-    from .instructions import _gap_between
+    """Does it touch any of these? One whose shape doesn't close touches whatever its box does."""
+    return any(
+        (one.box[0] < other.box[1] + TOUCH).all() and (one.box[1] > other.box[0] - TOUCH).all()
+        and (one.solid.is_empty() or other.solid.is_empty() or one.solid.min_gap(other.solid, TOUCH * 2) < TOUCH)
+        for other in others
+    )
 
-    return any(_gap_between(one.meshes, other.meshes) < TOUCH for other in others)
 
-
-def _groups(pieces):
+def _groups(pieces, things):
     """The pieces that hold each other, so a clip on a pot and the box beside it are two things. What touches nothing goes
-    with the one thing it is inside of. None when there is a piece nobody can place."""
+    with the one thing it is inside of, and what lies or hangs on something that is only shown, like a lid on a glass, is left
+    out. None when there is a piece nobody can place."""
     groups = []
     for piece in pieces:
         mine = [group for group in groups if _near(piece, group)]
         groups = [group for group in groups if not any(group is one for one in mine)] + [[piece, *(p for group in mine for p in group)]]
     if len(groups) == 1:
         return groups
-    span = lambda group: (np.min([p.meshes[0][1].bounds[0] for p in group], axis=0), np.max([p.meshes[0][1].bounds[1] for p in group], axis=0))  # noqa: E731
+    span = lambda group: (np.min([p.box[0] for p in group], axis=0), np.max([p.box[1] for p in group], axis=0))  # noqa: E731
     low = min(span(group)[0][2] for group in groups)
     down = [group for group in groups if span(group)[0][2] < low + GROUND]
     for group in groups:
         if any(group is one for one in down):
+            continue
+        if any(_near(thing, group) for thing in things):
             continue
         middle = np.mean(span(group), axis=0)
         around = [one for one in down if (span(one)[0] - TOUCH < middle).all() and (span(one)[1] + TOUCH > middle).all()]
@@ -213,15 +235,14 @@ def _groups(pieces):
 def _ground(group, around, named):
     """(how high the ground is, the places it is), or None when nothing says that this stands."""
     points = np.concatenate([p.points for p in group])
-    if not len(points):
-        return None
     low = points[:, 2].min()
     under = [thing for label, thing in around if PLACE.search(label)]
     if under:
         (x0, y0), (x1, y1) = points[:, :2].min(axis=0), points[:, :2].max(axis=0)
         on = [thing for thing in under if abs(thing.points[:, 2].max() - low) < 1.5 and (thing.points[:, 0].max() > x0) and (thing.points[:, 0].min() < x1) and (thing.points[:, 1].max() > y0) and (thing.points[:, 1].min() < y1)]
         return (low, on) if on else None
-    feet = any(FEET.search(p.name) and len(p.points) and p.points[:, 2].min() < low + GROUND for p in group)
+    beside = any(BESIDE.search(label) and abs(thing.box[0][2] - low) < 1.5 for label, thing in around)
+    feet = beside or any(FEET.search(p.name) and p.points[:, 2].min() < low + GROUND for p in group)
     return (low, []) if named or feet else None
 
 
@@ -273,7 +294,7 @@ def _moving(pieces, low, high, tracks):
             if track["states"][n] == "overlap":
                 continue
             there = [p.moved(_matrix(track, n, p.index)) if p in mine else p for p in pieces]
-            if min((p.points[:, 2].min() for p in there if len(p.points)), default=low) < low - GROUND:
+            if min(p.points[:, 2].min() for p in there) < low - GROUND:
                 continue  # it would reach through the ground, so it stands some other way then
             # A drive has the name of a number, and its pieces have theirs.
             names = {p.name for p in mine if p.name}

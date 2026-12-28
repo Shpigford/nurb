@@ -85,7 +85,7 @@ def test_a_drawer_pulled_open(tmp_path):
     ('"Your table"', '"Your wall"'),  # it hangs there
     ("[table, base", '[table, obstacle(Pos(0, 32.5, 200) * Box(300, 20, 400), "Row of books"), base'),  # it leans on that
     ('Pos(0, 0, -10) * Box(600, 400, 20)', "Pos(0, 0, -40) * Box(600, 400, 20)"),  # it hovers, so nobody knows how it stands
-    ("[table, base", '[table, made(Pos(0, 0, 20) * Box(20, 20, 2), "bought", "Double-sided tape, 20 mm piece"), base'),
+    ("[table, base", '[table, made(Pos(0, 0, 0.5) * Box(20, 20, 1), "bought", "Double-sided tape, 20 mm piece"), base'),
 ])
 def test_nothing_is_said_when_it_is_not_clear_how_it_stands(tmp_path, change):
     assert told(tmp_path, LAMP.replace(*change), "desk_lamp") == []
@@ -100,3 +100,23 @@ def test_the_name_has_to_say_that_it_stands():
     stands = lambda name: bool(standing.STANDS.search(name)) and not standing.HELD.search(name)  # noqa: E731
     assert all(map(stands, ("desk lamp", "plant stand", "bookend", "phone stand")))
     assert not any(map(stands, ("wall lamp", "lamp shade", "table leg", "lamp base", "under desk stand", "tool holder", "coat hook")))
+
+
+def test_a_board_taped_into_its_box_beside_a_glass(tmp_path, monkeypatch):
+    """Tape inside holds nothing to the table, a cable lies where it likes, and what stands beside a glass stands."""
+    source = """from nurb import *
+
+@assembly
+def waterer(high=260.0):
+    box = Pos(0, 0, high / 2) * (Box(26, 60, high) - Box(20, 54, high - 6))
+    tape = made(Pos(-9.5, 0, high - 60) * Box(1, 20, 20), "bought", "Double-sided tape, 20 mm piece")
+    cells = made(Pos(-4, 0, high - 60) * Box(10, 50, 60), "ordered", "Cells", material="steel")
+    cable = made(Pos(80, 0, 40) * Box(2, 2, 30), "bought", "Sensor cable, 200 mm")
+    glass = obstacle(Pos(120, 0, 50) * Cylinder(35, 100), "A drinking glass")
+    return [glass, box, tape, cells, cable]
+"""
+    [said] = told(tmp_path, source, "waterer")
+    assert said.startswith("A light push")
+    assert told(tmp_path, source.replace("Pos(-9.5, 0, high - 60) * Box(1, 20, 20)", "Pos(0, 0, 0.5) * Box(20, 40, 1)"), "waterer") == [], "taped down"
+    monkeypatch.setattr(standing, "look", lambda *_: 1 / 0)
+    assert told(tmp_path, source, "waterer") == [], "and an estimate that fails keeps nobody from the build"
