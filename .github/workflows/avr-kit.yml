@@ -1,0 +1,80 @@
+name: avr-kit
+
+# Builds the kit that turns C++ into a program for an Arduino Uno on Macs with an Apple chip, and
+# holds what it makes against Arduino's own kit. It publishes nothing: the files stay with the run.
+on:
+  workflow_dispatch:
+  push:
+    branches: [avr-kit]
+    paths: ["scripts/avr-kit/**", ".github/workflows/avr-kit.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: avr-kit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Twice, on two machines and in two folders, to see that the same file comes out.
+    strategy:
+      matrix:
+        folder: [kit, somewhere/else/with a longer name]
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/avr-kit/build.sh "$RUNNER_TEMP/${{ matrix.folder }}" > build.log 2>&1 || { grep -nE 'rror[: ]' build.log | head -30; tail -60 build.log; exit 1; }
+      - run: tail -20 build.log; cat "$RUNNER_TEMP/${{ matrix.folder }}/out/kit.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.folder == 'kit' && 'kit' || 'again' }}
+          path: ${{ runner.temp }}/${{ matrix.folder }}/out
+          retention-days: 14
+          compression-level: 0
+
+  ours:
+    needs: build
+    # The oldest and the newest Mac with an Apple chip that GitHub has.
+    strategy:
+      matrix:
+        os: [macos-14, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: actions/download-artifact@v4
+        with: { name: kit, path: got }
+      - name: No Rosetta here
+        run: if arch -x86_64 /usr/bin/true 2>/dev/null; then echo "Rosetta is on this machine"; exit 1; fi; sw_vers; pgrep -l oahd || echo "no oahd"
+      - run: mkdir "$RUNNER_TEMP/a kit" && tar xf got/avr-kit-*-macos-arm64.tar.xz -C "$RUNNER_TEMP/a kit" && python3 scripts/avr-kit/try.py "$RUNNER_TEMP/try" "ours-${{ matrix.os }}.json" "$RUNNER_TEMP/a kit/avr-kit"
+      - uses: actions/upload-artifact@v4
+        with: { name: "result-ours-${{ matrix.os }}", path: "ours-*.json", retention-days: 14 }
+
+  arduino:
+    # Arduino's own files on the systems that keep them.
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: python3 scripts/avr-kit/try.py "${{ runner.temp }}/try" "arduino-${{ matrix.os }}.json"
+      - uses: actions/upload-artifact@v4
+        with: { name: "result-arduino-${{ matrix.os }}", path: "arduino-*.json", retention-days: 14 }
+
+  compare:
+    needs: [ours, arduino]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+      - run: cat kit/kit.json again/kit.json; cmp kit/avr-kit-*-macos-arm64.tar.xz again/avr-kit-*-macos-arm64.tar.xz && cmp kit/avr-kit-*-sources.tar.xz again/avr-kit-*-sources.tar.xz && echo "both builds are the same file"
+      - if: always()
+        run: python3 scripts/avr-kit/compare.py result-arduino-macos-15-intel/*.json result-arduino-ubuntu*/*.json result-arduino-windows*/*.json result-ours-*/*.json

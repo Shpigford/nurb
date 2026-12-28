@@ -1,0 +1,15 @@
+avr-kit: the programs that turn C++ into something an Arduino Uno, Nano, Mega or Leonardo runs, built for Macs with an Apple chip.
+
+What is in it, and whose it is:
+
+GNU Compiler Collection 7.3.0, with the changes Atmel and Arduino made for these chips. GPL version 3 or later. The parts that end up in a program you build (libgcc) come with the GCC Runtime Library Exception, version 3.1.
+GNU Binutils 2.26 with Atmel's changes: assembler, linker and helpers. GPL version 3 or later.
+GMP 6.3.0 (LGPL version 3 or later, or GPL version 2 or later), MPFR 4.2.2 and MPC 1.3.1 (LGPL version 3 or later), inside the compiler.
+AVR Libc 2.0.0 with Atmel's and Arduino's changes, and Atmel's descriptions of the chips. Modified BSD license.
+AVRDUDE 8.0, the uploader. GPL version 2 or later.
+
+The full license texts are in the folder "licenses". You may use, study, change and pass on these programs under those licenses. They come without any warranty.
+
+The complete source code, with every change and the script that builds this kit, is in the file avr-kit-7.3.0-nurb1-sources.tar.xz at the same place as this kit.
+
+These programs are separate from nurb. nurb starts them like any other program, and nurb's own license does not cover them. This kit isn't made or approved by Arduino, Microchip or the GNU project.
