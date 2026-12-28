@@ -19,8 +19,8 @@ def _put(degrees):
 
 
 def to(degrees, seconds=0.5):
-    """Look to 90, which is straight ahead, or up to 60 degrees to a side. The wheels stop for it, because batteries give only
-    so much at once. False: it sleeps or is on the cable, and nothing moved."""
+    """Look to 90, which is straight ahead, or up to 60 degrees to a side. The wheels stop for it, and it lets go before they
+    can turn again, because batteries give only so much at once. False: it sleeps or is on the cable, and nothing moved."""
     wheels.stop()
     degrees = max(90 - SIDE, min(90 + SIDE, degrees))
     start, steps = _at, max(1, int(seconds / 0.02))
@@ -30,6 +30,8 @@ def to(degrees, seconds=0.5):
             return False
         _put(degrees if start is None else start + (degrees - start) * n / steps)
         time.sleep(0.02)
+    time.sleep(0.1)                             # it arrives a little later than it is told
+    rest()
     return True
 
 

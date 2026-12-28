@@ -11,4 +11,4 @@ covers: batteries for what drives
 
 **Return the four cells too,** or they are missing on the shopping list: `made(add_color(at * Pos(x, 0, 10) * Rot(90, 0, 0) * Cylinder(7.2, 50.5), "#3a9a4a"), "bought", "Rechargeable AA battery (NiMH)")` for `x` in -24, -8, 8 and 24, in the holder at `at`.
 
-**nurb counts on 2000 mA from it,** though its cells and its wires carry more than twice that, because no maker says what the contacts and the switch of such a holder do. Two motors and a servo need 1650 when all are stuck at once.
+**nurb counts on 1000 mA from it,** though its cells and its wires carry four times that, because its maker doesn't say what its contacts and its switch do. Two stuck motors and the board need 950. A head comes on top of that only when something else than the ready piece `look` turns it: that one never moves while the wheels do.
