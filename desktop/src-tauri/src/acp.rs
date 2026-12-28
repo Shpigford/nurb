@@ -3,6 +3,7 @@
 //! streaming updates to the turn runner (turns.rs).
 
 pub(crate) mod events;
+mod grok;
 mod inspection;
 pub(crate) mod mcp;
 mod policy;
@@ -119,15 +120,22 @@ fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, cwd: &Path) ->
     configured_agent(launcher, kind, cwd, None)
 }
 
+/// Grok, unless it can't reach nurb's tools: then it works on a copy of the parts, with its own file tools.
+fn works_through_tools(kind: AgentKind, cwd: &Path) -> bool {
+    kind == AgentKind::Grok && !cwd.ends_with(COPY)
+}
+
 fn configured_agent(
     launcher: &crate::env::Launcher, kind: AgentKind, cwd: &Path, inspection_model: Option<&str>,
 ) -> Result<AcpAgentConfig, String> {
     let (program, mut args) = launcher.adapter(kind);
     if inspection_model.is_some() {
         inspection::restrict_args(kind, &mut args);
+    } else if works_through_tools(kind, cwd) {
+        grok::args(cwd, &mut args)?;
     }
     let key = crate::gemini::configure(kind, &mut args)?;
-    let (program, args) = sandbox::wrap(program, args, cwd, &launcher.engine_root());
+    let (program, args) = sandbox::wrap(program, args, cwd, launcher);
     let mut config = AcpAgentConfig::new(program).args(args);
     if let Some(key) = key {
         config = config.env(crate::gemini::KEY_ENV, key);
@@ -152,6 +160,9 @@ fn configured_agent(
     if kind == AgentKind::Codex && inspection_model.is_none() {
         // Whatever the person's own Codex is set to: a board nobody knows is only on its maker's page.
         config = config.env("CODEX_CONFIG", r#"{"web_search":"live"}"#);
+    }
+    if inspection_model.is_none() && works_through_tools(kind, cwd) {
+        config = config.env(grok::WHOLE_ANSWERS.0, grok::WHOLE_ANSWERS.1);
     }
     if kind == AgentKind::Own {
         for (name, value) in crate::own_model::env(launcher) {
@@ -252,6 +263,9 @@ async fn capture_parts(capture: Capture, names: Vec<String>, channel: Sink) {
     }
 }
 
+/// The copy's folder in the project's own.
+const COPY: &str = "checkout";
+
 /// Where this chat's agent works: the project itself when the tools reach it,
 /// a checked-out copy when they do not. The copy is the only way an agent
 /// that cannot call the tools can still change a part.
@@ -286,7 +300,7 @@ async fn working_folder(
     if project_id == crate::turns::LIBRARY {
         return Err(format!("{} could not reach the library tools. Choose another agent or try again.", kind.label()));
     }
-    let root = project.join("checkout");
+    let root = project.join(COPY);
     let _ = std::fs::remove_dir_all(&root);
     mcp::checkout(serve, &project_id, &root).await?;
     note(
