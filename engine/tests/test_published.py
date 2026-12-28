@@ -287,3 +287,12 @@ def test_a_field_that_comes_later_is_left_out_here_and_no_trouble_to_open(conn):
     with pytest.raises(published.Refused) as why:
         published.look("design", "design.json", json.dumps(later).encode())
     assert why.value.code == "design" and why.value.where in dropped
+
+
+def test_what_is_shown_as_a_note_is_what_stays_at_home():
+    source = 'from nurb import *\n\n\n@part\ndef a(width=1.0):\n    """width: from side to side"""\n    # one\n    # two\n\n    # three\n    return Box(width, 1, 1)  # four\n'
+    assert published._taken(source) == ["# one\n# two", "# three", "# four"]
+    assert published._taken(source.replace('"""width', '"""For Anna.\n\n    width')) == ["For Anna.", "# one\n# two", "# three", "# four"]
+    for path in (pathlib.Path(__file__).resolve().parents[1] / "src/nurb/starter_parts").glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        assert bool(published._taken(text)) >= (published.quiet(text).count("#") < text.count("#")), path
