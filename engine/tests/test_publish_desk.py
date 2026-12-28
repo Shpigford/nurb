@@ -126,7 +126,7 @@ def test_an_update_and_taking_down(conn, app):  # noqa: F811
     app.site.look(project, 1, "fine")
     assert not app.now("state", part=part)["said"]["changed"]
     db.add_revision(conn, part, HOOK.replace("width=24.0", "width=30.0"))
-    assert app.now("state", part=part)["said"]["changed"]
+    assert app.now("state", part=part)["said"]["changed"] and app.now("mine")["said"][part]["changed"]
     row, run = built(conn, part)
     publish_desk.ready(conn, row, run)
     seen = app.look("publish", part=part, mark=publish_desk.pack(conn, part, run["id"]))
@@ -134,12 +134,37 @@ def test_an_update_and_taking_down(conn, app):  # noqa: F811
     app.press(seen)
     app.now("call-off", part=part, project=project, version=2)
     assert app.site.projects[project]["versions"][2]["state"] == "gone" and app.site.projects[project]["state"] == "public"
-    assert app.now("mine")["said"][part]["shown"]
+    assert app.now("mine")["said"][part]["project"]["shown"]
     seen = app.look("take-down", part=part)
     assert seen["shows"]["title"] == "Take “Coat hook” down?" and app.site.projects[project]["state"] == "public"
     assert app.press(seen) == {"done": True} and app.site.projects[project]["state"] == "down"
     assert app.now("state", part=part)["said"] == {"project": None, "down": True}
     assert app.now("mine")["said"] == {}
+
+
+def test_their_page_has_what_is_public_or_on_its_way_and_what_others_made(conn, app):  # noqa: F811
+    assert app.now("page")["said"] == {"about": "", "projects": []} and app.now("me")["said"] == {"picture": None}
+    part, run = opened(conn)
+    app.press(app.look("publish", part=part, mark=publish_desk.pack(conn, part, run)))
+    project = db.publication_of(conn, part, HOST)
+    (waits,) = app.now("page")["said"]["projects"]
+    assert waits["part"] == part and waits["project"]["waiting"]["state"] == "checking" and waits["title"] is None
+    app.site.look(project, 1, "fine")
+    (shown,) = app.now("page")["said"]["projects"]
+    assert shown["project"]["shown"] and shown["title"] == "Coat hook" and not shown["changed"]
+    app.site.person("tom", "friend")
+    build = app.site.ask("friend", f"POST /projects/{project}/builds?key=1", {"version": 1, "how": "worked", "note": "Holds my coat."})[1]["id"]
+    app.site.look_at_build(build, 1, "fine")
+    said = app.now("builds")["said"]
+    assert said["next"] is None and said["builds"][0]["note"] == "Holds my coat." and said["builds"][0]["project"]["title"] == "Coat hook"
+    mine = app.site.ask("laptop", f"POST /projects/{project}/builds?key=2", {"version": 1, "how": "worked", "note": "In my hall."})[1]["id"]
+    (own,) = app.now("made")["said"]["builds"]
+    assert (own["id"], own["state"], own["waiting"]["state"], own["project"]["by"]["name"]) == (mine, "new", "checking", "ann")
+    # Only what is on this computer has a design to open, and what is down is nowhere.
+    conn.execute("DELETE FROM publications")
+    assert app.now("page")["said"]["projects"][0]["part"] is None and app.now("mine")["said"] == {}
+    app.site.ask("laptop", f"DELETE /projects/{project}")
+    assert app.now("page")["said"]["projects"] == []
 
 
 def test_no_answer_and_a_no_are_told_apart(conn, app):  # noqa: F811

@@ -60,6 +60,9 @@ import StarterLinkDialog, { type Ticked } from "./StarterLinkDialog";
 import Setup from "./Setup";
 import { usePublishing } from "./usePublishing";
 import Find from "./Find";
+import MyPage, { Face } from "./MyPage";
+import { useMine } from "./useMine";
+import type { OtherProject } from "./others";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
 import SideBar from "./SideBar";
 import WindowControls, { TrafficLights } from "./WindowControls";
@@ -145,12 +148,14 @@ function App() {
   const [repair, setRepair] = useState(false);
   const [serveLog, setServeLog] = useState<string | null>(null);
 
-  // The app is three screens: the library it opens on, other people's projects, and the workspace a part
-  // card leads into. Settings takes the whole window over both.
-  const [screen, setScreen] = useState<"library" | "find" | "workspace">("library");
+  // The app is four screens: the library it opens on, other people's projects, the person's own page, and
+  // the workspace a part card leads into. Settings takes the whole window over both.
+  const [screen, setScreen] = useState<"library" | "find" | "page" | "workspace">("library");
 
   // Built with the first visit, and kept from then on.
   const [findShown, setFindShown] = useState(false);
+  const [pageShown, setPageShown] = useState(false);
+  const [lookAt, setLookAt] = useState<OtherProject | null>(null);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [allParts, setAllParts] = useState<LibraryPart[]>([]);
@@ -209,9 +214,10 @@ function App() {
     void invoke("set_default_agent", { agent: defaultAgent }).catch(() => {});
   }, [defaultAgent]);
 
-  const publish = usePublishing();
-  // Whoever closes the site takes Find with it.
-  useEffect(() => { if (screen === "find" && !publish) setScreen("library"); }, [screen, publish]);
+  const { publish, person, stands, preview } = usePublishing();
+  const { marks, face } = useMine(person, libraryKnown, stands);
+  // Whoever closes the site takes Find and My page with it.
+  useEffect(() => { if ((screen === "find" || screen === "page") && !person) setScreen("library"); }, [screen, person]);
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsLink | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -1257,8 +1263,14 @@ function App() {
     leaveOverlays();
     setScreen("library");
   };
-  const goFind = () => {
+  const goPage = () => {
     leaveOverlays();
+    setPageShown(true);
+    setScreen("page");
+  };
+  const goFind = (project?: OtherProject) => {
+    leaveOverlays();
+    if (project) setLookAt(project);
     setFindShown(true);
     setScreen("find");
   };
@@ -1370,7 +1382,12 @@ function App() {
         places={[
           { id: "library", label: "Library", icon: "grid", keys: shortcut("["), onGo: goLibrary },
           // Only once there is a site with projects on it.
-          ...(publish ? [{ id: "find", label: "Find", icon: "search" as const, onGo: goFind }] : []),
+          ...(person
+            ? [
+                { id: "find", label: "Find", icon: "search" as const, onGo: () => goFind() },
+                { id: "page", label: "My page", icon: "user" as const, picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-[22px] rounded-[4px]" : "size-10"} /> : undefined, onGo: goPage },
+              ]
+            : []),
         ]}
         last={{
           id: "settings",
@@ -1491,10 +1508,12 @@ function App() {
         />
       </div>
 
-      {findShown && publish ? (
+      {findShown && person ? (
         <div data-screen="find" hidden={screen !== "find"}>
           <Find
             hidden={screen !== "find"}
+            look={lookAt}
+            onLooked={() => setLookAt(null)}
             tabs={headerTabs}
             onHome={goHome}
             onNewPart={() => void newPart()}
@@ -1508,10 +1527,32 @@ function App() {
         </div>
       ) : null}
 
+      {pageShown && person ? (
+        <div data-screen="page" hidden={screen !== "page"}>
+          <MyPage
+            hidden={screen !== "page"}
+            person={person}
+            face={face}
+            stands={stands}
+            parts={allParts}
+            tabs={headerTabs}
+            onHome={goHome}
+            onNewPart={() => void newPart()}
+            onOpen={(part) => openPart(part.project_id, part.name)}
+            onPreview={(part) => {
+              preview(part.id);
+              openPart(part.project_id, part.name);
+            }}
+          />
+        </div>
+      ) : null}
+
       <div data-screen="library" hidden={screen !== "library"}>
         <Library
           hidden={screen !== "library"}
           tickedRef={tickedRef}
+          marks={marks}
+          onFind={person ? goFind : undefined}
           chat={(onClose, ideas, onSend, seed, onSeed) => served && (
             <LibraryChat
               ideas={ideas}
