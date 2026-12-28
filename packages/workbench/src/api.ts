@@ -181,7 +181,7 @@ export interface Part {
   /** The part's public link on nurb.app, or null when it is not shared. */
   share?: PartShare | null
   /** What it was opened from. Today's links say nothing of who made it. */
-  origin?: { host: string | null; id: string; version: number | null; title: string | null; name: string | null; license: string | null }
+  origin?: { host: string; id: string; version: number | null; title: string | null; name: string | null; license: string | null }
   fixed_copy?: boolean
   /** The project measurements its source reads. */
   measures?: string[]

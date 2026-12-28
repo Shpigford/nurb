@@ -311,7 +311,7 @@ MIGRATIONS = [
     # that every platform asks before building someone else's code (not only the ones
     # with no build sandbox). A part that has run here already has nothing left to gate.
     lambda conn: _trust_built_projects(conn),
-    # Where a project came from when somebody else made it.
+    # What a part was opened from, for its credit.
     lambda conn: _add_origins(conn),
 ]
 
@@ -340,7 +340,7 @@ SYNCED = {
     "labels": ("id", ("parts", "part_id")),
     "shares": ("part_id", ("parts", "part_id")),
     "views": ("id", ("parts", "part_id")),
-    "origins": ("id", ("projects", "project_id")),
+    "origins": ("part_id", ("parts", "part_id")),
 }
 
 # One format for every stamp, so comparing two of them as strings compares the times.
@@ -461,21 +461,15 @@ def _add_fit_history(conn):
 
 
 def _add_origins(conn):
-    # One row for each design that came in, or one without a part for a folder. `part_id` is no foreign key: what else
-    # came along stays in the project when that part is deleted, so the project still came from somebody else.
-    # `mine` is the person's own word that they take it as theirs. The credit stays.
+    # What to credit for a part that was opened from a link. It goes along when the part moves, and with it when it goes.
     conn.execute("""
         CREATE TABLE origins (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-            part_id TEXT,
-            how TEXT NOT NULL,
-            host TEXT, source_id TEXT, version INTEGER, title TEXT, name TEXT, license TEXT,
-            mine INTEGER NOT NULL DEFAULT 0,
+            part_id TEXT PRIMARY KEY REFERENCES parts(id) ON DELETE CASCADE,
+            host TEXT NOT NULL, source_id TEXT NOT NULL,
+            version INTEGER, title TEXT, name TEXT, license TEXT,
             created_at TEXT NOT NULL
         )
     """)
-    conn.execute("CREATE INDEX origins_project ON origins (project_id)")
     _stamp_table(conn, "origins")
 
 
@@ -846,7 +840,6 @@ def move_part(conn, part_id, project_id):
             (project_id, was, part["name"]),
         )
         conn.execute("UPDATE parts SET project_id = ? WHERE id = ?", (project_id, part_id))
-        _carry_origin(conn, part_id, was, project_id)
         last = conn.execute(
             "SELECT COALESCE(MAX(sequence_number), 0) FROM messages WHERE project_id = ?",
             (project_id,),
@@ -1624,51 +1617,28 @@ def delete_view(conn, part_id, name, by):
     changed("part", part_id, found["project_id"])
 
 
-def add_origin(conn, project_id, how, part_id=None, source=None, mine=False):
-    """Remember that this came from outside: `how` is "link" or "file", and `source` what is known of it, its
-    `host` and `id` (one means nothing without the other), `version`, `title`, `name` (who made it) and `license`.
-    All of it is somebody else's words."""
-    source = source if isinstance(source, dict) else {}
+def add_origin(conn, part_id, source):
+    """Remember what this part was opened from: `host` and `id`, which mean nothing without each other, and as far as
+    it's known `version`, `title`, `name` (who made it) and `license`. All of it is somebody else's words."""
 
     def said(key):
         value = source.get(key)
         return " ".join(value.split())[:NAME_LIMIT] or None if isinstance(value, str) else None
 
+    if not said("host") or not said("id"):
+        return
     version = source.get("version")
     with transaction(conn):
         conn.execute(
-            "INSERT INTO origins (id, project_id, part_id, how, host, source_id, version, title, name, license, mine, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (new_id(), project_id, part_id, how, said("host"), said("id"), version if type(version) is int and 0 < version < 2**31 else None,
-             said("title"), said("name"), said("license"), int(mine), now()),
+            "INSERT INTO origins (part_id, host, source_id, version, title, name, license, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (part_id, said("host"), said("id"), version if type(version) is int and 0 < version < 2**31 else None,
+             said("title"), said("name"), said("license"), now()),
         )
 
 
-def from_others(conn, project_id):
-    """Is anything in this project from somebody else, as long as the person hasn't said that they take it as theirs?"""
-    return conn.execute("SELECT 1 FROM origins WHERE project_id = ? AND mine = 0", (project_id,)).fetchone() is not None
-
-
-def origin_of(conn, part_id, project_id):
+def origin_of(conn, part_id):
     """What to credit for this part, or None."""
-    return conn.execute(
-        "SELECT host, source_id AS id, version, title, name, license FROM origins"
-        " WHERE part_id = ? AND project_id = ? AND source_id IS NOT NULL", (part_id, project_id)
-    ).fetchone()
-
-
-def _carry_origin(conn, part_id, was, project_id):
-    """A part that leaves a project somebody else made is still from there, also one that was made in it later."""
-    others = from_others(conn, was)
-    row = conn.execute(
-        "SELECT * FROM origins WHERE project_id = ? AND (part_id = ? OR mine = 0) ORDER BY part_id IS ? DESC LIMIT 1",
-        (was, part_id, part_id),
-    ).fetchone()
-    if row is None:
-        return
-    credit = {**dict(row), "id": row["source_id"]} if row["part_id"] == part_id else None
-    conn.execute("DELETE FROM origins WHERE project_id = ? AND part_id = ?", (project_id, part_id))
-    add_origin(conn, project_id, row["how"], part_id, credit, mine=not others)
+    return conn.execute("SELECT host, source_id AS id, version, title, name, license FROM origins WHERE part_id = ?", (part_id,)).fetchone()
 
 
 def approve_project(conn, project_id):

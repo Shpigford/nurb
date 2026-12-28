@@ -1360,7 +1360,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "fixed_copy": part["source"] == share.fixed_source(part["name"]),
         "share": _share_of(conn, part["id"], run),
         # Who to credit, when it was opened from a link.
-        **({"origin": dict(came)} if (came := db.origin_of(conn, part["id"], project_id)) else {}),
+        **({"origin": dict(came)} if (came := db.origin_of(conn, part["id"])) else {}),
         # Saved before its size check finished. The background builder is on it.
         "checking_sizes": trials.owes(conn, part["id"]),
         # The agent's rough shape, on the stage until a build takes its place.

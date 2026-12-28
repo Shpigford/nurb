@@ -364,14 +364,6 @@ def host():
     return urllib.parse.urlsplit(HOST).netloc.lower()
 
 
-def _own(conn, source):
-    """Is this link the person's own, to something that didn't come from somebody else first?"""
-    row = conn.execute(
-        "SELECT parts.project_id FROM shares JOIN parts ON parts.id = shares.part_id WHERE share_id = ?", (source.get("id"),)
-    ).fetchone()
-    return row is not None and source.get("host") == host() and not db.from_others(conn, row["project_id"])
-
-
 def land(conn, shared, origin=None):
     """A shared bundle as a new part in this library. `origin` is what is known of where it is from (see
     `db.add_origin`). Returns (project id, part name)."""
@@ -397,9 +389,8 @@ def land(conn, shared, origin=None):
                 provisional=provisional,
             )
         source = {"title": shared.get("title") or name, **(origin or {})}
-        mine = _own(conn, source)
         for entry in [*parts, shared]:
-            db.add_origin(conn, project_id, "link", _add_part(conn, project_id, entry), source, mine)
+            db.add_origin(conn, _add_part(conn, project_id, entry), source)
     return project_id, name
 
 
