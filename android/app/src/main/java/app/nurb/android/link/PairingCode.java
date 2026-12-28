@@ -45,7 +45,7 @@ public final class PairingCode {
         StringBuilder find = new StringBuilder(64);
         for (byte b : Noise.sha256(("nurb-find-1" + code).getBytes(StandardCharsets.US_ASCII))) find.append(String.format(Locale.ROOT, "%02x", b & 255));
         Request request = new Request.Builder().url(relay.replaceFirst("^ws", "http").replaceAll("/+$", "") + "/v1/code").header("X-Nurb-Code", find.toString()).build();
-        try (Response answer = http.newBuilder().callTimeout(15, TimeUnit.SECONDS).build().newCall(request).execute()) {
+        try (Response answer = ask(http, request)) {
             if (answer.code() == 404) throw new IOException(WRONG);
             if (answer.code() == 429) throw new IOException("Too many tries. Wait a minute, then try again.");
             if (answer.code() != 200 || answer.body() == null) throw new IOException(AWAY);
@@ -55,8 +55,13 @@ public final class PairingCode {
             byte[] bytes = new byte[32];
             for (int i = 0; i < 32; i++) bytes[i] = (byte) Integer.parseInt(room.substring(i * 2, i * 2 + 2), 16);
             return new PairingCode(bytes, decodeKey(found.getString("key")), Noise.sha256(("nurb-code-1" + code).getBytes(StandardCharsets.US_ASCII)));
-        } catch (UnknownHostException e) { throw new IOException("There is no internet connection here.", e); }
-        catch (JSONException | IllegalArgumentException e) { throw new IOException(AWAY, e); }
+        } catch (UnknownHostException e) { throw new IOException("There is no internet connection here."); }
+        catch (JSONException | IllegalArgumentException e) { throw new IOException(AWAY); }
+    }
+    private static Response ask(OkHttpClient http, Request request) throws IOException {
+        try { return http.newBuilder().callTimeout(15, TimeUnit.SECONDS).build().newCall(request).execute(); }
+        catch (UnknownHostException e) { throw e; }
+        catch (IOException e) { throw new IOException("Can't connect. Check the internet connection on this phone."); }
     }
     private static final String WRONG = "That code isn't right, or it ran out. Check the code on your computer.";
     private static final String AWAY = "Can't reach your computer. Check that nurb is open there and still showing the code.";
