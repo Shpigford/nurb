@@ -10,9 +10,6 @@ on:
         description: Build on a second Mac too, and compare the files
         type: boolean
         default: false
-  push:
-    branches: [avr-kit]
-    paths: ["scripts/avr-kit/**", ".github/workflows/avr-kit.yml"]
 
 permissions:
   contents: read
@@ -25,7 +22,7 @@ jobs:
   build:
     strategy:
       matrix:
-        folder: ${{ fromJSON((github.event_name == 'push' || inputs.twice) && '["kit", "another/place"]' || '["kit"]') }}
+        folder: ${{ fromJSON(inputs.twice && '["kit", "another/place"]' || '["kit"]') }}
     runs-on: macos-26
     timeout-minutes: 90
     steps:
@@ -42,10 +39,9 @@ jobs:
 
   ours:
     needs: build
-    # The oldest and the newest Mac with an Apple chip that GitHub has.
     strategy:
       matrix:
-        os: [macos-14, macos-26]
+        os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -54,9 +50,13 @@ jobs:
         with: { python-version: "3.13" }
       - uses: actions/download-artifact@v4
         with: { name: kit, path: got }
-      - name: Is Rosetta here
+      # GitHub's Macs can run Intel programs, and the ones nurb needs this for soon can't.
+      - name: Take Rosetta away
         run: |
-          sw_vers; if arch -x86_64 /usr/bin/true; then echo "this machine has Rosetta"; else echo "this machine has no Rosetta"; fi
+          sw_vers
+          for f in /Library/Apple/usr/libexec/oah /Library/Apple/usr/share/rosetta; do sudo mv "$f" "$f.away" || true; done
+          sudo pkill -x oahd || true
+          if arch -x86_64 /usr/bin/true; then echo "Intel programs still run here"; exit 1; fi
       - run: mkdir "$RUNNER_TEMP/a kit" && tar xf got/avr-kit-*-macos-arm64.tar.xz -C "$RUNNER_TEMP/a kit" && python3 scripts/avr-kit/try.py "$RUNNER_TEMP/try" "ours-${{ matrix.os }}.json" "$RUNNER_TEMP/a kit/avr-kit"
       - uses: actions/upload-artifact@v4
         with: { name: "result-ours-${{ matrix.os }}", path: "ours-*.json", retention-days: 14 }
