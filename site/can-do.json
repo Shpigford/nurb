@@ -144,6 +144,7 @@
     { "section": "act", "name": "One wire at a time", "line": "Every wire in its own picture, with the names printed on your board.", "topic": "part-faces", "words": ["hobby electronics", "wiring"] },
     { "section": "act", "name": "Solder it, or use a breadboard", "line": "Each joint in its own picture. Say so if you’d rather not solder.", "topic": "soldering", "words": ["hobby electronics", "soldering", "solder", "breadboard", "wires"] },
     { "section": "act", "name": "The code on the board", "line": "Written for your wires, and put on with one button.", "topic": "live-board", "words": ["hobby electronics", "code", "program", "pico", "microcontroller", "sensors"] },
-    { "section": "act", "name": "Go back to the code that worked", "line": "When new code stops your gadget with an error, one press brings back the version that worked.", "words": ["hobby electronics", "undo", "go back", "rollback", "roll back", "restore", "old version", "broken code", "error"] }
+    { "section": "act", "name": "Go back to the code that worked", "line": "When new code stops your gadget with an error, one press brings back the version that worked.", "words": ["hobby electronics", "undo", "go back", "rollback", "roll back", "restore", "old version", "broken code", "error"] },
+    { "section": "act", "name": "A small robot that drives", "line": "It naps until you hold out a hand, then rolls over to it.", "add": "two wheels, so it drives", "words": ["hobby electronics", "robot", "robot pet", "drives", "drives around", "on wheels", "rolls over", "comes to me"] }
   ]
 }
