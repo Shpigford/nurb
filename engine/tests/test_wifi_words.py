@@ -12,7 +12,7 @@ SCREENS = {
     "ask": words.ask(T, ["nurb.app"], "Birkenweg", ["Birkenweg"], messages=True), "stranger": words.ask(T, ["nurb.app", "api.open-meteo.com"], stranger=True, messages=True),
     "refused": words.refused(T, "Birkenweg"), "refused_esp": words.refused(T, "Birkenweg", other_reason=True), "missing": words.not_heard(T, "Birkenwek"),
     "fast": words.not_heard(T, "Birkenweg 5G", ["Birkenweg"]), "no_reason": words.no_reason(T), "no_answer": words.no_answer(T),
-    "online": words.online(T, messages=True), "take_off": words.take_off(T, messages=True), "is_off": words.is_off(T),
+    "online": words.online(T, messages=True), "again": words.again(T, ["nurb.app"], messages=True), "again_stranger": words.again(T, ["nurb.app"], messages=True, stranger=True), "take_off": words.take_off(T, messages=True), "is_off": words.is_off(T),
     "sent": words.tested(T, "sent", 1), "nobody": words.tested(T, "nobody"), "quiet": words.tested(T, "quiet"), "failed": words.tested(T, "?"),
 }
 

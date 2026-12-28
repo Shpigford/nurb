@@ -99,10 +99,15 @@ def private(name, password, thing=None):
     return "".join(f"{key} = {json.dumps(word, ensure_ascii=False)}\n" for key, word in (("WIFI_NAME", name), ("WIFI_PASSWORD", password), *((("THING_KEY", thing.key), ("THING_ROOM", thing.room)) if thing else ()))).encode()
 
 
-def hear(wire):
+def renamed(words, name):
+    """The same words for another network. The password in them is neither looked at nor kept."""
+    return re.sub(rb"^WIFI_NAME = .*$", lambda _: private(name, "").splitlines()[0], words, count=1, flags=re.M)
+
+
+def hear(wire, seconds=12):
     """The names a board hears, the strongest first. One that is missing says nothing: a board can miss some. They are the
     neighbors' too, so they are for the person's own window and for nothing that is kept, logged or sent."""
-    said, wrong = board_copy.ask(wire, HEAR, 25)
+    said, wrong = board_copy.ask(wire, HEAR, seconds)
     if wrong:
         return []
     found = []
