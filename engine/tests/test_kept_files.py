@@ -45,7 +45,7 @@ def holds(monkeypatch, file, times, seconds=0.2):
             raise PermissionError(13, "Permission denied")
         return real(self, *more, **how)
 
-    monkeypatch.setattr(platform_support, "os", types.SimpleNamespace(name="nt", replace=platform_support.os.replace))
+    monkeypatch.setattr(platform_support, "os", types.SimpleNamespace(name="nt", replace=platform_support.os.replace, environ=platform_support.os.environ))
     monkeypatch.setattr(platform_support, "patiently", lambda act: wait(act, seconds))
     monkeypatch.setattr(pathlib.Path, "read_text", read)
     return left
