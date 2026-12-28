@@ -160,3 +160,11 @@ def test_the_key_for_messages_is_handed_on_and_the_answer_says_whether_it_is_the
     assert late["key"] is True and KEY not in json.dumps(late)
     for none in (None, {}, {"key": KEY}, {"key": "short", "room": ROOM}, {"key": KEY + "\n", "room": ROOM}, [KEY, ROOM]):
         assert press("a", none) == {"done": True} and got[-1] is None
+
+
+def test_what_came_of_a_test_message_is_handed_on_without_a_key(line):
+    got = []
+    line.line.kinds["load"] = line.line.kinds["load"][0], lambda exactly, act, words, stop, thing: got.append(thing and (thing.key, thing.came, thing.phones))
+    for tested in ({"came": "sent", "phones": 2}, {"came": "else", "phones": 0}, {"came": "sent"}, "sent"):
+        assert line(what="do", ticket=line(what="look", kind="load", about=1)["ticket"], words={"WIFI": "a"}, tested=tested) == {"done": True}
+    assert got == [(None, "sent", 2), None, None, None]

@@ -116,12 +116,12 @@ impl Line {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::Arc;
 
     /// The engine's own half, without the engine: its file needs nothing but Python.
-    fn engine(script: &str) -> (Arc<Line>, Child, std::thread::JoinHandle<Vec<u8>>) {
+    pub(crate) fn engine(script: &str) -> (Arc<Line>, Child, std::thread::JoinHandle<Vec<u8>>) {
         let nurb = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engine/src/nurb");
         let python = if cfg!(windows) { "python" } else { "python3" };
         let mut command = crate::process::command(python);
