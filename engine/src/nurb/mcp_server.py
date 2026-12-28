@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inside, labels, learned, library_story, machines, moving, needed, objects, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inside, labels, learned, library_story, machines, moving, needed, objects, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -3552,8 +3552,10 @@ def set_plate(conn, args, base_url, deadline=None):
             change.setdefault("machine_id", args["machine_id"])
         changes[row] = None if wanted.get("remove") else change
     plate.change(conn, project["id"], changes, args.get("split"), args.get("finer_nozzle"))
-    _record(conn, project["id"], "set_plate", args.get("note"), "set up the print plate")
-    return _ok(_plate_answer(conn, project["id"], deadline))
+    offer = board_offer.due(conn, project["id"])
+    _record(conn, project["id"], "set_plate", args.get("note"), "set up the print plate", offer and {"offered_board": offer["part"]})
+    answer = _plate_answer(conn, project["id"], deadline)
+    return _ok({**answer, "offer_a_board": offer["say"]} if offer else answer)
 
 
 def read_findings(conn, args, base_url, waited=False):

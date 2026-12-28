@@ -2,6 +2,7 @@
 
 import inspect
 import io
+import json
 import pathlib
 import threading
 import zipfile
@@ -11,7 +12,7 @@ import pytest
 from PIL import Image
 from test_own_board import record
 
-from nurb import answers, board_makers, board_page, board_read, db, engine_run, folder, own_board
+from nurb import answers, board_makers, board_page, board_read, db, engine_run, folder, footprints, own_board
 
 DESIGN = pathlib.Path(__file__).parent / "wired" / "own_board"
 
@@ -51,6 +52,10 @@ def test_from_the_first_look_to_the_mail_and_back(page):
     steps = client.post(f"{url}/steps", json={}).json()["steps"]
     assert next(step for step in steps if step["heading"] == "1")["board"] is True and sum("board" in step for step in steps) == 1
 
+    # The company sends only the bare board, so its sockets and pins are on the list, and the board itself in no shop.
+    rows = {row["name"]: row for row in json.loads(db.latest_ok_run(conn, part["id"])["stats"])["making"]["rows"]}
+    assert rows["Circuit board, 60 × 46 mm"]["board"] is True and rows[footprints.SOCKETS]["count"] == 2 and rows[footprints.PINS] == {"how": "bought", "name": footprints.PINS, "count": 1, "snap": [3, 3]}
+    assert any(name.startswith("Solder,") for name in rows)
     now = client.post(f"{url}/own-board", json={}).json()
     assert (now["number"], now["saved"], now["ordered"], now["before"]) == (1, False, None, None)
     assert now["size"] == [60, 46] and now["words"] == ["Soil", "Pump", "Pico"] and now["rows"] == ["2 long rows", "2 groups of 3"] and now["missing"] == "Pump"
@@ -140,3 +145,57 @@ def test_after_the_mail_somebody_solders_and_plugs_in(monkeypatch):
         for size in ((670, 640), (360, 420), (720, 380)):
             green, purple = shot.pixels(*size), shot.painted("purple", "Thirsty plant", 2).pixels(*size)
             assert green.shape == (2 * size[1], 2 * size[0], 4) and (green != purple).any()
+
+
+def test_the_first_list_has_the_board_and_what_goes_on_it_by_themselves(monkeypatch):
+    from nurb import needed
+
+    said = [("Your circuit board", "Bare, ordered with one file"), ("2 rows of 20 sockets", "The Pico plugs in here"), ("1 strip of 40 pins", "You snap off 2 pieces of 3"), ("Raspberry Pi Pico H", "With its pins already on")]
+    things = [{"name": name, "note": note, "where": "get"} for name, note in said]
+    monkeypatch.setattr(own_board, "OPEN", True)
+    assert [(group["title"], [one["name"] for _, one in group["things"]]) for group in needed.groups(things)] == [
+        ("For the board", ["Your circuit board", "2 rows of 20 sockets", "1 strip of 40 pins"]), ("What plugs in", ["Raspberry Pi Pico H"])]
+    for thing in things[:3]:
+        assert len({needed.picture(thing), needed.picture(thing, dark=True)}) == 2 and needed._drawing(thing)
+    # What the design takes then is the same thing, by its name in a shop.
+    for name in (footprints.SOCKETS, footprints.PINS, "Circuit board, 60 × 46 mm"):
+        assert needed.Named(name).what
+    monkeypatch.setattr(own_board, "OPEN", False)
+    assert [group["title"] for group in needed.groups(things)] == ["What it takes"]
+
+
+def test_history_says_which_revision_was_ordered(page):
+    client, conn, part = page
+    url = f"/api/parts/{part['id']}"
+    client.post(f"{url}/own-board/save", json={})
+    assert [row.get("board") for row in client.get(f"{url}/revisions").json()["revisions"]] == ["Board 1"]
+    client.post(f"{url}/own-board/ordered", json={"number": 1, "maker": "PCBWay"})
+    assert [row.get("board") for row in client.get(f"{url}/revisions").json()["revisions"]] == ["Board 1, ordered"]
+
+
+def test_it_is_offered_once_to_somebody_who_solders_and_makes_several(page, monkeypatch):
+    from nurb import board_offer, mcp_server
+
+    client, conn, part = page
+    loose = part["source"].replace("board = own_board(pico, soil, cable, size=BOARD)", "").replace("lid, pico, board, driver", "lid, pico, driver")
+    db.add_revision(conn, part["id"], loose, note="With loose wires")
+    client.post(f"/api/parts/{part['id']}/own-board", json={})
+    five = lambda count: mcp_server._text_of(mcp_server.set_plate(conn, {"project_id": part["project_id"], "parts": [{"part_name": "waterer", "count": count}]}, ""))  # noqa: E731
+    steps = lambda: [step["id"] for one in client.get(f"/api/projects/{part['project_id']}").json()["parts"] if one["name"] == "waterer" for step in one["next_steps"]]  # noqa: E731
+    monkeypatch.setattr(board_offer.owned, "solders", lambda *a: False)
+    assert "offer_a_board" not in five(5)
+    monkeypatch.setattr(board_offer.owned, "solders", lambda *a: True)
+    assert "offer_a_board" not in five(1)
+    said = five(5)
+    assert "about $43 for the boards" in said and "46 joints" in said and "2 plugs instead of 6 loose wires" in said
+    assert steps() == ["own_board", "keep_wires"]
+    db.add_message(conn, part["project_id"], "user", board_offer.KEEP, {}, part="waterer")
+    assert "own_board" not in steps() and "offer_a_board" not in five(6), "after an answer it never comes again"
+
+
+def test_the_guide_for_it_is_closed_with_it(monkeypatch):
+    from nurb import guide
+
+    assert "own-board" not in guide.topics()
+    monkeypatch.setattr(own_board, "OPEN", True)
+    assert "own-board" in guide.topics() and "own_board(pico, soil, cable, size=BOARD)" in guide.topic_text("own-board")

@@ -55,6 +55,8 @@ export default function FolderOverview({
   onManageHardware,
   onPlate,
   onMake,
+  onOrderBoard,
+  counts,
   onCopy,
   printer = false,
   plateKey = "",
@@ -80,6 +82,10 @@ export default function FolderOverview({
   onPlate?: () => void
   /** Opens a design where one of its tools has its files: the saw's sheets, the laser's, or what is ordered. */
   onMake?: (name: string, way: Way) => void
+  /** Goes to the step in which this design's circuit board is ordered. */
+  onOrderBoard?: (name: string) => void
+  /** What is on the print plate, by part. */
+  counts?: Record<string, { count?: number; on?: boolean }>
   onCopy?: (text: string) => Promise<unknown> | void
   /** Has the project a printer to print on? */
   printer?: boolean
@@ -217,6 +223,8 @@ export default function FolderOverview({
                 onMark={mark}
                 onOpen={(part) => onOpen(part.name)}
                 onMake={(part, way) => (onMake ? onMake(part.name, way) : onOpen(part.name))}
+                onOrder={onOrderBoard && ((part) => onOrderBoard(part.name))}
+                counts={counts}
                 onPlate={onPlate && !nothingPrints(parts) ? onPlate : undefined}
                 onAddPrinter={exportProps?.manage}
                 onManageHardware={onManageHardware}

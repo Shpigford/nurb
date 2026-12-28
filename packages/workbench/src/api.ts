@@ -77,6 +77,10 @@ export interface MadeRow {
   thick?: number
   /** What to write on a panel, the same in Make, Assemble and the printed cut list. */
   letter?: string
+  /** A circuit board of their own: ordered from a file, and in no shop. */
+  board?: boolean
+  /** How many pins each row has that is snapped off this strip of 40, for one of the design. */
+  snap?: number[]
 }
 
 /** How a build's pieces are made, when they are not all printed. Without it, they are. */
@@ -427,6 +431,8 @@ export interface RevisionEntry {
   thumbnail_url: string | null
   /** The one saved size it is about, when it changed no design. `deleted` when that size went with it. */
   variant?: { name: string; deleted: boolean }
+  /** The circuit board somebody saved a file of then: "Board 1, ordered". */
+  board?: string
   /** The program it is a version of: what a board of this design runs. The design didn't change. */
   program?: string
 }
@@ -1101,6 +1107,9 @@ export interface OwnBoard {
 }
 
 export const fetchOwnBoard = (partId: string, values: Params) => post<OwnBoard>(partUrl(partId, "own-board"), { values })
+
+/** That board from above, small, for a list. */
+export const boardPicture = (part: Part, dark: boolean) => absolute(partUrl(part.id, `own-board/${part.build!.id}/front.png?w=240&h=240&theme=${dark ? "dark" : "light"}`))
 
 /** The ZIP a company makes the board from, checked before it is handed out. */
 export async function saveOwnBoard(partId: string, values: Params): Promise<{ blob: Blob; filename: string }> {

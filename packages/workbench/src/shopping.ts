@@ -15,9 +15,23 @@ export interface ToBuy {
 const same = (name: string) =>
   name.normalize("NFKC").toLowerCase().replace(/[‐‑–—-]/g, " ").replace(/(\d\S*)\s*[x×*]\s*(?=[\d.#])/g, "$1 × ").replace(/[”″"]/g, " in ").replace(/\s+/g, " ").trim()
 
-/** What to buy for one of each design, each thing once. Hand it the designs and not their pieces: an
+const STRIP = 40
+/** How many strips so many rows of pins take, the longest first, as the engine counts them. */
+function strips(rows: number[]): number {
+  const left: number[] = []
+  for (const many of [...rows].sort((a, b) => b - a)) {
+    const at = left.findIndex((rest) => rest >= many)
+    if (at < 0) left.push(STRIP - many)
+    else left[at] -= many
+  }
+  return left.length
+}
+/** "Snap off 2 pieces of 3". */
+const snapped = (rows: number[]) => `Snap off ${[...new Set(rows)].map((many) => ((n) => `${n} ${n === 1 ? "piece" : "pieces"} of ${many}`)(rows.filter((one) => one === many).length)).join(" and ")}`
+
+/** What to buy for `many` of each design, each thing once. Hand it the designs and not their pieces: an
  * assembly's build already counts every copy of every part in it. */
-export function shopping(designs: Part[], saved: HardwareItem[] | null): ToBuy[] {
+export function shopping(designs: Part[], saved: HardwareItem[] | null, many = 1): ToBuy[] {
   const rows = new Map<string, ToBuy>()
   const add = (name: string, count: number, more: Pick<ToBuy, "have" | "note">) => {
     const key = same(name)
@@ -28,8 +42,13 @@ export function shopping(designs: Part[], saved: HardwareItem[] | null): ToBuy[]
   // A bottle drawn in the design is still "some": nobody can say how many it takes.
   const some = /\b(glue|epoxy|adhesive)$/i
   const mine = new Set((saved ?? []).map((item) => same(item.name)))
-  for (const design of designs) for (const row of makingOf(design)?.rows ?? []) if (row.how === "bought") add(row.name, some.test(row.name) ? 0 : row.count, { have: mine.has(same(row.name)) })
-  for (const item of totalHardware(designs.map((design) => design.build?.stats?.hardware))) add(item.name, item.count, { have: !!saved && owned(item, saved), note: item.note })
+  // One roll of solder is enough for many, and so is every tool.
+  const once = /^solder\b|\bsoldering iron|\bscrewdriver|\bwire (cutter|stripper)|\bhex key|\bwrench|\bdrill/i
+  for (const design of designs) for (const row of makingOf(design)?.rows ?? []) if (row.how === "bought" && !row.board) {
+    const snap = row.snap && Array.from({ length: many }, () => row.snap!).flat()
+    add(row.name, some.test(row.name) ? 0 : snap ? strips(snap) : row.count * (once.test(row.name) ? 1 : many), { have: mine.has(same(row.name)), note: snap && snapped(snap) })
+  }
+  for (const item of totalHardware(designs.map((design) => design.build?.stats?.hardware))) add(item.name, item.count * many, { have: !!saved && owned(item, saved), note: item.note })
   // What is still to buy comes first, and glue, which has no number, after what does.
   return [...rows.values()].sort((a, b) => Number(a.have) - Number(b.have) || Number(!a.count) - Number(!b.count))
 }

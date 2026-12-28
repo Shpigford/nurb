@@ -103,7 +103,7 @@ function grouped(pieces: Needed[], title: string): { title: string; items: Neede
 const heading = "text-label px-4 pb-1.5 font-semibold text-ink"
 
 /** How do I put it together? One step at a time in place of the design, beside what the job takes. */
-export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, fault = null, onFault, toCode = false, onShowFolder, onAsk, onKeepFile, onOpenLink, onMake }: {
+export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, fault = null, onFault, toCode = false, toBoard = false, onShowFolder, onAsk, onKeepFile, onOpenLink, onMake, onShopping }: {
   ref?: Ref<HTMLDivElement>
   part: Part
   projectId: string
@@ -130,6 +130,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
   onFault?: (wires: number[] | null) => void
   /** Opens on the step for the code. */
   toCode?: boolean
+  /** Opens on the step in which their circuit board is ordered. */
+  toBoard?: boolean
   /** Shows a folder on this computer. */
   onShowFolder?: (path: string) => void
   /** Writes a message in the chat for the person to send. */
@@ -139,6 +141,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
   onOpenLink?: (url: string) => void
   /** Goes to Make, where the prints and the shopping list are. */
   onMake?: () => void
+  /** Goes to the shopping list of the whole project. Without one it is in Make. */
+  onShopping?: () => void
 }) {
   const failed = part.build?.status === "error"
   const { plan, error, busy, refresh } = usePlan(part, values, failed)
@@ -150,7 +154,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
   // Before the first of them is drawn, so the page never shows one step and jumps to another.
   if (plan && plan !== placed) {
     setPlaced(plan)
-    setAt(toCode ? Math.max(0, steps.findIndex((step) => step.code)) : placeIn(part.id, steps))
+    setAt(toCode || toBoard ? Math.max(0, steps.findIndex((step) => (toCode ? step.code : step.board))) : placeIn(part.id, steps))
   }
   const go = (to: number) => {
     setAt(to)
@@ -159,7 +163,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
   // Wires somebody is looking at because a motor stayed silent, in place of the step they came from.
   const [loose, setLoose] = useState<number[] | null>(null)
   const presses = usePresses(desk ?? null, at)
-  const ordering = useOwnBoard({ part, values, on: !!onKeepFile && steps.some((step) => step.board), onKeepFile: onKeepFile!, onShowFile: onShowFolder, onOpenLink, onAsk, onMake })
+  const ordering = useOwnBoard({ part, values, on: !!onKeepFile && steps.some((step) => step.board), onKeepFile: onKeepFile!, onShowFile: onShowFolder, onOpenLink, onAsk, onMake, onShopping: onShopping ?? onMake })
   const [drawing, setDrawing] = useState(false)
   const still = useReducedMotion() === true
   const waiting = !failed && !plan && !error
