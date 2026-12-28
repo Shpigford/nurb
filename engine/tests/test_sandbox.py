@@ -506,6 +506,54 @@ def test_a_program_behind_walls_starts_only_what_is_in_its_kit(tmp_path):
     assert secret.read_text() == "PLANTED"
 
 
+windows = pytest.mark.skipif(sys.platform != "win32" or not sandbox.walled(wait=True), reason="Windows' own")
+
+
+def _registered():
+    return list(pathlib.Path(os.environ["LOCALAPPDATA"], "Packages").glob(f"nurb.build.{os.getpid()}.*"))
+
+
+@windows
+def test_a_worker_leaves_nothing_behind_on_windows(shut):
+    project = db.create_project(shut, "left")
+    assert built(shut, project, "hook", HOOK)[1]["error"] is None
+    assert isinstance(engine_run._WORKER.process, engine_run._Walled) and _registered()
+    homes = db.home() / "scratch" / engine_run.HOMES
+    assert list(homes.iterdir())
+    engine_run._stop_all()
+    assert not _registered() and not list(homes.iterdir())
+
+
+@windows
+@pytest.mark.parametrize("how", ["never answers", "is refused"])
+def test_when_windows_has_no_walls_after_all_nurb_goes_on_and_asks_where_it_has_to(shut, monkeypatch, how):
+    from nurb import appcontainer
+
+    monkeypatch.setattr(engine_run, "needs_approval", lambda conn, project: db.get_project(conn, project)["needs_approval"] == db.ONLY_BEHIND_WALLS and not sandbox.walled())
+
+    def gone():
+        engine_run._stop_all()
+        monkeypatch.setattr(appcontainer, "_state", True)
+
+    if how == "never answers":
+        monkeypatch.setattr(engine_run, "WAKES", 0)
+    else:
+        monkeypatch.setattr(appcontainer, "Program", lambda *a, **k: (_ for _ in ()).throw(OSError("no")))
+    gone()
+    assert built(shut, db.create_project(shut, "own"), "hook", HOOK)[1]["error"] is None
+    assert not sandbox.walled() and not isinstance(engine_run._WORKER.process, engine_run._Walled)
+    gone()
+    theirs = db.create_project(shut, "theirs")
+    db.open_behind_walls(shut, theirs)
+    part_id = db.create_part(shut, theirs, "hook", HOOK)
+    with pytest.raises(engine_run.NeedsApproval):
+        engine_run.run_build(shut, part_id)
+    db.approve_project(shut, theirs)
+    assert engine_run.run_build(shut, part_id)[1]["error"] is None
+    engine_run._stop_all()
+    assert not _registered()
+
+
 def test_nobody_asks_for_walls_of_a_kind_there_is_none_of():
     with pytest.raises(ValueError):
         sandbox.walled("anything")

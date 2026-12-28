@@ -1996,6 +1996,8 @@ class _EngineWorker:
         if self.room is None and not self._awake():
             self._stop()
             self._start()
+        if self.room is None and sys.platform == "win32" and not isinstance(self.process, _Walled):
+            _ask_again(room.name)
         _settings_for(room)
         if self.room is None:
             fonts = room.parent / ".fonts"
@@ -2367,6 +2369,16 @@ def needs_approval(conn, project_id):
     published project). One opened with a click waits only where no walls stand around it."""
     row = conn.execute("SELECT needs_approval FROM projects WHERE id = ?", (project_id,)).fetchone()
     return bool(row and row[0]) and not (row[0] == db.ONLY_BEHIND_WALLS and sandbox.walled("part"))
+
+
+def _ask_again(project_id):
+    """On Windows the walls can go while a worker starts, under a build that was let through because of them."""
+    conn = db.connect()
+    try:
+        if needs_approval(conn, project_id):
+            raise ask_first()
+    finally:
+        conn.close()
 
 
 def _check_approved(request):
