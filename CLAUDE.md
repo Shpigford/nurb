@@ -151,6 +151,7 @@ engine/src/nurb/weeks.py         a pretend week for a board's program: what is o
 engine/src/nurb/week_run.py      one such week, in a process of its own with nothing of nurb's in it: the pretend board, the soil and the power cuts. `sandbox.confine_alone` is its wall on macOS and Linux
 engine/src/nurb/week_watch.py    the eye on that process's memory, in a process of its own, for a Mac whose system holds no limit itself; only this computer's own programs run there
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
+engine/src/nurb/standing.py      whether the finished thing stays up where it stands, and with its arm or drawer all the way out: every piece at the least and the most it can weigh, and a finding only when it tips over with all of them
 engine/src/nurb/inplace.py       print_in_place(), for the bodies of a part and for a whole assembly: the one object it prints as, and the checks for that print
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet, and laid(), a part turned to the side its card names
 engine/src/nurb/sides.py         that side as plain vectors, for the serve, which never loads the kernel
