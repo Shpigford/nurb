@@ -1,0 +1,24 @@
+name: walls trial
+on:
+  push:
+    branches: [casablanca-v1/linux-walls]
+concurrency:
+  group: walls-trial
+  cancel-in-progress: true
+jobs:
+  walls:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --locked --all-extras --dev
+        working-directory: engine
+      - run: uv run python tests/trial/threads.py
+        working-directory: engine
