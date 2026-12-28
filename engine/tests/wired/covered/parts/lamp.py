@@ -12,8 +12,12 @@ CHARGER = component("USB charger", {"USB": supply(5.0, gives=1000, end="usb-c"),
 def lamp():
     tub, lid = Pos(0, 0, -20) * use("tub"), Pos(0, 0, 20) * use("lid")
     brain = device(BRAIN, Pos(-9, 0, 4.8) * Box(60, 51, 1.6), called="brain", front="+Z", top="+Y")
-    button = device(BUTTON, Pos(19, 0, -14.4) * Box(25, 18, 1.6), called="button", front="+Z", top="+Y")
+    button = device(BUTTON, Pos(19, 0, -14.4) * (Box(25, 18, 1.6) - Pos(-10, 7, 0) * Cylinder(1.1, 4) - Pos(10, 7, 0) * Cylinder(1.1, 4)), called="button", front="+Z", top="+Y")
     for pin, to, color in (("V+", "3V", "red"), ("GND", "GND", "black"), ("OUT", "D1", "white")):
         wire((button, pin), (brain, to), color)
     plug(device(CHARGER, called="charger"), brain, {"USB": "USB", "GND": "GND USB"})
-    return [tub, lid, brain, button, Pos(19, 0, -20) * use("window")]
+    # Through the holes of the button board, into the floor.
+    screws = [made(Pos(19 + x, 7, -13.6) * (Pos(0, 0, 1) * Cylinder(2, 2) + Pos(0, 0, -3) * Cylinder(1, 6)), "bought", "M2 × 6 screw") for x in (-10, 10)]
+    table = obstacle(add_color(Pos(0, 0, -30) * Box(300, 200, 20), "#c9b79c"), "Your table")
+    jar = obstacle(add_color(Pos(0, 53.5, 10) * Box(60, 41, 60), "#9cc3dc"), "A jar")
+    return [tub, lid, brain, button, Pos(19, 0, -20) * use("window"), *screws, jar, table]

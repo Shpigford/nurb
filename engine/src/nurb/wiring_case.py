@@ -375,7 +375,9 @@ class _Case:
             return []
         # A clip can be a piece of its own that tape or a screw holds to the box.
         clips = [i for i in self.blocks if i not in inside and self.printed(i) and any(self.touch(i, t) for t in tops) and any(_gap(_closed(self.meshes(i)), _closed(self.meshes(j)), self.meshes(i), self.meshes(j)) < TAPED for j in inside)]
-        held = next(((i, t) for i in (*clips, *inside) for t in tops if self.touch(i, t)), None)
+        # What it stands on says more than what it only touches, like the jar beside it.
+        pairs = sorted(((i, t) for i in (*clips, *inside) for t in tops), key=lambda it: abs(float(self.span(it[0])[0][2] - tops[it[1]][1][2])) > 2)
+        held = next((pair for pair in pairs if self.touch(*pair)), None)
         if held is None:
             return []
         (i, t), what = held, "the box"
