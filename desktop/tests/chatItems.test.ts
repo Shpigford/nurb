@@ -217,3 +217,10 @@ test("looking up a past decision tells the person which history is being checked
   ]);
   assert.equal(activity(items, 0), "checking earlier chats");
 });
+
+test("a search of the web is said as one, whatever an agent calls it", () => {
+  const said = (title: string, kind: string) => activity(fold([[{ type: "tool_call", id: "w", title, kind, status: "in_progress" }, START]]));
+  for (const [title, kind] of [["WebSearch", "fetch"], ["WebFetch", "fetch"], ["Searching the web", "search"], ["web_search", "other"], ["Web Search: HW-364A", "search"], ['"HW-364A" on Web', "search"]])
+    assert.equal(said(title, kind), "looking something up", title);
+  assert.equal(said("Searching parts for chamfer", "search"), "working");
+});
