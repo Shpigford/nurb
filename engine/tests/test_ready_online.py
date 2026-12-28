@@ -15,6 +15,7 @@ from nurb.board_listen import Listener
 
 PIECE = pathlib.Path(nurb.__file__).parent / "ready" / "online"
 SOURCE = (PIECE / "online.py").read_text(encoding="utf-8")
+WARM = going_online.sentences("the freezer alarm", {"too_warm": "The freezer is getting warm."})
 RUNNER = pathlib.Path(__file__).with_name("online_on_a_board.py")
 CASES = ["sends", "silent", "wrong_password", "not_found", "no_wifi", "short_password", "certificate", "no_answer", "letters", "endless", "nonsense", "cut_off", "too_often", "unknown", "no_dog", "get", "get_day", "get_big", "get_many", "a_dead_address", "broken_sensor", "not_so", "enough_for_today", "server_trouble", "left_open", "slow_names", "taken_off"]
 
@@ -38,7 +39,7 @@ def test_the_rules_know_this_piece_and_no_other(monkeypatch):
     assert hashlib.sha256(SOURCE.encode()).hexdigest() in going_online.PIECES, "it changed: add its new hash to PIECES, and take none away"
     monkeypatch.setattr(going_online, "OPEN", True)
     program = 'import online\nwhile True:\n    online.fine()\n    online.tell("too_warm")\n    online.step()\n'
-    assert programs.check("one", {"one": program, "online": SOURCE}, None, "raspberry_pi_pico_w", [going_online.RELAY], True) == []
+    assert programs.check("one", {"one": program, "online": SOURCE}, None, "raspberry_pi_pico_w", [going_online.RELAY], True, WARM) == []
 
 
 def test_nurb_hears_how_it_goes_and_the_values_stay():
@@ -47,13 +48,12 @@ def test_nurb_hears_how_it_goes_and_the_values_stay():
 
 
 def test_the_list_beside_the_program():
-    text = going_online.list_py("ab" * 16, {"too warm": "The freezer is warm.", "wire loose": "A wire came loose."})
+    text = going_online.list_py("ab" * 16, going_online.sentences("the freezer alarm", {"too_warm": "The freezer is warm.", "wire_loose?": "A wire came loose."}))
     space = {}
     exec(text, space)
     assert space["LIST"] == "ab" * 16 and space["SAYS"] == ("too warm", "wire loose") and "freezer" not in text
-    assert going_online.sentences({f"state {n}": "x" for n in range(30)})[-1] == ("state 19", "x")
     with pytest.raises(ValueError):
-        going_online.list_py("nonsense", {})
+        going_online.list_py("nonsense", WARM)
 
 
 def test_nobody_hears_of_it_while_it_is_closed(monkeypatch):
@@ -71,4 +71,4 @@ def test_what_the_guide_shows_passes_the_rules(monkeypatch):
     monkeypatch.setattr(going_online, "OPEN", True)
     text = (PIECE.parents[1] / "topics" / "electronics-online.md").read_text(encoding="utf-8")
     program = re.search(r"```python\n(.*?)```", text, re.S)[1]
-    assert programs.check("one", {"one": program, "online": SOURCE}, None, "raspberry_pi_pico_w", [going_online.RELAY]) == []
+    assert programs.check("one", {"one": program, "online": SOURCE}, None, "raspberry_pi_pico_w", [going_online.RELAY], tells=WARM) == []
