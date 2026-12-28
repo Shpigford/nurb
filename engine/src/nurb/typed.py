@@ -76,9 +76,10 @@ def _shared(conn, part, name):
     return link and {**link, "parts": shared.changed_by(parts, modules, link["file"], link["name"])}
 
 
-def shared_sizes(conn, part):
-    """({size: its shared setting}, the shared settings that change this part and none of its sizes stands for)."""
-    modules, parts = sources(db.parts_of(conn, part["project_id"]))
+def shared_sizes(conn, part, project=None):
+    """({size: its shared setting}, the shared settings that change this part and none of its sizes stands for).
+    `project` is what `sources` said, from a caller that asks for many parts."""
+    modules, parts = project or sources(db.parts_of(conn, part["project_id"]))
     if not modules.items or part["name"] not in parts:
         return {}, []
     links = {size: {**link, "parts": shared.changed_by(parts, modules, link["file"], link["name"])}
