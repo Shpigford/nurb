@@ -106,6 +106,7 @@ def test_a_number_counts_only_for_the_pin_it_is_said_about(conn, home):
     (pins(BOARD, **{"8": {"does": "io", "volts": 5.0, "code": "board.GP8"}}), "no pin of the RP2040 takes more than 3.6 V"),
     (pins(BOARD, **{"8": {"does": "io", "volts": 3.3, "high": 5.5, "code": "board.GP8"}}), "no pin of the RP2040 takes more than 3.6 V"),
     (pins(BOARD, **{"8": {"does": "io", "volts": 3.3, "code": "board.D99"}}), "has no pin that its language calls board.D99"),
+    (pins(BOARD, **{"29": {"does": "io", "volts": 3.3, "code": "board.GP29"}}), "with that number is board.A3 there"),
     (pins(BOARD, **{"8": {"does": "io", "volts": 3.3, "code": "board.GP8", "analog": True}}), "can't measure a voltage"),
     (without(BOARD, chip="ESP32-S3"), "has another chip"),
     (without(BOARD, runs_like="https://somewhere.example/evil.uf2"), "is none"),
@@ -205,3 +206,16 @@ def test_one_nobody_says_anything_about_has_no_pins_and_a_guess_is_called_one(co
 def test_a_question_mark_is_always_asked_about(conn, home):
     wrong, _ = call(conn, "save_component", project_id=home, **BOARD, face=FACE)
     assert 'There is a "?" on the face' in wrong
+
+
+def test_a_thing_gets_its_real_name_once_somebody_reads_it(conn, home):
+    call(conn, "save_component", project_id=home, **{**BOARD, "name": "Purple board from a drawer"})
+    _, said = call(conn, "save_component", project_id=home, name="Maker's Board 7", was="Purple board from a drawer")
+    assert list(learned.read()) == [said["saved"]] == ["maker_s_board_7"] and "board.GP7" in said["source"]
+
+
+def test_what_they_showed_is_theirs_on_the_first_list(conn, home):
+    call(conn, "save_component", project_id=home, **FORK)
+    row = {"name": "The black fork", "note": "Feels the soil", "where": "have", "known": "soil_sensor_capacitive", "known_from": "Found this in a drawer"}
+    assert call(conn, "show_things_needed", project_id=home, things=[row])[1]
+    assert "nothing says" in call(conn, "show_things_needed", project_id=home, things=[{**row, "known": "motion"}])[0]

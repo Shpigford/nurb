@@ -546,7 +546,12 @@
      "type": "string",
      "minLength": 2,
      "maxLength": 60,
-     "description": "What to ask for in the shop. The same in every call about it."
+     "description": "What to ask for in the shop. The same in every call about it, or say `was`."
+    },
+    "was": {
+     "type": "string",
+     "maxLength": 60,
+     "description": "The name it had in the call before, when you know its real one now."
     },
     "called": {
      "type": "array",

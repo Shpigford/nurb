@@ -140,7 +140,12 @@ def _of_the_board(pins, given, chip, book):
     if book["chip"] != chip:
         return [f"runs_like: the {book['name']} has another chip, {book['chip']}, and this one has {given.get('chip') or 'none you named'}. Its program would not run."]
     names, reads = board_book.names(like), board_book.measures(like)
-    out = [f"{pin}: the {book['name']} has no pin that its language calls {code}." for pin, code in coded.items() if code.removeprefix("board.") not in names]
+    out = []
+    for pin, code in coded.items():
+        if code.removeprefix("board.") not in names:
+            number = re.search(r"\d+$", code)
+            same = [f"board.{its}" for its, (leg, *_) in book["pins"].items() if number and re.fullmatch(rf"\D*0*{int(number[0])}", leg)]
+            out.append(f"{pin}: the {book['name']} has no pin that its language calls {code}.{f' The chip pin with that number is {circuit._and(same)} there.' if same else ''}")
     return out + [f"{pin}: by nurb's book {code} can't measure a voltage, so leave `analog` out." for pin, code in coded.items() if pins[pin].get("analog") and code.removeprefix("board.") in names and names[code.removeprefix("board.")] not in reads]
 
 
@@ -172,6 +177,13 @@ def keep(record):
     kept[name] = {**record, "day": datetime.date.today().isoformat()}
     _write(dict(list(kept.items())[-MOST:]))
     return name
+
+
+def drop(name):
+    """It has another name now."""
+    kept = read()
+    if kept.pop(id_of({"name": name}), None):
+        _write(kept)
 
 
 def forget(hardware):

@@ -2089,7 +2089,8 @@ def save_component(conn, args, base_url):
     except Refused:  # it is about no design in particular
         row = None
     # What they answered comes with a second call, which only says what is new.
-    before = _refused.get((project["id"], name.lower())) or {key: value for key, value in learned.last(conn, project["id"], name).items() if key not in ("open", "unread", "hardware")}
+    was = " ".join(args.get("was", name).split())
+    before = _refused.get((project["id"], name.lower())) or {key: value for key, value in learned.last(conn, project["id"], was).items() if key not in ("open", "unread", "hardware")}
     given = {**before, **args, "name": name, "pins": {pin: it for pin, it in {**before.get("pins", {}), **args.get("pins", {})}.items() if it}}
     if "sources" not in given:
         raise Refused(f"The first time, {name} needs its sources: read_guide(topic=\"electronics-new\").")
@@ -2104,6 +2105,8 @@ def save_component(conn, args, base_url):
     record["kind"], record["theirs"] = given.get("kind", "other"), bool(given.get("theirs"))
     known = None
     if not record["open"]:
+        if was != name:
+            learned.drop(was)
         if record["theirs"]:
             for kind in (record["kind"], "electronics"):  # that list takes a name without a number only for the second
                 item = {"kind": kind, "size": name.replace(",", "")}
