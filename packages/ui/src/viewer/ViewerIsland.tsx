@@ -50,6 +50,8 @@ import {
   isHardware,
   floor,
   keptClear,
+  purgeTower,
+  type PurgeTower,
   notPrinted,
   lightPiece,
   measureMark,
@@ -198,6 +200,8 @@ export interface ViewerIslandProps {
   /** The geometry is already where it prints on the bed, and these areas of it, [x0, y0, x1, y1]
    * from its middle, are the printer's own. Undefined centres the part, as for one copy. */
   keptClear?: [number, number, number, number][]
+  /** Where a slicer's purge tower will stand, which also says the geometry is already in its place. */
+  tower?: PurgeTower | null
   floorGrid?: boolean
   viewCube?: boolean
   /** Print-up axis of the part's coordinates. Default [0,0,1]. */
@@ -416,6 +420,7 @@ interface Holder {
   floorGrid: boolean
   openFloor: boolean
   keptClear?: [number, number, number, number][]
+  tower?: PurgeTower | null
   plateSize: [number, number] | null
   /** The plate's minor spacing in mm, normally MM and GRIDFINITY_PITCH while the app asks. */
   pitch: number
@@ -544,6 +549,7 @@ function syncPlate(h: Holder, bed: [number, number] | null | undefined): void {
   if (!size) return
   h.plate = plate(size, h.pitch)
   if (h.keptClear) h.plate.add(keptClear(h.keptClear))
+  if (h.tower) h.plate.add(purgeTower(h.tower))
   h.scene.add(h.plate)
 }
 
@@ -782,10 +788,13 @@ function keepInView(h: Holder): void {
   h.render()
 }
 
+/** Whether the geometry already lies where it prints on the bed. */
+const placed = (h: Holder) => !!(h.keptClear || h.tower)
+
 /** The view a part opens on: all of it, or the whole bed on a print plate. */
 function frameWhole(h: Holder): void {
   if (!h.controls) return
-  if (h.keptClear && h.plateSize) frameBed(h.camera, h.controls, h.plateSize)
+  if (placed(h) && h.plateSize) frameBed(h.camera, h.controls, h.plateSize)
   else frameHome(h)
 }
 
@@ -803,7 +812,7 @@ function settle(h: Holder, wanted: CameraState | null | undefined): void {
   // the camera is judged as the person left it. The caller pulls them apart again after.
   unease(h)
   if (h.explode) explodePieces(h.part, 0)
-  h.box = plateGroup(h.part, !!h.keptClear)
+  h.box = plateGroup(h.part, placed(h))
   h.size = h.box.getSize(new Vector3()).length()
   h.quiet = true
   const taken = h.framed ? keepCamera(h, h.box) : wanted ? applyCamera(h, wanted, h.box) : false
@@ -1539,6 +1548,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       floorGrid: props.floorGrid ?? true,
       openFloor: !!props.openFloor,
       keptClear: props.keptClear,
+      tower: props.tower,
       plateSize: null,
       pitch: MM,
       purge: null,
@@ -1829,7 +1839,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.controls.stopMotion()
       h.quiet = true
       unease(h)
-      if (sameSide && !h.keptClear) frameCamera(h.camera, h.controls, h.box, side)
+      if (sameSide && !placed(h)) frameCamera(h.camera, h.controls, h.box, side)
       else frameWhole(h)
       keepInView(h)
       h.quiet = false
@@ -2182,11 +2192,12 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     h.floorGrid = props.floorGrid ?? true
     h.openFloor = !!props.openFloor
     h.keptClear = props.keptClear
+    h.tower = props.tower
     if (!h.floorGrid) dropPurge(h)
     syncPlate(h, bed)
     frameEmpty(h)
     h.render()
-  }, [bed?.[0], bed?.[1], !bed, props.floorGrid, props.openFloor, JSON.stringify(props.keptClear)])
+  }, [bed?.[0], bed?.[1], !bed, props.floorGrid, props.openFloor, JSON.stringify(props.keptClear), JSON.stringify(props.tower)])
 
   const through = !!props.seeThrough
   useEffect(() => {

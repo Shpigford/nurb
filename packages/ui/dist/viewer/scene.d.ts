@@ -42,6 +42,9 @@ export declare function plate([w, d]: [number, number], pitch?: number): Group;
 export declare function floor(reach: number, pitch?: number): Group;
 /** Areas of the bed the printer uses itself, [x0, y0, x1, y1] from its middle, as flat shade under the grid. */
 export declare function keptClear(areas: [number, number, number, number][]): Group;
+/** Where a slicer will stand the tower it purges into, [x0, y0, x1, y1, height] from the bed's middle: a block of the bed's own shade, because it is no part. */
+export declare function purgeTower([x0, y0, x1, y1, height]: PurgeTower): Mesh;
+export type PurgeTower = [number, number, number, number, number];
 /** The purge line is one first-layer bead wide, the way a printer actually lays it. */
 export declare const PURGE_WIDTH = 1.2;
 /**

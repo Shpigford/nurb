@@ -339,7 +339,7 @@ def summary(plan, layouts):
         "needed": sum(layout["needed"] for layout in layouts.values() if any(p["pieces"] for p in layout["plates"])),
         "items": items,
         "plates": [
-            {"machine_id": mid, "index": i, "bed": laid["bed"], "arranger": laid["arranger"], "pieces": p["pieces"], "nozzle": p["nozzle"]}
+            {"machine_id": mid, "index": i, "bed": laid["bed"], "arranger": laid["arranger"], "pieces": p["pieces"], "nozzle": p["nozzle"], "tower": p["tower"], "crowded": p["crowded"]}
             for mid, laid in layouts.items() for i, p in enumerate(laid["plates"])
         ],
     }
