@@ -299,6 +299,8 @@ The light in `packages/ui/src/viewer/light.ts` is set by measurement so a face t
 
 The tools' user is a language model, while the app's user is a person; both surfaces are real and neither substitutes for the other. An agent that has never seen this server can guess `run_build`, `read_findings`, `write_part_source`. It cannot guess a themed alias. Every clever name is an indirection that degrades in a fresh context. The brand can be distinctive; the interface cannot.
 
+A new tool's name must sort before `sketch_part`. Codex sorts the tools by name and reads only the first and last 20,000 characters of the list, so each tool behind `sketch_part` pushes its text out of what is read, and two of them made every first sketch 1.9 seconds slower. `test_contract.py` guards the order.
+
 ### Never port Fusion scaffolding
 
 Notch's Fusion timelines contain constructions that exist only to work around a stateful CAD kernel: `ChannelTool`, the 16-lobe comb, `CombWeb`, `JoinComb`, fixed over-counts, derive links. In code these are a `for` loop and an `import`. Porting them imports accidental complexity into a system that never had the problem.
