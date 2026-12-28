@@ -8,8 +8,7 @@ that vanishes is how it looks when it worked.
   Pico's doesn't, and then the page says so before anybody presses the button (`loses` in board_book.py).
 - A loader older than 0.6.1 loses a file as big as today's CircuitPython (the maker's own notes say
   so), so the loader is updated first. One older than 0.4.0 can't update itself, and nurb says so.
-- The files come from their maker, over https, only when somebody has asked for this. nurb knows their
-  size and hash, and takes no others.
+- The files come from their maker, only when somebody has asked for this (board_tools.py).
 - The loader writes as it goes, so a cable pulled in the middle can leave a board that doesn't show
   itself any more. Its loader is still there: the board's button brings it back, and the
   update starts over. nurb says so wherever that can be.
@@ -17,40 +16,18 @@ that vanishes is how it looks when it worked.
 """
 
 import contextlib
-import hashlib
 import os
 import pathlib
 import time
-import urllib.error
-import urllib.request
 
 from . import board_copy, board_kept
 from .board_drive import Drive, closed, on_drive
 from .board_finding import BOARDS, Trouble, by_hand
+from .board_tools import fetch
 from .board_wire import knock
 
 STEP = 64 * 1024
 SETTLES = 10  # seconds until a board that got all of a program has left its loader
-
-
-def fetch(it, folder):
-    """One of the maker's files, from this computer or from its maker. Never one that isn't exactly the known one."""
-    path = pathlib.Path(folder) / f"{it['sha256'][:16]}.uf2"
-    with contextlib.suppress(OSError):
-        if hashlib.sha256(data := path.read_bytes()).hexdigest() == it["sha256"]:
-            return data
-    try:
-        with urllib.request.urlopen(urllib.request.Request(it["url"], headers={"User-Agent": "nurb"}), timeout=30) as answer:
-            data = answer.read(it["size"] + 1)
-    except (urllib.error.URLError, TimeoutError, OSError):
-        raise Trouble("offline", "nurb couldn't get CircuitPython from its maker. Check the internet connection and try again.") from None
-    if hashlib.sha256(data).hexdigest() != it["sha256"]:
-        raise Trouble("offline", "What came from CircuitPython's maker isn't the file nurb knows, so nurb didn't use it. Try again later.")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_suffix(".part")
-    part.write_bytes(data)
-    os.replace(part, path)
-    return data
 
 
 def _send(drive, data, arrived=lambda part: None):
@@ -87,8 +64,8 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None, do
 
     first = look()
     say("Getting CircuitPython", done=0.0)
-    python = fetch(known["python"], files)
-    loader = fetch(known["loader_file"], files) if "loader_file" in known else None
+    python = fetch(known["python"], files, "CircuitPython")
+    loader = fetch(known["loader_file"], files, "CircuitPython") if "loader_file" in known else None
     now = look()
     if now is None:
         raise Trouble("gone", f"The {name} isn't plugged in.")
