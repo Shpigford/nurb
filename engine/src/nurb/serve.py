@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_link, board_online, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, others, owned, pages, pdfium, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
@@ -4212,6 +4212,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
     def at_desk(request):
         return request.path_params["part_id"], request.path_params["run_id"]
 
+    async def others_picture(request):
+        """A picture of somebody else's project. Only one that a search or a look over the private line named."""
+        found = await anyio.to_thread.run_sync(lambda: others.picture(request.path_params["project"], request.path_params["name"]))
+        if found is None:
+            raise _Refused(404, "no such picture")
+        return Response(found[0], media_type=found[1], headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
+
     async def publishing_plan(request):
         """The page as others would see it. It draws a picture for each step, so it can take half a minute."""
         return JSONResponse(await on_publish_desk(lambda: publish_desk.page(*at_desk(request)), store=False))
@@ -5569,6 +5576,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     PRIVATE.update(publish_desk.questions(library))
     PRIVATE_NOW.update(publish_desk.answers(library))
+    PRIVATE_NOW.update(others.questions(library))
     desk = board_link.Desk(library, lambda project_id: fan_out("board", project_id, project_id), news=board_news)
     PRIVATE.update(board_online.Online(desk).kinds())
 
@@ -5875,6 +5883,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/copies/slice", endpoint=answering(copies_slice), methods=["POST"]),
         Route("/api/parts/{part_id}/copies/{index:int}.glb", endpoint=copies_glb),
         Route("/api/parts/{part_id}/publishing", endpoint=answering(publishing), methods=["POST"]),
+        Route("/api/others/{project}/{name}", endpoint=answering(others_picture)),
         Route("/api/parts/{part_id}/publishing/words", endpoint=answering(publishing_drafted)),
         Route("/api/parts/{part_id}/publishing/words", endpoint=answering(publishing_words), methods=["PUT"]),
         Route("/api/parts/{part_id}/publishing/public.png", endpoint=answering(publishing_public)),

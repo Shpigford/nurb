@@ -286,7 +286,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `DELETE /projects/{id}/versions/{n}` | owner | calls off a version that waits |
 | `GET /projects/{id}`, `GET /projects/{id}/versions/{n}` | all | the project, see below |
 | `DELETE /projects/{id}` | owner | takes it down |
-| `GET /projects?tool=&next=` | all | newest first. `next` comes from the answer before |
+| `GET /projects?tool=&next=` | all | newest first, see below. `next` comes from the answer before, and is `null` at the end |
 | `GET /projects/{id}/builds?next=` | all | what people made from it, each with its `version` |
 | `POST /projects/{id}/builds` | signed in | "I made this", see below. Needs an `Idempotency-Key` |
 | `PUT /builds/{id}?after=N`, `PUT /builds/{id}/files/{sha256}`, `DELETE /builds/{id}` | who made it | changes it, sends its photo, takes it down |
@@ -307,6 +307,8 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `credits` | title, name, address and license of each source, as the site kept them |
 | `addresses` | one for each `sha256` in the list |
 | `yours` | for the owner, who also gets `waiting` (`version`, `state`, `mark`, `news`, `missing`, `ignored`, `reason`), `refused` for a last version that was refused, with its `reason`, and `reason` for a project that was hidden or removed |
+
+**A list of projects** is `{"projects": […], "next": "…"}`. Each has `id`, `address`, `title`, `by`, `tools`, `made_with` (in a few words, "Saw and drill"), `picture` (an address, or `null`), `is_photo` and `on`, the day it became public. "Only what I can make with my tools" and words to look for are the app's own work: it goes through the newest projects itself, so the site never hears what somebody owns or looks for.
 
 **An address of a file asks each time** whether the file belongs to a public version of a project that is shown, also when it was handed out before. So it stops working with the project, and nobody can keep one. The same is true of `/s/<id>/…` and of small pictures made from a file.
 

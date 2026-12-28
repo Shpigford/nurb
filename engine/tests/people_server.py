@@ -2,6 +2,8 @@
 
     uv run python tests/people_server.py 7399
 
+With `full` behind the port it starts with the projects of docs/people/fixtures, by a few made-up people.
+
 With `closed` behind the port it is nurb.app before the hosted part is there: every address answers 200 with the home page.
 
 A version that got its yes is public three seconds later. A project called "Hold …" waits for a person, one called "Refuse …" is
@@ -11,6 +13,7 @@ and /open are the switch.
 Codes don't go out by email. They are printed, and a mailbox's newest is at GET /codes/<email>."""
 
 import json
+import pathlib
 import re
 import time
 import secrets
@@ -19,7 +22,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 
-from people_site import Answer, Site, no
+from people_site import Answer, Site, listed, no
+
+from nurb import published
+
+FIXTURES = pathlib.Path(__file__).parents[2] / "docs" / "people" / "fixtures"
+PAGE = 24  # projects in one answer
 
 NAME = re.compile(r"(?=.{3,20}$)[a-z][a-z0-9]*(-[a-z0-9]+)*")
 # An address that starts like this gets that answer instead of a code.
@@ -44,6 +52,8 @@ class Accounts(Site):
         match method, path:
             case "GET", "/hello":
                 return 200, {"open": True, "publish": self.open, "min_app": "1.0.0", "say": None}
+            case "GET", "/projects":
+                return 200, self.newest(query.get("next"))
             case "POST", "/sign-in/code":
                 if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", to := body["email"].lower()):
                     no(400, "email", error="That doesn't look like an email address.")
@@ -86,6 +96,32 @@ class Accounts(Site):
             return 200, {}
         return 200, {"email": email, "email_change": None, **user}
 
+    def newest(self, before):
+        """The projects others can see, newest first, a page at a time, as the real one lists them."""
+        found = [one for one in reversed(self.projects.values()) if one["state"] == "public" and self.people[one["by"]]["state"] == "fine"]
+        at = next((n + 1 for n, one in enumerate(found) if one["id"] == before), 0)
+        cards = []
+        for one in found[at : at + PAGE]:
+            said = self.told(self.show(None, b"", one["id"])[1])
+            files = {kind: file["sha256"] for file in reversed(said["list"]["files"]) if (kind := file["kind"]) in ("photo", "picture")}
+            cards.append({
+                "id": one["id"], "address": said["address"], "title": said["list"]["title"], "by": said["by"], "tools": said["list"].get("tools") or [], "made_with": ", ".join(said["list"].get("tools") or []).capitalize(),
+                "picture": said["addresses"].get(files.get("photo") or files.get("picture")), "is_photo": "photo" in files, "on": "2026-12-28",
+            })
+        return {"projects": cards, "next": cards[-1]["id"] if at + PAGE < len(found) else None}
+
+    def put_up(self, folder, by, shown, **changes):
+        """A test project, public at once. Returns its id."""
+        self.users.setdefault(f"{by}@example.com", {"name": by, "shown": shown})
+        self.person(by, by)
+        raw, files = listed(FIXTURES, folder, **changes)
+        id = self.ask(by, "POST /projects", {"design": f"{folder}-{len(self.projects)}"})[1]["id"]
+        # What the new version is checked for as it comes in is not what this is about.
+        self.projects[id]["versions"][1] = {"n": 1, "after": 0, "key": "1", "raw": raw, "state": "checking", "read": published.read(raw), "look": 1, "reason": None}
+        self.projects[id]["have"] = files
+        self.look(id, 1, "fine")
+        return id
+
     def told(self, said):
         """A project as the real one tells it: with an address, the days, and who made it."""
         if not isinstance(said, dict) or "latest" not in said:
@@ -95,7 +131,7 @@ class Accounts(Site):
         slug = first and "-".join(re.findall("[a-z0-9]+", first.lower()))
         shown = next((user["shown"] for user in self.users.values() if user["name"] == said["by"]), "")
         days = [{"version": n, "news": v["read"].said.get("news"), "on": time.strftime("%Y-%m-%d", time.gmtime())} for n, v in project["versions"].items() if v["state"] == "public"]
-        return {**said, "by": {"name": said["by"], "shown": shown}, "address": slug and f"http://127.0.0.1:{self.port}/@{said['by']}/{slug}", **({"versions": days} if "list" in said else {})}
+        return {**said, "by": {"name": said["by"], "shown": shown}, **({"addresses": {one["sha256"]: f"http://127.0.0.1:{self.port}/p/{project['id']}/{one['sha256']}" for one in said["list"]["files"]}} if "list" in said else {}), "address": slug and f"http://127.0.0.1:{self.port}/@{said['by']}/{slug}", **({"versions": days} if "list" in said else {})}
 
     def look_alone(self):
         """What the machine's look would come to."""
@@ -154,6 +190,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, "text/html", b"<!doctype html><title>nurb</title>")
         if url.path.startswith("/codes/"):
             return self.say(200, {"code": self.site.codes.get(url.path.removeprefix("/codes/"), {}).get("code")})
+        if url.path.startswith("/p/"):
+            _, _, project, sha256 = url.path.split("/")
+            with self.lock:
+                fine = project in self.site.projects and self.site.ask(None, f"GET /files/{project}/{sha256}")[0] == 200
+                data = self.site.projects[project]["have"].get(sha256) if fine else None
+            return self.send(200, "application/octet-stream", data) if data else self.send(404, "text/plain", b"")
         if url.path in ("/pause", "/open") or url.path.startswith("/look/"):
             with self.lock:
                 return self.say(200, {"now": self.site.decide(url.path[1:])})
@@ -198,5 +240,8 @@ if __name__ == "__main__":
     Handler.site.port = int(sys.argv[1])
     Handler.site.person("maya")
     Handler.closed = "closed" in sys.argv[2:]
+    if "full" in sys.argv[2:]:
+        for folder, by, shown in (("plate", "sam", "Sam Whitlock"), ("fixed", "tom", "Tom Brandt"), ("riser", "ruth", "Ruth Adair"), ("box", "ines", "Ines Moreau"), ("gadget", "sam", "Sam Whitlock"), ("hook", "tom", "Tom Brandt"), ("bench", "ruth", "Ruth Adair")):
+            Handler.site.put_up(folder, by, shown)
     print(f"the pretend nurb.app is at http://127.0.0.1:{sys.argv[1]}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()

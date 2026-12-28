@@ -31,7 +31,7 @@ export default function PublishedPage({ partId, wide, words, by, ready, plan, pi
   unit: "in" | "mm"
 }) {
   const dark = useIsDark()
-  const shot = (name: string, className?: string) => {
+  const shot: Shot = (name, className) => {
     const known = plan?.pictures?.[name]
     return known && ready ? (
       <img src={publishPicture(partId, ready.run_id, `steps/${name}${dark && known.dark ? "-dark" : ""}.png`)} width={known.size[0]} height={known.size[1]} alt="" draggable={false} loading="lazy" className={clsx("h-auto max-w-full", className)} />
@@ -73,52 +73,7 @@ export default function PublishedPage({ partId, wide, words, by, ready, plan, pi
   const body = (
     <div className={clsx("flex min-w-0 flex-1 flex-col bg-ground", wide ? "px-12" : "px-5")}>
       {plan ? (
-        <>
-          {plan.need?.length || plan.home?.length ? (
-            <Section title="You need">
-              {plan.need?.map((one) => (
-                <div key={one.name} className="flex items-start gap-3.5">
-                  {one.kind && TOOLS[one.kind] ? <ToolPicture tool={TOOLS[one.kind]} size={40} /> : <span className="w-10 shrink-0" />}
-                  <div className="min-w-0"><p className="text-[16px] leading-6 font-semibold text-ink">{one.name}</p>{one.why ? <Say>{one.why}</Say> : null}</div>
-                </div>
-              ))}
-              {plan.home?.length ? <Say>{plan.need?.length ? "Also" : "Only"} {and(plan.home.map(lower))}.</Say> : null}
-            </Section>
-          ) : null}
-          {ready?.buy.length ? (
-            <Section title="Buy">
-              <Rows rows={ready.buy.map((one) => [one.count ? String(one.count) : "", <>{one.name}{one.note ? <span className="block text-[14px] leading-5 text-muted">{one.note}</span> : null}</>])} />
-            </Section>
-          ) : null}
-          {plan.cuts?.map((cut) => (
-            <Section key={cut.tool} title="Cut">
-              {cut.say ? <Say>{cut.say}</Say> : null}
-              {cut.sheets.map((sheet) => (
-                <figure key={sheet.picture} className="flex flex-col gap-2">
-                  {shot(sheet.picture, "w-full!")}
-                  <figcaption className="text-[14px] leading-5 text-muted">{[sheet.material, sheet.size, sheet.left ? `left over: ${sheet.left}` : null].filter(Boolean).join(", ")}</figcaption>
-                </figure>
-              ))}
-              <Rows rows={cut.rows.map((one) => [one.letter, one.name, String(one.count), one.size])} />
-            </Section>
-          ))}
-          {plan.order?.length ? <Section title="Have these made">{plan.order.map((one) => <Shown key={one.picture} wide={wide} picture={shot(one.picture)} title={one.count > 1 ? `${one.name}, ${one.count} of it` : one.name} say={one.say} />)}</Section> : null}
-          {plan.prints ? <Section title="Print">{plan.prints.rows.map((one) => <Shown key={one.picture} wide={wide} picture={shot(one.picture)} title={one.count > 1 ? `${one.name}, ${one.count} of it` : one.name} say={one.say} />)}</Section> : null}
-          {plan.steps?.length ? (
-            <Section title="Put it together">
-              {plan.steps.map((one) => (
-                <Shown key={one.picture} wide={wide} picture={shot(one.picture)} title={one.title} say={[one.say, one.takes?.length ? `Takes ${and(one.takes.map((take) => `${take.count ? `${take.count} ` : ""}${take.name}`))}.` : null].filter(Boolean).join(" ")} careful={one.careful} />
-              ))}
-            </Section>
-          ) : null}
-          {plan.wiring ? (
-            <Section title="The wires">
-              {shot(plan.wiring.picture)}
-              {plan.wiring.closer ? shot(plan.wiring.closer) : null}
-              <Rows rows={plan.wiring.rows.map((one, n) => [String(n + 1), <>{one.text}{one.where ? <span className="block text-[14px] leading-5 text-muted">{one.where}</span> : null}</>])} />
-            </Section>
-          ) : null}
-        </>
+        <PlanSections plan={plan} buy={ready?.buy ?? []} shot={shot} wide={wide} />
       ) : (
         <p role="status" className="py-10 text-[15px] leading-[22px] text-muted">The plan and its pictures come here.</p>
       )}
@@ -152,9 +107,72 @@ export default function PublishedPage({ partId, wide, words, by, ready, plan, pi
   )
 }
 
+type Shot = (name: string, className?: string) => ReactNode
+
+/** How to make it, section by section, from the plan alone: nothing here works out a size or draws a cut. */
+export function PlanSections({ plan, buy, shot, wide, beside }: {
+  plan: PagePlan
+  buy: { name: string; count: number; note?: string }[]
+  /** One of the plan's pictures by its name, or null where there is none. */
+  shot: Shot
+  wide: boolean
+  /** What stands at the end of a tool's row. */
+  beside?: (tool: string) => ReactNode
+}) {
+  return (
+    <>
+      {plan.need?.length || plan.home?.length ? (
+        <Section title="You need">
+          {plan.need?.map((one) => (
+            <div key={one.name} className="flex items-start gap-3.5">
+              {one.kind && TOOLS[one.kind] ? <ToolPicture tool={TOOLS[one.kind]} size={40} /> : <span className="w-10 shrink-0" />}
+              <div className="min-w-0 flex-1"><p className="text-[16px] leading-6 font-semibold text-ink">{one.name}</p>{one.why ? <Say>{one.why}</Say> : null}</div>
+              {beside?.(one.name)}
+            </div>
+          ))}
+          {plan.home?.length ? <Say>{plan.need?.length ? "Also" : "Only"} {and(plan.home.map(lower))}.</Say> : null}
+        </Section>
+      ) : null}
+      {buy.length ? (
+        <Section title="Buy">
+          <Rows rows={buy.map((one) => [one.count ? String(one.count) : "", <>{one.name}{one.note ? <span className="block text-[14px] leading-5 text-muted">{one.note}</span> : null}</>])} />
+        </Section>
+      ) : null}
+      {plan.cuts?.map((cut) => (
+        <Section key={cut.tool} title="Cut">
+          {cut.say ? <Say>{cut.say}</Say> : null}
+          {cut.sheets.map((sheet) => (
+            <figure key={sheet.picture} className="flex flex-col gap-2">
+              {shot(sheet.picture, "w-full!")}
+              <figcaption className="text-[14px] leading-5 text-muted">{[sheet.material, sheet.size, sheet.left ? `left over: ${sheet.left}` : null].filter(Boolean).join(", ")}</figcaption>
+            </figure>
+          ))}
+          <Rows rows={cut.rows.map((one) => [one.letter, one.name, String(one.count), one.size])} />
+        </Section>
+      ))}
+      {plan.order?.length ? <Section title="Have these made">{plan.order.map((one) => <Shown key={one.picture} wide={wide} picture={shot(one.picture)} title={one.count > 1 ? `${one.name}, ${one.count} of it` : one.name} say={one.say} />)}</Section> : null}
+      {plan.prints ? <Section title="Print">{plan.prints.rows.map((one) => <Shown key={one.picture} wide={wide} picture={shot(one.picture)} title={one.count > 1 ? `${one.name}, ${one.count} of it` : one.name} say={one.say} />)}</Section> : null}
+      {plan.steps?.length ? (
+        <Section title="Put it together">
+          {plan.steps.map((one) => (
+            <Shown key={one.picture} wide={wide} picture={shot(one.picture)} title={one.title} say={[one.say, one.takes?.length ? `Takes ${and(one.takes.map((take) => `${take.count ? `${take.count} ` : ""}${take.name}`))}.` : null].filter(Boolean).join(" ")} careful={one.careful} />
+          ))}
+        </Section>
+      ) : null}
+      {plan.wiring ? (
+        <Section title="The wires">
+          {shot(plan.wiring.picture)}
+          {plan.wiring.closer ? shot(plan.wiring.closer) : null}
+          <Rows rows={plan.wiring.rows.map((one, n) => [String(n + 1), <>{one.text}{one.where ? <span className="block text-[14px] leading-5 text-muted">{one.where}</span> : null}</>])} />
+        </Section>
+      ) : null}
+    </>
+  )
+}
+
 const Say = ({ children }: { children: ReactNode }) => <p className="text-[15px] leading-[22px] text-ink-soft">{children}</p>
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-4 border-line-soft py-9 not-first:border-t">
       <h2 className="font-display text-[24px] leading-[30px] font-bold tracking-[-0.02em] text-ink">{title}</h2>
@@ -163,7 +181,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Rows({ rows }: { rows: ReactNode[][] }) {
+export function Rows({ rows }: { rows: ReactNode[][] }) {
   return (
     <table className="w-full text-left text-[15px] leading-[22px] text-ink">
       <tbody>
