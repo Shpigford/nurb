@@ -84,7 +84,7 @@ function Arrow({ points, k }: { points: [number, number][]; k: number }) {
 }
 
 /** This computer and its cable, up to the socket on the picture. */
-function Cable({ mark, moves }: { mark: FirstMark; moves: "in" | "out" | null }) {
+function Cable({ mark, moves }: { mark: FirstMark; moves: "in" | "out" | "still" }) {
   const dark = useIsDark()
   const k = mark.width / 1200
   if (!mark.usb) return null
@@ -96,19 +96,22 @@ function Cable({ mark, moves }: { mark: FirstMark; moves: "in" | "out" | null })
   return (
     <g>
       <g transform={`translate(${x} ${y}) scale(${3.4 * k})`}><Laptop dark={dark} /></g>
-      <path data-cable={moves ?? "still"} d={`M${from[0]} ${from[1]}C${from[0] + 130 * k} ${from[1]} ${plug[0] - 200 * k} ${plug[1] + 20 * k} ${plug[0]} ${plug[1]}`} fill="none" stroke={line} strokeWidth={9 * k} strokeLinecap="round" />
+      <path data-cable={moves} d={`M${from[0]} ${from[1]}C${from[0] + 130 * k} ${from[1]} ${plug[0] - 200 * k} ${plug[1] + 20 * k} ${plug[0]} ${plug[1]}`} fill="none" stroke={line} strokeWidth={9 * k} strokeLinecap="round" />
       <circle cx={plug[0]} cy={plug[1]} r={15 * k} fill={line} />
-      {moves ? <path d={moves === "in" ? `M${tip[0]} ${tip[1]}h${70 * k}m${-24 * k} ${-20 * k}l${24 * k} ${20 * k}l${-24 * k} ${20 * k}` : `M${tip[0] + 70 * k} ${tip[1]}h${-70 * k}m${24 * k} ${-20 * k}l${-24 * k} ${20 * k}l${24 * k} ${20 * k}`} fill="none" stroke={line} strokeWidth={9 * k} strokeLinecap="round" strokeLinejoin="round" /> : null}
+      {moves !== "still" ? <path d={moves === "in" ? `M${tip[0]} ${tip[1]}h${70 * k}m${-24 * k} ${-20 * k}l${24 * k} ${20 * k}l${-24 * k} ${20 * k}` : `M${tip[0] + 70 * k} ${tip[1]}h${-70 * k}m${24 * k} ${-20 * k}l${-24 * k} ${20 * k}l${24 * k} ${20 * k}`} fill="none" stroke={line} strokeWidth={9 * k} strokeLinecap="round" strokeLinejoin="round" /> : null}
     </g>
   )
 }
 
 /** The picture of a step with what is drawn over it, and what is said below. */
-function Scene({ picture, mark, big, small, children }: { picture: ReactNode; mark?: FirstMark; big: string; small: string; children?: ReactNode }) {
+function Scene({ picture, mark, big, small, cable, children }: { picture: ReactNode; mark?: FirstMark; big: string; small: string; /** Which way the cable goes, or that it is in. */ cable?: "in" | "out" | "still"; children?: ReactNode }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="relative min-h-[120px] flex-1">
+      {/* The computer needs its room beside the robot. */}
+      <div className={clsx("relative min-h-[120px] flex-1", cable && "translate-x-[7%]")}>
+        {mark && cable && mark.behind ? <svg viewBox={box(mark)} className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden><Cable mark={mark} moves={cable} /></svg> : null}
         {picture}
+        {mark && cable && !mark.behind ? <svg viewBox={box(mark)} className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden><Cable mark={mark} moves={cable} /></svg> : null}
         {mark ? <svg viewBox={box(mark)} className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden>{children}</svg> : null}
       </div>
       <div role="status" className="flex min-h-[152px] w-full shrink-0 flex-col items-center gap-1 pt-4 text-center [@media(max-height:760px)]:min-h-[104px]">
@@ -262,7 +265,7 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
         body, button: foot ?? <span className="min-w-20" />,
         first: { title: title ?? step.text, more: words, bare: !!title, back: back ? <Button size="md" className="min-w-20" onClick={() => go(back)}>Back</Button> : undefined },
       })
-      const scene = (big: string, small: string, over: ReactNode = null) => <Scene picture={draw(0)} mark={mark} big={big} small={small}>{over}</Scene>
+      const scene = (big: string, small: string, over: ReactNode = null, cable?: "in" | "out" | "still") => <Scene picture={draw(0)} mark={mark} big={big} small={small} cable={cable}>{over}</Scene>
       const battery = (says: string) => <Pointer mark={mark} to={mark.battery} says={says} side="right" />
       const press = <Pointer mark={mark} to={mark.button} says="Press here" side="left" />
       const again = first.is === "code"
@@ -275,17 +278,17 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
           return shown(scene(again ? "Switch the batteries off again." : "Switch the batteries off.", again ? "The robot can stay on its stand." : first.switch ?? "", battery("Off")), ink("They’re off", () => go({ is: "cable" })))
         case "cable": {
           const working = busy || desk?.putting || board?.state === "working"
-          if (!working && !wrong && (!board || away)) return shown(scene(again ? "Plug in the cable, one last time." : "Now plug in the cable.", board?.waited ? "nurb doesn’t see the robot yet. Push the plug in all the way, or try another cable: some carry no data." : "The wheels stay still as long as it’s in.", <Cable mark={mark} moves="in" />), waits("Waiting for the cable…"))
+          if (!working && !wrong && (!board || away)) return shown(scene(again ? "Plug in the cable, one last time." : "Now plug in the cable.", board?.waited ? "nurb doesn’t see the robot yet. Push the plug in all the way, or try another cable: some carry no data." : "The wheels stay still as long as it’s in.", null, "in"), waits("Waiting for the cable…"))
           // Copying, somebody else's code and whatever is wrong with a board look here as they do for every board.
           if (working || !board || !HERE.includes(board.state) || board.ask || board.blocked || (again && (board.last || board.trouble))) {
             const now = desk && { ...desk, putting: !!working, put: again ? desk.put : () => void test() }
             return shown(<CodeStep desk={now} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />, <CodeButton ref={button} desk={now} circuit={circuit} onNext={() => go({ is: "out" })} onFix={onAsk} />)
           }
           const put = <Button ref={button} variant="accent" size="md" onClick={again ? desk!.put : () => void test()}>{wrong ? "Try again" : again ? "Put the code on the robot" : "Put the test on the robot"}</Button>
-          return shown(scene(wrong ? "That didn’t work." : "The robot is connected.", wrong ?? (again ? "Now it gets its own code. The first drive will be slow and short." : "nurb puts a short test on it. The wheels stay still as long as the cable is in."), <Cable mark={mark} moves={null} />), put)
+          return shown(scene(wrong ? "That didn’t work." : "The robot is connected.", wrong ?? (again ? "Now it gets its own code. The first drive will be slow and short." : "nurb puts a short test on it. The wheels stay still as long as the cable is in."), null, "still"), put)
         }
         case "out":
-          return shown(scene("Pull the cable out.", again ? "The robot has its own code now." : "The test is on the robot now.", <Cable mark={mark} moves="out" />), waits("Waiting until it’s out…"))
+          return shown(scene("Pull the cable out.", again ? "The robot has its own code now." : "The test is on the robot now.", null, "out"), waits("Waiting until it’s out…"))
         case "on":
           return shown(scene("Switch the batteries on.", "It won’t move yet. It waits for you to press its button.", battery("On")), ink("They’re on", () => (again ? next() : go({ is: "press" }))))
         case "press":

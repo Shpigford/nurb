@@ -126,7 +126,10 @@ def pictures(step, standing, record, leaves):
             if called in meshes and (point := _on_top(meshes[called], view, triangles)) is not None:
                 at[name] = flat([point])[0]
         for name, point in frames.items():
-            if name not in at and _seen(point, view, triangles, 4.0):
+            seen = _seen(point, view, triangles, 4.0)
+            if name == "usb" and not seen:
+                at["behind"] = True  # the cable goes round the robot to it, so the page draws it under the picture
+            if name not in at and (seen or name == "usb"):
                 at[name] = flat([point])[0]
         if is_ != "drive":
             spots = np.array([[(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, b[5]] for b in stand["boxes"][6:]]) @ np.array([[np.cos(angle), np.sin(angle), 0], [-np.sin(angle), np.cos(angle), 0], [0, 0, 1]])

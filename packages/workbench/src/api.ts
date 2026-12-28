@@ -1264,6 +1264,8 @@ export interface FirstMark {
   battery?: [number, number]
   button?: [number, number]
   usb?: [number, number]
+  /** The socket is on the other side, so its cable goes behind the picture. */
+  behind?: boolean
   stand?: [number, number]
   /** Over that wheel, the way it turns when it goes forward. */
   arrow: [number, number][]
