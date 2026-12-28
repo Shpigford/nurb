@@ -325,3 +325,25 @@ def test_a_blocked_plug_is_a_problem_of_the_design():
     forged = {**found, "message": "Nothing to see"}
     result = answers.checked({"stats": stats, "glb_bytes": usb.glb, "findings": [forged]}, [])
     assert result["findings"] == [found] and found["where"] == [0.0, -6.1, 16.0]
+
+
+@pytest.mark.parametrize("turned", [False, True])
+def test_the_pins_of_a_pico_need_their_room_whether_the_design_asks_or_not(turned):
+    """A real design had the pins 7 mm from the front wall, asked for room behind the board, and was told that it fits."""
+    pico, daylight = known("pico"), known("daylight")  # noqa: F405
+
+    @assembly  # noqa: F405
+    def case():
+        shell = Box(80, 80, 44) - Box(76, 76, 40)  # noqa: F405
+        # Its pins look down at the floor, 7 mm away, or up into 32 mm of room.
+        place = Pos(0, 0, -11.4) * (Rot(0, 180, 0) if turned else Rot(0, 0, 0))  # noqa: F405
+        board = device(pico, place * Box(21, 51, 1.6), called="pico", front="-Z" if turned else "+Z", top="+Y")  # noqa: F405
+        chain(board, device(daylight, called="daylight"))  # noqa: F405
+        room(board, "behind", 5, "Air")  # noqa: F405
+        return [shell, board]
+
+    made = case()
+    record = circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit)))
+    record["rooms"] = inside.measured(record, to_glb(made))
+    short = [f["plain"] for f in circuit.check(record)["findings"] if f["rule"] == "no_room"]
+    assert (len(short) == 1 and "in front of" in short[0] and "sockets on its pins" in short[0]) if turned else short == []

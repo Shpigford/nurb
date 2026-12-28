@@ -199,3 +199,11 @@ def test_the_program_runs_again_after_the_tests(wired):
 
 def test_nobody_can_hand_the_board_lines():
     assert set(inspect.signature(board_link.Desk.test).parameters) == {"self", "project", "wire", "by", "step", "moving", "kind"}  # kind is only compared
+
+
+def test_a_switch_that_a_magnet_closes_is_told_apart_from_a_button():
+    assert board_bench.magnetic("Magnetic door switch, SparkFun (COM-13247)") and board_bench.magnetic("Reed switch")
+    assert not board_bench.magnetic("Big red button") and not board_bench.magnetic("Magnetometer, Adafruit LIS3MDL")
+    judge = lambda said, magnetic: board_link.Desk._judge(None, "p", 1, {"test": "pressed", "magnetic": magnetic}, "pico", said, "first", None)  # noqa: E731
+    assert [judge(said, True)["why"] for said in "012"] == ["same", "works", "down"]
+    assert "press" not in " ".join(judge(said, True)["says"] for said in "012") and "I saw no press" in judge("0", False)["says"]
