@@ -9,7 +9,7 @@ interface Way {
 
 /** The steps that put this part in, before its test. */
 export const stepsOf = (steps: AssemblyStep[], part: number[], test: number): number[] =>
-  steps.flatMap(({ wire }, n) => (n < test && wire !== undefined && part.includes(wire) ? [n] : []))
+  steps.flatMap(({ wire, wires, joints }, n) => (n < test && (wires && (wire !== undefined || joints) ? wires : wire === undefined ? [] : [wire]).some((one) => part.includes(one)) ? [n] : []))
 
 /**
  * `next` and `back` are where the buttons lead while somebody looks at a part's wires again: only through the steps of that

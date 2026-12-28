@@ -226,7 +226,9 @@ class Map:
         spare = itertools.cycle([c for c in ("yellow", "blue", "green", "white", "orange", "purple", "brown") if c not in named] or ["gray"])
         for pair, kind, own in zip(ends, kinds, named):
             tail, head = pair if kind[0] in OWN or kind[1] not in OWN else pair[::-1]
-            head = self._free(head)
+            if self.soldered(tail) and self.soldered(head) and "runs" in self.places[tail[0]].device and "runs" not in self.places[head[0]].device:
+                tail, head = head, tail  # a wire belongs to the part, and goes to the board
+            tail, head = self._free(tail) if self.soldered(tail) else tail, self._free(head)
             does = {self.places[d].device["pins"][self.named(d, p)]["does"] for d, p in pair}
             color = join.get("color") or own or ("black" if "ground" in does else "red" if does & {"supply", "need"} else next(spare))
             out.append(Wire(n, tail, head, [color], [(tail, head)]))
@@ -236,6 +238,10 @@ class Map:
         """The color of the wire that comes out of a part there."""
         found = next((w.colors[0] for ws in self.wires.values() for w in ws if not w.flat and (called, pin) in (w.tail, w.head)), None)
         return found or part_face.color_in(self.named(called, pin)) or "gray"
+
+    def soldered(self, end):
+        """Whether this end of a wire goes through a bare hole of a board."""
+        return self.places[end[0]].device["pins"].get(self.named(*end), {}).get("end") == "hole"
 
     def named(self, called, pin):
         """The design's name of a pin: a second socket has the same names as the first."""
@@ -285,9 +291,9 @@ class Map:
         """The nearest pin of the same name that has no wire yet: two sockets never go onto one pin."""
         called, pin = end
         face, taken = self.places[called].face, {p for ws in self.wires.values() for w in ws for d, p in (w.tail, w.head) if d == called}
-        if pin not in taken or face.ends.get(pin) != "post":
+        if pin not in taken or face.ends.get(pin) not in ("post", "hole"):
             return end
-        free = [p for p, of in face.stands_for.items() if of == pin and p not in taken and face.ends[p] == "post"]
+        free = [p for p, of in face.stands_for.items() if of == pin and p not in taken and face.ends[p] == face.ends[pin]]
         return (called, min(free, key=lambda p: math.dist(face.pins[p], face.pins[pin]))) if free else end
 
     def _under(self, called):
