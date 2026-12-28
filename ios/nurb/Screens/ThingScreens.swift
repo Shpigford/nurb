@@ -43,7 +43,7 @@ struct ThingSheet: View {
                 if let trouble { note(trouble) }
                 VStack(spacing: 4) {
                     Button(action: accept) {
-                        Text("Yes, send them to this \(Things.device)")
+                        Text("Yes, send them to this \(Things.device == "iPad" ? "iPad" : "phone")")
                             .opacity(busy ? 0 : 1)
                             .overlay { if busy { ProgressView().tint(.white) } }
                     }
