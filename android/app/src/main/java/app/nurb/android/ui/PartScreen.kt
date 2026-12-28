@@ -280,15 +280,19 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
     val now = model.chatNow
     val rows = model.history.optJSONArray("rows")?.objects() ?: emptyList()
     val pending = model.outbox.forChat(id)
+    var reporting by rememberSaveable { mutableStateOf<String?>(null) }
+    reporting?.let { ReportReply(ui, it) { reporting = null } }
     val entries = buildList<Pair<String, @Composable () -> Unit>> {
-        rows.forEach { row ->
+        rows.forEachIndexed { at, row ->
             val key = row.optString("id")
             val text = row.stringOrNull("text").orEmpty()
             val rowFiles = row.optJSONArray("files")?.objects()?.mapNotNull(::rowAttachment) ?: emptyList()
             if (row.did) add("t$key" to { SelectionContainer { Text(text, style = MaterialTheme.typography.bodySmall.copy(color = palette.muted)) } })
             else if (text.isNotEmpty() || rowFiles.isNotEmpty()) {
                 val who = if (row.optBoolean("mine")) null else SPEAKER
-                add("t$key" to { Message(who, text, rowFiles, fromLibrary = row.optBoolean("from_library")) })
+                // The answer to a message can be reported, and not every note on the way to it.
+                val answer = who != null && text.isNotEmpty() && rows.drop(at + 1).firstOrNull { it.stringOrNull("text") != null }?.optBoolean("mine") != false
+                add("t$key" to { Message(who, text, rowFiles, fromLibrary = row.optBoolean("from_library"), report = if (answer) ({ reporting = text }) else null) })
             }
             row.optJSONObject("plan")?.stringOrNull("summary")?.let { add("p$key" to { Plan(it) }) }
             row.optJSONObject("size")?.let { size -> add("s$key" to { Text("${size.optString("name")}: ${size.optDouble("mm")} mm", style = MaterialTheme.typography.bodySmall) }) }
@@ -349,7 +353,7 @@ private fun rowAttachment(entry: JSONObject): RowAttachment? {
 }
 
 @Composable
-private fun Message(who: String?, words: String, files: List<RowAttachment> = emptyList(), fromLibrary: Boolean = false) {
+private fun Message(who: String?, words: String, files: List<RowAttachment> = emptyList(), fromLibrary: Boolean = false, report: (() -> Unit)? = null) {
     val palette = LocalPalette.current
     if (who == null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (fromLibrary) Text("From library chat", style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))
@@ -366,6 +370,7 @@ private fun Message(who: String?, words: String, files: List<RowAttachment> = em
     } else Column {
         Text(if (fromLibrary) "$who · From library chat" else who, Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))
         SelectionContainer { ProseText(words) }
+        report?.let { Text("Report", Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Report this reply", onClick = it).minimumInteractiveComponentSize().wrapContentHeight(), style = MaterialTheme.typography.labelMedium.copy(color = palette.muted)) }
     }
 }
 
