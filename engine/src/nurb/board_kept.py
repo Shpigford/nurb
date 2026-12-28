@@ -13,11 +13,13 @@ import contextlib
 import os
 import pathlib
 import plistlib
+import re
 import subprocess
 import sys
 
 from . import db
 
+WORDS = re.compile(rb'WIFI_NAME = "[^\n]{1,200}"\nWIFI_PASSWORD = "')  # as `board_wifi.private` writes them, and nobody by chance
 TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# Copies of what was on a hobby board. They can hold a Wi-Fi password, so backups leave them out.\n"
 
 
@@ -45,6 +47,14 @@ def _left_out(kept):
         subprocess.run(["/usr/bin/xattr", "-wx", mark, value, str(kept)], capture_output=True, timeout=30)
         return mark in subprocess.run(["/usr/bin/xattr", str(kept)], capture_output=True, text=True, timeout=30).stdout
     return False
+
+
+def holds_words(memory):
+    """Whether a password that nurb put on a board is somewhere in its whole memory, also one that was deleted since. Such a copy
+    isn't kept. `memory` is as the chip has it, or in the pieces of a UF2 file."""
+    if memory[:4] == b"UF2\n":
+        memory = b"".join(memory[at + 32:at + 32 + min(476, int.from_bytes(memory[at + 16:at + 20], "little"))] for at in range(0, len(memory), 512))
+    return WORDS.search(memory) is not None
 
 
 def close(copy):
