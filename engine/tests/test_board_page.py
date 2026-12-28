@@ -68,8 +68,8 @@ def test_from_the_first_look_to_the_mail_and_back(page):
     assert client.post(f"{url}/own-board", json={}).json()["saved"]
 
     # Another design is another board, and the file is of the one before.
-    source = part["source"]
-    db.add_revision(conn, part["id"], source.replace('own_board(pico, soil, cable, size=BOARD)', 'own_board(pico, soil, size=BOARD)'), note="Without the pump")
+    source = "\n".join(line for line in part["source"].split("\n") if "wire((cable" not in line)
+    db.add_revision(conn, part["id"], source.replace("own_board(pico, soil, cable, size=BOARD)", "own_board(pico, soil, size=BOARD)").replace(', most={"pump": (2, 6)}', ""), note="Without the pump")
     then = client.post(f"{url}/own-board", json={}).json()
     assert (then["number"], then["saved"]) == (2, False)
     assert then["before"] == {"number": 1, "ordered": False, "file": now["file"], "said": "The pump plugs in here", "now": "No place for the pump"}
@@ -173,7 +173,7 @@ def test_history_says_which_revision_was_ordered(page):
     assert [row.get("board") for row in client.get(f"{url}/revisions").json()["revisions"]] == ["Board 1, ordered"]
 
 
-def test_it_is_offered_once_to_somebody_who_solders_and_makes_several(page, monkeypatch):
+def test_it_is_offered_once_to_somebody_who_makes_several(page, monkeypatch):
     from nurb import board_offer, mcp_server
 
     client, conn, part = page
@@ -182,22 +182,20 @@ def test_it_is_offered_once_to_somebody_who_solders_and_makes_several(page, monk
     client.post(f"/api/parts/{part['id']}/own-board", json={})
     five = lambda count: mcp_server._text_of(mcp_server.set_plate(conn, {"project_id": part["project_id"], "parts": [{"part_name": "waterer", "count": count}]}, ""))  # noqa: E731
     steps = lambda: [step["id"] for one in client.get(f"/api/projects/{part['project_id']}").json()["parts"] if one["name"] == "waterer" for step in one["next_steps"]]  # noqa: E731
-    monkeypatch.setattr(board_offer.owned, "solders", lambda *a: False)
-    assert "offer_a_board" not in five(5)
-    monkeypatch.setattr(board_offer.owned, "solders", lambda *a: True)
     assert "offer_a_board" not in five(1)
+    db.add_message(conn, part["project_id"], "user", "No soldering, please.", {}, part="waterer")
+    assert "offer_a_board" not in five(5)
+    db.add_message(conn, part["project_id"], "user", "Soldering is fine after all.", {}, part="waterer")
     said = five(5)
-    assert "about $43 for the boards" in said and "46 joints" in said and "2 plugs instead of 6 loose wires" in said
+    assert "about $43 for the boards" in said and "46 joints" in said and "2 plugs instead of 6 wires" in said
     assert steps() == ["own_board", "keep_wires"]
     db.add_message(conn, part["project_id"], "user", board_offer.KEEP, {}, part="waterer")
     assert "own_board" not in steps() and "offer_a_board" not in five(6), "after an answer it never comes again"
 
 
-def test_the_guide_for_it_is_closed_with_it(monkeypatch):
+def test_the_guide_has_it():
     from nurb import guide
 
-    assert "own-board" not in guide.topics()
-    monkeypatch.setattr(own_board, "OPEN", True)
     assert "own-board" in guide.topics() and "own_board(pico, soil, cable, size=BOARD)" in guide.topic_text("own-board")
 
 

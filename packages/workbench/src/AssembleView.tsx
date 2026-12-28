@@ -209,6 +209,11 @@ export default function AssembleView({ ref, part, named, values, building, progr
   const [loose, setLoose] = useState<number[] | null>(null)
   const presses = usePresses(desk ?? null, at)
   const ordering = useOwnBoard({ part, values, on: !!onKeepFile && steps.some((step) => step.board), onKeepFile: onKeepFile!, onShowFile: onShowFolder, onOpenLink, onAsk, onMake, onShopping: onShopping ?? onMake })
+  // Nobody solders the board they ordered by the steps for another one.
+  const order = ordering?.older ? steps.findIndex((step) => step.board) : -1
+  useEffect(() => {
+    if (order >= 0 && at > order) go(order)
+  }, [order])
   const firstTry = useFirstTry({ step: steps[at], desk, circuit, wires: plan?.wires ?? [], projectId, onAsk, onShowFolder, toWheels: () => go(Math.max(0, steps.findIndex((step) => step.first?.is === "wheels"))) })
   const [drawing, setDrawing] = useState(false)
   const still = useReducedMotion() === true

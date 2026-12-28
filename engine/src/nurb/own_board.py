@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from . import canvas, footprints
 
-OPEN = False  # until the files pass every check and one real board waters a plant
+OPEN = True
 NOT_YET = "nurb can't make a circuit board of your own yet"
 
 THICK = 1.6
@@ -205,7 +205,7 @@ def _why_not(size, module, rows, strong):
 
     said = {row["called"]: row["title"] for row in json.loads(rows)}
     if (much := sum(dict(strong).values())) > board_traces.CARRIES:
-        return Refused(f"{much:g} mA would go over this board, and its traces carry {board_traces.CARRIES}. What needs that much keeps its wires", "Its parts take more current than the thin lines on a board can carry. A wire can.")
+        return Refused(f"{much:g} mA would go over this board, and its traces carry {board_traces.CARRIES}. A design that needs that much keeps its wires", "Its parts take more current than the thin lines on a board can carry. A wire can.")
     try:
         _tried(size, module, rows, strong)
     except board_traces.NoWay as no:
@@ -217,7 +217,7 @@ def _why_not(size, module, rows, strong):
                         return Refused(f"this doesn't fit on two layers: there is no way left for {said[no.part]}. It does with size=({larger[0]:g}, {larger[1]:g})", f"There’s no way left for the {said[no.part].lower()}.", larger, said[no.part])
                     except (board_traces.NoWay, ValueError):
                         continue
-        return Refused(f"this doesn't fit on two layers: there is no way left for {said[no.part]}, on a larger board either. Move its signal to a pin of the Pico that lies nearer, or leave it out of own_board(), and its wires stay", f"There’s no way left on it for the {said[no.part].lower()}, on a larger board either. With wires it works.", part=said[no.part])
+        return Refused(f"this doesn't fit on two layers: there is no way left for {said[no.part]}, on a larger board either. Move its signal to a pin of the Pico that lies nearer, or take own_board() out, and this design keeps its wires", f"There’s no way left on it for the {said[no.part].lower()}, on a larger board either. With wires it works.", part=said[no.part])
     return None
 
 
