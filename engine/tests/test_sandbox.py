@@ -417,14 +417,6 @@ os.chmod(secret, 0o777), os.utime(secret, (1, 1))
 print(json.dumps(said))
 """
 
-walls, version, secret, mine, work = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
-spec = importlib.util.spec_from_file_location("sandbox", walls)
-sandbox = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(sandbox)
-if version:
-    sandbox._landlock = lambda: version
-sandbox.confine(read=[mine], write=[work])
-mine, parent, buffer = mine + "/part.py", os.getppid(), ctypes.create_string_buffer(512)
 
 @linux
 @walled
