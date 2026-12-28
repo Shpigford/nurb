@@ -1084,6 +1084,46 @@ def first_pin(colors, board, width, height, dark=False):
     return c
 
 
+def coin(width, height, dark=False):
+    """The back of nurb's clock, and its coin battery on the way into the holder: as on the maker's photo."""
+    c, look = Canvas(width, height), DARK if dark else LIGHT
+    k = min((width - 60) / 34, (height - 60) / 36, 20)
+    x0, y0 = width / 2 - 12.7 * k, height / 2 - 1.0 * k
+    at = lambda x, y: (x0 + x * k, y0 + y * k)  # noqa: E731
+    rim, metal, edge = ("#7a8592", "#c3c9d1", "#6f7883") if dark else ("#59626d", "#cfd4da", "#7d8691")
+
+    def battery(y, alpha=1.0):
+        c.fill(ring(*at(12.7, y), 6.0 * k), "#e4e7eb", alpha)
+        c.line(ring(*at(12.7, y), 6.0 * k), edge, 1.6)
+        c.line(ring(*at(12.7, y), 5.2 * k), edge, 1.0, 0.6)
+
+    # The board, with the notch in the edge the battery comes in from.
+    board = poly([at(*p) for p in ((1.5, 0), (6.5, 0), (8, 1.6), (17.4, 1.6), (18.9, 0), (23.9, 0), (25.4, 1.5), (25.4, 16.3), (23.9, 17.8), (1.5, 17.8), (0, 16.3), (0, 1.5))])
+    c.fill(board, "#1d2126")
+    c.line(board, rim, 1.8)
+    for x, y in ((2.55, 2.55), (22.85, 2.55), (2.55, 15.25), (22.85, 15.25)):
+        c.fill(ring(*at(x, y), 1.9 * k), GOLD)
+        c.fill(ring(*at(x, y), 1.25 * k), look["ground"])
+    # The holder: a metal roof on two feet, open to the notch.
+    for x in (3.6, 18.6):
+        c.fill(box(*at(x, 5.6), 3.2 * k, 3.4 * k, 0.4 * k), metal)
+        c.line(box(*at(x, 5.6), 3.2 * k, 3.4 * k, 0.4 * k), edge, 1.2)
+    battery(-9.2)
+    roof = poly([at(*p) for p in ((6.6, 3.0), (18.8, 3.0), (18.8, 10.2), (16.2, 13.2), (9.2, 13.2), (6.6, 10.2))])
+    c.fill(roof, metal)
+    c.line(roof, edge, 1.6)
+    for x in (9.4, 14.6):
+        c.fill(box(*at(x, 4.4), 1.4 * k, 4.2 * k, 0.5 * k), "#1d2126")
+    for x, y, long in ((12.7, 11.0, 1.1), (12.7, -11.2, 1.9)):
+        for a, b in (((x - long, y), (x + long, y)), ((x, y - long), (x, y + long))):
+            c.line(poly([at(*a), at(*b)], False), "#2b3138", max(2.0, 0.32 * k))
+    _arrow(c, [at(12.7, -7.6), at(12.7, 0.6)], look, 134)
+    c.text(*at(12.7, 20.6), "The back of the clock", 13, look["ink"])
+    x, y = at(19.6, -9.0)
+    c.text(x, y + 4, "+ towards you", 13, look["ink"], anchor="left")
+    return c
+
+
 def _put(c, scene, place, view, seen=None):
     """One part by itself, as this view has it."""
     for item in place.face.items:
