@@ -398,7 +398,7 @@ def join(colors, width, height, dark=False):
             sleeve(*(far if n < 3 else (joint - 48 * k, joint + 48 * k)), (25 if n < 3 else 19) * k, y)
         if n == 2:
             y = h / 2 + (len(colors) - 1) / 2 * 60 * h / 150
-            way = shape(f"M{joint + 6 * k} {y - 4 * k}C{joint + 14 * k} {y - 31 * k} {joint + 34 * k} {y - 57 * k} {joint + 40 * k} {y - 147 * k}")
+            way = shape(f"M{joint + 6 * k} {y - 4 * k}C{joint + 14 * k} {y - 31 * k} {joint + 34 * k} {y - 57 * k} {joint + 40 * k} {min(-10, y - 147 * k)}")
             c.line(way, TIN_EDGE, 6.4 * k)
             c.line(way, TIN, 4.4 * k)
             with c.moved(*spin(200), joint - 8 * k, y + 9 * k):
