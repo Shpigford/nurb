@@ -51,17 +51,20 @@ Done: editing and deleting a waiting message, messages that wait for the compute
 Alerts are built and wait for their release, see Phase 4. Left, for after the public version: pointing at a spot on the part, scanning an object and measuring with the camera.
 
 ### Phase 4: Alerts
-**Status:** Built, not released. It waits for a Firebase project and for the versions of the computer and the relay that go with it
+**Status:** Built and tried through Google itself, not released. It waits for the versions of the computer and the relay that go with it, the privacy page and Google's answer to the application
 
 The phone hears when a part is ready or needs an answer, when a print finished or stopped, and what something a person made has to say. `relay/PROTOCOL.md` has the contract, under Alerts and Things somebody made.
 
 - **Google hears of a phone only after its person asked for alerts.** Firebase's own start is off in the manifest, there is no Analytics, and `Alerts.refresh` registers after the yes. What Google carries is a kind and scrambled numbers. The words are written on the phone, in `alerts/Alerts.kt` and `alerts/Things.kt`.
-- **Without `res/values/firebase.xml` the app offers no alerts at all.** It holds the four public numbers of the Firebase project: `google_app_id`, `google_api_key`, `gcm_defaultSenderId` and `project_id`. Google's Gradle plugin isn't used.
+- **`res/values/firebase.xml` holds the four public numbers of the Firebase project.** They are in every copy of the app anyway, and can't send anything. Without that file the app offers no alerts. Google's Gradle plugin isn't used. The API key among them opens two services, Firebase Installations and FCM Registration, and only for `app.nurb.android` signed with one of three keys: Google Play's, the upload key and the release Mac's debug key. **A build signed with any other key gets no alerts, and says so nowhere.** Another debug key goes into the key's Android apps in Google's console, as its SHA-1. The same package name with `.fresh` isn't among them.
+- **What may send** is the service account `nurb-relay-alerts`. Its own role, "Send alerts only", has the single permission `cloudmessaging.messages.create`. Its key exists only as the relay's secret `FCM_KEY`: the pair was made in memory and Google got the public half. A new one is made the same way, never with Google's download.
+- **Google takes alerts for a deleted id for a while**, so a phone that left its computer drops what still comes, until it is paired again.
 - **A yes to a thing goes from the phone to the relay itself**, with a key only the phone has, and taking it back works without the computer. Without internet it counts on the phone at once, and the relay hears of it when nurb is opened again.
 
 #### Evidence
 - On an Android 15 emulator, against the real relay code on this computer, with small programs in place of the computer, the board and Google: all of it in light and dark, with the largest text, with the app closed, and without a connection. 64 unit tests pass.
-- Not tried: a message through Google itself, a real board, a real print.
+- On 2026-12-28 through Google itself, from a local relay with the real key to the same emulator: a finished print, a stopped one, a thing's sentence and a test, each within about 2 seconds, also with the app closed and in the shrunk release build.
+- Not tried: a real phone, a real board, a real print.
 
 #### Testing it without Google
 A debug build takes `--es relay ws://127.0.0.1:<port> --es stand_in <22 letters>` with `am start`, after `adb reverse`, and keeps both. Then `adb shell am broadcast -f 32 -n app.nurb.android/.TestAlerts --es kind print_finished --es ref <32 hex>` is a message from Google. The relay takes `FCM_URL` for a stand-in on its side.
