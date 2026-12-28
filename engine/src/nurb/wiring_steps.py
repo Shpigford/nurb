@@ -6,6 +6,7 @@ thing from then on, which goes into the piece that holds it before the piece its
 
 import json
 import re
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -27,6 +28,16 @@ def of(record):
             _kept.pop(next(iter(_kept)))
         _kept[key] = Table(record)
     return _kept[key]
+
+
+@dataclass(frozen=True)
+class Lies:
+    """A wire as it lies in the box: how it is drawn, its color, its way, and what it goes from and to."""
+
+    tube: tuple
+    color: str
+    points: np.ndarray
+    ends: list
 
 
 class Drawn:
@@ -103,7 +114,7 @@ class Table:
         through = [join["through_piece"] for join in record["joins"] if "through_piece" in join and join["kind"] == "wire"]
         self.pours = {}
         self.power = None  # how the power gets into the closed box, from the same place
-        self.lies, self.faces = [], {}  # the wires in the box, and the painted faces, once the case is worked out
+        self.lies, self.faces = [], {}  # the wires in the box, each a `Lies`, and the painted faces, once the case is worked out
         self.rim = 0.0  # how high the glass is that the pump lies in
         self.know = None  # the step before the first plug-in, while nothing has been plugged in
         self.lifts = None  # (what has to come off again for the water, the glass it is on), once the case is worked out
@@ -349,7 +360,7 @@ class Table:
         """The steps for the case and what stands round it, or None: `wiring_case.order`."""
         from . import inside
 
-        self.lies = [_tube(points, 0.75, color) for color, points in inside.in_the_box(self.record, glb)] if glb else []
+        self.lies = [Lies(_tube(points, 0.75, color), color, points, ends) for color, points, ends in inside.in_the_box(self.record, glb)] if glb else []
         steps, self.lifts, self.power, self.pours = wiring_case.order(self, blocks, things, joins, way_of)
         return steps
 

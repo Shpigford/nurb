@@ -1388,6 +1388,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         if ids:
             now[ids[0]] = now[ids[0]] + [m for key, meshes in looks.items() if key not in ids for m in meshes]
         added = [m for i in ids for m in now[i]] + ([*aside.pop(step["brings"][0]), *(m for meshes in looks.values() for m in meshes)] if "brings" in step else [])
+        added = [m for m in added if id(m[1]) not in gone]
         text, looking, pictures = step.get("said") or _said(blocks, step, place, there, first), corner, []
         if first:
             apart = added
@@ -1402,7 +1403,9 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         if "shots" in step:
             pictures += step["shots"]
         elif not alone:
-            pictures.append((_scene(standing + apart + step.get("only", [])), looking, "" if looking is corner else (_turned(looking) or "from the other side").capitalize()))
+            # A wire that is fastened at both ends already hangs between what stands there and what comes.
+            between = step["between"](_span(apart)[0] - _span(added)[0]) if "between" in step and not first else []
+            pictures.append((_scene(standing + apart + between + step.get("only", [])), looking, "" if looking is corner else (_turned(looking) or "from the other side").capitalize()))
         pictures += step.get("beside", [])
         said, glues = _glued(blocks, ids, there)
         if not first and not said and "said" not in step and not step["tilt"] and (on := _rests(blocks, ids, there)):
