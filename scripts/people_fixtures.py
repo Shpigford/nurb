@@ -313,20 +313,21 @@ def plate():
 
 
 def gadget():
-    from nurb import circuit, programs, published
+    from nurb import circuit, programs, project_files, published
 
     ready = ROOT / "engine/src/nurb/ready"
     code = [("room_air", ROOM_AIR), ("air", (ready / "air/air.py").read_text(encoding="utf-8")), ("chain", (ready / "shared/chain.py").read_text(encoding="utf-8")), ("words", (ready / "shared/words.py").read_text(encoding="utf-8"))]
     built = build("freshness", GADGET, helpers=[("stand", STAND)], programs=code)
     told = circuit.of_part(built[0], built[1], built[3])
     files = [(name, text) for name, text in code if name in programs.needed(GADGET, dict(code))]
+    files.append(("code", project_files.STARTER.format("room_air")))
     files.append((programs.WIRING, programs.wiring_py(told["programs"][0]["signals"])))
     said = {
         "about": "Tells you when to open a window.", "tools": ["3D printer"], "pieces": [{"name": "Stand", "how": "print", "count": 1, "size": [60, 70, 3]}],
         "buy": [{"name": "Raspberry Pi Pico H, with its pins already on", "count": 1, "note": ""}, {"name": "Temperature and humidity sensor, Adafruit AHT20", "count": 1, "note": "4566"}],
     }
     # The programs as they are in the design, without their comments. The wiring says itself who wrote it.
-    save("gadget", "Room air", built, said, [({"path": f"code/{name}.py", "kind": "code"}, (text if name == programs.WIRING else published.quiet(text)).encode()) for name, text in files])
+    save("gadget", "Room air", built, said, [({"path": f"code/{name}.py", "kind": "code"}, (text if name in (programs.WIRING, "code") else published.quiet(text)).encode()) for name, text in files])
 
 
 PROJECTS = {"bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "gadget": gadget}

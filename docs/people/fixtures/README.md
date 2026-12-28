@@ -32,6 +32,8 @@ One case a line. `code` is the reason, or `null` when it has to be taken, with w
 | `put` | other bytes for a file: `text`, `base64`, or a zip whose one entry `3D/3dmodel.model` has this many spaces. Its `bytes` and `sha256` in the list follow |
 | `design` | sets fields inside `design.json`, whose `bytes` and `sha256` follow too |
 
+`"by": "app"` marks a case that only the app can answer, because it takes Python to see it.
+
 A list that is refused by itself never gets to its files, so a site can check the list alone first.
 
 ## races.json
