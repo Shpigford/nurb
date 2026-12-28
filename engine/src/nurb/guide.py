@@ -197,14 +197,18 @@ def parts():
 
 
 def _parts_text(names):
-    from . import known_parts
+    from . import known_parts, learned
 
     known = parts()
     wanted = list(dict.fromkeys(name.strip() for name in names.split(",") if name.strip()))
     # Every board of the book has a page too, by its id or by what somebody calls it.
     boards = {name: page for name in wanted if name not in known and (page := known_parts.board_page(name))}
+    # And what somebody looked up for this person comes first.
+    for name in wanted:
+        if name not in known and (mine := learned.find(name)):
+            boards[name] = "\n\n".join(map(learned.page, mine[:2]))
     if not wanted or (lost := [name for name in wanted if name not in known and name not in boards]):
-        raise LookupError(f"There is no page for {', '.join(lost) if wanted else 'that'}. The parts are: {', '.join(known)}.")
+        raise LookupError(f"There is no page for {', '.join(lost) if wanted else 'that'}. The parts are: {', '.join(known)}. For one the person has, look it up: read_guide(topic=\"electronics-new\").")
     pages = []
     for name in wanted:
         if name in boards:
@@ -225,6 +229,10 @@ def topic_text(slug):
     functions, _, body = topics()[slug]
     if slug == PARTS:
         body = body.replace("PAGES", "\n".join(f"- `{name}`: {covers}" for name, (covers, _) in parts().items()))
+        from . import learned
+
+        if mine := learned.index():
+            body += f"\n\n**Looked up for this person before,** each with its page here too:\n\n{mine}"
     if slug == "grip-lids":
         from . import starters
 

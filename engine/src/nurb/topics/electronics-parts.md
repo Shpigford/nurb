@@ -41,4 +41,4 @@ Sound: a Pico hears with `microphone`, and a CLUE by itself. Nothing here sends 
 
 **Another board they own:** `read_guide(topic="electronics-parts/feather rp2040")`, by what they call it.
 
-**A part the person owns that isn't here:** ask what is printed on it, once, and design with the known one meanwhile.
+**A board, sensor, motor or display they own that isn't here:** look it up, and nurb knows it from then on: `read_guide(topic="electronics-new")`.

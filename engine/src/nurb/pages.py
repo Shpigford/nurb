@@ -238,6 +238,19 @@ def looked(record, project_id):
     return out
 
 
+def look(rows, seconds):
+    """The same for (link, quote) rows an agent on this computer just sent, waiting this long for the pages. What is missing from the answer nobody could look at."""
+    allow(" ".join(link for link, _ in rows))
+    record, ends = {"devices": {"it": {"sources": [("", *row) for row in rows]}}}, time.monotonic() + seconds
+    while True:
+        out = looked(record, "")
+        with _lock:
+            busy = any(link in _waiting for link, _ in rows)
+        if not busy or time.monotonic() > ends:
+            return looked(record, "") if not busy else out
+        time.sleep(0.1)
+
+
 def waiting(project_id):
     """How many pages are still being opened for this project."""
     with _lock:
@@ -273,7 +286,7 @@ def _work():
             _held_back[url] = time.monotonic() + AGAIN
         with _lock:
             projects = _waiting.pop(url, ())
-        for project_id in projects:
+        for project_id in filter(None, projects):
             db.changed("project", project_id, project_id)
 
 
