@@ -332,9 +332,15 @@ def blocked(record):
     return out
 
 
+def _port_high(f):
+    """How far a USB port's middle is over the side with the names. A Pico has its port on the other side."""
+    below = f.device.get("runs", "").startswith("raspberry_pi_pico") and any(it.get("end") == "hole" for it in f.device["pins"].values())
+    return -f.face.thick - SOCKET if below else SOCKET
+
+
 def _at_socket(f, pin, near):
     ox, oy = f.face.outs[pin]
-    way, across, middle = f.right * ox - f.up * oy, f.up if ox else f.right, f.at(*f.face.pins[pin], SOCKET)
+    way, across, middle = f.right * ox - f.up * oy, f.up if ox else f.right, f.at(*f.face.pins[pin], _port_high(f))
     at = {"at": middle.round(2).tolist()}
     start, worst = float(middle @ way), (0.0, None)
 
@@ -743,7 +749,7 @@ def _laid(record, frames, placed, case, held, box, first, rows):
     for called, pin in sockets(record):  # the opening for the USB plug is the plug's, and it is often wider than that
         if (f := frames.get(called)) and f.face and f.face.ends.get(pin) == "port":
             ox, oy = f.face.outs[pin]
-            way, across, off = f.right * ox - f.up * oy, f.up if ox else f.right, grid - f.at(*f.face.pins[pin], SOCKET)
+            way, across, off = f.right * ox - f.up * oy, f.up if ox else f.right, grid - f.at(*f.face.pins[pin], _port_high(f))
             plugs |= (off @ way > 0) & (np.abs(off @ across) < PLUG[0] / 2 + 5) & (np.abs(off @ f.out) < PLUG[1] / 2 + 5)
     inner = ((grid >= box[0] - 0.01) & (grid <= box[1] + 0.01)).all(axis=-1)
     boards = _joined(frames[d].piece.bounds for d, _ in starts)

@@ -1028,6 +1028,8 @@ def true_shape(kind):
         solid -= at(x + across / 2, y + down / 2, low + thick / 2) * Box(across, down, thick)
     stands = []
     for it, (x0, x1, y0, y1), high in _standing(recipe, w, h):
+        if it["piece"] == "usb" and kind.name in {name for name, _ in WITHOUT_PINS.values()}:
+            continue  # it is on the other side, below
         middle = at((x0 + x1) / 2, (y0 + y1) / 2, thick + high / 2)
         if it["piece"] == "round":
             body, color = middle * Cylinder(it["across"] / 2, high), {"lens": "#1a1d21", "mesh": "#c9ced4"}.get(it.get("kind"), part_face.BODIES[it.get("color", "black")])
@@ -1045,4 +1047,7 @@ def true_shape(kind):
             (x0, y0), (x1, y1) = it["from"], it["to"]
             points = at((x0 + x1) / 2, (y0 + y1) / 2, -TIN / 2) * Box(abs(x1 - x0) + 2, abs(y1 - y0) + 2, TIN)
             solid = add_color(solid + points, "#c6ced8", points)
+        elif it["piece"] == "usb" and kind.record.get("runs", "").startswith("raspberry_pi_pico"):  # its port is on that side too
+            port = at(w / 2, 2.8 - 1.3, -1.35) * Box(8, 5.6, 2.7)
+            solid = add_color(solid + port, "#c2c8cf", port)
     return solid

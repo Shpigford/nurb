@@ -46,5 +46,5 @@ nurb puts these on the list itself: the wire by color with its length, measured 
 - Each wire goes in from the side with the printed names and is soldered on the other. The solder points stand 2 mm out there: leave 3 mm free, with posts or a ledge under its corners or its edges, and nothing under its holes.
 - On the side with the names a wire leaves its hole upright and bends over: 5 mm.
 - `true_shape()` of a soldered part has its solder points, 2 mm under Z 0, so nothing may be in their place. nurb warns with `no_room` when less than 5 mm is free over a hole with a wire in it.
-- **A Pico lies with its chips down,** `front="+Z"`, as its names are below. Its USB plug and chips are then on the side of the solder points: leave 3.5 mm there, and open the wall for the port at that side.
+- **A Pico lies with its chips down,** `front="+Z"`, as its names are below. Its USB port and chips are then below, with the solder points: leave 3.5 mm there. The middle of the port is at Z -1.3 of its shape, 24 mm from the middle of the board, and that is where the wall needs its opening.
 - The USB port still needs its opening, and the board its seat.

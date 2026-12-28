@@ -263,6 +263,34 @@ def test_without_an_iron_the_same_light_is_what_it_was(tmp_path):
     assert circuit.supplies(record) == {} and any("four sockets" in row["name"] for row in found["stats"]["making"]["rows"])
 
 
+def test_the_usb_port_of_a_pico_is_on_the_side_of_its_chips():
+    """nurb once wanted the opening 4 mm too high, on the side with the names."""
+    shape = known_parts.true_shape(known_parts.known("pico", soldered=True)).bounding_box()
+    assert round(shape.min.Z, 1) == -2.7 and round(shape.max.Z, 1) == 1.6 and round(shape.max.Y, 1) == 26.8  # it looks over the edge
+
+
+@pytest.mark.parametrize("low, rule", [(True, []), (False, ["plug_blocked"])])
+def test_the_opening_for_its_plug_is_there_too(tmp_path, low, rule):
+    source = f"""from nurb import *
+from nurb.electronics import *
+
+PICO = known("pico", soldered=True)
+
+@assembly
+def holder():
+    box = Pos(0, 0, 10) * Box(40, 60, 20) - Pos(0, 0, 11) * Box(36, 56, 20) - Pos(0, 30, {8 - 1.3 if low else 8 + 1.6 + 1.3}) * Box(12, 10, 7)
+    pico = device(PICO, Pos(0, 0, 8) * true_shape(PICO), called="pico", front="+Z", top="+Y")
+    charger = device(known("charger"), called="charger")
+    plug(charger, pico, {{"USB": "USB", "GND": "USB GND"}})
+    return [box, pico]
+"""
+    found = build(project(tmp_path, holder=source), "holder")
+    assert found["error"] is None, found["error"]
+    record = circuit.clean(found["stats"]["_circuit"])
+    record["ports"] = inside.ports(record, found["glb_bytes"])
+    assert [row["rule"] for row in inside.blocked(record)] == rule
+
+
 def test_a_pico_without_pins_has_its_own_price_on_the_first_list():
     [line, *_] = needed.words([{"name": "Pico without pins", "note": "", "where": "get", "known": "pico_bare"}])
     assert line.startswith("About $4 ")
