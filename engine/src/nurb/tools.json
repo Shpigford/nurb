@@ -1663,7 +1663,7 @@
   }
  },
  {
-  "name": "write_code",
+  "name": "save_code",
   "title": "Write a program for a board",
   "description": "Save the complete source of a program that runs on a board in this project, in the board's own language (CircuitPython). A design says which board runs it with runs(board, \"name\"). It takes its pins from wiring, a file nurb writes from the design's wires: import wiring, then wiring.SOIL for the wire with signal=\"soil\". nurb never runs a program: the answer is a check of its text and its wires, without a build. Read one with get_project's part_name, and use list_revisions and restore_revision with its name as part_name. For a fix prefer edit_code.",
   "inputSchema": {
@@ -1885,7 +1885,7 @@
   }
  },
  {
-  "name": "try_on_board",
+  "name": "check_wire",
   "title": "Test one wire on the board",
   "description": "Test what hangs on one wire, on the real board. You pick only the wire's number, from `tests` in look_at_board, and nurb runs its own short test: it reads a sensor for two seconds, waits for a press on a button, or runs a motor for half a second. Tell the person before a motor runs, and ask afterwards whether they heard it. `why` is null when nurb can't tell from the reading: then look at `volts` yourself. `wires` are the numbers of the wires to look at, the likeliest first, and the person sees a picture of them. For a sensor, call it with step first, let the person dip or cover the sensor, then with step changed. For a fault that comes and goes, call it with step moving and the number of the wire they are moving. It works once a person has put this project's program on this very board. The program there stops, and starts again by itself.",
   "inputSchema": {

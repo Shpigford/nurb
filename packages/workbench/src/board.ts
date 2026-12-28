@@ -161,7 +161,7 @@ export function codeScreen(board: BoardState | null, putting = false): CodeScree
     if (question === "project") return { big: "Somebody else made this project.", small: "Allow it to build first. Then nurb shows you what its code can do.", question, ...still }
     return {
       big: question === "keyboard" ? "This code acts as a keyboard." : "Somebody else wrote this code.",
-      small: [question === "keyboard" ? "Put it on only if you want that." : "Put it on only if you trust where it came from.", old].filter(Boolean).join(" "),
+      small: [question === "keyboard" ? "Put it on only if you want that." : "It runs on the board itself, where nurb can’t hold it back, so it needs its own yes. Put it on only if you trust where it came from.", old].filter(Boolean).join(" "),
       question,
       ...put(),
     }
@@ -315,7 +315,7 @@ export function drinking(board: BoardState | undefined, circuit: Circuit | null,
   const seconds = number(values?.drank)
   const pump = circuit?.devices.find((d) => /pump/i.test(d.name) && d.piece !== undefined)
   if (values?.state !== "drinking" || !seconds || !pump || !circuit) return null
-  if (making?.rows.filter((row) => row.how === "bought" && /\b(tube|hose)\b/i.test(row.name)).length !== 1) return null
+  if ([...(making?.rows ?? []).filter((row) => row.how === "bought").map((row) => row.name), ...(making?.along ?? [])].filter((name) => /\b(tube|hose)\b/i.test(name)).length !== 1) return null
   // Bought things have no name in the model, and the tube is the one that isn't wired.
   const wired = circuit.devices.map((d) => Number(d.piece))
   const loose = pieces.filter((piece) => !piece.part && !wired.includes(piece.index))

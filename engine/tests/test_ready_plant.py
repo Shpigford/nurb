@@ -79,7 +79,7 @@ def test_an_agent_takes_a_program_with_all_it_needs(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_ELECTRONICS", "1")
     conn = db.connect()
     project = db.create_project(conn, "Plant", folder=True)
-    write = lambda name, source="ready": mcp_server.dispatch(conn, "write_code", {"project_id": project, "name": name, "source": source}, "http://x")  # noqa: E731
+    write = lambda name, source="ready": mcp_server.dispatch(conn, "save_code", {"project_id": project, "name": name, "source": source}, "http://x")  # noqa: E731
     assert not write("waterer").is_error
     assert {row["name"] for row in db.programs_of(conn, project)} == {"waterer", "watering", "memory"}
     assert not write("waterer").is_error, "the same again changes nothing"

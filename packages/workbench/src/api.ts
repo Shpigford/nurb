@@ -84,6 +84,8 @@ export interface Making {
   /** How many of the pieces are prints. */
   printed: number
   rows: MadeRow[]
+  /** What is drawn and comes in the package of something else, so it is on no list. */
+  along?: string[]
 }
 
 export interface PartBuild {
@@ -350,8 +352,10 @@ export interface Project {
   /** False for the invisible container that holds one part and nothing else. */
   folder: boolean
   /** True while someone else's code waits for the person to say it may run: a shared
-   * link or an imported folder, on a computer with no sandbox around the build. */
+   * link that nobody trusted yet, or an imported folder. */
   needs_approval?: boolean
+  /** nurb keeps the code it builds away from the person's files and the internet: on a Mac. */
+  walled?: boolean
   printer: Printer | null
   /** Every profile the project could name, whether or not it has named one. */
   printers: string[]
@@ -1935,15 +1939,19 @@ export interface SharedPeek {
   params: number
   size_mm?: number[] | null
   picture: string
+  /** This exact part, for a yes that covers nothing else the link holds later. An older engine has none, and asks again before it builds. */
+  mark?: string
+  /** See `Project.walled`. */
+  walled?: boolean
 }
 
 export function peekSharedPart(link: string): Promise<SharedPeek> {
   return post("/api/shares/peek", { link })
 }
 
-/** Copy a part someone shared into this library. */
-export function openSharedPart(link: string): Promise<{ project_id: string; part: string }> {
-  return post("/api/shares/open", { link })
+/** Copy a part someone shared into this library. With the `mark` of what the person saw and trusts, it builds too. */
+export function openSharedPart(link: string, trusted?: string): Promise<{ project_id: string; part: string }> {
+  return post("/api/shares/open", { link, trusted })
 }
 
 export async function renamePart(
@@ -2218,6 +2226,8 @@ export interface BoardStory {
 /** The question before somebody else's code goes on a board. The yes is to `hash`. */
 export interface BoardAsks {
   hash: string
+  /** nurb would run it here behind walls. */
+  walled?: boolean
   can: string[]
   code: { name: string; text: string }[]
 }

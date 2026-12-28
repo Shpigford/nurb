@@ -1,5 +1,6 @@
 """Someone else's code asks before it first runs, on every platform."""
 
+import json
 import pathlib
 import shutil
 import threading
@@ -93,6 +94,26 @@ def test_the_page_reads_the_question_and_answers_it(conn, client):
     assert client.get(f"/api/projects/{project_id}").json()["needs_approval"] is False
     assert client.post(f"/api/parts/{part_id}/params", json={"values": {}}).json()["build"]["status"] == "ok"
     assert client.post("/api/projects/nope/approve").status_code == 404
+
+
+def test_one_yes_covers_adding_a_shared_part_and_building_it(conn, client, monkeypatch):
+    behind = {"format": share.FORMAT, "name": "slab", "source": SOURCE}
+    monkeypatch.setattr(share, "fetch", lambda link: json.loads(json.dumps(behind)))
+    monkeypatch.setattr(share, "_request", lambda *_, **__: b"png")
+    seen = client.post("/api/shares/peek", json={"link": "Abcde12345"}).json()
+    waits = lambda sent: client.get("/api/projects/" + client.post("/api/shares/open", json={"link": "Abcde12345", **sent}).json()["project_id"]).json()["needs_approval"]  # noqa: E731
+    assert waits({"trusted": seen["mark"]}) is False
+    assert waits({}) is True and waits({"trusted": None}) is True
+    # The person said yes to what they saw, and somebody changed what is behind the link.
+    behind["source"] = SOURCE + "import os\n"
+    assert waits({"trusted": seen["mark"]}) is True
+
+
+@pytest.mark.parametrize("walls", [True, False])
+def test_the_page_hears_what_the_code_can_reach(conn, client, monkeypatch, walls):
+    project_id, _ = landed(conn)
+    monkeypatch.setattr(sandbox, "capabilities", lambda: {**SEATBELT, "filesystem": walls, "network": walls})
+    assert client.get(f"/api/projects/{project_id}").json()["walled"] is walls
 
 
 def test_a_part_already_built_stays_trusted_after_the_update(conn):

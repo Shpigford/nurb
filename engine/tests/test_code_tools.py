@@ -171,7 +171,7 @@ def test_the_other_ways_to_take_a_name_from_wiring():
 
 def test_writing_reading_and_a_small_edit(conn, project, wired):
     for name in ("memory", "watering", "thirsty"):
-        said = call(conn, "write_code", project, name=name, source=CODE[name])
+        said = call(conn, "save_code", project, name=name, source=CODE[name])
     assert said["changed"] and said["passed"] and said["findings"] == []
     assert said["runs_on"] == [{"design": "thirsty_plant", "board": "clue", "program": "thirsty", "wiring": ["PUMP", "SOIL"]}]
 
@@ -188,15 +188,15 @@ def test_writing_reading_and_a_small_edit(conn, project, wired):
 
 
 def test_a_helper_is_checked_with_the_program_that_imports_it(conn, project, wired):
-    call(conn, "write_code", project, name="memory", source=CODE["memory"])
-    call(conn, "write_code", project, name="watering", source=CODE["watering"])
-    call(conn, "write_code", project, name="thirsty", source=CODE["thirsty"])
-    said = call(conn, "write_code", project, name="watering", source=CODE["watering"] + "\nimport wiring\nwiring.LAMP\n")
+    call(conn, "save_code", project, name="memory", source=CODE["memory"])
+    call(conn, "save_code", project, name="watering", source=CODE["watering"])
+    call(conn, "save_code", project, name="thirsty", source=CODE["thirsty"])
+    said = call(conn, "save_code", project, name="watering", source=CODE["watering"] + "\nimport wiring\nwiring.LAMP\n")
     assert said["runs_on"][0]["program"] == "thirsty" and rules(said["findings"]) == [("fail", "not_wired")]
 
 
 def test_a_program_goes_back_to_an_earlier_revision(conn, project):
-    call(conn, "write_code", project, name="watering", source="PULSE = 2.0\n")
+    call(conn, "save_code", project, name="watering", source="PULSE = 2.0\n")
     call(conn, "edit_code", project, name="watering", old_string="2.0", new_string="9.0", note="More water")
     history = call(conn, "list_revisions", project, part_name="watering", revision=1)
     assert [(r["revision"], r["note"], r["current"]) for r in history["revisions"]] == [(2, "More water", True), (1, None, False)]
@@ -212,7 +212,7 @@ def test_a_program_goes_back_to_an_earlier_revision(conn, project):
     'def join(name, passwd="hunter22"): pass', 'wifi.radio.connect("Home", "hunter22")', 'radio.connect(ssid="Home", password="hunter" + "22")', 'self.api_key = f"hunter22"',
 ])
 def test_a_password_in_a_program_is_never_saved_or_repeated(conn, project, line):
-    said = call(conn, "write_code", project, name="thirsty", source="import time\n" + line + "\n")
+    said = call(conn, "save_code", project, name="thirsty", source="import time\n" + line + "\n")
     assert "Line 2 has a password in it" in said and "can't do Wi-Fi yet" in said and "hunter" not in said
     assert db.programs_of(conn, project) == []
     # One that came in with a folder or by sync can't go on a board.
@@ -234,24 +234,24 @@ def test_what_is_refused_saves_nothing(conn, project):
         ("wiring", "X = 1\n", "from the wires"), ("boot", "X = 1\n", "Call it boot_program"), ("class", "X = 1\n", "a word of Python itself, so no other program could import it. Call it class_program"), ("cube", "X = 1\n", "is a part"),
         ("pump", "X = 1\n", "already keeps a file"), ("thirsty", "def x(:\n", "line 1"),
     ):
-        assert why in call(conn, "write_code", project, name=name, source=source)
-    assert "call write_code first" in call(conn, "edit_code", project, name="thirsty", old_string="a", new_string="b")
+        assert why in call(conn, "save_code", project, name=name, source=source)
+    assert "call save_code first" in call(conn, "edit_code", project, name="thirsty", old_string="a", new_string="b")
     assert db.programs_of(conn, project) == []
-    call(conn, "write_code", project, name="thirsty", source="X = 1\n")
+    call(conn, "save_code", project, name="thirsty", source="X = 1\n")
     assert "is a program" in call(conn, "write_part_source", project, part_name="thirsty", source=CUBE)
 
 
 def test_nothing_runs(conn, project, tmp_path):
     ran = tmp_path / "ran"
-    said = call(conn, "write_code", project, name="thirsty", source=f"open({str(ran)!r}, 'w').write('x')\n")
+    said = call(conn, "save_code", project, name="thirsty", source=f"open({str(ran)!r}, 'w').write('x')\n")
     assert said["passed"] and "only read it" in said["note"] and not ran.exists()
 
 
 def test_agents_hear_nothing_of_it_until_electronics_is_on(conn, project, monkeypatch):
-    call(conn, "write_code", project, name="thirsty", source="X = 1\n")
+    call(conn, "save_code", project, name="thirsty", source="X = 1\n")
     monkeypatch.delenv("NURB_ELECTRONICS")
     assert "programs" not in call(conn, "get_project", project)
-    assert call(conn, "write_code", project, name="other", source="X = 1\n") == "unknown tool write_code"
+    assert call(conn, "save_code", project, name="other", source="X = 1\n") == "unknown tool save_code"
     assert len(db.programs_of(conn, project)) == 1
 
 

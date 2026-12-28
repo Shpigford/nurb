@@ -1451,9 +1451,9 @@ def _project(conn, project_id, part=None):
         "name": row["name"],
         "folder": bool(row["folder"]),
         "created_at": row["created_at"],
-        # Someone else's code, waiting for the person to say it may run (Windows has no
-        # sandbox around a build).
+        # Someone else's code, waiting for the person to say it may run, and whether it is walled in when it does.
         "needs_approval": engine_run.needs_approval(conn, project_id),
+        "walled": sandbox.walled(),
         "printer": _printer(row["printer_toml"]),
         "printers": _printers(),
         # The hardware saved in Settings, so a part's list marks what the person lacks.
@@ -4429,6 +4429,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             try:
                 project_id, name = share.land(conn, shared)
+                # A yes is to what the person was shown. Whoever shared it can change what is behind the link.
+                if sent.get("trusted") == share.mark(shared):
+                    db.approve_project(conn, project_id)
+                    pages.allow_project(conn, project_id)
             except (share.ShareError, ValueError, KeyError, TypeError) as exc:
                 said = str(exc) if isinstance(exc, share.ShareError) else "this shared part could not be read"
                 raise _Refused(400, said) from None
