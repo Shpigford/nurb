@@ -733,7 +733,7 @@ def _docking(c, map_, scene, plug, into):
     """The plug of a cable in front of where it goes in, seen from above and turned the right way round."""
     a, b, look = map_.places[plug], map_.places[into], scene.look
     n = next(n for n, two in map_.docked.items() if two == (plug, into))
-    pairs = [dict(map(tuple, pair)) for pair in map_.record["joins"][n - 1]["pairs"]]
+    pairs = [dict(pair) for pair in map_.pairs[n]]
     there = [b.tip(pair[into]) for pair in pairs]
     ox, oy = b.leaves(pairs[0][into])
     middle = tuple(sum(v) / len(there) for v in zip(*there))
@@ -770,8 +770,7 @@ def _stacking(c, map_, scene, over, under):
     a, b = map_.places[over], map_.places[under]
     width, height = c.size
     rest, lift = a.base, 34.0
-    pairs = next(j["pairs"] for n, j in enumerate(map_.record["joins"], 1) if map_.stacked.get(n) == (over, under))
-    pins = [dict(map(tuple, pair)) for pair in pairs]
+    pins = [dict(pair) for pair in next(map_.pairs[n] for n, two in map_.stacked.items() if two == (over, under))]
     x0, y0, x1, y1 = _bounds([p.out(*q) for p in (a, b) for item in p.face.items for q in item.points])
     k = min((width - 60) / (x1 - x0), (height - 60) / ((y1 - y0) * 0.64 + lift + 6), 7.5)
     view = View(k, ((x0 + x1) / 2, (y0 + y1) / 2, (rest + lift) / 2), (width / 2, height / 2), 40)
@@ -803,15 +802,21 @@ def _tags(c, map_, view, place, pin, look, to, R):
     item = next(i for i in place.face.items if i.mouths and pin in i.pins)
     (ox, oy), xs, ys = place.leaves(pin), *zip(*item.points)
     deep = (max(ys) - min(ys)) if place.face.outs[pin][1] else (max(xs) - min(xs))
-    for p, name in names.items():
+    lying = []  # the names that are there, from the hole outwards: one that would lie on another, or on the edge, is left out
+    for p, name in sorted(names.items(), key=lambda it: math.dist(place.pin(it[0]), place.pin(pin))):
         x, y = place.pin(p)
         a, b = view.at(x - ox * deep * 0.86, y - oy * deep * 0.86, place.base + item.high)
         half, tall = wide(name, 15) / 2 + 6, 11
+        mine = p == pin
         far = math.hypot(a - to[0], b - to[1])
         keep = R - half - 4  # inside the circle, whatever the terminal's size
         if far > keep > 0:
+            if far > keep + 8 and lying and len(names) > 3:
+                continue
             a, b = to[0] + (a - to[0]) * keep / far, to[1] + (b - to[1]) * keep / far
-        mine = p == pin
+        if any(abs(a - u) < half + wide_ - 1 and abs(b - v) < 2 * tall - 1 for u, v, wide_ in lying):
+            continue
+        lying.append((a, b, half))
         c.fill(box(a - half, b - tall, 2 * half, 2 * tall, 3), look["ink"] if mine else look["ground"])
         c.line(box(a - half, b - tall, 2 * half, 2 * tall, 3), look["ink"], 1.2)
         c.text(a, b + 5.4, name, 15, look["ground"] if mine else look["ink"])
@@ -890,7 +895,9 @@ def _hand(c, view, place, pin, kind, look, R):
         others = [place.pin(p) for p in place.beside(pin) if p != pin]
         near = sum((v - y) * ox - (u - x) * oy for u, v in others)
         side = -1 if near >= 0 else 1
-        pts = [view.at(x + ox * t - oy * o * side, y + oy * t + ox * o * side, place.height(pin)) for t, o in ((10, 5.6), (8, 4.7), (6, 3.8), (4.2, 3.0))]
+        # Its tip right at the mouth of the hole, or it seems to mean the one beside it or the board's own hole before it.
+        end = min([1.9, *(math.dist((x, y), other) * 0.4 for other in others)])
+        pts = [view.at(x + ox * t - oy * o * side, y + oy * t + ox * o * side, place.height(pin)) for t, o in ((9.4, end + 3.3), (7, end + 2.3), (4.6, end + 1.2), (2.4, end))]
     else:
         return
     _arrow(c, pts, look, R)
