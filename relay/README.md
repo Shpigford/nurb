@@ -29,11 +29,15 @@ APNS_SANDBOX_KEY_ID
 
 The phone app can report something the AI said. Google Play asks that of apps that make things with AI. A report is a `POST` to `/v1/report` with the reply and the person's reason. The Durable Object `Reports` keeps those two and the day, nothing about who sent them, and deletes them after 30 days. Cloudflare's own recovery copy of the object goes back up to 30 days more.
 
-They need a key that only the people who read them have, and without one the relay takes none:
+They need a key that only the people who read them have, and without one the relay takes none. The app shows Report by itself as soon as the relay takes reports, so the privacy page has to be public before the key is set. Deploy first and set the key after, because the key is the switch:
 
 ```
 umask 077; openssl rand -hex 32 | tee ~/.nurb-reports-key | npx wrangler secret put REPORTS_KEY
-npm run reports         prints what is there, newest first
+npm run reports               prints the newest 200
+npm run reports delete 12     deletes number 12
+npx wrangler secret delete REPORTS_KEY     takes no more reports, and changes nothing else
 ```
+
+Cloudflare can't roll the relay back to a version from before `Reports` was added. After that first deploy, the way back is to delete the key, or to deploy a fix.
 
 To stop the relay, set `RELAY` to `off` in `wrangler.jsonc` and deploy with `--durable-objects-code-update-mode immediate`. New connections get 503, and open ones end on their next frame.

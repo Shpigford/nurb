@@ -3,7 +3,7 @@
 // it. A report is the reply and the reason, the day it came, and nothing about who sent
 // it. Each is gone after 30 days.
 import { DurableObject } from "cloudflare:workers";
-import { DAY_REPORTS, REPORT_DAYS } from "./limits";
+import { DAY_REPORTS, LIST_REPORTS, REPORT_DAYS } from "./limits";
 
 export interface ReportEnv {
   REPORTS: DurableObjectNamespace<Reports>;
@@ -21,10 +21,11 @@ const no = (status: number, wait?: number) => new Response(null, { status, heade
 export async function report(request: Request, env: ReportEnv): Promise<Response> {
   if (!env.REPORTS_KEY) return no(503, 3600);
   const all = env.REPORTS.getByName("all");
-  if (request.method === "GET") {
+  if (request.method === "GET" || request.method === "DELETE") {
     const digest = (text: string) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
     const [sent, key] = await Promise.all([digest(request.headers.get("Authorization") ?? ""), digest(`Bearer ${env.REPORTS_KEY}`)]);
     if (!crypto.subtle.timingSafeEqual(sent, key)) return no(401);
+    if (request.method === "DELETE") return no((await all.remove(Number(new URL(request.url).searchParams.get("id")))) ? 204 : 404);
     return Response.json(await all.list(), { headers: { "Cache-Control": "no-store" } });
   }
   if (request.method !== "POST") return no(405);
@@ -58,9 +59,14 @@ export class Reports extends DurableObject<ReportEnv> {
   list() {
     this.forget();
     return this.sql
-      .exec<{ day: number; reply: string; reason: string }>("SELECT day, reply, reason FROM reports ORDER BY id DESC")
+      .exec<{ id: number; day: number; reply: string; reason: string }>("SELECT id, day, reply, reason FROM reports ORDER BY id DESC LIMIT ?", LIST_REPORTS)
       .toArray()
-      .map(({ day, ...said }) => ({ day: new Date(day * DAY).toISOString().slice(0, 10), ...said }));
+      .map(({ id, day, ...said }) => ({ id, day: new Date(day * DAY).toISOString().slice(0, 10), ...said }));
+  }
+
+  /** False when there is no such report. */
+  remove(id: number): boolean {
+    return this.sql.exec("DELETE FROM reports WHERE id = ?", id).rowsWritten > 0;
   }
 
   private forget() {
