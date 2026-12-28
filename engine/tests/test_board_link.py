@@ -187,9 +187,9 @@ def test_there_is_no_other_way_onto_a_board():
         for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(fn, ast.FunctionDef):
                 for call in ast.walk(fn):
-                    if isinstance(call, ast.Call) and ast.unparse(call.func) in ("board_copy.put", "consent.bundle", "self._put", "self.goes", "self._goes", "_send", "_write_all", "on.write", "on.rename", "wants"):
+                    if isinstance(call, ast.Call) and ast.unparse(call.func) in ("board_copy.put", "board_uno.put", "consent.bundle", "self._put", "self.goes", "self._goes", "_send", "_write_all", "on.write", "on.rename", "wants"):
                         calls.setdefault(ast.unparse(call.func), set()).add((path.name, fn.name))
-    assert calls["board_copy.put"] == {("board_link.py", "_put")} and {who for who in calls["self._put"] if who[0].startswith("board_")} == {("board_link.py", "load")}
+    assert calls["board_copy.put"] == calls["board_uno.put"] == {("board_link.py", "_put")} and {who for who in calls["self._put"] if who[0].startswith("board_")} == {("board_link.py", "load")}
     assert ("board_link.py", "goes") in calls["wants"] and ("board_link.py", "_goes") in calls["self.goes"] and calls["self._goes"] == {("board_link.py", "load"), ("board_link.py", "_put"), ("board_link.py", "last")} and ("board_link.py", "wants") in calls["consent.bundle"]
     calls = {name: {(file, fn) for file, fn in who if name in ("wants", "consent.bundle", "board_copy.put") or file.startswith("board_")} for name, who in calls.items()}
     assert calls["_send"] == {("board_update.py", "update")}

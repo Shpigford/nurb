@@ -52,6 +52,23 @@ class Wire:
         except (OSError, TypeError, AttributeError):
             raise Trouble("gone", GONE) from None
 
+    def speed(self, baud):
+        try:
+            self.port.baudrate = baud
+        except (OSError, ValueError, TypeError, AttributeError):
+            raise Trouble("gone", GONE) from None
+
+    def restart(self):
+        """Restart an Arduino with the chip's two control lines, and forget what it said before."""
+        try:
+            self.port.dtr = self.port.rts = False
+            time.sleep(0.1)
+            self.port.dtr = self.port.rts = True
+            time.sleep(0.05)
+            self.port.reset_input_buffer()
+        except (OSError, TypeError, AttributeError):
+            raise Trouble("gone", GONE) from None
+
     def close(self):
         try:
             self.port.close()

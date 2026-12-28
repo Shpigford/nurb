@@ -618,7 +618,7 @@ NOTE = "The soil, the glass and the water a pump gives are made up. This says wh
 WAITS = {
     "yes": "Somebody else wrote this code, so I only try it once you say yes to it.",
     "app": "I can only try an Arduino’s code in the nurb app, so nobody has tried it yet.",
-    "kit": "nurb first has to get what an Arduino’s code is built with, so I couldn’t try it yet.",
+    "kit": "nurb gets what an Arduino’s code is built with when you put it on the board. It tries the code then, before anything goes on.",
     "elsewhere": "This code was written on another computer, so I don't run it on this one.",
 }
 

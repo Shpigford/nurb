@@ -233,7 +233,7 @@ def test_a_design_with_one_is_checked_with_its_program(board):
     assert "waits_with_motor" in [row["rule"] for row in circuit.told(record, {"watering": bad})["findings"]]
     with pytest.raises(ValueError, match="can't pretend to be"):
         weeks.plan(record, "uno")
-    assert "can't put a program on" in board_link._wrong({"findings": []}, program, {"watering": example()}, f"arduino_{board}")
+    assert board_link._wrong({"findings": []}, program, {"watering": example()}, f"arduino_{board}") is None
 
 
 @pytest.mark.parametrize("was, now, rule", [

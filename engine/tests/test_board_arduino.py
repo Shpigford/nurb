@@ -160,7 +160,7 @@ def test_the_same_bytes_as_arduinos_own_tools(folder):
     """What arduino-cli 1.6.1 makes of the same program, measured once on GitHub's Linux, Windows and Macs."""
     uno, nano = build(folder), build(folder, board="arduino_nano")
     assert (hashlib.sha256(uno.image).hexdigest(), hashlib.sha256(nano.image).hexdigest()) == SAME
-    assert uno.room == 32256 and nano.room == 30720 and 100 < uno.memory < 400
+    assert uno.room == 32128 and nano.room == 30592 and 100 < uno.memory < 400
 
 
 def test_it_uses_what_arduino_brings_along(folder):
@@ -173,7 +173,7 @@ def test_it_uses_what_arduino_brings_along(folder):
     ("#include <Adafruit_SSD1306.h>\nvoid setup() {}\nvoid loop() {}\n", 1, "Adafruit_SSD1306.h: No such file"),
     ("void setup() {}\n", None, "loop"),
     ("char big[3000];\nvoid setup() { Serial.begin(9600); }\nvoid loop() { big[millis() % 3000]++; Serial.println(big); }\n", None, "3... bytes in memory, and an Arduino Uno has 2048"),
-    ("#include <avr/pgmspace.h>\nconst char big[32000] PROGMEM = {1};\nvoid setup() { Serial.begin(9600); }\nvoid loop() { Serial.println(pgm_read_byte(&big[millis() % 32000])); }\n", None, "has room for 32256|too big"),
+    ("#include <avr/pgmspace.h>\nconst char big[32000] PROGMEM = {1};\nvoid setup() { Serial.begin(9600); }\nvoid loop() { Serial.println(pgm_read_byte(&big[millis() % 32000])); }\n", None, "has room for 32128|too big"),
 ])
 def test_what_is_wrong_is_said_with_its_line(folder, source, line, says):
     with pytest.raises(Mistake, match=says) as said:
