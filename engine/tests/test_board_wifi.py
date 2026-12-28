@@ -42,19 +42,29 @@ def test_the_password_comes_last_and_after_the_last_look(tmp_path):
         seen.append((on(board)["code.py"], PRIVATE in on(board)))
 
     go(board, tmp_path, private=HOME, last=last)
-    assert seen == [(NOTHING, False)] and on(board)[PRIVATE] == HOME and board.ran[-1] == ONE
+    assert seen == [(b"print('theirs')", False), (NOTHING, False)] and on(board)[PRIVATE] == HOME and board.ran[-1] == ONE
     assert not any(PRIVATE_PART in name or board_copy.PART == name for name in on(board))
 
 
 def test_when_the_yes_is_no_longer_to_this_nothing_private_goes_on(tmp_path):
     board = Board(fill(tmp_path / "d"))
 
+    go(board, tmp_path)
+    looks = []
+
     def last():
-        raise Trouble("changed", "The program has changed since you said yes.")
+        looks.append(1)
+        if len(looks) != 1:
+            raise Trouble("changed", "The program has changed since you said yes.")
 
     with pytest.raises(Trouble, match="Until then the board does nothing") as wrong:
-        go(board, tmp_path, private=HOME, last=last)
+        go(board, tmp_path, NEXT, private=HOME, last=last)
     assert wrong.value.why == "changed" and PRIVATE not in on(board) and board_copy.running(Drive(board.folder)) is None
+    # The first look comes before anything of the old version is touched.
+    go(board, tmp_path, backup="again")
+    with pytest.raises(Trouble) as wrong:
+        go(board, tmp_path, NEXT, backup="third", private=HOME, last=last)
+    assert "does nothing" not in wrong.value.plain and board.ran[-1] == ONE and board_copy.running(Drive(board.folder)) == (ONE[5:], True)
 
 
 def test_the_same_projects_next_program_keeps_it_and_another_ones_takes_it_away(tmp_path):

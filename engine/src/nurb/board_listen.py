@@ -8,8 +8,11 @@ What a board says is data. A stranger's program can print any sentence, so nothi
 instruction to the agent that reads it. Standard library only.
 """
 
+import builtins
 import codecs
 import re
+
+from . import own_words
 
 ESCAPES = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]")  # the title a board gives a terminal, and colors
 CUT = re.compile(r"\x1b(?:\][^\x07\x1b]*\x1b?|\[[0-9;?]*)?\Z")  # one of those, not all here yet
@@ -32,6 +35,7 @@ SAFE = {
     "Heap allocation when VM not running": "memory",
     "Stack overflow": "memory",
 }
+NUMBER = re.compile(r"-?[0-9]{1,6}(?:\.[0-9]{1,3})?")  # as long as a sensor's
 QUIET = ("Auto-reload is", "Code stopped by auto-reload", "Running in safe mode!")
 
 
@@ -89,6 +93,26 @@ class Listener:
         if found := VALUES.fullmatch(line):
             return [{"is": "values", "values": dict(PAIR.findall(found[1])[:50])}]
         return [{"is": "said", "line": line}]
+
+
+def only(event, may):
+    """An event of a board that has somebody's private words, without anything its program could put them in, or None. Its text
+    is never handed on: only that it started, ended or failed, and what `may` names, as the design has it: {"rev", "files" of the
+    program, "numbers" by name, "says": its states}."""
+    kind = event["is"]
+    if kind == "values":
+        states = may.get("says", ())
+        values = {k: v for k, v in event["values"].items() if k in may.get("numbers", ()) and NUMBER.fullmatch(v) or k == "state" and own_words.plain(v) in states}
+        return {"is": "values", "values": {k: own_words.plain(v) if k == "state" else v for k, v in values.items()}}
+    if kind == "running":
+        return {"is": "running", **({"rev": may["rev"]} if event.get("rev") and event["rev"] == may.get("rev") else {})}
+    if kind == "error":
+        wrong = getattr(builtins, event["kind"], None)
+        at = event["at"] if event["at"] and event["at"]["file"].lstrip("/") in may.get("files", ()) else None
+        return {"is": "error", "kind": event["kind"] if isinstance(wrong, type) and issubclass(wrong, Exception) else "Error", "said": "", "at": at and {"file": at["file"], "line": at["line"], "in": None}, "frames": []}
+    if kind == "safe_mode":
+        return {"is": "safe_mode", "why": event["why"], "said": ""}
+    return {"started": {"is": "started", "file": "code.py"}}.get(kind) or ({"is": kind} if kind in ("ended", "stopped", "waiting") else None)
 
 
 def plain(event, called):
