@@ -742,6 +742,18 @@ def test_a_screw_that_nobody_can_reach_is_said():
     assert len(warned) == 1 and "small board" in warned[0], said
 
 
+def test_the_agent_hears_of_it_with_what_is_in_the_way():
+    from nurb import reach
+
+    def shut(**sizes):
+        found = engine_run._build_in_process(HERE / "wired" / "backed", "counter", sizes, defer_render=True)
+        return reach.shut(found["glb_bytes"], [], circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
+
+    [said] = shut(shelf=True)
+    assert said["rule"] == "screw_shut" and said["plain"].startswith("No screwdriver gets to") and "small board" in said["plain"] and "in the way" in said["plain"], said
+    assert shut() == []
+
+
 @pytest.mark.parametrize("folder, name", [(PLANT, "thirsty_plant"), (PICO, "thirsty_plant"), (HERE / "wired" / "front", "planter"), (HERE / "wired" / "covered", "lamp"), (HERE / "wired" / "clipped", "nudger")])
 def test_a_screwdriver_reaches_every_screw_of_these(folder, name):
     found = built(folder, name)

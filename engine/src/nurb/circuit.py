@@ -194,10 +194,13 @@ def clean(record):
     waters = [{"pump": row["pump"], **{k: [text(what, 40), number(ml, 1e6)] for k in ("holds", "catches") for what, ml in [pair(row.get(k))]}} for row in waters]
     rooms = record.get("rooms", [])
     need(isinstance(rooms, list) and len(rooms) <= MOST_ROOMS)
+    left = record.get("left_out", [])
+    need(isinstance(left, list) and len(left) <= 20 and all(isinstance(one, dict) for one in left))
+    left = [{"name": text(one.get("name"), 60), "why": text(one.get("why"))} for one in left]
     looks = record.get("looks", {})
     need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
     looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
-    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {})}
 
 
 def link_ok(link):
@@ -806,7 +809,7 @@ def code_of(conn, project_id):
 
 def of_part(conn, part, stats):
     """The circuit of one build of this part, or None for a design without one."""
-    from . import db, pages, weeks
+    from . import db, needed, pages, reach, weeks
 
     record = (stats or {}).get("_circuit")
     if not record:
@@ -819,6 +822,10 @@ def of_part(conn, part, stats):
         if week := weeks.looked(conn, part, record, row["device"], row["code"], row["signals"]):
             said["findings"] = sorted([*said["findings"], *week.pop("findings")], key=lambda one: ORDER[one["severity"]])
             row["week"] = week
+    shut = reach.looked(conn, part, stats, record) if not any(f["severity"] == FAIL for f in said["findings"]) else []  # Assemble has no steps yet
+    if shut is None:
+        said["looking"] = True
+    said["findings"] = sorted([*said["findings"], *(shut or ()), *needed.lost(conn, part, stats, record)], key=lambda one: ORDER[one["severity"]])
     return said
 
 
@@ -842,6 +849,8 @@ WAYS_OUT = {
     "current_unknown": "Can't look it up? Take a part that has its number. read_guide(topic=\"electronics-parts\") has pumps, a small motor, a fan, a servo, sensors and boards by name. If the person owns this one, ask what is printed on it, and design with the known one meanwhile.",
     "peak": "For one small pump or motor this is fine as it is, and no reason for a second supply: take a charger of 2.4 A or more, and start it softly, over half a second, with pwmio.",
     "peak_unknown": "known(\"driver\") carries 1500 mA, five times what a motor of 300 mA draws.",
+    "screw_shut": "Give the screwdriver a straight way as the box goes together: turn the screw round so its head is on the open side, move it, or let the piece in the way go in later. Then build again.",
+    "list_lost": "Put it into the design, so that it has a step and stays on the list: made(Pos(...) * Cylinder(5, 3), \"bought\", \"Round magnet, 10 x 3 mm\") where it sits. Only when it really isn't needed: left_out(\"its name on the list\", \"the reason, for the person\") in the assembly, and say so in your last message too.",
     "other_board": "Take a Pico, or a CLUE if they have one: known(\"pico\") or known(\"clue\").",
 }
 NOTE = (
@@ -879,6 +888,8 @@ def brief(circuit, opening=0):
     weeks = [row["week"] for row in circuit["programs"] if "week" in row]
     if any(week["state"] == "running" for week in weeks):
         open_.append("The pretend week is still running. Call read_findings again until it is done, and only then answer.")
+    if circuit.get("looking"):
+        open_.append("nurb is still looking whether a screwdriver gets to every screw. Call read_findings once more in a few seconds, and only then answer.")
     not_ready = [*open_, *circuit.get("to_do", ())]
     return {
         **({"not_ready": not_ready, "before_you_answer": NOT_READY} if not_ready else {}),
