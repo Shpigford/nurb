@@ -131,13 +131,13 @@ def find(key):
     try:
         with open(file, "rb") as kept:
             shape, read, meshes, answers = _Reader(kept).load()
+            os.utime(kept.fileno() if os.utime in os.supports_fd else file)  # the last one used is the last one dropped
         held = _bodies(shape)
         for at, tolerance, angular, points, faces, flats in meshes:
             body = held[at].wrapped
             builder._facets.setdefault((body.TShape(), body.Orientation(), tolerance, angular), builder._Facets(points, faces.astype(np.int64), flats))
         for at, what, value in answers:
             checks.kept(held[at], what, lambda value=value: value)
-        os.utime(file)  # the last one used is the last one dropped
     except FileNotFoundError:
         return None
     except Exception:  # half written, or by something else: the part is built instead
