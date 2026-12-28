@@ -30,7 +30,7 @@ def test_every_record_holds_together():
         assert bool(known["runs"]) == (known["carry"] == "drive") and {"board", "digitalio", "microcontroller"} <= known["modules"], kind
         assert known["install"] != "uf2" or known["loader"] and known["loader_id"], f"{kind}: nurb has to know the loader's drive"
         assert not known["chip"].startswith("esp32") or known["install"] != "uf2" or known["flash"] >= 8, f"{kind}: an older loader there leaves no room for it"
-        assert "why_not" in known or known["carry"] == "drive" and known["chip"] in board_book.CHIPS, f"{kind}: nothing says yet what its pins survive"
+        assert "why_not" in known or (known["carry"] == "drive" or known["install"] == "esp") and known["chip"] in board_book.CHIPS, f"{kind}: nothing says yet what its pins survive"
         assert all(0 < number < 0x10000 for what in ("runs", "sketch", "loader") for pair in known[what] for number in pair), kind
 
 

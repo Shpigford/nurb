@@ -168,7 +168,7 @@ def _record(kind, it, now, modules):
     if "sha256" in it:
         url = _FILE.format(kind, now, "uf2" if it["install"] == "uf2" else "bin")
         out["python"] = {"version": tuple(map(int, now.split("."))), "url": url, "size": it["size"], "sha256": it["sha256"]}
-    if it["chip"] not in CHIPS or it["carry"] != "drive":
+    if it["chip"] not in CHIPS or it["carry"] != "drive" and it["install"] != "esp":
         out["why_not"] = NOT_YET
     return out
 

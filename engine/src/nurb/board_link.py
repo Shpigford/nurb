@@ -22,7 +22,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import board_bench, board_copy, board_finding, board_kept, board_story, board_update, db, own_words
+from . import board_bench, board_copy, board_esp, board_finding, board_kept, board_story, board_update, db, own_words
 from .board_drive import Drive, closed
 from .board_finding import BOARDS, OLDEST, Found, Trouble, by_hand, fits, same_loader
 from .board_listen import Listener, plain
@@ -122,6 +122,11 @@ def _circuit(conn, project):
         part = next(row for row in db.parts_of(conn, project) if row["name"] == told["part"])
         return told, json.loads(db.latest_ok_run(conn, part["id"])["stats"])["_circuit"]
     return None, None
+
+
+def _by_line(kind):
+    """Whether nurb can put CircuitPython on this kind over its serial line."""
+    return BOARDS.get(kind, {}).get("install") == "esp" and "python" in BOARDS[kind]
 
 
 def _shortly(kind):
@@ -268,7 +273,7 @@ class Desk:
         if program["ask"]:
             extra |= {"ask": program["ask"], "hash": program["hash"]}
         out = {"board": name, "version": ".".join(map(str, board.version)) if board.version else None, **extra}
-        if board.mode != "python" and BOARDS.get(board.board, {}).get("install") != "uf2":
+        if board.mode != "python" and BOARDS.get(board.board, {}).get("install") != "uf2" and not (board is self.met and _by_line(board.board)):
             return {"state": "other_board", "says": f"The {name} needs CircuitPython first, the software that runs your code, and nurb can't put it on this board yet. Its maker's website says how. After that nurb does the rest.", "bare": True, **out}
         if board.mode != "python":
             first = f"The {name} needs CircuitPython first, the software that runs your code. nurb puts it on together with your code"
@@ -651,22 +656,15 @@ class Desk:
     def _restarted(self, wire, seconds):
         """`reopen` for a board behind a USB chip. The chip stays when the board restarts, so the line does too, and the board's
         first words say that it did. One that is its own USB chip goes and comes back, with the same number."""
-        port, got, end = self.which.mine, b"", time.monotonic() + seconds
+        got, end = b"", time.monotonic() + seconds
         try:
             while time.monotonic() < end and b"rst:" not in got:
                 got = (got + wire.read(0.1))[-200:]
             return wire
         except Trouble:
             wire.close()
-        end = time.monotonic() + 20
-        while port.serial and time.monotonic() < end:
-            if back := next((p for p in self.ports() if (p.usb, p.serial) == (port.usb, port.serial)), None):
-                with contextlib.suppress(Trouble):
-                    wire = self.wire_to(still(back))
-                    self.which.moved(back)
-                    return wire
-            time.sleep(0.3)
-        raise Trouble("gone", "The board didn't come back. Unplug it and plug it in again.")
+        time.sleep(0.5)  # until the system's list knows that it went
+        return self.wire_to(still(self._port(20)))
 
     def _backup(self, name):
         at = datetime.now().strftime("%Y-%m-%d %H.%M.%S")
@@ -692,10 +690,8 @@ class Desk:
             if board.mode != "python" or not board.version or board.version < OLDEST:
                 if by != "person":
                     raise Trouble("old", f"The {name} needs a newer CircuitPython first, and a person presses the button for that.")
-                if board is self.met:
-                    raise Trouble("old", NOT_BY_NURB.format(name))
                 # The update is by far the longer half.
-                was, board = board, self._updated(kind, backup, lambda words, press=None, done=None: say(words, press, None if done is None else 0.8 * done))
+                was, board = board, (self._over_the_line if board is self.met else self._updated)(kind, backup, lambda words, press=None, done=None: say(words, press, None if done is None else 0.8 * done))
                 last = say
                 say = lambda words, press=None, done=None: last(words, press, None if done is None else 0.8 + 0.2 * done)  # noqa: E731
                 if was.mode == "python" and was.uid != board.uid:
@@ -767,6 +763,53 @@ class Desk:
             time.sleep(0.3)
         return None
 
+    def _port(self, seconds=8):
+        """The port that somebody said yes to, right now. A board that is its own USB chip goes and comes back when it restarts, with the
+        same number. Any other that is gone was pulled out."""
+        mine, end = self.which.mine, time.monotonic() + seconds
+        while mine:
+            now = self.ports()
+            if mine in now:
+                return mine
+            if mine.serial and (back := next((p for p in now if (p.usb, p.serial) == (mine.usb, mine.serial)), None)):
+                self.which.moved(back)
+                return back
+            if not mine.serial or time.monotonic() > end:
+                break
+            time.sleep(0.3)
+        raise Trouble("gone", "The board went away. Unplug it and plug it in again, then try once more.")
+
+    def _over_the_line(self, kind, backup, say):
+        """CircuitPython onto the board that somebody showed. The tool needs the port for itself, and any trouble with it ends the yes."""
+        if not _by_line(kind):
+            raise Trouble("old", NOT_BY_NURB.format(board_finding.called(kind)))
+        name, wire = board_finding.called(kind), None
+        try:
+            with self.lock:
+                wire, self.wire = self.wire, None
+            if wire:
+                wire.close()
+            board_esp.install(kind, lambda: self._port().device, backup, db.home() / "board-files", say)
+            say(f"Waiting for the {name}", done=0.97)
+            port = self._port(20)
+            wire = self.wire_to(still(port))
+            for _ in range(3):  # the first time it starts it also makes its storage ready
+                met, has = self._meet(wire, self.which.mine, kind)
+                if met.mode == "python":
+                    break
+            else:
+                raise Trouble("not_updated", f"CircuitPython is on the {name}, and it doesn't answer yet. Unplug it, plug it in again and try once more.")
+        except Trouble:
+            if wire:
+                wire.close()
+            self._let_go()
+            raise
+        with self.lock:
+            self.found = [met if b is self.met else b for b in self.found]
+            self.met, self.met_has = met, has
+        self._take(wire, met.uid)
+        return met
+
     def _updated(self, kind, backup, say):
         def look():
             mine = [f for f in self.find() if fits(kind, f.board) or same_loader(kind, f)]
@@ -788,11 +831,11 @@ class Desk:
         kind = program["board"]
         name = board_finding.called(kind)
         with self._working(project, f"Looking for the {name}") as say:
-            if self._one(kind) is self.met:
-                raise Trouble("old", NOT_BY_NURB.format(name))
-            self._let_go()
+            line = self._one(kind) is self.met
             backup = self._backup(name)
-            self._updated(kind, backup, say)
+            if not line:
+                self._let_go()
+            (self._over_the_line if line else self._updated)(kind, backup, say)
         return {"copy": _copy(backup)}
 
     def asks(self, project, device=None):
