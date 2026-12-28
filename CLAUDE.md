@@ -216,6 +216,7 @@ engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE
 engine/src/nurb/published.py     a published project as a list and its files: written, read, and refused with a reason; docs/people/PROTOCOL.md is its contract with the site
 engine/src/nurb/plain.py         which code of a published design is plain, so that it can open with one click, and on which systems it does: a list of what is allowed, read off the code without running it; when something common and harmless asks, widen it here
 engine/src/nurb/published_plan.py  its plan.json, how to make the thing as words, numbers and pictures for the project page: what may be in it, and that the pictures fit
+engine/src/nurb/packing.py       a design packed as that: every file, what goes along and what stays at home, photos made small and without a place, and the way to the site and back through whoever holds the session
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
 engine/src/nurb/starters.py      the finished parts New part offers, from starter_parts/, each with its picture, and the ones for other tools with what each needs
 engine/src/nurb/pdfium.py        one thread at a time in the library that draws and reads pages, because two at once end the whole process
