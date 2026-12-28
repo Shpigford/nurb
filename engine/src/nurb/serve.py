@@ -5528,6 +5528,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None)
 
+    async def project_board_leave(request):
+        """The person went back from the step where they press the buttons on the board."""
+        return await on_desk(desk.leave, request.path_params["project_id"])
+
     async def project_board_update(request):
         sent = await body_of(request)
         return await on_desk(desk.update, request.path_params["project_id"], word(sent, "device", "device is a word") or None)
@@ -5674,6 +5678,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/yes", endpoint=answering(project_board_yes), methods=["POST"]),
         Route("/api/projects/{project_id}/board/which", endpoint=answering(project_board_which), methods=["POST"]),
         Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/leave", endpoint=answering(project_board_leave), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),

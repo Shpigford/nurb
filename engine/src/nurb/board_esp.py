@@ -26,9 +26,10 @@ BUTTONS = "Hold the button marked BOOT on the {}. Press the one marked EN or RST
 WORKING = "Putting CircuitPython on it"
 
 
-def install(kind, port, backup, files, say=lambda words, press=None, done=None: None, seconds=180, run=board_tools.run):
+def install(kind, port, backup, files, say=lambda words, press=None, done=None: None, seconds=180, before=None, ends="hard-reset", run=board_tools.run):
     """Put today's CircuitPython on the board of this kind. `port()` gives the name of the port that somebody said yes to, and
-    raises when its cable is out. It is asked before each time the tool runs. Returns how many files were kept in `backup`."""
+    raises when its cable is out. It is asked before each time the tool runs. `before` is how the tool
+    brings the board over, when not in its usual way, and `ends` how it starts the new software. Returns how many files were kept in `backup`."""
     known, name = BOARDS[kind], BOARDS[kind]["name"]
     say("Getting CircuitPython", done=0.0)
     python = board_tools.fetch(known["python"], files, "CircuitPython")
@@ -37,7 +38,7 @@ def install(kind, port, backup, files, say=lambda words, press=None, done=None: 
     def tool(command, *words, after="no-reset", most=300):
         """What the tool said, or None when it didn't work. A line that is too fast for its cable is tried slower."""
         while True:
-            worked, said = run("espflash", [command, "--port", port(), "--non-interactive", "--baud", str(bauds[0]), "--after", after, *map(str, words)], files, most)
+            worked, said = run("espflash", [command, "--port", port(), *(["--before", before] if before else []), "--non-interactive", "--baud", str(bauds[0]), "--after", after, *map(str, words)], files, most)
             if worked:
                 return said
             port()  # one whose cable came out is never tried again
@@ -95,7 +96,7 @@ def install(kind, port, backup, files, say=lambda words, press=None, done=None: 
     finally:
         new.unlink(missing_ok=True)
     say(WORKING, done=0.95)
-    if hashlib.md5(python).hexdigest() not in need(tool("checksum-md5", 0, len(python), after="hard-reset")):
+    if hashlib.md5(python).hexdigest() not in need(tool("checksum-md5", 0, len(python), after=ends)):
         raise Trouble("not_updated", f"The update didn't arrive whole on the {name}. Try once more.")
     return int(program.exists())
 
