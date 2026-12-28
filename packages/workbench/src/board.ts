@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, fetchBoard, goBackOnBoard, leaveBoard, putOnBoard, sayYesToCode, thatOne, updateBoard, type BoardAnswer, type BoardState, type BoardTests, type Circuit, type Making } from "./api"
 import type { Dot, Flow, Piece, Screen } from "@nurb/ui"
 import { subscribe } from "./live"
+import { goesOnline, onlineWords, wifiWords, type Wifi, type WifiDoor, type WifiWindow } from "./wifi"
 
 /** The engine looks for a board for 30 seconds after somebody asked. */
 const ASK_AGAIN = 10_000
@@ -24,6 +25,8 @@ export interface Desk extends BoardAnswer {
   that: (yes: boolean) => void
   /** The question as it was when somebody said yes, while nurb connects. */
   connecting?: BoardState | null
+  /** For a program that goes online. */
+  wifi: Wifi
   refresh: () => void
 }
 
@@ -31,14 +34,18 @@ export interface Desk extends BoardAnswer {
 const during = (was: BoardState | null, now: BoardState | null) => (now?.state === "working" && was?.story ? { ...now, board: was.board, story: was.story, values: was.values } : now)
 
 /** The board on the desk for one project, or null: for a design without a program, and until nurb has looked. */
-export function useBoard(projectId: string | null, wired: boolean): Desk | null {
+export function useBoard(projectId: string | null, wired: boolean, circuit: Circuit | null = null, door: WifiDoor | null = null): Desk | null {
   const [answer, setAnswer] = useState<{ of: string; it: BoardAnswer } | null>(null)
   const [putting, setPutting] = useState(false)
   const [copy, setCopy] = useState<string | null>(null)
   const [connecting, setConnecting] = useState<BoardState | null>(null)
+  const [at, setAt] = useState<Wifi["at"]>(null)
+  const [why, setWhy] = useState<string | null>(null)
   const [stayed, setStayed] = useState<string | null>(null)
   const live = useRef(0)
   const of = wired ? projectId : null
+  const device = circuit?.programs[0]?.device ?? ""
+  const messages = !!circuit?.programs[0]?.tells
 
   const refresh = useCallback(async () => {
     if (!of) return
@@ -58,6 +65,8 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     setPutting(false)
     setConnecting(null)
     setCopy(null)
+    setAt(null)
+    setWhy(null)
     setStayed(null)
     void refresh()
     const timer = setInterval(() => mine === live.current && void refresh(), ASK_AGAIN)
@@ -85,8 +94,63 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     if (asked && asked !== it?.asks?.hash) void refresh()
   }, [asked, it?.asks?.hash, refresh])
 
+  const online = goesOnline(board)
+  const thing = door?.things.find((one) => one.project === of && one.board === device)
+  const said = thing?.yes.length ? "yes" : thing?.no.length ? "no" : null
+  const now = useRef({ door, board, said })
+  now.current = { door, board, said }
+
+  const show = useCallback(async (kind: WifiWindow) => {
+    const { door } = now.current
+    if (!of || !door) return
+    const mine = live.current
+    setAt("window")
+    setWhy(null)
+    let wrong: string | null = null
+    try {
+      await door.open(kind, of, device)
+    } catch (failure) {
+      wrong = curly(String(failure))
+    }
+    if (mine !== live.current) return
+    setWhy(wrong)
+    setAt(null)
+    await refresh()
+  }, [of, device, refresh])
+
+  /** One press: the phones are asked, a new board gets its CircuitPython, and the window comes once a phone has said yes. */
+  const goOnline = useCallback(async () => {
+    const { door, board } = now.current
+    if (!of || !door || !board) return
+    const mine = live.current
+    setPutting(true)
+    setWhy(null)
+    let wrong: string | null = null
+    try {
+      if (asked && shown) await sayYesToCode(of, shown)
+      if (messages && door.phones) await door.ask(of, device)
+    } catch (failure) {
+      wrong = curly(failure instanceof Error ? failure.message : String(failure))
+    }
+    // Why an update failed comes with the state, and then there is nothing to type for.
+    const ready = wrong !== null || !["needs_python", "old_python", "press"].includes(board.state) || (await updateBoard(of).then(() => true, () => false))
+    await refresh()
+    if (mine !== live.current) return
+    setPutting(false)
+    setWhy(wrong)
+    // Without a phone there is nobody to ask, and the page says so.
+    if (wrong !== null || !ready || (messages && !now.current.door?.phones)) return
+    if (messages) setAt("phone")
+    else void show("wifi")
+  }, [of, device, messages, asked, shown, refresh, show])
+
+  useEffect(() => {
+    if (at === "phone" && said === "yes") void show("wifi")
+  }, [at, said, show])
+
   const put = useCallback(async () => {
     if (!of || (asked && asked !== shown)) return
+    if (online) return goOnline()
     setPutting(true)
     setCopy(null)
     try {
@@ -98,16 +162,17 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     }
     await refresh()
     setPutting(false)
-  }, [of, asked, shown, refresh])
+  }, [of, asked, shown, online, goOnline, refresh])
 
   const press = useCallback(async (code: boolean) => {
-    if (code) return put()
+    // What goes online comes with the window, and nobody asked for that by looking at the buttons.
+    if (code && !online) return put()
     if (!of) return
     setPutting(true)
     await updateBoard(of).catch(() => {})
     await refresh()
     setPutting(false)
-  }, [of, put, refresh])
+  }, [of, online, put, refresh])
   const leave = useCallback(() => {
     if (of) void leaveBoard(of).catch(() => {})
   }, [of])
@@ -119,13 +184,17 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     setCopy(null)
     setStayed(null)
     try {
-      await goBackOnBoard(of, rev)
+      if ((await goBackOnBoard(of, rev)).window) {
+        // The code is back in the history. Its last press is in the window, because of the password.
+        await refresh()
+        return goOnline()
+      }
     } catch (failure) {
       setStayed(failure instanceof ApiError ? curly(failure.message) : "That didn’t work. Try once more.")
     }
     await refresh()
     setPutting(false)
-  }, [of, rev, refresh])
+  }, [of, rev, refresh, goOnline])
 
   const which = board?.which
   const that = useCallback(async (yes: boolean) => {
@@ -137,7 +206,7 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     setConnecting(null)
   }, [of, board, which, refresh])
 
-  return it && board ? { ...it, board, putting, copy, connecting, that: (yes) => void that(yes), put: () => void put(), goBack: () => void goBack(), stayed, press: (code) => void press(code), leave, refresh: () => void refresh() } : null
+  return it && board ? { ...it, board, putting, copy, connecting, that: (yes) => void that(yes), put: () => void put(), goBack: () => void goBack(), stayed, wifi: { door, messages, at, why, said, show: (kind) => void show(kind), goOn: () => void show("wifi") }, press: (code) => void press(code), leave, refresh: () => void refresh() } : null
 }
 
 /** The engine writes plain apostrophes. */
@@ -159,10 +228,14 @@ export interface CodeScreen {
   big: string
   small: string
   /** The button at the right. "wait" is a Next nobody can press yet. */
-  offer: { do: "put"; label: string } | { do: "fix" } | { do: "next" } | { do: "wait"; label?: string }
+  offer: { do: "put" | "phone"; label: string } | { do: "fix" } | { do: "next" } | { do: "wait"; label?: string }
   /** The cable in the picture. */
   cable: "in" | "missing"
   progress?: number
+  /** Somebody can go on without their phone's answer. */
+  goOn?: boolean
+  /** It is on the board and can't get online, which the window can help with. */
+  again?: boolean
   /** The question about somebody else's code, in place of the picture. */
   question?: "code" | "keyboard" | "project"
 }
@@ -170,7 +243,22 @@ export interface CodeScreen {
 const PUT = "Put it on the board"
 const GONE = "If something else is on it now, that will be gone: nurb can’t copy it."
 
-export function codeScreen(board: BoardState | null, putting = false, circuit?: Circuit): CodeScreen {
+export function codeScreen(board: BoardState | null, putting = false, circuit?: Circuit, wifi?: Wifi): CodeScreen {
+  const said = onTheDesk(board, putting, circuit)
+  if (!board || !wifi || !goesOnline(board) || putting) return said
+  if (board.state === "running" && !board.blocked && !board.ask && !board.last && circuit) {
+    const online = onlineWords(board, circuit)
+    if (board.online === "yes") return { ...said, big: `Your ${board.called?.[0] ?? "board"} is online.`, small: "From now on it needs no computer, only power." }
+    return online?.again ? { ...said, big: online.big, small: online.small, again: true } : said
+  }
+  if (said.offer.do !== "put") return said
+  const words = wifiWords(board, wifi)
+  // A question about somebody else's code comes first, unless its yes is given.
+  if (words) return board.ask && wifi.door && !wifi.at && !wifi.why ? said : { big: words.big, small: words.small, cable: "in", offer: words.offer, goOn: words.goOn }
+  return said
+}
+
+function onTheDesk(board: BoardState | null, putting: boolean, circuit: Circuit | undefined): CodeScreen {
   const name = board?.board ?? "board"
   const wait = { do: "wait" } as const
   const missing = { cable: "missing", offer: wait } as const
@@ -179,11 +267,11 @@ export function codeScreen(board: BoardState | null, putting = false, circuit?: 
   if (!board) return { big: "Looking for the board.", small: "", ...missing }
   if (board.state === "working" || (putting && board.state !== "running")) {
     if (/^Connecting/.test(board.says)) return { big: `${board.says}.`, small: "Please leave the cable in.", ...still, offer: { do: "wait", label: "Connecting…" } }
-    const updating = /CircuitPython|updat|loader|ready$/i.test(board.says) || !!board.press
+    const updating = /CircuitPython|updat|loader|copy of|ready$/i.test(board.says) || !!board.press || (goesOnline(board) && board.state !== "working")
     const step = board.state === "working" ? board.says : ""
     const label = { ...still, offer: { do: "wait", label: "Putting it on…" }, progress: board.progress } as const
     if (board.press) return { big: split(board.press)[0], small: split(board.press)[1], ...label }
-    if (updating) return { big: "Updating the board. Please leave the cable in.", small: `${step ? `${step}. ` : ""}It restarts in between.`, ...label }
+    if (updating) return { big: `${goesOnline(board) ? "Getting the board ready" : "Updating the board"}. Please leave the cable in.`, small: `${step ? `${step}. ` : ""}It restarts in between.`, ...label }
     return { big: "Copying. Please leave the cable in.", small: "If it slips out, nothing breaks. You start again.", ...label }
   }
   const gone = board.last?.why === "gone"
@@ -236,8 +324,9 @@ export function codeScreen(board: BoardState | null, putting = false, circuit?: 
   switch (board.state) {
     case "needs_python":
     case "old_python":
-      return { big: `The ${name} needs an update first.`, small: board.loses ? `${GONE} Make sure that it really is a ${name}.` : "nurb first saves a copy of what is on it. It restarts in between.", ...put("Update, then put it on") }
+      return { big: `The ${name} needs an update first.`, small: board.loses ? `${GONE} Make sure that it really is a ${name}.` : "nurb first saves a copy of what is on it. It restarts in between.", ...put(goesOnline(board) ? PUT : "Update, then put it on") }
     case "ready":
+      if (goesOnline(board) && !board.theirs) return { big: `Your ${board.called?.[1] ?? "board"} is plugged in.`, small: "nurb asks for your Wi-Fi next.", ...put() }
       if (board.theirs) return { big: "There’s other code on this board.", small: "nurb first saves a copy of it on this computer.", ...put("Save it, then put mine on") }
       return { big: `The ${name} is here.`, small: "There’s nothing to install.", ...put() }
     case "other_project":

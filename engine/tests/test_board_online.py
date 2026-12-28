@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import time
 import types
 
 import pytest
@@ -80,6 +81,81 @@ def test_from_the_password_to_online_and_the_next_version_without_typing(window,
     assert "right horse" not in "".join(window.all) + heard.out + heard.err and KEY not in "".join(window.all) + heard.out + heard.err
     kept = pathlib.Path(db.home())
     assert not any(word in p.read_bytes() for p in kept.rglob("*") if p.is_file() for word in (b"right horse", KEY.encode(), b"Next door"))
+
+
+def test_a_word_of_the_designs_own_is_asked_for_with_the_designs_question(window, desk, library):  # noqa: F811
+    conn, project, _, told = library
+    db.add_revision(conn, db.programs_of(conn, project)[0]["id"], CODE + "import nurb_private\nplace = nurb_private.PLACE\n")
+    assert "what to ask the person for it" in window.look(), "without a question nobody knows what to type"
+    told["programs"][0]["asks"] = {"PLACE": "Which town is it for?"}
+    first = window.look()
+    assert first["fields"][2] == {"name": "PLACE", "label": "Which town is it for?"} and "sends your answer there" in json.dumps(first["after"])
+    assert window.press("connect", **GOOD, PLACE=" ") == "Something is still empty." or window.said["shows"]["fields"][2]["wrong"]
+    window.look()
+    # Nothing typed is kept, so all of it is asked for again.
+    again = window.press("connect", network="Home", password="wrong horse", PLACE="Köln")
+    assert [field["name"] for field in again["fields"]] == ["network", "password", "PLACE"] and "seem right" in again["fields"][1]["wrong"] and "Köln" not in json.dumps(again)
+    assert "is online" in window.press("connect", **GOOD, PLACE='Köln "Süd"')["title"]
+    words = {}
+    exec(window.words(), words)
+    assert words["PLACE"] == 'Köln "Süd"' and window.words().splitlines()[1].startswith("WIFI_PASSWORD") and "Köln" not in "".join(window.all)
+    # Another name for the network leaves it where it is.
+    window.look()
+    window.press("another")
+    window.press("connect", network="Home 5G", password="right horse", PLACE="Bonn")
+    assert "is online" in window.press("use")["title"] and 'PLACE = "Bonn"' in window.words()
+
+
+def test_what_the_board_says_of_the_internet_stays_known_and_a_wrong_password_is_not_kept(window, desk, library):  # noqa: F811
+    _, project, *_ = library
+    assert until(desk, project, "ready")["called"] == ("freezer alarm", "alarm")
+    window.look()
+    window.press("connect", **GOOD)
+    until(desk, project, "running")
+    board = desk.table.board
+    assert "online" not in desk.state(project)
+
+    def hears(word):
+        board.out += f"nurb online {word}\r\n".encode()
+        end = time.monotonic() + 5
+        while desk.state(project).get("online") != word:
+            assert time.monotonic() < end
+            time.sleep(0.05)
+
+    hears("yes")
+    assert window.look()["title"] == "Put the code on your freezer alarm?"
+    until(desk, project, "running")
+    for word in ("wrong_password", "refused"):
+        hears(word)
+        assert "fields" in window.look(), word
+        end = time.monotonic() + 5
+        while "online" in until(desk, project, "running"):  # it started anew, and says it again
+            assert time.monotonic() < end
+            time.sleep(0.05)
+
+
+def test_a_test_message_later_on(window, desk, library):  # noqa: F811
+    _, project, *_ = library
+    assert "on the board first" in window.look("wifi_online")
+    window.look()
+    window.press("connect", **GOOD)
+    until(desk, project, "running")
+    assert window.look("wifi_online")["title"] == "Your freezer alarm is online"
+    # nurb.app hasn't heard from it for a while, so the board says hello first.
+    board = desk.table.board
+    board.day = None
+    assert window.press("test", tested={"came": "quiet", "phones": 0})["title"] == "Your freezer alarm is online" and board.day
+    assert window.press("test", tested={"came": "sent", "phones": 1})["title"] == "The test message is on its way"
+    window.look("wifi_online")
+    board.answers = False
+    assert "not online yet" in window.press("test", tested={"came": "quiet", "phones": 0})["title"]
+
+
+def test_what_the_app_asks_a_phone_about(window, desk, library):  # noqa: F811
+    _, project, _, told = library
+    assert desk.offers(project, "clue") == {"project": project, "board": "clue", "name": "Freezer alarm", "called": "the freezer alarm", "says": ["The freezer is cold again."]}
+    told["programs"][0] |= {"talks_to": ["api.open-meteo.com"], "tells": None}
+    assert desk.offers(project, None) is None
 
 
 def test_every_way_it_can_go_wrong_has_a_way_on(window, desk):  # noqa: F811
@@ -270,3 +346,42 @@ def test_no_copy_of_a_whole_memory_has_a_password():
     for n in range(4):
         blocks[n * 512 + 32:n * 512 + 288] = flash[n * 256:n * 256 + 256]
     assert board_kept.holds_words(bytes(blocks))
+
+
+def test_a_board_that_is_online_keeps_its_buttons_when_going_online_is_closed_again(window, desk, library, monkeypatch):  # noqa: F811
+    _, project, _, told = library
+    window.look()
+    window.press("connect", **GOOD)
+    assert until(desk, project, "running")["connects"] is True
+    monkeypatch.setattr(going_online, "OPEN", False)
+    # What nurb says then of every program that goes online.
+    told["findings"] = [{"severity": "fail", "rule": "no_wifi", "plain": "nurb can't take a board online yet."}]
+    # The same code runs on it as before, and nothing says that it changed.
+    now = until(desk, project, "running")
+    assert now["wifi"] is True and "connects" not in now and now["called"] == ("freezer alarm", "alarm")
+    assert desk.offers(project, "clue")["name"] == "Freezer alarm"
+    assert window.look("wifi_online")["title"] == "Your freezer alarm is online"
+    assert window.press("test", tested={"came": "sent", "phones": 1})["title"] == "The test message is on its way"
+    window.look("wifi_online")
+    assert window.press("test", tested={"came": "quiet", "phones": 0})["title"] == "Your freezer alarm is online", "it says hello once more"
+    # Nothing new is connected.
+    assert window.look("wifi") == "nurb can't take a board online yet."
+    assert window.look("wifi_off")["title"] == "Take your Wi-Fi off the alarm?"
+    assert window.press("off")["title"] == "Your Wi-Fi is off the alarm" and window.words() is None
+    end = time.monotonic() + 10
+    while "wifi" in (now := desk.state(project)):
+        assert time.monotonic() < end, now
+        time.sleep(0.05)
+    with pytest.raises(Trouble):
+        desk.offers(project, "clue")
+
+
+def test_when_it_is_closed_a_refused_board_asks_for_no_new_password(window, desk, library, monkeypatch):  # noqa: F811
+    window.look()
+    window.press("connect", **GOOD)
+    until(desk, library[1], "running")
+    monkeypatch.setattr(going_online, "OPEN", False)
+    desk.table.board.air["Home"] = "another by now"
+    window.look("wifi_online")
+    said = window.press("test", tested={"came": "quiet", "phones": 0})
+    assert said["title"] == "Your alarm didn’t get online" and "fields" not in said

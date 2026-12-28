@@ -143,7 +143,7 @@ BOARD = component("Board", {"USB": need(5.0), "GND": ground()}, HERE, runs="rasp
 @assembly
 def alarm():
     board = device(BOARD, Box(30, 20, 2), called="board")
-    runs(board, "freezer", says={"cold": "It is cold."}, talks_to=("api.open-meteo.com",), called="the freezer alarm", tells={"too_warm": "The freezer is getting warm.", "cold": "The freezer is cold again."})
+    runs(board, "freezer", says={"cold": "It is cold."}, talks_to=("api.open-meteo.com",), called="the freezer alarm", tells={"too_warm": "The freezer is getting warm.", "cold": "The freezer is cold again."}, asks={"PLACE": "Which town is the weather for?"})
     return [board]
 '''
 
@@ -155,9 +155,9 @@ def test_what_a_design_says_on_a_phone(tmp_path):
     assert found["error"] is None, found["traceback"]
     row, = circuit.told(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"], sort_keys=True))))["programs"]
     assert row["tells"] == {"called": "the freezer alarm", "says": [["too warm", "The freezer is getting warm."], ["cold", "The freezer is cold again."]]}
-    assert row["talks_to"] == ["api.open-meteo.com", "relay.nurb.app"] and row["says"] == {"cold": "It is cold."}
+    assert row["talks_to"] == ["api.open-meteo.com", "relay.nurb.app"] and row["says"] == {"cold": "It is cold."} and row["asks"] == {"PLACE": "Which town is the weather for?"}
     said = circuit.told(circuit.clean(build(root, "two")["stats"]["_circuit"]))
-    assert [one["tells"]["called"] for one in said["programs"]] == ["the freezer alarm"] * 2
+    assert [one["tells"]["called"] for one in said["programs"]] == ["the freezer alarm"] * 2 and all("PLACE" in one["asks"] for one in said["programs"])
 
 
 @pytest.mark.parametrize("was, now, said", [
@@ -165,6 +165,8 @@ def test_what_a_design_says_on_a_phone(tmp_path):
     ('called="the freezer alarm", ', "", "called is what somebody calls this thing"),
     ("is getting warm", "is at {temp_c}", "has a number in it"),
     ('talks_to=("api.open-meteo.com",), called="the freezer alarm", tells={"too_warm": "The freezer is getting warm.", "cold": "The freezer is cold again."}', 'talks_to=("relay.nurb.app",)', "is for messages to a phone"),
+    ('talks_to=("api.open-meteo.com",), called="the freezer alarm", tells={"too_warm": "The freezer is getting warm.", "cold": "The freezer is cold again."}, ', "", "asks is for a program that goes online"),
+    ("Which town is the weather for?", "", "the question for PLACE is up to 60 letters"),
 ])
 def test_a_slip_in_what_it_says_on_a_phone(tmp_path, was, now, said):
     assert was in ALARM

@@ -63,7 +63,8 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - **Give every state a sentence for people:** `runs(board, "mail", says={"open_or_wire_loose": "The mailbox is open. If it's closed, a wire came loose."})`. And how somebody tries it, `tries=`. Topic `live-board`.
 - **A program can't write files.** What has to survive a power cut goes in `microcontroller.nvm`, only when it changes.
 - A dictionary keeps no order: use a tuple of pairs. Catch `OSError`: there is no `FileNotFoundError`. Text has no `zfill`, `ljust` or `title`. Write `deque((), 3)`. Under a second, use `time.monotonic_ns()`.
-- **No Wi-Fi yet:** nurb refuses it. Say so before you design, and never ask for a password.
+[closed]- **No Wi-Fi yet:** nurb refuses it. Say so before you design, and never ask for a password.
+[open]- **Wi-Fi, a message on their phone, the weather:** topic `electronics-online`, before you design. It takes a board with Wi-Fi. Never ask for a password in the chat.
 - **A program that switches a motor says how much is allowed:** `most={"pump": (3, 7)}` in `runs()`, 3 seconds, 7 times a day.
 - Switch every motor off before anything else can fail. Keep its limit while a button is held and after a power cut.
 - A watchdog is `RAISE` on a CLUE, and on a Pico `RESET` with at most 8 seconds.
