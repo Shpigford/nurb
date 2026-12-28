@@ -27,7 +27,7 @@ SAYS = 20  # sentences, as many as the relay takes
 ASKS, QUESTION = 4, 60  # words of a design's own that a person types, and the letters of the question for one
 # The piece as nurb has ever written it. A project keeps the one it began with, so a hash is never taken away.
 PIECES = frozenset({
-    "0c5d3c1deaba6464a950ee6184df1ba75899ace079f4dc42ad2e0579396bc3fd",
+    "8518ee114fe4127c1f5f1eac95565fa42b51564c4038775398c7b56e4cb931b4",
 })
 WIFI, THING = ("WIFI_NAME", "WIFI_PASSWORD"), ("THING_KEY", "THING_ROOM")
 NAME = re.compile(r"[A-Z][A-Z0-9_]{1,39}")
@@ -139,11 +139,19 @@ def offer(project, board, tells):
     return {"project": project, "board": board, "name": name[:1].upper() + name[1:], "called": tells["called"], "says": [sentence for _, sentence in tells["says"]]}
 
 
-def list_py(list_id, tells):
-    """The file beside a program that says which list of sentences it sends from. It holds no secret and none of the sentences."""
-    if not re.fullmatch(r"[0-9a-f]{32}", list_id):
+def list_py(list_id, tells, moves=True):
+    """The file beside every program that goes online: which list of sentences it sends from, or None for a thing without messages, and
+    whether anything in the design `moves` or gets hot (circuit.net). It holds no secret and none of the sentences."""
+    if (list_id is None) != (not tells) or list_id is not None and not re.fullmatch(r"[0-9a-f]{32}", list_id):
         raise ValueError(f"not a list: {list_id!r}")
-    return f"# Written by nurb: the states this thing can tell a phone, in the order of their numbers.\nLIST = {list_id!r}\nSAYS = {tuple(state for state, _ in tells["says"])!r}\n"
+    return f"# Written by nurb: the states this thing can tell a phone, in the order of their numbers.\nLIST = {list_id!r}\nSAYS = {tuple(state for state, _ in tells["says"]) if tells else ()!r}\nMOVES = {bool(moves)!r}\n"
+
+
+def pretended(sources, net):
+    """{name: text} of the two files nurb puts beside a program, for a pretend week. `net` is `circuit.net`. No word in them is anybody's."""
+    words = {name: "10.0" if name not in (*WIFI, *THING) else "pretended" for name in private(list(sources), net["talks_to"])}
+    tells = net.get("tells")
+    return {PRIVATE: "".join(f"{name} = {word!r}\n" for name, word in words.items()), LIST: list_py("0" * 32 if tells else None, tells, net["moves"])}
 
 
 def private(sources, talks_to):

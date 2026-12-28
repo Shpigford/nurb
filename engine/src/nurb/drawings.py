@@ -28,6 +28,7 @@ from typing import Annotated
 import numpy as np
 
 from . import objects
+from .platform_support import portable_component
 
 FOLDER = "artwork"
 KINDS = {".svg": "svg", ".png": "png", ".jpg": "png", ".jpeg": "png"}
@@ -422,7 +423,7 @@ def _file(name):
         raise ArtworkError(f"no project above {start}, so there is no artwork to read")
     for kind in ("svg", "png"):
         path = root / FOLDER / f"{name}.{kind}"
-        if path.is_file():
+        if portable_component(name) and path.is_file():
             return path, kind
     folder = root / FOLDER
     have = sorted({p.stem for p in folder.iterdir() if p.suffix in (".svg", ".png")}) if folder.is_dir() else []
