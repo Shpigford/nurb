@@ -12,7 +12,8 @@ from nurb.electronics import back, chain, component, device, ground, known, need
 READY = pathlib.Path(guide.__file__).parent / "ready"
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant" / "parts_used.py"
 ON_CABLE = ("air", "beeper", "button", "daylight", "distance", "knob", "lights", "motion", "scale", "screen", "shaking")
-OWN_WIRES = ("door", "servo", "fan", "soil")
+OWN_WIRES = ("door", "servo", "fan", "soil", "microphone")
+PICO_ONLY = {"servo", "fan", "microphone"}  # a CLUE has no 5 V, and hears by itself
 FINE = {"peak"}  # what a small motor asks for in the moment it starts
 CLUES_OWN = {0x1C, 0x39, 0x44, 0x6A, 0x77}  # what already answers on a CLUE's cable
 
@@ -62,6 +63,11 @@ def together(board, names):
             wire((cable, "red"), at("VSYS"), "red")
             wire((cable, "black"), at("GND"), "black")
             wire((cable, "white"), at("GP16"), "white", signal="servo")
+        if "microphone" in names:
+            cable = device(known("cable_to_pins"), called="ears_cable")
+            plug(cable, made["microphone"], {"black plug": "GND", "red plug": "VDD", "blue plug": "DAT", "yellow plug": "CLK"})
+            for color, pin, signal in (("red", "3V3", None), ("black", "GND", None), ("blue", "GP20", "mic_data"), ("yellow", "GP21", "mic_clock")):
+                wire((cable, color), at(pin), color, signal=signal)
         if "fan" in names:
             cable, driver = device(known("driver_cable"), called="driver_cable"), device(known("driver"), Box(25, 5, 18), called="driver")
             out.append(driver)
@@ -78,7 +84,7 @@ def together(board, names):
 
 
 def can(board, names):
-    return board == "pico" or not {"servo", "fan"} & set(names)      # a CLUE has no 5 V
+    return board == "pico" or not PICO_ONLY & set(names)
 
 
 @pytest.mark.parametrize("board", ["pico", "clue"])
@@ -90,7 +96,7 @@ def test_each_one_and_every_two_go_together_without_a_finding(board, many):
 
 @pytest.mark.parametrize("names", [
     ("motion", "daylight", "lights"), ("shaking", "beeper", "button"), ("air", "screen", "beeper"), ("door", "beeper", "lights"), ("distance", "screen", "button"),
-    ("knob", "screen", "beeper"), ("scale", "screen", "button"), ("servo", "door", "button"), ("air", "fan", "screen"), ("button", "beeper", "lights"), ("soil", "servo", "screen"),
+    ("knob", "screen", "beeper"), ("scale", "screen", "button"), ("servo", "door", "button"), ("air", "fan", "screen"), ("button", "beeper", "lights"), ("soil", "servo", "screen"), ("microphone", "screen", "button"),
 ])
 @pytest.mark.parametrize("board", ["pico", "clue"])
 def test_three_that_people_wish_for_go_together_without_a_finding(board, names):
@@ -121,7 +127,7 @@ def test_no_two_answer_to_one_number_and_none_to_a_clues_own():
     assert len(set(numbers)) == len(numbers) and not CLUES_OWN & set(numbers)
 
 
-@pytest.mark.parametrize("name", [n for n in sorted(known_parts.KNOWN) if n not in ("cable", "cable_to_sockets", "charger", "servo_cable", "driver_cable")])
+@pytest.mark.parametrize("name", [n for n in sorted(known_parts.KNOWN) if n not in ("cable", "cable_to_sockets", "cable_to_pins", "charger", "servo_cable", "driver_cable")])
 def test_its_true_shape_is_one_solid_as_big_as_its_face(name):
     kind = known(name)
     shape, (w, h) = true_shape(kind), kind.record["face"]["size"]
@@ -129,11 +135,13 @@ def test_its_true_shape_is_one_solid_as_big_as_its_face(name):
     assert len(shape.solids()) == 1 and shape.is_valid
     assert abs(size.X - w) < 0.05 and abs(size.Y - h) < 0.05
     assert color.coloring(shape) is not None
+    x, y, z = re.search(r"at Z 0: ([\d.]+) x ([\d.]+) x ([\d.]+)", known_parts.measures(name)).groups()
+    assert max(abs(float(x) - size.X), abs(float(y) - size.Y), abs(float(z) - size.Z)) < 0.06
 
 
 def test_every_page_is_for_a_part_and_every_part_has_its_program():
     pages = guide.parts()
-    code = {name: set(re.findall(r'write_code\(name="(\w+)"', body)) for name, (_, body) in pages.items()}
+    code = {name: set(re.findall(r'save_code\(name="(\w+)"', body)) for name, (_, body) in pages.items()}
     assert {name for name in ON_CABLE if code[name] != {name}} == set()
     assert all((READY / one / f"{one}.py").is_file() for ones in code.values() for one in ones)
     said = {name for _, body in pages.values() for name in re.findall(r'known\("(\w+)"', body)}
@@ -143,6 +151,7 @@ def test_every_page_is_for_a_part_and_every_part_has_its_program():
 
 def test_a_page_is_read_by_itself_or_with_others():
     text = guide.topic_text("electronics-parts/motion, air")
+    assert 'known("motion")' in text and "holes of 3.3 at (-10.2, 10.2), (10.2, 10.2)" in text and "plug at" in text
     assert "Somebody moves" in text and "in a freezer" in text and "servo" not in text
     with pytest.raises(LookupError, match="no page for lamp"):
         guide.topic_text("electronics-parts/lamp")
@@ -251,3 +260,40 @@ def test_the_small_plugs_wires_lie_as_in_the_makers_board_files(name, at, first)
     plugs = [p for p in known(name).record["face"]["pieces"] if p["piece"] == "plug" and "QT GND" in p["names"]]
     [plug_] = [p for p in plugs if {"left": p["at"][0] < 2, "right": p["at"][0] > w - 8, "top": p["at"][1] < 2 < h / 2, "bottom": p["at"][1] > h - 8}[at]]
     assert plug_["names"][0] == f"QT {first}"
+
+
+def test_a_step_says_on_which_of_two_the_hole_is_and_names_a_cable_well():
+    from nurb import wiring_words
+    from nurb.wiring_map import Map
+
+    here = [("made up", "printed on it")]
+    joint = component("Lever connector", pins={"left": pad(end="clamp"), "right": pad(end="clamp")}, same=[("left", "right")], sources=here, face={
+        "name": "Lever connector", "size": [13, 19], "color": "gray", "pieces": [{"piece": "terminal", "at": [1, 2], "size": [11, 13], "names": ["left", "right"], "wires_from": "top", "kind": "spring"}]})
+    lamp = component("Lamp", pins={"red": need(4.5, takes=20, end="bare"), "black": ground(end="bare")}, sources=here)
+
+    @assembly
+    def shed():
+        power, lights = device(known("batteries_with_wires"), Box(63, 20, 77), called="power"), device(lamp, Box(20, 5, 20), called="lamp")
+        one, two = (device(joint, Box(13, 8, 19), called=called) for called in ("upper_connector", "lower_connector"))
+        for side, color, at in (("left", "red", one), ("left", "black", two)):
+            wire((power, color), (at, side), color)
+            wire((lights, color), (at, "right"), color)
+        return [power, lights, one, two]
+
+    map_ = Map(circuit.clean(shed()._nurb_scene.circuit))
+    said = [wiring_words.title(map_, n) for n in range(1, 5)]
+    assert all(any(name in one for name in ("hole of the upper connector, marked", "hole of the lower connector, marked")) for one in said), said
+    map_ = Map(circuit.clean(together("pico", ("microphone",))()._nurb_scene.circuit))
+    said = [wiring_words.title(map_, n) for n in range(1, len(map_.record["joins"]) + 1)]
+    assert "Push the plug of the cable with four pins into the microphone." in said and not any("the hole number" in one for one in said), said
+
+
+def test_the_cable_to_a_far_sensor_is_the_longer_one():
+    @assembly
+    def freezer():
+        pico, button, air = (device(known(name), Box(21, 2, 51), called=name) for name in ("pico", "button", "air"))
+        chain(pico, button, air, far=[air])
+        return [pico, button, air]
+
+    names = [it["name"] for it in circuit.clean(freezer()._nurb_scene.circuit)["devices"].values()]
+    assert [name for name in names if "Small 4-pin cable" in name] == ["Small 4-pin cable, Qwiic or STEMMA QT, 500 mm (SparkFun PRT-17257)"]

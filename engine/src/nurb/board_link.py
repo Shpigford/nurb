@@ -20,7 +20,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import board_bench, board_copy, board_finding, board_kept, board_story, board_update, db
+from . import board_bench, board_copy, board_finding, board_kept, board_story, board_update, db, own_words
 from .board_finding import BOARDS, OLDEST, Trouble, by_hand, fits, same_loader
 from .board_listen import Listener, plain
 from .platform_support import patiently
@@ -74,8 +74,9 @@ def wants(conn, project, device=None):
                 return {**out, "blocked": f"The program {name} isn't written yet."}
             goes = consent.bundle(conn, project, name, signals)
             files = {path: text.encode() for path, text in goes["files"].items()}
-            # The keyboard is a question for the person, and consent asks it.
-            wrong = [f for f in (*told["findings"], *programs.check(name, code, signals, out["board"])) if f["severity"] == "fail" and f["rule"] != "acts_as_keyboard"]
+            # The keyboard is a question for the person, and consent asks it. A maker's page that says something else today is for
+            # who designs it: the wires on the desk are the same as yesterday.
+            wrong = [f for f in (*told["findings"], *programs.check(name, code, signals, out["board"])) if f["severity"] == "fail" and f["rule"] not in ("acts_as_keyboard", "not_in_source")]
             out |= {"rev": board_copy.revision(files), "hash": goes["hash"], "files": files}
             if goes["ask"] == "which":
                 # Not a yes or a no: the chat settles it, so nothing goes on until then.
@@ -108,6 +109,11 @@ def _circuit(conn, project):
         part = next(row for row in db.parts_of(conn, project) if row["name"] == told["part"])
         return told, json.loads(db.latest_ok_run(conn, part["id"])["stats"])["_circuit"]
     return None, None
+
+
+def _copy(backup):
+    """The folder with what was on the board, for the page, or None when there was nothing of anybody's."""
+    return str(backup) if backup.is_dir() and board_copy.worth_a_word(backup) else None
 
 
 class _Heard:
@@ -324,6 +330,8 @@ class Desk:
         # The program's own words only while its board is the one that is listened to.
         said = self.log(10) if state["state"] in ("starting", "running", "stopped", "newer_here", "changed_there") else []
         out["printed"] = [[ago, _printed(event)] for ago, event in said if event["is"] in ("values", "said")][-20:]
+        if own := next((said for row in (told or {}).get("programs", ()) if (said := own_words.said(row, state.get("values") or {}))), None):
+            out["in_the_projects_words"] = own  # what the person reads on the card
         out["wires"] = circuit_lines(told)
         out["tests"] = {str(n): {"test": it["test"], "says": it["says"]} for n, it in sorted(board_bench.tests(record).items())} if record else {}
         return out
@@ -569,8 +577,7 @@ class Desk:
             with self.lock:
                 self._story(board.uid, project).loaded(before.get("project") == project and before.get("rev") != rev)
                 self._tell_story(board.uid, list(heard.lines))
-        kept = backup.is_dir()
-        return {"rev": rev, "copy": str(backup) if kept else None, "stopped": plain(heard.trouble, name) if heard.trouble else None}
+        return {"rev": rev, "copy": _copy(backup), "stopped": plain(heard.trouble, name) if heard.trouble else None}
 
     def _goes(self, project, device):
         """What `wants` says, when all of it may go on a board right now."""
@@ -637,7 +644,7 @@ class Desk:
             self._one(kind)
             backup = self._backup(name)
             self._updated(kind, backup, say)
-        return {"copy": str(backup) if backup.is_dir() else None}
+        return {"copy": _copy(backup)}
 
     def asks(self, project, device=None):
         """For the question before somebody else's code goes on a board: what it can do, and the code itself."""
@@ -646,17 +653,18 @@ class Desk:
             told, _ = _circuit(conn, project)
         if program is None or program["ask"] not in ("code", "keyboard"):
             return None
-        from . import programs
+        from . import programs, sandbox
 
         code = {path.removesuffix(".py"): text.decode() for path, text in program["files"].items()}
-        return {"hash": program["hash"], "can": programs.can(code, told["devices"] if told else []), "code": [{"name": n, "text": t} for n, t in code.items() if n != programs.WIRING]}
+        return {"hash": program["hash"], "walled": sandbox.walled(), "can": programs.can(code, told["devices"] if told else []), "code": [{"name": n, "text": t} for n, t in code.items() if n != programs.WIRING]}
 
     def picture(self, project, device=None):
         """(the map of a design's wires, the board its code goes on), for the picture of the boards on the desk, or None."""
-        from . import wiring_steps
+        from . import weeks, wiring_steps
 
         with self.read() as conn:
-            _, record = _circuit(conn, project)
+            told, record = _circuit(conn, project)
+        record = record and weeks.with_dry(told, record)
         device = device or next(iter(record["programs"]), None) if record else None
         return (wiring_steps.of(record).map, device) if device else None
 

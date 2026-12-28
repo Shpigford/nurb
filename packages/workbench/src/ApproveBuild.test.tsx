@@ -35,10 +35,28 @@ describe("someone else's part", () => {
     expect(calls.indexOf("POST /api/projects/p1/approve")).toBeLessThan(calls.indexOf("POST /api/parts/part-b/params"))
   })
 
+  it("says what the code can reach on this computer, and no more", () => {
+    const { rerender } = render(<PartView project={{ ...project("p1", "Bracket", [unbuilt]), needs_approval: true, walled: true }} partName="bracket" />)
+    expect(screen.getByText(/keeps it away from your files and the internet/)).toBeInTheDocument()
+    rerender(<PartView project={{ ...project("p1", "Bracket", [unbuilt]), needs_approval: true, walled: false }} partName="bracket" />)
+    expect(screen.getByText(/the same access to your files/)).toBeInTheDocument()
+    expect(screen.queryByText(/keeps it away/)).toBeNull()
+  })
+
   it("asks on a folder's overview too", () => {
     const shelf = { ...project("p1", "Shelf", [unbuilt, { ...unbuilt, id: "part-c", name: "clip" }]), folder: true, needs_approval: true }
     render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
     expect(screen.getByText(/Building the parts in Shelf runs code/)).toBeInTheDocument()
+  })
+
+  it("builds at once what the person said yes to as they added it, and asks when the link held something else", async () => {
+    const { unmount } = render(<PartView trusted project={project("p1", "Bracket", [unbuilt])} partName="bracket" />)
+    await waitFor(() => expect(calls).toContain("POST /api/parts/part-b/params"))
+    unmount()
+    calls = []
+    render(<PartView trusted project={{ ...project("p1", "Bracket", [unbuilt]), needs_approval: true }} partName="bracket" />)
+    expect(screen.getByRole("button", { name: "Trust and build" })).toBeInTheDocument()
+    expect(calls).not.toContain("POST /api/parts/part-b/params")
   })
 
   it("does not ask about the person's own part", () => {
