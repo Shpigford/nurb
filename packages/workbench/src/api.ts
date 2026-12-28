@@ -392,6 +392,16 @@ export interface LibraryPart extends CardPart {
   folder: boolean
   /** It came from somebody else, by a link or from nurb.app. */
   opened?: boolean
+  finished?: Pick<Finished, "steps" | "printed">
+}
+
+/** What somebody made of a design for real, as far as nurb saw it. */
+export interface Finished {
+  steps?: { count: number; on: string }
+  /** When its print finished. */
+  printed?: string
+  /** nurb has asked about it, or shall never ask. */
+  asked: boolean
 }
 
 export interface ApplyResult {
@@ -2490,6 +2500,10 @@ export interface PagePlan {
   /** Missing for a design whose plan nurb can't make. */
   pictures?: Record<string, { size: [number, number]; dark?: boolean }>
 }
+
+export const fetchFinished = (partId: string) => get<Finished>(partUrl(partId, "finished"))
+/** `file` is the whole design handed out to print, and `never` ends the question for every project. */
+export const sayFinished = (partId: string, said: { steps?: number; file?: string; asked?: true; never?: true }) => post<Finished>(partUrl(partId, "finished"), said)
 
 const publishUrl = (id: string, tail = "") => partUrl(id, `publishing${tail}`)
 

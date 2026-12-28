@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Button, relativeTime, Stage, StageWaiting, useIsDark } from "@nurb/ui";
+import { Button, Stage, StageWaiting, useIsDark } from "@nurb/ui";
 import type { LibraryPart } from "@nurb/workbench/api";
 import { cardPicture, spokenName } from "@nurb/workbench/cards";
 import { dayOf } from "@nurb/workbench/publishing";
@@ -9,7 +9,7 @@ import { link } from "@nurb/workbench/ToolFields";
 import Letter from "./Letter";
 import PlaceHeader from "./PlaceHeader";
 import Tile from "./Tile";
-import { buildSaid, madeSaid, couldPublish, lineOf, type Build, type Made, type OwnProject } from "@nurb/workbench/mine";
+import { buildSaid, couldPublish, lineOf, madeLine, madeSaid, type Build, type Made, type OwnProject } from "@nurb/workbench/mine";
 import { otherPicture, whyNot } from "./others";
 import { signIn, type Person } from "./people";
 import { readBuilds, readMade, readPage } from "./useMine";
@@ -245,7 +245,7 @@ function Nothing({ person, parts, onPreview }: { person: Person; parts: LibraryP
               const picture = cardPicture(part).thumbnailUrl;
               return (
                 <li key={part.id} className="flex min-w-0 flex-col items-start gap-3">
-                  <Tile title={spokenName(part)} picture={picture && `${picture}${dark ? "&theme=dark" : ""}`} photo={false} lines={[`Built ${relativeTime(part.build?.finished_at)}`]} onOpen={() => onPreview(part)} />
+                  <Tile title={spokenName(part)} picture={picture && `${picture}${dark ? "&theme=dark" : ""}`} photo={false} lines={[madeLine(part)]} onOpen={() => onPreview(part)} />
                   <Button size="md" onClick={() => onPreview(part)}>See how its page would look</Button>
                 </li>
               );

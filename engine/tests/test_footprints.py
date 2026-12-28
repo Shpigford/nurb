@@ -104,6 +104,8 @@ def test_the_hole_takes_a_square_pin_and_leaves_a_ring():
 def test_every_footprint_says_where_its_numbers_are_from():
     for footprint in (*footprints.MODULES.values(), *map(footprints.block, footprints.BLOCKS)):
         assert footprint.sources and all(link.startswith("https://") for _, link in footprint.sources)
+    for _, *sources in footprints.BLOCKS.values():
+        assert len(set(sources)) >= 2, "somebody pays for the board before the plug is on it"
 
 
 def test_what_to_buy_says_the_height():

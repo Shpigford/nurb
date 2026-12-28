@@ -141,7 +141,7 @@ def added(ending, *rows):
     (without("board.GTL", 5), "the hole"),
     (added("board.GTL", "X55000000Y20000000D02*", "X56000000Y20000000D01*"), "belong"),
     (added("board.GBL", "X200000Y20000000D02*", "X2370000Y26090000D01*"), "too close to the edge"),
-    (added("board.GTL", "X3500000Y6000000D02*", "X3600000Y6000000D01*"), "under the head of a screw"),
+    (added("board.GTL", "X2900000Y5500000D02*", "X3000000Y5500000D01*"), "under the head of a screw"),
     (replaced("board.GKO", "Y46000000", "Y45000000"), "the outline isn't the board's"),
     (lambda texts: texts.update({"board.GKO": texts["board.GKO"].replace("X60000000", "X58000000")}), "the outline isn't the board's"),
     (replaced("board.GTL", "%MOMM*%", "%MOIN*%"), "can't be read"),

@@ -144,7 +144,9 @@ def design(*rows, size=(60, 46), module="pico"):
                 wire((parts[-1], f"S{n}"), (pico, pin), "blue", signal=f"{called}_{n}")
         return [pico, board(pico, *parts, size=size)]
 
-    return circuit.clean(thing()._nurb_scene.circuit)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(footprints, "CABLES", [called.capitalize() for called, *_ in rows])
+        return circuit.clean(thing()._nurb_scene.circuit)
 
 
 @pytest.fixture
