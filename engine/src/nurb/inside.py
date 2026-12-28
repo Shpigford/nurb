@@ -12,7 +12,7 @@ import re
 
 import numpy as np
 
-from . import known_parts, part_face
+from . import circuit, known_parts, part_face
 from .canvas import Canvas, poly
 
 FAR = 1000.0
@@ -787,7 +787,7 @@ def _laid(record, frames, placed, case, held, box, first, rows):
             points += _away(points[-1], outward, box, first, bundle * 5.0 + nth * 0.4)
         long, group = _length(record, join, (a[0], b[0])) if b else (None, None)
         core, edge = part_face.wire_colors(join["color"])
-        out.append({"_key": key, "_long": long, "_group": group, "color": core, "edge": edge, "r": THICK, "ends": [a[0], b[0] if b else other], "points": [[round(float(v), 2) for v in p] for p in points], **({} if b else {"leaves": True})})
+        out.append({"_key": key, "_long": long, "_group": group, "color": core, "edge": edge, "r": THICK, "ends": [a[0], b[0] if b else other], "points": [[round(float(v), 2) for v in p] for p in points], **({} if b else {"leaves": True}), **({"n": join["n"]} if "n" in join else {})})
     over, fronts = np.zeros(room.shape, dtype=bool), np.zeros(3)  # in front of a board, where a loop would hide it
     for f in frames.values():
         if f.face and f.piece.place in held:
@@ -941,6 +941,7 @@ def _wired(record):
             out += [({"kind": "plug", "cable": join["cable"], "color": wire.colors[0], "pairs": [[list(wire.tail), list(wire.head)]]}, [wire.tail, wire.head]) for wire in map_.wires.get(n, ())]
         if join["kind"] == "wire" and n in map_.wires:
             wire = map_.wires[n][0]
+            join = {**join, "n": n} if circuit.cut_from_roll(record, join) else join  # so `lengths` finds it again
             out.append((join, [there.get((end[0], plugs[end]), end) if end in plugs else end for end in (wire.tail, wire.head)]))
     return out
 
@@ -950,6 +951,29 @@ def in_the_box(record, glb):
     of every wire as far as it lies in the closed case."""
     seen = kept(record, glb)
     return [(row["color"], np.array(row["points"][:-AWAY] if row.get("leaves") else row["points"]), row["ends"], bool(row.get("leaves")), row.get("spare", 0), bool(row.get("loop"))) for row in (seen or {}).get("cables", ())]
+
+
+SLACK, STRIPPED = 40.0, 8.0  # mm a soldered wire is longer than its way, so its board still turns over in the hand, and what goes into the two joints
+
+
+def lengths(record, glb):
+    """{the number of a join: how long to cut its wire, in mm} for each wire from the roll. One that lies in the box is as
+    long as its way there. For any other it is the straight line and half of it again, and nothing where an end isn't drawn."""
+    wires = {n: join for n, join in enumerate(record["joins"], 1) if circuit.cut_from_roll(record, join)}
+    if not wires:
+        return {}
+    way = lambda row: float(np.linalg.norm(np.diff(np.array(row["points"]), axis=0), axis=1).sum())  # noqa: E731
+    lies = {row["n"]: way(row) for row in (kept(record, glb) or {}).get("cables", ()) if "n" in row and not row.get("leaves")}
+    placed, _ = _pieces(glb)
+    out = {}
+    for n, join in wires.items():
+        ends = [placed.get(record["devices"][d].get("piece")) for d, _ in join["pairs"][0]]
+        if n not in lies and all(ends):
+            a, b = (sum(piece.bounds) / 2 for piece in ends)
+            lies[n] = float(np.linalg.norm(a - b)) * 1.5
+        if n in lies:
+            out[n] = math.ceil((lies[n] + SLACK + STRIPPED) / 10) * 10
+    return out
 
 
 def _shut(frames, placed, near, end, start):

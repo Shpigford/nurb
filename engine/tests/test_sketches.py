@@ -109,6 +109,14 @@ def test_without_a_motor_a_program_may_wait():
     assert rules(source, motors=()) == []
 
 
+def test_none_of_them_drives_wheels(monkeypatch):
+    from nurb import moving
+
+    monkeypatch.setattr(moving, "OPEN", True)
+    signals = {f"{side}_{end}": f"board.D{n}" for n, (side, end) in enumerate([("left", "a"), ("left", "b"), ("right", "a"), ("right", "b")], 5)}
+    assert moving.drives(signals) and rules(example(), signals) == [("fail", "not_for_wheels")]
+
+
 def test_a_nano_gets_no_watchdog():
     source = example().replace("Serial.begin", "wdt_enable(WDTO_8S);\n  Serial.begin", 1).replace('#include "wiring.h"', '#include <avr/wdt.h>\n#include "wiring.h"', 1)
     assert rules(source) == [] and rules(source, board="arduino_nano") == [("fail", "watchdog_loop")]
