@@ -103,6 +103,8 @@ class Boards:
 
 
 class Table:
+    corners = None  # to look from, the one the page looks from first: `instructions.assembly_plan` sets them
+
     def __init__(self, record):
         self.record, self.map = record, Map(record)
         self.tests = board_bench.tests(record)
