@@ -5,7 +5,7 @@ UF2 format copied onto it becomes the board's program. The board then restarts b
 that vanishes is how it looks when it worked.
 
 - What was on the board is kept first: its files, and the program itself, where the loader hands it out. A
-  Pico's doesn't, and then the page says so before anybody presses the button (`loses` in board_kinds.py).
+  Pico's doesn't, and then the page says so before anybody presses the button (`loses` in board_book.py).
 - A loader older than 0.6.1 loses a file as big as today's CircuitPython (the maker's own notes say
   so), so the loader is updated first. One older than 0.4.0 can't update itself, and nurb says so.
 - The files come from their maker, over https, only when somebody has asked for this. nurb knows their

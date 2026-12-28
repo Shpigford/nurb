@@ -783,7 +783,7 @@ class Desk:
             if max(volts) - min(volts) > 0.3:
                 return {**out, "loose": None, "why": "jumps", "says": "It jumps now. Move the other wires one at a time too, so I can tell which one it is."}
             return {**out, "loose": None, "why": None, "says": "It stays steady. Move the next wire."}
-        found = board_bench.means(volts, held_low=it["pin"] in BOARDS.get(kind, {}).get("held_low", ()))
+        found = board_bench.means(volts, held_low=it["pin"].removeprefix("board.") in BOARDS.get(kind, {}).get("held_low", ()))
         if not found and step == "changed" and felt["first"]:
             found = board_bench.changed(felt["first"], volts)
         if step == "first":
