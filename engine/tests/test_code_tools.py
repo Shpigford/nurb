@@ -288,3 +288,23 @@ def test_a_program_not_written_yet_is_missing_and_no_fault(conn):
     BUILD(conn, design["id"])
     [told] = circuit.of_project(conn, project)
     assert told["programs"][0]["missing"] and not {row["rule"] for row in told["findings"]} & {"not_wired", "code_broken"}
+
+
+@pytest.mark.parametrize("lines, rule", [
+    ("b = digitalio.DigitalInOut(board.GP14)\nb.switch_to_input(digitalio.Pull.UP)", None),
+    ("b = digitalio.DigitalInOut(board.GP14)\nb.switch_to_input(digitalio.Pull.DOWN)", "pull_down"),
+    ("from digitalio import Pull\nb = digitalio.DigitalInOut(board.GP14)\nb.pull = Pull.DOWN", "pull_down"),
+    ("import keypad\nk = keypad.Keys((board.GP14,), value_when_pressed=False)", None), ("import keypad\nk = keypad.Keys((board.GP14,), False)", None),
+    ("import keypad\nk = keypad.Keys((board.GP14,), value_when_pressed=True)", "pull_down"), ("import keypad\nk = keypad.Keys((board.GP14,), True, pull=False)", None),
+    ("import keypad\nk = keypad.KeyMatrix((board.GP1,), (board.GP2,))", None), ("import keypad\nk = keypad.KeyMatrix((board.GP1,), (board.GP2,), columns_to_anodes=False)", "pull_down"),
+    ("import touchio\nt = touchio.TouchIn(board.GP14)", "pull_down"),
+    ("p = digitalio.DigitalInOut(board.GP15)\np.switch_to_output(True)\np.value = False\np.deinit()", None),
+    ("p = digitalio.DigitalInOut(board.GP15)\np.switch_to_output(True)\np.switch_to_input()", "lets_go"),
+    ("p = digitalio.DigitalInOut(board.GP15)\np.switch_to_output(True, digitalio.DriveMode.OPEN_DRAIN)", "lets_go"),
+    ("import pwmio\np = pwmio.PWMOut(board.GP15, frequency=20000)\np.duty_cycle = 0", None),
+])
+def test_a_pico_2_must_not_be_left_to_hold_a_pin_down_by_itself(lines, rule):
+    """Its first edition has a fault, E9, and nurb can't see which edition it is."""
+    fails = lambda board: [f["rule"] for f in programs.check("main", {"main": f"import board\nimport digitalio\n{lines}\n"}, None, board) if f["severity"] == "fail"]  # noqa: E731
+    assert fails("raspberry_pi_pico2") == fails("raspberry_pi_pico2_w") == ([rule] if rule else [])
+    assert fails("raspberry_pi_pico") == []

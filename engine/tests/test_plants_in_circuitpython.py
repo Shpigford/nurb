@@ -14,7 +14,7 @@ import subprocess
 
 import pytest
 
-from nurb import board_update, circuit, db, engine_run, folder, programs
+from nurb import board_finding, circuit, db, engine_run, folder, programs
 from nurb.board_listen import Listener
 
 INTERPRETER = os.environ.get("NURB_CIRCUITPYTHON")
@@ -80,7 +80,7 @@ def test_the_interpreter_is_the_version_nurb_puts_on_a_board():
     said = subprocess.run([INTERPRETER, "-c", "import sys; print('%d.%d.%d' % sys.implementation.version[:3], 16777217.0 == 16777216.0)"], capture_output=True, text=True).stdout.split()
     assert said[1] == "True"                                # and it counts as coarsely as a board
     for board in PLANTS.values():
-        assert f"{board}-en_US-{said[0]}.uf2" in json.dumps(board_update.FILES)
+        assert f"{board}-en_US-{said[0]}.uf2" in board_finding.BOARDS[board]["python"]["url"]
 
 
 def states(did):
@@ -93,7 +93,7 @@ def knows(did):
 
 def test_it_reads_the_programs_that_an_agent_takes_ready():
     """Their brain is the plants' own, and the one for a Pico without a screen is only there."""
-    for path in sorted((pathlib.Path(board_update.__file__).parent / "ready").rglob("*.py")):
+    for path in sorted(READY.rglob("*.py")):
         said = subprocess.run([INTERPRETER, "-c", f"compile(open({str(path)!r}).read(), 'x', 'exec')"], capture_output=True, text=True, timeout=30)
         assert said.returncode == 0 and "Error" not in said.stdout + said.stderr, (path.name, said.stdout, said.stderr)
 

@@ -912,7 +912,7 @@ WAYS_OUT = {
     "place_open": "Draw the real thing it goes on where it stands, in a few plain shapes with the name the person uses, so that Assemble can say and show it: obstacle(add_color(jar, \"#9cc3dc\", clear=True), \"Your cookie jar\"). The tape is between the two and touches both. The magnet of a door switch is a shown thing too, obstacle(..., \"Magnet of the door switch\"), on the part that moves. Ask the person when you don't know what it goes on. Then build again.",
     "board_loose": "Give it a seat in the printed piece: a post under each corner with a screw, slots its edges slide into, or four pins, and then something of the lid that reaches down to it, a millimeter away. Tape counts when it is drawn between the two. Then build again.",
     "list_lost": "Put it into the design, so that it has a step and stays on the list: made(Pos(...) * Cylinder(5, 3), \"bought\", \"Round magnet, 10 x 3 mm\") where it sits. Only when it really isn't needed: left_out(\"its name on the list\", \"the reason, for the person\") in the assembly, and say so in your last message too.",
-    "other_board": "Take a Pico, or a CLUE if they have one: known(\"pico\") or known(\"clue\").",
+    "other_board": "Take a Pico, or a CLUE or Pico 2 if they have one: known(\"pico\"), known(\"clue\") or known(\"pico_2\").",
 }
 NOTE = (
     "This is checked apart from the print: `passed` above says nothing about it. Fix every fail in the source, with another part "

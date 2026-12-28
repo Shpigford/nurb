@@ -90,9 +90,9 @@ class Desk:
 @pytest.fixture(autouse=True)
 def pretend_files(monkeypatch):
     monkeypatch.setattr(board_update, "SETTLES", 0.5)
-    known = board_update.FILES[CLUE]
+    known = board_update.BOARDS[CLUE]
     monkeypatch.setitem(known, "python", {**known["python"], "size": len(PYTHON), "sha256": hashlib.sha256(PYTHON).hexdigest(), "url": "http://x/python"})
-    monkeypatch.setitem(known, "loader", {**known["loader"], "size": len(LOADER), "sha256": hashlib.sha256(LOADER).hexdigest(), "url": "http://x/loader"})
+    monkeypatch.setitem(known, "loader_file", {**known["loader_file"], "size": len(LOADER), "sha256": hashlib.sha256(LOADER).hexdigest(), "url": "http://x/loader"})
     monkeypatch.setattr(board_update.urllib.request, "urlopen", lambda request, timeout: io.BytesIO({"python": PYTHON, "loader": LOADER}[request.full_url.rpartition("/")[2]]))
 
 
@@ -170,7 +170,7 @@ def test_a_drive_that_shows_up_late_is_waited_for_and_one_that_never_does_stops_
 
 
 def test_only_the_makers_own_file_is_taken(tmp_path, monkeypatch):
-    it = board_update.FILES[CLUE]["python"]
+    it = board_update.BOARDS[CLUE]["python"]
     assert board_update.fetch(it, tmp_path) == PYTHON
     monkeypatch.setattr(board_update.urllib.request, "urlopen", lambda *a, **k: pytest.fail("fetched twice"))
     assert board_update.fetch(it, tmp_path) == PYTHON
@@ -191,7 +191,7 @@ def test_only_the_makers_own_file_is_taken(tmp_path, monkeypatch):
 
 def test_a_board_nurb_has_no_file_for():
     with pytest.raises(Trouble) as wrong:
-        board_update.update("raspberry_pi_pico2", None, None, None, None)
+        board_update.update("a_board_nobody_knows", None, None, None, None)
     assert wrong.value.why == "unknown_board"
 
 
@@ -203,14 +203,15 @@ class PicoDesk:
 
     def __init__(self, tmp_path, monkeypatch, mode, version="9.2.1", knocks=True, kind=PICO):
         self.root, self.mode, self.version, self.knocks, self.kind = tmp_path, mode, version, knocks, kind
+        self.first = kind.removesuffix("_w")  # in its loader a Pico with a radio looks like one without
         self.drive = fill(tmp_path / "CIRCUITPY", version=version, board=kind, code="print('mine')") if mode == "python" else None
         self.boot, self.presses, self.said = tmp_path / "RPI-RP2", [], []
         self.board = Board(self.drive, board=kind) if self.drive else None
         if mode == "loader":
             self.enter()
         monkeypatch.setattr(board_update, "knock", lambda device: self.enter() if self.knocks else None)
-        for which in (PICO, "raspberry_pi_pico_w"):
-            known = board_update.FILES[which]
+        for which in (PICO, "raspberry_pi_pico_w", "raspberry_pi_pico2", "raspberry_pi_pico2_w"):
+            known = board_update.BOARDS[which]
             monkeypatch.setitem(known, "python", {**known["python"], "size": len(PYTHON), "sha256": hashlib.sha256(PYTHON).hexdigest(), "url": "http://x/python"})
 
     def enter(self):
@@ -223,12 +224,12 @@ class PicoDesk:
             assert new.read_bytes() == PYTHON
             new.unlink()
             self.mode, self.version = "python", "11.0.1"
-            self.drive = fill(self.root / "CIRCUITPY", version="11.0.1", board=PICO)
+            self.drive = fill(self.root / "CIRCUITPY", version="11.0.1", board=self.first)
         if self.mode == "loader":
-            return Found("loader", Port("", (0x2E8A, 3), ""), PICO, str(self.boot), False, (3, 0, 0))
+            return Found("loader", Port("", board_update.BOARDS[self.first]["loader"], ""), self.first, str(self.boot), False, (3, 0, 0))
         if self.mode == "other":
-            return Found("other", Port("A", (0x2E8A, 5), UID), PICO)
-        return Found("python", Port("P", (0x239A, 0x80F4), UID), self.kind, str(self.drive), False, tuple(map(int, self.version.split("."))))
+            return Found("other", Port("A", board_update.BOARDS[self.first]["sketch"][0], UID), self.first)
+        return Found("python", Port("P", board_update.BOARDS[self.kind]["runs"], UID), self.kind, str(self.drive), False, tuple(map(int, self.version.split("."))))
 
     def say(self, words, press=None, done=None):
         self.said.append(done)
@@ -240,8 +241,9 @@ class PicoDesk:
         return board_update.update(self.kind, self.look, lambda port: self.board.wire(), self.root / "kept", self.root / "files", self.say, seconds=2, patience=2)
 
 
-def test_a_new_pico_needs_nothing_but_the_cable(tmp_path, monkeypatch):
-    it = PicoDesk(tmp_path, monkeypatch, "loader")
+@pytest.mark.parametrize("kind", [PICO, "raspberry_pi_pico2"])
+def test_a_new_pico_needs_nothing_but_the_cable(tmp_path, monkeypatch, kind):
+    it = PicoDesk(tmp_path, monkeypatch, "loader", kind=kind)
     found, kept = it.update()
     assert found.version == (11, 0, 1) and kept == 0 and it.presses == []
 

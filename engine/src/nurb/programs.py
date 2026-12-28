@@ -315,6 +315,28 @@ def _dog_waits(tree):
     ), default=0)
 
 
+def _pulls_down(tree):
+    """The first line that asks the chip itself to hold a pin at 0 V, or None. A matrix of keys does it with one of its two ways
+    round, and a touch pad with nothing said."""
+    lines = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Attribute) and n.attr == "DOWN" and "Pull" in {getattr(n.value, "id", None), getattr(n.value, "attr", None)}:
+            lines.append(n.lineno)
+        if isinstance(n, ast.Call):
+            called, says = getattr(n.func, "attr", getattr(n.func, "id", None)), {k.arg: getattr(k.value, "value", None) for k in n.keywords}
+            pressed = says.get("value_when_pressed", getattr(n.args[1], "value", None) if len(n.args) > 1 else None)
+            if called == "Keys" and pressed is True and says.get("pull") is not False or called == "KeyMatrix" and says.get("columns_to_anodes") is False or called == "TouchIn":
+                lines.append(n.lineno)
+    return min(lines, default=None)
+
+
+def _lets_go(tree):
+    """The first line that lets go of a pin while it is an output, or None: OPEN_DRAIN, or an input made of one that was an output."""
+    calls = [(ast.unparse(n.func.value), n.func.attr, n.lineno) for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+    out = {pin for pin, does, _ in calls if does == "switch_to_output"}
+    return min([line for pin, does, line in calls if does == "switch_to_input" and pin in out] + [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "OPEN_DRAIN"], default=None)
+
+
 def check(name, code, signals=None, board=None):
     """What is wrong with a program, by its text alone: no shape is built and nothing runs. It finds mistakes, and is
     no wall against somebody who hides something: that wall is the person's yes (see consent.py).
@@ -324,7 +346,8 @@ def check(name, code, signals=None, board=None):
     the kind of that board, as `runs` says it: boards differ in what their watchdog can do."""
     from .board_finding import BOARDS, called
 
-    can = BOARDS.get(board, {}).get("watchdog")
+    kind = BOARDS.get(board, {})
+    can, most = kind.get("watchdog"), kind.get("dog_most")
     found, used, every, own = [], set(), False, set()
 
     def say(severity, rule, plain):
@@ -360,8 +383,12 @@ def check(name, code, signals=None, board=None):
             say("fail", "watchdog_reset", f"{one}.py uses a watchdog that can't be switched off on a {called(board)}. Use RAISE.")
         if can == "RESET" and "RAISE" in modes:
             say("fail", "watchdog_raise", f"{one}.py uses the watchdog mode RAISE, and a {called(board)} doesn't have it, so the program would stop there. Use RESET.")
-        if can == "RESET" and _dog_waits(tree) > 8:
-            say("fail", "watchdog_long", f"{one}.py sets a watchdog to more than 8 seconds, and a {called(board)} takes 8 at most.")
+        if most and _dog_waits(tree) > most:
+            say("fail", "watchdog_long", f"{one}.py sets a watchdog to more than {most} seconds, and a {called(board)} takes {most} at most.")
+        if kind.get("sticks") and (line := _pulls_down(tree)):
+            say("fail", "pull_down", f"Line {line} of {one}.py has the {called(board)} hold a pin at 0 V by itself, and some of them can't: the pin stays up. Wire a button between its pin and GND and use Pull.UP.")
+        if kind.get("sticks") and (line := _lets_go(tree)):
+            say("fail", "lets_go", f"Line {line} of {one}.py lets go of a pin that was an output. On some {called(board)}s it can stay on then, and a motor with it. Set it to False and leave it an output.")
         own |= {
             n.attr for n in ast.walk(tree)
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "board" and re.fullmatch(r"(P|D|A|GP|IO)\d+", n.attr)

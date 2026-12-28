@@ -44,18 +44,6 @@ MOST_RUNS = 5000  # of one motor
 PAGE, SAVING, ADDING = 4096, 0.08, 0.002  # what a board erases at once, the seconds in which it does and writes it again, and those to write where nothing is
 THINKS = 0.02, 2e-5  # seconds of the computer's time a program may use while a motor runs, and more for each thing it does
 
-# {board: ({another name: the pin it is}, the pins that measure)}, from each board's pins.c.
-_CLUE = {**{f"D{n}": f"P{n}" for n in range(21)}, "RX": "P0", "TX": "P1", "A2": "P0", "A3": "P1", "A4": "P2", "A5": "P3", "A6": "P4", "A7": "P10", "A0": "P12", "A1": "P16",
-         "BUTTON_A": "P5", "BUTTON_B": "P11", "SCK": "P13", "MISO": "P14", "MOSI": "P15", "L": "P17", "LED": "P17", "NEOPIXEL": "P18", "SCL": "P19", "SDA": "P20"}
-_PICO = {"GP26_A0": "GP26", "A0": "GP26", "GP27_A1": "GP27", "A1": "GP27", "GP28_A2": "GP28", "A2": "GP28", "A3": "GP29", "VOLTAGE_MONITOR": "GP29"}
-BOARDS = {
-    "clue_nrf52840_express": (
-        {**_CLUE, **{f"P{n}": f"P{n}" for n in range(21)}, **{n: n for n in ("SPEAKER", "WHITE_LEDS", "MICROPHONE_CLOCK", "MICROPHONE_DATA", "PROXIMITY_LIGHT_INTERRUPT", "ACCELEROMETER_GYRO_INTERRUPT")}},
-        {"P0", "P1", "P2", "P3", "P4", "P10", "P12", "P16"}),
-    "raspberry_pi_pico": ({**_PICO, "LED": "GP25", "SMPS_MODE": "GP23", "VBUS_SENSE": "GP24", **{f"GP{n}": f"GP{n}" for n in range(29)}}, {"GP26", "GP27", "GP28", "GP29"}),
-    "raspberry_pi_pico_w": ({**_PICO, "LED": "LED", "SMPS_MODE": "SMPS_MODE", "VBUS_SENSE": "VBUS_SENSE", **{f"GP{n}": f"GP{n}" for n in range(29) if n not in (23, 24, 25)}}, {"GP26", "GP27", "GP28", "GP29"}),
-}
-
 
 class _End(BaseException):
     """What the program can't catch for good: once it is there, everything it touches raises it again."""
@@ -94,7 +82,7 @@ class World:
     def __init__(self, job):
         self.job, self.t, self.booted, self.dead = job, 0.0, 0.0, None
         self.end = job["days"] * DAY
-        self.nvm = bytearray(b"\xff" * PAGE * (2 if job["board"].startswith("clue") else 1))
+        self.nvm = bytearray(b"\xff" * PAGE * job["pages"])
         self.invalid, self.hung = "", False
         self.motors = {name: {"on": False, "since": 0.0, "runs": [], "ml": ml, "by": set(), "used": (0.0, 0)} for name, ml in job["motors"].items()}
         self.taken = set()  # pins somebody holds
@@ -373,7 +361,7 @@ class Screen(Quiet):
 def board_modules(w):
     """{name: module} as a freshly started board has them."""
     job = w.job
-    names, measures = BOARDS[job["board"]]
+    names, measures = job["names"], job["measures"]
     pins = {names[name]: does for name, does in job["pins"].items()}
     chip = "RESET" if job["watchdog"] == "RESET" else "RAISE"
 
@@ -413,7 +401,7 @@ def board_modules(w):
 
         def switch_to_input(self, pull=None):
             self._there()
-            if self._out:
+            if self._out and not (job["sticks"] and self._on):  # there the pin may stay up by itself, so the motor goes on
                 w.drive(self._pin, False)
             self._out, self.pull = False, pull
 
@@ -522,7 +510,7 @@ def board_modules(w):
         def scan(self):
             self._ready()
             w.pass_time(0.02)
-            if self._pins[0].name == "I2C" and job["board"].startswith("clue"):
+            if self._pins[0].name == "I2C" and job["own_cable"]:
                 cant("looks for the sensors on the board itself")
             return sorted(self._chips) if w.wire else []
 
@@ -530,7 +518,7 @@ def board_modules(w):
             self._ready()
             w.alive()
             w.pass_time(self._lines)
-            if self._pins[0].name == "I2C" and address not in self._chips and job["board"].startswith("clue"):
+            if self._pins[0].name == "I2C" and address not in self._chips and job["own_cable"]:
                 cant("talks to a sensor on the board itself")
             if address not in self._chips or not w.wire and "water" in self._chips[address]:
                 raise OSError(errno.ENODEV, "No such device")
@@ -608,7 +596,7 @@ def board_modules(w):
             if not where:
                 return
             # The Pico's erases nothing to write where nothing is. The CLUE's always erases the page, and only that one.
-            adds = job["board"].startswith("raspberry_pi_pico") and all(w.nvm[n] == 255 for n in where)
+            adds = job["adds"] and all(w.nvm[n] == 255 for n in where)
             for page in range(where[0] // PAGE * PAGE, where[-1] + 1, PAGE):
                 long, whole = ADDING if adds else SAVING, after[page:page + PAGE]
                 if w.cut_when_saving is not None:
@@ -636,8 +624,8 @@ def board_modules(w):
         def timeout(self, seconds):
             if not seconds * 1000 >= 1:
                 raise ValueError("Invalid timeout")
-            if chip == "RESET" and seconds > 8:
-                raise ValueError("timeout must be <= 8")
+            if job["dog_most"] and seconds > job["dog_most"]:
+                raise ValueError(f"timeout must be <= {job['dog_most']}")
             if chip == "RAISE" and w.dog_mode == "RESET":
                 raise RuntimeError("timeout cannot be changed once mode is set to RESET")
             w.dog_timeout = float(seconds)

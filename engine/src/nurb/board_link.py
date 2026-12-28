@@ -416,7 +416,7 @@ class Desk:
             if board.mode == "python" and not board.drive and not board.closed:
                 board_finding.mount_by_hand(board.uid)
         if not found:
-            board_finding.mount_by_hand("RPI_RP2")
+            board_finding.mount_loaders()
         has, theirs = {}, {}
         for board in found:
             if board.mode == "python" and board.drive:
@@ -641,7 +641,7 @@ class Desk:
         def look():
             mine = [f for f in self.find() if fits(kind, f.board) or same_loader(kind, f)]
             if not mine:
-                board_finding.mount_by_hand("RPI_RP2")  # nobody else looks for its drive while nurb is at work
+                board_finding.mount_loaders()  # nobody else looks for its drive while nurb is at work
             if len(mine) > 1:
                 raise Trouble("two_boards", f"Two {board_finding.called(kind)}s are plugged in. Unplug the one you don't mean.")
             return mine[0] if mine else None

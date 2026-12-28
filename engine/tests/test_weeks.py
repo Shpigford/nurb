@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from nurb import board_finding, circuit, consent, crew, db, folder, mcp_server, pages, programs, week_run, weeks
+from nurb import board_finding, circuit, consent, crew, db, folder, mcp_server, pages, programs, weeks
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 CODE = {path.stem: path.read_text(encoding="utf-8") for path in (PLANT / "code").glob("*.py")}
@@ -23,7 +23,7 @@ def job(source, case="dry", days=1, board="clue_nrf52840_express", **more):
     files = source if isinstance(source, dict) else {"main_one": source}
     return {
         "case": case, "days": days, "files": {**files, "wiring": f"import board\nPUMP = board.{pump}\nSOIL = board.{soil}\n"}, "main": next(iter(files)),
-        "board": board, "watchdog": board_finding.BOARDS[board]["watchdog"], "motors": {"pump": 20}, "buttons": ["P5", "P11"] if board.startswith("clue") else [], "chips": {},
+        "board": board, **weeks.of_board(board), "motors": {"pump": 20}, "buttons": ["P5", "P11"] if board.startswith("clue") else [], "chips": {},
         "pins": {pump: {"switches": ["pump"]}, soil: {"water": {"dry": 2.6, "wet": 1.2}, "held_low": True}}, **more,
     }
 
@@ -77,6 +77,14 @@ def test_a_watchdog_that_restarts_stays_on_after_an_error():
 def test_a_pico_has_only_the_other_mode():
     said = ran("dog.timeout = 8\ndog.mode = watchdog.WatchDogMode.RAISE", board="raspberry_pi_pico")
     assert "NotImplementedError" in said["stops"][0][2]
+
+
+def test_on_a_pico_2_a_motor_goes_on_when_its_pin_is_only_let_go():
+    source = "pump.value = True\ntime.sleep(1)\npump.switch_to_input()\ntime.sleep(600)\npump.deinit()"
+    assert pump(ran(source, board="raspberry_pi_pico"))["longest"] == pytest.approx(1, abs=0.05)
+    for way in (source, source.replace("pump.switch_to_input()", "pump.direction = digitalio.Direction.INPUT")):
+        assert pump(ran(way, board="raspberry_pi_pico2"))["longest"] == pytest.approx(601, abs=0.05)
+    assert pump(ran("pump.value = True\ntime.sleep(1)\npump.deinit()\ntime.sleep(600)", board="raspberry_pi_pico2"))["longest"] == pytest.approx(1, abs=0.05)
 
 
 def test_a_power_cut_while_saving_loses_what_was_saved():
@@ -367,7 +375,7 @@ def test_what_is_on_the_plants_pins():
     job, cases = weeks.plan(record(), "clue")
     assert cases == ["dry", "wire", "fallen", "empty", "refilled", "power", "buttons"]
     assert job["pins"]["P1"] == {"held_low": True, "water": {"dry": 2.6, "wet": 1.2}} and job["pins"]["P2"]["switches"] == ["pump"]
-    assert job["motors"] == {"pump": 20} and job["buttons"] == ["P11", "P5"] and job["board"] in week_run.BOARDS
+    assert job["motors"] == {"pump": 20} and job["buttons"] == ["P11", "P5"] and job["board"] in board_finding.BOARDS
 
 
 def save(conn, project_id, name, source, tool="save_code", **more):
