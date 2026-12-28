@@ -1559,9 +1559,9 @@ def _points(corners):
 
 
 def _centered(model, copy):
-    """The same model, every piece in several colors about its own middle. A slicer sets what it finds
-    no room for beside its plates, but by the piece's origin, and from one far off the middle the
-    piece can lie on a plate after all, on top of the rest."""
+    """The same model, far off the bed and every piece in several colors about its own middle. What it
+    finds no room for, OrcaSlicer leaves where it was. Bambu Studio sets it beside its plates, but by
+    the piece's origin. Either way it could lie on a plate after all, on top of the rest."""
     def change(name, data):
         if not name.endswith(".model"):
             return data
@@ -1587,7 +1587,11 @@ def _centered(model, copy):
             return re.sub(r"<component\b[^>]*>", lambda one: step(one[0], (-middle[0], -middle[1])), found[0]) if middle else found[0]
 
         said = re.sub(r'<object\b[^>]*?\bid="(\d+)"[^>]*>.*?</object>', whole, said, flags=re.S)
-        return _ITEM.sub(lambda item: step(item[0], middles.get(re.search(r'objectid="(\d+)"', item[0])[1], (0, 0))), said).encode()
+        def away(item):
+            x, y = middles.get(re.search(r'objectid="(\d+)"', item[0])[1], (0, 0))
+            return step(item[0], (x - AFAR, y))
+
+        return _ITEM.sub(away, said).encode()
 
     shutil.copyfile(model, copy)
     _rewrite(copy, change)
@@ -1609,6 +1613,7 @@ def _change(project, settings):
     _rewrite(project, lambda name, data: json.dumps({**json.loads(data), **settings}, indent=4).encode() if name == PROJECT else data)
 
 
+AFAR = 20_000.0
 PROJECT, MODEL, PARTS = "Metadata/project_settings.config", "3D/3dmodel.model", "Metadata/model_settings.config"
 _ITEM = re.compile(r'<item\b[^>]*>')
 
@@ -1645,9 +1650,10 @@ def _objects(project):
     with zipfile.ZipFile(project) as held:
         said = held.read(PARTS).decode()
     out = {}
-    for name, own in re.findall(r'<object id="(\d+)">(.*?)</object>', said, re.S):
+    for name, own in re.findall(r'<object id="(\d+)"[^>]*>(.*?)</object>', said, re.S):
         source = re.search(r'key="source_object_id" value="(\d+)"', own)
-        used = {hit[1] for part in re.findall(r"<part\b.*?</part>", own, re.S) if (hit := re.search(r'key="extruder" value="(\d+)"', part))}
+        # A part that names no filament prints in its object's.
+        used = {(re.search(r'key="extruder" value="(\d+)"', part) or re.search(r'key="extruder" value="(\d+)"', own) or "11")[1] for part in re.findall(r"<part\b.*?</part>", own, re.S)}
         out[name] = source and source[1], len(used)
     return out
 
@@ -1668,7 +1674,7 @@ def _own_plates(project, whole, left, machine):
     plates, items, there = _on_plates(project), _items(project), _on_plates(whole)
     lies, sources = _items(whole), _objects(project)
     same = {source: name for name, (source, _) in _objects(whole).items() if source}
-    left = [(name, twin) for name in left if (twin := same.get(sources[name][0])) and any(twin in plate for plate in there)]
+    left = [(name, twin) for name in left if (twin := same.get(sources.get(name, (None, 0))[0])) and any(twin in plate for plate in there)]
     count, extra = len(plates) + len(left), []
     for n, plate in enumerate(plates):
         for name in plate:

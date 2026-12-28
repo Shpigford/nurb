@@ -15,6 +15,7 @@ import math
 # How far a printed tower came out past the estimate: up to half a line at its front left corner, 2.8 at the others.
 NEAR = 1.0
 FAR = 3.0
+RAMMED = 4.0  # and this much more where OrcaSlicer's own kind of tower also takes what each tool head pushes out
 CLEAR = 6.0  # between the tower's brim and the next part, which may have a 5 mm brim of its own
 
 # The settings the size depends on, and what a slicer takes when a preset doesn't say.
@@ -22,7 +23,7 @@ READS = {
     "layer_height": 0.2, "initial_layer_print_height": 0.2, "prime_tower_width": 60.0, "prime_tower_brim_width": 3.0,
     "prime_tower_infill_gap": 150.0, "wipe_tower_extra_spacing": 100.0, "filament_change_length": 10.0,
 }
-FLUSH = 280.0  # in mm3, for one change of filament where a slicer purges all of it into the tower
+FLUSH = 190.0  # in mm3, for one change of filament where a slicer purges all of it into the tower: 125 to 185 were printed
 
 
 def _numbers(value):
@@ -88,7 +89,7 @@ def size(facts, filaments, height):
     brim = facts["prime_tower_brim_width"]
     if brim < 0:
         brim = min(height / 100, 1) * 8
-    foot, far = brim + NEAR, brim + FAR
+    foot, far = brim + NEAR, brim + FAR + (0 if facts["bambu"] else RAMMED)
     # Nothing stands behind it or to its left, so the parts are kept off on the other two sides.
     return foot + wide + far + CLEAR, CLEAR + foot + deep + far, foot, CLEAR + foot
 

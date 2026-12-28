@@ -40,6 +40,16 @@ def test_the_place_is_as_big_as_the_tower_a_slicer_prints(facts, colors, height,
     assert wide == deep and printed + tower.CLEAR <= wide <= printed + tower.CLEAR + 9
 
 
+@pytest.mark.parametrize("volume, spread, brim, wall, colors, printed", [
+    (45, 100, 5, "rib", 2, 36.8), (45, 100, 5, "rib", 4, 49.3),  # Snapmaker U1
+    (40, 120, 5, "cone", 4, 42.5), (45, 100, 3, "rib", 4, 38.9),  # Flashforge Creator 5, Elegoo Centauri Carbon 2
+])
+def test_the_place_holds_the_tower_of_other_makers(volume, spread, brim, wall, colors, printed):
+    said = {"enable_prime_tower": "1", "prime_tower_width": "28", "prime_volume": str(volume), "wipe_tower_extra_spacing": f"{spread}%", "prime_tower_brim_width": str(brim), "wipe_tower_wall_type": wall}
+    _, deep, *_ = tower.size(tower.facts({"nozzle_diameter": ["0.4"] * 4}, said, []), colors, 8)
+    assert deep >= printed + tower.CLEAR
+
+
 def test_one_color_and_a_printer_without_a_tower_give_nothing_away():
     assert tower.size(bambu(), 1, 50) is None
     for process in ({"enable_prime_tower": "0"}, {}, {"enable_prime_tower": "1", "spiral_mode": "1"}):
@@ -82,6 +92,17 @@ def test_plates_in_one_color_are_laid_as_they_were():
     for split in (True, False):
         before, after = (builder.plates(boxes(9, 30), (100, 100, 100), split=split, front=10, **ways) for ways in ({}, {"purging": lambda solids: None}))
         assert [lies(p) for p in before] == [lies(p) for p in after]
+
+
+@pytest.mark.parametrize("said, seen", [
+    # Bambu Studio names every part's filament, OrcaSlicer only the object's when they are the same.
+    ('<object id="4"><metadata key="extruder" value="1"/><part id="1" subtype="normal_part"><metadata key="source_object_id" value="7"/><metadata key="extruder" value="1"/></part><part id="2" subtype="normal_part"><metadata key="extruder" value="2"/></part></object>', ("7", 2)),
+    ('<object id="4" auto_drop="1"><metadata key="extruder" value="1"/><part id="5" subtype="normal_part"><metadata key="source_object_id" value="9"/></part></object>', ("9", 1)),
+])
+def test_both_slicers_say_which_piece_it_is_and_its_filaments(tmp_path, said, seen):
+    with zipfile.ZipFile(tmp_path / "x.3mf", "w") as made:
+        made.writestr(slicing.PARTS, f"<config>{said}</config>")
+    assert slicing._objects(tmp_path / "x.3mf") == {"4": seen}
 
 
 def test_a_solid_is_measured_once_however_many_share_its_plates():
