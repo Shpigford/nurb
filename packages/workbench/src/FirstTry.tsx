@@ -320,7 +320,7 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
           // Copying, somebody else's code and whatever is wrong with a board look here as they do for every board.
           if (working || !board || !HERE.includes(board.state) || board.blocked || (again && board.ask) || (again && (board.last || board.trouble))) {
             // Somebody else's code isn't what goes on here, so nobody is asked about it yet.
-            const now = desk && { ...desk, board: again || !board ? board : { ...board, ask: undefined, hash: undefined }, putting: !!working, put: again ? desk.put : () => void test() }
+            const now = desk && { ...desk, board: again ? desk.board : { ...desk.board, ask: undefined, hash: undefined }, putting: !!working, put: again ? desk.put : () => void test() }
             // What the pretend room said is about its own code, and this is nurb's test.
             const about = again ? circuit : { ...circuit, programs: circuit.programs.map((one) => ({ ...one, week: undefined })) }
             return shown(<CodeStep desk={now} circuit={about} projectId={projectId} onShowFolder={onShowFolder} />, <CodeButton ref={button} desk={now} circuit={circuit} onNext={() => go({ is: "out" })} onFix={onAsk} />)
