@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { fetchBoard, restBoard, testWire, updateBoard, type BoardState, type WireCheck } from "./api"
+import { fetchBoard, restBoard, stillBusy, testWire, updateBoard, type BoardState, type WireCheck } from "./api"
 import { codeScreen } from "./board"
 
 /** How often to ask for the board, and how long until somebody without one can go on. */
@@ -22,8 +22,8 @@ export interface Checking {
   readings: number[]
   /** It felt the difference, or a person heard it, or the cable is out: the next step may come. */
   done: boolean
-  /** Nobody is trapped: without a board to be seen, they go on after a while. */
-  skip: boolean
+  /** Nobody is trapped: without a board to be seen, or when a test comes to nothing, there are ways on. */
+  stuck: boolean
   /** A fault with wires to look at. */
   fault: boolean
   /** The board is there, so a motor can run. */
@@ -106,7 +106,7 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
           if (now.readings) setReadings((all) => [...all, ...now.readings!].slice(-MOST))
           if (now.test === "pressed") {
             if (now.why === "works") return setFound("works")
-            setSaid(now.says)
+            setSaid(curly(now.says))
           } else if (now.why === "jumps") {
             // One jump is the hand that dips it. What it felt in air stays what it is compared with.
             if (++jumps > 1) setFound("jumps")
@@ -126,7 +126,7 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
           }
         } catch (failure) {
           if (!live) return
-          setSaid(failure instanceof Error ? failure.message : "The board did not answer.")
+          if (!stillBusy(failure)) setSaid(failure instanceof Error ? curly(failure.message) : "The board did not answer.")
           await pause(ASK)
         }
         await pause(BREATH)
@@ -153,7 +153,7 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
   if (!check) return null
   const { states, looks } = check
   const at = (look: (typeof looks)[number]) => Math.max(0, looks.indexOf(look))
-  const common = { readings, skip: false, fault: false, here }
+  const common = { readings, stuck: false, fault: false, here }
   if (check.test === "unplug") {
     const out = board !== null && !here
     return { ...common, look: at(out ? "out" : "in"), line: out ? states.out : late ? states.waited : states.in, done: out || late }
@@ -161,16 +161,16 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
   if (fresh) {
     const { big, small } = codeScreen(board, updating)
     const line: [string, string] = refused && !updating ? ["The update didn’t work.", curly(refused)] : [big, small]
-    return { ...common, look: at("in"), line, done: false, ...(updating ? {} : { update: () => void update() }) }
+    return { ...common, look: at("in"), line, done: false, stuck: refused !== null && !updating, ...(updating ? {} : { update: () => void update() }) }
   }
   const away: [string, string] = [states.no_board[0], late && board ? curly(board.says) : states.no_board[1]]
   if (check.test === "nudge" || check.test === "turn") {
     // A program that a motor test stopped has to start again too. A servo stays held: see `useServo`.
     if (here && check.test === "nudge") tested.current = true
-    return { ...common, look: at("in"), line: here ? states.ready : away, done: false, skip: !here && late }
+    return { ...common, look: at("in"), line: here ? states.ready : away, done: false, stuck: !here && late }
   }
   if (found === "works") return { ...common, look: at("water") || at("in"), line: states.works, done: true }
-  if (!here) return { ...common, look: at("out"), line: away, done: false, skip: late }
+  if (!here) return { ...common, look: at("out"), line: away, done: false, stuck: late }
   const line = (found && states[found]) || (check.test === "pressed" ? states.ready : [board.says, ""] as [string, string])
-  return { ...common, look: at("in"), line: said ? [line[0], said] : line, done: false, fault: found === "zero" || found === "plus" }
+  return { ...common, look: at("in"), line: said ? [line[0], said] : line, done: false, stuck: said !== null || (found !== null && found !== "first"), fault: found === "zero" || found === "plus" }
 }

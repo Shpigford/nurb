@@ -300,7 +300,10 @@ class Table:
         pictures = [(Checked(self, n, it["test"] if wet else "plain", state, small, magnet), None, "") for state in states]
         return {"text": said["text"], "more": said["more"] + self._which(), "pictures": pictures, "printed": pictures[-1:],
                 "on_paper": f"Plug the {wiring_words.thing(self.map, it['device'])} into your computer and open this step in nurb: it tells you what to do, and when it is right.",
-                "check": {"test": it["test"], "wire": test, "states": said["states"], "looks": states, **{k: said[k] for k in ("wet", "run", "wires") if said.get(k)}}}
+                "check": {"test": it["test"], "wire": test, "states": said["states"], "looks": states, **{k: said[k] for k in ("wet", "run", "wires") if said.get(k)},
+                          # Where to look when nothing comes: the steps that put it in.
+                          "part": [k for k in board_bench.joins_of(self.record, thing) if k not in self.map.cords],
+                          **({"harmless": True} if it["test"] != "nudge" and not board_bench.drives(self.record) else {})}}
 
     def _unplug(self, last, n):
         said = wiring_words.unplug(self.map, n)
