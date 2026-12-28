@@ -12,11 +12,11 @@ use super::book::{hex, Alerts};
 use super::channel::{Say, CHUNK};
 
 pub const PROTO: u32 = 1;
-pub const OPS: [&str; 30] = [
+pub const OPS: [&str; 32] = [
     "pair", "hello", "library.list", "printers.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
     "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "chat.size", "photo.begin", "photo.put",
     "alerts.set", "part.open", "part.file", "part.review", "part.link", "part.unlink", "scan.begin", "scan.put", "file.begin",
-    "file.put", "http", "ws.open",
+    "file.put", "things.list", "things.answer", "http", "ws.open",
 ];
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -100,6 +100,11 @@ pub enum Op {
         #[serde(default)]
         env: String,
     },
+    #[serde(rename = "things.list")]
+    Things {},
+    /// What the person said to one of them, once the relay has it.
+    #[serde(rename = "things.answer")]
+    AnswerThing { thing: Id, list: Id, yes: bool },
     #[serde(rename = "part.open")]
     OpenPart { part: Id },
     #[serde(rename = "part.file")]

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- Cleartext only so a debug build can use a relay on this computer, through adb reverse. -->
+    <application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic">
+        <receiver android:name=".TestAlerts" android:exported="true" android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

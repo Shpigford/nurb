@@ -110,8 +110,8 @@ def test_what_the_boards_python_cannot_read(line, fine):
 
 
 @pytest.mark.parametrize("line, lacks", [
-    ("from adafruit_clue import clue", "adafruit_clue"), ("import neopixel", "neopixel"), ("import adafruit_display_text.label", "adafruit_display_text"),
-    ("import dataclasses", "dataclasses"), ("from itertools import chain", "itertools"), ("import asyncio", "asyncio"), ("import helper", "helper"), ("import machine", "machine"),
+    ("from adafruit_clue import clue", None), ("import neopixel", None), ("import adafruit_display_text.label", None), ("import adafruit_bme999", "adafruit_bme999"),
+    ("import dataclasses", "dataclasses"), ("from itertools import chain", "itertools"), ("import asyncio", None), ("import helper", "helper"), ("import machine", "machine"),
     ("import time, board, displayio, vectorio, terminalio, analogio, pwmio, watchdog, microcontroller", None), ("import json, math, random, re, struct, os, sys", None), ("from micropython import const", None),
     ("from adafruit_bus_device.i2c_device import I2CDevice", None), ("import adafruit_pixelbuf, neopixel_write", None), ("import wiring", None), ("import mine", None),
 ])

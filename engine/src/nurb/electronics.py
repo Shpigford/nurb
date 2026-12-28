@@ -123,7 +123,7 @@ class Component:
     record: dict
 
 
-def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), feels=None, pumps=None, face=None, comes_with=()):
+def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs_like=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), feels=None, pumps=None, face=None, comes_with=()):
     """What one thing to buy is: its pins, their limits, and who says so.
 
     name: what to ask for in the shop.
@@ -134,6 +134,7 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     one_of: needs of which one is enough, like [("USB", "BAT")].
     own: mA it draws for itself, like a board with its screen on.
     runs: the board, when code goes on it, like "clue_nrf52840_express".
+    runs_like: instead of runs, for a board nurb's book doesn't have: the id of the one there whose program runs on it too.
     motor: True for anything with a coil: a motor, a pump, a relay without a board, a solenoid.
     always: True for a motor that runs whenever there is power, like a fan.
     diode: True for a driver that has the diode a motor needs.
@@ -154,6 +155,8 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     if not isinstance(pins, dict) or not pins or not all(isinstance(p, str) and p.strip() and isinstance(it, Pin) for p, it in pins.items()):
         raise ValueError(f'{name} needs its pins, like pins={{"VCC": need(3.3), "GND": ground()}}')
     sources, proven = ([tuple(one) if isinstance(one, (tuple, list)) else (one,) for one in given or ()] for given in (sources, proven))
+    if runs and runs_like:
+        raise ValueError(f"{name}: say runs for a board of nurb's book, or runs_like for one that only runs the same program")
     linked = lambda rows, most=2: all(2 <= len(one) <= most and all(isinstance(s, str) and s.strip() for s in one) and circuit.link_ok(one[1]) for one in rows)  # noqa: E731
     if not linked(proven):
         raise ValueError(f'{name}: proven names the motor and where its maker says so, like proven=[("Submersible pump, 3 V", "https://...")]')
@@ -207,7 +210,7 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
             raise ValueError(f"{name}: one_of names needs, the pins its power can come in by")
     if either:
         record["either"] = groups(either, "either")
-    record.update({k: v for k, v in (("runs", runs), ("motor", bool(motor)), ("always", bool(always)), ("diode", bool(diode)), ("isolated", bool(isolated)), ("proven", [list(one) for one in proven]), ("comes_with", [list(one) for one in comes_with])) if v})
+    record.update({k: v for k, v in (("runs", runs or runs_like), ("like", bool(runs_like)), ("motor", bool(motor)), ("always", bool(always)), ("diode", bool(diode)), ("isolated", bool(isolated)), ("proven", [list(one) for one in proven]), ("comes_with", [list(one) for one in comes_with])) if v})
     if feels is not None and not (isinstance(feels, (tuple, list)) and len(feels) == 3 and feels[0] == "water" and all(type(v) in (int, float) and 0 <= v <= 65535 for v in feels[1:]) and feels[1] != feels[2]):
         raise ValueError(f'{name}: feels is ("water", what it gives in air, what it gives in water), like ("water", 2.6, 1.2), not {feels!r}')
     if pumps is not None and not (type(pumps) in (int, float) and 0 < pumps <= 1000):

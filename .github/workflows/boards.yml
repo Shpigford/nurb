@@ -14,27 +14,33 @@ on:
       - "engine/src/nurb/board_listen.py"
       - "engine/src/nurb/board_copy.py"
       - "engine/src/nurb/board_serial.py"
+      - "engine/src/nurb/board_drivers.py"
       - "engine/src/nurb/board_book.py"
       - "engine/src/nurb/board_data/**"
       - "engine/tests/on_a_board.py"
       - "engine/tests/test_board_serial.py"
+      - "engine/tests/test_board_drivers.py"
       - "engine/tests/test_plants_in_circuitpython.py"
       - "engine/tests/parts_on_a_board.py"
       - "engine/tests/test_ready_parts.py"
       - ".github/workflows/boards.yml"
   pull_request:
+    types: [opened, reopened, synchronize, closed]
     paths: *paths
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
+# ref of a merged pull request is main.
 concurrency:
-  group: boards-${{ github.ref }}
-  cancel-in-progress: true
+  group: boards-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plants:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -75,7 +81,7 @@ jobs:
       - run: uv sync --locked --all-extras --dev
         working-directory: engine
 
-      - run: uv run pytest -q -n 2 --dist loadscope tests/test_plants_in_circuitpython.py tests/test_ready_parts.py tests/test_board_serial.py
+      - run: uv run pytest -q -n 2 --dist loadscope tests/test_plants_in_circuitpython.py tests/test_ready_parts.py tests/test_board_serial.py tests/test_board_drivers.py
         working-directory: engine
         env:
           PYTHONUTF8: "1"
