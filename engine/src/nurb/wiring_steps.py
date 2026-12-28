@@ -298,7 +298,7 @@ class Table:
             join, wires = self.record["joins"][n - 1], self.map.wires.get(n, ())
             return {**join, "pairs": [[list(wires[0].tail), list(wires[0].head)]]} if join["kind"] == "wire" and len(wires) == 1 and circuit.soldered(self.record, join) else join
 
-        small = Map({"devices": {d: it for d, it in self.record["devices"].items() if d in keep}, "joins": [fixed(n) for n in joins], "programs": {}})
+        small = Map({"devices": {d: it for d, it in self.record["devices"].items() if d in keep}, "joins": [fixed(n) for n in joins], "programs": {}}, routed=self.is_drawn)
         before = [end for n, wires in self.map.wires.items() if n < numbers[0] for w in wires for end in (w.tail, w.head) if end[0] in small.places and self.map.soldered(end) and end[1] in small.places[end[0]].face.pins]
         others = [w for n, wires in self.map.wires.items() if n < numbers[0] and n not in joins for w in wires]
         return small, {n: k for k, n in enumerate(joins, 1)}, before, others
