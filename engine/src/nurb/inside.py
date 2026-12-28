@@ -93,10 +93,18 @@ class Frame:
         off = lambda w, h: abs(w - self.face.w) > max(1.5, 0.06 * w) or abs(h - self.face.h) > max(1.5, 0.06 * h)  # noqa: E731
         # Usually the largest, but the glass of a screen can be larger than what is left of its board.
         planes = [self._flat(t, (normal @ self.out > 0.999) & (np.abs(far - plane) < 0.15)) for plane in sorted(level, key=level.get, reverse=True)[:3]] or [self._flat(t, np.ones(len(t), bool))]
-        points, (x0, x1), (y0, y1) = next((one for one in planes if not off(np.ptp(one[1]), np.ptp(one[2]))), planes[0])
+        around = self._flat(t, np.ones(len(t), bool))  # no side of a servo is as wide as the ears on it
+        points, (x0, x1), (y0, y1) = next((one for one in [*planes, around] if not off(np.ptp(one[1]), np.ptp(one[2]))), planes[0])
         self.depth = float((points @ self.out).mean())
         w, h = x1 - x0, y1 - y0
+        self.loose = {}  # {a wire of its own cable: (where it comes out, the way it leaves)} when nothing else on the face can be placed
         if off(w, h):
+            _, (a, b), (c, d) = around
+            for pin, (x, y) in self.face.pins.items():
+                if self.face.ends[pin] in ("cable", "lead"):
+                    ox, oy = self.face.outs[pin]
+                    at = self.right * (a + (b - a) * x / self.face.w) + self.up * (d - (d - c) * y / self.face.h) + self.out * float((t.reshape(-1, 3) @ self.out).mean())
+                    self.loose[pin] = at, self.right * ox - self.up * oy
             self.trouble = f"its shape is {w:.1f} x {h:.1f} mm from the front, and its face says {self.face.w:g} x {self.face.h:g}"
             self.face = None
             self.w, self.h = w, h
@@ -582,6 +590,8 @@ def _on_screen(c, f):
 
 def _leaves(f, pin):
     """(where a wire starts, the way it leaves) at a pin."""
+    if f.face is None:
+        return f.loose[pin]
     (x, y), kind, out = f.face.pins[pin], f.face.ends[pin], f.face.outs[pin]
     if kind in ("edge", "hole", "post"):
         return f.at(x, y, 1.4 if kind != "hole" else 0.4), _unit(f.out + 0.8 * (f.right * out[0] - f.up * out[1]))
@@ -591,7 +601,7 @@ def _leaves(f, pin):
 class _Room:
     """The free room in and just outside the case, in small cells, and the way from every one of them out."""
 
-    def __init__(self, solids, box, wall=None):
+    def __init__(self, solids, box, walls=()):
         from scipy.ndimage import distance_transform_edt
 
         self.box, grow = box, 8.0
@@ -601,8 +611,31 @@ class _Room:
         full = np.zeros(self.shape, dtype=bool)
         for points in _sampled(solids, self.cell * 0.7):
             full[tuple(self._cells(points).T)] = True
+        for piece in walls:
+            self._fill(full, piece)
         self.room = distance_transform_edt(~full) * self.cell
-        self.wall = wall
+
+    def _fill(self, full, piece):
+        """A thick wall is full all the way through, and not only where its triangles are."""
+        import manifold3d
+        import trimesh
+        from PIL import Image, ImageDraw
+        from scipy.ndimage import binary_erosion
+
+        for _, triangles in piece.parts:
+            mesh = trimesh.Trimesh(triangles.reshape(-1, 3), np.arange(len(triangles) * 3).reshape(-1, 3), process=False)
+            mesh.merge_vertices(digits_vertex=3)
+            solid = manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(mesh.vertices, dtype=np.float32), tri_verts=np.asarray(mesh.faces, dtype=np.uint32)))
+            if solid.is_empty():  # it doesn't close, so nobody can say what is in it
+                continue
+            first, last = (self._cells(triangles.reshape(-1, 3)[[i]])[0][2] for i in (triangles.reshape(-1, 3)[:, 2].argmin(), triangles.reshape(-1, 3)[:, 2].argmax()))
+            for z in range(first, last + 1):
+                layer = np.zeros(self.shape[:2], dtype=bool)
+                for loop in solid.slice(float(self.low[2] + z * self.cell + 0.01)).to_polygons():
+                    drawn = Image.new("1", tuple(int(n) for n in self.shape[:2]))
+                    ImageDraw.Draw(drawn).polygon([tuple(p) for p in (np.asarray(loop) - self.low[:2]) / self.cell], fill=1)
+                    layer ^= np.asarray(drawn).T
+                full[..., z] |= binary_erosion(layer)  # its edge is there from the triangles, and drawn it would be too wide
 
     def _cells(self, points):
         return np.clip(np.round((np.atleast_2d(points) - self.low) / self.cell).astype(int), 0, self.shape - 1)
@@ -662,13 +695,13 @@ def _sampled(triangles, step):
 
 def _cables(record, frames, placed, case, held, box, first):
     """[{color, edge, r, points}] of every wire with an end on a face in the case, and the names of those that find no way."""
-    ends, rows = lambda pair: [(d, p) if (f := frames.get(d)) and f.face and p in f.face.pins and f.piece.place in held else None for d, p in pair], []  # noqa: E731
+    ends, rows = lambda pair: [(d, p) if (f := frames.get(d)) and p in (f.face.pins if f.face else f.loose) and f.piece.place in held else None for d, p in pair], []  # noqa: E731
     for join, pair in _wired(record):
         if any(ends(pair)):
             rows.append((join, ends(pair), [d for d, _ in pair]))
     if not rows or not case:
         return [], []
-    room = _Room(_triangles(placed[p] for p in case | held), box)
+    room = _Room(_triangles(placed[p] for p in case | held), box, [placed[p] for p in case])
     starts = {}
     for _, pair, _ in rows:
         for end in pair:
@@ -738,14 +771,20 @@ def _wired(record):
     from .wiring_map import Map
 
     map_, there = Map(record), {}
-    for join in record["joins"]:
-        for pair in join["pairs"] if join["kind"] == "plug" else ():
+    for n, join in enumerate(record["joins"], 1):
+        for pair in map_.pairs.get(n, join["pairs"]) if join["kind"] == "plug" else ():  # each plug has a socket of its own
             for (d, p), other in (pair, pair[::-1]):
                 if "piece" not in record["devices"][d]:
                     there[d, p] = tuple(other)
     # The wire of a cable hangs on the pin of its plug.
     plugs = {(d, wire): pin for d, device in record["devices"].items() for pin, wire, _ in part_face.cable(device) or ()}
     out = []
+    # A cable with a plug at both ends, in a design that has a step for each of them.
+    for d, device in record["devices"].items():
+        if "piece" not in device and all(it.get("end") not in part_face.FREE for it in device["pins"].values()):
+            for one, other in (pair for pair in device.get("same", ()) if len(pair) == 2):
+                if (a := there.get((d, one))) and (b := there.get((d, other))):
+                    out.append(({"kind": "plug", "cable": d, "color": part_face.color_in(one) or "gray", "pairs": [[list(a), list(b)]]}, [a, b]))
     for n, join in enumerate(record["joins"], 1):
         if join["kind"] == "plug" and "cable" in join:
             out += [({"kind": "plug", "cable": join["cable"], "color": wire.colors[0], "pairs": [[list(wire.tail), list(wire.head)]]}, [wire.tail, wire.head]) for wire in map_.wires.get(n, ())]

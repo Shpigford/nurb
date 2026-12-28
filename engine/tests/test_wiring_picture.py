@@ -1251,12 +1251,63 @@ def test_a_loose_wire_is_no_wall_for_a_screwdriver():
     assert instructions._shut_off(screw, [solid]) and not instructions._shut_off(screw, [over])
 
 
+def test_a_small_cable_lies_in_the_box_also_where_each_plug_is_a_step_of_its_own():
+    """As designs from before nurb had one step for a cable say it."""
+    found, made = small_cables()
+    old = json.loads(json.dumps(made))
+    joins = []
+    for join in old["joins"]:
+        if join["kind"] != "plug" or "cable" not in join:
+            joins.append(join)
+            continue
+        cable = join.pop("cable")
+        colors = {"GND": "black", "3V": "red", "SDA": "blue", "SCL": "yellow"}
+        for end in (0, 1):
+            joins.append({"kind": "plug", "pairs": [[[cable, f"{colors[pair[end][1].split()[-1]]} {end + 1}"], pair[end]] for pair in join["pairs"]]})
+    old["joins"] = joins
+    lie = lambda made: sorted(tuple(sorted(ends)) for _, _, ends, _ in inside.in_the_box(made, found["glb_bytes"]))  # noqa: E731
+    assert len(old["joins"]) > len(made["joins"]) and lie(old) == lie(made) and len(lie(made)) >= 8
+
+
+def shape(*boxes):
+    """A piece made of boxes, each its size and its middle."""
+    import trimesh
+
+    piece = inside.Piece("p", "thing", "printed")
+    piece.parts = [(f"n{n}", np.asarray(trimesh.creation.box(size).apply_translation(at).triangles)) for n, (size, at) in enumerate(boxes)]
+    return piece
+
+
+def test_no_cable_runs_through_the_inside_of_a_thick_wall():
+    block = shape(((40, 40, 40), (0, 0, 0)))
+    room = inside._Room(block.triangles, block.bounds, [block])
+    at = lambda *p: room.room[tuple(room._cells(np.array(p, dtype=float))[0])]  # noqa: E731
+    assert at(0, 0, 0) == 0 and at(12, -9, 7) == 0 and at(0, 0, 26) > 3
+
+
+def test_a_servos_cable_has_its_place_however_its_shape_is_drawn():
+    servo = {**electronics.known("servo").record, "front": [0, -1, 0], "top": [0, 0, 1]}
+    wide_, high = servo["face"]["size"]
+    ears = shape(((22.8, 11.8, high), (0, 0, 0)), ((wide_, 11, 2.5), (0, 0, 4)))
+    whole = inside.Frame("servo", servo, ears)
+    assert whole.face and not whole.trouble  # as wide as its ears
+    small = inside.Frame("servo", servo, shape(((22.8, 11.8, 23), (0, 0, 0))))
+    assert small.face is None and small.trouble and {"brown", "red", "orange"} <= set(small.loose)
+    for start, way in small.loose.values():
+        assert (np.abs(start) <= np.array([11.4, 5.9, 11.5]) + 0.6).all() and math.isclose(np.linalg.norm(way), 1)
+
+
 def test_a_wire_between_two_things_in_the_box_never_leaves_it():
-    """Also when the design draws one of them its own way, and nobody can tell where its cable starts."""
+    """Also when the design draws one of them its own way, so that only its cable has a place on it."""
     found, made = small_cables("noon_feeder", "bowl")
     servo = made["devices"]["servo"]
     servo["face"] = {**servo["face"], "size": [60, 40]}
     table_ = wiring_steps.of(made)
+    instructions.assembly_plan(found["glb_bytes"], "Noon feeder", lambda n: n.replace("_", " "), hardware=[], wired=table_)
+    assert any("servo" in it.ends for it in table_.lies) and not any(it.leaves for it in table_.lies)
+    # Where nobody can tell where its cable starts, there is no wire to it.
+    servo["face"] = {**servo["face"], "pieces": [piece for piece in servo["face"]["pieces"] if piece["piece"] != "cable"]}
+    table_ = wiring_steps.of(json.loads(json.dumps(made)))
     instructions.assembly_plan(found["glb_bytes"], "Noon feeder", lambda n: n.replace("_", " "), hardware=[], wired=table_)
     assert table_.lies and not any("servo" in it.ends for it in table_.lies)
 
