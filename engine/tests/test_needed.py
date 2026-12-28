@@ -174,7 +174,7 @@ def test_the_agent_hears_of_it_with_the_build(conn, basil, monkeypatch):
 
 def test_nothing_is_said_when_the_design_keeps_to_the_list_or_has_none():
     first = [{"name": "Small screws", "note": "The design says which ones", "where": "get"}, {"name": "Double-sided tape", "note": "Holds it", "where": "get"}]
-    rows = [{"how": "bought", "name": "M3 × 8 mm screw", "count": 4}, {"how": "bought", "name": "Double-sided tape", "count": 2}]
+    rows = [{"how": "bought", "name": "M3 × 8 mm screw", "count": 4}, {"how": "bought", "name": "M2.3 × 8 mm self-tapping screw, pan head", "count": 2}, {"how": "bought", "name": "Double-sided tape", "count": 2}]
     assert needed.changes(first, {"making": {"rows": rows}}) is None and needed.changes(first, {}) is None
 
 

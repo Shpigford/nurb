@@ -173,7 +173,7 @@ def changes(first, stats):
         said = [MANY.match(one["name"]) for one in ones]
         if said and all(said) and (was := sum(int(it[1]) for it in said)) != count:
             other.append(f"{ones[0]['name']}: the design takes {count}, not {was}")
-    new = [name for name, _ in rows if name not in met]
+    new = [name for name, _ in rows if not any(_alike(one, name) for one in first)]  # "Small screws" may be two kinds
     found = {key: value for key, value in (("only_on_the_first_list", gone), ("only_in_the_design", new), ("different", other)) if value}
     return {**found, "note": DRAW_IT} if found else None
 
