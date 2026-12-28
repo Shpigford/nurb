@@ -160,6 +160,7 @@ def clean(record):
             **({"comes_with": [[text(what, 60), number(many, 999)] for what, many in map(pair, it["comes_with"])]} if isinstance(it.get("comes_with"), list) and len(it["comes_with"]) <= 20 else {}),
             **({"own": number(it["own"], 1e6)} if "own" in it else {}),
             **({"pumps": number(it["pumps"], 1000)} if "pumps" in it else {}),
+            **({"cut": text(it["cut"], 60)} if "cut" in it else {}),
             **({"feels": ["water", number(it["feels"][1], 65535), number(it["feels"][2], 65535)]} if "feels" in it and need(isinstance(it["feels"], (list, tuple)) and len(it["feels"]) == 3) is None else {}),
             **({"address": number(it["address"], 127)} if type(it.get("address")) is int else {}),
             **{k: True for k in ("motor", "diode", "always", "isolated", "like") if it.get(k) is True},
@@ -389,8 +390,8 @@ def problems(record):
     ]
 
 
-def check(record, names=_Wired, solders=False):
-    """{findings, budget, signals}: every rule about the wires themselves. `solders` is whether the person can solder."""
+def check(record, names=_Wired, solders=True):
+    """{findings, budget, signals}: every rule about the wires themselves. `solders` is False when the person doesn't want that."""
     w = names(record)
     found = []
 
@@ -642,7 +643,7 @@ def _thin(w, budget, say):
                 say(FAIL, "thin_wire", f"{most:g} mA goes through the wire from {w.pin(a)} to {w.pin(b)}, and hookup wire of 22 AWG carries {CARRIES} in a closed box. Give what needs that much a supply of its own.", a, b)
 
 
-def _held(w, say, solders=False):
+def _held(w, say, solders=True):
     """Can hands join these without a tool nobody mentioned, and is there room?"""
     taken, bare, spliced_ = {}, {}, []
     for join in w.joins:
@@ -666,9 +667,9 @@ def _held(w, say, solders=False):
             elif join["kind"] == "wire" and _wire_for(one, other) is None:
                 say(FAIL, "wont_fit", f"No single wire goes from {w.pin(a)} to {w.pin(b)}. " + ("It takes a cable or a clamp that fits both." if w.people else f"One is {one} and the other {other}. Take the cable or the clamp that does, as a thing of its own."), a, b)
     for a, b in () if solders else spliced_[:1]:
-        say(WARN, "needs_soldering", f"{w.pin(a)} and {w.pin(b)} are soldered together, and nobody said that this person can solder. Join them with a clamp or a plug.", a, b)
+        say(WARN, "needs_soldering", f"{w.pin(a)} and {w.pin(b)} are soldered together, and you said no to soldering. A clamp or a plug joins them too.", a, b)
     for x in () if solders else bare.values():
-        say(WARN, "needs_soldering", f"{w.name(x[0])} has bare holes, so it has to be soldered. Take the kind with its pins already on, unless they own a soldering iron and like it. The holes of a breadboard are sockets.", x)
+        say(WARN, "needs_soldering", f"{w.name(x[0])} has bare holes, so it has to be soldered, and you said no to that. There is one with its pins already on, or another that plugs in.", x)
     for x, wires in taken.items():
         if "end" in w.pins[x] and wires > (room := w.pins[x].get("count", 1) * (2 if w.pins[x]["end"] == "screw" else 1)):
             say(FAIL, "pin_full", f"{wires} wires go to {w.pin(x)}, and there is room for {room}. Use another pin with the same on it.", x)
@@ -939,7 +940,7 @@ def check_first(record, findings):
     return " ".join(out) or None
 
 
-def told(record, code=None, looked=None, solders=False):
+def told(record, code=None, looked=None, solders=True):
     """What the page, Assemble, the phones and an agent read, and nothing else: plain values. `code` is {program: source},
     and `looked` what the pages say that its numbers are from: see `quotes.check`."""
     result, wired = check(record, solders=solders), _Wired(record)
@@ -1069,7 +1070,7 @@ def of_part(conn, part, stats):
         return None
     # One that came in and was deleted counts too: its design, with the sentences in it, is still somebody else's.
     own = not any(db.came_in(conn, row["id"]) for hidden in (False, True) for row in db.programs_of(conn, part["project_id"], hidden))
-    said = told(record, code_of(conn, part["project_id"]), pages.looked(record, part["project_id"]), owned.solders(owned.read(), db.said_in(conn, part["project_id"])))
+    said = told(record, code_of(conn, part["project_id"]), pages.looked(record, part["project_id"]), owned.solders(db.said_in(conn, part["project_id"])))
     for row in said["programs"]:
         row["own"] = own
         if week := weeks.looked(conn, part, record, row["device"], row["code"], row["signals"]):
@@ -1113,7 +1114,7 @@ WAYS_OUT = {
     "place_open": "Draw the real thing it goes on where it stands, in a few plain shapes with the name the person uses, so that Assemble can say and show it: obstacle(add_color(jar, \"#9cc3dc\", clear=True), \"Your cookie jar\"). The tape is between the two and touches both. The magnet of a door switch is a shown thing too, obstacle(..., \"Magnet of the door switch\"), on the part that moves. Ask the person when you don't know what it goes on. Then build again.",
     "board_loose": "Give it a seat in the printed piece: a post under each corner with a screw, slots its edges slide into, or four pins, and then something of the lid that reaches down to it, a millimeter away. Tape counts when it is drawn between the two. Then build again.",
     "list_lost": "Put it into the design, so that it has a step and stays on the list: made(Pos(...) * Cylinder(5, 3), \"bought\", \"Round magnet, 10 x 3 mm\") where it sits. Only when it really isn't needed: left_out(\"its name on the list\", \"the reason, for the person\") in the assembly, and say so in your last message too.",
-    "needs_soldering": "Did they say in this chat that they can solder? Then keep it with save_tools, name \"Soldering iron\", and this is gone. Otherwise take what plugs in or goes under a screw, and never ask them whether they can solder.",
+    "needs_soldering": "They said in this project that they don't want to solder, asked for a breadboard, or only want to try it out. Take the parts without soldered=True: read_guide(topic=\"electronics-parts/no_solder\"). When you read their words otherwise, ask them in one line.",
     "no_board": "Give own_board(), over_board() and mount_board() the size named there and make the case fit it, or do what it says. Only when nothing helps, take own_board() out, and tell the person that this one keeps its wires.",
     "motor_pin": "Move that wire to one of the pins named there. A motor on another one can run as the board starts.",
     "not_held_off": "known(\"driver\") keeps itself off. For another driver look at its schematic: with a resistor from its input to ground, say switch(..., rests_off=True) and quote where it says so. Never claim it without having read it.",

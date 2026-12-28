@@ -3,7 +3,7 @@ covers: a board that goes online over Wi-Fi: the weather or anything else from t
 
 ## A thing that goes online
 
-It takes a board with Wi-Fi. To buy: `known("pico_w")`, a Pico WH. When they have a Pico 2 W or an ESP32, take that. Say that before anything is bought. The network has to be an ordinary one at home, and many of these boards only know 2.4 GHz. One where a web page asks for a name, as in a hotel, doesn't work.
+It takes a board with Wi-Fi. To buy: `known("pico_w", soldered=True)`, a Pico W. When they have a Pico 2 W or an ESP32, take that. Say that before anything is bought. The network has to be an ordinary one at home, and many of these boards only know 2.4 GHz. One where a web page asks for a name, as in a hotel, doesn't work.
 
 **Take nurb's own piece, and nothing else:** `save_code(name="online", source="ready")`, before your own program. Never change it: one that was changed is refused. No other network and no driver that goes online by itself.
 

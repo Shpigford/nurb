@@ -54,7 +54,7 @@ def wire_colors(word):
 
 _NUMBER, _WORD, _PLACE, _PLACES, _NUMBERS, _WORDS, _YES = "a number", "a word", "a place, like [4.1, 35]", "a list of places, like [[2.2, 2.2], [24.8, 2.2]]", "a list of numbers", "a list of names", "true or false"
 PIECES = {  # what each needs, and what it may have
-    "pins": ({"names": _WORDS, "from": _PLACE, "to": _PLACE}, {"header": _YES, "names_go": ("above", "below", "left", "right"), "printed": _YES, "high": _NUMBER}),
+    "pins": ({"names": _WORDS, "from": _PLACE, "to": _PLACE}, {"header": _YES, "names_go": ("above", "below", "left", "right"), "printed": _YES, "high": _NUMBER, "quiet": _YES}),  # quiet: found by its row and its column, like b5 on a breadboard
     "hole": ({"at": _PLACES, "across": _NUMBER}, {"ring": _YES}),
     "edge": ({"names": _WORDS, "x": _NUMBERS, "y": _NUMBER}, {"across": _NUMBER, "deep": _NUMBER}),
     "posts": ({"names": _WORDS, "x": _NUMBERS, "y": _NUMBER}, {"across": _NUMBER}),
@@ -143,6 +143,19 @@ def clean(recipe):
 
 
 # ---------------------------------------------------------------- a part nobody described
+
+
+def from_below(device, face):
+    """Whether this face is the side of a Pico without its USB port. By the drawing in its data sheet the board is "single
+    sided": its port and its chips on one side, its names on the other, and nurb mostly shows the one with the names. Then GP0
+    is at the right of VSYS as its port points up. By the maker's 3D model the port reaches 2.52 mm out of the board."""
+    if not device.get("runs", "").startswith("raspberry_pi_pico"):
+        return False
+    port = next((face.outs[p] for p, kind in face.ends.items() if kind == "port"), None)
+    if port is None or not {"GP0", "VSYS"} <= face.pins.keys():
+        return bool(face.pins) and any(device["pins"].get(p, {}).get("end") == "hole" for p in face.pins)
+    (a, b), (c, d) = face.pins["VSYS"], face.pins["GP0"]
+    return (d - b) * port[0] - (c - a) * port[1] > 0
 
 
 def short(name):
@@ -331,10 +344,10 @@ class Face:
             self._pin(p, i, name, x, y, "post" if header else "hole", way)
             self._box("pin", x - 0.5, y - 0.5, 1, 1)
             if not header:
-                self.flat.append(lambda c, x=x, y=y: (c.fill(ring(x, y, 0.95), GOLD), c.fill(ring(x, y, 0.5), HOLE)))
+                self.flat.append(lambda c, x=x, y=y: c.fill(box(x - 0.6, y - 0.6, 1.2, 1.2, 0.2), HOLE) if p.get("quiet") else (c.fill(ring(x, y, 0.95), GOLD), c.fill(ring(x, y, 0.5), HOLE)))
             side = p.get("names_go") or (("right" if x < self.w / 2 else "left") if up else ("below" if y < self.h / 2 else "above"))
             gap = 1.75 if header else 1.45
-            if not name:  # nothing is printed there at all
+            if not name or p.get("quiet"):  # nothing is printed there at all
                 continue
             if not printed:  # it isn't on this side of the board, so it stands beside it
                 left = x < self.w / 2
