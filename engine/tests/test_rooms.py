@@ -100,6 +100,7 @@ def test_a_robot_that_comes_to_a_hand_does_right_in_every_case():
     ("awake, began, rests = False", "awake, began, rests = True", "weak", "drove_unasked"),
     ("near = cm is not None and 10 < cm < 60", "near = cm is None or 10 < cm < 60", "quiet", "drove_blind"),
     ("10 < cm < 60", "0 <= cm <= 400", "wall", "into_wall"),
+    ("POWER, MOST, REST = 0.6", "POWER, MOST, REST = 0.3", "open", "too_little_power"),
     ("now >= rests", "now >= rests and now > 9999", "open", "never_drove"),
     ("    print(", "    1 / 0 if began else None\n    print(", "open", "room_stopped"),
 ])
@@ -108,6 +109,14 @@ def test_each_mistake_is_found_where_it_shows(old, new, case, rule):
     said, by = tried(COMES.replace(old, new), case)
     assert rule in rules(said), (said["say"], by)
     assert said["short"].startswith("In the pretend room, ")
+
+
+def test_a_motor_with_too_little_power_stands_still_and_a_soft_start_is_fine():
+    said, by = tried(COMES.replace("REST = 0.6", "REST = 0.3"), "open")
+    assert by["open"]["room"]["moved"] == 0 and "less than 45 % of the power" in said["say"] and "may only hum" in said["say"]
+    soft = COMES.replace("drive(POWER, POWER)", "power = min(POWER, 0.1 + (now - began) * 2)\n        drive(power, power)")
+    said, by = tried(soft, "open")
+    assert said["findings"] == [] and by["open"]["room"]["moved"] > 0.5 and by["open"]["room"]["hummed"] > 0.05, said["say"]
 
 
 def test_a_program_that_gets_stuck_while_it_drives_is_the_worst():
@@ -181,13 +190,13 @@ def over():
 
 def test_the_first_run_of_new_code_is_slow_and_the_next_press_is_for_full_speed():
     rolls = COMES.replace("import wiring\n", "import wheels\nimport wiring\n").replace("max(0, power))", "wheels.much(max(0, power)))").replace("near = cm is not None and 10 < cm < 60", "near = cm is not None and cm > 10")
-    rolls = rolls.replace("    if not button.value:", "    if wheels.over():\n        awake = False\n    if not button.value:")
+    rolls = rolls.replace("REST = 0.6", "REST = 0.9").replace("drive(POWER, POWER)", "drive(POWER, -POWER)").replace("    if not button.value:", "    if wheels.over():\n        awake = False\n    if not button.value:")
     said, by = tried(rolls, "open", "first", wheels=WHEELS)
     assert set(by) == {"open", "first"} and said["findings"] == [], (said["say"], by)
-    assert by["first"]["room"]["slow"] == pytest.approx(0.3, abs=0.01) and by["first"]["room"]["top"] == by["open"]["room"]["top"] == pytest.approx(0.6, abs=0.01)
+    assert by["first"]["room"]["slow"] == pytest.approx(0.45, abs=0.01) and by["first"]["room"]["top"] == by["open"]["room"]["top"] == pytest.approx(0.9, abs=0.01)
     runs = [at for at, _ in by["first"]["motors"]["left"]["runs"]]
     assert max(at for at in runs if at < 100) < 32 and min(at for at in runs if at > 32) >= 100, "asleep from its end to the press"
-    assert "its first run was over after" in said["say"] and "with 30 % of its power. After the next press it had 60 %." in said["say"]
+    assert "its first run was over after" in said["say"] and "with 45 % of its power. After the next press it had 90 %." in said["say"]
 
 
 def test_what_the_room_has_not_got_is_never_a_pass():
@@ -204,7 +213,7 @@ def test_without_a_sensor_no_case_is_about_one():
 
 def test_a_forged_room_has_to_add_up():
     job = {"case": "open", "days": 1 / 144, "motors": {"left": 0}, "room": True, "presses": [10], "senses": True, "hears": False}
-    room = {"boots": [0.0], "quiet": None, "fell": None, "slow": None, "top": 0.6, "met": 9.0, "moved": 1.0, "backed": 0, "pushed": 0, "into": 0}
+    room = {"boots": [0.0], "quiet": None, "fell": None, "slow": None, "top": 0.6, "met": 9.0, "moved": 1.0, "backed": 0, "pushed": 0, "into": 0, "hummed": 0}
     good = {"case": "open", "ended": "over", "why": "", "days": 1 / 144, "restarts": 0, "motors": {"left": [[12, 2.0]]}, "stops": [], "soil": [], "sounds": [], "room": room}
     assert weeks.clean(json.dumps(good).encode(), job)["room"]["met"] == 9.0
     for bad in ({"boots": []}, {"boots": [5]}, {"boots": [0, 9, 3]}, {"moved": -1}, {"quiet": "x"}, {"top": True}):

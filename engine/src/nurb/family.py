@@ -206,7 +206,7 @@ def check(conn, project, files, users, deadline, known=False, attempt=None):
     `known`, neither does what already failed before the change."""
     def snapshot():
         if engine_run.needs_approval(conn, project):
-            raise engine_run.NeedsApproval(engine_run.NEEDS_APPROVAL)
+            raise engine_run.ask_first()
         return version(conn, project), {p["id"]: requirements.snapshot(conn, p, {}) for p in users}
 
     before = snapshot()

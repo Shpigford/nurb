@@ -154,7 +154,7 @@ A project whose design is plain opens with one click. Nearly every design needs 
 - The app checks it **when it packs** and tells the person what is in the way, and **again when it opens a project**, because the site can't read Python and a project can come from an app that somebody changed.
 - A project that isn't plain can be published, and opens like a link does: the app asks "Trust and build" first. The person who publishes it is told so.
 - Which rule counts is the one in the app that opens it. It may get wider with a new nurb, and a newer design asks in an older nurb, which costs a question and nothing else.
-- **On which systems** a plain one opens with one click goes by whether walls stand around a design's build there (`sandbox.walled("part")`): on a Mac, and on a Linux whose kernel has them. Everywhere else every project asks "Trust and build" first, as a link does. The site needs to know nothing of it.
+- **On which systems** a plain one opens with one click goes by whether walls stand around a design's build there (`sandbox.walled("part")`): on a Mac, and on a Linux whose kernel has them. Everywhere else every project asks "Trust and build" first, as a link does. One that was opened with a click asks once as well if the walls are ever gone. The site needs to know nothing of it.
 - It closes the easy ways and is no wall. Putting a program on a board has a yes of its own, in any case.
 
 ### Notes stay at home

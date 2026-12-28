@@ -9,6 +9,8 @@ from . import board_book, moving
 
 LONGEST, REST = 3.0, 1.0  # seconds a motor may turn, and rest after that. A stuck one gets hot, and nothing on the thing notices
 LETS = 1.0  # seconds a program has to notice that its sensor went silent
+STARTS = 0.45  # of the power there is. With less a motor may only hum, so `wheels` never gives less
+HUMS = 0.5  # seconds of that which a soft start may take
 SECONDS = 600
 CLAPS = (60.0, 180.0, 420.0)  # when somebody claps twice, as `week_run.Room` has it
 HEARS = 3.0  # seconds after a clap in which it has to go
@@ -65,7 +67,7 @@ def plan(w, board, kind):
     hears = any("microphone" in device["name"].lower() and any((d, p) in w.net_of for p in device["pins"]) for d, device in w.devices.items())
     senses = any("distance" in chip for chip in chips.values())
     cases = [case for case in FLOOR if case != "first" and (senses or case not in ("quiet", "lies"))]
-    return {**kind, "room": True, "days": SECONDS / 86400, "pins": pins, "chips": chips, "motors": dict.fromkeys(drives, 0), "buttons": sorted({names[name] for name in buttons}), "presses": [10], "senses": senses, "hears": hears}, cases
+    return {**kind, "room": True, "days": SECONDS / 86400, "pins": pins, "chips": chips, "motors": dict.fromkeys(drives, 0), "buttons": sorted({names[name] for name in buttons}), "presses": [10], "starts": STARTS, "senses": senses, "hears": hears}, cases
 
 
 def jobs(job, cases):
@@ -83,7 +85,7 @@ def clean(said, job, need, number):
     need(boots[0] == 0 and boots == sorted(boots))
     maybe = lambda key, most: None if said.get(key) is None else number(said[key], most)  # noqa: E731
     return {"boots": boots, "presses": job["presses"], "senses": job["senses"], "hears": job["hears"], "quiet": maybe("quiet", SECONDS + 60), "fell": maybe("fell", SECONDS), "slow": maybe("slow", 1), "met": maybe("met", 1000),
-            **{key: number(said.get(key), 1e4) for key in ("top", "moved", "backed", "pushed", "into")}}
+            **{key: number(said.get(key), 1e4) for key in ("top", "moved", "backed", "pushed", "into", "hummed")}}
 
 
 # ---------------------------------------------------------------- what it says
@@ -148,6 +150,8 @@ def tell(ran, most):
             until = max((at + long for runs in turned.values() for at, long in runs), default=0)
             if until > room["quiet"] + LETS:
                 wrong("drove_blind", f"it drove {_seconds(until - room['quiet'])} after its sensor had gone silent. Without it, it has to stand still.")
+        if room["hummed"] > HUMS:
+            wrong("too_little_power", f"{_in(case)}, a motor had less than {round(100 * STARTS)} % of the power for {_seconds(room['hummed'])}. With so little it may only hum and never turn.")
         if room["senses"] and case in ("open", "wall") and room["into"] > 0.2:
             wrong("into_wall", f"{_in(case)}, it drove against the wall, and its sensor had seen it.", "warn")
         for at, kind, why in one["stops"][:1]:

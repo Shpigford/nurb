@@ -7,6 +7,7 @@ import type { PublishView } from "@nurb/workbench/PartView";
 import PublishButton from "@nurb/workbench/PublishButton";
 import PublishScreen from "@nurb/workbench/PublishScreen";
 import { onlyDown, standing, type Failure, type Publication } from "@nurb/workbench/publishing";
+import AfterMade from "./AfterMade";
 import { onPerson, readPerson, type Person } from "./people";
 import { saveToDownloads } from "./downloads";
 
@@ -23,6 +24,8 @@ export function usePublishing(): {
   stands: unknown;
   /** Opens the publish screen of a design that is being opened. */
   preview: (part: string) => void;
+  /** Whether nurb.app has people's projects, asked now. */
+  isOpen: () => Promise<boolean>;
 } {
   const [person, setPerson] = useState<Person | null>(null);
   const [part, setPart] = useState<string | null>(null);
@@ -137,6 +140,21 @@ export function usePublishing(): {
           }}
         />
       ),
+      question: (design, { part: made, after, finished, busy, say }) => (
+        <AfterMade
+          key={`${design.partId} ${after}`}
+          part={made}
+          title={design.title}
+          after={after}
+          finished={finished}
+          busy={busy}
+          say={say}
+          ownName={person.email === null ? null : person.name}
+          // Signed in, the site says it. Signed out, nurb remembers no page of theirs here.
+          free={at?.part === design.partId ? standing(publication) === "none" : !signedIn}
+          onPreview={() => setHere(design.partId)}
+        />
+      ),
       screen: (design) => (
         <PublishScreen
           partId={design.partId}
@@ -164,6 +182,11 @@ export function usePublishing(): {
         />
       ),
     };
-  }, [person, offers, part, here, publication, failure, look]);
-  return { publish, person, stands: publication, preview };
+  }, [person, offers, part, here, at, publication, failure, look]);
+  const isOpen = useCallback(async () => {
+    const next = await readPerson().catch(() => null);
+    if (next) setPerson(next);
+    return next !== null;
+  }, []);
+  return { publish, person, stands: publication, preview, isOpen };
 }

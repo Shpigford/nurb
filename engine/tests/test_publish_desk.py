@@ -55,6 +55,9 @@ class App:
     def press(self, seen):
         return self.ask(what="do", act="yes", ticket=seen["ticket"], words={})
 
+    def files(self):
+        return [asked for asked in self.sent if asked.startswith("PUT")]
+
 
 @pytest.fixture
 def app(conn):  # noqa: F811
@@ -117,6 +120,70 @@ def test_nothing_is_public_before_the_press_and_the_yes_is_to_that_list(conn, ap
     assert told["project"]["waiting"]["state"] == "checking" and not told["changed"]
     app.site.look(project["id"], waits, "fine")
     assert app.now("state", part=part)["said"]["project"]["shown"]
+
+
+def test_the_files_go_while_the_question_is_read(conn, app):  # noqa: F811
+    part, run = opened(conn)
+    seen = app.look("publish", part=part, mark=publish_desk.pack(conn, part, run))
+    assert app.files() == [] and seen["shows"]["buttons"][-1]["busy"] == "Publishing…"
+    assert app.ask(what="behind", ticket=seen["ticket"]) == {"done": True}
+    sent = app.files()
+    project = app.site.projects[db.publication_of(conn, part, HOST)]
+    assert len(sent) == len(set(sent)) > 3 and project["versions"][1]["state"] == "draft"
+    assert app.press(seen) == {"done": True} and app.files() == sent and project["versions"][1]["state"] == "checking"
+
+
+def test_a_yes_waits_for_the_files_and_none_goes_twice(conn, app, monkeypatch):  # noqa: F811
+    part, run = opened(conn)
+    seen, begun, goes_on = app.look("publish", part=part, mark=publish_desk.pack(conn, part, run)), threading.Event(), threading.Event()
+    ask = app.site.ask
+
+    def slow(who, request, body=b""):
+        if request.startswith("PUT"):
+            begun.set()
+            assert goes_on.wait(20)
+        return ask(who, request, body)
+
+    monkeypatch.setattr(app.site, "ask", slow)
+    request = {"what": "behind", "back": "two", "ticket": seen["ticket"]}
+    behind = threading.Thread(target=app.line.answer, args=(json.dumps(request),))
+    behind.start()
+    assert begun.wait(20)
+    threading.Timer(0.5, goes_on.set).start()
+    assert app.press(seen) == {"done": True} and goes_on.is_set()
+    behind.join(20)
+    assert len(app.files()) == len(set(app.files()))
+
+
+def test_not_now_ends_the_sending_and_the_next_time_goes_on_from_there(conn, app, monkeypatch):  # noqa: F811
+    part, run = opened(conn)
+    mark = publish_desk.pack(conn, part, run)
+    seen, ask = app.look("publish", part=part, mark=mark), app.site.ask
+
+    def leaves(who, request, body=b""):
+        if request.startswith("PUT"):
+            app.line.answer(json.dumps({"what": "stop", "back": "two", "ticket": seen["ticket"]}))
+        return ask(who, request, body)
+
+    monkeypatch.setattr(app.site, "ask", leaves)
+    monkeypatch.setattr(private_line, "together", lambda work, each: [work(one) for one in each])
+    app.ask(what="behind", ticket=seen["ticket"])
+    begun = app.files()
+    assert len(begun) == 1, "only what was on its way"
+    assert "Start again" in app.press(seen)["no"], "a closed question takes no yes"
+    monkeypatch.setattr(app.site, "ask", ask)
+    assert app.press(app.look("publish", part=part, mark=mark)) == {"done": True}
+    assert len(app.files()) == len(set(app.files())) > len(begun)
+    assert list(app.site.projects[db.publication_of(conn, part, HOST)]["versions"]) == [1]
+
+
+def test_files_that_failed_behind_the_question_go_with_the_yes(conn, app):  # noqa: F811
+    part, run = opened(conn)
+    seen = app.look("publish", part=part, mark=publish_desk.pack(conn, part, run))
+    app.offline = True
+    assert app.ask(what="behind", ticket=seen["ticket"])["code"] == "offline"
+    app.offline = False
+    assert app.press(seen) == {"done": True}
 
 
 def test_an_update_and_taking_down(conn, app):  # noqa: F811
