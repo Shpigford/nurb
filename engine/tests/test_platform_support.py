@@ -261,6 +261,11 @@ def test_slicing_uses_a_windows_console_wrapper_without_changing_the_gui_handoff
 def test_process_isolation_does_not_claim_windows_filesystem_or_network_confinement(monkeypatch):
     monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="win32"))
     assert sandbox.capabilities() == {"kind": "process", "filesystem": False, "network": False, "programs": False}
+    monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(sandbox, "_landlock", lambda: 0)
+    assert not sandbox.walled() and sandbox.capabilities()["kind"] == "process"
+    monkeypatch.setattr(sandbox, "_landlock", lambda: 1)
+    assert sandbox.walled() and sandbox.capabilities()["kind"] == "landlock"
     monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="darwin"))
     assert sandbox.capabilities() == {"kind": "seatbelt", "filesystem": True, "network": True, "programs": True}
 

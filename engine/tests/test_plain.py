@@ -7,10 +7,11 @@ import json
 import pathlib
 import re
 import sys
+import types
 
 import pytest
 
-from nurb import builder, plain, published
+from nurb import builder, plain, published, sandbox
 
 ENGINE = pathlib.Path(__file__).resolve().parents[1]
 HEAD = "from nurb import *\n\n\n@part\ndef a(width=1.0):\n    return Box(width, 1, 1)\n\n\n"
@@ -170,7 +171,9 @@ def test_it_says_where_and_what_in_words():
     assert plain.problems({"name": "shelf", "source": "", "files": [{"path": "kit.pth", "content": ""}]}) and not plain.problems({"name": "shelf", "source": "", "files": [{"path": "meshes/a.stl", "content": ""}]})
 
 
-@pytest.mark.parametrize("system, opens", [("darwin", True), ("win32", False), ("linux", False), ("freebsd14", False)])
-def test_one_click_is_one_setting_for_each_system(system, opens, monkeypatch):
-    monkeypatch.setattr(plain.sys, "platform", system)
+@pytest.mark.parametrize("system, rules, opens", [("darwin", 0, True), ("win32", 0, False), ("linux", 6, True), ("linux", 0, False), ("freebsd14", 0, False)])
+def test_one_click_is_where_the_walls_are(system, rules, opens, monkeypatch):
+    """`rules` is the version of Landlock, which an old kernel hasn't got."""
+    monkeypatch.setattr(sandbox, "sys", types.SimpleNamespace(platform=system))
+    monkeypatch.setattr(sandbox, "_landlock", lambda: rules)
     assert plain.one_click({"name": "a", "source": HEAD}) is opens and not plain.one_click({"name": "a", "source": "import os\n"})

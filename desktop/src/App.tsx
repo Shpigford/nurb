@@ -58,6 +58,7 @@ import SharedPartDialog from "./SharedPartDialog";
 import { isStarterLink, starterNamed } from "./starterLink";
 import StarterLinkDialog, { type Ticked } from "./StarterLinkDialog";
 import Setup from "./Setup";
+import { usePublishing } from "./usePublishing";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
 import SideBar from "./SideBar";
 import WindowControls, { TrafficLights } from "./WindowControls";
@@ -65,6 +66,7 @@ import { addTab, closeTab, keepProjects, openTab, readTabs, renameInTabs, settle
 import Settings, { lastSection, type AboutInfo, type SettingsLink } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
 import { readEngine } from "./phones";
+import { useWifiDoor } from "./wifiDoor";
 
 /** What the picker needs to know about the part it is placing. */
 type PickTarget = { id: string | null; name: string; title?: string | null; project_id: string; folder: boolean };
@@ -203,6 +205,7 @@ function App() {
     void invoke("set_default_agent", { agent: defaultAgent }).catch(() => {});
   }, [defaultAgent]);
 
+  const publish = usePublishing();
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsLink | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -359,6 +362,7 @@ function App() {
   // Another computer's engine has its own folder and its own library, so nothing on
   // this computer's disk is read or written while this one uses it.
   const [ownEngine, setOwnEngine] = useState<boolean | null>(null);
+  const wifiDoor = useWifiDoor(ownEngine === true, () => setSettingsSection("phones"), () => setSettingsSection((section) => (section === "phones" ? null : section)));
   useEffect(() => {
     readEngine().then((engine) => setOwnEngine(!engine), () => setOwnEngine(true));
   }, []);
@@ -1412,8 +1416,10 @@ function App() {
           onSuggestExportSettings={(input) => invoke("suggest_export_settings", { agent: defaultAgent, input })}
           onOpenInSlicer={ownEngine ? openInSlicer : undefined}
           onShowFolder={ownEngine ? showFolder : undefined}
+          wifiDoor={wifiDoor}
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
+          publish={publish}
           dragRegion
           header={{
             before: <TrafficLights />,

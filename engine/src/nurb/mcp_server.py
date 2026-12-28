@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inside, labels, learned, library_story, machines, needed, objects, owned, pages, part_face, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inside, labels, learned, library_story, machines, moving, needed, objects, owned, pages, part_face, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -2678,7 +2678,11 @@ ASKED_TOOLS_NOTE = (
 )
 
 
-def _can_use(have, looking=False, project=True):
+CAN_SOLDER_NOTE = "They can solder. For something with electronics, read_guide(topic=\"soldering\") says when a soldered joint is better than a plug. If they say they don't want it, that counts for this project."
+NO_SOLDERING_NOTE = "They have a soldering iron, and said that they don't want to solder in this project. So everything plugs in or goes under a screw."
+
+
+def _can_use(have, looking=False, project=True, said=()):
     """The list, and what to do with it. An empty `printers` alone would read as having none."""
     printer = owned.has_printer(have)
     if have["tools"]:
@@ -2694,6 +2698,7 @@ def _can_use(have, looking=False, project=True):
         "printers": [row["name"] for row in machines.read().values()] or [owned.PRINTER] * (printer is True),
         "has_3d_printer": "not known" if printer is None else printer,
         **owned.for_agent(have),
+        **({"soldering": CAN_SOLDER_NOTE} if owned.solders(have, said) else {"soldering": NO_SOLDERING_NOTE} if owned.solders(have) else {}),
         "note": f"{PRINTER_NOTES[printer]} {note}",
     }
 
@@ -2732,10 +2737,11 @@ def ask_tools(conn, args, base_url):
     have = owned.read()
     if project is None:
         return _ok(_can_use(have, project=False))
+    said = db.said_in(conn, project["id"])
     if have["tools"]:
-        return _ok(_can_use(have))
+        return _ok(_can_use(have, said=said))
     if args.get("only_look"):
-        return _ok(_can_use(have, looking=True))
+        return _ok(_can_use(have, looking=True, said=said))
     part = _ask_part(conn, project["id"])
     if waiting := _tool_cards(conn, project["id"], part):
         if waiting[-1]["sequence_number"] > _last_said(conn, project["id"]):
@@ -2743,7 +2749,7 @@ def ask_tools(conn, args, base_url):
         # They wrote something else instead, which is an answer too. A phone has no card to tap.
         _close_tool_cards(conn, project["id"], part)
     if have["asked"]:
-        return _ok(_can_use(have))
+        return _ok(_can_use(have, said=said))
     if args["they_said"].strip():
         # Nobody should have to answer a card with what they just wrote.
         raise Refused(
@@ -2784,7 +2790,7 @@ def save_tools(conn, args, base_url):
     if project:
         _record(conn, project["id"], "save_tools", args.get("note"), f"your tools: {', '.join(said)}", {})
     db.changed("tools", "tools", None)
-    reply = _can_use(have, project=project is not None)
+    reply = _can_use(have, project=project is not None, said=db.said_in(conn, project["id"]) if project else ())
     if project and not have["tools"] and not have["asked"]:
         reply["note"] = f"Saved. {PRINTER_NOTES[owned.has_printer(have)]} {NO_TOOLS_YET_NOTE}"
     if sold:
@@ -3284,7 +3290,9 @@ def _code_answer(conn, project_id, name, **said):
         for program in told["programs"]
         if program["code"] in code and name in programs.group(program["code"], code)
     ]
-    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind, program.get("talks_to", ()), program.get("moves", False), program.get("tells"))] or programs.check(name, code)
+    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind, program.get("talks_to", ()), program.get("moves", False), program.get("tells"), program.get("asks"))]
+    if not boards:
+        found = [{**row, "severity": "warn"} if row["rule"] in going_online.WAITS else row for row in programs.check(name, code)]
     return _ok({
         **said,
         "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program, _ in boards],
@@ -3329,14 +3337,15 @@ def _save_code(conn, project, name, source, note, tool, was=None):
 def _ready(conn, project, name):
     """A program of nurb's own that is tried and tested, with the files it takes along. Returns what save_code answers."""
     folder = pathlib.Path(__file__).parent / "ready" / name
-    has = sorted(one.name for one in folder.parent.iterdir() if (one / f"{one.name}.py").is_file() and (going_online.OPEN or one.name != going_online.PIECE))
+    has = sorted(one.name for one in folder.parent.iterdir() if (one / f"{one.name}.py").is_file() and (going_online.OPEN or one.name != going_online.PIECE) and (moving.OPEN or one.name not in moving.READY))
     if name not in has:
         raise Refused(f"nurb has no ready program {name}. It has {', '.join(has)}: write any other one yourself.")
     # What it imports comes first, so that it is whole when it is checked. Some of that several pieces have in common.
     own = sorted(folder.glob("*.py"), key=lambda path: path.stem == name)
     wanted = {one for path in own for one in programs.imports(path.read_text(encoding="utf-8"))}
-    files = [path for path in sorted((folder.parent / "shared").glob("*.py")) if path.stem in wanted] + own
-    if held := [path.stem for path in files if (row := _program(conn, project["id"], path.stem)) and row["source"] != path.read_text(encoding="utf-8")]:
+    files = [path for path in sorted((folder.parent / "shared").glob("*.py")) if path.stem in wanted] + [folder.parent / one / f"{one}.py" for one in sorted(moving.READY & wanted)] + own
+    # Nobody changes the piece that goes online or the one that drives, so another text there is an older one or a mistake, and stays in its history.
+    if held := [path.stem for path in files if path.stem not in (going_online.PIECE, moving.PIECE) and (row := _program(conn, project["id"], path.stem)) and row["source"] != path.read_text(encoding="utf-8")]:
         raise Refused(f"This project has its own {' and '.join(held)}, and nurb doesn't write over it. Change it with edit_code.")
     for path in files:
         said = _save_code(conn, project, path.stem, path.read_text(encoding="utf-8"), None, "save_code")

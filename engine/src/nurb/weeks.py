@@ -5,8 +5,8 @@ This is the one place where nurb runs a program that was written for a board. It
 (`week_run.py`), started and watched from here. That process gets the program and a few numbers, through a pipe, and
 gives back numbers, which are read like anything a stranger could have written.
 
-Whose program runs: never one of somebody else's before the person said yes to exactly these files (see consent.py). On
-Windows and Linux there are no walls around the process, so there only a program that was written on this computer runs.
+Whose program runs: never one of somebody else's before the person said yes to exactly these files (see consent.py). Where
+there are no walls around the process (`sandbox.walled`), only a program that was written on this computer runs.
 """
 
 import collections
@@ -23,7 +23,7 @@ import tempfile
 import threading
 import time
 
-from . import board_book, circuit, consent, crew, db, going_online, programs
+from . import board_book, circuit, consent, crew, db, going_online, programs, rooms, sandbox
 from .platform_support import patiently
 from .week_run import LEFT
 
@@ -88,7 +88,10 @@ HOLDS = ("/usr/sbin/taskpolicy", "-m")  # in MB of 1024 * 1024
 
 @functools.cache
 def held():
-    """Whether this Mac really does that. Looked at once, with a program that takes 150 MB and may have 50."""
+    """Whether the system itself holds a program to its memory. On Linux it does (`week_run.limits`). A Mac is looked at once,
+    with a program that takes 150 MB and may have 50."""
+    if sys.platform != "darwin":
+        return sys.platform == "linux"
     try:
         return subprocess.run([*HOLDS, "50", sys.executable, "-S", "-E", "-c", "x = bytearray(b'x') * 150_000_000"], env={}, timeout=60,
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == -signal.SIGKILL
@@ -232,8 +235,11 @@ def clean(said, job):
     need(isinstance(it.get("sounds"), list) and len(it["sounds"]) <= 5000 and all(isinstance(s, list) and len(s) == 2 for s in it["sounds"]))
     sounds = [number(at, longest) for at, long in it["sounds"] if number(long, 70)]
     need(sounds == sorted(sounds))
+    if "room" in job:
+        motors = {name: {**motors[name], "runs": [[round(at, 2), round(long, 2)] for at, long in runs]} for name, runs in it["motors"].items()}
     soil = it["soil"] if any(job["motors"].values()) else []  # without a pump's ml nothing is known of the water
     return {
+        **({"room": rooms.clean(it.get("room"), job, need, number)} if "room" in job else {}),
         "case": it["case"], "ended": it["ended"], "why": text(it.get("why")), "days": round(until / DAY, 2), "restarts": number(it.get("restarts"), 1e6),
         "motors": motors, "stops": [[number(at, longest), kind, text(why)] for at, kind, why in it["stops"]], "soil": [[number(wet, 1), number(glass, 1e4)] for wet, glass in soil],
         # When it began to beep: what comes within the hour is still the same alarm.
@@ -268,13 +274,15 @@ WITH = {
     "net_night": "a router that restarts at night",
 }
 NETS = tuple(case for case in WITH if case.startswith("net_"))
-KNOWN = {"AHT20": "air", "Qwiic Buzzer": "beeper", "Qwiic Button": "press"}  # what the pretend board can be, by what its maker calls it
+KNOWN = {"AHT20": "air", "OLED": "shows", "Qwiic Buzzer": "beeper", "Qwiic Button": "press"}  # what the pretend board can be, by what its maker calls it
 
 
 def plan(record, board):
     """(what the pretend board needs to know, the cases) for the program on this board, or None when it switches no motor
     and doesn't go online, so there is nothing to go wrong for a week. A ValueError says why nurb can't pretend it."""
     w = circuit._Wired(record)
+    if rooms.motors(w, board):
+        return rooms.plan(w, board, {**of_board(record["devices"][board]["runs"]), "board": record["devices"][board]["runs"]})
     pins, chips, motors, buttons, water, air = {}, {}, {}, set(), False, False
     online = going_online.OPEN and board in record.get("talks", {})
     runs = record["devices"][board].get("runs")
@@ -387,7 +395,7 @@ def may_run(conn, project_id, name, signals):
     when it was written on another computer and this one has no walls to run it in, or holds no program to its memory."""
     said = consent.bundle(conn, project_id, name, signals)
     files = {path.removesuffix(".py"): text for path, text in said["files"].items()}
-    if not _ours(conn, project_id, {one: text for one, text in files.items() if one != programs.WIRING}) and not (sys.platform == "darwin" and held()):
+    if not _ours(conn, project_id, {one: text for one, text in files.items() if one != programs.WIRING}) and not (sandbox.walled() and held()):
         return None, "elsewhere"  # first, because no yes changes that
     if said["ask"]:
         return None, "yes"
@@ -593,11 +601,13 @@ def _judged(conn, part, record, board, name, signals):
     job, cases = planned
     if any(case in NETS for case in cases):
         files = {**files, **going_online.pretended(files.values(), circuit.net(record, board))}
-    job = {**job, "files": files, "main": name, "days": DAYS}
+    job = {"days": DAYS, **job, "files": files, "main": name}
     key = hashlib.sha256(json.dumps([VERSION, job, cases], sort_keys=True).encode()).hexdigest()[:32]
     most = record.get("most", {}).get(board, {})
-    jobs = [{**job, "case": case} for case in cases]
+    jobs = rooms.jobs(job, cases) if "room" in job else [{**job, "case": case} for case in cases]
     if ran := _kept(key, jobs):
+        if "room" in job:
+            return {**rooms.tell(ran, most), "note": rooms.NOTE}, key, jobs
         return {**tell(ran, most), "days": DAYS, "note": NOTE}, key, jobs
     return None, key, jobs
 
@@ -617,8 +627,10 @@ def _kept(key, jobs):
                 continue
             row = {k: one[k] for k in ("case", "ended", "why", "days", "restarts", "stops", "soil", "beeps")}
             row["motors"] = {m: {k: one["motors"][m][k] for k in ("longest", "total", "most_seconds_a_day", "times", "most_times_a_day", "runs")} for m in job["motors"]}
+            if "room" in job:
+                row["room"] = one["room"]
             ran.append(row)
-        tell(ran, {})
+        (rooms.tell if "room" in jobs[0] else tell)(ran, {})
         return ran
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
         return None
@@ -634,7 +646,8 @@ def _want(who, project_id, key, jobs):
             _worker = threading.Thread(target=_work, name="weeks", daemon=True)
             _worker.start()
         done = len(now["ran"])
-    return {"state": "running", "done": done, "of": len(jobs), "say": f"I'm running the code through a pretend week. {done} of {len(jobs)} done.", "short": "I'm running the code through a pretend week.", "findings": []}
+    trying = "I'm trying the code in a pretend room" if "room" in jobs[0] else "I'm running the code through a pretend week"
+    return {"state": "running", "done": done, "of": len(jobs), "say": f"{trying}. {done} of {len(jobs)} done.", "short": f"{trying}.", "findings": []}
 
 
 def _work():

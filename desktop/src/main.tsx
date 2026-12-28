@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { readSoundPrefs, startTheme } from "@nurb/ui";
 import App from "./App";
+import PrivateScrim from "./PrivateScrim";
 import { startCrashReports } from "./crashReports";
 import { syncWindowTheme } from "./windowTheme";
 import { startTextSize } from "./textSize";
@@ -39,5 +40,6 @@ document.addEventListener("contextmenu", (e) => {
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <App />
+    <PrivateScrim />
   </React.StrictMode>,
 );

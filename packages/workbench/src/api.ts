@@ -2258,6 +2258,14 @@ export interface BoardState {
   names?: [string, string]
   /** What the board looks like, so somebody finds it on their desk. */
   color?: string
+  /** Only for a program that goes online: whether somebody's Wi-Fi is on the board. Such a program goes on it from the app's own window alone. */
+  wifi?: boolean
+  /** Its program goes online, so a press on the code opens the app’s window for the Wi-Fi. */
+  connects?: true
+  /** With it, what this design is called in a sentence, whole and short: "freezer alarm", "alarm". */
+  called?: [string, string]
+  /** The last word of nurb's own piece on the board about the internet. */
+  online?: "yes" | "wrong_password" | "not_found" | "no_wifi" | "no_answer" | "refused"
   /** What the program printed last, by name. */
   values?: Record<string, string>
   /** What time its clock says, "14:32", and how many minutes that is away from this computer's. */
@@ -2362,7 +2370,7 @@ export interface Circuit {
   /** `piece` is its number in the assembly, for one that is drawn. */
   devices: { called: string; name: string; piece?: string; runs?: string | null; /** Of its glass, in mm. */ screen?: [number, number]; pins: { pin: string; does: string }[] }[]
   joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string; /** It turns something on, and brings in nothing a sensor reads. */ drives?: boolean }[]
-  programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek; /** The project’s own sentence for a state, with {names} of numbers in it. A stranger’s design brings a stranger’s: see `own`. */ says?: Record<string, string>; /** What a number in the program’s line is called, and its unit. */ numbers?: Record<string, string[]>; /** How somebody tries it: what to do, what happens, and the state that says so. */ tries?: string[]; /** The person’s own project, and no program in it came from somebody else. */ own?: boolean }[]
+  programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek; /** The project’s own sentence for a state, with {names} of numbers in it. A stranger’s design brings a stranger’s: see `own`. */ says?: Record<string, string>; /** What a number in the program’s line is called, and its unit. */ numbers?: Record<string, string[]>; /** How somebody tries it: what to do, what happens, and the state that says so. */ tries?: string[]; /** The person’s own project, and no program in it came from somebody else. */ own?: boolean; /** What it can say on a phone. */ tells?: { called: string; says: [string, string][] } }[]
 }
 
 /** What the program does in a pretend week, which nurb runs on this computer in the background. */
@@ -2400,4 +2408,113 @@ export async function fetchWay(url: string): Promise<WireWay> {
   const res = await fetch(url)
   if (!res.ok) throw new Error(`${url} answered ${res.status}`)
   return (await res.json()) as WireWay
+}
+
+// --- publishing ---
+
+/** What somebody types about a design before it is published. It is kept on this computer. */
+export interface PublishWords {
+  title?: string
+  about?: string
+  news?: string
+  license?: "CC-BY-4.0" | "CC-BY-NC-4.0"
+  built?: boolean
+  /** Names of photos that are kept with it. */
+  photos?: string[]
+  /** What nurb pointed out and the person wants to show all the same. */
+  left?: string[]
+}
+
+/** Something somebody may not want to show. */
+export interface Exposed {
+  what: "email" | "phone" | "password" | "name"
+  text: string
+  where: string
+}
+
+export interface PublishFile {
+  path: string
+  kind: "design" | "view" | "picture" | "stl" | "3mf" | "dxf" | "svg" | "cut-list" | "steps" | "true-size" | "shopping" | "wiring" | "code" | "licenses"
+  label?: string
+  note?: string
+  paper?: "letter" | "a4"
+  bytes: number
+  sha256?: string
+}
+
+/** Everything of one build that would go along. */
+export interface Publishable {
+  run_id: string
+  kind: "whole" | "fixed"
+  size_mm: number[] | null
+  pieces: { name: string; count: number }[]
+  files: PublishFile[]
+  /** What there is no file for. With `in_make`, picking a machine there makes one. */
+  lost: { what: string; why: string; in_make: boolean }[]
+  design: { what: "part" | "helper" | "code" | "file" | "measurements"; name: string; text: string; bytes?: number }[]
+  notes: { what: string; where: string; text: string }[]
+  exposed: Exposed[]
+  /** Why only the shape goes along. */
+  fixed: string | null
+  /** Buy, as the list has it. */
+  buy: { name: string; count: number; note?: string }[]
+  /** Why others are asked before it opens, each in a sentence. Mostly there is nothing. */
+  asks: { where: string; what: string }[]
+  /** Whose projects it was made from. They are named on its page. */
+  sources: { id: string; version: number; title: string | null; name: string | null; license: NonNullable<PublishWords["license"]> }[]
+}
+
+/** A design as its page shows how to make it: `project_plan.py`. */
+export interface PagePlan {
+  need?: { name: string; kind?: string; why?: string }[]
+  home?: string[]
+  cuts?: {
+    tool: "saw" | "cnc" | "laser" | "cutter"
+    unit: "in" | "mm"
+    say?: string
+    sheets: { picture: string; material: string; size: string; left?: string; mirrored?: boolean; notes?: string[] }[]
+    rows: { letter: string; name: string; count: number; size: string }[]
+  }[]
+  order?: { name: string; count: number; say?: string; picture: string }[]
+  prints?: { bed: number[]; rows: { name: string; count: number; say?: string; picture: string }[] }
+  steps?: { title: string; say?: string; picture: string; takes?: { count: number; name: string }[]; use?: string; careful?: boolean }[]
+  wiring?: { picture: string; closer?: string; rows: { text: string; where?: string; color?: string }[] }
+  /** Missing for a design whose plan nurb can't make. */
+  pictures?: Record<string, { size: [number, number]; dark?: boolean }>
+}
+
+const publishUrl = (id: string, tail = "") => partUrl(id, `publishing${tail}`)
+
+/** The words as they were left, and what the design is called. */
+export const fetchPublishWords = (partId: string) => get<{ title: string; words: PublishWords; found: Exposed[] }>(publishUrl(partId, "/words"))
+
+export async function keepPublishWords(partId: string, words: PublishWords): Promise<Exposed[]> {
+  const res = await fetch(base + publishUrl(partId, "/words"), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(words) })
+  if (!res.ok) throw await refusal(res, "nurb could not keep what you typed.")
+  return ((await res.json()) as { found: Exposed[] }).found
+}
+
+/** Makes every file that would go along. It can take half a minute. */
+export const fetchPublishable = (partId: string) => post<Publishable>(publishUrl(partId), {})
+export const fetchPagePlan = (partId: string, run: string) => get<PagePlan>(publishUrl(partId, `/${run}/plan`))
+/** `path` is picture.png or steps/<name>.png: the files that would go along. */
+export const publishPicture = (partId: string, run: string, path: string) => absolute(publishUrl(partId, `/${run}/pictures/${path}`))
+export const lookInto = (partId: string, run: string, path: string, page: number) => get<{ pages: number; picture: string }>(publishUrl(partId, `/${run}/look?path=${encodeURIComponent(path)}&page=${page}`))
+export const publishPhoto = (partId: string, name: string) => absolute(publishUrl(partId, `/photos/${name}.jpg`))
+export const publicPicture = (partId: string) => absolute(publishUrl(partId, "/public.png"))
+/** The fingerprint of everything as it is now, which the last question is about. */
+export const packPublication = (partId: string, run: string, keeps: { id: string; version: number }[] = []) => post<{ mark: string }>(publishUrl(partId, `/${run}/pack`), { keeps }).then((said) => said.mark)
+
+export async function addPublishPhoto(partId: string, photo: Blob): Promise<string> {
+  const res = await fetch(base + publishUrl(partId, "/photos"), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: photo })
+  if (!res.ok) throw await refusal(res, "nurb could not read this photo.")
+  return ((await res.json()) as { name: string }).name
+}
+
+export async function exportPublishable(partId: string): Promise<{ blob: Blob; filename: string }> {
+  const { run_id } = await fetchPublishable(partId)
+  const res = await fetch(base + publishUrl(partId, `/${run_id}/files.zip`))
+  if (!res.ok) throw await refusal(res, "The files did not finish.")
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  return { blob: await res.blob(), filename: named?.[1] ?? "files.zip" }
 }

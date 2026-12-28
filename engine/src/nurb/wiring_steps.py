@@ -10,8 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import board_bench, board_finding, step_tools, wiring_case, wiring_words
-from .circuit import _jumper
+from . import board_bench, board_finding, circuit, step_tools, wiring_case, wiring_words
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
@@ -165,15 +164,14 @@ class Table:
         for device in self.record["devices"].values():
             if "piece" not in device:
                 count[device["name"]] = count.get(device["name"], 0) + 1
-        for join in self.record["joins"]:
-            if name := _jumper(self.record, join):
-                count[name] = count.get(name, 0) + 1
-        return list(count.items())
+        return [*count.items(), *circuit.jumpers(self.record).items()]
 
     def _join(self, n):
         under = {self.map.places[d].face.ends[p] for w in self.map.wires.get(n, ()) for d, p in (w.tail, w.head) if self.map.places[d].kind(p) in ("terminal", "screw")}
         uses = [name for name, _, things in wiring_words.brought(self.map) if set(things) & set(self.map.stacked.get(n, ()))]
         tools = [step_tools.FLAT] * bool(under - {"edge"}) + [step_tools.PHILLIPS] * ("edge" in under or any(name.startswith("Screw") for name in uses))  # the big holes of a CLUE take a Phillips screw
+        join = self.record["joins"][n - 1]
+        tools += [step_tools.IRON] * bool(circuit.soldered(self.record, join)) + [step_tools.STRIPPER] * circuit.cut_from_roll(self.record, join)
         return {**({"tools": tools} if tools else {}), "text": wiring_words.title(self.map, n), "more": " ".join(filter(None, [wiring_words.held(self.map, n), wiring_words.sentence(self.map, n)])), "pictures": [(Drawn(self, n), None, "")], "wire": n, **({"draws": True} if len(self.map.wires.get(n, ())) == 1 else {}),
                 "says": " ".join(f"{words}." for words in wiring_words.captions(self.map, n) if words),
                 # What sits on what with screws uses the ones from its package.

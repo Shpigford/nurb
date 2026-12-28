@@ -487,6 +487,13 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
         use tauri_plugin_opener::OpenerExt;
         let id = event.id().as_ref();
         if let Some(action) = id.strip_prefix("shortcut:") {
+            // Behind a modal nothing happens, and the key that closes a tab closes the modal.
+            if !action.starts_with("text-") && app.get_webview_window(private_window::LABEL).is_some() {
+                if action == "close-tab" {
+                    private_window::leave(app);
+                }
+                return;
+            }
             let _ = app.emit(&format!("menu:{action}"), ());
             return;
         }
@@ -667,9 +674,27 @@ pub fn run() {
             // Only the main window has a place to remember.
             if let Some(window) = window.app_handle().get_webview_window(window.label()).filter(|window| window.label() == "main") {
                 match event {
-                    WindowEvent::Moved(_) | WindowEvent::Resized(_) => window_place::changed(&window),
-                    WindowEvent::CloseRequested { .. } => window_place::closing(&window),
-                    WindowEvent::Focused(focused) => spacemouse::front(window.app_handle(), *focused),
+                    WindowEvent::Moved(_) => {
+                        window_place::changed(&window);
+                        // On a Mac what belongs to a window moves with it, in the same frame.
+                        #[cfg(not(target_os = "macos"))]
+                        private_window::place(window.app_handle());
+                    }
+                    WindowEvent::Resized(_) => {
+                        window_place::changed(&window);
+                        private_window::place(window.app_handle());
+                    }
+                    WindowEvent::ScaleFactorChanged { .. } => private_window::place(window.app_handle()),
+                    WindowEvent::CloseRequested { .. } => {
+                        window_place::closing(&window);
+                        private_window::shut(window.app_handle());
+                    }
+                    WindowEvent::Focused(focused) => {
+                        spacemouse::front(window.app_handle(), *focused);
+                        if *focused {
+                            private_window::front(window.app_handle());
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -699,9 +724,14 @@ pub fn run() {
             private_window::private_check,
             private_window::private_link,
             private_window::private_leave,
+            private_window::private_zoom,
+            private_window::wifi_messages,
+            private_window::wifi_window,
             people::people_state,
             people::people_sign_in,
             people::people_sign_out,
+            people::people_now,
+            people::people_ask,
             serve_info,
             serve_log,
             phone::open_in_slicer,
