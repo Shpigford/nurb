@@ -191,8 +191,18 @@ def test_a_case_that_a_servo_turns_is_closed_on_the_table_and_then_goes_onto_the
     at = [next(n for n, text in enumerate(said) if text.startswith(words)) for words in (
         "Take the lookout head, its open side", "Put the distance sensor into the lookout head", "Close it with the lookout back. Fasten it with 2", "Take the lookout lid",
         *(("Lay the lookout head over the shaft", "Press the arm") if over else ("Press the arm", "Fasten the arm", "Unplug USB", "Put the lookout head over the arm")))]
+    hat = said.index("Put the lookout hat on the lookout head.")
     unplugged = [n for n, text in enumerate(said) if text == "Unplug USB."][-1]
     if not over:
         at[-2] = unplugged  # the first one is on the table, with the wires
-    assert at == sorted(at), said
+    assert at == sorted(at) and hat > max(*at, unplugged), said
     assert "Nothing holds the distance sensor in the lookout head: it can slide about or fall out." in [one["plain"] for one in reach.shut(found["glb_bytes"], [], record)[0]]
+
+
+def test_a_clip_that_is_a_small_case_goes_onto_the_box_closed():
+    found = engine_run._build_in_process(ENGINE / "tests" / "wired" / "clipcase", "desk_button", {}, defer_render=True)
+    assert found["error"] is None, found["error"]
+    record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    said = [step["text"] for step in instructions.assembly_plan(found["glb_bytes"], "Desk button", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))]
+    at = [said.index(text) for text in ("Put the button board into the clip case.", "Close it with the clip cover. Fasten it with 2 Phillips pan-head self-tapping screws.", "Close it with the lid.", "Fasten the clip case to the box.", "Clip the box onto the edge of your desk.")]
+    assert at == sorted(at), said

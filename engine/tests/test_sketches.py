@@ -163,7 +163,7 @@ def test_a_strangers_program_needs_a_yes_to_everything_that_makes_it(conn, monke
     consent.give(conn, project, "watering", SIGNALS, first["hash"], UNO)
     assert ask()["ask"] is None
     others = {ask(signals={**SIGNALS, "pump": "board.D8"})["hash"], ask(board="arduino_nano")["hash"]}
-    monkeypatch.setattr(consent, "_made_with", lambda: ["another"])
+    monkeypatch.setattr(consent, "made_with", lambda: ["another"])
     assert len({first["hash"], ask()["hash"], *others}) == 4, "the wires, the board and what builds it are part of the yes"
 
 
