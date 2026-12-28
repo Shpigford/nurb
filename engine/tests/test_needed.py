@@ -168,7 +168,7 @@ def test_the_agent_hears_of_it_with_the_build(conn, basil, monkeypatch):
     call(conn, "show_things_needed", project_id=basil, things=[thing("Double-sided tape")])
     monkeypatch.setattr(mcp_server.circuit, "of_part", lambda *_: {"findings": []})
     monkeypatch.setattr(mcp_server.circuit, "brief", lambda *_: {"findings": []})
-    said = mcp_server._wiring(conn, {"project_id": basil}, {"making": {"rows": [{"how": "bought", "name": "Buzzer", "count": 1}]}})
+    said = mcp_server._wiring(conn, db.draft_of(conn, basil), {"making": {"rows": [{"how": "bought", "name": "Buzzer", "count": 1}]}})
     assert said["list_changed"]["only_on_the_first_list"] == ["Double-sided tape"] and "plainly" in said["list_changed"]["note"]
 
 
@@ -194,3 +194,26 @@ def test_both_lists_draw_a_thing_the_same_way():
     for name in ("driver_cable", "charger", "cable", "cable_to_sockets", "servo_cable"):
         [thing], _ = needed.checked([{"name": known(name).record["name"][:40], "note": "x", "where": "get", "known": name}], [], False, [])
         assert needed._drawing(thing) is needed.Named(known(name).record["name"]).what is not None, name
+
+
+def test_what_the_design_lost_is_open_until_it_is_there_or_the_design_says_why(conn, basil):
+    from nurb import next_steps
+
+    call(conn, "show_things_needed", project_id=basil, things=[thing("Round magnets, 10 x 3 mm"), thing("Buzzer")])
+    part, record = db.draft_of(conn, basil), {"looks": {"shown": [], "plain": False}}
+    stats = {"making": {"rows": [{"how": "bought", "name": "Buzzer", "count": 1}]}, "_circuit": record}
+    [lost] = needed.lost(conn, part, stats, record)
+    assert lost["rule"] == "list_lost" and "Round magnets" in lost["plain"]
+    [fix] = next_steps._on_the_way({"name": "bell", "title": "Bell"}, next_steps.journey({"programs": [], "findings": [lost]}, False), False)
+    assert fix["id"] == "fix"
+    assert needed.lost(conn, part, stats, {**record, "left_out": [{"name": "Round magnets", "why": "It stands by itself."}]}) == []
+    stats["making"]["rows"].append({"how": "bought", "name": "Round magnet, 10 x 3 mm", "count": 4})
+    assert needed.lost(conn, part, stats, record) == []
+
+
+def test_a_list_for_a_later_wish_says_nothing_of_an_older_design(conn, basil):
+    call(conn, "show_things_needed", project_id=basil, things=[thing("Tape")])
+    old = db.draft_of(conn, basil)
+    assert [one["name"] for one in needed.list_of(conn, old)] == ["Tape"]
+    assert needed.list_of(conn, {**old, "id": "another", "created_at": "2020-01-01"}) is None
+    assert [one["name"] for one in needed.list_of(conn, {**old, "id": "another", "created_at": "2099-01-01"})] == ["Tape"]
