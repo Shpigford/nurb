@@ -79,7 +79,8 @@ final class AppState {
     private static let agreedKey = "agreed"
     private static let agentKey = "agent"
 
-    init(relay: URL = AppState.relayURL, saved: Saved = Saved(), reach: Reach = .connecting, outbox: Outbox = Outbox()) {
+    init(relay: URL = AppState.relayURL, saved: Saved = Saved(), reach: Reach = .connecting, outbox: Outbox = Outbox(), computer: Computer? = nil) {
+        self.computer = computer
         self.outbox = outbox
         things = ThingBook(relay: relay, store: reach == .demo ? nil : Things.shared)
         self.relay = relay
@@ -123,7 +124,7 @@ final class AppState {
             Keychain.clear()
             UserDefaults.standard.set(true, forKey: "launched")
         }
-        computer = Keychain.read()
+        computer = computer ?? Keychain.read()
         lastConnected = UserDefaults.standard.object(forKey: Self.lastConnectedKey) as? Date
         agreed = Set(UserDefaults.standard.stringArray(forKey: Self.agreedKey) ?? [])
         agent = UserDefaults.standard.data(forKey: Self.agentKey).flatMap { try? JSONDecoder().decode(Agent.self, from: $0) }
