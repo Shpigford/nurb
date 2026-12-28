@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_link, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, weeks, workshop
 from .lettered import letter
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
@@ -3586,10 +3586,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
         stats = json.loads(run["stats"] or "{}")
         if not circuit.on() or not stats.get("_circuit"):
             return None
-        bad = circuit.problems(stats["_circuit"]) or [{"message": f["plain"]} for f in circuit.of_part(conn, part, stats)["findings"] if f["severity"] == circuit.FAIL]
+        bad = circuit.problems(stats["_circuit"])
+        told = None if bad else circuit.of_part(conn, part, stats)
+        bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL]
         if bad:
             raise _Miswired(409, bad[0]["message"])  # the words Design has for it
-        return stats["_circuit"]
+        pumps = [device["pumps"] for device in stats["_circuit"]["devices"].values() if device.get("pumps")]
+        dry = next((said for row in told["programs"] if (said := weeks.ran_dry(row.get("week", {}).get("cases", ()), pumps[0]))), None) if len(pumps) == 1 else None
+        return {**stats["_circuit"], **({"ran_dry": dry} if dry else {})}
 
     def sheets_of(run, *, say=False):
         """The checked cut plan of a build: None when nothing in it is cut from sheet, and False, or
@@ -3638,7 +3642,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes") if step.get(k)},
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],
                 "hardware": [
