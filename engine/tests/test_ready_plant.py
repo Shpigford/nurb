@@ -49,7 +49,8 @@ def test_nothing_is_open_and_the_steps_name_the_things_on_the_table(built):
         assert words in said, said
     close = said.index("Close it with the lid.")
     assert said.index("Put the motor driver into the box.") < close
-    assert steps[close]["more"].startswith("Lead both cables out through the opening first.")
+    lie = steps[said.index("Lay the wires as in the picture.")]
+    assert lie["more"].startswith("Lead both cables out through the opening first.") and "Lead both" not in steps[close]["more"], "said once, where one sees it"
     # The sensor's cable is there once the sensor is, and the last plug is seen at the closed box.
     assert not hasattr(steps[-2]["pictures"][0][0], "pixels"), "the plug is drawn at the box and not at bare boards"
 
@@ -151,6 +152,9 @@ def test_the_wires_in_the_box_are_shown_and_leave_by_their_own_opening(built):
     steps = instructions.assembly_plan(found["glb_bytes"], "Waterer", str.capitalize, hardware=[], wired=wiring_steps.of(record))
     at = {s["text"]: n for n, s in enumerate(steps)}
     lie = steps[at["Lay the wires as in the picture."]]
+    # All that are connected by then: also the ones to the sensor and the pump, up to the opening they leave by.
+    drawn = [mesh.bounds for _, mesh in lie["pictures"][0][0].meshes if mesh.metadata.get("wire")]
+    assert len(drawn) == 8 and sum(bounds[1][1] > 30 for bounds in drawn) == 5 and all(bounds[1][1] < 45 for bounds in drawn), drawn
     assert len(lie["pictures"]) == 1 and at["Lay the wires as in the picture."] < at["Close it with the lid."], "large, and while the box is still open"
     # And everything on the first page has its picture, also what the design doesn't show.
     assert {name.split(",")[0] for _, _, name in steps[0]["things"]} >= {"Raspberry Pi Pico H", "Motor driver", "Cable for the motor driver", "USB charger", "Jumper wire"}
