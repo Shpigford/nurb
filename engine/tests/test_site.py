@@ -8,6 +8,10 @@ SITE = pathlib.Path(__file__).parents[2] / "site"
 PAGES = ["index", "3d-printing", "woodworking", "laser-cutting", "electronics", "can-do", "changelog", "ios", "windows", "linux", "privacy", "made/desk-lamp"]
 
 
+# Profiles, projects and accounts are pages of another program, and these addresses are handed to it.
+HOSTED = {path for path in json.loads((SITE / "_routes.json").read_text(encoding="utf-8"))["include"] if "*" not in path and not path.startswith("/api")}
+
+
 def _block(page, pattern):
     html = (SITE / f"{page}.html").read_text(encoding="utf-8")
     found = re.findall(pattern, html, flags=re.S)
@@ -50,6 +54,8 @@ def test_every_local_file_and_anchor_a_page_names_is_there():
             path, _, anchor = link.partition("#")
             path = path.partition("?")[0]
             target = path.strip("/") or ("index" if path else page)
+            if path in HOSTED:
+                continue
             if target in ids:
                 assert not anchor or anchor in ids[target], f"site/{page}.html: nothing is called {link}"
             elif path:

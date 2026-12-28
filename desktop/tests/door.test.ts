@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { LINK, OPEN } from "../../functions/_door.js";
 import { onRequest as rest, OURS } from "../../functions/[[path]].js";
@@ -43,6 +43,20 @@ test("only the addresses of people's pages reach the door, and every other page 
   assert.deepEqual(exclude, []);
   for (const path of ["/@maya", "/@maya/hall-bench", "/projects", "/account", "/report", "/rules", "/terms", "/api/v1/hello"]) assert.ok(OURS.test(path), path);
   for (const path of ["/", "/@", "/woodworking", "/projects.html", "/accounts", "/rules/x", "/s/abc", "/api/shares", "/api/v2/x", "/x/@maya", "/site.css"]) assert.ok(!OURS.test(path), path);
+});
+
+test("every address of those pages goes through both lists, and all the menu and the footer lead to is there", () => {
+  const { include } = JSON.parse(readFileSync(new URL("../../site/_routes.json", import.meta.url), "utf8"));
+  const sent = (path: string) => include.some((one: string) => (one.endsWith("*") ? path.startsWith(one.slice(0, -1)) : path === one));
+  const id = "k3F9xQ2mPa", hash = "a".repeat(64);
+  const theirs = ["/@maya", "/@maya/hall-bench-k3f9", "/@maya/hall-bench-k3f9/made", "/@/style.css", "/@/tools/drill.webp", "/@/link/maya.jpg", "/projects", "/account", "/report", "/rules", "/terms",
+    ...["hello", "sign-in/code", "sign-in", "sign-out", "me", "me/picture", "me/everything.zip", "me/email/codes", "me/projects", "mail/off", "names/maya", "reports", "projects", `projects/${id}/files/${hash}`, `projects/${id}/versions/2/publish`].map((path) => `/api/v1/${path}`)];
+  for (const path of theirs) assert.ok(sent(path) && OURS.test(path), path);
+  const html = readFileSync(new URL("../../site/index.html", import.meta.url), "utf8");
+  const frame = [/<header class="site-head">[\s\S]*?<\/header>/, /<footer class="site-foot">[\s\S]*?<\/footer>/].map((part) => part.exec(html)![0]).join("");
+  const led = [...frame.matchAll(/href="(\/[^"#]*)"/g)].map(([, path]) => path);
+  for (const path of ["/projects", "/account", "/rules", "/terms"]) assert.ok(led.includes(path), path);
+  for (const path of new Set(led)) assert.ok(OURS.test(path) || existsSync(new URL(`../../site${path === "/" ? "/index" : path}.html`, import.meta.url)), path);
 });
 
 test("without the binding everything answers as before", async () => {
