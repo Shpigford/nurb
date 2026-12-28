@@ -98,6 +98,13 @@ pub fn open_people(app: &AppHandle, shows: Value, step: Step) -> Result<(), Stri
     put(app, By::People(step), shows)
 }
 
+#[cfg(debug_assertions)]
+fn test_place() -> Option<(f64, f64)> {
+    let at = std::env::var("NURB_TEST_PRIVATE_AT").ok()?;
+    let (x, y) = at.split_once(',')?;
+    Some((x.parse().ok()?, y.parse().ok()?))
+}
+
 fn put(app: &AppHandle, by: By, shows: Value) -> Result<(), String> {
     if let Some(before) = app.get_webview_window(LABEL) {
         // What stands there may be about something else, or on its way.
@@ -123,13 +130,17 @@ fn put(app: &AppHandle, by: By, shows: Value) -> Result<(), String> {
     #[cfg(debug_assertions)]
     if std::env::var_os("NURB_TEST_HOOK_PORT").is_some() {
         // "x,y" puts it there instead, for pictures of it.
-        let at = std::env::var("NURB_TEST_PRIVATE_AT").ok().and_then(|at| at.split_once(',').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))));
-        window = match at {
-            Some((x, y)) => window.focused(false).position(x, y),
+        window = match test_place() {
+            Some(_) => window.focused(false),
             None => window.focused(false).visible(false),
         };
     }
-    window.build().map(|_| ()).map_err(|e| {
+    window.build().map(|_built| {
+        #[cfg(debug_assertions)]
+        if let Some((x, y)) = test_place() {
+            let _ = _built.set_position(tauri::LogicalPosition::new(x, y));
+        }
+    }).map_err(|e| {
         app.state::<Private>().open.lock().unwrap().take();
         e.to_string()
     })
