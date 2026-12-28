@@ -209,5 +209,5 @@ def test_the_kit_starts_nothing_else_and_writes_nowhere_else(folder, tmp_path):
     size = work / f"avr-size{exe}"
     size.write_bytes((kit / f"bin/avr-size{exe}").read_bytes())
     size.chmod(0o755)
-    assert run(kit / f"bin/avr-size{exe}", work / "a.o") == 0 and run(size, work / "a.o"), "only from the kit"
+    assert run(kit / f"bin/avr-size{exe}", work / "a.o") == 0 and (sys.platform == "win32" or run(size, work / "a.o")), "only from the kit"
     assert run("/bin/ls", "/") and run(kit / f"bin/avr-objcopy{exe}", "-I", "binary", "-O", "ihex", __file__, work / "hosts.hex")

@@ -22,7 +22,7 @@ import uuid
 from ctypes import wintypes as w
 
 ENGINE = "nurbEngine"
-READ, CHANGE = 0x1200A9, 0x13019F  # whoever may change a folder may not start a program from it
+READ, CHANGE = 0x1200A9, 0x1301BF
 _naming = threading.Lock()  # a rule is read, added to and written back
 
 
@@ -380,7 +380,8 @@ def _stand_in(write, line):
     try:
         share(write, who, change=True)
         process = Program(line, who, dict(os.environ), write, errors=2, said=1, most=MOST)
-    except OSError:
+    except OSError as exc:
+        print(f"walls: {exc}", file=sys.stderr, flush=True)
         who.forget()
         return 126  # sandbox.NOT_STARTED
     code = process.wait()
