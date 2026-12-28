@@ -1448,7 +1448,7 @@ def _print_files(rows, laid, ctx, palette, materials, finer):
             middle = box.center()
             target = scratch / f"{i}.stl"
             builder.write_stl(moved(solid, Pos(-middle.X, -middle.Y, -box.min.Z)), target)
-            seen[alike] = {"piece": i, "count": 1, "stl": target.read_bytes()}
+            seen[alike] = {"piece": i, "count": 1, "stl": target.read_bytes(), "glb": _bed_glb([(i, solid)], rows, 0.1)}
         out["solids"] = list(seen.values())
     return out
 
