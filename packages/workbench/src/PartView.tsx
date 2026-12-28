@@ -594,6 +594,7 @@ export default function PartView({
   // The wires that may be loose, which Assemble shows in place of its steps.
   const [fault, setFault] = useState<number[] | null>(null)
   const [toCode, setToCode] = useState(false)
+  const [toBoard, setToBoard] = useState(false)
   const [fillFor, setFillFor] = useState<string | null>(null)
   useEffect(() => setOpen("design"), [projectId, libraryOpen])
   const [linking, setLinking] = useState(false)
@@ -612,6 +613,7 @@ export default function PartView({
     stopShowing.current()
     setFault(null)
     setToCode(false)
+    setToBoard(false)
     setOpen("assemble")
   }
   const stopShowing = useRef(() => {})
@@ -2150,6 +2152,12 @@ export default function PartView({
                 openPrint()
                 onSelectPart(name)
               })}
+              onOrderBoard={onSelectPart && ((name) => {
+                openAssemble()
+                setToBoard(true)
+                onSelectPart(name)
+              })}
+              counts={project.plate?.parts}
               onCopy={onCopyText}
               printer={!!bedOf(project)}
               plateKey={JSON.stringify([buildKey, project.printer, project.plate ?? null])}
@@ -2178,6 +2186,7 @@ export default function PartView({
           onShowFolder={onShowFolder}
           fault={fault}
           toCode={toCode}
+          toBoard={toBoard}
           onFault={(wires) => {
             setFault(wires)
             // Back to the card that led here.
@@ -2187,6 +2196,7 @@ export default function PartView({
           onKeepFile={onKeepFile ?? save}
           onOpenLink={onOpenLink}
           onMake={() => openPrint()}
+          onShopping={project?.folder ? () => showFolderView({ kind: "overview" }) : undefined}
           onBuilt={(steps) => sayMade({ steps })}
           closing={question("steps")}
         />

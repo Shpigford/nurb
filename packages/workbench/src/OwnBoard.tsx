@@ -143,7 +143,7 @@ export interface OwnBoardStep {
  * The step in which somebody orders the circuit board of their design: the file, a company, the look at its page, and the
  * wait for the mail. One screen after the other, all in the same step. Null until nurb said what the board is.
  */
-export function useOwnBoard({ part, values, on, onKeepFile, onShowFile, onOpenLink, onAsk, onMake }: {
+export function useOwnBoard({ part, values, on, onKeepFile, onShowFile, onOpenLink, onAsk, onMake, onShopping }: {
   part: Part
   values: Params
   /** Whether the design has such a step. */
@@ -155,6 +155,7 @@ export function useOwnBoard({ part, values, on, onKeepFile, onShowFile, onOpenLi
   /** Writes a message in the chat for the person to send. */
   onAsk?: (text: string) => void
   onMake?: () => void
+  onShopping?: () => void
 }): { /** The step in which it is ordered. */ order: (next: () => void, button: Ref<HTMLButtonElement>) => OwnBoardStep; /** What its company makes it in. */ color: Color; /** Under the first step after the mail. */ fits: ReactNode } | null {
   const dark = useIsDark()
   const [board, setBoard] = useState<OwnBoard | null>(null)
@@ -266,7 +267,7 @@ export function useOwnBoard({ part, values, on, onKeepFile, onShowFile, onOpenLi
           <Envelope src={picture("front", colorOf(board.ordered || place.company))} size={board.size} />
           <ul className="shrink-0 divide-y divide-line-soft">
             <Thing title="Print the box." text="It’s ready before the mail comes.">{onMake ? <Button size="md" onClick={onMake}>Open Make</Button> : null}</Thing>
-            <Thing title="Get the sockets and the pins." text="The company sends only the bare board.">{onMake ? <Button size="md" onClick={onMake}>Shopping list</Button> : null}</Thing>
+            <Thing title="Get the sockets and the pins." text="The company sends only the bare board.">{onShopping ? <Button size="md" onClick={onShopping}>Shopping list</Button> : null}</Thing>
           </ul>
         </>
       ), <Button ref={button} variant="ink" size="md" onClick={next}>It’s here</Button>)

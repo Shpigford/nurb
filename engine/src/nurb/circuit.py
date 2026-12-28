@@ -13,7 +13,7 @@ import json
 import math
 import re
 
-from . import board_book, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
+from . import board_book, footprints, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
 from .board_book import CODE
 
 FAIL, WARN = "fail", "warn"
@@ -622,7 +622,14 @@ def supplies(record):
         if cut_from_roll(record, join):
             long.setdefault(join["color"], []).append(join.get("long"))
     out = {f"{HOOKUP}, {color}" + ("" if None in mm else f", {math.ceil(sum(mm) / 50) * 5} cm"): 1 for color, mm in long.items()}
-    return {**out, **({SOLDER: 1} if joins else {}), **({SHRINK: 1} if any(spliced(record, join) for join in joins) else {})}
+    own = footprints.bought([len(row["pins"]) for row in record["own_board"]["rows"]]) if "own_board" in record else {}
+    return {**out, **own, **({SOLDER: 1} if joins or own else {}), **({SHRINK: 1} if any(spliced(record, join) for join in joins) else {})}
+
+
+def rows_to_buy(record):
+    """The same as rows of the shopping list. The strip of pins says what is snapped off it, so a page can count it for five too."""
+    snap = [len(row["pins"]) for row in record["own_board"]["rows"]] if "own_board" in record else []
+    return [{"how": "bought", "name": name, "count": count, **({"snap": snap} if name == footprints.PINS else {})} for name, count in supplies(record).items()]
 
 
 def _thin(w, budget, say):

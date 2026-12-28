@@ -16,7 +16,7 @@ const BOARD: OwnBoard = {
 let board: OwnBoard
 let sent: [string, unknown][]
 const keep = vi.fn(async () => "/Users/me/Downloads/thirsty-plant-board-1.zip")
-const props = { onKeepFile: keep, onShowFile: vi.fn(), onOpenLink: vi.fn(), onAsk: vi.fn(), onMake: vi.fn() }
+const props = { onKeepFile: keep, onShowFile: vi.fn(), onOpenLink: vi.fn(), onAsk: vi.fn(), onMake: vi.fn(), onShopping: vi.fn() }
 const next = vi.fn()
 
 function Step() {
