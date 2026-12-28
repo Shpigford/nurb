@@ -111,7 +111,7 @@ Each program under `code/` is, letter for letter, the program of that name in th
 
 It is today's `part.json`, formats 1 to 3 (`share.bundle` writes it, `share.land` opens it), without the notes and with only the fields listed below. A nurb that knows the format opens it without knowing anything about projects. It holds more than one file, so whoever looks at a project has to look in here too:
 
-- `source`, `modules[].source`, `parts[].source`: Python that builds the shape. It runs on the computer of whoever opens it, behind the same question and the same walls as a link today.
+- `source`, `modules[].source`, `parts[].source`: Python that builds the shape. It runs on the computer of whoever opens it. A design that is plain can open without a question, see Plain designs.
 - `programs[].source`: code for boards.
 - `files[]`: base64. The endings allowed are `.stl`, `.3mf`, `.step`, `.stp`, `.obj`, `.ply`, `.glb`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.py`, `.json`, `.csv`, `.txt` and `.toml`, and each file is what its ending says. 3MF, GLB and PNG follow the table above. An STL may also be text. A JPEG follows the rule for photos. An SVG somebody drew may have more elements than nurb's own, as long as nothing in it runs, moves, fetches or links: no script, no `image`, `a`, `set`, `animate…` or `foreignObject`, nothing of a web page (a namespace with `xhtml` in it, `srcset`), and in styles no `@`, `animation`, `transition`, backslash, `image-set()`, `src()` or `url()` other than `url(#…)`. Spaces and quotes are taken out of a style before it is judged. At most 100,000 elements.
 - Text people wrote: `title`, `card_md`, `parts[].title`, `parts[].card_md`, `measurements[].how`, `hardware`, `print_settings`.
@@ -139,6 +139,23 @@ A `fixed` design is its shape and what loads it: the source of `share.fixed_sour
 - **A field that comes later** gets into this table and onto the site first, and into the app after that. If a design is wrong without it, `format` goes up instead, and an older nurb says "Update nurb".
 
 It has at most 300,000 values, counted as the commas and opening brackets outside of texts.
+
+### Plain designs
+
+A project whose design is plain opens with one click. Nearly every design needs only a few things: it is **plain** when its code uses nothing else. `engine/src/nurb/plain.py` is the rule, a list of what is allowed, and it reads the code without running it.
+
+| | A plain design |
+| :-- | :-- |
+| Modules | `nurb`, `nurb.electronics`, `build123d`, `math` and the like, what computes in `numpy`, a few words of `typing`, `dataclasses`, `functools`, `collections` and `enum`, and the design's own files |
+| From nurb and build123d | their words for shapes. Not nurb's inner modules and nothing that writes a file. What reads one (`load_mesh`, `import_stl`) names a file of the design, right there in the code |
+| Never | `open`, `eval`, `exec`, `getattr` and other ways of Python out of the design, names with two underscores in front, texts that are filled in by following dots, what one file of the design only imported and hands on, types that would have to be run to be read, more code beside its parts. A name that could lead out of the design asks wherever it isn't certainly the design's own |
+| A program for a board | what the board is made of: pins, screens, sound, time. Not a keyboard, a drive or a radio, and nothing that changes how the board starts. nurb's own tried programs may do what they do |
+
+- The app checks it **when it packs** and tells the person what is in the way, and **again when it opens a project**, because the site can't read Python and a project can come from an app that somebody changed.
+- A project that isn't plain can be published, and opens like a link does: the app asks "Trust and build" first. The person who publishes it is told so.
+- Which rule counts is the one in the app that opens it. It may get wider with a new nurb, and a newer design asks in an older nurb, which costs a question and nothing else.
+- **On which systems** a plain one opens with one click is one setting in the app (`plain.ONE_CLICK`). Where it is off, every project asks "Trust and build" first, as a link does. The site needs to know nothing of it.
+- It closes the easy ways and is no wall. Putting a program on a board has a yes of its own, in any case.
 
 ### Notes stay at home
 
@@ -275,7 +292,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `POST /projects/{id}/builds` | signed in | "I made this", see below. Needs an `Idempotency-Key` |
 | `PUT /builds/{id}?after=N`, `PUT /builds/{id}/files/{sha256}`, `DELETE /builds/{id}` | who made it | changes it, sends its photo, takes it down |
 | `PUT`, `DELETE /people/{name}/follow` | signed in | |
-| `POST /reports` | all | `about`, `why`, `words`, `email` for an answer |
+| `POST /reports` | all | see Reports. Needs an `Idempotency-Key` |
 
 **`design`** in `POST /projects` is the SHA-256 of `nurb-design-1:` and the part's id in the library, as hex. The library is the same on a person's computers, so both say the same, and the site gives them one project. It is never shown to anybody. A copy of a part has an id of its own and becomes a project of its own.
 
@@ -397,6 +414,20 @@ A file or page can stay in a browser for up to five minutes after it was taken d
 
 Whoever published the project can report it, and can't change or remove it.
 
+## Reports
+
+Anybody can report something, without an account:
+
+```json
+{ "about": { "project": "k3F9xQ2mPa", "file": "<sha256>" }, "why": "private", "words": "My address is in the photo.", "email": "me@example.com" }
+```
+
+- `about` is one of `{"project": "<id>"}`, `{"build": "<id>"}` for an "I made this", or `{"person": "<name>"}`. With a project or a build, `file` can name a picture by its `sha256` as the site handed it out.
+- `why` is `intimate` (an intimate picture), `me_or_child` (a picture shows the person who writes, or a child), `dangerous`, `private`, `hateful`, `copied`, `spam` or `other`.
+- `words` has up to 2,000 characters, with the rules for `about` in a list. `email` is for an answer. Both can be left out.
+- The answer is 201 with `{"hidden": false}`, or `true` when the picture can't be seen any more. The same report under the same key answers 200.
+- 422 is `field`, with `where`. 404 `unknown` is for something that isn't there. Something that is hidden or down already is taken like any other.
+
 ## Signing in
 
 A code works once. If the answer to `POST /sign-in` gets lost, the app asks for a new code. 401 on `POST /sign-out` counts as signed out.
@@ -422,7 +453,7 @@ The app keeps two things in the library, and both are synced. `origins`: where a
 
 `nurb://open/<id>`, as today. The app asks `GET /projects/{id}`. If that says 404 `unknown`, it is a link from before, and the app asks `/s/<id>/part.json`. On any other answer it doesn't try the link. When a project answers there, because the link moved between the two requests, the answer has the header `Nurb-Project: <id>/<version>`. An app that sees it throws the answer away and starts again with that id, so the credit is never lost.
 
-The app goes by the `id` in the answer, which is another one when an old link has moved. It loads `design.json`, compares it with the list, and asks before it builds, as for every link. What the person saw and said yes to is that one version.
+The app goes by the `id` in the answer, which is another one when an old link has moved. It loads `design.json`, compares it with the list, looks at it the way the site did (`published.look`), and opens it without a question when it is plain and this system has one click. Otherwise it asks "Trust and build" first, and that yes is to this one version. A link that somebody sent, from "Create link", always asks.
 
 ## Links from before
 
