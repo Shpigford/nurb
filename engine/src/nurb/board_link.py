@@ -23,6 +23,7 @@ from collections import deque
 from datetime import datetime
 
 from . import board_bench, board_copy, board_esp, board_finding, board_kept, board_story, board_update, db, own_words
+from .board_book import by_line
 from .board_drive import Drive, closed
 from .board_finding import BOARDS, OLDEST, Found, Trouble, by_hand, fits, same_loader
 from .board_listen import Listener, plain
@@ -122,11 +123,6 @@ def _circuit(conn, project):
         part = next(row for row in db.parts_of(conn, project) if row["name"] == told["part"])
         return told, json.loads(db.latest_ok_run(conn, part["id"])["stats"])["_circuit"]
     return None, None
-
-
-def _by_line(kind):
-    """Whether nurb can put CircuitPython on this kind over its serial line."""
-    return BOARDS.get(kind, {}).get("install") == "esp" and "python" in BOARDS[kind]
 
 
 def _shortly(kind):
@@ -273,7 +269,7 @@ class Desk:
         if program["ask"]:
             extra |= {"ask": program["ask"], "hash": program["hash"]}
         out = {"board": name, "version": ".".join(map(str, board.version)) if board.version else None, **extra}
-        if board.mode != "python" and BOARDS.get(board.board, {}).get("install") != "uf2" and not (board is self.met and _by_line(board.board)):
+        if board.mode != "python" and BOARDS.get(board.board, {}).get("install") != "uf2" and not (board is self.met and by_line(board.board)):
             return {"state": "other_board", "says": f"The {name} needs CircuitPython first, the software that runs your code, and nurb can't put it on this board yet. Its maker's website says how. After that nurb does the rest.", "bare": True, **out}
         if board.mode != "python":
             first = f"The {name} needs CircuitPython first, the software that runs your code. nurb puts it on together with your code"
@@ -781,7 +777,7 @@ class Desk:
 
     def _over_the_line(self, kind, backup, say):
         """CircuitPython onto the board that somebody showed. The tool needs the port for itself, and any trouble with it ends the yes."""
-        if not _by_line(kind):
+        if not by_line(kind):
             raise Trouble("old", NOT_BY_NURB.format(board_finding.called(kind)))
         name, wire = board_finding.called(kind), None
         try:

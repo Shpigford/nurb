@@ -225,6 +225,12 @@ def lacks(kind):
     return frozenset().union(*(known["modules"] for known in BOARDS.values())) - BOARDS[kind]["modules"] if kind in BOARDS else frozenset()
 
 
+def by_line(kind):
+    """Whether nurb puts CircuitPython on this kind over its serial line (board_esp.py)."""
+    known = BOARDS.get(kind, {})
+    return known.get("install") == "esp" and known["carry"] == "serial" and "python" in known
+
+
 def find(words):
     """[id] of up to five boards that somebody can mean by these words, the likeliest first: by name, maker and id. A word few boards have says the most."""
     asked, rank = _words(words), []

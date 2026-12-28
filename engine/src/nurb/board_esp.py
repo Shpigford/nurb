@@ -23,7 +23,7 @@ TABLE = 0x8000
 READ, WRITE = 1 << 20, 1 << 19  # bytes at once
 FAST, SLOW = 460800, 115200
 BUTTONS = "Hold the button marked BOOT on the {}. Press the one marked EN or RST once, then let go of both."
-WORKING = "Updating the board. Leave it plugged in"
+WORKING = "Putting CircuitPython on it"
 
 
 def install(kind, port, backup, files, say=lambda words, press=None, done=None: None, seconds=180, run=board_tools.run):

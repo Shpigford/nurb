@@ -476,7 +476,8 @@ def test_what_an_agent_reads_of_a_board():
     assert f'known("{FEATHER}")' in page and "should work. nurb hasn't tried" in page and "Other boards with such a name" in page and "MOSFET Driver" in page
     assert "`D13`, a light on the board" in page and len(page) < 9000
     assert "needs CircuitPython first" in guide.topic_text("electronics-parts/lolin_s2_mini")
-    assert "No program goes on it yet" in guide.topic_text("electronics-parts/adafruit_feather_esp32_v2")
+    assert "pull its cable out" in guide.topic_text("electronics-parts/adafruit_feather_esp32_v2")
+    assert "can't put a program on it" in guide.topic_text("electronics-parts/microbit_v2")
     assert "no analogio" not in guide.topic_text("electronics-parts/seeeduino_xiao") and "watchdog" in guide.topic_text("electronics-parts/seeeduino_xiao")
     with pytest.raises(LookupError):
         guide.topic_text("electronics-parts/hamster")
