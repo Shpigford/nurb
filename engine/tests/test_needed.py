@@ -238,6 +238,16 @@ def test_a_part_is_recognized_by_the_number_a_shop_has_it_under():
     assert needed._drawing(rows[0]) and rows[1]["face"]["name"] == "Screw board" and needed._drawing(rows[2]) is needed.DRAWINGS["charger"]
 
 
+@pytest.mark.parametrize("name, like", [
+    ("Cable, small plug to sockets", "Cable with four sockets"), ("Qwiic to female jumper cable", "Cable with four sockets"), ("Qwiic cable to sockets", "Cable with four sockets"),
+    ("STEMMA QT cable to male pins", "Cable with four pins"), ("Second small cable, 300 mm", "Small 4-pin cable"), ("Small plug cable", "Small 4-pin cable"), ("2 small cables, 300 mm", "Small 4-pin cable"),
+])
+def test_a_cable_with_the_small_plug_has_four_wires_whatever_it_is_called(name, like):
+    seen = needed._by_name(name)
+    assert seen is needed._by_name(like) and seen is not needed.DRAWINGS["plug_to_sockets"]
+    assert needed._by_name("Cable, three sockets to a small plug") is needed.DRAWINGS["plug_to_sockets"]
+
+
 def test_an_animals_food_takes_the_clock():
     board, said = thing("Raspberry Pi Pico H", known="pico"), ["I want something that feeds my cat at noon"]
     with pytest.raises(needed.Refused, match="forgets the time"):
