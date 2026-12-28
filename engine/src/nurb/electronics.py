@@ -233,7 +233,7 @@ class Said:
     """What an assembly said about its electronics, while it runs."""
 
     def __init__(self):
-        self.devices, self.joins, self.programs, self.most, self.words, self.talks, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, {}, [], [], [], {}
+        self.devices, self.joins, self.programs, self.most, self.words, self.talks, self.tells, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, {}, {}, [], [], [], {}
         self.nests = 0  # smaller assemblies with electronics of their own that use() placed
 
 
@@ -474,7 +474,7 @@ def plug(a, b, pins, how=None, through=None, signals=None):
     _join("plug()", "plug", [((a, x), (b, y)) for x, y in pins.items()], through, how=how, signals={p: _word(name, "a signal") for p, name in signals.items()} if signals else None)
 
 
-def runs(board, program, most=None, says=None, numbers=None, tries=None, talks_to=None):
+def runs(board, program, most=None, says=None, numbers=None, tries=None, talks_to=None, called=None, tells=None):
     """Say which program of the project runs on this board, by its name.
 
     most: how long what it switches may run: {"pump": (3, 7)} is 3 seconds at a time and 7 times in any 24 hours. nurb holds the
@@ -487,26 +487,32 @@ def runs(board, program, most=None, says=None, numbers=None, tries=None, talks_t
     rec, said = _said("runs()")
     if rec.missing is not None:
         return
-    called = getattr(board, "_nurb_called", None)
-    if called not in said.devices:
+    on = getattr(board, "_nurb_called", None)
+    if on not in said.devices:
         raise ValueError("runs() needs what device() returned for the board")
-    if "runs" not in said.devices[called]:
-        raise ValueError(f"nurb can't put code on {said.devices[called]['name']}: its component() doesn't say which board it runs= as")
-    said.programs[called] = _word(program, "the program's name")
+    if "runs" not in said.devices[on]:
+        raise ValueError(f"nurb can't put code on {said.devices[on]['name']}: its component() doesn't say which board it runs= as")
+    said.programs[on] = _word(program, "the program's name")
     if most is not None:
         if not isinstance(most, dict) or not all(isinstance(two, (tuple, list)) and len(two) == 2 and all(type(v) in (int, float) and 0 < v <= 86400 for v in two) for two in most.values()):
             raise ValueError('runs(): most is the seconds at a time and the times in a day for each motor, like most={"pump": (3, 7)}')
         if lost := [motor for motor in most if motor not in said.devices]:
             raise ValueError(f"runs(): most names {lost[0]!r}, and no device() is called that")
-        said.most[called] = {motor: list(two) for motor, two in most.items()}
-    if talks_to is not None:
+        said.most[on] = {motor: list(two) for motor, two in most.items()}
+    if talks_to is not None or called is not None or tells is not None:
         try:
-            said.talks[called] = going_online.hosts(talks_to)
+            hosts = going_online.hosts(talks_to or ())
+            if called is not None or tells is not None:
+                said.tells[on] = going_online.sentences(called, tells)
+                hosts = going_online.hosts(list(dict.fromkeys([*hosts, going_online.RELAY])))
+            elif going_online.RELAY in hosts:
+                raise ValueError(f"{going_online.RELAY} is for messages to a phone. Leave it out, and say which: called=\"the freezer alarm\", tells={{\"too_warm\": \"The freezer is getting warm.\"}}")
+            said.talks[on] = hosts
         except ValueError as why:
             raise ValueError(f"runs(): {why}") from None
     if says is not None or numbers is not None or tries is not None:
         try:
-            said.words[called] = own_words.kept(says or {}, numbers or {}, tries)
+            said.words[on] = own_words.kept(says or {}, numbers or {}, tries)
         except ValueError as why:
             raise ValueError(f"runs(): {why}") from None
 
@@ -542,7 +548,7 @@ def settled(rec, returned, at):
             if called in pieces:
                 raise ValueError(f"{called!r} is returned twice. Call device() once for each, with a name of its own")
             pieces[called] = str(at[id(solid)])
-    devices, joins, programs, prefix, most, words, talks, waters, rooms, left = {}, [], {}, {}, dict(said.most), dict(said.words), dict(said.talks), [], [], []
+    devices, joins, programs, prefix, most, words, talks, tells, waters, rooms, left = {}, [], {}, {}, dict(said.most), dict(said.words), dict(said.talks), dict(said.tells), [], [], []
 
     def add(called, record):
         if called in devices:
@@ -576,6 +582,7 @@ def settled(rec, returned, at):
             })
         programs.update({before + called: program for called, program in inner["programs"].items()})
         talks.update({before + board: list(row) for board, row in inner.get("talks", {}).items()})
+        tells.update({before + board: row for board, row in inner.get("tells", {}).items()})
         most.update({before + board: {before + motor: two for motor, two in row.items()} for board, row in inner.get("most", {}).items()})
         words.update({before + board: row for board, row in inner.get("words", {}).items()})
         waters += [{**row, "pump": before + row["pump"]} for row in inner.get("water", ())]
@@ -609,7 +616,7 @@ def settled(rec, returned, at):
     waters += said.waters
     rooms += said.rooms
     left += said.left_out
-    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {})}
 
 
 def _at(point):

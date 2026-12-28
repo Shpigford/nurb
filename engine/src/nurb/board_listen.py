@@ -19,6 +19,7 @@ PAIR = re.compile(r" ([a-z_][a-z0-9_]*)=(.*?)(?= [a-z_][a-z0-9_]*=|\Z)")
 LONGEST = 2000  # of a line, so a board can't fill the memory
 FRAMES = 20
 CLOCK = re.compile(r"nurb clock ([01]\d|2[0-3]):([0-5]\d)")  # once a minute, from the clock's own program
+ONLINE = re.compile(r"nurb online (yes|wrong_password|not_found|no_wifi|no_answer|refused)")  # from the piece that goes online
 REV = re.compile(r"nurb rev=([0-9a-f]{8})")  # the first thing nurb's own code.py says
 FOLDER = re.compile(r"/?nurb_[0-9a-f]{8}/")
 
@@ -86,6 +87,8 @@ class Listener:
             return [{"is": "running", "rev": found[1]}]
         if found := CLOCK.fullmatch(line):
             return [{"is": "clock", "time": f"{found[1]}:{found[2]}"}]
+        if found := ONLINE.fullmatch(line):
+            return [{"is": "online", "how": found[1]}]
         if found := VALUES.fullmatch(line):
             return [{"is": "values", "values": dict(PAIR.findall(found[1])[:50])}]
         return [{"is": "said", "line": line}]
