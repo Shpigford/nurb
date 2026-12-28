@@ -34,5 +34,10 @@ export function setupErrorMessage(error: string): string {
   if (error.includes("(os error 4551)")) {
     return "Windows Application Control blocked a file nurb needs to run (4551). If your organization manages this PC, ask your IT team to review the block. Otherwise, choose Report this to share the details with nurb.";
   }
+  // The report keeps the addresses and causes after this. Nobody at home can do anything with them.
+  if (isOffline(error)) return "Could not reach the internet. Check your connection. nurb goes on by itself when it is back.";
   return error;
 }
+
+/** provision.rs starts its message this way when a download found no internet. */
+export const isOffline = (error: string) => error.startsWith("Could not reach the internet");
