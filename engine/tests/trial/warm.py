@@ -65,10 +65,6 @@ def main():
         t = time.monotonic()
         process = walls.Program([python, "-P", "-c", WORKER, str(theirs.fileno())], sid, env, os.environ["SYSTEMROOT"], handles=[theirs.fileno()], errors=(errors := open(top / f"errors-{name}.txt", "w+b")))
         theirs.close()
-        if name == "a":
-            u = time.monotonic()
-            print("FORGOTTEN at once", hex(sid.forget() & 0xFFFFFFFF), round((time.monotonic() - u) * 1000, 1), "ms", flush=True)
-
         def ask(*what, wait=90):
             ours.send(what)
             return ours.recv() if ours.poll(wait) else ["NOTHING", wait]
@@ -98,8 +94,6 @@ def main():
                     walls.share(folder, sid)
             env = {"SYSTEMROOT": os.environ["SYSTEMROOT"], "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1", "USERPROFILE": str(top), **extra}
             it = walls.Program([python, "-P", *flags, "-c", code], sid, env, os.environ["SYSTEMROOT"], pipes=True, errors=sys.stdout)
-            if forget:
-                sid.forget()
             it.stdin.close()
             said = []
             reader = threading.Thread(target=lambda: said.append(it.stdout.read()), daemon=True)
@@ -141,8 +135,15 @@ def main():
     it = walls.Program([python, "-P", "-S", "-E", "-c", "import sys; sys.stdout.write(sys.stdin.read().upper())"], walls.Identity(), {"SYSTEMROOT": os.environ["SYSTEMROOT"]}, os.environ["SYSTEMROOT"], pipes=True)
     it.stdin.write(b"heard"), it.stdin.close()
     print("PIPES", it.stdout.read(), it.wait(10))
-    print("FORGOTTEN after its end", hex(b_sid.forget() & 0xFFFFFFFF))
-    # What an uninstall finds. The one of PIPES is still there.
+    # A nurb that crashed: another process makes one, and is gone.
+    subprocess.run([sys.executable, "-c", "from nurb import appcontainer; appcontainer.Identity()"], check=True)
+    packages = pathlib.Path(os.environ["LOCALAPPDATA"], "Packages")
+    mine = walls.Identity()
+    print("AFTER a crash", len(list(packages.glob("nurb*"))), "left; ", end="")
+    walls.tidy()
+    print("tidied:", len(list(packages.glob("nurb*"))), "left, which is this one's own")
+    mine.forget()
+    # What an uninstall finds.
     print("LEFT", [p.name for p in pathlib.Path(os.environ["LOCALAPPDATA"], "Packages").glob("nurb*")] if pathlib.Path(os.environ["LOCALAPPDATA"], "Packages").is_dir() else "no folder",
           subprocess.run(["reg", "query", r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings", "/s", "/f", "nurb."], capture_output=True, text=True).stdout.strip()[-60:])
     shutil.rmtree(top)

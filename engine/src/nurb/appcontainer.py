@@ -3,7 +3,8 @@ name it, the internet and other programs' things. `sandbox.py` says when they ar
 needs this file. What runs inside is there from its first moment and puts nothing up itself.
 
 - No administrator is needed. Each process gets a fresh identity, so nothing one of them could open is open to the next.
-  Windows starts only one it has registered, so it is for that moment, and nothing is left of it afterwards.
+  Windows wants it registered for as long as the process runs, so that goes with the process, and what a crash of nurb left
+  goes at the next start (`tidy`).
 - nurb's own files name one shared right, `ENGINE`, which every such process carries (`open_engine`). A project's folders name
   the one process that works on it, from when it settles in until it ends (`share`, `unshare`).
 """
@@ -62,6 +63,8 @@ def _windows():
     kernel.WaitForSingleObject.argtypes = [w.HANDLE, d]
     kernel.GetExitCodeProcess.argtypes = [w.HANDLE, p]
     kernel.CloseHandle.argtypes = [w.HANDLE]
+    kernel.OpenProcess.restype = w.HANDLE
+    kernel.OpenProcess.argtypes = [d, w.BOOL, d]
     base.DeriveCapabilitySidsFromName.argtypes = [w.LPCWSTR, p, p, p, p]
     userenv.CreateAppContainerProfile.argtypes = [w.LPCWSTR, w.LPCWSTR, w.LPCWSTR, p, d, p]
     userenv.DeleteAppContainerProfile.argtypes = [w.LPCWSTR]
@@ -90,18 +93,34 @@ PREFIX = "nurb.build."
 
 
 class Identity:
-    """A new one, that no file names yet. Good for one start."""
+    """A new one, that no file names yet, for one process. Its name says whose it is, for `tidy`."""
 
     def __init__(self):
         *_, userenv = _windows()
-        self.name, sid = f"{PREFIX}{uuid.uuid4().hex}", ctypes.c_void_p()
+        self.name, sid = f"{PREFIX}{os.getpid()}.{uuid.uuid4().hex[:16]}", ctypes.c_void_p()
         if wrong := userenv.CreateAppContainerProfile(self.name, "nurb", "Builds a design", None, 0, ctypes.byref(sid)):
             raise OSError(f"Windows made no identity for the build: {wrong & 0xFFFFFFFF:#x}")
         self.sid = sid.value
 
     def forget(self):
-        """Take it out of Windows' list. What runs with it goes on."""
-        return _windows()[-1].DeleteAppContainerProfile(self.name)
+        """Take it and its empty folder out of Windows' list. Not while it runs: a library that asks for the person's folders fails."""
+        _windows()[-1].DeleteAppContainerProfile(self.name)
+
+
+def tidy():
+    """Forget the identities of a nurb that is gone."""
+    kernel, *_, userenv = _windows()
+    for left in pathlib.Path(os.environ["LOCALAPPDATA"], "Packages").glob(f"{PREFIX}*"):
+        whose = left.name.removeprefix(PREFIX).partition(".")[0]
+        if not whose.isdigit() or int(whose) == os.getpid():
+            continue
+        if there := kernel.OpenProcess(0x1000, False, int(whose)):  # only asks
+            code = w.DWORD()
+            kernel.GetExitCodeProcess(there, ctypes.byref(code))
+            kernel.CloseHandle(there)
+            if code.value == 259:
+                continue
+        userenv.DeleteAppContainerProfile(left.name)
 
 
 def _name(folder, sid, mode, may=0):
@@ -144,6 +163,7 @@ class Program:
         import msvcrt
 
         kernel, *_ = _windows()
+        self.identity = identity
         self.returncode, self.stdin, self.stdout, close = None, None, None, []
         startup = _Startup(size=ctypes.sizeof(_Startup), flags=0x100)
         nothing = open(os.devnull, "r+b")
@@ -192,6 +212,7 @@ class Program:
             self._process, self.pid = started.process, started.pid
         except BaseException:
             kernel.CloseHandle(self._job)
+            identity.forget()
             raise
         finally:
             if attributes is not None:
@@ -208,6 +229,7 @@ class Program:
                 self.returncode = with_code.value
                 kernel.CloseHandle(self._process)
                 kernel.CloseHandle(self._job)
+                self.identity.forget()
         return self.returncode
 
     def wait(self, timeout=None):
