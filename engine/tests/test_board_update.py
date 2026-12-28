@@ -9,7 +9,7 @@ import urllib.error
 import pytest
 from pretend_board import UID, Board, fill
 
-from nurb import board_update
+from nurb import board_tools, board_update
 from nurb.board_finding import Found, Port, Trouble
 
 CLUE = "clue_nrf52840_express"
@@ -93,7 +93,7 @@ def pretend_files(monkeypatch):
     known = board_update.BOARDS[CLUE]
     monkeypatch.setitem(known, "python", {**known["python"], "size": len(PYTHON), "sha256": hashlib.sha256(PYTHON).hexdigest(), "url": "http://x/python"})
     monkeypatch.setitem(known, "loader_file", {**known["loader_file"], "size": len(LOADER), "sha256": hashlib.sha256(LOADER).hexdigest(), "url": "http://x/loader"})
-    monkeypatch.setattr(board_update.urllib.request, "urlopen", lambda request, timeout: io.BytesIO({"python": PYTHON, "loader": LOADER}[request.full_url.rpartition("/")[2]]))
+    monkeypatch.setattr(board_tools.urllib.request, "urlopen", lambda request, timeout: io.BytesIO({"python": PYTHON, "loader": LOADER}[request.full_url.rpartition("/")[2]]))
 
 
 def desk(monkeypatch, tmp_path, **how):
@@ -169,20 +169,11 @@ def test_a_drive_that_shows_up_late_is_waited_for_and_one_that_never_does_stops_
     assert wrong.value.why == "no_drive" and it.mode == "python"
 
 
-def test_only_the_makers_own_file_is_taken(tmp_path, monkeypatch):
-    it = board_update.BOARDS[CLUE]["python"]
-    assert board_update.fetch(it, tmp_path) == PYTHON
-    monkeypatch.setattr(board_update.urllib.request, "urlopen", lambda *a, **k: pytest.fail("fetched twice"))
-    assert board_update.fetch(it, tmp_path) == PYTHON
-    next(tmp_path.glob("*.uf2")).write_bytes(b"broken")
-    monkeypatch.setattr(board_update.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(LOADER))
-    with pytest.raises(Trouble, match="isn't the file nurb knows"):
-        board_update.fetch(it, tmp_path)
-
+def test_without_the_internet_nothing_is_touched(tmp_path, monkeypatch):
     def nothing(*a, **k):
         raise urllib.error.URLError("no net")
 
-    monkeypatch.setattr(board_update.urllib.request, "urlopen", nothing)
+    monkeypatch.setattr(board_tools.urllib.request, "urlopen", nothing)
     desk_ = desk(monkeypatch, tmp_path)
     with pytest.raises(Trouble) as wrong:
         desk_.update()
