@@ -8,6 +8,9 @@ Who may put code on a board:
 - `consent.bundle` alone says which files go, and only while it has nothing left to ask. `load` takes no files,
   and nothing else in nurb calls `board_copy.put` (a test holds both).
 - Nothing goes while a check of the wires or the program fails.
+- A program with private words, like the password of a Wi-Fi, comes only with a press in the app's own window
+  (`board_online.py`). While a board has some, an agent puts nothing on it, and nothing its program prints is handed on but
+  the numbers and states that the design names.
 - The first time on each board a person presses the button. After that an agent may, for the same project
   on the same board. That is kept on this computer, because it is about the board on this desk.
 """
@@ -15,6 +18,7 @@ Who may put code on a board:
 import contextlib
 import dataclasses
 import json
+import math
 import os
 import re
 import threading
@@ -22,11 +26,11 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import board_bench, board_copy, board_drivers, board_esp, board_finding, board_kept, board_story, board_update, db, own_words
+from . import board_bench, board_copy, board_drivers, board_esp, board_finding, board_kept, board_story, board_update, board_wifi, db, going_online, own_words
 from .board_book import by_line
 from .board_drive import Drive, closed
 from .board_finding import BOARDS, OLDEST, Found, Port, Trouble, by_hand, fits, same_loader
-from .board_listen import Listener, plain
+from .board_listen import Listener, only, plain
 from .board_press import JTAG, LOADERS, Press, by_press
 from .board_serial import Files
 from .board_which import Which, on_a_line, still
@@ -52,7 +56,8 @@ def _file():
 
 
 def _known():
-    """{board number: {"projects": [ids a person pressed the button for], "project", "rev"}}"""
+    """{board number: {"projects": [ids a person pressed the button for], "project", "rev", "private": what of its program may be
+    told, for the words that nurb put on it, or missing}}"""
     try:
         saved = json.loads(_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -60,10 +65,14 @@ def _known():
     return {uid: it for uid, it in saved.items() if isinstance(it, dict) and isinstance(it.get("projects"), list)} if isinstance(saved, dict) else {}
 
 
-def _remember(uid, project, rev):
+def _remember(uid, project, rev, private=None):
     known = _known()
     it = known.get(uid, {"projects": []})
-    known[uid] = {"projects": sorted({*it["projects"], project}), "project": project, "rev": rev}
+    known[uid] = {"projects": sorted({*it["projects"], project}), "project": project, "rev": rev, **({"private": private} if private else {})}
+    _save(known)
+
+
+def _save(known):
     scratch = _file().with_name("boards.json.tmp")
     scratch.write_text(json.dumps(known), encoding="utf-8")
     patiently(lambda: os.replace(scratch, _file()))
@@ -80,7 +89,8 @@ def _ready(board):
 
 
 def wants(conn, project, device=None):
-    """What a project's design wants on a board: {"device", "name", "board", "rev", "ask", "hash", "blocked", "files"}, or None
+    """What a project's design wants on a board: {"device", "name", "board", "rev", "ask", "hash", "blocked", "files",
+    "private": None or what a person types for it: its "names", the "numbers" and "says" that may be told, and whether a "stranger" wrote it}, or None
     for a design without a program. `device` picks one when there are several boards."""
     from . import circuit, consent, programs
 
@@ -91,7 +101,7 @@ def wants(conn, project, device=None):
                 continue
             name, signals = program["code"], program["signals"]
             code = {row["name"]: row["source"] for row in db.programs_of(conn, project) if row["source"] is not None}
-            out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}, "drivers": [], "talks_to": program.get("talks_to", [])}
+            out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}, "drivers": [], "talks_to": program.get("talks_to", []), "tells": program.get("tells"), "private": None}
             if on_a_line(out["board"]):
                 # Somebody has to find it among other things on the desk, so nurb says what it looks like.
                 _, record = _circuit(conn, project)
@@ -104,11 +114,23 @@ def wants(conn, project, device=None):
             # who designs it: the wires on the desk are the same as yesterday.
             wrong = [f for f in (*told["findings"], *programs.check(name, code, signals, out["board"], program.get("talks_to", ()), program.get("moves", False), program.get("tells"))) if f["severity"] == "fail" and f["rule"] not in ("acts_as_keyboard", "not_in_source")]
             out |= {"rev": board_copy.revision(files), "hash": goes["hash"], "files": files, "drivers": goes["drivers"]}
+            if going_online.OPEN and (names := _asks_for(goes["files"], out["talks_to"])):
+                came = any(db.came_in(conn, row["id"]) for row in db.programs_of(conn, project) if f"{row['name']}.py" in files)
+                out["private"] = {"names": names, "numbers": sorted({*program.get("numbers", {}), *(slot for text in program.get("says", {}).values() for slot in own_words.SLOT.findall(text))}), "says": sorted(program.get("says", {})), "stranger": came}
             if goes["ask"] == "which":
                 # Not a yes or a no: the chat settles it, so nothing goes on until then.
                 return {**out, "blocked": consent.WHICH.format(name)}
             return {**out, "ask": goes["ask"], "blocked": wrong[0]["plain"] if wrong else None}
     return None
+
+
+def _asks_for(files, talks_to):
+    """The names of the private words these programs need, besides what nurb's own piece reads. One that can't be read is refused
+    for that already."""
+    try:
+        return going_online.private([text for path, text in files.items() if going_online.PRIVATE in text and path != f"{going_online.PIECE}.py"], talks_to)
+    except SyntaxError:
+        return []
 
 
 def _short(text, most=200):
@@ -155,10 +177,25 @@ def _off(at, said):
     return min(away, 1440 - away)
 
 
-class _Heard:
-    """What the board has said since its program started."""
+def _rev(program, private):
+    """The version of nurb's that this program comes to on a board, with the list of sentences that went on beside it."""
+    listed = (private or {}).get("list") if program["private"] and program["tells"] else None
+    return board_copy.revision(program["files"] | board_wifi.sentences(listed, program["tells"])) if listed else program["rev"]
 
-    def __init__(self):
+
+def _words_on(on):
+    """Whether somebody's private words are on a board. One that can't be read has some, as far as nurb knows."""
+    try:
+        return board_copy.private_on(on)
+    except OSError:
+        return True
+
+
+class _Heard:
+    """What the board has said since its program started. `may` is what of it is handed on, or None for all: see `board_listen.only`."""
+
+    def __init__(self, may=None):
+        self.may = may
         self.ear, self.lines, self.values = Listener(), deque(maxlen=LINES), deque(maxlen=LINES)
         self.trouble, self.rev, self.ended = None, None, False
         self.clock = None  # what time it said last, and when
@@ -166,6 +203,8 @@ class _Heard:
 
     def feed(self, data):
         events = self.ear.feed(data)
+        if self.may is not None:
+            events = [event for one in events if (event := only(one, self.may))]
         for event in events:
             kind = event["is"]
             if kind in ("started", "running", "error", "safe_mode", "ended", "stopped", "waiting"):
@@ -221,6 +260,7 @@ class Desk:
         self.news = news  # what the board did that is worth a word in the chat
         self.unsaid = []  # and what of it isn't written yet
         self.stories = {}  # board number -> what it has told lately
+        self.private_on = {}  # board number -> whether somebody's private words are on it
         self.theirs = {}  # board number -> whether somebody else's code is on it
         self.differs = {}  # (board number, version on it, version here) -> the numbers that differ
         self.there = 0  # when a board was last plugged in: somebody who just pulled the cable hasn't waited for it
@@ -301,13 +341,16 @@ class Desk:
             return {"state": "old_python", "says": f"The {name} has an old version of CircuitPython. nurb updates it first, and keeps a copy of what is on it.", **out}
         if board.read_only:
             return {"state": "locked", "says": f"The {name} has locked its drive. {by_hand(board.board, 'to_safe')}", **out}
+        if program["private"]:
+            out["wifi"] = bool(self.private_on.get(board.uid))
         out["pressed"] = project in _known().get(board.uid, {"projects": []})["projects"]
         has = has.get(board.uid)
         if isinstance(has, Trouble):
             return {"state": has.why, "says": has.plain, **out}
         if has is None:
             return {"state": "ready", "says": f"The {name} is ready.", **({"theirs": True} if self.theirs.get(board.uid) else {}), **out}
-        if has[0] != program["rev"]:
+        rev = _rev(program, _known().get(board.uid, {}).get("private"))
+        if has[0] != rev:
             if _known().get(board.uid, {}).get("project") == project:
                 return {"state": "newer_here", "says": f"The code has changed since it went onto the {name}.", **out, **self._live(board), "changes": self._changes(board, has[0], program)}
             return {"state": "other_project", "says": f"Another project's code is on the {name}.", **out}
@@ -461,11 +504,12 @@ class Desk:
                 board_finding.mount_by_hand(board.uid)
         if not found:
             board_finding.mount_loaders()
-        has, theirs = {}, {}
+        has, theirs, words = {}, {}, {}
         for board in found:
             if board.mode == "python" and board.drive:
                 try:
                     has[board.uid] = board_copy.running(Drive(board.drive))
+                    words[board.uid] = _words_on(Drive(board.drive))
                     if has[board.uid] is None:
                         theirs[board.uid] = board_copy.somebodys(Drive(board.drive))
                 except Trouble as wrong:
@@ -481,7 +525,7 @@ class Desk:
                 has[self.met.uid], theirs[self.met.uid] = self.met_has
         with self.lock:
             self.looks += 1
-            self.found, self.has, self.theirs = found, has, theirs
+            self.found, self.has, self.theirs, self.private_on = found, has, theirs, {**self.private_on, **words}
             if found:
                 self.there = time.monotonic()
             kinds = {program["board"] for program, _, _ in self.wanted.values()}
@@ -497,7 +541,14 @@ class Desk:
 
     def _take(self, wire, uid):
         with self.lock:
-            self.wire, self.on, self.heard = wire, uid, _Heard()
+            self.wire, self.on, self.heard = wire, uid, _Heard(self._may(uid))
+
+    def _may(self, uid):
+        """What of a board's words may be handed on, or None for all of them."""
+        its = _known().get(uid, {})
+        if not self.private_on.get(uid, "private" in its):
+            return None
+        return {**its["private"], "rev": its["rev"]} if "private" in its else {}
 
     def _let_go(self):
         with self.lock:
@@ -659,6 +710,7 @@ class Desk:
         version = tuple(map(int, said.strip().split("-")[0].split("."))) if re.fullmatch(r"\d+\.\d+\.\d+\S*\s*", said) else None
         has = board_copy.running(on)
         theirs = has is None and board_copy.somebodys(on)
+        self.private_on[it["uid"]] = _words_on(on)
         board_copy.run(wire)
         return Found("python", dataclasses.replace(port, serial=it["uid"]), it["board"], version=version), (has, theirs)
 
@@ -689,12 +741,13 @@ class Desk:
         except OSError:
             raise Trouble("no_copy", "nurb can't keep a private copy of what is on the board, so it changed nothing.") from None
 
-    def load(self, project, by, device=None):
-        """Put the project's program on its board and start it. `by` is "person", who pressed the button, or "agent".
+    def load(self, project, by, device=None, typed=None):
+        """Put the project's program on its board and start it. `by` is "person", who pressed the button, or "agent". `typed` is what
+        `board_online` brings for a program with private words (a `board_online.Typed`).
         An old
         board is updated first, when it was a person. Returns {"rev", "copy": where what was on it is kept, "stopped": what
         went wrong right after the start}, the last two when there is something to say."""
-        kind = self._goes(project, device)["board"]
+        kind = self._goes(project, device, typed)["board"]
         name = board_finding.called(kind)
         with self._working(project, f"Looking for the {name}") as say:
             board = self._new_or_not(kind) if by_press(kind) else self._one(kind)
@@ -702,10 +755,14 @@ class Desk:
                 self._let_go()
             if by != "person" and project not in _known().get(board.uid, {"projects": []})["projects"]:
                 raise Trouble("press", f"This is the first time for this {name}, so a person presses the button in nurb.")
+            if typed and board.uid != typed.uid:
+                raise Trouble("swapped", "Another board was plugged in meanwhile, so nurb wrote nothing. Try again with the board you mean.")
+            if by != "person" and self.words_of(board) is not None:
+                raise Trouble("press", f"Somebody's Wi-Fi password is on this {name}, so only a person puts code on it.")
             if by_press(kind) and not _ready(board) and by == "person":
                 self._buttons({"step": "hold", "again": 0})
             backup, heard = self._backup(name), _Heard()
-            self._drivers(self._goes(project, device), board, say)  # before anything on the board is touched
+            self._drivers(self._goes(project, device, typed), board, say)  # before anything on the board is touched
             if board.mode != "python" or not board.version or board.version < OLDEST:
                 if by != "person":
                     raise Trouble("old", f"The {name} needs a newer CircuitPython first, and a person presses the button for that.")
@@ -716,19 +773,24 @@ class Desk:
                 if was.mode == "python" and was.uid != board.uid:
                     raise Trouble("swapped", "Another board was plugged in meanwhile. Try again with the board you mean.")
             # An update takes minutes, and an agent may have been at work meanwhile. What goes is what may go now.
-            program = self._goes(project, device)
+            program = self._goes(project, device, typed)
             if program["board"] != kind:
                 raise Trouble("swapped", "The design changed to another board meanwhile. Try again.")
-            wire, rev = self._put(board, program, kind, backup, say, heard)
+            private = None
+            if typed:
+                private = typed.told(program)
+                heard = _Heard({**private, "rev": _rev(program, private)})
+            wire, rev = self._put(project, device, board, program, kind, backup, say, heard, typed)
             with self.lock:
                 self.wire, self.on, self.heard = wire, board.uid, heard
                 self.stopped = None
+                self.private_on[board.uid] = private is not None
                 if board is self.met:
                     self.met_has = (rev, True), False
             self.tried.pop(project, None)
             self._stay()
             before = _known().get(board.uid, {})
-            _remember(board.uid, project, rev)
+            _remember(board.uid, project, rev, private)
             with self.lock:
                 self._story(board.uid, project).loaded(before.get("project") == project and before.get("rev") != rev)
                 self._tell_story(board.uid, list(heard.lines))
@@ -742,7 +804,7 @@ class Desk:
         now = board.version if board.mode == "python" and board.version and board.version >= OLDEST else BOARDS[program["board"]]["python"]["version"]
         return board_drivers.files(names, now[0], db.home() / "board-files")
 
-    def _goes(self, project, device):
+    def goes(self, project, device):
         """What `wants` says, when all of it may go on a board right now."""
         with self.read() as conn:
             program = wants(conn, project, device)
@@ -754,17 +816,40 @@ class Desk:
             raise Trouble("ask", "This code came from somebody else or acts as a keyboard, so it needs your yes before it goes on a board.")
         return program
 
-    def _put(self, board, program, kind, backup, say, heard):
+    def _goes(self, project, device, typed):
+        """The same, and it is what somebody said yes to who typed for it."""
+        program = self.goes(project, device)
+        if typed and program != typed.program:
+            raise Trouble("changed", "The program has changed since you said yes to it, so nurb kept it off the board. Close this and start again.")
+        if program["private"] and not typed:
+            raise Trouble("private", "This goes on a Wi-Fi, so nurb asks for that in a window of its own.")
+        return program
+
+    def _put(self, project, device, board, program, kind, backup, say, heard, typed):
+        def last():
+            if typed.stop.is_set():
+                raise Trouble("stopped", "You stopped it.")
+            self._goes(project, device, typed)
+
+        def placed():
+            # Whatever goes wrong from here on: these are this project's, and not the one's whose were there before.
+            self.private_on[board.uid] = True
+            known = _known()
+            known[board.uid] = {**known.get(board.uid, {"projects": [], "project": None, "rev": None}), "private": typed.told(program)}
+            _save(known)
+            typed.there()
+
+        files, more = (program["files"] | typed.files, {"private": typed.words, "last": last, "placed": placed}) if typed else (program["files"], {})
         name, drivers = board_finding.called(kind), self._drivers(program, board, say)
         if board is self.met:
             try:
-                wire, rev, _ = board_copy.put(self.wire, Files(self.wire, kind), program["files"], program["name"], kind, board.uid, backup, self._restarted, say, heard.feed, drivers)
+                wire, rev, _ = board_copy.put(self.wire, Files(self.wire, kind), files, program["name"], kind, board.uid, backup, self._restarted, say, heard.feed, drivers, **more)
                 return wire, rev
             except Trouble as wrong:
                 if wrong.why == "gone":
                     self._let_go()
                 raise
-        for last in (False, True):
+        for again in (False, True):
             if board.drive is None:
                 raise closed() if board.closed else Trouble("no_drive", f"The drive of the {name} isn't there. Unplug the {name}, plug it in again and try once more.")
             if board.read_only:
@@ -772,13 +857,13 @@ class Desk:
             wire = None
             try:
                 wire = self.wire_to(board.port)
-                wire, rev, _ = board_copy.put(wire, Drive(board.drive), program["files"], program["name"], kind, board.uid, backup, self._again(board.uid), say, heard.feed, drivers)
+                wire, rev, _ = board_copy.put(wire, Drive(board.drive), files, program["name"], kind, board.uid, backup, self._again(board.uid), say, heard.feed, drivers, **more)
                 return wire, rev
             except Trouble as wrong:
                 if wire:
                     wire.close()
                 # A watchdog of the old program can restart the board before nurb holds it. After that it is quiet.
-                if last or wrong.why not in ("gone", "restarted") or not (back := self._back(board.uid)):
+                if again or wrong.why not in ("gone", "restarted") or not (back := self._back(board.uid)):
                     raise
                 board = back
 
@@ -963,6 +1048,105 @@ class Desk:
         record = record and weeks.with_dry(told, record)
         device = device or next(iter(record["programs"]), None) if record else None
         return (wiring_steps.of(record).map, device) if device else None
+
+    # ---- for the app's own window, which `board_online` fills
+
+    def kind(self, project, device):
+        with self.read() as conn:
+            program = wants(conn, project, device)
+        if program is None:
+            raise Trouble("no_program", "This design has no program for a board.")
+        return program["board"]
+
+    def drawn(self, project, device):
+        """(what the design is called, a picture of its board or None)."""
+        from . import wifi_words
+
+        with self.read() as conn:
+            told, record = _circuit(conn, project)
+        its = (record or {}).get("devices", {}).get(device)
+        return (told or {}).get("part") or "", wifi_words.pictured(its) if its else None
+
+    def the_one(self, kind):
+        """The one board of this kind that is plugged in, as long as nurb isn't at work on one."""
+        if self.job:
+            raise Trouble("busy_here", "nurb is already working on a board. Wait until it's done.")
+        with self.hands:
+            return self._one(kind)
+
+    def words_of(self, board):
+        """What nurb knows of the private words on a board: {} when they aren't from here, and None when there are none."""
+        on = self.private_on.get(board.uid) if board is self.met else board.drive and _words_on(Drive(board.drive))
+        return _known().get(board.uid, {}).get("private", {}) if on else None
+
+    def keeps(self, it):
+        """Whether the words that are on the board are the ones this very thing needs, so nobody types them again."""
+        on = self.words_of(self.the_one(it["program"]["board"])) or {}
+        return (on.get("project"), on.get("names"), on.get("thing")) == (it["project"], it["program"]["private"]["names"], it["thing"])
+
+    @contextlib.contextmanager
+    def _held(self, project, step, kind, uid):
+        """The board with this number, stopped for nurb's own lines: (its line, its files). Its program runs again after that."""
+        with self._working(project, step):
+            board = self._one(kind)
+            if board.uid != uid:
+                raise Trouble("swapped", "Another board was plugged in meanwhile. Try again with the board you mean.")
+            if self.stopped not in (None, uid):
+                self.rest()  # a test has stopped another one, and nobody else would start it again
+            if self.wire is None or self.on != uid:
+                self._let_go()
+                self._take(self.wire_to(board.port), uid)
+            try:
+                board_copy.quiet(self.wire)
+                if board_copy.who(self.wire)["uid"] != uid:
+                    raise Trouble("swapped", "Another board was plugged in meanwhile. Try again with the board you mean.")
+                yield self.wire, Files(self.wire, kind) if board is self.met else Drive(board.drive)
+                self.stopped = None
+                board_copy.run(self.wire)
+            except BaseException:  # whatever it was, the board isn't left standing
+                with contextlib.suppress(Trouble):
+                    board_copy.quiet(self.wire)
+                    board_copy.run(self.wire)
+                self._let_go()
+                raise
+        self._stay()
+
+    def hears(self, project, kind, uid, until=math.inf):
+        """The networks a board hears. Only for the window: they are the neighbors' too. The app waits only so long for the first
+        screen, so a board that was slow to stop isn't asked any more: `until` is when it has to be done."""
+        with self._held(project, "Listening for your Wi-Fi", kind, uid) as (wire, _):
+            if (left := min(8, until - time.monotonic())) < 3:
+                return []
+            try:
+                return board_wifi.hear(wire, left)
+            except Trouble:
+                with contextlib.suppress(Trouble):
+                    board_copy.quiet(wire)
+                return []  # it says nothing about a network, and somebody can type its name
+
+    def joins(self, project, kind, uid, messages):
+        """(what came of trying the words that are on the board, the networks it hears when its own is missing)."""
+        with self._held(project, "Going online", kind, uid) as (wire, _):
+            came = board_wifi.join(wire, messages)
+            return came, board_wifi.hear(wire) if came == "missing" else []
+
+    def renames(self, it, name):
+        """Another name for the network, beside the password that is on the board."""
+        with self._held(it["project"], "Changing the name of the Wi-Fi", it["program"]["board"], it["uid"]) as (wire, on):
+            board_copy.reword(wire, on, _rev(it["program"], it), lambda words: board_wifi.renamed(words, name))
+
+    def takes_off(self, project, kind, uid):
+        """The private words off the board. It starts nothing after that."""
+        with self._held(project, "Taking your Wi-Fi off it", kind, uid) as (wire, on):
+            board_copy.take_off(wire, on, uid, self._backup(board_finding.called(kind)))
+            board_copy.quiet(wire)
+            self.private_on[uid] = False
+            if self.met and self.met.uid == uid:
+                self.met_has = None, False
+            known = _known()
+            if uid in known:
+                known[uid].pop("private", None)
+                _save(known)
 
     # ---- testing one wire
 

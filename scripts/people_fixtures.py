@@ -215,6 +215,9 @@ def save(name, title, built, said, files, design=None, plan=False):
         from nurb import project_files
 
         page, pictures = project_files.as_page(project_files.read(conn, part, run))
+        if name == "gadget":  # what a longer plan has
+            page["chapters"] = [{"title": "The wires", "from": 1}, {"title": "The code", "from": 7}, {"title": "Put it together", "from": 8}]
+            page["steps"][6]["notes"] = [{"title": "What if no drive shows up?", "text": "Then the board has no CircuitPython yet. Put it on first, and try again."}]
         # What to buy stands in the list, once.
         said["buy"] = [{"note": "", **row} for row in page.pop("buy", [])]
         files.append(({"path": "plan.json", "kind": "plan"}, json.dumps(page, ensure_ascii=False, separators=(",", ":")).encode()))

@@ -1306,7 +1306,9 @@ def first_pin(colors, board, width, height, dark=False):
             x, y = at(pins[0] - 1.0, pitch + long / 2)
             c.text(x, y + 4, "Pin", 13, look["ink"], anchor="right")
         a, b = at(0, -1.8)
-        c.text(a, b + 27, words, 13, look["ink"])
+        # Two of these side by side run into each other in a narrow picture, so a long one takes two lines there.
+        for line, said in enumerate(words.replace(": ", ":\n").split("\n") if wide(words, 13) > (wide_ + 4) * k - 10 else [words]):
+            c.text(a, b + 27 + 16 * line, said, 13, look["ink"])
     return c
 
 

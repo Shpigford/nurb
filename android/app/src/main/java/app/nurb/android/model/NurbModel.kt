@@ -164,6 +164,7 @@ class NurbModel(private val context: Context) {
         val said = if (answer == Alerts.Answer.YES) id!! else ""
         if (toldAlerts == said) return
         toldAlerts = said
+        if (said.isNotEmpty()) Alerts.told(context)
         client.request("alerts.set", if (said.isEmpty()) JSONObject() else json("token" to said, "env" to "android")).whenComplete { _, failure ->
             if (failure != null) main.post { if (toldAlerts == said) toldAlerts = null }
         }
@@ -206,7 +207,7 @@ class NurbModel(private val context: Context) {
         val stop = things.find(thing.id)?.stop ?: Follow.key()
         return CompletableFuture.supplyAsync({
             when (client.follow(thing.id, thing.list, address, stop)) {
-                204 -> { things.agree(thing, room, stop, address); null }
+                204 -> { things.agree(thing, room, stop, address); Alerts.told(context); null }
                 404, 409 -> { main.post { refreshThings() }; "This has changed on your computer. Look at the sentences once more." }
                 429 -> "That was too often. Try again in a minute."
                 0 -> "There is no internet. Try again when it’s back."

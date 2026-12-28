@@ -47,12 +47,14 @@ except OSError as e:
 gc.collect()
 """
 
+# A card has a size of its own. How much is free says nothing: it can change between two questions, and then a folder of the board
+# would look like a card, stay out of the copy that is kept, and never be cleaned up.
 LIST = """\
 f = {!a}
 for n in os.listdir(f):
  p = f.rstrip('/') + '/' + n
  s = os.stat(p)
- if s[0] & 0x4000 and os.statvfs(p) != os.statvfs('/'):
+ if s[0] & 0x4000 and os.statvfs(p)[:3] != os.statvfs('/')[:3]:
   continue
  print('nurb-file', -1 if s[0] & 0x4000 else s[6], repr(n))
 """
