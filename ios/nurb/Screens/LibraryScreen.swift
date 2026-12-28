@@ -15,6 +15,9 @@ struct LibraryScreen: View {
     @Environment(AppState.self) private var state
     @State private var path: [Place] = []
     @State private var showingComputer = false
+    /// The thing on the sheet that asks about its messages, and the one whose message was tapped.
+    @State private var askingThing: Thing?
+    @State private var tappedThing: String?
     @State private var text = ""
     @State private var photos: [Photo] = []
     @State private var files = FileDraft()
@@ -60,7 +63,14 @@ struct LibraryScreen: View {
             guard Alerts.shared.tapped != nil, (try? await Task.sleep(for: .seconds(30))) != nil else { return }
             Alerts.shared.tapped = nil
         }
-        .sheet(isPresented: $showingComputer) { ComputerSheet(pair: pair) }
+        .sheet(isPresented: $showingComputer, onDismiss: { tappedThing = nil }) { ComputerSheet(pair: pair, thing: tappedThing) }
+        .sheet(item: Binding(get: { askingThing }, set: { if $0 == nil { putOff() } })) { thing in ThingSheet(thing: thing) { askingThing = nil } }
+        .task(id: thingToAsk) {
+            // One sheet goes before the next one comes.
+            if let askingThing, askingThing != thingToAsk { self.askingThing = nil }
+            guard thingToAsk != nil, (try? await Task.sleep(for: .seconds(0.8))) != nil else { return }
+            askingThing = thingToAsk
+        }
         .asks($asking, then: send)
         .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
         .fullScreenCover(isPresented: $scanning) { ObjectScanScreen(canAttach: state.attaches) { scan = $0 } }
@@ -94,8 +104,28 @@ struct LibraryScreen: View {
         }
     }
 
+    /// What to ask about, while nothing else is going on here.
+    private var thingToAsk: Thing? {
+        let free = path.isEmpty && !writing && !showingComputer && !taking && !scanning && asking == nil && !files.picking && Alerts.shared.tapped == nil
+        return free ? state.askingThing : nil
+    }
+
+    /// Swiping the question away is a "Not now".
+    private func putOff() {
+        if let askingThing { state.things.decline(askingThing) }
+        askingThing = nil
+    }
+
     private func follow() {
         switch Alerts.shared.tapped {
+        case .thing(let id):
+            Alerts.shared.tapped = nil
+            files.picking = false
+            (taking, asking, scanning, writing, askingThing) = (false, nil, false, false, nil)
+            // One this phone has no yes for leads to the library, where the question is.
+            guard state.things.yes(to: id) != nil else { return }
+            (tappedThing, showingComputer) = (id, true)
+            return
         case .library:
             path = []
             writing = false
@@ -116,7 +146,7 @@ struct LibraryScreen: View {
         photos += state.brought
         state.brought = []
         files.picking = false
-        (showingComputer, taking, scanning) = (false, false, false)
+        (showingComputer, taking, scanning, askingThing) = (false, false, false, nil)
         path = []
         writing = true
     }

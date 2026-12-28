@@ -23,7 +23,7 @@ final class AppState {
 
     /// False until the Keychain was read, so nothing says there is no computer too soon.
     private(set) var begun = false
-    private(set) var computer: Computer?
+    private(set) var computer: Computer? { didSet { things.computer = computer } }
     private(set) var reach: Reach {
         didSet {
             if reach != .connected { clearPrinters() }
@@ -55,6 +55,8 @@ final class AppState {
     /// The conversation on the screen.
     private(set) var conversation: Conversation?
     let outbox: Outbox
+    /// What somebody made that may send messages here.
+    let things: ThingBook
     /// The agents the person agreed to send to.
     private var agreed: Set<String> = []
     private var delivering = false
@@ -79,6 +81,7 @@ final class AppState {
 
     init(relay: URL = AppState.relayURL, saved: Saved = Saved(), reach: Reach = .connecting, outbox: Outbox = Outbox()) {
         self.outbox = outbox
+        things = ThingBook(relay: relay, store: reach == .demo ? nil : Things.shared)
         self.relay = relay
         self.saved = saved
         self.reach = reach
@@ -88,7 +91,11 @@ final class AppState {
             Task { @MainActor in self?.network(online) }
         }
         network.start(queue: .main)
-        Alerts.shared.changed = { [weak self] in self?.tellAlerts() }
+        Alerts.shared.changed = { [weak self] in
+            self?.tellAlerts()
+            self?.tellThings()
+        }
+        Alerts.shared.came = { [weak self] in self?.things.read($0) }
         Alerts.shared.shows = { [weak self] in self?.refs.contains($0) == true }
     }
 
@@ -121,6 +128,7 @@ final class AppState {
         agreed = Set(UserDefaults.standard.stringArray(forKey: Self.agreedKey) ?? [])
         agent = UserDefaults.standard.data(forKey: Self.agentKey).flatMap { try? JSONDecoder().decode(Agent.self, from: $0) }
         outbox.load()
+        things.load()
     }
 
     // MARK: Staying connected
@@ -129,9 +137,14 @@ final class AppState {
     /// is in front and starts over each time.
     func appeared() {
         begin()
+        // Also without a computer, for what the relay hasn't heard yet of one that is gone.
+        tellThings()
         guard computer != nil else { return }
         bringIn()
-        Task { await Alerts.shared.refresh() }
+        Task {
+            await Alerts.shared.refresh()
+            things.read(await Alerts.shared.delivered())
+        }
         Alerts.shared.clear(refs)
         guard running == nil else { return }
         reach = online ? .connecting : .offline
@@ -183,6 +196,7 @@ final class AppState {
                 case .changed(let working):
                     heard(working)
                     refreshPrinters()
+                    refreshThings()
                     refresh()
                     readConversation()
                 case .chat(let now): heard(now)
@@ -255,6 +269,7 @@ final class AppState {
             heard(answer)
             refresh()
             tellAlerts()
+            refreshThings()
             if let conversation { Task { await open(conversation) } }
             Task { await reconcile() }
             // A computer that comes and goes is greeted each time, on the same socket.
@@ -278,7 +293,9 @@ final class AppState {
                 refresh()
                 readConversation()
             }
+            let had = ops.contains("things.list")
             heard(answer)
+            if answer.reset || had != ops.contains("things.list") { refreshThings() }
         }
     }
 
@@ -310,6 +327,7 @@ final class AppState {
         library = nil
         working = [:]
         await saved.forget()
+        if let token = Alerts.shared.token { await things.tidy(token: token, all: true) }
     }
 
     private func clearPrinters() {
@@ -494,6 +512,39 @@ final class AppState {
             return .part((library?.parts(in: part.project.id).first ?? part).id)
         }
         return outbox.messages.first { Alerts.ref($0.chat) == ref }.map { .new($0.chat) }
+    }
+
+    // MARK: Things somebody made
+
+    private struct ThingList: Decodable { let things: [Thing] }
+
+    /// The computer has this only when its relay takes such messages.
+    private func refreshThings() {
+        guard ops.contains("things.list"), let connection else { return things.offersNothing() }
+        Task {
+            guard let answer: ThingList = try? await connection.ask("things.list"), connection === self.connection else { return }
+            things.heard(answer.things)
+        }
+    }
+
+    private func tellThings() {
+        Task { await things.tidy(token: Alerts.shared.token) }
+    }
+
+    /// The question to put to the person now. None where no alert could arrive.
+    var askingThing: Thing? { alertable && Alerts.shared.token != nil ? things.unanswered : nil }
+
+    /// Yes to a thing, once iOS lets alerts through.
+    func accept(_ thing: Thing) async throws(ThingBook.Trouble) {
+        if Alerts.shared.answer != .yes { await Alerts.shared.ask() }
+        guard Alerts.shared.answer == .yes else { throw .alertsOff }
+        guard let token = Alerts.shared.token else { throw .unreachable }
+        do {
+            try await things.accept(thing, token: token)
+        } catch {
+            if error == .changed || error == .gone { refreshThings() }
+            throw error
+        }
     }
 
     // MARK: Conversations
@@ -886,6 +937,7 @@ final class AppState {
             _ = try? await connection.ask("unpair", as: Connection.Nothing.self)
         }
         disappeared()
+        things.forget()
         Alerts.shared.leave()
         Keychain.clear()
         computer = nil
