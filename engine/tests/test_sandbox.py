@@ -5,6 +5,7 @@ import json
 import pathlib
 import pickle
 import socket
+import subprocess
 import sys
 import uuid
 import zipfile
@@ -340,3 +341,28 @@ def unlucky(width=10.0):
     engine_run.run_build(shut, part_id, overrides={"width": 12.0})
     [line] = [line for line in capfd.readouterr().err.splitlines() if "nurb-report" in line]
     assert "checks._read_toml" in line and "private-name" not in line and str(tmp_path) not in line
+
+
+AGENTS = pathlib.Path(__file__).parents[2] / "desktop/src-tauri/src/acp/shut.sb"
+
+
+@walled
+def test_this_macos_takes_what_the_app_shuts_for_an_agents_commands(tmp_path):
+    """The app's own rules, here because these tests run on each macOS there is a runner for. No port, drive or app is opened."""
+    rules = AGENTS.read_text(encoding="utf-8")
+
+    def run(profile, command):
+        return subprocess.run(["/usr/bin/sandbox-exec", "-p", f"(version 1)\n(allow default)\n{profile}", "/bin/sh", "-c", command], capture_output=True, text=True, timeout=60)
+
+    for rule in rules.split("\n\n"):
+        assert run(rule, "true").returncode == 0, rule
+    assert run("", "ls /dev/disk0").returncode == 0 and "not permitted" in run(rules, "ls -ld /dev/disk0").stderr
+    assert run(rules, f"open {tmp_path}").returncode != 0
+    assert run(rules, "sleep 30 & kill $! && ! wait $!").returncode == 0
+    other = subprocess.Popen(["/bin/sleep", "30"])
+    try:
+        assert run("", f"kill -0 {other.pid}").returncode == 0 and run(rules, f"kill -0 {other.pid}").returncode != 0
+    finally:
+        other.kill()
+        other.wait()
+    assert run(rules, f"{sys.executable} -c 'import os; os.openpty()'").returncode == 0
