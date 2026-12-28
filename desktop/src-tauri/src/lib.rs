@@ -25,6 +25,7 @@ mod env;
 mod engine_shutdown;
 #[cfg(any(windows, target_os = "linux"))]
 mod images;
+mod kept;
 #[cfg(target_os = "linux")]
 mod linux;
 mod login;
