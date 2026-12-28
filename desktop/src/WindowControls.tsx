@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import clsx from "clsx";
 import { HeaderDivider } from "@nurb/ui";
-import { desktopPlatform, isMac } from "./platform";
+import { desktopPlatform, isMac, roomForWindowButtons } from "./platform";
 
 export const drawsWindowControls = desktopPlatform === "windows";
 
@@ -24,7 +24,7 @@ export function TrafficLights() {
       off.then((fn) => fn()).catch(() => {});
     };
   }, []);
-  if (!isMac || full) return null;
+  if (!roomForWindowButtons(desktopPlatform, full)) return null;
   return (
     <>
       <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />

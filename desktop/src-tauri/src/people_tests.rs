@@ -30,7 +30,7 @@ fn site(answers: Vec<(u16, Value)>) -> (Arc<People>, Heard, std::path::PathBuf) 
     });
     let dir = std::env::temp_dir().join(format!("nurb-people-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    (Arc::new(People::new(host, Vault::File(dir.join("key.json"))).unwrap()), heard, dir)
+    (Arc::new(People::new(host, Vault::File(dir.join("key.json")), "1.49.0").unwrap()), heard, dir)
 }
 
 fn signed_in(people: &People, name: Option<&str>) {
@@ -74,7 +74,7 @@ async fn somebody_new_goes_from_an_address_to_a_name() {
     let (screen, step) = press(&people, step, "me", words("maya")).await.unwrap();
     assert_eq!(screen["fields"][1]["seen"]["ideas"], json!(["maya-okafor"]), "only what can be a name");
     assert_eq!((&screen["fields"][0]["value"], &screen["fields"][2]["value"]), (&json!("Maya Okafor"), &json!("yes")), "nothing typed is lost");
-    assert!(press(&people, step, "me", words("maya-okafor")).await.is_none(), "the window closes");
+    assert!(press(&people, step, "me", words("maya-okafor")).await.is_none(), "the modal closes");
     let told = people.told().await.unwrap().unwrap();
     assert_eq!((&told["address"], &told["shown"]), (&json!("nurb.app/@maya-okafor"), &json!("Maya Okafor")));
     assert!(!told.to_string().contains("s3ss10n"), "the page never gets the session");
@@ -149,20 +149,72 @@ async fn only_a_clear_yes_counts_as_open() {
         assert!(people.told().await.unwrap().is_none(), "{closed}");
     }
     let (people, _, _dir) = site(vec![(200, json!({ "open": true }))]);
-    assert_eq!(people.told().await.unwrap(), Some(json!({ "email": null })));
+    assert_eq!(people.told().await.unwrap(), Some(json!({ "email": null, "offers": true })));
     let (people, _, _dir) = site(vec![(200, json!("<!doctype html>"))]);
     let (screen, _) = press(&people, Step::Email, "send", json!({ "email": "maya@example.com" })).await.unwrap();
     assert_eq!(screen["fields"][0]["name"], "email", "no code is on its way");
+}
+
+/// An app that is too old opens projects and takes them down, and doesn't offer Publish.
+#[tokio::test]
+async fn somebody_signed_in_is_offered_it_only_while_the_site_takes_this_app() {
+    for (hello, offers) in [
+        (json!({ "open": true, "min_app": "1.49.0" }), json!(true)),
+        (json!({ "open": true, "min_app": "1.9.12" }), json!(true)),
+        (json!({ "open": true, "min_app": "1.50.0" }), json!(false)),
+        (json!({ "open": false, "min_app": "1.0.0" }), json!(false)),
+        // Not the site's answer, so it isn't known yet.
+        (json!("<!doctype html>"), Value::Null),
+    ] {
+        let (people, _, _dir) = site(vec![(200, hello.clone())]);
+        signed_in(&people, Some("maya"));
+        assert_eq!(people.told().await.unwrap().unwrap()["offers"], Value::Null, "not before the site said so");
+        people.is_open().await;
+        assert_eq!(people.told().await.unwrap().unwrap()["offers"], offers, "{hello}");
+        // The site is gone now, and what it said last holds.
+        assert!(!people.is_open().await);
+        assert_eq!(people.told().await.unwrap().unwrap()["offers"], offers, "{hello}");
+    }
+    assert!(older("1.48.0", "1.49.0") && older("1.49.0-beta.1", "1.50") && !older("1.49.1", "1.49.0") && !older("1.49.0", "") && !older("1.49.0", "soon"));
+}
+
+/// What the site says about a code that it doesn't send stands on the screen as it came.
+#[tokio::test]
+async fn a_code_that_is_not_sent_says_why() {
+    let sentences = [
+        (403, "not_listed", "This is a test site. It only knows a few addresses."),
+        (503, "not_sent", "The email couldn't be sent. Please try again in a few minutes."),
+        (429, "too_many", "That's a lot of codes over one connection. It works again at 3:40 PM."),
+    ];
+    for (status, code, says) in sentences {
+        let no = || (status, json!({ "code": code, "error": says }));
+        let (people, _, _dir) = site(vec![no(), no()]);
+        let (screen, step) = press(&people, Step::Email, "send", json!({ "email": "maya@example.com" })).await.unwrap();
+        assert!(matches!(step, Step::Email) && screen["problem"] == says && screen["fields"][0]["value"] == "maya@example.com", "{code}");
+        let (screen, _) = press(&people, Step::Code { email: "maya@example.com".into() }, "again", json!({})).await.unwrap();
+        assert_eq!(screen["problem"], says);
+    }
 }
 
 #[tokio::test]
 async fn a_session_goes_to_its_own_site_only_and_ends_when_the_site_says_so() {
     let (people, heard, dir) = site(vec![(302, json!({})), (401, json!({ "code": "signed_out" }))]);
     signed_in(&people, Some("maya"));
-    let elsewhere = People::new("https://people-preview.nurb.app".into(), Vault::File(dir.join("key.json"))).unwrap();
+    let elsewhere = People::new("https://people-preview.nurb.app".into(), Vault::File(dir.join("key.json")), "1.49.0").unwrap();
     assert!(elsewhere.kept().unwrap().is_none());
     assert!(!people.look().await.unwrap(), "a forward is no answer, and isn't followed");
     assert!(people.look().await.unwrap());
     assert!(people.kept().unwrap().is_none());
     assert_eq!(heard.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn the_engine_reads_what_a_page_shows_and_never_reaches_the_account() {
+    assert!(may_ask("GET", "/me/builds?next=a%2Fb") && may_ask("GET", "/me/projects") && may_ask("GET", "/me/made") && may_ask("DELETE", "/projects/abcdefghij"));
+    for (method, path) in [("DELETE", "/me"), ("PATCH", "/me"), ("GET", "/me/everything"), ("DELETE", "/me/picture"), ("GET", "/me/builds/x"), ("GET", "/projects/../me")] {
+        assert!(!may_ask(method, path), "{method} {path}");
+    }
+    let (people, _, _) = site(vec![(200, json!({ "email": "maya@example.com", "name": "maya", "about": "Benches.", "picture": null, "email_change": null }))]);
+    signed_in(&people, Some("maya"));
+    assert_eq!(people.relay(&json!({ "method": "GET", "path": "/me" })).await, Some((200, json!({ "about": "Benches.", "picture": null }))));
 }

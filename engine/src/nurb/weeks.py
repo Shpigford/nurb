@@ -10,6 +10,7 @@ there are no walls around the process (`sandbox.walled`), only a program that wa
 """
 
 import collections
+import contextlib
 import ctypes
 import functools
 import hashlib
@@ -23,8 +24,8 @@ import tempfile
 import threading
 import time
 
-from . import board_book, circuit, consent, crew, db, going_online, programs, sandbox
-from .platform_support import patiently
+from . import board_book, circuit, consent, crew, db, going_online, programs, rooms, sandbox, sketches
+from .platform_support import kept_json, patiently
 from .week_run import LEFT
 
 VERSION = 4  # of what is pretended: another one runs everything again
@@ -235,8 +236,11 @@ def clean(said, job):
     need(isinstance(it.get("sounds"), list) and len(it["sounds"]) <= 5000 and all(isinstance(s, list) and len(s) == 2 for s in it["sounds"]))
     sounds = [number(at, longest) for at, long in it["sounds"] if number(long, 70)]
     need(sounds == sorted(sounds))
+    if "room" in job:
+        motors = {name: {**motors[name], "runs": [[round(at, 2), round(long, 2)] for at, long in runs]} for name, runs in it["motors"].items()}
     soil = it["soil"] if any(job["motors"].values()) else []  # without a pump's ml nothing is known of the water
     return {
+        **({"room": rooms.clean(it.get("room"), job, need, number)} if "room" in job else {}),
         "case": it["case"], "ended": it["ended"], "why": text(it.get("why")), "days": round(until / DAY, 2), "restarts": number(it.get("restarts"), 1e6),
         "motors": motors, "stops": [[number(at, longest), kind, text(why)] for at, kind, why in it["stops"]], "soil": [[number(wet, 1), number(glass, 1e4)] for wet, glass in soil],
         # When it began to beep: what comes within the hour is still the same alarm.
@@ -271,13 +275,15 @@ WITH = {
     "net_night": "a router that restarts at night",
 }
 NETS = tuple(case for case in WITH if case.startswith("net_"))
-KNOWN = {"AHT20": "air", "Qwiic Buzzer": "beeper", "Qwiic Button": "press"}  # what the pretend board can be, by what its maker calls it
+KNOWN = {"AHT20": "air", "OLED": "shows", "Qwiic Buzzer": "beeper", "Qwiic Button": "press"}  # what the pretend board can be, by what its maker calls it
 
 
 def plan(record, board):
     """(what the pretend board needs to know, the cases) for the program on this board, or None when it switches no motor
     and doesn't go online, so there is nothing to go wrong for a week. A ValueError says why nurb can't pretend it."""
     w = circuit._Wired(record)
+    if rooms.motors(w, board):
+        return rooms.plan(w, board, {**of_board(record["devices"][board]["runs"]), "board": record["devices"][board]["runs"]})
     pins, chips, motors, buttons, water, air = {}, {}, {}, set(), False, False
     online = going_online.OPEN and board in record.get("talks", {})
     runs = record["devices"][board].get("runs")
@@ -313,7 +319,7 @@ def plan(record, board):
                             motors[hung] = w.devices[hung].get("pumps", 0)
     if not motors and not online:
         return None
-    if "why_not" in board_book.BOARDS.get(runs, {"why_not": ""}):
+    if "why_not" in board_book.BOARDS.get(runs, {"why_not": ""}) or sketches.on(runs):
         raise ValueError(f"nurb can't pretend to be {w.devices[board]['name']} yet")
     names = board_book.names(runs)
     if gone := [name for name in pins if name not in names]:
@@ -353,19 +359,16 @@ def _mark(program_id, source):
     return hashlib.sha256(json.dumps([program_id, source]).encode()).hexdigest()
 
 
-def _marks():
-    try:
-        held = json.loads(_written().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+def _marks(changing=False):
+    held = kept_json(_written(), [], changing)
     return held if isinstance(held, list) else []
 
 
 def wrote(program_id, source):
     """Somebody on this computer wrote this program, or their agent did. Kept here alone and never synced. It is about this
     program with this text: the same words in another one say nothing about who wrote that."""
-    with _lock:
-        held, said = _marks(), _mark(program_id, source)
+    with _lock, contextlib.suppress(OSError):  # then nurb asks before it runs it, which is all that is lost
+        held, said = _marks(changing=True), _mark(program_id, source)
         if said not in held:
             _write(_written(), [*held, said][-20000:])
 
@@ -389,7 +392,7 @@ def may_run(conn, project_id, name, signals):
     """(the files to run, None), or (None, why nurb doesn't): "yes" when the person has to say yes to them first, "elsewhere"
     when it was written on another computer and this one has no walls to run it in, or holds no program to its memory."""
     said = consent.bundle(conn, project_id, name, signals)
-    files = {path.removesuffix(".py"): text for path, text in said["files"].items()}
+    files = {path.rpartition(".")[0]: text for path, text in said["files"].items()}
     if not _ours(conn, project_id, {one: text for one, text in files.items() if one != programs.WIRING}) and not (sandbox.walled() and held()):
         return None, "elsewhere"  # first, because no yes changes that
     if said["ask"]:
@@ -596,11 +599,13 @@ def _judged(conn, part, record, board, name, signals):
     job, cases = planned
     if any(case in NETS for case in cases):
         files = {**files, **going_online.pretended(files.values(), circuit.net(record, board))}
-    job = {**job, "files": files, "main": name, "days": DAYS}
+    job = {"days": DAYS, **job, "files": files, "main": name}
     key = hashlib.sha256(json.dumps([VERSION, job, cases], sort_keys=True).encode()).hexdigest()[:32]
     most = record.get("most", {}).get(board, {})
-    jobs = [{**job, "case": case} for case in cases]
+    jobs = rooms.jobs(job, cases) if "room" in job else [{**job, "case": case} for case in cases]
     if ran := _kept(key, jobs):
+        if "room" in job:
+            return {**rooms.tell(ran, most), "note": rooms.NOTE}, key, jobs
         return {**tell(ran, most), "days": DAYS, "note": NOTE}, key, jobs
     return None, key, jobs
 
@@ -620,8 +625,10 @@ def _kept(key, jobs):
                 continue
             row = {k: one[k] for k in ("case", "ended", "why", "days", "restarts", "stops", "soil", "beeps")}
             row["motors"] = {m: {k: one["motors"][m][k] for k in ("longest", "total", "most_seconds_a_day", "times", "most_times_a_day", "runs")} for m in job["motors"]}
+            if "room" in job:
+                row["room"] = one["room"]
             ran.append(row)
-        tell(ran, {})
+        (rooms.tell if "room" in jobs[0] else tell)(ran, {})
         return ran
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
         return None
@@ -637,7 +644,8 @@ def _want(who, project_id, key, jobs):
             _worker = threading.Thread(target=_work, name="weeks", daemon=True)
             _worker.start()
         done = len(now["ran"])
-    return {"state": "running", "done": done, "of": len(jobs), "say": f"I'm running the code through a pretend week. {done} of {len(jobs)} done.", "short": "I'm running the code through a pretend week.", "findings": []}
+    trying = "I'm trying the code in a pretend room" if "room" in jobs[0] else "I'm running the code through a pretend week"
+    return {"state": "running", "done": done, "of": len(jobs), "say": f"{trying}. {done} of {len(jobs)} done.", "short": f"{trying}.", "findings": []}
 
 
 def _work():

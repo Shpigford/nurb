@@ -1,3 +1,4 @@
+import clsx from "clsx"
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import {
@@ -131,6 +132,7 @@ import { useParamBuild } from "./useParamBuild"
 import type { CopiesPrinter } from "./Copies"
 import AssembleView from "./AssembleView"
 import { drinking, screenOf, useBoard } from "./board"
+import type { WifiDoor } from "./wifi"
 import BoardCard, { isAlive } from "./BoardCard"
 import MakeView from "./Making"
 import OrderView, { orderRows, useOrder } from "./Order"
@@ -190,6 +192,31 @@ function saveHidden(key: string, hidden: boolean) {
   } catch {
     // The View menu still works when a webview refuses storage.
   }
+}
+
+/** The design the publish button and its screen are about. */
+export interface PublishDesign {
+  partId: string
+  title: string
+  buildId?: string
+  picture: string | null
+  unit: "in" | "mm"
+  /** What the engine is busy with, in a line. */
+  doing: string | null
+  sendLink?: () => void
+  /** It has a public link already. */
+  shared: boolean
+  onAgent?: (text: string) => void
+  onMake?: () => void
+}
+/** Publishing, which only the desktop can do: it has the session and the modal for the last yes. */
+export interface PublishView {
+  onPart: (id: string | null) => void
+  look: () => void
+  open: boolean
+  leave: () => void
+  button: (design: PublishDesign) => ReactNode
+  screen: (design: PublishDesign) => ReactNode
 }
 
 export function conversationHidden(): boolean {
@@ -304,8 +331,10 @@ export default function PartView({
   onPickFeature,
   onOpenInSlicer,
   onShowFolder,
+  wifiDoor = null,
   onCopyText,
   onOpenLink,
+  publish,
   onStartFrom,
 }: {
   project: Project | null
@@ -387,9 +416,12 @@ export default function PartView({
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
   /** Shows a folder that the engine made on this computer. */
   onShowFolder?: (path: string) => void
+  /** What the app has for a board that goes online. A browser has none. */
+  wifiDoor?: WifiDoor | null
   /** The desktop's clipboard and browser; a page in a browser uses its own. */
   onCopyText?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
+  publish?: PublishView
 }) {
   const projectId = project?.id ?? null
   const [localPartHidden, setLocalPartHidden] = useState(conversationHidden)
@@ -553,6 +585,12 @@ export default function PartView({
   const [toCode, setToCode] = useState(false)
   const [fillFor, setFillFor] = useState<string | null>(null)
   useEffect(() => setOpen("design"), [projectId, libraryOpen])
+  const [linking, setLinking] = useState(false)
+  const lastPlace = useRef<HTMLDivElement>(null)
+  const publishPart = part && !libraryOpen ? part.id : null
+  useEffect(() => publish?.onPart(publishPart), [publishPart])
+  // A new build is another design than the one that was sent.
+  useEffect(() => { if (publishPart) publish?.look() }, [part?.build?.id, part?.revision_id])
   const openPrint = (fill?: string) => {
     stopShowing.current()
     setFillFor(fill ?? null)
@@ -958,7 +996,7 @@ export default function PartView({
   const onPrint = open === "print" && canPrint
   const canAssemble = canPrint && assembles(part)
   const circuit = viewing || part?.archived ? null : circuitOf(part)
-  const desk = useBoard(projectId, !!circuit)
+  const desk = useBoard(projectId, !!circuit, circuit, wifiDoor)
   // In place of the print card while the board of this design is plugged in.
   const alive = !!circuit && !!desk && isAlive(desk.board)
   const making = makingOf(part)
@@ -1834,6 +1872,22 @@ export default function PartView({
     <ProjectStrip key={project.id} project={project.name} parts={parts} view={folderView} lit={lit} size={viewing ? viewing.variant?.name ?? null : currentPicked?.name ?? standing.current} lone={stripShown ? undefined : inFolder ? "project" : "part"} plate={plateNote} added={partAdded} actions={stripActions} />
   ) : null
 
+  const publishable: PublishDesign | null = publish && part && build?.glb_url && !viewing && !isFitTest(part.name)
+    ? {
+        partId: part.id,
+        title: spokenName(part),
+        buildId: build.id,
+        picture: part.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
+        unit: part.unit === "in" ? "in" : "mm",
+        doing: progress ? progressLine(progress, nameOf) : null,
+        sendLink: () => setLinking(true),
+        shared: !!part.share,
+        onAgent: ask ? (text) => { publish.leave(); ask(text) } : undefined,
+        onMake: canPrint ? () => { publish.leave(); openPrint() } : undefined,
+      }
+    : null
+  const publishing = !!publish?.open && !!publishable && !libraryOpen
+
   const headerEl = (
     <FloatingHeader
       dragRegion={dragRegion}
@@ -1950,8 +2004,8 @@ export default function PartView({
                 fit
                 tall
                 label="What to do with the part"
-                value={onPrint ? "print" : onAssemble ? "assemble" : "design"}
-                onValueChange={(next) => (next === "print" ? openPrint() : next === "assemble" ? openAssemble() : setOpen("design"))}
+                value={publishing ? "" : onPrint ? "print" : onAssemble ? "assemble" : "design"}
+                onValueChange={(next) => (publish?.leave(), next === "print" ? openPrint() : next === "assemble" ? openAssemble() : setOpen("design"))}
                 options={[
                   { value: "design", label: "Design" },
                   { value: "print", label: mixed ? "Make" : "Print" },
@@ -1960,10 +2014,16 @@ export default function PartView({
               />
             </div>
           ) : null}
-          {/* The last place in the bar is for what gives the design to other people. */}
+          {/* The last place in the bar is for what gives the design to other people. Once that is Publish, a link is in its menu. */}
+          {publish && publishable ? (
+            <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", !canPrint && "border-l border-line pl-2 sm:pl-3")}><div ref={lastPlace}>{publish.button(publishable)}</div></div>
+          ) : null}
           {part && build?.glb_url && !viewing && !isFitTest(part.name) ? (
             <ShareMenu
               cell={!canPrint}
+              from={publishable ? lastPlace : undefined}
+              shown={linking}
+              onShown={setLinking}
               buildId={build.id}
               partId={part.id}
               share={part.share ?? null}
@@ -1979,6 +2039,10 @@ export default function PartView({
       }
     />
   )
+
+  if (publishing) {
+    return <Stage header={headerEl} topInset={topInset} dragRegion={dragRegion}>{publish.screen(publishable)}</Stage>
+  }
 
   const working = viewing ? null : (
     <StageWorking

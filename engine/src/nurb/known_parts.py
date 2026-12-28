@@ -9,13 +9,17 @@ A design keeps the name, so a name that was here once stays, with the same pins.
 """
 
 import functools
+import json
+import pathlib
 import re
 
-from . import board_book, board_press, circuit, part_face
-from .electronics import Component, _join, back, component, device, ground, io, need, out, pad, plug, supply, switch, wire
+from . import board_arduino, board_book, board_press, circuit, going_online, moving, part_face
+from .electronics import Component, _join, back, bridge, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
 SHEET_2 = "https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf"
+SHEET_W = "https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf"
+SHEET_2_W = "https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf"
 DRIVER_PINS = "https://learn.adafruit.com/adafruit-mosfet-driver/pinouts"
 PUMP_PAGE = "https://www.dfrobot.com/product-2321.html"
 GUIDE = "https://learn.adafruit.com/adafruit-clue/pinouts"
@@ -51,7 +55,7 @@ def _pico(name="Raspberry Pi Pico H, with its pins already on", kind="raspberry_
         runs=kind,
         sources=[
             ("What 3V3 gives", sheet, f"3V3 is the main 3.3 V supply to {chip} and its I/O"),
-            ("How much of it", sheet, "it is recommended to keep the load on this pin less than 300 mA"),
+            ("How much of it", sheet, f"it is recommended to keep the load on this pin {'under' if kind.endswith('_w') else 'less than'} 300 mA"),
             ("What it runs from", sheet, "VSYS is the main system input voltage, which can vary in the allowed range 1.8 V to 5.5 V"),
             ("The plug's 5 V", sheet, "VBUS is the micro-USB input voltage, connected to micro-USB port pin 1. This is nominally 5 V"),
         ],
@@ -68,6 +72,75 @@ def _pico(name="Raspberry Pi Pico H, with its pins already on", kind="raspberry_
 def _pico_2():
     """The newer one, with the same pins in the same places."""
     return _pico("Raspberry Pi Pico 2 H, with its pins already on", "raspberry_pi_pico2", SHEET_2, "RP2350")
+
+
+def _pico_w():
+    """The one with Wi-Fi, and the same pins in the same places."""
+    return _pico("Raspberry Pi Pico WH, with Wi-Fi and its pins already on (5544)", "raspberry_pi_pico_w", SHEET_W)
+
+
+def _pico_2_w():
+    return _pico("Raspberry Pi Pico 2 WH, with Wi-Fi and its pins already on (6315)", "raspberry_pi_pico2_w", SHEET_2_W, "RP2350")
+
+
+def _arduino(name, kind, face, link, board_file, *, usb, end, printed, fuse, extra=(), count=2):
+    """An Uno or a Nano: 5 V on every pin, where all else nurb knows by name takes 3.3 V."""
+    sheet = "https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7810-Automotive-Microcontrollers-ATmega328P_Datasheet.pdf"
+    analog = {f"A{n}": n for n in range(8 if kind == "arduino_nano" else 6)}
+    return component(
+        name,
+        pins={
+            "USB": need(5.0, low=4.5, high=5.5, end=usb), "USB GND": ground(end=usb),
+            "5V": supply(5.0, gives=400, fed=["USB"], end=end), "3V3": supply(3.3, gives=50, fed=["USB"], end=end, label=printed), "GND": ground(end=end, count=count),
+            # Each reads as on from 0.6 of 5 V. The first two are the cable's.
+            **{f"D{n}": io(5.0, gives=20, reads=3.0, code=f"board.D{n}", end=end, label=str(n) if kind == "arduino_uno" else None, busy="the cable to the computer" if n < 2 else None) for n in range(14)},
+            **{pin: io(5.0, gives=None if n > 5 else 20, reads=3.0, code=f"board.{pin}", analog=True, bus={4: "i2c.sda", 5: "i2c.scl"}.get(n), end=end, busy="reading volts, and it can do nothing else" if n > 5 else None) for pin, n in analog.items()},
+        },
+        runs=kind,
+        sources=[
+            ("Its pins and what is printed there", link), ("How big it is, its holes and where its pins are", board_file),
+            ("What a pin gives", sheet, "Although each I/O port can source more than the test conditions (20mA at VCC = 5V"), *extra,
+        ],
+        unsure=[fuse, "From how many volts its pins count a signal as on. Its data sheet says 0.6 of what the chip runs on, which is 3 V here", f"How much {printed} gives. nurb plans with 50 mA", "How far USB may be from 5 V. nurb plans with 4.5 to 5.5 V", "Whether theirs is one of the many copies. Most have the same pins in the same places"],
+        face=face,
+    )
+
+
+def _uno():
+    """Seen from above, its USB plug to the left, as its names are read."""
+    row = lambda names, x, y, go: {"piece": "pins", "names": names, "pins": [f"D{p}" if p.isdigit() else "3V3" if p == "3.3V" else p if p in ("5V", "GND", *(f"A{n}" for n in range(6))) else "" for p in names],  # noqa: E731
+                                   "from": [x, y], "to": [round(x + 2.54 * (len(names) - 1), 2), y], "header": True, "names_go": go}
+    return _arduino(
+        "Arduino Uno R3, or a copy of it", "arduino_uno",
+        {"name": "Uno", "size": [68.6, 53.3], "color": "blue", "corner": 1, "pieces": [
+            row(["SCL", "SDA", "AREF", "GND", "13", "12", "11", "10", "9", "8"], 18.8, 2.54, "below"), row(["7", "6", "5", "4", "3", "2", "1", "0"], 45.72, 2.54, "below"),
+            row(["", "IOREF", "RESET", "3.3V", "5V", "GND", "GND", "VIN"], 27.94, 50.8, "above"), row(["A0", "A1", "A2", "A3", "A4", "A5"], 50.8, 50.8, "above"),
+            {"piece": "usb", "at": [-6.2, 9.2], "size": [16, 12], "side": "left"}, {"piece": "box", "at": [-1.8, 40.4], "size": [14, 9], "color": "black", "high": 11},
+            {"piece": "chip", "at": [28.6, 33], "size": [35.5, 8]}, {"piece": "button", "at": [6.4, 3.9], "size": 4, "name": "RESET"}, {"piece": "word", "at": [46, 22], "says": "UNO", "high": 4},
+            {"piece": "hole", "at": [[15.24, 2.54], [66.04, 17.78], [66.04, 45.72], [13.97, 50.8]], "across": 3.2},
+        ]},
+        "https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf", "https://content.arduino.cc/assets/UNO-TH_Rev3e-reference.zip", usb="usb-b", end="socket", printed="3.3V", count=3,
+        fuse="How much 5V gives. Its fuse lets 500 mA through for everything, and nurb plans with 400 mA",
+        extra=[("It runs on the plug's 5 V", "https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf", "Reference for digital logic V - connected to 5V")],
+    )
+
+
+def _nano():
+    """Seen from above, its USB plug up. Its pins point down and its names are on this side."""
+    left = ["D13", "3V3", "REF", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "5V", "RST", "GND", "VIN"]
+    right = ["D12", "D11", "D10", "D9", "D8", "D7", "D6", "D5", "D4", "D3", "D2", "GND", "RST", "RX0", "TX1"]
+    pins = lambda names: [{"RX0": "D0", "TX1": "D1", "REF": "", "RST": "", "VIN": ""}.get(p, p) for p in names]  # noqa: E731
+    return _arduino(
+        "Arduino Nano, or a copy of it, with its pins already on", "arduino_nano",
+        {"name": "Nano", "size": [17.8, 43.2], "color": "blue", "corner": 0.5, "pieces": [
+            *({"piece": "pins", "names": names, "pins": pins(names), "from": [x, 3.81], "to": [x, 39.37], "high": 1} for names, x in ((left, 1.27), (right, 16.51))),
+            {"piece": "usb", "at": [5.0, -1.4], "size": [7.8, 9], "side": "top"}, {"piece": "chip", "at": [5.4, 11.8], "size": [7, 7]}, {"piece": "button", "at": [6.9, 22.6], "size": 3.4, "name": "RST"},
+            {"piece": "hole", "at": [[1.27, 1.27], [16.51, 1.27], [1.27, 41.91], [16.51, 41.91]], "across": 1.65},
+        ]},
+        "https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf", "https://content.arduino.cc/assets/Nano-reference.zip", usb="usb-mini", end="pin", printed="3V3",
+        fuse="How much 5V gives. Its fuse is for 500 mA, and nurb plans with 400 mA",
+        extra=[("Its logic is 5 V", "https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf", "supported by the chip with UART TTL (5V), I2C (TWI) and SPI.")],
+    )
 
 
 def _pico_on_batteries():
@@ -569,25 +642,141 @@ def _soil():
     )
 
 
-KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.startswith("_") and getattr(make, "__module__", None) == __name__ and name not in ("_on_cable", "_corners", "_order", "_once")}
+# ---------------------------------------------------------------- what drives, closed for now: moving.OPEN
+
+
+def _robot_board():
+    """The board and the driver of four motors in one, so nobody wires a driver. There are two versions of it, and every
+    number is the lower one of the two, because a shop doesn't say which it sends."""
+    old, new = "https://www.electrokit.com/upload/quick/5f/62/6a8c_MOTION-2350-PRO-Datasheet.pdf", "https://www.farnell.com/datasheets/4726021.pdf"
+    fed = ["VIN", "USB"]
+    pairs = {1: (8, 9), 2: (10, 11), 3: (12, 13), 4: (14, 15)}
+    row = (18, 19, 26, 27, 28, 29)
+    motor = lambda n, end, by, other: bridge(3000, by=f"GP{by}", other=f"M{n}{other}", fed=fed, peak=5000, end="screw")  # noqa: E731
+    return component(
+        "Robot board, Cytron MOTION 2350 Pro (Adafruit 6080)",
+        pins={
+            "VIN": need(low=3.6, high=16, end="screw", label="+"), "VIN GND": ground(end="screw", label="−"),
+            "USB": need(5.0, low=3.6, high=16, end="usb-c"), "USB GND": ground(end="usb-c"),
+            **{f"M{n}{end}": motor(n, end, by, other) for n, both in pairs.items() for end, by, other in zip("AB", both, "BA")},
+            **{f"GP{by}": io(3.3, code=f"board.GP{by}", busy=f"its own driver, at M{n}{end}", end="inside") for n, both in pairs.items() for end, by in zip("AB", both)},
+            **{f"GP{n}": io(3.3, code=f"board.GP{n}", end="servo") for n in range(8)}, "5V": supply(5.0, gives=2000, fed=fed, end="servo", count=8), "SERVO GND": ground(end="servo", label="GND", count=8),
+            "QT 3V": supply(3.3, gives=200, fed=fed, converter=True, end="qt"), "QT GND": ground(end="qt"),
+            "QT SDA": io(3.3, code="board.GP16", bus="i2c.sda", end="qt"), "QT SCL": io(3.3, code="board.GP17", bus="i2c.scl", end="qt"),
+            **{f"GP{n}": io(3.3, code=f"board.GP{n}", analog=n > 25, end="pin") for n in row}, "3V3": supply(3.3, gives=200, fed=fed, converter=True, end="pin", count=8), "GND": ground(end="pin", count=8),
+        },
+        one_of=[("VIN", "USB")], same=[("QT 3V", "3V3")], diode=True, runs="cytron_motion_2350_pro",
+        sources=[
+            ("What it runs from", old, "Terminal for external 3.6V - 16V DC power input."), ("What each motor may draw", old, "Continuous - 3 A Peak (< 5 seconds) - 5 A"),
+            ("All servos together", old, "Total +5V Output Current (Servo Ports) VIN < 5.8V - 3 A VIN > 5.8V - 2 A"), ("Its servos' 5 V", old, "It will step down the VIN voltage to 5V."),
+            ("3V3 and the small plugs together", old, "Total +3V3 Output Current (GPIO Breakout & Grove Ports) - 200 mA"), ("Its pins", old, "High Level 2.6 3.3 V"),
+            ("Which pin turns which motor", "https://circuitpython.org/board/cytron_motion_2350_pro/"),
+            ("The older version stops nothing when a motor draws too much", old, "The motor driver do not have overcurrent protection"),
+            ("The newer one does, and carries more", new, "The motor driver is integrated with overcurrent and overtemperature features."),
+            ("How to tell them apart", new, "The REV 2.0 board has ‘REV 2.0' silkscreen label just below the 'MOTION 2350 PRO' logo."),
+            ("Its small white buttons turn the motors, whatever the program does", new, "The motor will run at full speed."),
+        ],
+        unsure=[
+            "Which of its two versions somebody gets. nurb plans with the weaker one",
+            "Whether a resistor holds its motors still while no program runs. Its chip holds those pins at 0 V as it starts",
+            "How much the board itself draws. nurb keeps 250 mA free for it",
+        ],
+        face={"name": "Robot board", "size": [95.2, 57.2], "color": "purple", "corner": 3, "pieces": [
+            {"piece": "pins", "names": [f"GP{n}" for n in range(8)], "from": [17, 8.4], "to": [34.8, 8.4], "header": True, "names_go": "above"},
+            {"piece": "pins", "names": ["5V"] * 8, "from": [17, 10.94], "to": [34.8, 10.94], "header": True, "printed": False},
+            {"piece": "pins", "names": ["GND"] * 8, "pins": ["SERVO GND"] * 8, "from": [17, 13.48], "to": [34.8, 13.48], "header": True, "printed": False},
+            {"piece": "word", "at": [15.4, 11.6], "says": "SERVO", "high": 1.6, "turned": True},
+            {"piece": "pins", "names": ["GND"] * 8, "from": [17, 43.6], "to": [34.8, 43.6], "header": True, "printed": False},
+            {"piece": "pins", "names": ["3V3"] * 8, "from": [17, 46.14], "to": [34.8, 46.14], "header": True, "printed": False},
+            {"piece": "pins", "names": ["GP16", "GP17", *(f"GP{n}" for n in row)], "pins": ["", "", *(f"GP{n}" for n in row)], "from": [17, 48.68], "to": [34.8, 48.68], "header": True, "names_go": "below"},
+            {"piece": "word", "at": [15.4, 46.8], "says": "GPIO", "high": 1.6, "turned": True},
+            {"piece": "terminal", "at": [60.6, 0.2], "size": [20, 7.8], "wires_from": "top", "names": ["M1B", "M1A", "M2B", "M2A"], "kind": "screw", "color": "black"},
+            {"piece": "terminal", "at": [60.6, 49.2], "size": [20, 7.8], "wires_from": "bottom", "names": ["M3A", "M3B", "M4A", "M4B"], "kind": "screw", "color": "black"},
+            {"piece": "terminal", "at": [87.1, 7.5], "size": [8.1, 10.1], "wires_from": "right", "names": ["−", "+"], "pins": ["VIN GND", "VIN"], "kind": "screw", "color": "green"},
+            {"piece": "usb", "at": [88.5, 26.1], "size": [8.6, 8.9], "side": "right"},
+            {"piece": "plug", "at": [0.8, 37.1], "size": [3.6, 6.6], "names": ["QT SCL", "QT SDA", "QT 3V", "QT GND"], "printed": False},
+            {"piece": "box", "at": [0.8, 29.1], "size": [3.6, 6.6], "color": "white", "high": 3}, {"piece": "box", "at": [9.6, 29.1], "size": [3.6, 6.6], "color": "white", "high": 3},
+            {"piece": "box", "at": [0, 13], "size": [14.5, 13], "color": "silver", "high": 14}, {"piece": "box", "at": [85.5, 40.5], "size": [9.7, 8.5], "color": "white", "high": 4, "name": "ON"},
+            *({"piece": "button", "at": at, "size": 3, "name": name} for name, at in {"BOOT": [22.7, 19], "RST": [30.7, 19], "GP20": [3.4, 47.6], "GP21": [3.4, 53.6]}.items()),
+            *({"piece": "button", "at": [x, y], "size": 2.6} for y in (4.4, 53) for x in (40.8, 46, 51.3, 56.4)),
+            {"piece": "hole", "at": [[11.6, 4.6], [83.6, 4.6], [11.6, 52.6], [83.6, 52.6]], "across": 4.8},
+            {"piece": "word", "at": [31, 30], "says": "MOTION 2350 PRO", "high": 2.2},
+        ]},
+    )
+
+
+def _gear_motor():
+    """It is seen from the front, where its shaft looks out. Its small board at the back is longer than the motor: see NOT_THERE."""
+    link, data = "https://www.adafruit.com/product/4639", "https://cdn-shop.adafruit.com/product-files/4639/n20+motors_C15011+6V.pdf"
+    return component(
+        "Small metal gear motor for a wheel, 6 V, 1:100 (4639)",
+        pins={"red": need(low=4.5, high=6.0, takes=150, peak=350, end="bare"), "white": back(end="bare"), **{color: pad(end="bare") for color in ("black", "yellow", "green", "blue")}},
+        motor=True, either=[("red", "white")],
+        sources=[("What it runs on, and by which wires", link, "Provide 4.5 to 6V DC (nominal) to the white and red wires"), ("What it draws when it is stuck, at most", data, "马达两端电压必须保持稳定 12.0V） ≤（0.35）A"), ("From how many volts on it turns, with nothing on it, at the latest", data, "NO load 无负载 ≤（3.0）V"), ("What it draws while it pulls, at most", data, "Load Torque 1000 g.cm 20rpm±12% ≤（150）mA"),
+                 ("What the shop measured", link, "draws about 100mA (200mA when stalled)"), ("Its size, its two holes and where its shaft is", data),
+                 ("How long it may be held still with the power on", data, "The motor will be burnt out after the motor shaft was locked")],
+        unsure=["Which way it turns. Its data sheet is the one of its slower brother, 1:298, which has the same motor inside"],
+        face={"name": "Gear motor", "size": [12.2, 17.5], "color": "silver", "corner": 1, "thick": 31, "pieces": [
+            {"piece": "round", "at": [6.1, 5], "across": 3, "kind": "plain", "color": "white"},
+            {"piece": "lead", "names": ["red", "black", "yellow", "green", "blue", "white"], "at": [6.1, 17.5], "side": "bottom", "around": "none"}], "guessed": ["the order of its wires"]},
+    )
+
+
+def _wheel():
+    """It has no wires. It is here for its size and its place on the list."""
+    link = "https://www.adafruit.com/product/4205"
+    kind = component(
+        "Wheel for a small gear motor, 65 mm (4205)", pins={"-": pad()}, sources=[("How it goes on", link, "DC/N20 geared motor hub: 2.8mm diameter")],
+        unsure=["How wide it is. One shop says 14 mm, and its maker says nothing", "How far it goes onto the shaft. Leave 2 mm between it and the body"],
+        face={"name": "Wheel", "size": [65, 65], "color": "black", "corner": 32.4, "thick": 14, "pieces": [{"piece": "round", "at": [32.5, 32.5], "across": 50, "kind": "plain", "color": "white"}]},
+    )
+    return Component(kind.name, {**kind.record, "pins": {}})
+
+
+def _batteries_4():
+    """What its cells and its wires carry is known, and what its contacts and its switch do nobody says. So nurb plans with far less."""
+    link, cells = "https://www.pololu.com/product/1159", "https://www.kronium.cz/uploads/BK-3MCCE.pdf"
+    return component(
+        "Holder for 4 AA batteries with a lid and a switch, Pololu 1159",
+        pins={"red": supply(5.2, gives=2000, end="bare"), "black": ground(end="bare")},
+        sources=[("What four rechargeable ones give", "https://www.adafruit.com/product/830", "4.8V DC for rechargeables (5.2V when fully charged, 4.4V when discharged)"), ("Its wires", link, "This battery holder features two 6″, 24-gauge leads"),
+                 ("Good rechargeable ones, like Panasonic's eneloop, were measured by their maker with up to 6000 mA", cells, "Dischaerge : 400,1000,2000,4000,6000mA"),
+                 ("Even thinner leads, of 26 gauge, carry 4.1 A on a holder, says Takachi, who makes such holders too", "https://www.takachi-el.co.jp/assets/attachments/images/aa_battey_holder_2022-2024.pdf", "26AWGは4.1A、24AWGは")],
+        unsure=["How much its contacts and its switch carry. No maker of such a holder says it, so nurb plans with 2000 mA, less than half of what its cells and its wires do"],
+        face={"name": "Batteries", "size": [65, 71], "color": "black", "corner": 3, "thick": 20, "pieces": [
+            {"piece": "lead", "names": ["red", "black"], "at": [50, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [32, 38], "says": "4 AA", "high": 6}], "guessed": ["where its wires come out"]},
+    )
+
+
+KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.startswith("_") and getattr(make, "__module__", None) == __name__ and name not in ("_on_cable", "_corners", "_order", "_once", "_arduino")}
 
 
 # What each costs, in US dollars without shipping, read in the shops on the day below. nurb never asks a shop.
 READ = "December 27, 2026"
 PRICES = {
-    "pico": 5.00, "pico_2": 6.60, "pico_on_batteries": 5.00, "screws": 12.50, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
+    "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
     "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
     "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
+    "robot_board": 31.25, "gear_motor": 12.50, "wheel": 1.95, "batteries_4": 4.34,
 }
+
+
+def names():
+    """The parts nurb knows now: KNOWN without what is still closed."""
+    return [name for name in KNOWN if (moving.OPEN or name not in moving.PARTS) and (board_arduino.OPEN or name not in board_arduino.PARTS)]
 
 
 NUMBER = r"(?:\b|(?<=SEN)|(?<=FIT))\d{3,}\b(?! ?mm)"
 
 
-@functools.lru_cache(maxsize=1)
+@functools.lru_cache(maxsize=2)
+def _numbers(open_now):
+    return {number: name for name in names() for number in re.findall(NUMBER, _made(name).record["name"])}
+
+
 def by_number():
     """{the number a shop has it under: its name here}: 24474 is the beeper."""
-    return {number: name for name in KNOWN for number in re.findall(NUMBER, _made(name).record["name"])}
+    return _numbers(moving.OPEN)
 
 
 # mm, by a number or a word in its name: the cables that don't say their length there, and the one a servo has of its own.
@@ -595,16 +784,23 @@ LONG = {"17261": 150, "17912": 150, "5515": 170, "SG92R": 190}
 
 
 # These are described by hand, with their power, their size and their holes.
-BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspberry_pi_pico_w": "pico", "raspberry_pi_pico2": "pico_2", "raspberry_pi_pico2_w": "pico_2"}
+BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspberry_pi_pico_w": "pico_w", "raspberry_pi_pico2": "pico_2", "raspberry_pi_pico2_w": "pico_2_w", "arduino_uno": "uno", "arduino_nano": "nano"}
+RADIO = {"pico_w": "pico", "pico_2_w": "pico_2"}  # while nothing may go online, the one with a radio is only another Pico
+
+
+def by_hand(kind):
+    """The name here of a board nurb describes by hand, or None."""
+    name = BY_HAND.get(kind)
+    return name if going_online.OPEN else RADIO.get(name, name)
 
 
 def known(name, **size):
-    name = BY_HAND.get(name, name)
-    if name not in KNOWN and name in board_book.BOARDS:
+    name = by_hand(name) or name
+    if name not in (here := names()) and name in board_book.BOARDS:
         return _of_the_book(name, **size)
-    if name not in KNOWN:
+    if name not in here:
         near = [f'known("{kind}")' for kind in board_book.find(str(name))]
-        raise ValueError(f"nurb doesn't know a part called {name!r}. {f'Did you mean the board {circuit._and(near)}? ' if near else ''}It knows {', '.join(sorted(KNOWN))}. Describe any other with component()")
+        raise ValueError(f"nurb doesn't know a part called {name!r}. {f'Did you mean the board {circuit._and(near)}? ' if near else ''}It knows {', '.join(sorted(here))}. Describe any other with component()")
     try:
         return _made(name, **size)
     except (KeyError, TypeError):
@@ -616,14 +812,21 @@ def _made(name, **size):
     return KNOWN[name](**size)
 
 
+@functools.lru_cache(maxsize=1)
+def _shapes():
+    return json.loads((pathlib.Path(__file__).with_name("board_data") / "shapes.json").read_text(encoding="utf-8"))
+
+
 def _of_the_book(kind, size=None):
     """A board that nobody described by hand: its pins and their names are certain, and what isn't known is `unsure` and
-    never guessed. `size` is what the person measured, (width, length) in mm, so a case can be made for it."""
+    never guessed. For the most common ones scripts/shape_boards.py read the shape from their maker's file. `size` is what
+    the person measured, (width, length) in mm, so a case can be made for the others, and it wins over nurb's shape."""
     known = board_book.BOARDS[kind]
     if known["chip"] not in board_book.CHIPS:
         raise ValueError(f"nurb knows the pins of the {known['name']}, and not what its chip survives. Look that up in the chip's data sheet and describe the board with component()")
     if size is not None and not (isinstance(size, (tuple, list)) and len(size) == 2 and all(type(v) in (int, float) and 5 <= v <= 300 for v in size)):
         raise ValueError(f'known("{kind}"): size is how wide and how long the board is in mm, as the person measured it, like size=(23, 51)')
+    shape = None if size else _shapes().get(kind)
     reads, line = board_book.measures(kind), _line(kind)
     pins = {
         "USB": need(5.0, low=4.5, high=5.5), "USB GND": ground(), "3V": supply(3.3, fed=["USB"]), "GND": ground(),
@@ -632,15 +835,25 @@ def _of_the_book(kind, size=None):
     unsure = [
         "How much its 3V pin gives, and what is printed there: 3V, 3V3 or 3.3V. nurb counts on 50 mA",
         "That its pins work with 3.3 V, as is usual with its chip, and its plug with 5 V, from 4.5 to 5.5 V",
-        "What is printed at each pin. It is mostly what code calls it, and sometimes only the number",
+        *([] if shape else ["What is printed at each pin. It is mostly what code calls it, and sometimes only the number"]),
         "Whether its pins are already on, or have to be soldered",
     ]
     if size:
         unsure.append("How high its parts stand. nurb plans with 3.2 mm over the board")
+    if shape and shape.get("behind"):
+        unsure.append(BEHIND)
+    unsure += shape.get("open", []) if shape else []
     if button := [pin for pin, (its, *_) in known["pins"].items() if its in known.get("only_in", ())]:
         unsure.append(f"Nothing, but {circuit._and(button)} can only listen, and a button there needs a resistor of its own")
-    out = component(known["name"], pins, sources=[("Its pins and what code calls them", f"https://circuitpython.org/board/{kind}/")], runs=kind, unsure=unsure)
+    sources = [("Its pins and what code calls them", f"https://circuitpython.org/board/{kind}/")]
+    if shape:
+        sources.append(("Its size, holes and parts, from its maker's own board file", shape["from"]))
+    face = {"face": {"name": part_face.short(known["name"]), **{k: v for k, v in shape.items() if k not in ("from", "behind", "open")}}} if shape else {}
+    out = component(known["name"], pins, sources=sources, runs=kind, unsure=unsure, **face)
     return Component(out.name, {**out.record, **({"size": [float(v) for v in size]} if size else {})})
+
+
+BEHIND = "Exactly how far the small parts on its back stand out. It is about 1 mm, so leave 1.5 mm free behind it"
 
 
 def _line(kind):
@@ -655,8 +868,8 @@ def board_page(words):
     if not found:
         return None
     kind, known = found[0], board_book.BOARDS[found[0]]
-    if kind in BY_HAND:
-        return f"## {known['name']}\n\nThis is `known(\"{BY_HAND[kind]}\")`: read_guide(topic=\"electronics-parts/{BY_HAND[kind]}\")."
+    if name := by_hand(kind):
+        return f"## {known['name']}\n\nThis is `known(\"{name}\")`: read_guide(topic=\"electronics-parts/{RADIO.get(name, name)}\")."
     others = "".join(f"\n- `{one}`: {board_book.BOARDS[one]['name']}" for one in found[1:])
     others = f"\n\nOther boards with such a name, each with its page under that id. When you can't tell which one they have, ask what is printed on it:{others}" if others else ""
     if known["chip"] not in board_book.CHIPS:
@@ -677,6 +890,7 @@ def board_page(words):
         f"- `chain(board, air)` works, on {said(line)} and `3V`." if len(line) == 2 else "- It has no pins called SDA and SCL, so `chain()` doesn't take it.",
         "- `3V` gives an amount nobody has read up, so nurb counts on 50 mA: a few sensors, no lights and no motor. `USB` and `USB GND` go to `known(\"charger\")`, which has a micro USB cable. With another port, like USB-C, write a charger of your own with component() and put that cable on the list.",
         f"- Its CircuitPython has no {circuit._and(lacking)}." if lacking else "- Its CircuitPython has all the usual modules.",
+        f'- **Its shape is known,** so ask nothing for a case. When a case is all they want, there is nothing to buy: leave show_things_needed out, and make it in this same turn, read_guide(topic="electronics-case") first. `BOARD = known("{kind}")`, then `true_shape(BOARD)`. {measures(kind)} Leave the USB port open and 12 mm in front of it.' + (f" {BEHIND}." if _shapes()[kind].get("behind") else "") + (f" **What isn't known, and the person has to hear it with the finished case:** {'. '.join(_shapes()[kind]['open'])}." if "open" in _shapes()[kind] else " Its pins may stick out behind it, up to 9 mm, when somebody soldered them on: ask whether they did.") if kind in _shapes() else
         f'- **For a case ask them one thing,** how wide and how long the board is in mm, and at which edge its USB port sits: `BOARD = known("{kind}", size=(23, 51))`, then `true_shape(BOARD)`; turn it so that edge looks out. Hold it in slots at its edges, because nobody knows its holes. Leave the port open and 12 mm over it.',
     ]
     return rows[0] + "\n\n" + rows[1] + "\n\n" + "\n".join(rows[2:]) + others
@@ -717,15 +931,19 @@ def _pins(piece):
 
 
 # How far each kind of piece stands out of its board, in mm, and what a part has that differs.
-TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, "usb": 2.7}
-OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Lights": {"box": 1.6}}
+TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, "usb": 2.7, "shield": 3.3}
+OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Gear motor": {"round": 10.0}, "Wheel": {"round": 0}, "Robot board": {"pins": 8.5, "usb": 3.3}, "Lights": {"box": 1.6}, "Uno": {"usb": 10.9}}
+
+
+# What a body seen from the front has only at its back: the rest of that spot is free, from this height over its back on.
+NOT_THERE = {"Gear motor": ([0, 10], [12.2, 7.5], 8.0)}
 
 
 def _standing(recipe, w, h):
     """What stands out of a board: the piece, its (left, right, top, bottom) on the face, and how far out."""
     tall = {**TALL, **OTHER.get(recipe.get("name"), {})}
     for it in recipe["pieces"]:
-        high = it.get("high", tall.get(it["piece"], 0)) if it["piece"] == "box" else tall.get(it["piece"], 0)
+        high = it.get("high", tall.get(it["piece"], 0)) if it["piece"] == "box" else 2 * it["middle"] if "middle" in it else tall.get(it["piece"], 0)
         if not high:
             continue
         if it["piece"] == "round":
@@ -733,8 +951,8 @@ def _standing(recipe, w, h):
             yield it, (x - r, x + r, y - r, y + r), high
             continue
         if it["piece"] == "pins":
-            (x, y), (_, y1) = it["from"], it["to"]
-            x, y, across, down = x - 1.27, y - 1.27, 2.54, y1 - y + 2.54
+            (x, y), (x1, y1) = it["from"], it["to"]
+            x, y, across, down = min(x, x1) - 1.27, min(y, y1) - 1.27, abs(x1 - x) + 2.54, abs(y1 - y) + 2.54
         else:
             (x, y), (across, down) = it["at"], it["size"]
         x0, x1, y0, y1 = max(0, x), min(w, x + across), max(0, y), min(h, y + down)
@@ -758,7 +976,7 @@ def measures(name):
     for it, (x0, x1, y0, y1), high in _standing(recipe, w, h):
         top = max(top, thick + high)
         big = f"{num(x1 - x0)} across" if it["piece"] == "round" else f"{num(x1 - x0)} x {num(y1 - y0)}"
-        said.append(f"{it['piece']} at {spot((x0 + x1) / 2, (y0 + y1) / 2)}, {big}, up to Z {num(thick + high)}")
+        said.append(f"{it['piece']} at {spot((x0 + x1) / 2, (y0 + y1) / 2)}, {big}, up to Z {num(thick + high)}" + (f", the middle of its opening at Z {num(thick + it['middle'])}" if "middle" in it else ""))
     return f"`true_shape(known(\"{name}\"))`, in mm from its middle, its back at Z 0: {num(w)} x {num(h)} x {num(top)}, the board itself {num(thick)}" + "".join(f"; {one}" for one in said) + "."
 
 
@@ -788,6 +1006,9 @@ def true_shape(kind):
         if piece["piece"] == "hole":
             for x, y in piece["at"]:
                 solid -= at(x, y) * Cylinder(piece["across"] / 2, 3 * thick)
+    if recipe.get("name") in NOT_THERE:
+        (x, y), (across, down), low = NOT_THERE[recipe["name"]]
+        solid -= at(x + across / 2, y + down / 2, low + thick / 2) * Box(across, down, thick)
     stands = []
     for it, (x0, x1, y0, y1), high in _standing(recipe, w, h):
         middle = at((x0 + x1) / 2, (y0 + y1) / 2, thick + high / 2)

@@ -423,6 +423,13 @@ def _build_in_process(
 
             if making.of(shape) is None:
                 found.extend(near_findings(shape, part_name, root))
+            if not any(f.rule in ("solids", "tipping") for f in found):
+                from . import standing
+
+                try:
+                    found.extend(standing.findings(shape, part_name, root, ctx.material))
+                except Exception as exc:  # an estimate keeps nobody from the rest
+                    reports.report("helper_failed", helper="nurb.standing", error=type(exc).__name__)
             rows = probe.finding_faces(shape, ctx, found) if found else []
             if any(row is not None for row in rows):
                 shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
@@ -2597,7 +2604,6 @@ def warm_open(conn):
     run = db.latest_run(conn, part_id, summary=True)
     if run is None or run["status"] != "ok":
         return False
-    database = conn.execute("PRAGMA database_list").fetchone()["file"]
     room = str(_room(db.home() / "scratch" / row["project_id"]))
 
     def there():
@@ -2612,29 +2618,61 @@ def warm_open(conn):
         if json.loads(run["stats"]).get("_build_key") != key:
             _open_part = _open_part or part_id
         return False
-    plan = requirements.snapshot(conn, row, overrides)
     with own_work():
-        result = _on_worker(dict(op="build", scratch_root=None, database_path=database, project_id=row["project_id"], part_name=row["name"],
-                                 revision_id=row["current_revision_id"], overrides=overrides, defer_render=True,
-                                 measure=bool(plan and "revision" in plan), quiet=True, attempt=db.new_id()), BUILD_TIMEOUT_SECONDS)
+        result, _ = _build_as_now(conn, row, run, overrides, key, quiet=True)
     if result.get("unwanted"):
         _open_part = _open_part or part_id  # again, once nobody waits
         return True
     _warmed = there()
+    return True
+
+
+def as_now(conn, part_id, run):
+    """(the build that stands for this one now, the error when there is none). An update of nurb, the printer's settings
+    and another part in the project all make a build of the very same design count no more. So it is built again here, for
+    somebody who waits for it. A design that changed itself is left as it is."""
+    row = _part_row(conn, part_id)
+    newest = db.latest_ok_run(conn, part_id)
+    if newest is not None and (newest["revision_id"], newest["overrides"]) == (run["revision_id"], run["overrides"]):
+        run = newest  # somebody else may have seen to it meanwhile
+    overrides = json.loads(run["overrides"]) or None
+    key = _key_now(conn, row, overrides)
+    if run["revision_id"] != row["current_revision_id"] or json.loads(run["stats"]).get("_build_key", key) == key:
+        return run, None
+    result, stands = _build_as_now(conn, row, run, overrides, key)
+    if result["glb_bytes"] is None:
+        return None, result["error"]
+    return conn.execute("SELECT * FROM build_runs WHERE id = ?", (stands or run["id"],)).fetchone(), None
+
+
+def _build_as_now(conn, row, run, overrides, key, quiet=False):
+    """Build what a stored run is of once more: (the result, the id of the run that stands for it now). No id when it
+    doesn't build, or when something changed meanwhile."""
+    plan = requirements.snapshot(conn, row, overrides)
+    result = _on_worker(dict(op="build", scratch_root=None, database_path=conn.execute("PRAGMA database_list").fetchone()["file"],
+                             project_id=row["project_id"], part_name=row["name"], revision_id=row["current_revision_id"], overrides=overrides,
+                             defer_render=True, measure=bool(plan and "revision" in plan), quiet=quiet, attempt=db.new_id()), BUILD_TIMEOUT_SECONDS)
+    if result.get("unwanted") or result["glb_bytes"] is None:
+        return result, None
     stored = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run["id"],)).fetchone()
-    now = db.latest_run(conn, part_id, summary=True)
-    if (stored is None or now["id"] != stored["id"] or stored["revision_id"] != _part_row(conn, part_id)["current_revision_id"]
-            or not _reusable(conn, row, result) or _key_now(conn, row, overrides) != key):
-        return True
+    # What somebody waits for can be the last one that built, with a failure after it.
+    now = db.latest_run(conn, row["id"], summary=True) if quiet else db.latest_ok_run(conn, row["id"])
+    if (stored is None or now["id"] != stored["id"] or stored["revision_id"] != _part_row(conn, row["id"])["current_revision_id"]
+            or _key_now(conn, row, overrides) != key):
+        return result, None
+    if not _reusable(conn, row, result):
+        # Nothing may stand in for it later, so it is only stored for somebody who waits.
+        return result, None if quiet else _say_again(conn, row, stored, result, overrides, plan)
     if _same(_result_of(stored), result):
         # Another nurb stored it, and this one comes to the same. So it stands for a build of this one from now on.
         _name_build(conn, row, result, overrides, key)
         with db.transaction(conn):
             conn.execute("UPDATE build_runs SET stats=json_set(stats, '$._build_key', ?, '$._shape', ?) WHERE id=?", (key, result["stats"]["_shape"], stored["id"]))
-    elif json.loads(stored["stats"]).get("_build_key") != key:
+        return result, stored["id"]
+    if json.loads(stored["stats"]).get("_build_key") != key:
         _name_build(conn, row, result, overrides, key)
-        _say_again(conn, row, stored, result, overrides, plan)
-    return True
+        return result, _say_again(conn, row, stored, result, overrides, plan)
+    return result, stored["id"]
 
 
 def _say_again(conn, row, stored, result, overrides, plan):
@@ -2658,7 +2696,7 @@ def _say_again(conn, row, stored, result, overrides, plan):
     else:
         began = (datetime.datetime.fromisoformat(began) + datetime.timedelta(microseconds=1)).isoformat(timespec="microseconds")
     tracked = [] if overrides else [r for r in db.labels_of(conn, row["id"]) if r["role"]]
-    record_build(conn, row, result, began, overrides, tracked, plan, _tracked_inputs(conn, row), finished=ended)
+    return record_build(conn, row, result, began, overrides, tracked, plan, _tracked_inputs(conn, row), finished=ended)
 
 
 def _triangles(glb):

@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 
@@ -18,7 +19,7 @@ HERE = pathlib.Path(private_line.__file__).parent
 def line():
     """A line whose one question can change under it, and what was done."""
     said, done, files, now = [], [], {"code.py": "beep"}, {"title": "Put it on?", "fields": [{"name": "WIFI", "label": "Password"}], "buttons": [{"act": "leave", "empty": True}, {"act": "go"}]}
-    it = private_line.Line({"load": (lambda about: ({**now, "about": about}, dict(files)), lambda exactly, act, words, stop, thing: done.append((exactly, words)))}, said.append)
+    it = private_line.Line({"load": (lambda about: ({**now, "about": about}, dict(files)), lambda exactly, act, words, stop, thing: done.append((exactly, words)))}, write=said.append)
 
     def ask(**request):
         it.answer(json.dumps({"back": "abc", "act": "go", **request}))
@@ -78,7 +79,7 @@ def test_nonsense_is_not_answered(line, request_):
 
 def test_a_kind_nobody_offers_is_refused(line):
     assert "can't do that yet" in line(what="look", kind="other", about=1)["no"] and "can't" in line(what="look", kind=["load"], about=1)["no"]
-    assert set(serve.PRIVATE) <= {"wifi", "wifi_off"}
+    assert set(serve.PRIVATE) <= {"wifi", "wifi_off", "wifi_online", "publish", "take-down"}
 
 
 def test_what_takes_a_while_to_find_out_is_found_out_once(line):
@@ -175,3 +176,50 @@ def test_what_came_of_a_test_message_is_handed_on_without_a_key(line):
     for tested in ({"came": "sent", "phones": 2}, {"came": "else", "phones": 0}, {"came": "sent"}, "sent"):
         assert line(what="do", ticket=line(what="look", kind="load", about=1)["ticket"], words={"WIFI": "a"}, tested=tested) == {"done": True}
     assert got == [(None, "sent", 2), None, None, None]
+
+
+APP = """
+import os, subprocess, sys, time
+engine = subprocess.Popen([sys.executable, "-m", "nurb.serve"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env={**os.environ, "NURB_PRIVATE_LINE": "1", "NURB_APP_PID": str(os.getpid())})
+print(engine.pid, flush=True)
+sys.stdin.readline()
+engine.stdin.write(b'{"cut off')
+engine.stdin.close()
+print("closed", flush=True)
+time.sleep(120)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows ends the engine with the app by itself")
+def test_an_engine_ends_when_its_app_is_gone_and_not_before(tmp_path):
+    state = tmp_path / "home/serve.json"
+    app = subprocess.Popen([sys.executable, "-c", APP], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, "NURB_HOME": str(tmp_path / "home"), "XDG_CONFIG_HOME": str(tmp_path / "config")})
+    engine = int(app.stdout.readline())
+
+    def until(there, seconds=60):
+        end = time.monotonic() + seconds
+        while there() is False and time.monotonic() < end:
+            time.sleep(0.1)
+        return there()
+
+    def runs():
+        try:
+            os.kill(engine, 0)
+            return True
+        except ProcessLookupError:
+            return False
+
+    try:
+        assert until(state.exists)
+        app.stdin.write("\n")
+        app.stdin.flush()
+        assert app.stdout.readline() == "closed\n"
+        time.sleep(3)
+        assert runs() and state.exists(), "the line alone says nothing while the app is there"
+        app.kill()
+        app.wait()
+        assert until(lambda: not runs(), 30) and not state.exists(), "it left as it does when the app quits"
+    finally:
+        app.kill()
+        if runs():
+            os.kill(engine, 9)

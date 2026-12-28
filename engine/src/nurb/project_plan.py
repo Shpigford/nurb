@@ -20,6 +20,7 @@ from .canvas import Canvas, box
 ROOM = 360, 252  # what a step's picture gets on a phone, in points
 TALL = 360, 300  # one of the wiring, with a map and two close-ups
 SHARP = 3
+LONG = 12  # steps, from which on a plan has chapters
 PAINT = {"ink": "#121821", "wood": "#e6cda5", "piece": "#d9b27c", "line": "#7a5a2c"}
 
 
@@ -38,8 +39,11 @@ def plan(design):
         home=[row["name"] for row in shop.get("Have at home", ())],
         # A count of 0 is "some".
         buy=[_full(name=row["name"], count=row["count"], note=row["note"] or re.sub(r"^https://(www\.)?", "", row["link"] or "").rstrip("/")) for title in ("Material", "Buy") for row in shop.get(title, ())],
-        cuts=_cuts(design, draw), order=_order(design, shop.get("Have these made", ()), draw), prints=_prints(design, draw), steps=_steps(design, draw), wiring=_wiring(design, draw),
+        cuts=_cuts(design, draw), order=_order(design, shop.get("Have these made", ()), draw), prints=_prints(design, draw), steps=_steps(design, draw, [row["name"] for rows in shop.values() for row in rows]), wiring=_wiring(design, draw),
     )
+    chapters = [{"title": step.pop("chapter"), "from": n} for n, step in enumerate(said.get("steps", ()), 1) if "chapter" in step]
+    if len(chapters) > 1 and len(said["steps"]) >= LONG:
+        said["chapters"] = chapters
     pictures = _drawn(jobs)
     said["pictures"] = {name: _full(size=size, dark=f"{name}-dark" in pictures) for name, (_, size) in pictures.items() if not name.endswith("-dark")}
     return said, {name: data for name, (data, _) in pictures.items()}
@@ -182,22 +186,35 @@ def _prints(design, draw):
 # ---- the steps and the wires ----
 
 
-def _steps(design, draw):
-    out = []
+def _steps(design, draw, names):
+    # The steps write "#8 x 2 in" and the lists "#8 × 2 in". On one page a thing has one name.
+    listed, out = {instructions.plain(name): name for name in names}, []
     for step in design.steps():
         if not (step["heading"].isdigit() or step["heading"] == "Done"):
             continue
         title, rest = (re.split(r"(?<=[.!?]) (?=[A-Z])", step["text"], maxsplit=1) + [""])[:2]
-        say = " ".join(filter(None, [rest, step.get("more"), step.get("on_paper"), *(f"{note['title']} {note['text']}" for note in step.get("notes", ()))]))
+        say = " ".join(filter(None, [rest, step.get("more"), step.get("on_paper")]))
         shot, view, _ = step["pictures"][0]
         if isinstance(shot, wiring_steps.Drawn):  # what stands under its close-ups goes with the words, where a phone can wrap it
-            say = " ".join([say, *(f"{words}." for words in wiring_words.captions(shot.table.map, shot.n)[:1] if ", " in words)])
+            say = _once(say, wiring_words.captions(shot.table.map, shot.n)[0])
+        elif isinstance(shot, wiring_steps.Goes):
+            say = f"{say} {shot.under}"
         name = draw(f"step-{len(out) + 1}", functools.partial(_seen, shot, view), both=hasattr(shot, "pixels") or hasattr(shot, "drawn"))
         out.append(_full(
-            title=title.rstrip("."), say=say, picture=name, takes=[{"count": count, "name": what} for _, count, what in step["hardware"]],
-            use=step.get("use"), careful=step.get("careful"),
+            title=title.rstrip("."), say=say, picture=name, takes=[{"count": count, "name": listed.get(what, what)} for _, count, what in step["hardware"]],
+            use=step.get("use"), careful=step.get("careful"), notes=step.get("notes"), chapter=step.get("chapter"),
         ))
     return out
+
+
+def _once(say, under):
+    """What a wire's step says together with the words under its close-up, "GP4, between GP3 and GP5". After "Push it onto
+    the pin next to GP4." those would name the same place twice."""
+    if ", " not in under:
+        return say
+    name, at = under.split(", ", 1)
+    said, found = re.subn(r"Push it onto the [^.]*\bpin\b[^.]*\.", lambda _: f"Push it onto the {name} pin, {at}.", say, count=1)
+    return said if found else f"{say} {under}.".strip()
 
 
 def _wiring(design, draw):

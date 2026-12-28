@@ -1,6 +1,7 @@
 """Host services whose filesystem semantics differ between Windows and POSIX."""
 
 import errno
+import json
 import os
 import pathlib
 import re
@@ -62,6 +63,24 @@ def patiently(act, seconds=2.0):
             if time.monotonic() >= until:
                 raise HeldOpen(*exc.args) from exc
             time.sleep(0.05)
+
+
+def kept_json(file, otherwise, changing=False):
+    """What a small file of nurb's own holds, or `otherwise` while there is none. `changing` is for who writes it back: then one that
+    can't be read is an error and never an empty one, because what is written back would be all that is left. One that isn't JSON
+    any more is put aside first, as `<name>.broken`."""
+    try:
+        return json.loads(patiently(lambda: file.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        return otherwise
+    except ValueError:
+        if changing:
+            patiently(lambda: os.replace(file, file.with_name(f"{file.name}.broken")))
+        return otherwise
+    except OSError:
+        if changing:
+            raise
+        return otherwise
 
 
 def take_lock(path):

@@ -2,7 +2,7 @@
 //! docs/people/PROTOCOL.md is the contract with the site.
 //!
 //! The session is here, in the system's keychain, and nowhere else: neither the page nor
-//! the engine, a log or an agent ever has it. Everything is typed in the app's own window
+//! the engine, a log or an agent ever has it. Everything is typed in nurb's modal
 //! (`private_window.rs`), and `press` says which of its screens comes next.
 
 use std::path::Path;
@@ -15,12 +15,16 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::phone::Vault;
+use crate::private_line::Line;
+use crate::private_window::By;
 
 /// The one switch for all of it in the app people download. While it is off, that app
 /// shows nothing of this and asks no site for anything.
 const OPEN: bool = false;
 const HOST: &str = "https://nurb.app";
 const PATIENCE: Duration = Duration::from_secs(20);
+/// For one file, which can have 40 MB.
+const SENDING: Duration = Duration::from_secs(600);
 /// Characters of a sentence or a list from the site that are shown.
 const LONGEST: usize = 400;
 /// Bytes of an answer that are read.
@@ -41,6 +45,12 @@ fn secure(host: &str) -> Option<String> {
     let url = reqwest::Url::parse(host).ok()?;
     let here = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
     (url.scheme() == "https" || url.scheme() == "http" && here).then(|| url.origin().ascii_serialization())
+}
+
+/// Whether this version comes before that one, by its numbers. One that isn't a version is before none.
+fn older(this: &str, that: &str) -> bool {
+    let numbers = |version: &str| version.split('-').next().unwrap_or_default().split('.').map(|n| n.parse::<u32>().ok()).collect::<Option<Vec<_>>>();
+    matches!((numbers(this), numbers(that)), (Some(this), Some(that)) if this < that)
 }
 
 /// Who is signed in, as the keychain has it.
@@ -69,6 +79,10 @@ pub struct People {
     host: String,
     http: reqwest::Client,
     vault: Vault,
+    /// This app's.
+    version: String,
+    /// Whether something can be published there with this app, as the site said last. None until it answered.
+    offers: Mutex<Option<bool>>,
     /// The outer one is None until the keychain was asked.
     kept: Mutex<Option<Option<Kept>>>,
 }
@@ -84,11 +98,11 @@ pub enum Step {
     Young,
 }
 
-/// A screen of the window and what its buttons are about. None closes the window.
+/// A screen of the modal and what its buttons are about. None closes it.
 pub type Next = Option<(Value, Step)>;
 
 impl People {
-    fn new(host: String, vault: Vault) -> Result<Self, String> {
+    fn new(host: String, vault: Vault, version: &str) -> Result<Self, String> {
         let http = reqwest::Client::builder()
             // A session doesn't go along to wherever an answer points.
             .redirect(reqwest::redirect::Policy::none())
@@ -96,7 +110,7 @@ impl People {
             .user_agent("nurb")
             .build()
             .map_err(|error| error.to_string())?;
-        Ok(Self { host, http, vault, kept: Mutex::default() })
+        Ok(Self { host, http, vault, version: version.into(), offers: Mutex::default(), kept: Mutex::default() })
     }
 
     /// The site as people read it. The pretend one on this computer stands for the real one.
@@ -147,30 +161,13 @@ impl People {
     }
 
     async fn ask(&self, method: Method, path: &str, session: Option<&str>, body: Option<Value>) -> Result<Value, No> {
-        let silent = || No {
+        let request = self.request(method, path, session);
+        let (status, said) = answered(if let Some(body) = body { request.json(&body) } else { request }).await.ok_or_else(|| No {
             code: String::new(),
             says: format!("nurb can’t reach {}. Check your internet connection and try again.", self.site()),
             more: Value::Null,
-        };
-        let mut request = self.http.request(method, format!("{}/api/v1{path}", self.host));
-        if let Some(session) = session {
-            request = request.bearer_auth(session);
-        }
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-        let mut answer = request.send().await.map_err(|_| silent())?;
-        let fine = answer.status().is_success();
-        let mut bytes = Vec::new();
-        while let Some(more) = answer.chunk().await.map_err(|_| silent())? {
-            bytes.extend_from_slice(&more);
-            if bytes.len() > MOST {
-                return Err(silent());
-            }
-        }
-        // A page of a café's Wi-Fi is an answer too, and says nothing about the site.
-        let said: Value = serde_json::from_slice(&bytes).ok().filter(Value::is_object).ok_or_else(silent)?;
-        if fine {
+        })?;
+        if (200..300).contains(&status) {
             return Ok(said);
         }
         Err(No {
@@ -178,6 +175,38 @@ impl People {
             says: said["error"].as_str().map_or_else(|| "That didn’t work. Try again in a few minutes.".into(), short),
             more: said,
         })
+    }
+
+    fn request(&self, method: Method, path: &str, session: Option<&str>) -> reqwest::RequestBuilder {
+        let request = self.http.request(method, format!("{}/api/v1{path}", self.host));
+        if let Some(session) = session { request.bearer_auth(session) } else { request }
+    }
+
+    /// Makes a request of the engine's with the session, which it never sees. Projects, and what
+    /// others made from them. Of who somebody is, it hears only what their page shows of them.
+    async fn relay(&self, asks: &Value) -> Option<(u16, Value)> {
+        let path = asks["path"].as_str()?;
+        if !may_ask(asks["method"].as_str()?, path) {
+            return None;
+        }
+        let kept = self.kept().ok()??;
+        let mut request = self.request(Method::from_bytes(asks["method"].as_str()?.as_bytes()).ok()?, path, Some(&kept.session));
+        if let Some(key) = asks["key"].as_str() {
+            request = request.header("Idempotency-Key", key);
+        }
+        if let Some(file) = asks["file"].as_str() {
+            request = request.timeout(SENDING).body(std::fs::read(file).ok()?);
+        } else if !asks["json"].is_null() {
+            request = request.json(&asks["json"]);
+        }
+        let said = answered(request).await?;
+        if said.1["code"] == "signed_out" {
+            let _ = self.forget(&kept.session);
+        }
+        if path == "/me" && said.0 == 200 {
+            return Some((200, json!({ "about": said.1["about"], "picture": said.1["picture"] })));
+        }
+        Some(said)
     }
 
     /// Asks who they are now. A session that ended is forgotten. True when something changed.
@@ -190,12 +219,27 @@ impl People {
         }
     }
 
-    /// What Settings shows, or None while there is nothing to show.
+    /// Whether the site is open, and only a clear yes counts. It also says which apps are too old to publish:
+    /// those still open projects and take them down.
+    async fn is_open(&self) -> bool {
+        let said = self.ask(Method::GET, "/hello", None, None).await;
+        // Without an answer, what it said last still holds.
+        if said.as_ref().is_err_and(|no| no.code.is_empty()) {
+            return false;
+        }
+        let hello = said.unwrap_or_default();
+        let open = hello["open"] == true;
+        *self.offers.lock().unwrap() = Some(open && !older(&self.version, hello["min_app"].as_str().unwrap_or_default()));
+        open
+    }
+
+    /// What Settings and the Publish button show, or None while there is nothing to show.
     async fn told(&self) -> Result<Option<Value>, String> {
         let kept = self.kept()?;
-        if kept.is_none() && self.ask(Method::GET, "/hello", None, None).await.map_or(true, |hello| hello["open"] != true) {
+        if kept.is_none() && !self.is_open().await {
             return Ok(None);
         }
+        let offers = *self.offers.lock().unwrap();
         Ok(Some(match kept {
             Some(one) => json!({
                 "email": one.email,
@@ -203,8 +247,9 @@ impl People {
                 "shown": one.shown,
                 "address": one.name.as_ref().map(|name| format!("{}/@{name}", self.site())),
                 "page": one.name.as_ref().map(|name| format!("{}/@{name}", self.host)),
+                "offers": offers,
             }),
-            None => json!({ "email": null }),
+            None => json!({ "email": null, "offers": offers }),
         }))
     }
 
@@ -233,7 +278,7 @@ impl People {
 
     /// What a press on one of these screens leads to. A wrong word or a missing answer is
     /// said on the screen it is about, with everything typed still there. `wanted` is false
-    /// once the window was closed.
+    /// once the modal was closed.
     pub async fn press(&self, step: Step, act: &str, words: &Value, wanted: impl Fn() -> bool) -> Result<Next, String> {
         let typed = |field: &str| words[field].as_str().unwrap_or_default().trim().to_string();
         match (step, act) {
@@ -368,8 +413,30 @@ impl People {
     }
 }
 
+/// The status and the answer. None when there was none, and also for a page of a café's
+/// Wi-Fi: it says nothing about the site.
+async fn answered(request: reqwest::RequestBuilder) -> Option<(u16, Value)> {
+    let mut answer = request.send().await.ok()?;
+    let mut bytes = Vec::new();
+    while let Some(more) = answer.chunk().await.ok()? {
+        bytes.extend_from_slice(&more);
+        if bytes.len() > MOST {
+            return None;
+        }
+    }
+    let said = serde_json::from_slice(&bytes).ok().filter(Value::is_object)?;
+    Some((answer.status().as_u16(), said))
+}
+
 fn short(text: &str) -> String {
     text.chars().take(LONGEST).collect()
+}
+
+/// What the engine may ask for with the session. The account itself can be read there and never
+/// changed, because the same address ends it.
+fn may_ask(method: &str, path: &str) -> bool {
+    let reads = method == "GET" && (path == "/me" || path == "/me/projects" || matches!(path.split('?').next(), Some("/me/builds" | "/me/made")));
+    (reads || path == "/projects" || path.starts_with("/projects/")) && !path.contains("..") && !path.contains('#')
 }
 
 /// An address the site named, so that nothing else can hide in the link made of it.
@@ -491,7 +558,7 @@ fn young() -> Value {
 pub struct Door(Option<Arc<People>>);
 
 impl Door {
-    pub fn at(dir: &Path) -> Self {
+    pub fn at(dir: &Path, version: &str) -> Self {
         #[cfg(debug_assertions)]
         let vault = Vault::File(dir.join("people-key.json"));
         #[cfg(not(debug_assertions))]
@@ -499,7 +566,7 @@ impl Door {
             let _ = dir;
             Vault::System("dev.nurb.desktop.people")
         };
-        Self(host().and_then(|host| People::new(host, vault).ok()).map(Arc::new))
+        Self(host().and_then(|host| People::new(host, vault, version).ok()).map(Arc::new))
     }
 
     pub fn open(&self) -> Result<Arc<People>, String> {
@@ -524,20 +591,104 @@ pub async fn people_state(app: AppHandle, door: State<'_, Door>) -> Result<Optio
     let Ok(people) = door.open() else { return Ok(None) };
     let told = people.told().await?;
     tauri::async_runtime::spawn(async move {
-        if people.look().await.unwrap_or(false) {
+        let offered = *people.offers.lock().unwrap();
+        // Nobody signed in was asked about just now.
+        if people.kept().is_ok_and(|kept| kept.is_some()) {
+            people.is_open().await;
+        }
+        let new = *people.offers.lock().unwrap() != offered;
+        if people.look().await.unwrap_or(false) || new {
             changed(&app);
         }
     });
     Ok(told)
 }
 
-/// Opens the app's own window, where a person types who they are.
+/// Opens nurb's modal, where a person types who they are.
 #[tauri::command]
 pub async fn people_sign_in(app: AppHandle, door: State<'_, Door>) -> Result<(), String> {
     match door.open()?.start(false)? {
-        Some((shows, step)) => crate::private_window::open_people(&app, shows, step),
+        Some((shows, step)) => crate::private_window::open_people(&app, shows, step, None),
         None => Ok(()),
     }
+}
+
+/// The line to the engine, which may ask the site through it.
+fn line(app: &AppHandle, people: &Arc<People>) -> Result<Arc<Line>, String> {
+    let line = app.state::<crate::supervisor::Supervisor>().private_line()?;
+    let people = people.clone();
+    *line.site.lock().unwrap() = Some(Arc::new(move |asks: &Value| tauri::async_runtime::block_on(people.relay(asks))));
+    Ok(line)
+}
+
+/// What the engine was asked, with what only this side knows. An error has a `code` for the
+/// page, which has a card of its own for some.
+fn tell_apart(said: Result<Value, String>) -> Result<Value, Value> {
+    let said = said.map_err(|why| json!({ "code": "engine", "says": why }))?;
+    match said["no"].as_str() {
+        Some(why) => Err(json!({ "code": said["code"].as_str().unwrap_or("other"), "says": why })),
+        None => Ok(said),
+    }
+}
+
+/// How a design is on the site, which of them are, or calling off a version that waits. And other
+/// people's projects: finding one, looking at it, and a copy in the library.
+/// Nothing here makes anything public or takes it down.
+#[tauri::command]
+pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, about: Value) -> Result<Value, Value> {
+    let people = door.open().map_err(|why| json!({ "code": "closed", "says": why }))?;
+    // Other people's projects are for everybody. The engine asks for them without a session.
+    let for_all = matches!(kind.as_str(), "find" | "found" | "take");
+    if !for_all && people.kept().map_err(|why| json!({ "code": "other", "says": why }))?.is_none() {
+        return Err(json!({ "code": "signed_out", "says": "You’re signed out." }));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut about = about;
+        about["host"] = json!(people.host);
+        let line = line(&app, &people).map_err(|why| json!({ "code": "engine", "says": why }))?;
+        tell_apart(line.answer(json!({ "what": "now", "kind": kind, "about": about }), PATIENCE * 6)).map(|said| said["said"].clone())
+    })
+    .await
+    .map_err(|_| json!({ "code": "other", "says": "That didn’t work. Try again." }))?
+}
+
+/// The last question about a design, "publish" or "take-down", in nurb's modal. For
+/// somebody new it comes after the steps to a name.
+#[tauri::command]
+pub async fn people_ask(app: AppHandle, door: State<'_, Door>, kind: String, about: Value) -> Result<(), Value> {
+    let other = |why: String| json!({ "code": "other", "says": why });
+    if !["publish", "take-down"].contains(&kind.as_str()) {
+        return Err(other("There is no such question.".into()));
+    }
+    let people = door.open().map_err(other)?;
+    if let Some((shows, step)) = people.start(kind == "publish").map_err(other)? {
+        return crate::private_window::open_people(&app, shows, step, Some((kind, about))).map_err(other);
+    }
+    tauri::async_runtime::spawn_blocking(move || match question(&app, &kind, about.clone()) {
+        Ok((shows, by)) => crate::private_window::put(&app, by, shows).map_err(other),
+        // The session ended elsewhere, and is forgotten by now: they sign in, and the question follows.
+        Err(why) if why["code"] == "signed_out" => match people.start(kind == "publish").map_err(other)? {
+            Some((shows, step)) => crate::private_window::open_people(&app, shows, step, Some((kind, about))).map_err(other),
+            None => Err(why),
+        },
+        Err(why) => Err(why),
+    })
+    .await
+    .map_err(|_| json!({ "code": "other", "says": "That didn’t work. Try again." }))?
+}
+
+/// Asks the engine what a yes would do. For "publish" the list and its files go to the site
+/// first, where only their owner sees them. Blocks, for minutes when they are big.
+pub fn question(app: &AppHandle, kind: &str, mut about: Value) -> Result<(Value, By), Value> {
+    let other = |why: String| json!({ "code": "other", "says": why });
+    let people = app.state::<Door>().open().map_err(other)?;
+    let kept = people.kept().map_err(other)?.ok_or_else(|| other("You were signed out. Start again.".into()))?;
+    about["host"] = json!(people.host);
+    about["shown"] = json!(if kept.shown.is_empty() { kept.name.clone().unwrap_or_default() } else { kept.shown });
+    about["page"] = json!(format!("{}/@{}", people.site(), kept.name.unwrap_or_default()));
+    let line = line(app, &people).map_err(other)?;
+    let said = tell_apart(line.answer(json!({ "what": "look", "kind": kind, "about": about }), SENDING * 3))?;
+    Ok((said["shows"].clone(), By::Engine { line, ticket: said["ticket"].clone(), thing: None }))
 }
 
 #[tauri::command]

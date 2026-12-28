@@ -313,6 +313,8 @@ MIGRATIONS = [
     lambda conn: _trust_built_projects(conn),
     # What a part was opened from, for its credit.
     lambda conn: _add_origins(conn),
+    # Which project on nurb.app a design is.
+    lambda conn: _add_publications(conn),
 ]
 
 
@@ -341,6 +343,7 @@ SYNCED = {
     "shares": ("part_id", ("parts", "part_id")),
     "views": ("id", ("parts", "part_id")),
     "origins": ("part_id", ("parts", "part_id")),
+    "publications": ("id", ("parts", "part_id")),
 }
 
 # One format for every stamp, so comparing two of them as strings compares the times.
@@ -490,6 +493,32 @@ def _add_views(conn):
         )
     """)
     _stamp_table(conn, "views")
+
+
+def _add_publications(conn):
+    # Which project a design is, on which host. Only that: whether it is public is asked from the site each time. `id` is
+    # made of the other two, so two computers that both learn it have one row.
+    conn.execute("""
+        CREATE TABLE publications (
+            id TEXT PRIMARY KEY,
+            part_id TEXT NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+            host TEXT NOT NULL,
+            project TEXT NOT NULL
+        )
+    """)
+    _stamp_table(conn, "publications")
+    # One press of Publish on this computer, written down before the site is asked, so that asking again after a lost
+    # answer or a restart is the same press. Never synced: another computer's press is another one.
+    conn.execute("""
+        CREATE TABLE publish_presses (
+            part_id TEXT NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+            host TEXT NOT NULL,
+            key TEXT NOT NULL,
+            mark TEXT NOT NULL,
+            after INTEGER NOT NULL,
+            PRIMARY KEY (part_id, host)
+        )
+    """)
 
 
 def _add_archived(conn):
@@ -1641,6 +1670,43 @@ def origin_of(conn, part_id):
     return conn.execute("SELECT host, source_id AS id, version, title, name, license FROM origins WHERE part_id = ?", (part_id,)).fetchone()
 
 
+def publication_of(conn, part_id, host):
+    """The id of the project this design is on that host, or None."""
+    row = conn.execute("SELECT project FROM publications WHERE part_id = ? AND host = ?", (part_id, host)).fetchone()
+    return row["project"] if row else None
+
+
+def set_publication(conn, part_id, host, project):
+    if publication_of(conn, part_id, host) == project:
+        return
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO publications (id, part_id, host, project) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (id) DO UPDATE SET project = excluded.project",
+            (f"{part_id} {host}", part_id, host, project),
+        )
+
+
+def drop_publication(conn, part_id, host):
+    with transaction(conn):
+        conn.execute("DELETE FROM publications WHERE part_id = ? AND host = ?", (part_id, host))
+
+
+def press_of(conn, part_id, host, mark, after, new):
+    """The key of the press that sends this list, `new` when it is another list than the one last sent."""
+    row = conn.execute("SELECT * FROM publish_presses WHERE part_id = ? AND host = ?", (part_id, host)).fetchone()
+    if row is not None and (row["mark"], row["after"]) == (mark, after):
+        return row["key"]
+    with transaction(conn):
+        conn.execute("INSERT OR REPLACE INTO publish_presses (part_id, host, key, mark, after) VALUES (?, ?, ?, ?, ?)", (part_id, host, new, mark, after))
+    return new
+
+
+def end_press(conn, part_id, host):
+    with transaction(conn):
+        conn.execute("DELETE FROM publish_presses WHERE part_id = ? AND host = ?", (part_id, host))
+
+
 def approve_project(conn, project_id):
     """The person said to build this project's code, so nothing asks again."""
     with transaction(conn):
@@ -2303,7 +2369,12 @@ class RevisionMoved(Exception):
 
 def said_by_person(conn, part_id):
     """What the person wrote in the project this part is in."""
-    return [row["content"] for row in conn.execute("SELECT content FROM messages WHERE role = 'user' AND project_id = (SELECT project_id FROM parts WHERE id = ?)", (part_id,)) if row["content"]]
+    return said_in(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()["project_id"])
+
+
+def said_in(conn, project_id):
+    """What the person wrote in a project, the oldest first."""
+    return [row["content"] for row in conn.execute("SELECT content FROM messages WHERE role = 'user' AND project_id = ? ORDER BY sequence_number", (project_id,)) if row["content"]]
 
 
 def message_numbers(conn, project_id):

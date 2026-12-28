@@ -12,7 +12,7 @@ import re
 
 import numpy as np
 
-from . import known_parts, part_face
+from . import circuit, known_parts, part_face
 from .canvas import Canvas, poly
 
 FAR = 1000.0
@@ -112,6 +112,10 @@ class Frame:
             self.w, self.h = w, h
         else:
             self.w, self.h = self.face.w, self.face.h
+        behind = {}
+        for d, a in zip(np.round(far[normal @ self.out < -0.999], 1), area[normal @ self.out < -0.999]):
+            behind[d] = behind.get(d, 0) + a
+        self.thick = max(0.0, self.depth - float(max(behind, key=behind.get))) if behind else 0.0  # from the face to the board's other side
         self.corner = self.right * ((x0 + x1) / 2 - self.w / 2) + self.up * ((y0 + y1) / 2 + self.h / 2) + self.out * self.depth
 
     def _flat(self, t, on):
@@ -326,9 +330,21 @@ def blocked(record):
     return out
 
 
+def _port_high(f, pin):
+    """How far the middle of a USB port is in front of the face: as its maker has it, or SOCKET. By the drawing in its data sheet a Pico is "single sided", its
+    port and its chips on one side and its names on the other, and nurb mostly shows the side with the names: then GP0 is at
+    the right of VSYS as its port points up. By the maker's 3D model that port reaches 2.52 mm out of the board."""
+    if f.device.get("runs", "").startswith("raspberry_pi_pico") and {"GP0", "VSYS"} <= f.face.pins.keys():
+        (a, b), (c, d) = f.face.pins["VSYS"], f.face.pins["GP0"]
+        ox, oy = f.face.outs[next(p for p, kind in f.face.ends.items() if kind == "port")]
+        if (d - b) * ox - (c - a) * oy > 0:
+            return -f.thick - SOCKET
+    return f.face.ports.get(f.face.pins[pin]) or SOCKET
+
+
 def _at_socket(f, pin, near):
     ox, oy = f.face.outs[pin]
-    way, across, middle = f.right * ox - f.up * oy, f.up if ox else f.right, f.at(*f.face.pins[pin], SOCKET)
+    way, across, middle = f.right * ox - f.up * oy, f.up if ox else f.right, f.at(*f.face.pins[pin], _port_high(f, pin))
     at = {"at": middle.round(2).tolist()}
     start, worst = float(middle @ way), (0.0, None)
 
@@ -737,7 +753,7 @@ def _laid(record, frames, placed, case, held, box, first, rows):
     for called, pin in sockets(record):  # the opening for the USB plug is the plug's, and it is often wider than that
         if (f := frames.get(called)) and f.face and f.face.ends.get(pin) == "port":
             ox, oy = f.face.outs[pin]
-            way, across, off = f.right * ox - f.up * oy, f.up if ox else f.right, grid - f.at(*f.face.pins[pin], SOCKET)
+            way, across, off = f.right * ox - f.up * oy, f.up if ox else f.right, grid - f.at(*f.face.pins[pin], _port_high(f, pin))
             plugs |= (off @ way > 0) & (np.abs(off @ across) < PLUG[0] / 2 + 5) & (np.abs(off @ f.out) < PLUG[1] / 2 + 5)
     inner = ((grid >= box[0] - 0.01) & (grid <= box[1] + 0.01)).all(axis=-1)
     boards = _joined(frames[d].piece.bounds for d, _ in starts)
@@ -787,7 +803,7 @@ def _laid(record, frames, placed, case, held, box, first, rows):
             points += _away(points[-1], outward, box, first, bundle * 5.0 + nth * 0.4)
         long, group = _length(record, join, (a[0], b[0])) if b else (None, None)
         core, edge = part_face.wire_colors(join["color"])
-        out.append({"_key": key, "_long": long, "_group": group, "color": core, "edge": edge, "r": THICK, "ends": [a[0], b[0] if b else other], "points": [[round(float(v), 2) for v in p] for p in points], **({} if b else {"leaves": True})})
+        out.append({"_key": key, "_long": long, "_group": group, "color": core, "edge": edge, "r": THICK, "ends": [a[0], b[0] if b else other], "points": [[round(float(v), 2) for v in p] for p in points], **({} if b else {"leaves": True}), **({"n": join["n"]} if "n" in join else {})})
     over, fronts = np.zeros(room.shape, dtype=bool), np.zeros(3)  # in front of a board, where a loop would hide it
     for f in frames.values():
         if f.face and f.piece.place in held:
@@ -941,6 +957,7 @@ def _wired(record):
             out += [({"kind": "plug", "cable": join["cable"], "color": wire.colors[0], "pairs": [[list(wire.tail), list(wire.head)]]}, [wire.tail, wire.head]) for wire in map_.wires.get(n, ())]
         if join["kind"] == "wire" and n in map_.wires:
             wire = map_.wires[n][0]
+            join = {**join, "n": n} if circuit.cut_from_roll(record, join) else join  # so `lengths` finds it again
             out.append((join, [there.get((end[0], plugs[end]), end) if end in plugs else end for end in (wire.tail, wire.head)]))
     return out
 
@@ -950,6 +967,29 @@ def in_the_box(record, glb):
     of every wire as far as it lies in the closed case."""
     seen = kept(record, glb)
     return [(row["color"], np.array(row["points"][:-AWAY] if row.get("leaves") else row["points"]), row["ends"], bool(row.get("leaves")), row.get("spare", 0), bool(row.get("loop"))) for row in (seen or {}).get("cables", ())]
+
+
+SLACK, STRIPPED = 40.0, 8.0  # mm a soldered wire is longer than its way, so its board still turns over in the hand, and what goes into the two joints
+
+
+def lengths(record, glb):
+    """{the number of a join: how long to cut its wire, in mm} for each wire from the roll. One that lies in the box is as
+    long as its way there. For any other it is the straight line and half of it again, and nothing where an end isn't drawn."""
+    wires = {n: join for n, join in enumerate(record["joins"], 1) if circuit.cut_from_roll(record, join)}
+    if not wires:
+        return {}
+    way = lambda row: float(np.linalg.norm(np.diff(np.array(row["points"]), axis=0), axis=1).sum())  # noqa: E731
+    lies = {row["n"]: way(row) for row in (kept(record, glb) or {}).get("cables", ()) if "n" in row and not row.get("leaves")}
+    placed, _ = _pieces(glb)
+    out = {}
+    for n, join in wires.items():
+        ends = [placed.get(record["devices"][d].get("piece")) for d, _ in join["pairs"][0]]
+        if n not in lies and all(ends):
+            a, b = (sum(piece.bounds) / 2 for piece in ends)
+            lies[n] = float(np.linalg.norm(a - b)) * 1.5
+        if n in lies:
+            out[n] = math.ceil((lies[n] + SLACK + STRIPPED) / 10) * 10
+    return out
 
 
 def _shut(frames, placed, near, end, start):

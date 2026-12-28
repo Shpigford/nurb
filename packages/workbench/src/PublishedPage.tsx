@@ -1,0 +1,221 @@
+import clsx from "clsx"
+import { Fragment, type ReactNode } from "react"
+import { Icon, inches, Lockup, useIsDark } from "@nurb/ui"
+import { publishPhoto, publishPicture, type PagePlan, type Publishable, type PublishWords } from "./api"
+import { fileRows } from "./publishing"
+import ToolPicture from "./ToolPicture"
+
+const TOOLS: Record<string, string> = { saw: "circular-saw", drill: "drill", printer: "3d-printer", laser: "laser-cutter", cnc: "cnc-machine", cutter: "cricut" }
+
+/** 48 in wide, 15 in deep, 18 in tall. */
+export function sizeWords(mm: number[], unit: "in" | "mm") {
+  const one = (n: number) => (unit === "in" ? `${inches(n)} in` : `${Math.round(n)} mm`)
+  return `${one(mm[0])} wide, ${one(mm[1])} deep, ${one(mm[2])} tall`
+}
+
+const and = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`)
+const lower = (word: string) => (/^[A-Z][a-z]/.test(word) ? word[0].toLowerCase() + word.slice(1) : word)
+
+/** The project's page on nurb.app, as others would see it: from the same build and the same words that would be sent. It is a
+ *  picture of the page, so nothing on it can be pressed. */
+export default function PublishedPage({ partId, wide, words, by, ready, plan, picture, unit }: {
+  partId: string
+  wide: boolean
+  words: PublishWords
+  by: string | null
+  ready: Publishable | null
+  /** Null while it is drawn. */
+  plan: PagePlan | null
+  /** The design, until there is a photo. */
+  picture: ReactNode
+  unit: "in" | "mm"
+}) {
+  const dark = useIsDark()
+  const shot: Shot = (name, className) => {
+    const known = plan?.pictures?.[name]
+    return known && ready ? (
+      <img src={publishPicture(partId, ready.run_id, `steps/${name}${dark && known.dark ? "-dark" : ""}.png`)} width={known.size[0]} height={known.size[1]} alt="" draggable={false} loading="lazy" className={clsx("h-auto max-w-full", className)} />
+    ) : null
+  }
+  const from = ready?.sources.map((one) => `“${one.title ?? "a project"}”${one.name ? ` by ${one.name}` : ""}`) ?? []
+  const rows = ready ? fileRows(ready.files) : []
+  const pdfs = ready?.files.filter((file) => file.path.endsWith(".pdf") && file.paper !== "a4").length ?? 0
+  const photo = words.photos?.[0]
+  const top = (
+    <div className={clsx("flex flex-col bg-stage", wide ? "w-[400px] shrink-0 px-12 pb-12" : "px-5 pb-8")}>
+      <h1 className={clsx("font-display font-bold tracking-[-0.03em] break-words text-ink", wide ? "mt-4 text-[44px] leading-[50px]" : "mt-3 text-[42px] leading-[46px]")}>{words.title?.trim() || "Its name"}</h1>
+      <p className="mt-3 flex items-center gap-2.5 text-[16px] leading-6 text-ink-soft">
+        <span className="grid size-8 place-items-center rounded-[4px] bg-raised text-muted"><Icon name="user" /></span>
+        Designed by <span className="font-semibold text-ink underline underline-offset-4">{by ?? "Your name"}</span>
+      </p>
+      {from.length ? <p className="mt-2 text-[15px] leading-[22px] text-ink-soft">Changed from {and(from)}</p> : null}
+      <div className="my-6 grid min-h-[200px] place-items-center">{photo ? <img src={publishPhoto(partId, photo)} alt="" className="w-full rounded-[8px]" /> : picture}</div>
+      {words.about?.trim() ? <p className="text-[17px] leading-[26px] break-words whitespace-pre-wrap text-ink-soft">{words.about.trim()}</p> : null}
+      <div className="mt-6 grid grid-cols-2 gap-2.5">
+        <span className={clsx("grid h-[52px] place-items-center rounded-[4px] bg-accent", wide ? "text-[14px]" : "text-[16px]", "font-semibold text-on-accent")}>Download the files</span>
+        <span className="grid h-[52px] place-items-center rounded-[4px] border border-panel-edge bg-ground text-[16px] font-semibold text-ink">Open in nurb</span>
+        <p className="text-[14px] leading-5 text-ink-soft">{pdfs ? `${pdfs === 1 ? "One PDF" : `${pdfs} PDFs`} to print. ` : ""}Free, and no account.</p>
+        <p className="text-[14px] leading-5 text-ink-soft">{ready?.kind === "fixed" ? "As a fixed shape, in a free app for your computer." : "To change it first, in a free app for your computer."}</p>
+      </div>
+      {ready?.size_mm ? (
+        <dl className="mt-6 flex gap-6 border-t border-stage-line pt-3 text-[15px] leading-[22px]">
+          <dt className="text-muted">Size</dt>
+          <dd className="font-medium text-ink">{sizeWords(ready.size_mm, unit)}</dd>
+        </dl>
+      ) : null}
+      {words.license ? (
+        <p className="mt-6 text-[14px] leading-5 text-on-stage-muted">
+          {words.license === "CC-BY-4.0" ? "You can use it, change it and sell what you make." : "You can use it and change it, but not sell it."} Name {by ?? "the designer"} when you do.
+        </p>
+      ) : null}
+    </div>
+  )
+  const body = (
+    <div className={clsx("flex min-w-0 flex-1 flex-col bg-ground", wide ? "px-12" : "px-5")}>
+      {plan ? (
+        <PlanSections plan={plan} buy={ready?.buy ?? []} shot={shot} wide={wide} />
+      ) : (
+        <p role="status" className="py-10 text-[15px] leading-[22px] text-muted">The plan and its pictures come here.</p>
+      )}
+      {rows.length ? (
+        <Section title="The files">
+          <ul className="rounded-[8px] border border-panel-edge">
+            {rows.map((row) => (
+              <li key={row.id} className="flex items-start gap-3 border-line-soft px-4 py-3 not-first:border-t">
+                <Icon name="file" className="mt-1.5 text-ink" />
+                <span className="min-w-0 flex-1"><span className="block text-[15px] leading-[22px] font-semibold text-ink">{row.title}</span><span className="block text-[14px] leading-5 text-muted">{row.note}</span></span>
+                <Icon name="download" className="mt-1.5 text-ink" />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+      <div className="h-10" />
+    </div>
+  )
+  return (
+    <div inert className="@container flex min-h-full flex-col bg-ground select-none">
+      <div className={clsx("flex shrink-0 items-center justify-between bg-stage", wide ? "h-[72px] px-12" : "h-16 px-5")}>
+        <Lockup />
+        <span className="flex items-center gap-4">
+          <span className="grid h-10 place-items-center rounded-[4px] bg-ink px-3.5 text-[14px] font-semibold text-ground">Get nurb</span>
+          {wide ? null : <span className="flex w-[22px] flex-col gap-[5px]" aria-hidden="true">{[0, 1, 2].map((n) => <span key={n} className="h-[2.5px] rounded-full bg-ink" />)}</span>}
+        </span>
+      </div>
+      <div className={clsx("flex flex-1", wide ? "flex-row" : "flex-col")}>{top}{body}</div>
+    </div>
+  )
+}
+
+type Shot = (name: string, className?: string) => ReactNode
+
+/** How to make it, section by section, from the plan alone: nothing here works out a size or draws a cut. */
+export function PlanSections({ plan, buy, shot, wide, beside }: {
+  plan: PagePlan
+  buy: { name: string; count: number; note?: string }[]
+  /** One of the plan's pictures by its name, or null where there is none. */
+  shot: Shot
+  wide: boolean
+  /** What stands at the end of a tool's row. */
+  beside?: (tool: string) => ReactNode
+}) {
+  // As on the site: what has a drawing is what somebody has to own, and the small things stand below it.
+  const drawn = plan.need?.filter((one) => one.kind && TOOLS[one.kind]) ?? []
+  const also = plan.need?.filter((one) => !drawn.includes(one)) ?? []
+  const small = "text-[14px] leading-[21px]"
+  return (
+    <>
+      {plan.need?.length || plan.home?.length ? (
+        <Section title="You need">
+          {drawn.map((one) => (
+            <div key={one.name} className="flex items-start gap-3.5">
+              <ToolPicture tool={TOOLS[one.kind!]} size={40} />
+              <div className="min-w-0 flex-1"><p className="text-[16px] leading-6 font-semibold text-ink">{one.name}</p>{one.why ? <Say>{one.why}</Say> : null}</div>
+              {beside?.(one.name)}
+            </div>
+          ))}
+          {also.some((one) => one.why) ? (
+            <div className="mt-1 flex flex-col gap-1.5">
+              <p className={clsx(small, "text-muted")}>Also</p>
+              <dl className={clsx(small, "grid gap-x-5 gap-y-1", wide && "grid-cols-[auto_1fr]")}>
+                {also.map((one) => <Fragment key={one.name}><dt className="font-medium text-ink">{one.name}</dt><dd className="text-ink-soft">{one.why}</dd></Fragment>)}
+              </dl>
+            </div>
+          ) : also.length ? <p className={clsx(small, "text-muted")}>Also: {also.map((one) => lower(one.name)).join(", ")}</p> : null}
+          {plan.home?.length ? <p className={clsx(small, "text-muted")}>From your home: {plan.home.map(lower).join(", ")}</p> : null}
+        </Section>
+      ) : null}
+      {buy.length ? (
+        <Section title="Buy">
+          <Rows rows={buy.map((one) => [one.count ? String(one.count) : "", <>{one.name}{one.note ? <span className="block text-[14px] leading-5 text-muted">{one.note}</span> : null}</>])} />
+        </Section>
+      ) : null}
+      {plan.cuts?.map((cut) => (
+        <Section key={cut.tool} title="Cut">
+          {cut.say ? <Say>{cut.say}</Say> : null}
+          {cut.sheets.map((sheet) => (
+            <figure key={sheet.picture} className="flex flex-col gap-2">
+              {shot(sheet.picture, "w-full!")}
+              <figcaption className="text-[14px] leading-5 text-muted">{[sheet.material, sheet.size, sheet.left ? `left over: ${sheet.left}` : null].filter(Boolean).join(", ")}</figcaption>
+            </figure>
+          ))}
+          <Rows rows={cut.rows.map((one) => [one.letter, one.name, String(one.count), one.size])} />
+        </Section>
+      ))}
+      {plan.order?.length ? <Section title="Have these made">{plan.order.map((one) => <Shown key={one.picture} wide={wide} picture={shot(one.picture)} title={one.count > 1 ? `${one.name}, ${one.count} of it` : one.name} say={one.say} />)}</Section> : null}
+      {plan.prints ? <Section title="Print">{plan.prints.rows.map((one) => <Shown key={one.picture} wide={wide} picture={shot(one.picture)} title={one.count > 1 ? `${one.name}, ${one.count} of it` : one.name} say={one.say} />)}</Section> : null}
+      {plan.steps?.length ? (
+        <Section title="Put it together">
+          {plan.steps.map((one) => (
+            <Shown key={one.picture} wide={wide} picture={shot(one.picture)} title={one.title} say={[one.say, one.takes?.length ? `Takes ${and(one.takes.map((take) => `${take.count ? `${take.count} ` : ""}${take.name}`))}.` : null].filter(Boolean).join(" ")} careful={one.careful} />
+          ))}
+        </Section>
+      ) : null}
+      {plan.wiring ? (
+        <Section title="The wires">
+          {shot(plan.wiring.picture)}
+          {plan.wiring.closer ? shot(plan.wiring.closer) : null}
+          <Rows rows={plan.wiring.rows.map((one, n) => [String(n + 1), <>{one.text}{one.where ? <span className="block text-[14px] leading-5 text-muted">{one.where}</span> : null}</>])} />
+        </Section>
+      ) : null}
+    </>
+  )
+}
+
+const Say = ({ children }: { children: ReactNode }) => <p className="text-[15px] leading-[22px] text-ink-soft">{children}</p>
+
+export function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-4 border-line-soft py-9 not-first:border-t">
+      <h2 className="font-display text-[24px] leading-[30px] font-bold tracking-[-0.02em] text-ink">{title}</h2>
+      {children}
+    </section>
+  )
+}
+
+export function Rows({ rows }: { rows: ReactNode[][] }) {
+  return (
+    <table className="w-full text-left text-[15px] leading-[22px] text-ink">
+      <tbody>
+        {rows.map((row, n) => (
+          <tr key={n} className="border-line-soft not-first:border-t">
+            {row.map((cell, i) => <td key={i} className={clsx("py-2.5 align-top", i === 0 ? "w-10 pr-3 font-semibold" : i > 1 ? "pl-4 text-right whitespace-nowrap" : "break-words")}>{cell}</td>)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function Shown({ wide, picture, title, say, careful }: { wide: boolean; picture: ReactNode; title: string; say?: string; /** It says what to try before anybody relies on it. */ careful?: boolean }) {
+  return (
+    <div className={clsx("flex", wide ? "items-center gap-6" : "flex-col gap-3")}>
+      <div className={clsx("grid place-items-center overflow-hidden rounded-[8px] bg-stage", wide && "w-[48%] shrink-0")}>{picture}</div>
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="text-[17px] leading-6 font-semibold text-ink">{title}</p>
+        {say ? careful ? <p className="text-[15px] leading-[22px] font-medium text-ink">{say}</p> : <Say>{say}</Say> : null}
+        
+      </div>
+    </div>
+  )
+}

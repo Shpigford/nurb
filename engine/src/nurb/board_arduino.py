@@ -34,6 +34,8 @@ _CHIP = {
     # After a reset each pin is let go. Left out: 0 and 1 are the cable, and what runs before the program blinks 13.
     "motor_ok": tuple(f"PD{n}" for n in range(2, 8)) + tuple(f"PB{n}" for n in range(5)) + tuple(f"PC{n}" for n in range(6)),
     "install": "arduino", "carry": "build", "maker": "Arduino", "language": "arduino",
+    # What the board book asks of every board. CircuitPython runs on none of these, so they have none of its modules.
+    "tried": False, "runs": (), "loader": (), "modules": frozenset(),
 }
 BOARDS = {
     # `room` is what the program that takes new ones leaves of the memory. `sketch` are Arduino's own numbers on USB. Copies have those of a USB chip.
@@ -42,7 +44,9 @@ BOARDS = {
     "arduino_nano": {**_CHIP, "name": "Arduino Nano", "pins": {**_DIGITAL, **_ANALOG, "A6": ("ADC6",), "A7": ("ADC7",)}, "room": 30720, "speed": 115200, "define": "AVR_NANO", "variant": "eightanaloginputs",
                      "sketch": ()},
 }
+PARTS = frozenset({"uno", "nano"})  # what known() calls them
 LIBRARIES = {"EEPROM.h": "EEPROM", "SPI.h": "SPI", "SoftwareSerial.h": "SoftwareSerial", "Wire.h": "Wire"}  # what Arduino's own part brings
+PIN = re.compile(r"board\.(D([0-9]|1[0-3])|A[0-7])")  # as a design names one
 NAME = re.compile(r"[a-z][a-z0-9_]{0,59}")
 MOST = 200_000  # characters of a program
 SECONDS = 60  # for one step. The whole takes one or two
@@ -73,10 +77,9 @@ def wiring_h(signals):
     """The file nurb puts beside a program, so that it never has to name a pin. `signals` is {signal: "board.D9"}, as circuit.told says it."""
     lines = []
     for signal, pin in sorted(signals.items()):
-        name = pin.removeprefix("board.")
-        if not NAME.fullmatch(signal) or not re.fullmatch(r"D([0-9]|1[0-3])|A[0-7]", name):
+        if not NAME.fullmatch(signal) or not PIN.fullmatch(pin):
             raise ValueError(f"not a pin: {signal!r} {pin!r}")
-        lines.append(f"const uint8_t {signal.upper()}_PIN = {name.removeprefix('D')};\n")
+        lines.append(f"const uint8_t {signal.upper()}_PIN = {pin.removeprefix('board.').removeprefix('D')};\n")
     return "// Written by nurb from the wires in the design. A change here is lost.\n#pragma once\n#include <Arduino.h>\n\n" + "".join(lines)
 
 
