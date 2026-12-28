@@ -30,7 +30,7 @@ fn site(answers: Vec<(u16, Value)>) -> (Arc<People>, Heard, std::path::PathBuf) 
     });
     let dir = std::env::temp_dir().join(format!("nurb-people-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    (Arc::new(People::new(host, Vault::File(dir.join("key.json"))).unwrap()), heard, dir)
+    (Arc::new(People::new(host, Vault::File(dir.join("key.json")), "1.49.0").unwrap()), heard, dir)
 }
 
 fn signed_in(people: &People, name: Option<&str>) {
@@ -149,10 +149,33 @@ async fn only_a_clear_yes_counts_as_open() {
         assert!(people.told().await.unwrap().is_none(), "{closed}");
     }
     let (people, _, _dir) = site(vec![(200, json!({ "open": true }))]);
-    assert_eq!(people.told().await.unwrap(), Some(json!({ "email": null })));
+    assert_eq!(people.told().await.unwrap(), Some(json!({ "email": null, "offers": true })));
     let (people, _, _dir) = site(vec![(200, json!("<!doctype html>"))]);
     let (screen, _) = press(&people, Step::Email, "send", json!({ "email": "maya@example.com" })).await.unwrap();
     assert_eq!(screen["fields"][0]["name"], "email", "no code is on its way");
+}
+
+/// An app that is too old opens projects and takes them down, and doesn't offer Publish.
+#[tokio::test]
+async fn somebody_signed_in_is_offered_it_only_while_the_site_takes_this_app() {
+    for (hello, offers) in [
+        (json!({ "open": true, "min_app": "1.49.0" }), json!(true)),
+        (json!({ "open": true, "min_app": "1.9.12" }), json!(true)),
+        (json!({ "open": true, "min_app": "1.50.0" }), json!(false)),
+        (json!({ "open": false, "min_app": "1.0.0" }), json!(false)),
+        // Not the site's answer, so it isn't known yet.
+        (json!("<!doctype html>"), Value::Null),
+    ] {
+        let (people, _, _dir) = site(vec![(200, hello.clone())]);
+        signed_in(&people, Some("maya"));
+        assert_eq!(people.told().await.unwrap().unwrap()["offers"], Value::Null, "not before the site said so");
+        people.is_open().await;
+        assert_eq!(people.told().await.unwrap().unwrap()["offers"], offers, "{hello}");
+        // The site is gone now, and what it said last holds.
+        assert!(!people.is_open().await);
+        assert_eq!(people.told().await.unwrap().unwrap()["offers"], offers, "{hello}");
+    }
+    assert!(older("1.48.0", "1.49.0") && older("1.49.0-beta.1", "1.50") && !older("1.49.1", "1.49.0") && !older("1.49.0", "") && !older("1.49.0", "soon"));
 }
 
 /// What the site says about a code that it doesn't send stands on the screen as it came.
@@ -177,7 +200,7 @@ async fn a_code_that_is_not_sent_says_why() {
 async fn a_session_goes_to_its_own_site_only_and_ends_when_the_site_says_so() {
     let (people, heard, dir) = site(vec![(302, json!({})), (401, json!({ "code": "signed_out" }))]);
     signed_in(&people, Some("maya"));
-    let elsewhere = People::new("https://people-preview.nurb.app".into(), Vault::File(dir.join("key.json"))).unwrap();
+    let elsewhere = People::new("https://people-preview.nurb.app".into(), Vault::File(dir.join("key.json")), "1.49.0").unwrap();
     assert!(elsewhere.kept().unwrap().is_none());
     assert!(!people.look().await.unwrap(), "a forward is no answer, and isn't followed");
     assert!(people.look().await.unwrap());
