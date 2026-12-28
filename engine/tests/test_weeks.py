@@ -319,7 +319,7 @@ def test_what_is_on_the_plants_pins():
     assert job["motors"] == {"pump": 20} and job["buttons"] == ["P11", "P5"] and job["board"] in week_run.BOARDS
 
 
-def save(conn, project_id, name, source, tool="write_code", **more):
+def save(conn, project_id, name, source, tool="save_code", **more):
     said = mcp_server.dispatch(conn, tool, {"project_id": project_id, "name": name, **({"source": source} if source else {}), **more}, "http://127.0.0.1:1")
     assert not said.is_error, said.content[0].text
 

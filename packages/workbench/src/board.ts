@@ -118,7 +118,7 @@ export interface CodeScreen {
 const PUT = "Put it on the board"
 const GONE = "If something else is on it now, that will be gone: nurb can’t copy it."
 
-export function codeScreen(board: BoardState | null, putting = false): CodeScreen {
+export function codeScreen(board: BoardState | null, putting = false, circuit?: Circuit): CodeScreen {
   const name = board?.board ?? "board"
   const wait = { do: "wait" } as const
   const missing = { cable: "missing", offer: wait } as const
@@ -161,7 +161,7 @@ export function codeScreen(board: BoardState | null, putting = false): CodeScree
     if (question === "project") return { big: "Somebody else made this project.", small: "Allow it to build first. Then nurb shows you what its code can do.", question, ...still }
     return {
       big: question === "keyboard" ? "This code acts as a keyboard." : "Somebody else wrote this code.",
-      small: [question === "keyboard" ? "Put it on only if you want that." : "Put it on only if you trust where it came from.", old].filter(Boolean).join(" "),
+      small: [question === "keyboard" ? "Put it on only if you want that." : "It runs on the board itself, where nurb can’t hold it back, so it needs its own yes. Put it on only if you trust where it came from.", old].filter(Boolean).join(" "),
       question,
       ...put(),
     }
@@ -197,7 +197,7 @@ export function codeScreen(board: BoardState | null, putting = false): CodeScree
     }
     default: {
       const next = { cable: "in", offer: { do: "next" } } as const
-      const learning = LEARNING.get(board.values?.state ?? "")
+      const learning = !circuit || learns(circuit) ? LEARNING.get(board.values?.state ?? "") : undefined
       if (learning) return { big: "It’s on, and it wants to learn.", small: learning, ...next }
       return { big: "It’s on, and it’s awake.", small: `From now on the ${name} needs no computer, only power.`, ...next }
     }
@@ -218,7 +218,28 @@ export interface LiveWords {
   offer?: "put" | "wire" | "fix" | "look"
 }
 
-const pumps = (circuit: Circuit) => circuit.devices.some((d) => /pump/i.test(d.name))
+/** A plant that waters itself: it has a pump, and feels its soil. Only for one of these does nurb know what the program's words mean. */
+export const waters = (circuit: Circuit) =>
+  circuit.devices.some((d) => /pump/i.test(d.name)) && (circuit.devices.some((d) => /soil|moisture/i.test(d.name)) || circuit.joins.some(({ signal }) => signal?.includes("soil")))
+/** Its sensor is learned with a button that has a B on it: a CLUE's own, or one that is wired. */
+const learns = (circuit: Circuit) => waters(circuit) && (circuit.devices.some((d) => d.runs?.startsWith("clue")) || circuit.programs.some(({ signals }) => "button_b" in signals))
+
+const UNITS = new Map([["c", "°C"], ["f", "°F"], ["cm", "cm"], ["mm", "mm"], ["lux", "lux"], ["percent", "%"], ["volts", "V"]])
+const ALONE = new Map([["cm", "Distance"], ["mm", "Distance"], ["lux", "Light"]])
+
+/** What a number in the program's line is called, and the number with its unit when the name ends in one: "temp_c" is Temp, in °C. */
+export function measured(name: string, value = ""): { name: string; value: string } {
+  const parts = name.split("_")
+  const unit = parts.length > 1 || ALONE.has(name) ? UNITS.get(parts.at(-1)!) : undefined
+  const said = ALONE.get(name) ?? ((unit ? parts.slice(0, -1) : parts).join(" ").trim() || name)
+  return { name: said[0].toUpperCase() + said.slice(1), value: unit ? `${value.replace("-", "−")} ${unit}` : value.replace("-", "−") }
+}
+
+/** What a program says it is up to, as a sentence. */
+const sentence = (state: string) => {
+  const said = state.replace(/_/g, " ").trim()
+  return said && `${said[0].toUpperCase()}${curly(said.slice(1))}${/[.?!]$/.test(said) ? "" : "."}`
+}
 const number = (text: string | undefined) => (text === undefined || !Number.isFinite(Number(text)) ? null : Number(text))
 
 /** "submersible pump": what hangs on a wire, in a sentence. */
@@ -265,7 +286,7 @@ export function causes(circuit: Circuit, tests: BoardTests, wires: number[]): { 
 }
 
 /** Every number in here is one the board said itself. */
-export function liveWords(board: BoardState, circuit: Circuit): LiveWords {
+export function liveWords(board: BoardState, circuit: Circuit, again?: string | null): LiveWords {
   const name = board.board ?? "board"
   const values = board.values ?? {}
   const [each, wait, most] = [number(values.each), number(values.wait), number(values.most)]
@@ -273,7 +294,7 @@ export function liveWords(board: BoardState, circuit: Circuit): LiveWords {
   if (board.state === "working") return { big: [codeScreen(board).big], small: codeScreen(board).small }
   if (board.state === "newer_here" || board.state === "changed_there") {
     if (board.blocked) return { big: ["Your change isn’t ready for the board."], small: curly(board.blocked), offer: "fix" }
-    const changing = each !== null && board.changes?.some(([was]) => was === each)
+    const changing = waters(circuit) && each !== null && board.changes?.some(([was]) => was === each)
     const still = changing ? `The box still waters for ${plural(each, "second")}.` : `The ${name} still has the code from before.`
     if (board.ask) return { big: [still], small: board.ask === "keyboard" ? "Your change is ready. It acts as a keyboard, so look at it before it goes on." : "Your change is ready. This code came from somebody else, so look at it before it goes on.", offer: "look" }
     if (board.last) return { big: [split(board.last.says)[0]], small: split(board.last.says)[1], offer: "put" }
@@ -285,8 +306,11 @@ export function liveWords(board: BoardState, circuit: Circuit): LiveWords {
     return board.trouble?.is === "error" ? { big: [big], small: "nurb can look at what it said and fix it.", offer: "fix" } : { big: [big], small, offer: "put" }
   }
   if (board.state === "starting") return { big: [`The code is on the ${name}.`], small: "nurb hasn’t heard from it yet." }
-  if (!state) return { big: ["It’s on."], small: "This code doesn’t tell nurb what it feels or does." }
-  const learning = LEARNING.get(state)
+  if (!state) return { big: ["It’s on."], small: Object.keys(values).length ? "" : "This code doesn’t tell nurb what it feels or does." }
+  const says = `That’s what the ${name} says.`
+  // Any other project speaks for itself: what its words mean is known to whoever wrote them. "Open or wire loose" is an open lid most of the time.
+  if (!waters(circuit)) return { big: [sentence(state)], small: /wire|plug|cable/.test(state) && !/^check|[ _]or[ _]/.test(state) ? `${says} Check that its wires and plugs sit tight.` : says }
+  const learning = learns(circuit) && LEARNING.get(state)
   if (learning) return { big: ["It wants to know wet from dry."], small: learning }
   if (state === "happy") {
     const learned = board.story?.happened.at(-1)
@@ -302,9 +326,9 @@ export function liveWords(board: BoardState, circuit: Circuit): LiveWords {
     return { big: ["It can’t feel the soil."], small: `The ${wire?.color ? `${wire.color} ` : ""}wire is probably loose.${values.pump === "off" ? " The pump is off." : ""}`, wire: wire?.n, offer: wire ? "wire" : undefined }
   }
   if (/out of the soil/.test(state)) return { big: ["The sensor is out of the soil."], small: "Push it back in, up to the white line." }
-  if (/glass/.test(state)) return { big: ["The soil stays dry."], small: "Is the glass empty? Fill it, then press the right cheek." }
+  if (/glass/.test(state)) return { big: ["The soil stays dry."], small: `Is the glass empty? ${again ?? "Fill it, and ask in the chat how to start it again."}` }
   if (/for today/.test(state)) return { big: ["Enough for today."], small: most ? `${COUNTS[most] ?? most} drinks a day is the most it gives.` : "" }
-  return { big: [state[0].toUpperCase() + state.slice(1)], small: `That’s what the ${name} says.` }
+  return { big: [sentence(state)], small: says }
 }
 
 const COUNTS: Record<number, string> = { 1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten" }
@@ -315,7 +339,7 @@ export function drinking(board: BoardState | undefined, circuit: Circuit | null,
   const seconds = number(values?.drank)
   const pump = circuit?.devices.find((d) => /pump/i.test(d.name) && d.piece !== undefined)
   if (values?.state !== "drinking" || !seconds || !pump || !circuit) return null
-  if (making?.rows.filter((row) => row.how === "bought" && /\b(tube|hose)\b/i.test(row.name)).length !== 1) return null
+  if ([...(making?.rows ?? []).filter((row) => row.how === "bought").map((row) => row.name), ...(making?.along ?? [])].filter((name) => /\b(tube|hose)\b/i.test(name)).length !== 1) return null
   // Bought things have no name in the model, and the tube is the one that isn't wired.
   const wired = circuit.devices.map((d) => Number(d.piece))
   const loose = pieces.filter((piece) => !piece.part && !wired.includes(piece.index))
@@ -328,7 +352,7 @@ const lines = (...words: string[]): Dot[] => words.map((said, n) => ({ words: sa
 
 /** The face that the plant's program draws for what it says it is up to, in the dots of its screen. Null for any other. */
 export function faceOf(circuit: Circuit | null, state: string | undefined): Dot[] | null {
-  if (!state || !circuit || !pumps(circuit)) return null
+  if (!state || !circuit || !waters(circuit)) return null
   if (state === "happy") return [...EYES(0), { smile: [120, 140, 26], color: "#ff8fa3" }]
   if (state === "thirsty") return [...EYES(10), MOUTH, ...lines("So thirsty")]
   if (state === "drinking") return [...EYES(0), { circle: [120, 142, 18], color: "#58b4f0" }, ...lines("Slurp!")]
@@ -345,10 +369,10 @@ export function screenOf(board: BoardState | undefined, circuit: Circuit | null)
 }
 
 /** What happened, for the list. */
-export function happened(it: NonNullable<BoardState["story"]>["happened"][number]): string {
+export function happened(it: NonNullable<BoardState["story"]>["happened"][number], plant = true): string {
   if (it.is === "woke") return "Woke up"
   if (it.is === "drink") return it.first ? "First drink, ever" : it.seconds ? `Watered for ${plural(it.seconds, "second")}` : "Watered"
-  if (it.was === undefined || it.now === undefined) return "Got your change"
+  if (!plant || it.was === undefined || it.now === undefined) return "Got your change"
   return it.now < it.was ? "Learned to water less" : "Learned to water more"
 }
 

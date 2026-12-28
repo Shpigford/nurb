@@ -5,7 +5,7 @@ covers: a board they may own that has a screen, speaker, buttons and seven sense
 
 `known("clue")`. **Take it when they have one, and use what it has on board before anything is bought:** a color screen, a small speaker, two buttons, two white lights, a microphone, and sensors for light, a hand that comes near, shaking, warmth and damp. Sold out in December 2026, so never put it on a list to buy.
 
-`write_code(name="clue_own", source="ready")` is all of that for your program, tried in the board's own language:
+`save_code(name="clue_own", source="ready")` is all of that for your program, tried in the board's own language:
 
 - `clue_own.show("Get up!", "Walk a bit")`: one to four lines, as big as they fit. Plain letters only, no accents.
 - `clue_own.a()` and `b()`: is that button down? `clue_own.beep(880, 0.2)`: quiet, for the same room. `clue_own.lamp(True)`: the white lights.

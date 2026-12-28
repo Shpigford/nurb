@@ -120,12 +120,22 @@ def hole(map_, end):
         which = f"{ORDER[near]} hole from the {side}" if near < 3 else f"hole number {i + 1} from the {'top' if down else 'left'}"
     which += "" if "hole" in which else " hole"
     names = [printed(map_, (called, p)) if p else says for _, p, says in row]
-    return f"the {which}, marked {names[i]}" if names.count(names[i]) == 1 else f"the {which} of {names[i]}"
+    which = which if which.startswith("hole number") else f"the {which}"
+    return f"{which}, marked {names[i]}" if names.count(names[i]) == 1 else f"{which}, one of those marked {names[i]}"
 
 
 def _into(map_, wire):
-    """The hole a wire goes into, or None when it doesn't matter which: a pump runs both ways round."""
-    return None if _either(map_, wire) else hole(map_, wire.head)
+    """The hole a wire goes into, or None when it doesn't matter which: a pump runs both ways round. With the part it is
+    on when there are several of that kind, each with its name on a piece of tape."""
+    which = None if _either(map_, wire) else hole(map_, wire.head)
+    name = map_.record["devices"][wire.head[0]]["name"]
+    if which and sum(it["name"] == name for it in map_.record["devices"].values()) > 1:
+        which = re.sub(r"\bhole( number \d+)?", lambda said: f"{said[0]} of the {spoken(map_, wire.head[0])}", which, count=1)
+    return which
+
+
+def _plug_of(name):
+    return f"the plug of the {name}" if name.startswith("cable ") else f"the {name}’s plug"
 
 
 def title(map_, n):
@@ -137,7 +147,7 @@ def title(map_, n):
         return f"Connect the {spoken(map_, a)} and the {spoken(map_, b)} with a {_small(short(map_.record['devices'][join['cable']]['name']))}."
     if n in map_.docked:
         plug, into = map_.docked[n]
-        return f"Push the {spoken(map_, plug)}’s plug into the {spoken(map_, into)}."
+        return f"Push {_plug_of(spoken(map_, plug))} into the {spoken(map_, into)}."
     if n in map_.stacked:
         over, under = map_.stacked[n]
         if map_.places[over].screwed:
@@ -148,7 +158,7 @@ def title(map_, n):
     tail, head = _kinds(map_, wire)
     to = printed(map_, wire.head)
     if wire.flat:
-        return f"Push the {spoken(map_, wire.tail[0])}’s plug onto the pins marked {to}."
+        return f"Push {_plug_of(spoken(map_, wire.tail[0]))} onto the pins marked {to}."
     if len(wires) > 1:
         return f"Connect the {spoken(map_, wire.tail[0])} to the {spoken(map_, wire.head[0])}."
     into = _into(map_, wire) or (to if re.search(r"\w", to) else f"the hole marked {to}")
