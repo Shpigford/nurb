@@ -1429,6 +1429,7 @@ def _card_entry(conn, project_id, part, grouping):
 def _all_parts(conn, *, cards=False):
     """Every part in the store, which is what the library's one grid draws."""
     entry = _card_entry if cards else _part_entry
+    opened = {row["part_id"] for row in conn.execute("SELECT part_id FROM origins")}
     out = []
     for row in conn.execute("SELECT * FROM projects WHERE id != ? ORDER BY created_at", (db.LIBRARY_CHAT,)).fetchall():
         rows = db.parts_of(conn, row["id"])
@@ -1442,6 +1443,7 @@ def _all_parts(conn, *, cards=False):
                     "project_id": row["id"],
                     "project_name": row["name"],
                     "folder": bool(row["folder"]),
+                    **({"opened": True} if part["id"] in opened else {}),
                 }
             )
     return out
@@ -3678,7 +3680,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "first") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare", "first") if step.get(k)},
+                **({"wires": step["wires"]} if "wires" in step else {}),
                 **({"try": step["try"]} if "try" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],

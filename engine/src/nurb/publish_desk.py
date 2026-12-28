@@ -20,7 +20,7 @@ import urllib.parse
 import zipfile
 from dataclasses import dataclass
 
-from . import __version__, db, engine_run, failures, packing, private_line, project_files, published, requirements, typed
+from . import __version__, db, engine_run, failures, others, packing, private_line, project_files, published, requirements, typed
 
 FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list}
 
@@ -189,6 +189,7 @@ def pack(conn, part_id, run_id, keeps=()):
 # --- the way to the site ------------------------------------------------------
 
 
+MADE = 200  # that somebody built, at most on their page
 OFFLINE = "nurb can’t reach nurb.app. Check your internet connection and try again."
 UNKNOWN = "No answer came back, so nurb doesn’t know yet whether it arrived. The button at the top says it as soon as nurb can ask."
 
@@ -308,6 +309,25 @@ def _plain(address):
     return address.split("://")[-1] if address else None
 
 
+def _changed(conn, part_id, host, told):
+    """Is the design another one than what everybody sees? Only this computer knows which design it sent. Of a version sent
+    from another one nurb says nothing."""
+    sent = _read(part_id, "sent.json")
+    if sent.get("host") != host or sent.get("project") != told["id"] or sent.get("version") != told["latest"]:
+        return False
+    part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
+    return bool(part) and sent["design"] != requirements.input_digest(conn, part)
+
+
+def _ours(conn, host):
+    return {row["project"]: row["part_id"] for row in conn.execute("SELECT project, part_id FROM publications WHERE host = ?", (host,))}
+
+
+def _shown(host, id, address):
+    """The name for a picture on the site, for the page: it comes through `others.picture`."""
+    return others.named(host, id, address) if isinstance(address, str) else None
+
+
 def answers(library):
     """What the app asks without the modal. The page draws its button and the cards from these."""
 
@@ -325,9 +345,7 @@ def answers(library):
                 if why.status not in (404, 410):
                     raise
                 return {"project": None, "down": False}
-            part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
-            # Only this computer knows which design it sent. Of a version sent from another one nurb says nothing.
-            changed = bool(sent.get("project") == project and sent.get("version") == told["latest"] and sent["design"] != requirements.input_digest(conn, part))
+            changed = _changed(conn, part_id, host, told)
         return {"project": told, "changed": changed, "down": told["state"] == "down"}
 
     def call_off(about):
@@ -337,13 +355,53 @@ def answers(library):
     def mine(about):
         """{a design's id: how it is on the site} for the marks in the library."""
         with library() as conn, _said():
-            ours = {row["project"]: row["part_id"] for row in conn.execute("SELECT project, part_id FROM publications WHERE host = ?", (about["host"],))}
+            ours = _ours(conn, about["host"])
             if not ours:
                 return {}
             told = packing._asked(private_line.ask, "GET", "/me/projects")["projects"]
-        return {ours[one["id"]]: {key: one.get(key) for key in ("id", "address", "state", "shown", "latest", "waiting")} for one in told if one["id"] in ours}
+            return {ours[one["id"]]: {"project": one, "changed": _changed(conn, ours[one["id"]], about["host"], one)} for one in told if one["id"] in ours}
 
-    return {"state": state, "call-off": call_off, "mine": mine}
+    def page(about):
+        """The person's own page: what they say about themselves, and each project that is public or on its way there. `part` is
+        its design, when that is in this library."""
+        host, projects = about["host"], []
+        with library() as conn, _said():
+            me, ours = packing._asked(private_line.ask, "GET", "/me"), _ours(conn, host)
+            for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"]:
+                if one["state"] in ("down", "removed") or not (one["latest"] or one.get("waiting")):
+                    continue
+                part = ours.get(one["id"])
+                projects.append({
+                    "project": one, "part": part, "changed": bool(part) and _changed(conn, part, host, one),
+                    "title": one.get("title"), "picture": _shown(host, one["id"], one.get("picture")), "photo": one.get("is_photo") is True, "on": one.get("on"),
+                })
+        # The newest first, as on the page itself. What has no day yet stands before it.
+        projects.sort(key=lambda one: one["on"] or "9", reverse=True)
+        return {"about": me.get("about") or "", "projects": projects}
+
+    def me(about):
+        """The picture beside their name, when they have chosen one."""
+        with library(), _said():
+            return {"picture": _shown(about["host"], "me", packing._asked(private_line.ask, "GET", "/me").get("picture"))}
+
+    def builds(about):
+        """What others made from all of their projects, the newest first. `next` leads on."""
+        following = about.get("next")
+        with library(), _said():
+            told = packing._asked(private_line.ask, "GET", "/me/builds" + (f"?next={urllib.parse.quote(following, safe='')}" if isinstance(following, str) else ""))
+        return {"builds": [{**one, "photo": _shown(about["host"], one["id"], one.get("photo"))} for one in told["builds"]], "next": told.get("next")}
+
+    def made(about):
+        """What they built themselves, their own projects too, and also what others can't see yet."""
+        found, following = [], ""
+        with library(), _said():
+            while following is not None and len(found) < MADE:
+                told = packing._asked(private_line.ask, "GET", "/me/made" + (f"?next={urllib.parse.quote(following, safe='')}" if following else ""))
+                found += [{**one, "photo": _shown(about["host"], one["id"], one.get("photo"))} for one in told["builds"]]
+                following = told.get("next")
+        return {"builds": found}
+
+    return {"state": state, "call-off": call_off, "mine": mine, "me": me, "page": page, "builds": builds, "made": made}
 
 
 def forget(part_id):

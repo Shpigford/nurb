@@ -47,6 +47,8 @@ export interface PartCardPart {
   buildingSince?: string | null
   /** How many parts an assembly places; the card stands for all of them. */
   pieces?: number
+  /** Whether others can see it, on nurb.app. The footer says that instead of the revision. */
+  mark?: { says: string; seen: boolean }
   /** Some of it is cut, ordered or bought instead of printed. */
   mixed?: boolean
 }
@@ -150,7 +152,8 @@ export default function PartCard({
             .join(" · ") || "\u00a0"}
         </p>
       </div>
-      <div className="text-caption flex items-center justify-between border-t border-line-soft px-[13px] py-2 text-muted">
+      {/* Whether others can see it is said in full. In a narrow card the day gives way, onto a line that isn't shown. */}
+      <div className={`text-caption flex items-center justify-between border-t border-line-soft px-[13px] text-muted ${part.mark && !failed ? "h-[33px] flex-row-reverse flex-wrap content-start overflow-hidden [&>*]:h-8 [&>*]:leading-8" : "py-2"}`}>
         {draft ? (
           <span className="flex items-center gap-2">
             {part.designing ? (
@@ -161,9 +164,16 @@ export default function PartCard({
         ) : (
           <span className="shrink-0">{built ? `Built ${built}` : "Not built yet"}</span>
         )}
-        <span className={`min-w-0 truncate pl-3 ${failed ? "text-warn" : ""}`}>
-          {failed ? "Failed" : (folder ?? (draft ? "" : rev(part.revision)))}
-        </span>
+        {part.mark && !failed ? (
+          <span title={part.mark.says} className={`order-first flex min-w-0 items-center gap-1.5 pl-3 normal-case ${part.mark.seen ? "text-ink" : ""}`}>
+            {part.mark.seen ? <Icon name="eye" className="shrink-0" /> : null}
+            <span className="truncate">{part.mark.says}</span>
+          </span>
+        ) : (
+          <span className={`min-w-0 truncate pl-3 ${failed ? "text-warn" : ""}`}>
+            {failed ? "Failed" : (folder ?? (draft ? "" : rev(part.revision)))}
+          </span>
+        )}
       </div>
     </div>
   )

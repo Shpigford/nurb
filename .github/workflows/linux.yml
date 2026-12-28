@@ -100,6 +100,15 @@ jobs:
       - name: Test the native Rust desktop core
         working-directory: desktop/src-tauri
         run: cargo test --locked
+      - name: Test a secret in a real keyring
+        working-directory: desktop/src-tauri
+        run: |
+          sudo apt-get install -y gnome-keyring libsecret-tools dbus
+          dbus-run-session -- bash -euo pipefail -c '
+            printf test | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            cargo test --locked --lib credentials::tests::linux_credentials_round_trip_and_delete -- --ignored --exact | tee "$RUNNER_TEMP/keyring.txt"'
+          # A name that matches no test passes too.
+          grep -q "1 passed" "$RUNNER_TEMP/keyring.txt"
       - name: Build the AppImage and .deb
         if: needs.plan.outputs.bundle == 'true'
         run: npm run tauri --workspace desktop -- build --bundles deb,appimage

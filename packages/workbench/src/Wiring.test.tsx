@@ -60,6 +60,33 @@ it("shows the wires beside their steps, and the pieces beside the others", async
   expect(list()).toEqual(["Back×1"])
 })
 
+it("puts two soldered wires in at once, counts their joints, and holds one that looks different against three", async () => {
+  const fits = (...urls: string[]) => urls.map((url) => ({ url, label: "", fits: true }))
+  plan = {
+    ...PLAN,
+    steps: [
+      step("1", "Cut two wires.", { wires: [], pictures: fits("/s/1.png") }),
+      step("2", "Black and yellow wires: board to screen.", { wire: 1, wires: [1, 2], pictures: fits("/s/2.png") }),
+      step("3", "Turn both boards over and solder the 2 wires.", { more: "Every hole with a wire end in it gets a joint.", wires: [1, 2], joints: 4, compare: { text: "Compare it with these.", more: "Both can be done again." }, pictures: fits("/s/3.png", "/s/3b.png") }),
+      step("4", "Close it with the back."),
+    ],
+  }
+  render(view())
+  await screen.findByText(/Cut two wires/)
+  expect(list()).toEqual(["GNDscrew GND", "AOUTscrew 1"])
+  await userEvent.keyboard("{ArrowRight}")
+  expect(list()).toEqual(["GNDscrew GND now", "AOUTscrew 1 now"])
+  await userEvent.keyboard("{ArrowRight}")
+  expect(list()).toEqual(["GNDscrew GND now", "AOUTscrew 1 now"])
+  expect(screen.getByRole("button", { name: "All 4 look like that" })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "One looks different" }))
+  expect(screen.getByText("Compare it with these.")).toBeInTheDocument()
+  expect(screen.queryByText("Every hole with a wire end in it gets a joint.")).toBeNull()
+  await waitFor(() => expect(images.some((i) => i.src.startsWith("/s/3b.png"))).toBe(true))
+  await userEvent.click(screen.getByRole("button", { name: "Fixed, all 4 are good" }))
+  expect(screen.getByText("4. Close it with the back.")).toBeInTheDocument()
+})
+
 it("asks for a picture of its own size, and keeps the last one until the next is here", async () => {
   plan = { ...PLAN, steps: [wire(1, "1", "Black wire."), wire(2, "2", "Yellow wire."), step("Done", "That is it.")] }
   render(view())

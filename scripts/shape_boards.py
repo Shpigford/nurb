@@ -108,6 +108,16 @@ PARTS = {
     "ESP32-PICO-MINI": ("shield", None, 2.5), "QFN60_ESP32-S2-MINI": ("shield", None, 2.5), "WROOM32": ("shield", None, 3.3), "MDBT50": ("shield", None, 2.2),
     "QFN56": ("chip", None, 0.9), "QFN-56": ("chip", None, 0.9), "PQFN64": ("chip", None, 0.9), "QFN32": ("chip", None, 0.9),
 }
+# {id: how far the middle of its USB opening is over the board}, measured on the front face of the port in its maker's own 3D
+# model, December 28, 2026. Adafruit's are in github.com/adafruit/Adafruit_CAD_Parts at commit 0be074c1, by the number behind each.
+# The others keep nurb's 1.3 mm: their makers publish no model and no view from the side.
+PORTS = {
+    "adafruit_feather_rp2040": 1.69, "feather_m4_express": 1.27, "adafruit_feather_esp32s3_nopsram": 1.61, "adafruit_feather_esp32s2": 1.59,  # 4884, 3857, 5323, 5303
+    "adafruit_feather_esp32_v2": 1.62, "adafruit_feather_huzzah32": 1.27, "feather_nrf52840_express": 1.27, "adafruit_itsybitsy_rp2040": 1.27,  # 5400, 3405, 4062, 4888
+    "adafruit_qtpy_rp2040": 1.59, "adafruit_qtpy_esp32c3": 1.62, "adafruit_qtpy_esp32s2": 1.59, "adafruit_qtpy_esp32s3_nopsram": 1.59, "qtpy_m0": 1.6, "adafruit_kb2040": 1.59,  # 4900, 5405, 5325, 5426, 4600, 5302
+    "seeeduino_xiao": 1.3, "seeeduino_xiao_rp2040": 1.6,  # files.seeedstudio.com/wiki: seeeduino-xiao-samd21-3d-model.zip, seeed-studio-xiao-rp2040-3d-model.zip
+    "waveshare_rp2040_zero": 1.67,  # files.waveshare.com/upload/f/f7/RP2040_Zero_stp.zip
+}
 num = lambda e, k: float(e.get(k) or 0)  # noqa: E731
 near = lambda v: round(v, 2) + 0.0  # noqa: E731
 
@@ -245,6 +255,8 @@ def main(folder):
         done[kind] = {"from": kept["link"], **shape}
     for kind, shape in DRAWN.items():
         done[kind] = {**shape, "pieces": [{**piece, "pins": pins(kind, piece, book)} if piece["piece"] == "pins" else piece for piece in shape["pieces"]]}
+    for kind, middle in PORTS.items():
+        done[kind]["pieces"] = [{**piece, "middle": middle} if piece["piece"] == "usb" else piece for piece in done[kind]["pieces"]]
     done |= {kind: done[like] for kind, like in SAME.items()}
     OUT.write_text("{\n" + ",\n".join(f"{json.dumps(kind)}: {json.dumps(done[kind])}" for kind in sorted(done)) + "\n}\n")
     print(len(done), "boards")

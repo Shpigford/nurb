@@ -161,7 +161,7 @@ test("on the floor it is gentle first, and something wrong goes to the chat", as
   render(<Page is="drive" start={board("no_board")} />)
   says("Put it on the floor, never on a table.")
   await press("Next")
-  says("After 20 seconds it stops by itself.")
+  says("after 20 seconds it stops by itself.")
   await press("Something was wrong")
   expect(ask.mock.calls[0][0]).toContain("something was wrong")
   await press("It drove well")

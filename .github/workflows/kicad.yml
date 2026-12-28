@@ -1,0 +1,50 @@
+name: kicad
+
+# The circuit boards that nurb makes, checked by KiCad and opened by another reader of such files. Neither is ever on a
+# person's computer because of nurb, so this is the only place where they look at them.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "engine/src/nurb/own_board.py"
+      - "engine/src/nurb/footprints.py"
+      - "engine/src/nurb/board_traces.py"
+      - "engine/src/nurb/board_files.py"
+      - "engine/src/nurb/board_read.py"
+      - "engine/tests/kicad_board.py"
+      - "engine/tests/test_board_kicad.py"
+      - ".github/workflows/kicad.yml"
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Closing or merging a pull request starts a run that only ends the one before it.
+concurrency:
+  group: kicad-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  kicad:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      # 10.0.9, by its digest, because a tag can move.
+      image: kicad/kicad@sha256:95b9db852c7025111dcbe2cd774e2a102522fad71d74c0257807368513180793
+      options: --user root
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Let KiCad check the boards
+        env:
+          NURB_KICAD_CLI: kicad-cli
+        run: uv run --with gerbonara==1.6.3 pytest -q tests/test_board_kicad.py

@@ -74,6 +74,13 @@ def _name(host, project, sha256, address):
                 del _pictures[next(iter(_pictures))]
 
 
+def named(host, whose, address):
+    """A name of its own for each address, so a new picture never comes out of the page's cache as the old one."""
+    name = hashlib.sha256(address.encode()).hexdigest()
+    _name(host, whose, name, address)
+    return name
+
+
 def _text(value, most=200):
     return value[:most] if isinstance(value, str) else ""
 
@@ -123,10 +130,7 @@ def _card(host, one):
     if not isinstance(one, dict) or not re.fullmatch(r"[A-Za-z0-9]{10}", str(one.get("id"))) or not _text(one.get("title")):
         return None
     by = one["by"] if isinstance(one.get("by"), dict) else {}
-    # Under a name of its own for each address, so a new picture never comes out of the page's cache as the old one.
-    tile = hashlib.sha256(one["picture"].encode()).hexdigest() if isinstance(one.get("picture"), str) else None
-    if tile:
-        _name(host, one["id"], tile, one["picture"])
+    tile = named(host, one["id"], one["picture"]) if isinstance(one.get("picture"), str) else None
     return {
         "id": one["id"], "title": _text(one["title"]), "by": {"name": _text(by.get("name")), "shown": _text(by.get("shown")) or _text(by.get("name"))},
         "tools": [_text(tool) for tool in one.get("tools") or () if isinstance(tool, str)], "made_with": _text(one.get("made_with")),
