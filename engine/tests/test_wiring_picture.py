@@ -777,6 +777,12 @@ def test_the_last_step_is_the_one_where_somebody_sees_it_work():
     assert "Watch the first drink." in plant and "Try it." not in plant
 
 
+def test_no_screwdriver_is_looked_for_where_tape_holds():
+    """A strip called "Thick double-sided tape, 60 mm piece" was taken for a screw nobody can reach."""
+    assert all(instructions.TAPE.search(name) for name in ("Double-sided tape", "Thick double-sided tape, 60 mm piece", "Velcro (20 mm)"))
+    assert not any(instructions.TAPE.search(name) for name in ("Tape measure", "M3 × 8 mm screw"))
+
+
 def test_a_screwdriver_needs_a_way_as_wide_as_itself():
     import trimesh
 
