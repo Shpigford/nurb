@@ -12,7 +12,7 @@ import re
 
 import numpy as np
 
-from . import part_face
+from . import known_parts, part_face
 from .canvas import Canvas, poly
 
 FAR = 1000.0
@@ -26,6 +26,8 @@ UP = np.array([0.0, 0.0, 1.0])
 # A common USB plug's handle in mm, how much of each corner is round, how far the middle of a socket is above its board,
 # and how far out the handle and the bend of its cable need a straight way.
 PLUG, ROUND, SOCKET, STRAIGHT = (10.8, 6.4), 1.0, 1.3, 30.0
+SPARE = 60.0  # mm: less than this over its way is no loop
+COILS, TURN, STRAND = (15.0, 12.5, 10.0), 1.6, 1.55  # mm: how large a loop of spare cable is, how far its turns and its wires lie apart
 CABLE = re.compile(r"\b(usb|cable|plug|charger)\b", re.I)
 FINE = 0.1  # mm in a pixel, where nurb looks for any way in
 
@@ -760,9 +762,126 @@ def _cables(record, frames, placed, case, held, box, first):
             points.append(starts[b][0])
         else:
             points += _away(points[-1], outward, box, first, bundle * 5.0 + nth * 0.4)
+        long, group = _length(record, join, (a[0], b[0])) if b else (None, None)
         core, edge = part_face.wire_colors(join["color"])
-        out.append({"_key": key, "color": core, "edge": edge, "r": THICK, "ends": [a[0], b[0] if b else other], "points": [[round(float(v), 2) for v in p] for p in points], **({} if b else {"leaves": True})})
-    return [{k: v for k, v in row.items() if k != "_key"} for row in out], lost
+        out.append({"_key": key, "_long": long, "_group": group, "color": core, "edge": edge, "r": THICK, "ends": [a[0], b[0] if b else other], "points": [[round(float(v), 2) for v in p] for p in points], **({} if b else {"leaves": True})})
+    over, fronts = np.zeros(room.shape, dtype=bool), np.zeros(3)  # in front of a board, where a loop would hide it
+    for f in frames.values():
+        if f.face and f.piece.place in held:
+            d = grid - f.corner
+            x, y, z = d @ f.right, -(d @ f.up), d @ f.out
+            fronts += np.abs(f.out)
+            over |= (x > 0) & (x < f.w) & (y > 0) & (y < f.h) & (np.abs(z) < 40)
+    others = np.zeros(room.shape, dtype=bool)  # what stands in the box without being a part of it
+    for piece in (p for place, p in placed.items() if place not in case | held and _meets(p.bounds, box)):
+        for points in _sampled(piece.triangles, room.cell * 0.7):
+            others[tuple(room._cells(points).T)] = True
+        room._fill(others, piece)
+    _coil(room, inner & ~plugs & ~others, over, int(np.argmax(fronts)), out)
+    return [{k: v for k, v in row.items() if k[0] != "_"} for row in out], lost
+
+
+def _length(record, join, ends):
+    """(how long the cable of this wire is in mm, what that cable is called), or (None, None) when nobody knows."""
+    devices = record["devices"]
+    cables = [join["cable"]] if "cable" in join else [d for d, _ in join["pairs"][0] if "piece" not in devices[d]]
+    names = [devices[d]["name"] for d in cables]
+    own = [mm for d in ends for word, mm in known_parts.LONG.items() if word in devices[d]["name"]]
+    known = [int(said[1]) if (said := re.search(r"(\d+) mm", name)) else next((mm for word, mm in known_parts.LONG.items() if word in name), None) for name in names]
+    if not known or None in known or any(re.search(r"\bmm or longer\b", name) for name in names):
+        return None, None
+    return sum(known) + sum(own), cables[0]
+
+
+def _coil(room, inner, over, front, rows):
+    """Lay what is left over of each cable in a loop beside its way, where there is room for one, and say how much it is
+    in `spare`. All its wires go round together."""
+    groups, taken = {}, np.zeros(room.shape, dtype=bool)
+    for row in rows:
+        row["_way"] = np.array(row["points"], dtype=float)
+        if row["_group"]:
+            groups.setdefault(row["_group"], []).append(row)
+        for a, b in zip(row["_way"], row["_way"][1:]):
+            taken[tuple(room._cells(a + (b - a) * np.linspace(0, 1, 8)[:, None]).T)] = True
+    for group in groups.values():
+        long = [float(np.linalg.norm(np.diff(row["_way"], axis=0), axis=1).sum()) for row in group]
+        spare = group[0]["_long"] - max(long)
+        if spare < SPARE:
+            continue
+        for row in group:
+            row["spare"] = round(spare)
+        if (found := _room_for(room, inner & ~taken, over, front, [row["_way"] for row in group])) is None:
+            continue
+        middle, axis, r = found
+        turns = int(np.clip(round(spare / (2 * math.pi * r)), 1, 3))
+        for n, row in enumerate(group):
+            way = _round(row["_way"], middle, axis, r - STRAND * n, turns)
+            row["points"] = [[round(float(v), 2) for v in p] for p in way]
+            row["loop"] = True
+            taken[tuple(room._cells(way).T)] = True
+
+
+def _room_for(room, free, over, front, ways):
+    """(the middle, the way it looks, how large) of the largest loop that fits beside these wires, or None."""
+    from scipy.signal import fftconvolve
+
+    high = TURN * 1.5 + THICK
+    shut = (~(free & (room.room >= THICK))).astype(np.float32)
+    for r in COILS:
+        best = None
+        for along, axis in enumerate(np.eye(3)):
+            reach = int(math.ceil((r + 1) / room.cell))
+            off = np.stack(np.meshgrid(*[np.arange(-reach, reach + 1)] * 3, indexing="ij"), axis=-1) * room.cell
+            up = np.abs(off @ axis)
+            wide = np.linalg.norm(off - (off @ axis)[..., None] * axis, axis=-1)
+            ring = (up <= high) & (wide <= r + THICK) & (wide >= r - STRAND * (len(ways) - 1) - THICK)
+            ring = ring[::-1, ::-1, ::-1].astype(np.float32)
+            fits = np.argwhere(fftconvolve(shut, ring, mode="same") < 0.5)
+            fits = fits[((fits >= reach) & (fits < np.array(room.shape) - reach)).all(axis=1)]
+            if not len(fits):
+                continue
+            at = room.place(fits)
+            near = np.min([np.linalg.norm(at - p, axis=1) for p in ways[0][2:-2:2]], axis=0) if len(ways[0]) > 6 else np.full(len(at), np.inf)
+            # Best flat like most of the boards, with the cable along its rim, and beside the boards and not on them.
+            cost = 30 * (along != front) + np.abs(near - r) + 25 * fftconvolve(over.astype(np.float32), ring, mode="same")[tuple(fits.T)] / ring.sum()
+            for n in np.argsort(cost)[:80:4]:
+                if (best is None or cost[n] < best[0]) and all(_clear(room, way, at[n], axis, r - STRAND * i) for i, way in enumerate(ways)):
+                    best = cost[n], at[n], axis, r
+                    break
+        if best:
+            return best[1:]
+    return None
+
+
+def _joins_at(way, middle, axis, r):
+    """(where on its way a wire turns off to the loop, the place on the loop it comes to)."""
+    n = 2 + int(np.argmin(np.linalg.norm(way[2:-2] - middle, axis=1)))
+    out = way[n] - middle
+    out -= axis * (out @ axis)
+    return n, middle + _unit(out if np.linalg.norm(out) > 0.5 else np.cross(axis, [0.3, 0.5, 0.8])) * r
+
+
+def _clear(room, way, middle, axis, r):
+    """Is there nothing between a wire and the loop it goes round?"""
+    n, at = _joins_at(way, middle, axis, r)
+    between = np.concatenate([a + (at + axis * lift - a) * np.linspace(0, 1, 24)[1:, None] for a in (way[n], way[n + 1]) for lift in (-TURN * 1.5, TURN * 1.5)])
+    return bool((room.room[tuple(room._cells(between).T)] > THICK + 0.2).all())
+
+
+def _round(way, middle, axis, r, turns):
+    """The way with this many turns of a loop in it."""
+    n, at = _joins_at(way, middle, axis, r)
+    one = (at - middle) / r
+    other = np.cross(axis, one)
+    if other @ (way[n + 1] - way[n - 1]) < 0:
+        other = -other
+    t = np.linspace(0, turns * 2 * math.pi, turns * 20 + 1)
+    loop = middle + r * (np.cos(t)[:, None] * one + np.sin(t)[:, None] * other) + axis * (TURN * (t / (2 * math.pi) - turns / 2))[:, None]
+    whole = np.concatenate([way[: n + 1], loop, way[n + 1:]])
+    for _ in range(3):  # it bends off, and doesn't break off
+        for at in (n, n + 1, n + len(loop), n + len(loop) + 1):
+            whole[at] = whole[at] / 2 + (whole[at - 1] + whole[at + 1]) / 4
+    return whole
 
 
 def _wired(record):
@@ -795,9 +914,10 @@ def _wired(record):
 
 
 def in_the_box(record, glb):
-    """[(color, points, the things at its ends, does it leave)] of every wire as far as it lies in the closed case."""
+    """[(color, points, the things at its ends, does it leave, how much of its cable is left over, does that lie in a loop)]
+    of every wire as far as it lies in the closed case."""
     seen = kept(record, glb)
-    return [(row["color"], np.array(row["points"][:-AWAY] if row.get("leaves") else row["points"]), row["ends"], bool(row.get("leaves"))) for row in (seen or {}).get("cables", ())]
+    return [(row["color"], np.array(row["points"][:-AWAY] if row.get("leaves") else row["points"]), row["ends"], bool(row.get("leaves")), row.get("spare", 0), bool(row.get("loop"))) for row in (seen or {}).get("cables", ())]
 
 
 def _shut(frames, placed, near, end, start):

@@ -396,19 +396,21 @@ class _Case:
                     step["settles"] = [*step.get("settles", []), *(f"{'-'.join(sorted(ends))} from {i}" for i in blocks)]
                     if blocks - comes:
                         hang += [(it, home.get(it.ends[0]) in comes) for it in groups[ends]]
-                    if self.spare(ends, groups[ends][0]) and "Loop the spare" not in (step.get("more") or ""):
-                        step["more"] = " ".join(filter(None, [step.get("more"), "Loop the spare cable beside the board."]))
+                    if (said := self.spare(ends, groups[ends], "brings" in step)) and "left over" not in (step.get("more") or "") and "Loop the" not in (step.get("more") or ""):
+                        step["more"] = " ".join(filter(None, [step.get("more"), said]))
                 elif step["ids"] and (i := step["ids"][0]) in blocks:
                     step["looks"] = {**step.get("looks", {}), f"{'-'.join(sorted(ends))} from {i}": [_hangs(it, home.get(it.ends[0]) == i, out) for it in groups[ends]]}
             if hang:
                 step["between"] = lambda by, hang=hang, out=out: [_hangs(it, not first, out, by) for it, first in hang]
 
-    def spare(self, ends, one):
-        """Is the cable between these two much longer than its way?"""
-        devices = self.table.record["devices"]
-        long = [int(mm) for join in self.table.record["joins"] if "cable" in join and {d for pair in join["pairs"] for d, _ in pair} == ends for mm in re.findall(r"(\d+) mm", devices[join["cable"]]["name"])]
-        way = float(np.linalg.norm(np.diff(one.points, axis=0), axis=1).sum())
-        return any(mm > way + 60 for mm in long) or any("arm" in devices[d] for d in ends)
+    def spare(self, ends, wires, closing):
+        """What to do with the rest of the cable between these two, or nothing when it is no longer than its way."""
+        spare = max(it.spare for it in wires)
+        if not spare:
+            return "Loop the spare cable beside the board." if any("arm" in self.table.record["devices"][d] for d in ends) else ""
+        cm = max(5, round(spare / 50) * 5)
+        much = f"About {cm} cm ({round(cm / 2.54)} inches) of cable is left over"
+        return f"{much}: lay it in a loop, as in the picture." if wires[0].loop and not closing else f"{much}. Loop it beside the board."
 
     def opens(self, hold, axis, line, through, middle):
         """(the piece that holds the boards, what closes it, the way they come off) along one axis, or None when nothing closes it there."""

@@ -39,6 +39,8 @@ class Lies:
     points: np.ndarray
     ends: list
     leaves: bool  # it goes out of the box, or to a thing in it that doesn't say where its cable starts
+    spare: int = 0  # mm of its cable that are left over
+    loop: bool = False  # and that lie in a loop on the picture
 
 
 class Drawn:
@@ -377,7 +379,7 @@ class Table:
         """The steps for the case and what stands round it, or None: `wiring_case.order`."""
         from . import inside
 
-        self.lies = [Lies(_tube(points, 0.75, color), color, points, ends, leaves) for color, points, ends, leaves in inside.in_the_box(self.record, glb)] if glb else []
+        self.lies = [Lies(_tube(points, 0.75, color), color, points, *rest) for color, points, *rest in inside.in_the_box(self.record, glb)] if glb else []
         steps, self.lifts, self.power, self.pours = wiring_case.order(self, blocks, things, joins, way_of)
         return steps
 

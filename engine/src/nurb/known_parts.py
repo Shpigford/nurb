@@ -584,6 +584,10 @@ def by_number():
     return {number: name for name in KNOWN for number in re.findall(NUMBER, _made(name).record["name"])}
 
 
+# mm, by a number or a word in its name: the cables that don't say their length there, and the one a servo has of its own.
+LONG = {"17261": 150, "17912": 150, "5515": 170, "SG92R": 190}
+
+
 def known(name, **size):
     if name not in KNOWN:
         raise ValueError(f"nurb doesn't know a part called {name!r}. It knows {', '.join(sorted(KNOWN))}. Describe any other with component()")
