@@ -2575,7 +2575,7 @@
       "properties": {
        "name": {
         "type": "string",
-        "description": "Like Table saw, or Soldering iron when they say they can solder. For a laser, a cutting machine or a CNC router, its model when they said it, like xTool P2."
+        "description": "Like Table saw, and never a soldering iron. For a laser, a cutting machine or a CNC router, its model when they said it, like xTool P2."
        },
        "blade": {
         "type": "string",

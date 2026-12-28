@@ -9,7 +9,7 @@ import re
 
 import numpy as np
 
-from . import board_bench, circuit
+from . import board_bench, circuit, part_face
 from .part_face import OWN, cable, short, wire_colors
 
 NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
@@ -333,7 +333,7 @@ def together(map_, n, m):
 
 def names_below(map_, called):
     """A Pico has its names on its underside only, so there the side with the names is its back."""
-    return map_.record["devices"][called].get("runs", "").startswith("raspberry_pi_pico")
+    return part_face.from_below(map_.record["devices"][called], map_.places[called].face)
 
 
 def _boards(map_, numbers):
@@ -365,17 +365,22 @@ def wires_in(map_, numbers):
     first, joins = wires[0], [map_.record["joins"][n - 1] for n in numbers]
     to, start = spoken(map_, first.head[0]), spoken(map_, first.tail[0])
     both = map_.soldered(first.tail)
+    whose, of = (f"{_colors(wires)} wire", f" of the {start}") if re.search(r"\bcable\b", start) else (f"{_colors(wires)} {start} wire", "")
     if len(wires) > 1:
-        text = f"{_colors(wires)} wires: {to} to {start}." if both else f"{_colors(wires)} {start} wires: into the {to}."
+        text = f"{_colors(wires)} wires: {to} to {start}." if both else f"{whose}s{of}: into the {to}."
     elif both:
         text = f"{_colors(wires)} wire: from {printed(map_, first.head)} on the {to} into {printed(map_, first.tail)} on the {start}."
     else:
-        text = f"{_colors(wires)} {start} wire: into {printed(map_, first.head)} on the {to}."
+        text = f"{whose}{of}: into {printed(map_, first.head)} on the {to}."
     below = [spoken(map_, called) for called in _boards(map_, numbers) if names_below(map_, called)]
     turned = f"The {below[0]}’s names are only on its underside, so lay it with its chips down." if below else ""
     push = f"Push {'each' if both or len(wires) > 1 else 'the bare'} end in from the side with the names until its colored cover meets the board. Bend the copper over a little underneath."
+    if map_.record["devices"][first.tail[0]]["pins"].get(first.tail[1], {}).get("end") == "pin":
+        push = f"Push the metal {'pins at their ends' if len(wires) > 1 else 'pin at its end'} in from the side with the names, as far as {'they go' if len(wires) > 1 else 'it goes'}."
+    cut = map_.record["devices"][first.tail[0]].get("cut")
+    off = f"Cut {cut} off{'' if of else ' its cable'} first, and bare 4 mm of each wire." if cut and numbers[0] == min(n for n, ws in map_.wires.items() if ws[0].tail[0] == first.tail[0]) else ""
     how = dict.fromkeys(_big(join["how"].rstrip(".")) + "." for join in joins if join.get("how"))
-    return {"text": text, "more": " ".join(filter(None, [turned, push, *how])), "says": " ".join(f"{words}." for words in captions_of(map_, numbers))}
+    return {"text": text, "more": " ".join(filter(None, [off, turned, push, *how])), "says": " ".join(f"{words}." for words in captions_of(map_, numbers))}
 
 
 def captions_of(map_, numbers):
