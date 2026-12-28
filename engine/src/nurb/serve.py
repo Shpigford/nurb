@@ -2083,10 +2083,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     if len(pending_drawings) >= 4:
                         pending_drawings.pop(next(iter(pending_drawings)))
                     ticket = secrets.token_hex(16)
-                    pending_drawings[project, message, ticket] = pages
+                    numbers = sent.get("numbers")
+                    if not (isinstance(numbers, list) and len(numbers) == len(pages) and all(type(n) is int and n > 0 for n in numbers)):
+                        numbers = None
+                    pending_drawings[project, message, ticket] = pages, numbers
                     return JSONResponse({"pages": pages, "ticket": ticket, "prompt": callouts.prompt(len(pages))})
-            pages = pending_drawings.pop((project, message, sent["ticket"]))
-            return await acted(lambda conn: callouts.save(conn, project, message, pages, sent["rows"]))
+            pages, numbers = pending_drawings.pop((project, message, sent["ticket"]))
+            return await acted(lambda conn: callouts.save(conn, project, message, pages, sent["rows"], sent.get("ask", True) is not False, numbers))
         except (ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
             raise _Refused(400, "Couldn’t read the drawing. Send up to four clear pages with dimensions and units.") from None
 
@@ -2232,6 +2235,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
             )
 
         return await acted(work)
+
+    async def pdf_read(request):
+        """A PDF attached to a chat, as its words and pictures of the pages that show the most."""
+        from . import attached_pdf
+
+        sent = await body_of(request)
+        try:
+            data = base64.b64decode(word(sent, "data", "data must be base64"), validate=True)
+            async with rendering:
+                return JSONResponse(await anyio.to_thread.run_sync(attached_pdf.read, data))
+        except ValueError:
+            raise _Refused(400, "this PDF can't be opened") from None
 
     async def mesh_describe(request):
         """A mesh file attached to a chat, as its size in words and a four-view picture.
@@ -5664,6 +5679,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/scan-views/{name}", endpoint=answering(scan_views)),
         Route("/api/projects/{project_id}/attachments", endpoint=answering(project_attachment), methods=["POST"]),
         Route("/api/mesh", endpoint=answering(mesh_describe), methods=["POST"]),
+        Route("/api/pdf", endpoint=answering(pdf_read), methods=["POST"]),
         Route("/api/projects/{project_id}/objects", endpoint=answering(project_object), methods=["POST"]),
         Route("/api/projects/{project_id}/artwork", endpoint=answering(project_artwork), methods=["POST"]),
         Route("/api/projects/{project_id}/export", endpoint=answering(project_export), methods=["GET", "POST"]),
