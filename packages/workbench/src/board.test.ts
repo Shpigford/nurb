@@ -142,5 +142,7 @@ it("names a number and its unit from the program's own word", () => {
   expect(measured("temp_c", "-18.0")).toEqual({ name: "Temp", value: "−18.0 °C" })
   expect(measured("cm", "61")).toEqual({ name: "Distance", value: "61 cm" })
   expect(measured("warm_minutes", "3")).toEqual({ name: "Warm minutes", value: "3" })
+  // A program may call a number anything.
+  expect(["constructor", "a_constructor", "_", "_c"].map((name) => measured(name, "3"))).toEqual([{ name: "Constructor", value: "3" }, { name: "A constructor", value: "3" }, { name: "_", value: "3" }, { name: "_c", value: "3 °C" }])
   expect([measured("c", "3"), measured("barks", "12")]).toEqual([{ name: "C", value: "3" }, { name: "Barks", value: "12" }])
 })
