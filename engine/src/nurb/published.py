@@ -269,7 +269,7 @@ def _entry(take, value, where, sent):
             raise Refused("kind", where)
         take.ignored.append("/" + re.sub(r"[.\[\]]+", "/", where).strip("/"))
         return None
-    one = take.object(value, where, ("path", "kind", "bytes", "sha256", "label", "note", "more", "for", "number", "of", "unit", "paper", "copies"))
+    one = take.object(value, where, ("path", "kind", "bytes", "sha256", "label", "note", "for", "number", "of", "unit", "paper", "copies"))
     if not isinstance(one.get("path"), str) or not re.fullmatch(FILES[one["kind"]][0].replace("{name}", NAME), one["path"]):
         raise Refused("path", where)
     if not isinstance(one.get("sha256"), str) or not SHA.fullmatch(one["sha256"]):
@@ -277,7 +277,7 @@ def _entry(take, value, where, sent):
     one["bytes"] = _number(one.get("bytes"), f"{where}.bytes", 1, 2**53 - 1, whole=True)
     if one["bytes"] > {"photo": PHOTO, "design": DESIGN}.get(one["kind"], FILE):
         raise Refused("big", one["path"])
-    for key, most in (("label", 100), ("note", 200), ("more", 1000)):
+    for key, most in (("label", 100), ("note", 400)):
         if key in one:
             one[key] = _text(one[key], f"{where}.{key}", most)
     if "for" in one:
