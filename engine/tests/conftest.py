@@ -57,11 +57,16 @@ def no_real_boards(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_real_pages(monkeypatch):
-    """A design names the pages its numbers come from, and nurb opens them. The suite never goes online."""
+def no_real_pages(monkeypatch, request):
+    """A design names the pages its numbers come from, and nurb opens them. The suite never goes online:
+    test_quotes.py tries the opening itself, against names and pages of its own."""
     from nurb import pages
 
-    monkeypatch.setattr(pages, "_bytes", lambda url: (_ for _ in ()).throw(OSError("no page is opened in a test")))
+    def offline(url):
+        raise pages.Later(url)
+
+    if request.module.__name__ != "test_quotes":
+        monkeypatch.setattr(pages, "read", offline)
 
 
 def pytest_addoption(parser):
