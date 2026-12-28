@@ -1,0 +1,12 @@
+{
+"note": "Who makes circuit boards from nurb's ZIP, read by hand from their own pages on the day below and never fetched by nurb. The times, the ways and the tax are for the US. A price is here only where the company publishes a rule for it: usd_per_in2 is for one square inch of board, and `for` how many boards that is. `color` is what its boards come in when nobody chooses.",
+"read": "2026-12-28",
+"makers": [
+ {"name": "PCBWay", "url": "https://www.pcbway.com/orderonline.aspx", "color": "green", "least": 5, "steps": null, "us": {"time": "About 1 week", "way": "China, by express", "tax": "Import tax is extra"}, "price": null,
+  "sources": ["https://www.pcbway.com/orderonline.aspx", "https://www.pcbway.com/shipping_method_guide.aspx"]},
+ {"name": "JLCPCB", "url": "https://cart.jlcpcb.com/quote", "color": "green", "least": 5, "steps": null, "us": {"time": "About 2 weeks", "way": "China, by mail", "tax": "Import tax is extra"}, "price": null,
+  "sources": ["https://cart.jlcpcb.com/quote", "https://jlcpcb.com/help/article/us-tariff-policy-faq"]},
+ {"name": "OSH Park", "url": "https://oshpark.com", "color": "purple", "least": 3, "steps": 3, "us": {"time": "2 to 3 weeks", "way": "US, by mail", "tax": "No import tax"}, "price": {"usd_per_in2": 5.0, "for": 3},
+  "sources": ["https://docs.oshpark.com/services/two-layer/", "https://docs.oshpark.com/submitting-orders/shipping-information/"]}
+]
+}

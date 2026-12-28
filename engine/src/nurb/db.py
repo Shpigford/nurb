@@ -315,6 +315,8 @@ MIGRATIONS = [
     lambda conn: _add_origins(conn),
     # Which project on nurb.app a design is.
     lambda conn: _add_publications(conn),
+    # The circuit boards of a design that somebody saved a file of, and the one they ordered.
+    lambda conn: _add_own_boards(conn),
 ]
 
 
@@ -344,6 +346,7 @@ SYNCED = {
     "views": ("id", ("parts", "part_id")),
     "origins": ("part_id", ("parts", "part_id")),
     "publications": ("id", ("parts", "part_id")),
+    "own_boards": ("id", ("parts", "part_id")),
 }
 
 # One format for every stamp, so comparing two of them as strings compares the times.
@@ -519,6 +522,26 @@ def _add_publications(conn):
             PRIMARY KEY (part_id, host)
         )
     """)
+
+
+def _add_own_boards(conn):
+    # `mark` says which board it is, whatever it is called: see board_orders.py. The file itself stays, because the one
+    # that comes by mail has to be shown when the design has changed since.
+    conn.execute("""
+        CREATE TABLE own_boards (
+            id TEXT PRIMARY KEY,
+            part_id TEXT NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+            number INTEGER NOT NULL,
+            mark TEXT NOT NULL,
+            revision_id TEXT NOT NULL,
+            file BLOB NOT NULL,
+            name TEXT NOT NULL,
+            saved_at TEXT NOT NULL,
+            ordered_at TEXT,
+            maker TEXT
+        )
+    """)
+    _stamp_table(conn, "own_boards")
 
 
 def _add_archived(conn):
@@ -1705,6 +1728,18 @@ def press_of(conn, part_id, host, mark, after, new):
 def end_press(conn, part_id, host):
     with transaction(conn):
         conn.execute("DELETE FROM publish_presses WHERE part_id = ? AND host = ?", (part_id, host))
+
+
+# What `projects.needs_approval` holds: 0 for a project that never asks, 1 for one that waits for the person's yes, and this for
+# somebody else's that they opened with one click. It asks as well as soon as there are no walls around its build.
+ONLY_BEHIND_WALLS = 2
+
+
+def open_behind_walls(conn, project_id):
+    """Somebody else's project that builds without a question as long as there are walls."""
+    with transaction(conn):
+        conn.execute("UPDATE projects SET needs_approval = ? WHERE id = ?", (ONLY_BEHIND_WALLS, project_id))
+    changed("project", project_id, project_id)
 
 
 def approve_project(conn, project_id):

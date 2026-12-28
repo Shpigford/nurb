@@ -59,7 +59,7 @@ import {
   titleCase,
   type LibrarySort,
 } from "./parts";
-import type { Mark } from "@nurb/workbench/mine";
+import { projectMark, type Mark } from "@nurb/workbench/mine";
 import type { OtherProject } from "./others";
 import { cardPicture, partCard } from "@nurb/workbench/cards";
 
@@ -756,6 +756,7 @@ export default function Library({
                               builtAt: item.build?.finished_at,
                               pictures: item.held.map(cardPicture),
                               designing: designing.has(item.summary.id),
+                              mark: projectMark(activeAll.filter((part) => part.project_id === item.summary.id), marks),
                             }}
                             menu={projectMenu(item.summary)}
                             onOpen={() => onOpenPart(item.summary.id, null)}

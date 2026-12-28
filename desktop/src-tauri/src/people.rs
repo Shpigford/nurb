@@ -646,7 +646,7 @@ fn tell_apart(said: Result<Value, String>) -> Result<Value, Value> {
 pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, about: Value) -> Result<Value, Value> {
     let people = door.open().map_err(|why| json!({ "code": "closed", "says": why }))?;
     // Other people's projects are for everybody. The engine asks for them without a session.
-    let for_all = matches!(kind.as_str(), "find" | "found" | "take");
+    let for_all = matches!(kind.as_str(), "find" | "found" | "take" | "where");
     if !for_all && people.kept().map_err(|why| json!({ "code": "other", "says": why }))?.is_none() {
         return Err(json!({ "code": "signed_out", "says": "You’re signed out." }));
     }

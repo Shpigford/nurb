@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, ordered, owned, progress, programs, sheets, sketches, true_size, typed, weeks
+from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, moving, ordered, owned, progress, programs, sheets, sketches, true_size, typed, weeks
 from .board_finding import called
 from .lettered import letter
 
@@ -196,7 +196,9 @@ def without_nurb(steps, boards):
         step, test = dict(step), (step.get("check") or {}).get("test")
         if test and test != "unplug" or test == "unplug" and not powered:
             continue
-        if step.get("code"):
+        if "first" in step:  # which way its wheels turn is found out with nurb, and its code waits for that
+            step["on_paper"] = step.get("on_paper", "")
+        elif step.get("code"):
             step["on_paper"], powered = " ".join(_by_hand(board, len(boards) > 1) for board in boards), True
         elif test == "unplug":
             powered = False
@@ -359,6 +361,9 @@ def _boards(conn, part, stats, wires, lost):
     for row in told["programs"]:
         if row.get("missing"):
             lost.append(("Code", f"The program {row['code']} isn't written yet."))
+            continue
+        if moving.drives(row["signals"]):
+            lost.append(("Code", "What drives gets its code from nurb, in Assemble: on its stand it shows first which way each wheel turns, and a copy made by hand wouldn't know that."))
             continue
         given = consent.bundle(conn, part["project_id"], row["code"], row["signals"], row["runs"])
         if given["ask"] == "which":

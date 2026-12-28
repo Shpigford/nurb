@@ -71,6 +71,33 @@ function keepPlace(partId: string, at: number, step: AssemblyStep) {
   }
 }
 
+const stayedKey = (partId: string) => `nurb.assemble.stayed.${partId}`
+/** Somebody who builds it is on a step for longer than this. Somebody who looks ahead isn't. */
+const STAY_MS = 10_000
+
+/** The steps somebody stayed on, by their words. */
+function stayedOn(partId: string): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(stayedKey(partId)) ?? "[]") as string[]
+  } catch {
+    return []
+  }
+}
+
+function keepStayed(partId: string, steps: string[]) {
+  try {
+    localStorage.setItem(stayedKey(partId), JSON.stringify(steps))
+  } catch {
+    // Then nurb doesn't know that it was built, and never says so.
+  }
+}
+
+/** How many steps were done, or 0 for somebody who only went through the pages. */
+export function stepsBuilt(steps: ShownStep[], stayed: string[]): number {
+  const real = steps.filter((step) => /^\d+$/.test(step.heading))
+  return real.filter((step) => stayed.includes(words(step))).length * 2 >= real.length ? real.length : 0
+}
+
 function Rows({ items, using }: { items: Needed[]; using: string[] }) {
   return (
     <ul className="flex flex-col">
@@ -102,7 +129,7 @@ function grouped(pieces: Needed[], title: string): { title: string; items: Neede
 const heading = "text-label px-4 pb-1.5 font-semibold text-ink"
 
 /** How do I put it together? One step at a time in place of the design, beside what the job takes. */
-export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, fault = null, onFault, toCode = false, onShowFolder, onAsk }: {
+export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, fault = null, onFault, toCode = false, onShowFolder, onAsk, onBuilt, closing }: {
   ref?: Ref<HTMLDivElement>
   part: Part
   projectId: string
@@ -133,6 +160,10 @@ export default function AssembleView({ ref, part, named, values, building, progr
   onShowFolder?: (path: string) => void
   /** Writes a message in the chat for the person to send. */
   onAsk?: (text: string) => void
+  /** They have put it together, in this many steps. */
+  onBuilt?: (steps: number) => void
+  /** What stands under the finished thing on the page after the last step. */
+  closing?: ReactNode
 }) {
   const failed = part.build?.status === "error"
   const { plan, error, busy, refresh } = usePlan(part, values, failed)
@@ -146,6 +177,19 @@ export default function AssembleView({ ref, part, named, values, building, progr
     setPlaced(plan)
     setAt(toCode ? Math.max(0, steps.findIndex((step) => step.code)) : placeIn(part.id, steps))
   }
+  const step = steps[at]
+  useEffect(() => {
+    if (!step) return
+    if (step.closing) {
+      const count = stepsBuilt(steps, stayedOn(part.id))
+      if (count) onBuilt?.(count)
+      // The next one they build counts anew.
+      keepStayed(part.id, [])
+      return
+    }
+    const timer = setTimeout(() => keepStayed(part.id, [...new Set([...stayedOn(part.id), words(step)])]), STAY_MS)
+    return () => clearTimeout(timer)
+  }, [part.id, step])
   const go = (to: number) => {
     setAt(to)
     if (plan && steps[to]) keepPlace(part.id, to, steps[to])
@@ -218,7 +262,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
                   onSilent={onAsk && (() => onAsk("The motor still doesn’t run. I tugged its wires, and they are tight. What else can it be?"))}
                 />
               ) : (
-              <AssemblySteps steps={steps} at={at} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} own={(step, next, button, picture) => (desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || desk.board.state === "which") && needsBoard(step) ? whichOne(desk, button) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={picture} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={picture} onFault={onFault} onAsk={onAsk} /> } : step.code && circuit ? {
+              <AssemblySteps steps={steps} at={at} end={closing} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} own={(step, next, button, picture) => (desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || desk.board.state === "which") && needsBoard(step) ? whichOne(desk, button) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={picture} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={picture} onFault={onFault} onAsk={onAsk} /> } : step.code && circuit ? {
                 body: <CodeStep desk={desk} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />,
                 button: <CodeButton ref={button} desk={desk} circuit={circuit} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />

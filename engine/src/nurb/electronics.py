@@ -498,11 +498,12 @@ def own_board(pico, *parts, size):
 
     pico: what device() returned for a Pico, in its real size and in its place from over_board(), with its chips up:
         front="+Z", and `top` the way its USB plug looks.
-    parts: what device() returned for each thing that plugs into the board: one with a block of sockets nurb has checked, like
-        known("soil") and known("servo"), or a cable that ends in single sockets.
+    parts: what device() returned for each thing that plugs into the board. nurb has checked the plugs of three: known("soil"),
+        known("servo"), and known("driver_cable") for a pump or a fan. Everything else keeps its wires.
     size: (length, width) in mm. The Pico lies along the length with its USB plug at the end, so (60, 45) or more.
     Write every wire first, as without a board, and call this after them. nurb moves those between the Pico and these parts onto the board.
     A screw goes in each corner: mount_board(box, (60, 45), at=..., ports=False) makes the posts.
+    The case leaves 1 mm or more round everything that goes in: 13 x 8.5 mm for the USB plug, 24 mm from the board up to the lid. nurb measures both.
     """
     if not boards_own.OPEN:
         raise ValueError(boards_own.NOT_YET)
@@ -603,11 +604,11 @@ def _onto_board(said, hub, name):
         raise ValueError(f"no wire goes from {name!r} to the Pico. Write every wire() first, and own_board() after them")
     if checked := boards_own.footprints.block(kind["name"]):
         order = [pad.pin for pad in checked.pads]
-    elif all(kind["pins"][p].get("end") == "socket" for p in to):
+    elif kind["name"] in boards_own.footprints.CABLES:
         does = lambda p: said.devices[hub]["pins"][to[p]]["does"]  # noqa: E731
         order = sorted(to, key=lambda p: {"ground": 0, "supply": 1, "need": 1}.get(does(p), 2))
     else:
-        raise ValueError(f"{kind['name']} can't plug into the board: nurb hasn't checked the order of its pins. A part with the small plug goes in by known(\"cable_to_sockets\"), a motor by known(\"driver\") and its cable. Leave {name!r} out of own_board(), and its wires stay as they are")
+        raise ValueError(f"{kind['name']} can't plug into the board: nurb hasn't checked the order of its pins with two sources. So far known(\"soil\"), known(\"servo\") and known(\"driver_cable\") can. Leave {name!r} out of own_board(), and its wires stay as they are")
     if lost := [p for p in to if p not in order]:
         raise ValueError(f"{lost[0]} of {name!r} is not on its plug")
     return [[p, _label(said, hub, name, p, to.get(p)), to.get(p)] for p in order]

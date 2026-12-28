@@ -1390,8 +1390,8 @@ function App() {
   );
 
   const app = (
-    // Its 86 px and the 16 beside it, which every page leaves free.
-    <div className="contents" style={{ "--side-bar": "102px" } as CSSProperties}>
+    // Its 40 px and the 12 beside it, which every page leaves free.
+    <div className="contents" style={{ "--side-bar": "52px" } as CSSProperties}>
       <SideBar
         at={place}
         places={[
@@ -1400,7 +1400,7 @@ function App() {
           ...(person
             ? [
                 { id: "find", label: "Find", icon: "search" as const, onGo: () => goFind() },
-                { id: "page", label: "My page", icon: "user" as const, picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-[22px] rounded-[4px]" : "size-10"} /> : undefined, onGo: goPage },
+                { id: "page", label: "My page", icon: "user" as const, picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-5 rounded-[4px]" : "size-9"} /> : undefined, onGo: goPage },
               ]
             : []),
         ]}
@@ -1474,6 +1474,7 @@ function App() {
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           publish={publish}
+          marks={marks}
           dragRegion
           header={{
             before: <TrafficLights />,

@@ -53,6 +53,18 @@ export interface PartCardPart {
   mixed?: boolean
 }
 
+/** A card's last line. Whether others can see it is said in full: in a narrow card the day gives way, onto a line that isn't shown. */
+export const markedFoot = (marked: boolean) => (marked ? "h-[33px] flex-row-reverse flex-wrap content-start overflow-hidden [&>*]:h-8 [&>*]:leading-8" : "py-2")
+
+export function SeenMark({ says, seen }: { says: string; seen: boolean }) {
+  return (
+    <span title={says} className={`order-first flex min-w-0 items-center gap-1.5 pl-3 normal-case ${seen ? "text-ink" : ""}`}>
+      {seen ? <Icon name="eye" className="shrink-0" /> : null}
+      <span className="truncate">{says}</span>
+    </span>
+  )
+}
+
 // Every part stays alive and parametric: the card opens it at the last build.
 // The footer says when it built and which revision that was.
 export default function PartCard({
@@ -152,8 +164,7 @@ export default function PartCard({
             .join(" · ") || "\u00a0"}
         </p>
       </div>
-      {/* Whether others can see it is said in full. In a narrow card the day gives way, onto a line that isn't shown. */}
-      <div className={`text-caption flex items-center justify-between border-t border-line-soft px-[13px] text-muted ${part.mark && !failed ? "h-[33px] flex-row-reverse flex-wrap content-start overflow-hidden [&>*]:h-8 [&>*]:leading-8" : "py-2"}`}>
+      <div className={`text-caption flex items-center justify-between border-t border-line-soft px-[13px] text-muted ${markedFoot(!!part.mark && !failed)}`}>
         {draft ? (
           <span className="flex items-center gap-2">
             {part.designing ? (
@@ -165,10 +176,7 @@ export default function PartCard({
           <span className="shrink-0">{built ? `Built ${built}` : "Not built yet"}</span>
         )}
         {part.mark && !failed ? (
-          <span title={part.mark.says} className={`order-first flex min-w-0 items-center gap-1.5 pl-3 normal-case ${part.mark.seen ? "text-ink" : ""}`}>
-            {part.mark.seen ? <Icon name="eye" className="shrink-0" /> : null}
-            <span className="truncate">{part.mark.says}</span>
-          </span>
+          <SeenMark {...part.mark} />
         ) : (
           <span className={`min-w-0 truncate pl-3 ${failed ? "text-warn" : ""}`}>
             {failed ? "Failed" : (folder ?? (draft ? "" : rev(part.revision)))}

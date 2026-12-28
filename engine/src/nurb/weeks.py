@@ -28,7 +28,7 @@ from . import board_book, circuit, consent, crew, db, going_online, programs, ro
 from .platform_support import kept_json, patiently
 from .week_run import LEFT
 
-VERSION = 4  # of what is pretended: another one runs everything again
+VERSION = 5  # of what is pretended: another one runs everything again
 RUNNER = pathlib.Path(__file__).with_name("week_run.py")
 WATCHER = pathlib.Path(__file__).with_name("week_watch.py")
 MOST_MEMORY = 400_000_000  # bytes; the plant's own takes 30 MB

@@ -15,7 +15,7 @@ import re
 
 import numpy as np
 
-from . import facing, making, ordered, progress, raster, seat, step_tools
+from . import facing, first_steps, making, ordered, progress, raster, seat, step_tools
 from .document import page
 from .lettered import letter
 
@@ -604,8 +604,27 @@ def _held(steps, blocks, place, way_to):
     return out
 
 
+_measured, MEASURED = {}, 20_000  # what two pieces are to each other, for as long as neither changes
+
+
+def once(name, what, *sides):
+    """`what()`, kept under this name, for these sets of meshes, each measured once: a change to one piece of a design leaves the others as they
+    were. A key is every point and face of theirs, so whatever moved is another one. `sides` can hold plain values too."""
+    key = name, *(side if isinstance(side, tuple) else tuple((hash(m.vertices), hash(m.faces)) for _, m in side) for side in sides)
+    found = _measured.get(key)
+    if found is None:
+        if len(_measured) >= MEASURED:
+            _measured.clear()
+        found = _measured[key] = what()
+    return found
+
+
 def _gap_between(one, other):
     """How far apart two sets of meshes are, or 0 when nobody can say. Never more than it takes to not touch."""
+    return once("gap", lambda: _gap(one, other), one, other)
+
+
+def _gap(one, other):
     import manifold3d
     import trimesh
 
@@ -1133,6 +1152,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         standing = standing + step.pop("with", [])
         up = {id(mesh) for place in step.pop("raises", ()) for _, mesh in fitted[place]}
         seen = [m for m in standing if id(m[1]) not in up] + _moved([m for m in standing if id(m[1]) in up], UP * 45)
+        if "first" in step:
+            plan.append(first_steps.pictures(step, standing, wired.record, every))
+            continue
         step = {**step, "pictures": step["pictures"] or [(_scene(seen), _corners(blocks, eyes)[0], "")]}
         if "watch" in step and (flow := _flowing(step["pictures"][0], wired, leaves)):
             step["watch"] = {**step["watch"], "flow": flow}
