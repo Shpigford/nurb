@@ -1285,7 +1285,7 @@ def _to_make(conn, part, build, shown):
     return {"makes": True} if makes else {}
 
 
-def _part_entry(conn, project_id, part, grouping=({}, {})):
+def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
     """One part as a page draws it: its source, its sliders, and its last build."""
     owner, placed = grouping
     # Without a revision_id: a crashed edit still shows the last picture, stale.
@@ -1300,7 +1300,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
     # The numbers are the last build's, so its own source says their unit, and not one that still waits for a build.
     built = run and conn.execute("SELECT source FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()
     sizes = _sizes_in(conn, part["id"], shown, built["source"]) if built else {}
-    links, loose = typed.shared_sizes(conn, part)
+    links, loose = typed.shared_sizes(conn, part, project)
     return {
         "id": part["id"],
         "name": part["name"],
@@ -1460,6 +1460,7 @@ def _project(conn, project_id, part=None):
         return None
     rows = db.parts_of(conn, project_id)
     grouping = _grouping(conn, project_id, rows)
+    sources = typed.sources(rows)
     files = db.project_files_of(conn, project_id)
     reads = mcp_server._measurement_uses(rows, files)
     measurements = db.measurements_of(conn, project_id)
@@ -1472,7 +1473,7 @@ def _project(conn, project_id, part=None):
         spots = db.labels_of(conn, entry["id"])
         coupon = fit_tests.is_coupon(entry)
         run = db.latest_run(conn, entry["id"], summary=True) if coupon else None
-        part_data = _part_entry(conn, project_id, entry, grouping)
+        part_data = _part_entry(conn, project_id, entry, grouping, sources)
         # A measurement changes the geometry without creating a source revision.
         build = part_data["build"]
         if build and any(changed.get(name, "") > build["started_at"] for name in reads[entry["id"]]):
