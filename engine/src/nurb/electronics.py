@@ -54,7 +54,7 @@ def _pin(does, **said):
             said[k] = list(v)
         elif k == "fed":
             said[k] = [v] if isinstance(v, str) else list(v)
-        elif k in ("analog", "converter", "optional", "parallel"):
+        elif k in ("analog", "converter", "optional", "parallel", "rests_off"):
             said[k] = True
         elif not isinstance(v, str) or not v.strip():
             raise ValueError(f"{does}(): {k} is a word or two, not {v!r}")
@@ -89,9 +89,10 @@ def io(volts, high=None, gives=None, analog=False, code=None, bus=None, busy=Non
     return _pin("io", volts=volts, high=volts if high is None else high, gives=gives, analog=analog, code=code, bus=bus, busy=busy, at=at, label=label, end=end, count=count, reads=reads, pulls_up=pulls_up, pulls_to=pulls_to)
 
 
-def out(volts, analog=False, gives=None, at=None, *, label=None, end=None, count=None, pulls_up=None, pulls_to=None):
-    """A pin that always drives its wire, like a sensor's signal: `volts` at most. A button is out(0) and ground()."""
-    return _pin("out", volts=volts, analog=analog, gives=gives, at=at, label=label, end=end, count=count, pulls_up=pulls_up, pulls_to=pulls_to)
+def out(volts, analog=False, gives=None, at=None, *, label=None, end=None, count=None, pulls_up=None, pulls_to=None, pulls_down=None):
+    """A pin that always drives its wire, like a sensor's signal: `volts` at most. A button is out(0) and ground(). `pulls_down`
+    is the ohms of the resistor that alone brings it to 0 V, when nothing else in the thing does."""
+    return _pin("out", volts=volts, analog=analog, gives=gives, at=at, label=label, end=end, count=count, pulls_up=pulls_up, pulls_to=pulls_to, pulls_down=pulls_down)
 
 
 def back(at=None, *, label=None, end=None, count=None):
@@ -99,10 +100,11 @@ def back(at=None, *, label=None, end=None, count=None):
     return _pin("back", at=at, label=label, end=end, count=count)
 
 
-def switch(limit, by, at=None, *, label=None, end=None, count=None, peak=None):
+def switch(limit, by, at=None, *, label=None, end=None, count=None, peak=None, rests_off=False):
     """A driver's output that joins a motor's or lamp's lead to ground when the pin `by` of the same thing says so. It
-    carries `limit` mA all the time, and `peak` for a moment."""
-    return _pin("switch", limit=limit, by=by, at=at, label=label, end=end, count=count, peak=peak)
+    carries `limit` mA all the time, and `peak` for a moment. `rests_off` when a resistor in it keeps it off while nothing
+    drives `by`, as its schematic or its maker says."""
+    return _pin("switch", limit=limit, by=by, at=at, label=label, end=end, count=count, peak=peak, rests_off=rests_off)
 
 
 def pad(at=None, *, label=None, end=None, count=None):
@@ -121,7 +123,7 @@ class Component:
     record: dict
 
 
-def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), feels=None, pumps=None, face=None, comes_with=()):
+def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs_like=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), feels=None, pumps=None, face=None, comes_with=()):
     """What one thing to buy is: its pins, their limits, and who says so.
 
     name: what to ask for in the shop.
@@ -132,6 +134,7 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     one_of: needs of which one is enough, like [("USB", "BAT")].
     own: mA it draws for itself, like a board with its screen on.
     runs: the board, when code goes on it, like "clue_nrf52840_express".
+    runs_like: instead of runs, for a board nurb's book doesn't have: the id of the one there whose program runs on it too.
     motor: True for anything with a coil: a motor, a pump, a relay without a board, a solenoid.
     always: True for a motor that runs whenever there is power, like a fan.
     diode: True for a driver that has the diode a motor needs.
@@ -152,6 +155,8 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     if not isinstance(pins, dict) or not pins or not all(isinstance(p, str) and p.strip() and isinstance(it, Pin) for p, it in pins.items()):
         raise ValueError(f'{name} needs its pins, like pins={{"VCC": need(3.3), "GND": ground()}}')
     sources, proven = ([tuple(one) if isinstance(one, (tuple, list)) else (one,) for one in given or ()] for given in (sources, proven))
+    if runs and runs_like:
+        raise ValueError(f"{name}: say runs for a board of nurb's book, or runs_like for one that only runs the same program")
     linked = lambda rows, most=2: all(2 <= len(one) <= most and all(isinstance(s, str) and s.strip() for s in one) and circuit.link_ok(one[1]) for one in rows)  # noqa: E731
     if not linked(proven):
         raise ValueError(f'{name}: proven names the motor and where its maker says so, like proven=[("Submersible pump, 3 V", "https://...")]')
@@ -205,7 +210,7 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
             raise ValueError(f"{name}: one_of names needs, the pins its power can come in by")
     if either:
         record["either"] = groups(either, "either")
-    record.update({k: v for k, v in (("runs", runs), ("motor", bool(motor)), ("always", bool(always)), ("diode", bool(diode)), ("isolated", bool(isolated)), ("proven", [list(one) for one in proven]), ("comes_with", [list(one) for one in comes_with])) if v})
+    record.update({k: v for k, v in (("runs", runs or runs_like), ("like", bool(runs_like)), ("motor", bool(motor)), ("always", bool(always)), ("diode", bool(diode)), ("isolated", bool(isolated)), ("proven", [list(one) for one in proven]), ("comes_with", [list(one) for one in comes_with])) if v})
     if feels is not None and not (isinstance(feels, (tuple, list)) and len(feels) == 3 and feels[0] == "water" and all(type(v) in (int, float) and 0 <= v <= 65535 for v in feels[1:]) and feels[1] != feels[2]):
         raise ValueError(f'{name}: feels is ("water", what it gives in air, what it gives in water), like ("water", 2.6, 1.2), not {feels!r}')
     if pumps is not None and not (type(pumps) in (int, float) and 0 < pumps <= 1000):
@@ -259,7 +264,8 @@ SIDES = ("above", "below", "left", "right", "in front", "behind")
 
 def known(name, **size):
     """One of the bought parts nurb knows, as component() would return it: `known("air")`. Its page has the names:
-    read_guide(topic="electronics-parts"). A load cell comes in sizes: known("load_cell", kg=1)."""
+    read_guide(topic="electronics-parts"). A load cell comes in sizes: known("load_cell", kg=1), and a board by its id
+    in the size somebody measured."""
     from . import known_parts
 
     return known_parts.known(name, **size)
@@ -268,7 +274,7 @@ def known(name, **size):
 def chain(*boards, far=()):
     """Everything with the small 4-pin plug on one line, a cable from each to the next: chain(pico, air, screen).
 
-    boards: what device() returned, in the order they lie in the case. The board with the program first: a CLUE, a Pico, which
+    boards: what device() returned, in the order they lie in the case. The board with the program first: a CLUE, a Pico or another board, which
         takes the cable that ends in four single sockets, or a Pico and the screw board it sits in: chain(pico, screws, air).
     far: a list of those whose cable has to be 500 mm and not 300, like a sensor in a freezer: chain(pico, button, air, far=[air])
     The program finds the line by itself, and so do the ready pieces in it.

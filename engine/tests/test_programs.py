@@ -362,3 +362,12 @@ def test_a_strange_program_in_a_link_opens_nothing(conn, programs_sent):
 def test_a_design_with_electronics_asks_an_older_nurb_to_update():
     assert share._has_electronics("from nurb import *\nfrom nurb.electronics import *\n")
     assert not share._has_electronics('from nurb import *\n"""A box for electronics."""\n')
+
+
+@pytest.mark.parametrize("board, module, there", [
+    ("feather_m0_express", "watchdog", False), ("feather_m0_express", "analogio", True), ("clue_nrf52840_express", "watchdog", True), ("clue_nrf52840_express", "rp2pio", False),
+    ("raspberry_pi_pico", "rp2pio", True), ("raspberry_pi_pico", "json", True), (None, "rp2pio", True), ("another", "rp2pio", True),
+])
+def test_a_program_takes_only_what_its_board_has_built_in(board, module, there):
+    found = programs.check("blink", {"blink": f"import {module}\n"}, board=board)
+    assert ([f["rule"] for f in found] == []) == there

@@ -5,7 +5,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Room } from "./index";
 import { ROOM_QUIET_PUSHES, ROOM_TESTS, ROOM_THING_PUSHES, THING_EVERY, THING_IDLE, THING_LATELY, THING_QUIET, THING_SAYS, THING_WORDS, THINGS } from "./limits";
-import { reaches, type Push, type PushEnv, type ThingAlert } from "./push";
+import { addressed, reachable, type App, type Push, type PushEnv, type ThingAlert } from "./push";
 
 export interface ThingEnv extends PushEnv {
   ROOM: DurableObjectNamespace<Room>;
@@ -92,7 +92,6 @@ interface All {
 const HEX64 = /^[0-9a-f]{64}$/;
 const HEX32 = /^[0-9a-f]{32}$/;
 const KEY = /^[A-Za-z0-9_-]{43}$/;
-const TOKEN = /^[0-9a-f]{64,200}$/;
 const HOUR = 36e5;
 const DAY = 864e5;
 const PHONES = 6;
@@ -155,10 +154,10 @@ export async function thing(
   }
   const { thing, list, token, env: app, stop } = said;
   if (![thing, list].every((id) => typeof id === "string" && HEX32.test(id))) return no(400);
-  if (typeof token !== "string" || !TOKEN.test(token) || (app !== "production" && app !== "sandbox")) return no(400);
+  if (!addressed(token, app)) return no(400);
   if (typeof stop !== "string" || !KEY.test(stop)) return no(400);
-  if (!reaches(env).includes(app)) return no(501);
-  const asked = { thing: thing as string, list: list as string, token, env: app, stop: await hash(stop) } satisfies Follow;
+  if (!reachable(env, app as App)) return no(501);
+  const asked = { thing: thing as string, list: list as string, token: token as string, env: app as App, stop: await hash(stop) } satisfies Follow;
   const status = await follow(room, await hash(key), asked);
   // A room is forgotten when its computer stays away. Its things are not, and a phone can still give them a new token.
   return no((status === 403 || status === 404) && (await mine.renew(asked)) ? 204 : status);

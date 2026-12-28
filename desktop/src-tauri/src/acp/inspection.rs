@@ -5,7 +5,8 @@ pub(super) fn restrict_args(kind: AgentKind, args: &mut Vec<String>) {
     match kind {
         AgentKind::Antigravity => args.extend(["--sandbox".into(), "--include-default-customizations=false".into()]),
         AgentKind::Grok => {
-            args.splice(..0, ["--tools", "", "--no-memory", "--disable-web-search", "--permission-mode", "plan"].map(String::from));
+            // The rule holds for every tool Grok has or gets, also over ACP, where it ignores `--tools`.
+            args.splice(..0, ["--deny", "*", "--no-memory", "--disable-web-search", "--permission-mode", "plan"].map(String::from));
         }
         _ => {}
     }

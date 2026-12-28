@@ -23,13 +23,14 @@ Alerts on your own phone take a paid team and a relay with your own push key (`r
 
 ```
 nurb/App/       the app, the one model behind every screen (AppState), alerts, colors and type
-nurb/Link/      the encrypted channel, the socket, pairing, the Keychain
+nurb/Link/      the encrypted channel, the socket, pairing, the Keychain, and the yeses to things somebody made
 nurb/Library/   what a part is, how the library is arranged, what is saved on the phone
 nurb/Talk/      the conversation: what is said, what is not sent yet, and photos
 nurb/Part/      the GLB reader, the drawing, the view you turn, and the spot you point at
 nurb/Screens/   the screens
 Share/          the share extension: pictures from another app, handed to the app for a new part
-Shared/         what the app and the share extension both compile
+Notify/         what iOS runs before it shows an alert from a thing somebody made, to put the sentence in
+Shared/         what the app and its two extensions compile
 nurbTests/      tests, among them the published Noise vector and the engine's own GLB
 ```
 

@@ -224,7 +224,7 @@ export class Room extends DurableObject<Env> {
       // Only a room with things has any phones to take off there.
       const things = this.ctx.storage.kv.get<string>("things");
       if (things) this.ctx.waitUntil(this.asked(things, (stub) => stub.phones(this.paired())));
-      tell(host, { t: "phones", push: reaches(this.env), printAlerts: true, ...(taken(this.env) && { things: true }) });
+      tell(host, { t: "phones", push: reaches(this.env), printAlerts: true, ...(this.env.FCM_KEY && { android: true }), ...(taken(this.env) && { things: true }) });
     } else if (said.t === "senders" && typeof said.id === "number") {
       const list = senders(said.things);
       if (!list) return end(host, 1008, "bad control");

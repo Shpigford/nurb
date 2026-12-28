@@ -1218,3 +1218,37 @@ async fn printers_only_expose_status_and_send_to_every_subscriber_without_chat()
         }
     }
 }
+
+#[tokio::test]
+async fn an_android_phone_gets_alerts_only_from_a_relay_that_reaches_it() {
+    const GOOGLE: &str = "cT5_x-9aQkS0:APA91bHun4MxP5egoKMwt2KZFBaFUH-1RYqx_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let mut computer = Computer::new();
+    computer.phones.reaches(&json!({ "push": ["production"], "android": true }));
+    let mut phone = paired(&mut computer, 1);
+    let hello = phone.get(&mut computer, "hello", json!({ "proto": 1, "min": 1, "app": "1.0.0", "epoch": "", "after": 0 })).await;
+    assert_eq!(hello["ok"]["alerts"], json!(["production", "android"]));
+    // What an older relay says has no Android in it, and a list never does.
+    computer.phones.reaches(&json!({ "push": ["production"] }));
+    let hello = phone.get(&mut computer, "hello", json!({ "proto": 1, "min": 1, "app": "1.0.0", "epoch": "", "after": 0 })).await;
+    assert_eq!(hello["ok"]["alerts"], json!(["production"]));
+    for bad in [json!({ "token": GOOGLE, "env": "sandbox" }), json!({ "token": format!("{GOOGLE}/x"), "env": "android" }), json!({ "token": "short", "env": "android" }), json!({ "token": "a".repeat(1025), "env": "android" })] {
+        assert_eq!(phone.get(&mut computer, "alerts.set", bad).await["err"]["code"], "bad_request");
+    }
+    for good in ["cXz5b0kMTe6-_x9aQkS0Wd", GOOGLE] {
+        assert_eq!(phone.get(&mut computer, "alerts.set", json!({ "token": good, "env": "android" })).await["ok"], json!({}));
+    }
+    computer.phones.print_ended(true);
+    computer.line.print_alerts = Some(true);
+    assert!(computer.line.alerts(now()).is_empty(), "the relay has not said yet");
+    computer.line.android = Some(true);
+    let pushes = computer.line.alerts(now());
+    let [Put::Push(body)] = &pushes[..] else { panic!() };
+    let push: Value = serde_json::from_str(body).unwrap();
+    assert_eq!((&push["env"], &push["token"], &push["kind"]), (&json!("android"), &json!(GOOGLE), &json!("print_finished")));
+    // An older relay would end the connection over it, so nothing goes there and nothing waits.
+    computer.line.android = Some(false);
+    computer.phones.print_ended(false);
+    assert!(computer.line.alerts(now()).is_empty());
+    computer.line.android = Some(true);
+    assert!(computer.line.alerts(now()).is_empty());
+}

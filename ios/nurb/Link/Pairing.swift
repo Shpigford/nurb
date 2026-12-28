@@ -78,9 +78,11 @@ struct Computer: Codable, Equatable, Sendable {
     func request(relay: URL) -> URLRequest {
         var request = URLRequest(url: relay.appending(path: "v1/phone"), timeoutInterval: 15)
         request.setValue("Bearer \(joinToken)", forHTTPHeaderField: "Authorization")
-        request.setValue(room.map { String(format: "%02x", $0) }.joined(), forHTTPHeaderField: "X-Nurb-Room")
+        request.setValue(roomID, forHTTPHeaderField: "X-Nurb-Room")
         return request
     }
+
+    var roomID: String { room.map { String(format: "%02x", $0) }.joined() }
 }
 
 extension Data {

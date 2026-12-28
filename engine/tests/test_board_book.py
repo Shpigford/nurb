@@ -30,7 +30,7 @@ def test_every_record_holds_together():
         assert bool(known["runs"]) == (known["carry"] == "drive") and {"board", "digitalio", "microcontroller"} <= known["modules"], kind
         assert known["install"] != "uf2" or known["loader"] and known["loader_id"], f"{kind}: nurb has to know the loader's drive"
         assert not known["chip"].startswith("esp32") or known["install"] != "uf2" or known["flash"] >= 8, f"{kind}: an older loader there leaves no room for it"
-        assert known["tried"] or known["why_not"], f"{kind}: nothing says yet what its pins survive"
+        assert "why_not" in known or (known["carry"] == "drive" or known["install"] == "esp") and known["chip"] in board_book.CHIPS, f"{kind}: nothing says yet what its pins survive"
         assert all(0 < number < 0x10000 for what in ("runs", "sketch", "loader") for pair in known[what] for number in pair), kind
 
 
@@ -63,3 +63,23 @@ def test_a_board_nobody_wrote_down_is_no_error():
 def test_nobody_who_only_prints_waits_for_it():
     asked = "import nurb, nurb.serve; from nurb import board_book; print(board_book._read.cache_info().currsize)"
     assert subprocess.run([sys.executable, "-c", asked], capture_output=True, text=True, check=True).stdout.split()[-1] == "0"
+
+
+def test_a_motor_hangs_only_where_somebody_has_read_that_it_may():
+    assert "GP15" in board_book.motor_pins("raspberry_pi_pico") and not {"GP23", "GP25"} & set(board_book.motor_pins("raspberry_pi_pico"))
+    assert "P2" in board_book.motor_pins("clue_nrf52840_express") and board_book.busy("clue_nrf52840_express", "P17") == "a light on the board"
+    for kind, known in BOARDS.items():
+        if "why_not" not in known:
+            assert "motor_ok" in known and all(not board_book.busy(kind, pin) for pin in board_book.motor_pins(kind)), kind
+            assert "watchdog" in known or "watchdog" not in known["modules"], f"{kind}: which mode does it have?"
+        assert not {known["pins"][pin][0] for pin in board_book.motor_pins(kind)} & set(known.get("only_in", ())), kind
+        if known["chip"] in ("esp32s2", "esp32s3"):
+            its = {known["pins"][pin][0] for pin in board_book.motor_pins(kind)}
+            assert not its & {f"GPIO{n}" for n in (0, 3 if known["chip"] == "esp32s3" else 0, 18, 19, 20, *range(26, 38), 43, 44, 45, 46)}, kind
+
+
+def test_every_esp32_people_have_says_what_its_pins_can_do():
+    strapped = {"esp32": (0, 2, 5, 12, 15), "esp32s2": (0, 45, 46), "esp32s3": (0, 3, 45, 46), "esp32c3": (2, 8, 9), "esp32c6": (4, 5, 8, 9, 15)}
+    for chip, pins in strapped.items():
+        known = board_book.CHIPS[chip]
+        assert known["motor_ok"] and known["measures"] and known["watchdog"] == "both" and not {f"GPIO{n}" for n in pins} & set(known["motor_ok"]), chip
