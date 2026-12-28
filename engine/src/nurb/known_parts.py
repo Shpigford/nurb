@@ -9,13 +9,17 @@ A design keeps the name, so a name that was here once stays, with the same pins.
 """
 
 import functools
+import json
+import pathlib
 import re
 
-from . import board_book, board_press, circuit, moving, part_face
+from . import board_book, board_press, circuit, going_online, moving, part_face
 from .electronics import Component, _join, back, bridge, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
 SHEET_2 = "https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf"
+SHEET_W = "https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf"
+SHEET_2_W = "https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf"
 DRIVER_PINS = "https://learn.adafruit.com/adafruit-mosfet-driver/pinouts"
 PUMP_PAGE = "https://www.dfrobot.com/product-2321.html"
 GUIDE = "https://learn.adafruit.com/adafruit-clue/pinouts"
@@ -51,7 +55,7 @@ def _pico(name="Raspberry Pi Pico H, with its pins already on", kind="raspberry_
         runs=kind,
         sources=[
             ("What 3V3 gives", sheet, f"3V3 is the main 3.3 V supply to {chip} and its I/O"),
-            ("How much of it", sheet, "it is recommended to keep the load on this pin less than 300 mA"),
+            ("How much of it", sheet, f"it is recommended to keep the load on this pin {'under' if kind.endswith('_w') else 'less than'} 300 mA"),
             ("What it runs from", sheet, "VSYS is the main system input voltage, which can vary in the allowed range 1.8 V to 5.5 V"),
             ("The plug's 5 V", sheet, "VBUS is the micro-USB input voltage, connected to micro-USB port pin 1. This is nominally 5 V"),
         ],
@@ -68,6 +72,15 @@ def _pico(name="Raspberry Pi Pico H, with its pins already on", kind="raspberry_
 def _pico_2():
     """The newer one, with the same pins in the same places."""
     return _pico("Raspberry Pi Pico 2 H, with its pins already on", "raspberry_pi_pico2", SHEET_2, "RP2350")
+
+
+def _pico_w():
+    """The one with Wi-Fi, and the same pins in the same places."""
+    return _pico("Raspberry Pi Pico WH, with Wi-Fi and its pins already on (5544)", "raspberry_pi_pico_w", SHEET_W)
+
+
+def _pico_2_w():
+    return _pico("Raspberry Pi Pico 2 WH, with Wi-Fi and its pins already on (6315)", "raspberry_pi_pico2_w", SHEET_2_W, "RP2350")
 
 
 def _pico_on_batteries():
@@ -681,7 +694,7 @@ KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.starts
 # What each costs, in US dollars without shipping, read in the shops on the day below. nurb never asks a shop.
 READ = "December 27, 2026"
 PRICES = {
-    "pico": 5.00, "pico_2": 6.60, "pico_on_batteries": 5.00, "screws": 12.50, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
+    "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
     "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
     "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
     "robot_board": 31.25, "gear_motor": 12.50, "wheel": 1.95, "batteries_4": 4.34,
@@ -711,11 +724,18 @@ LONG = {"17261": 150, "17912": 150, "5515": 170, "SG92R": 190}
 
 
 # These are described by hand, with their power, their size and their holes.
-BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspberry_pi_pico_w": "pico", "raspberry_pi_pico2": "pico_2", "raspberry_pi_pico2_w": "pico_2"}
+BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspberry_pi_pico_w": "pico_w", "raspberry_pi_pico2": "pico_2", "raspberry_pi_pico2_w": "pico_2_w"}
+RADIO = {"pico_w": "pico", "pico_2_w": "pico_2"}  # while nothing may go online, the one with a radio is only another Pico
+
+
+def by_hand(kind):
+    """The name here of a board nurb describes by hand, or None."""
+    name = BY_HAND.get(kind)
+    return name if going_online.OPEN else RADIO.get(name, name)
 
 
 def known(name, **size):
-    name = BY_HAND.get(name, name)
+    name = by_hand(name) or name
     if name not in (here := names()) and name in board_book.BOARDS:
         return _of_the_book(name, **size)
     if name not in here:
@@ -732,14 +752,21 @@ def _made(name, **size):
     return KNOWN[name](**size)
 
 
+@functools.lru_cache(maxsize=1)
+def _shapes():
+    return json.loads((pathlib.Path(__file__).with_name("board_data") / "shapes.json").read_text(encoding="utf-8"))
+
+
 def _of_the_book(kind, size=None):
     """A board that nobody described by hand: its pins and their names are certain, and what isn't known is `unsure` and
-    never guessed. `size` is what the person measured, (width, length) in mm, so a case can be made for it."""
+    never guessed. For the most common ones scripts/shape_boards.py read the shape from their maker's file. `size` is what
+    the person measured, (width, length) in mm, so a case can be made for the others, and it wins over nurb's shape."""
     known = board_book.BOARDS[kind]
     if known["chip"] not in board_book.CHIPS:
         raise ValueError(f"nurb knows the pins of the {known['name']}, and not what its chip survives. Look that up in the chip's data sheet and describe the board with component()")
     if size is not None and not (isinstance(size, (tuple, list)) and len(size) == 2 and all(type(v) in (int, float) and 5 <= v <= 300 for v in size)):
         raise ValueError(f'known("{kind}"): size is how wide and how long the board is in mm, as the person measured it, like size=(23, 51)')
+    shape = None if size else _shapes().get(kind)
     reads, line = board_book.measures(kind), _line(kind)
     pins = {
         "USB": need(5.0, low=4.5, high=5.5), "USB GND": ground(), "3V": supply(3.3, fed=["USB"]), "GND": ground(),
@@ -748,15 +775,25 @@ def _of_the_book(kind, size=None):
     unsure = [
         "How much its 3V pin gives, and what is printed there: 3V, 3V3 or 3.3V. nurb counts on 50 mA",
         "That its pins work with 3.3 V, as is usual with its chip, and its plug with 5 V, from 4.5 to 5.5 V",
-        "What is printed at each pin. It is mostly what code calls it, and sometimes only the number",
+        *([] if shape else ["What is printed at each pin. It is mostly what code calls it, and sometimes only the number"]),
         "Whether its pins are already on, or have to be soldered",
     ]
     if size:
         unsure.append("How high its parts stand. nurb plans with 3.2 mm over the board")
+    if shape and shape.get("behind"):
+        unsure.append(BEHIND)
+    unsure += shape.get("open", []) if shape else []
     if button := [pin for pin, (its, *_) in known["pins"].items() if its in known.get("only_in", ())]:
         unsure.append(f"Nothing, but {circuit._and(button)} can only listen, and a button there needs a resistor of its own")
-    out = component(known["name"], pins, sources=[("Its pins and what code calls them", f"https://circuitpython.org/board/{kind}/")], runs=kind, unsure=unsure)
+    sources = [("Its pins and what code calls them", f"https://circuitpython.org/board/{kind}/")]
+    if shape:
+        sources.append(("Its size, holes and parts, from its maker's own board file", shape["from"]))
+    face = {"face": {"name": part_face.short(known["name"]), **{k: v for k, v in shape.items() if k not in ("from", "behind", "open")}}} if shape else {}
+    out = component(known["name"], pins, sources=sources, runs=kind, unsure=unsure, **face)
     return Component(out.name, {**out.record, **({"size": [float(v) for v in size]} if size else {})})
+
+
+BEHIND = "Exactly how far the small parts on its back stand out. It is about 1 mm, so leave 1.5 mm free behind it"
 
 
 def _line(kind):
@@ -771,8 +808,8 @@ def board_page(words):
     if not found:
         return None
     kind, known = found[0], board_book.BOARDS[found[0]]
-    if kind in BY_HAND:
-        return f"## {known['name']}\n\nThis is `known(\"{BY_HAND[kind]}\")`: read_guide(topic=\"electronics-parts/{BY_HAND[kind]}\")."
+    if name := by_hand(kind):
+        return f"## {known['name']}\n\nThis is `known(\"{name}\")`: read_guide(topic=\"electronics-parts/{RADIO.get(name, name)}\")."
     others = "".join(f"\n- `{one}`: {board_book.BOARDS[one]['name']}" for one in found[1:])
     others = f"\n\nOther boards with such a name, each with its page under that id. When you can't tell which one they have, ask what is printed on it:{others}" if others else ""
     if known["chip"] not in board_book.CHIPS:
@@ -793,6 +830,7 @@ def board_page(words):
         f"- `chain(board, air)` works, on {said(line)} and `3V`." if len(line) == 2 else "- It has no pins called SDA and SCL, so `chain()` doesn't take it.",
         "- `3V` gives an amount nobody has read up, so nurb counts on 50 mA: a few sensors, no lights and no motor. `USB` and `USB GND` go to `known(\"charger\")`, which has a micro USB cable. With another port, like USB-C, write a charger of your own with component() and put that cable on the list.",
         f"- Its CircuitPython has no {circuit._and(lacking)}." if lacking else "- Its CircuitPython has all the usual modules.",
+        f'- **Its shape is known,** so ask nothing for a case. When a case is all they want, there is nothing to buy: leave show_things_needed out, and make it in this same turn, read_guide(topic="electronics-case") first. `BOARD = known("{kind}")`, then `true_shape(BOARD)`. {measures(kind)} Leave the USB port open and 12 mm in front of it.' + (f" {BEHIND}." if _shapes()[kind].get("behind") else "") + (f" **What isn't known, and the person has to hear it with the finished case:** {'. '.join(_shapes()[kind]['open'])}." if "open" in _shapes()[kind] else " Its pins may stick out behind it, up to 9 mm, when somebody soldered them on: ask whether they did.") if kind in _shapes() else
         f'- **For a case ask them one thing,** how wide and how long the board is in mm, and at which edge its USB port sits: `BOARD = known("{kind}", size=(23, 51))`, then `true_shape(BOARD)`; turn it so that edge looks out. Hold it in slots at its edges, because nobody knows its holes. Leave the port open and 12 mm over it.',
     ]
     return rows[0] + "\n\n" + rows[1] + "\n\n" + "\n".join(rows[2:]) + others
@@ -833,7 +871,7 @@ def _pins(piece):
 
 
 # How far each kind of piece stands out of its board, in mm, and what a part has that differs.
-TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, "usb": 2.7}
+TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, "usb": 2.7, "shield": 3.3}
 OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Gear motor": {"round": 10.0}, "Wheel": {"round": 0}, "Robot board": {"pins": 8.5, "usb": 3.3}, "Lights": {"box": 1.6}}
 
 
@@ -853,8 +891,8 @@ def _standing(recipe, w, h):
             yield it, (x - r, x + r, y - r, y + r), high
             continue
         if it["piece"] == "pins":
-            (x, y), (_, y1) = it["from"], it["to"]
-            x, y, across, down = x - 1.27, y - 1.27, 2.54, y1 - y + 2.54
+            (x, y), (x1, y1) = it["from"], it["to"]
+            x, y, across, down = min(x, x1) - 1.27, min(y, y1) - 1.27, abs(x1 - x) + 2.54, abs(y1 - y) + 2.54
         else:
             (x, y), (across, down) = it["at"], it["size"]
         x0, x1, y0, y1 = max(0, x), min(w, x + across), max(0, y), min(h, y + down)

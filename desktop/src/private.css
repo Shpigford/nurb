@@ -5,10 +5,9 @@
 
 body { padding: 16px; background: transparent; color: var(--color-ink); font: 400 13px/19px var(--font-sans); -webkit-user-select: none; user-select: none; cursor: default; }
 form { display: flex; flex-direction: column; gap: 16px; padding: 20px 24px 22px; max-height: calc(100vh - 32px); overflow-y: auto; }
-@media (prefers-reduced-motion: no-preference) { form:not(:empty) { animation: comes 240ms cubic-bezier(0.23, 1, 0.32, 1); } .goes form { opacity: 0; transition: opacity 140ms ease-out; } }
+@media (prefers-reduced-motion: no-preference) { form:not(:empty) { animation: modal-comes var(--modal-in); } .goes form { opacity: 0; transition: opacity var(--modal-out); } }
 form:empty { visibility: hidden; }
 .goes { pointer-events: none; }
-@keyframes comes { from { opacity: 0; transform: scale(0.98); } }
 h1 { font-size: 20px; line-height: 28px; font-weight: 600; text-wrap: pretty; overflow-wrap: anywhere; }
 .picture { height: 92px; border-radius: 6px; background: var(--color-raised); color: var(--color-ink); }
 .picture text { font-size: 11.5px; font-weight: 600; fill: currentColor; }

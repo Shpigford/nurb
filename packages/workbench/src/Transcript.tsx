@@ -1,6 +1,6 @@
 import clsx from "clsx"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { AssistantMarkdown, DesignsCard, Icon, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
+import { AssistantMarkdown, DesignsCard, Icon, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, settledDesigns, useModal, type Message } from "@nurb/ui"
 import SavedSizeCard from "./SavedSizeCard"
 import CodeChange from "./CodeChange"
 import SizesCard, { sizesLast } from "./SizesCard"
@@ -145,8 +145,6 @@ export default function Transcript({ messages }: { messages: Message[] }) {
 
 export function EarlierChats({ messages }: { messages: Message[] }) {
   const [open, setOpen] = useState(false)
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => { if (open) dialog.current?.showModal() }, [open])
   if (!messages.some(shown) && !askedSizes(messages).length && !askedTools(messages)) return null
   return (
     <>
@@ -157,23 +155,30 @@ export function EarlierChats({ messages }: { messages: Message[] }) {
       >
         Earlier chats
       </button>
-      {open && (
-        <dialog
-          ref={dialog}
-          aria-labelledby="earlier-chats-title"
-          onCancel={() => setOpen(false)}
-          className="panel m-auto flex max-h-[80vh] w-[560px] flex-col p-0 text-ink backdrop:bg-scrim/30"
-        >
-          <div className="border-b border-line-soft p-4">
-            <div className="flex items-center justify-between">
-              <h2 id="earlier-chats-title" className="font-display text-[16px] font-bold">Earlier chats</h2>
-              <IconButton icon="xmark" label="Close" onClick={() => setOpen(false)} />
-            </div>
-            <p className="text-chat text-muted">These messages predate separate chats or belong to parts no longer in this project. You can read them here.</p>
-          </div>
-          <Transcript messages={messages} />
-        </dialog>
-      )}
+      {open && <EarlierDialog messages={messages} close={() => setOpen(false)} />}
     </>
+  )
+}
+
+function EarlierDialog({ messages, close }: { messages: Message[]; close: () => void }) {
+  return (
+    <dialog
+      ref={useModal()}
+      aria-labelledby="earlier-chats-title"
+      onCancel={(e) => {
+        e.preventDefault()
+        close()
+      }}
+      className="modal panel m-auto flex max-h-[80vh] w-[560px] flex-col p-0 text-ink backdrop:bg-scrim/30"
+    >
+      <div className="border-b border-line-soft p-4">
+        <div className="flex items-center justify-between">
+          <h2 id="earlier-chats-title" className="font-display text-[16px] font-bold">Earlier chats</h2>
+          <IconButton icon="xmark" label="Close" onClick={close} />
+        </div>
+        <p className="text-chat text-muted">These messages predate separate chats or belong to parts no longer in this project. You can read them here.</p>
+      </div>
+      <Transcript messages={messages} />
+    </dialog>
   )
 }

@@ -4,13 +4,26 @@ A bridge joins each of its two ends to plus or to ground, as a pin of its own sa
 turns the motor one way, and the other way round it turns back. So both wires of a motor go to the same bridge, and neither
 end ever meets plus, ground or another end: whichever way it is switched, one of the two would be a short circuit.
 
+Its program turns them only through nurb's ready piece `wheels`, exactly as nurb wrote it: that one waits for a press, rests, stands
+still on the cable and does its first run slowly. `check` finds mistakes, and is no wall against somebody who hides something.
+
 OPEN is the one switch for all of it. While it is closed nurb has no such word and knows none of PARTS.
 """
+
+import ast
+import hashlib
+
+from . import board_book
 
 OPEN = False  # until the first try of such a thing is safe: on a stand, still while the cable is in, and stopped by itself
 
 PARTS = frozenset({"robot_board", "gear_motor", "wheel", "batteries_4"})
 NOT_YET = "nurb can't help with something that drives yet"
+PIECE, READY = "wheels", frozenset({"wheels", "look"})
+# The piece as nurb has ever written it. A project keeps the one it began with, so a hash is never taken away.
+PIECES = frozenset({
+    "84454dd614ee513a5d606e84af048ec98f0d4e4c7c6791a27d1fea63bf51c096",
+})
 
 
 def ends(w, d):
@@ -80,3 +93,71 @@ def carries(w, d, say, starts):
         elif rush > moment:
             say("fail", "too_much_current", f"{w.pin(a)} carries {moment:g} mA for a moment, and {rush:g} mA goes through it when the motor is stuck.", a, *needs)
     return out
+
+
+def press(kind):
+    """The button on a board of this kind that wakes what drives, by its pin: the first of those that it has for programs."""
+    return next(iter(board_book.BOARDS.get(kind, {}).get("presses", ())), None)
+
+
+def is_piece(name, source):
+    return OPEN and name == PIECE and hashlib.sha256(source.encode()).hexdigest() in PIECES
+
+
+def pairs(signals):
+    """{motor: (the pin that turns it one way, the other way)} by the names that a program has for them."""
+    return {name[:-2]: (pin, signals[f"{name[:-2]}_b"]) for name, pin in signals.items() if name.endswith("_a") and f"{name[:-2]}_b" in signals}
+
+
+def drives(signals):
+    """Whether the program with these names turns wheels."""
+    return OPEN and bool(pairs(signals))
+
+
+def named(w, signals, say):
+    """What `wheels` has to know by name: which side a motor is on, and the button."""
+    for d, names in signals.items():
+        motors = {m for x, it in w.pins.items() if it["does"] == "bridge" and any(y[0] == d for y in w.turned_by(x)) for m in hung(w, x)}
+        if not motors:
+            continue
+        loose = {y[0] for x, it in w.pins.items() if it["does"] == "bridge" and any(y[0] == d for y in w.turned_by(x)) for y in w.on(x, "need", "back")} - motors  # said already
+        sides = [{"left", "right"} & set(name.split("_")) for name in pairs(names)]
+        if not loose and all(len(side) == 1 for side in sides) and sorted(map(min, sides)) != ["left", "right"]:
+            say("fail", "two_wheels", f"What nurb helps with has one motor on the left and one on the right, and {w.name(d)} turns {len(sides)}. Motors on one side can share a bridge: give its two wires the names left_a and left_b.")
+        for name in pairs(names):
+            if len({"left", "right"} & set(name.split("_"))) != 1:
+                say("fail", "no_side", f"{name.replace('_', ' ').capitalize()} turns both ways, and its name doesn't say on which side it is. Call it by its side, like left and right.", *((m, p) for m in sorted(motors) if m == name for p in w.devices[m]["pins"]))
+        if "button" not in names and press(w.devices[d].get("runs")) is None:
+            say("fail", "no_button", f"What drives stands still until somebody presses its button, and {w.name(d)} has none. Wire one with signal=\"button\".")
+
+
+def check(code, signals, say):
+    """What is wrong with how a program drives, by its text. `code` is {name: source} of all that runs. Returns the names from wiring that `wheels` uses."""
+    if not drives(signals):
+        return set()
+    ends = {f"{name}_{end}".upper() for name in pairs(signals) for end in "ab"}
+    if PIECE not in code:
+        say("fail", "not_through_wheels", 'Only nurb\'s ready piece turns wheels, because it knows when to stand still. Take it with save_code(name="wheels", source="ready"), and call wheels.go(left, right).')
+    elif not is_piece(PIECE, code[PIECE]):
+        say("fail", "not_through_wheels", "wheels.py isn't the one nurb wrote, so nobody knows whether it still stops. Take it again with save_code(name=\"wheels\", source=\"ready\").")
+    for name, source in code.items():
+        if name == PIECE:
+            continue
+        tree = ast.parse(source)
+        for n in ast.walk(tree):
+            word = n.attr if isinstance(n, ast.Attribute) else n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) else n.name if isinstance(n, ast.alias) else ""
+            if word in ends:
+                say("fail", "not_through_wheels", f"Line {n.lineno} of {name}.py takes the motor's pin {word} itself. Only wheels.go(left, right) turns the wheels.")
+                break
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == PIECE and (n.attr.startswith("_") or not isinstance(n.ctx, ast.Load)):
+                say("fail", "not_through_wheels", f"Line {n.lineno} of {name}.py changes how the wheels work. It may only call go, stop, sleep, awake and first_run.")
+                break
+            if isinstance(n, ast.Attribute) and n.attr == "watchdog" or isinstance(n, ast.alias) and n.name == "watchdog":
+                say("fail", "not_through_wheels", f"Line {n.lineno} of {name}.py uses the watchdog, and wheels needs it for itself.")
+                break
+    return ends | ({"BUTTON"} & {name.upper() for name in signals})
+
+
+def new(files):
+    """The line in wiring.py by which the wheels know that this code hasn't run yet: four bytes that differ with it. `files` is {path: text}."""
+    return f"NEW = {hashlib.sha256(repr(sorted(files.items())).encode()).digest()[:4]!r}\n"

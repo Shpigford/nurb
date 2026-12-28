@@ -70,7 +70,7 @@ def _import_hint(exc):
         "nurb (build123d), numpy, PIL (Pillow), trimesh, the Python standard library, "
         "and this project's own shared modules"
     )
-    isolation = "sandboxed" if sandbox.capabilities()["kind"] == "seatbelt" else "separate"
+    isolation = "sandboxed" if sandbox.walled() else "separate"
     if isinstance(exc, ModuleNotFoundError):
         return (
             f"nurb builds parts in its own {isolation} Python {version} with no package installer; "
@@ -423,6 +423,13 @@ def _build_in_process(
 
             if making.of(shape) is None:
                 found.extend(near_findings(shape, part_name, root))
+            if not any(f.rule in ("solids", "tipping") for f in found):
+                from . import standing
+
+                try:
+                    found.extend(standing.findings(shape, part_name, root, ctx.material))
+                except Exception as exc:  # an estimate keeps nobody from the rest
+                    reports.report("helper_failed", helper="nurb.standing", error=type(exc).__name__)
             rows = probe.finding_faces(shape, ctx, found) if found else []
             if any(row is not None for row in rows):
                 shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
@@ -1571,9 +1578,9 @@ GRACE = 3
 def _worker_main(connection):
     """Keep OCCT warm while containing user exits, hangs and kernel crashes.
 
-    The first message names the project this worker is for, and on macOS the walls go up
-    around it before any part runs. Other platforms report their process-only isolation
-    through the serve's health response.
+    The first message names the project this worker is for, and on macOS and Linux the walls
+    go up around it before any part runs. Where there are none, the serve's health response
+    says so.
     """
     global _say_early, _unwanted, _ask
     from . import answers, built_parts
@@ -1815,7 +1822,10 @@ def _make_room(scratch):
 KEPT_PARTS = 600_000_000  # bytes in all; the biggest assembly measured takes about 80 MB
 
 # What a worker's environment may say. The rest can hold keys that are not a part's to read.
-ENVIRONMENT = re.compile(r"HOME|USER|LOGNAME|PATH|LANG|LC_\w+|TZ|TMPDIR|VIRTUAL_ENV|PYTHON(?:UTF8|UNBUFFERED|HASHSEED|IOENCODING)|\w+_NUM_THREADS|NURB_SLICER_APPLICATIONS|__CF_USER_TEXT_ENCODING")
+ENVIRONMENT = re.compile(r"HOME|USER|LOGNAME|PATH|LD_LIBRARY_PATH|LANG|LC_\w+|TZ|TMPDIR|VIRTUAL_ENV|PYTHON(?:UTF8|UNBUFFERED|HASHSEED|IOENCODING)|\w+_NUM_THREADS|NURB_SLICER_APPLICATIONS|__CF_USER_TEXT_ENCODING")
+
+# On Linux walls hold no thread that was there before them. numpy starts some as it loads, which is all that a warm worker has.
+ONE_THREAD = {"OPENBLAS_NUM_THREADS": "1"} if sys.platform == "linux" else {}
 
 
 class _Alone:
@@ -1826,7 +1836,7 @@ class _Alone:
         code = "import sys; from multiprocessing.connection import Connection; from nurb import engine_run; engine_run._worker_main(Connection(int(sys.argv[1])))"
         self.ran = subprocess.Popen(
             [sys.executable, "-P", "-c", code, str(child.fileno())], pass_fds=(child.fileno(),), stdin=subprocess.DEVNULL, cwd="/",
-            env={k: v for k, v in os.environ.items() if ENVIRONMENT.fullmatch(k)},
+            env={**{k: v for k, v in os.environ.items() if ENVIRONMENT.fullmatch(k)}, **ONE_THREAD},
         )
         self.pid, self.terminate, self.kill = self.ran.pid, self.ran.terminate, self.ran.kill
 
@@ -1874,7 +1884,7 @@ class _EngineWorker:
     def _start(self):
         context = multiprocessing.get_context("spawn")
         parent, child = context.Pipe()
-        if sys.platform == "darwin":
+        if sys.platform != "win32":
             process = _Alone(child)
         else:
             process = context.Process(target=_worker_main, args=(child,), daemon=True)
@@ -1915,7 +1925,8 @@ class _EngineWorker:
         _settings_for(room)
         if self.room is None:
             fonts = room.parent / ".fonts"
-            for folder in (fonts, pathlib.Path(f"{room}.work"), pathlib.Path(f"{room}.trials")):
+            # All of them, because Linux opens a folder that is there and not a name.
+            for folder in (room, fonts, pathlib.Path(f"{room}.work"), pathlib.Path(f"{room}.trials")):
                 _own_folder(folder)
             _make_room(room.parent)
             self.connection.send({"room": {"root": str(root), "room": str(room), "fonts": str(fonts)}})
