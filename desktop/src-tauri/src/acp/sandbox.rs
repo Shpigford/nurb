@@ -102,7 +102,8 @@ fn profile(project: &Path, engine_root: &Path) -> String {
          {private})\n\
          (allow file-read*\n\
          {readable})\n\
-         {SHUT}"
+         {}",
+        shut()
     )
 }
 
@@ -178,17 +179,37 @@ fn writable_roots(project: &Path, engine_root: &Path) -> Vec<PathBuf> {
 ///
 /// Signals go to the agent's own processes, which carry this same profile, and to nobody
 /// else's. Stopping an agent is the app's, from outside.
-const SHUT: &str = r##"(deny file-read* file-write* file-ioctl
-  (regex #"^/dev/(cu|tty)\.")
-  (regex #"^/dev/r?disk"))
-(deny file-mount file-unmount)
-(deny mach-lookup (global-name "com.apple.DiskArbitration.diskarbitrationd"))
-(deny lsopen)
-(deny appleevent-send)
-(deny mach-priv-task-port)
-(deny signal)
-(allow signal (target same-sandbox))
-"##;
+const SHUT: &str = include_str!("shut.sb");
+
+/// The paragraphs of `rules` that this macOS takes. One name it doesn't know, and
+/// sandbox-exec would start nothing at all, so no agent would ever answer.
+fn known(rules: &str) -> String {
+    let takes = |rules: &str| {
+        crate::process::command("/usr/bin/sandbox-exec")
+            .args(["-p", &format!("(version 1)\n(allow default)\n{rules}"), "/usr/bin/true"])
+            .output()
+            .is_ok_and(|out| out.status.success())
+    };
+    if takes(rules) {
+        return rules.into();
+    }
+    rules
+        .split("\n\n")
+        .filter(|rule| {
+            let known = takes(rule);
+            if !known {
+                diagnostic!("[sandbox] this macOS doesn't know: {rule}");
+            }
+            known
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn shut() -> &'static str {
+    static SHUT_HERE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    SHUT_HERE.get_or_init(|| known(SHUT))
+}
 
 /// Told to every agent, so that one asked to open something takes the way that works.
 pub(crate) const OPENS_NOTHING: &str = if cfg!(target_os = "macos") {
@@ -348,6 +369,13 @@ mod tests {
         assert!(sh(&profile, "python3 -c 'import os; a, b = os.openpty(); os.write(b, b\"x\"); os.ttyname(b)'"));
         assert!(sh(&profile, "df / > /dev/null && mount > /dev/null"));
         std::fs::remove_dir_all(&project).ok();
+    }
+
+    #[test]
+    fn a_rule_this_macos_doesnt_know_costs_that_rule_and_no_agent() {
+        assert_eq!(known(SHUT), SHUT);
+        let left = known("(deny lsopen)\n\n(deny something-from-the-future)\n\n(deny signal)\n(allow signal (target same-sandbox))");
+        assert_eq!(left, "(deny lsopen)\n\n(deny signal)\n(allow signal (target same-sandbox))");
     }
 
     #[test]
