@@ -145,6 +145,19 @@ def clean(recipe):
 # ---------------------------------------------------------------- a part nobody described
 
 
+def from_below(device, face):
+    """Whether this face is the side of a Pico without its USB port. By the drawing in its data sheet the board is "single
+    sided": its port and its chips on one side, its names on the other, and nurb mostly shows the one with the names. Then GP0
+    is at the right of VSYS as its port points up. By the maker's 3D model the port reaches 2.52 mm out of the board."""
+    if not device.get("runs", "").startswith("raspberry_pi_pico"):
+        return False
+    port = next((face.outs[p] for p, kind in face.ends.items() if kind == "port"), None)
+    if port is None or not {"GP0", "VSYS"} <= face.pins.keys():
+        return bool(face.pins) and any(device["pins"].get(p, {}).get("end") == "hole" for p in face.pins)
+    (a, b), (c, d) = face.pins["VSYS"], face.pins["GP0"]
+    return (d - b) * port[0] - (c - a) * port[1] > 0
+
+
 def short(name):
     """"Submersible pump, 3 V (4546)" as people say it."""
     return re.split(r"\s*[,(]", name)[0].strip() or name.strip()

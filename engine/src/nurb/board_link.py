@@ -26,7 +26,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import board_bench, board_copy, board_drivers, board_esp, board_finding, board_kept, board_story, board_update, board_versions, board_wifi, db, going_online, own_words, wifi_words
+from . import board_bench, board_copy, board_drivers, board_esp, board_finding, board_kept, board_story, board_update, board_versions, board_wifi, db, going_online, moving, own_words, wifi_words
 from .board_book import by_line
 from .board_drive import Drive, closed
 from .board_finding import BOARDS, OLDEST, Found, Port, Trouble, by_hand, fits, same_loader
@@ -110,6 +110,8 @@ def wants(conn, project, device=None):
             if name not in code:
                 return {**out, "blocked": f"The program {name} isn't written yet."}
             goes = consent.bundle(conn, project, name, signals)
+            if moving.drives(signals):  # not in what consent and the pretend room have: it says nothing but which code this is
+                goes["files"]["wiring.py"] += moving.new(goes["files"])
             files = {path: text.encode() for path, text in goes["files"].items()}
             wrong = _wrong(told, program, code, out["board"])
             out["code"] = {rows[one]["id"]: rows[one]["current_revision_id"] for one in programs.group(name, code)}

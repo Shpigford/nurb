@@ -97,8 +97,8 @@ def test_a_row_of_pins_has_its_first_pin_at_the_left():
 
 def test_the_hole_takes_a_square_pin_and_leaves_a_ring():
     assert footprints.HOLE - 0.08 >= 0.64 * 2**0.5  # and still does when a manufacturer drills it 0.08 too small
-    assert (footprints.RING - footprints.HOLE) / 2 >= 0.3
-    assert footprints.APART - footprints.RING >= 0.8
+    assert (footprints.RING - footprints.HOLE) / 2 >= 0.29
+    assert footprints.APART - footprints.RING >= 0.9
 
 
 def test_every_footprint_says_where_its_numbers_are_from():

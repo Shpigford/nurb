@@ -9,7 +9,7 @@ import re
 
 import numpy as np
 
-from . import board_bench, circuit
+from . import board_bench, circuit, part_face
 from .part_face import OWN, cable, short, wire_colors
 
 NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
@@ -327,7 +327,7 @@ def together(map_, n, m):
 
 def names_below(map_, called):
     """A Pico has its names on its underside only, so there the side with the names is its back."""
-    return map_.record["devices"][called].get("runs", "").startswith("raspberry_pi_pico")
+    return part_face.from_below(map_.record["devices"][called], map_.places[called].face)
 
 
 def _boards(map_, numbers):

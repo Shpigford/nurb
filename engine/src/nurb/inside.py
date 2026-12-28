@@ -112,6 +112,10 @@ class Frame:
             self.w, self.h = w, h
         else:
             self.w, self.h = self.face.w, self.face.h
+        behind = {}
+        for d, a in zip(np.round(far[normal @ self.out < -0.999], 1), area[normal @ self.out < -0.999]):
+            behind[d] = behind.get(d, 0) + a
+        self.thick = max(0.0, self.depth - float(max(behind, key=behind.get))) if behind else 0.0  # from the face to the board's other side
         self.corner = self.right * ((x0 + x1) / 2 - self.w / 2) + self.up * ((y0 + y1) / 2 + self.h / 2) + self.out * self.depth
 
     def _flat(self, t, on):
@@ -333,9 +337,8 @@ def blocked(record):
 
 
 def _port_high(f):
-    """How far a USB port's middle is over the side with the names. A Pico has its port on the other side."""
-    below = f.device.get("runs", "").startswith("raspberry_pi_pico") and any(it.get("end") == "hole" for it in f.device["pins"].values())
-    return -f.face.thick - SOCKET if below else SOCKET
+    """How far the middle of a USB port is in front of the face: behind the board where the face is the side without the port."""
+    return -f.thick - SOCKET if part_face.from_below(f.device, f.face) else SOCKET
 
 
 def _at_socket(f, pin, near):
