@@ -12,10 +12,11 @@ LETS = 1.0  # seconds a program has to notice that its sensor went silent
 SECONDS = 600
 CLAPS = (60.0, 180.0, 420.0)  # when somebody claps twice, as `week_run.Room` has it
 HEARS = 3.0  # seconds after a clap in which it has to go
-PRESSES = {"weak": [10, 200, 400]}
+PRESSES = {"weak": [10, 200, 400], "first": [10, 100]}
+WHEELS = "wheels"  # nurb's own piece that turns them. With new code its first run is slow and ends by itself, and the next press is for full speed
 FLOOR = {
     "open": "", "wall": "a wall in front of it", "behind": "a wall behind it", "hangs": "wheels that are stuck", "quiet": "a sensor that goes silent", "lies": "a sensor that always says the same",
-    "weak": "weak batteries", "edge": "the edge of a table", "cable": "the USB cable still in",
+    "weak": "weak batteries", "edge": "the edge of a table", "cable": "the USB cable still in", "first": "code it hasn't run yet",
 }
 PARTS = {"TCT40": "distance", "OLED": "shows", "Qwiic Buzzer": "beeper", "Qwiic Button": "press"}  # what the pretend board can be here, by what its maker calls it
 NOTE = "The room, the wheels and the batteries are made up. This says what the code does, not that the thing is safe. Its first try is on a stand, and then on the floor."
@@ -63,8 +64,16 @@ def plan(w, board, kind):
     buttons |= {name for name in names if name.startswith("BUTTON_")} | set(board_book.BOARDS[runs].get("presses", ()))
     hears = any("microphone" in device["name"].lower() and any((d, p) in w.net_of for p in device["pins"]) for d, device in w.devices.items())
     senses = any("distance" in chip for chip in chips.values())
-    cases = [case for case in FLOOR if senses or case not in ("quiet", "lies")]
+    cases = [case for case in FLOOR if case != "first" and (senses or case not in ("quiet", "lies"))]
     return {**kind, "room": True, "days": SECONDS / 86400, "pins": pins, "chips": chips, "motors": dict.fromkeys(drives, 0), "buttons": sorted({names[name] for name in buttons}), "presses": [10], "senses": senses, "hears": hears}, cases
+
+
+def jobs(job, cases):
+    """The job of each case. All but the first run are as after it, when nothing is slow any more."""
+    if WHEELS in job["files"]:
+        cases = [*cases, "first"]
+    new = {**job["files"], "wiring": job["files"].get("wiring", "") + 'NEW = b"new!"\n'}
+    return [{**job, "case": case, "presses": PRESSES.get(case, job["presses"]), **({"files": new} if case == "first" else {})} for case in cases]
 
 
 def clean(said, job, need, number):
@@ -73,7 +82,7 @@ def clean(said, job, need, number):
     boots = [number(at, SECONDS + 60) for at in said["boots"]]
     need(boots[0] == 0 and boots == sorted(boots))
     maybe = lambda key, most: None if said.get(key) is None else number(said[key], most)  # noqa: E731
-    return {"boots": boots, "presses": job["presses"], "senses": job["senses"], "hears": job["hears"], "quiet": maybe("quiet", SECONDS + 60), "fell": maybe("fell", SECONDS), "met": maybe("met", 1000),
+    return {"boots": boots, "presses": job["presses"], "senses": job["senses"], "hears": job["hears"], "quiet": maybe("quiet", SECONDS + 60), "fell": maybe("fell", SECONDS), "slow": maybe("slow", 1), "met": maybe("met", 1000),
             **{key: number(said.get(key), 1e4) for key in ("top", "moved", "backed", "pushed", "into")}}
 
 
@@ -162,6 +171,9 @@ def tell(ran, most):
             said.append(f"It drove {room['backed']:.1f} m backward, where nothing on it sees.")
     if "hangs" in by and (pushed := max((motor["total"] for motor in by["hangs"]["motors"].values()), default=0)):
         said.append(f"With wheels that are stuck, its motors turned for {_seconds(pushed)} of the ten minutes.")
+    if "first" in by and (runs := [run for motor in by["first"]["motors"].values() for run in motor["runs"] if run[0] < PRESSES["first"][1]]):
+        room, over = by["first"]["room"], max(at + long for at, long in runs) - min(at for at, _ in runs)
+        said.append(f"With code it hasn't run yet, its first run was over after {_seconds(over)}, with {round(100 * min(1, room['slow']))} % of its power. After the next press it had {round(100 * min(1, room['top']))} %.")
     if by.get("edge", {}).get("room", {}).get("fell") is not None:
         said.append("On a table it drove off the edge. It is for the floor.")
     if not_done:
