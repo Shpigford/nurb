@@ -154,6 +154,15 @@ def _cable_to_sockets():
     )
 
 
+def _cable_to_pins():
+    return component(
+        "Cable with four pins, SparkFun Qwiic PRT-17912",
+        pins={**{f"{c} plug": pad(end="qt") for c in COLORS.values()}, **{c: pad(end="pin") for c in COLORS.values()}},
+        same=[(f"{c} plug", c) for c in COLORS.values()],
+        sources=[("A plug at one end, four single pins at the other, 150 mm", "https://www.sparkfun.com/flexible-qwiic-cable-breadboard-jumper-4-pin.html", "female Qwiic JST connector on one end and a breadboard hookup pigtail on the other")],
+    )
+
+
 def _charger():
     return component(
         "USB charger, 2.4 A or more, and a micro USB data cable", pins={"USB": supply(5.0, gives=2400, end="usb-micro"), "GND": ground(end="usb-micro")}, sources=[("5 V, 2.4 A or more", "printed on the charger")],
@@ -356,6 +365,20 @@ def _door():
         sources=[("When it closes", link, "When the magnet pieces come within 20mm of each other, they complete the circuit")],
         face={"name": "Door switch", "size": [34, 14], "color": "white", "corner": 1.5, "thick": 6.5, "pieces": [
             {"piece": "lead", "names": ["A", "B"], "at": [0, 7], "side": "left"}, {"piece": "word", "at": [18, 8.4], "says": "Door switch", "high": 2.6}], "guessed": ["how wide each half is"]},
+    )
+
+
+def _microphone():
+    """It has the small plug and speaks another language than the others on it, so it never goes on their cable."""
+    link = "https://learn.adafruit.com/adafruit-pdm-microphone-breakout/pinouts"
+    return component(
+        "Microphone, Adafruit PDM Mic with the small plug (4346)",
+        pins={"VDD": need(3.3, takes=0.6, end="qt"), "GND": ground(end="qt"), "DAT": io(3.3, end="qt"), "CLK": io(3.3, end="qt")},
+        sources=[("What it runs on", link, "The chip supports 1.8-3.3V"), ("What it draws", "https://www.adafruit.com/product/4346", "Current draw: 0.6mA"), ("Its two signals", link, "PDM clock in, 1 - 3 MHz square wave required"),
+                 ("Its size, its holes and where the plug is", "https://github.com/adafruit/Adafruit_CAD_Parts/tree/main/4346%20PDM%20Mic%20Breakout")],
+        face={"name": "Microphone", "size": [14, 14], "color": "black", "corner": 2.5, "pieces": [
+            {"piece": "hole", "at": [[2.54, 2.54], [11.43, 2.54]], "across": 2.5}, {"piece": "chip", "at": [5.7, 3.9], "size": [2.7, 3.7]},
+            {"piece": "plug", "at": [4, 8.6], "size": [6, 5], "names": ["GND", "VDD", "DAT", "CLK"], "printed": False}]},
     )
 
 
@@ -567,6 +590,47 @@ TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, 
 OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Lights": {"box": 1.6}}
 
 
+def _standing(recipe, w, h):
+    """What stands out of a board: the piece, its (left, right, top, bottom) on the face, and how far out."""
+    tall = {**TALL, **OTHER.get(recipe.get("name"), {})}
+    for it in recipe["pieces"]:
+        high = it.get("high", tall.get(it["piece"], 0)) if it["piece"] == "box" else tall.get(it["piece"], 0)
+        if not high:
+            continue
+        if it["piece"] == "round":
+            (x, y), r = it["at"], it["across"] / 2
+            yield it, (x - r, x + r, y - r, y + r), high
+            continue
+        if it["piece"] == "pins":
+            (x, y), (_, y1) = it["from"], it["to"]
+            x, y, across, down = x - 1.27, y - 1.27, 2.54, y1 - y + 2.54
+        else:
+            (x, y), (across, down) = it["at"], it["size"]
+        x0, x1, y0, y1 = max(0, x), min(w, x + across), max(0, y), min(h, y + down)
+        if x1 - x0 >= 0.2 and y1 - y0 >= 0.2:
+            yield it, (x0, x1, y0, y1), high
+
+
+def measures(name):
+    """Where everything is on `true_shape(known(name))`, in words, so nobody builds a part only to measure it. None without a face."""
+    record = known(name).record
+    if "face" not in record:
+        return None
+    face, recipe = part_face.of(record), record["face"]
+    w, h, thick = face.w, face.h, face.thick
+    num = lambda v: f"{round(v, 1) + 0:g}"  # noqa: E731
+    spot = lambda x, y: f"({num(x - w / 2)}, {num(h / 2 - y)})"  # noqa: E731
+    said, top = [], thick
+    for it in recipe["pieces"]:
+        if it["piece"] == "hole":
+            said.append(f"holes of {num(it['across'])} at {', '.join(spot(*p) for p in it['at'])}")
+    for it, (x0, x1, y0, y1), high in _standing(recipe, w, h):
+        top = max(top, thick + high)
+        big = f"{num(x1 - x0)} across" if it["piece"] == "round" else f"{num(x1 - x0)} x {num(y1 - y0)}"
+        said.append(f"{it['piece']} at {spot((x0 + x1) / 2, (y0 + y1) / 2)}, {big}, up to Z {num(thick + high)}")
+    return f"`true_shape(known(\"{name}\"))`, in mm from its middle, its back at Z 0: {num(w)} x {num(h)} x {num(top)}, the board itself {num(thick)}" + "".join(f"; {one}" for one in said) + "."
+
+
 def true_shape(kind):
     from build123d import Box, Cylinder, Polyline, Pos, RectangleRounded, extrude, make_face
 
@@ -588,23 +652,12 @@ def true_shape(kind):
             for x, y in piece["at"]:
                 solid -= at(x, y) * Cylinder(piece["across"] / 2, 3 * thick)
     stands = []
-    tall = {**TALL, **OTHER.get(recipe.get("name"), {})}
-    for it in recipe["pieces"]:
-        high = it.get("high", tall.get(it["piece"], 0)) if it["piece"] in ("box",) else tall.get(it["piece"], 0)
-        if not high:
-            continue
+    for it, (x0, x1, y0, y1), high in _standing(recipe, w, h):
+        middle = at((x0 + x1) / 2, (y0 + y1) / 2, thick + high / 2)
         if it["piece"] == "round":
-            body, color = at(*it["at"], thick + high / 2) * Cylinder(it["across"] / 2, high), {"lens": "#1a1d21", "mesh": "#c9ced4"}.get(it.get("kind"), part_face.BODIES[it.get("color", "black")])
+            body, color = middle * Cylinder(it["across"] / 2, high), {"lens": "#1a1d21", "mesh": "#c9ced4"}.get(it.get("kind"), part_face.BODIES[it.get("color", "black")])
         else:
-            if it["piece"] == "pins":
-                (x, y), (_, y1) = it["from"], it["to"]
-                x, y, across, down = x - 1.27, y - 1.27, 2.54, y1 - y + 2.54
-            else:
-                (x, y), (across, down) = it["at"], it["size"]
-            x0, x1, y0, y1 = max(0, x), min(w, x + across), max(0, y), min(h, y + down)
-            if x1 - x0 < 0.2 or y1 - y0 < 0.2:
-                continue
-            body = at((x0 + x1) / 2, (y0 + y1) / 2, thick + high / 2) * Box(x1 - x0, y1 - y0, high)
+            body = middle * Box(x1 - x0, y1 - y0, high)
             color = {"screen": "#0b0d10", "pins": "#15181c", "usb": "#c2c8cf", "plug": "#f1efe8", "terminal": part_face.TERMINALS.get(it.get("color", "green"))}.get(it["piece"]) or part_face.BODIES[it.get("color", "black")]
         solid += body
         stands.append((color, body))

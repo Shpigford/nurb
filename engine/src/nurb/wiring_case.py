@@ -145,17 +145,24 @@ class _Case:
         near = _span([m for i in {self.boards, hold, *shuts, *([through] if through else [])} for m in self.meshes(i)])
         hang = {f"{i} hangs": cut for i in self.blocks if through and self.cable(i) and (cut := _near(self.meshes(i), near, 30))}
         steps = [self.step([hold], f"Take {self.name(hold)}, its open side towards you.", way), self.step([self.boards], f"Put {what} into {self.name(hold)}.", way, looks=hang if through not in shuts else {}, **out)]
-        # What else lies in the box has to be in it before it closes.
+        # What else lies in the box has to be in it before it closes, the deepest first, also what looks out of it and only comes in from the open side.
         low, high = near
         tucked = [i for i in self.blocks if i not in line and self.device(i) and not self.cable(i) and (self.span(i)[0] > low - 1).all() and (self.span(i)[1] < high + 1).all()]
-        steps += [self.step([i], f"Put {self.name(i)} into {self.name(hold)}.", way) for i in tucked]
+        behind = [i for i in self.blocks if i not in (hold, through, self.boards, *shuts, *tucked) and (self.printed(i) or self.device(i) and not self.cable(i)) and self.inside(i, hold) > 0.5 and self.blocked(i, hold, -way)]
+        early = 0
+        if behind:
+            tucked = sorted([*tucked, *behind], key=lambda i: float(self.span(i).mean(axis=0) @ way))
+            early = max((n for n, i in enumerate(tucked, 1) if self.blocked(i, self.boards, way)), default=0)  # what the boards cover goes in before them
+        boards = steps.pop()
+        put = [self.step([i], f"Put {self.name(i)} into {self.name(hold)}.", way) for i in tucked]
+        steps += [*put[:early], boards, *put[early:]]
         self.port(hold, shuts, [i for i in line if i != self.boards], way, near)
         self.table.lies = [tube for tube in self.table.lies if ((at := tube[1].vertices[:24].mean(axis=0)) > near[0] - 2).all() and (at < near[1] + 2).all()]
         steps[-1]["then"] = [*steps[-1].get("then", []), *self.table.lies]  # from here on the wires are seen, all of them in their places
         kept = "Its wires stay on." if not hang and through is None else ""
         port = f"The end with its USB socket goes to the opening for the plug." if self.power and self.power["inside"] is None else ""
-        if words := " ".join(filter(None, [steps[1].get("more", ""), port if len(self.blocks[self.boards]["leaves"]) == 1 else "", kept])):
-            steps[1]["more"] = words
+        if words := " ".join(filter(None, [boards.get("more", ""), port if len(self.blocks[self.boards]["leaves"]) == 1 else "", kept])):
+            boards["more"] = words
         # A look straight in, to hold beside the real one, where the wires lie on the open side.
         front = [float(mesh.vertices.mean(axis=0) @ way) for _, mesh in self.table.lies]
         look_in = []
@@ -349,6 +356,12 @@ class _Case:
         up, down = _in_the_way({i: self.blocks[i] for i in (self.boards, hold)}, [np.eye(3)[axis]])
         caught = up[self.boards, hold], down[self.boards, hold]
         return None if min(caught) > 0.01 or max(caught) < 0.02 else 1.0 if caught[0] < caught[1] else -1.0
+
+    def blocked(self, i, j, way):
+        """Does j stand in i's way when it moves this way?"""
+        from .instructions import _in_the_way
+
+        return _in_the_way({k: self.blocks[k] for k in (i, j)}, [way])[0][i, j] > 0.02
 
     # ---- what stands round it
 
