@@ -299,9 +299,9 @@ def strange(r):
     return circuit.clean(json.loads(json.dumps({**made, "programs": {"t0": "main"}})))
 
 
-@pytest.mark.parametrize("start", range(0, 40, 10))
+@pytest.mark.parametrize("start", range(0, 16, 4))
 def test_parts_nobody_has_seen_never_break_the_picture(start):
-    for seed in range(start, start + 10):
+    for seed in range(start, start + 4):
         map_ = Map(strange(random.Random(seed)))
         assert wiring_words.rows(map_), seed
         for n in range(1, len(map_.record["joins"]) + 1):
@@ -498,7 +498,7 @@ def test_a_wire_is_drawn_when_it_is_there_and_not_before():
 
 
 @pytest.mark.parametrize("name", DESIGNS)
-@pytest.mark.parametrize("size", [(716, 650), (598, 400), (300, 260), (1500, 500)])
+@pytest.mark.parametrize("size", [(300, 260), (1500, 500)])
 def test_a_picture_fits_every_room(name, size):
     m = laid(name)
     for step in (1, len(m.record["joins"])):

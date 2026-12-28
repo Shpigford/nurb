@@ -3,7 +3,6 @@ import os
 import shutil
 import sys
 import tempfile
-import zlib
 
 import pytest
 
@@ -14,18 +13,14 @@ if os.name == "nt":
 
 
 def pytest_collection_modifyitems(config, items):
-    """NURB_TEST_SHARD=i/n keeps only this runner's share of the suite, so CI can split it
-    across parallel jobs. A hash of the test id rather than a file split, because a few
-    files hold most of the time."""
-    shard = os.environ.get("NURB_TEST_SHARD")
-    if not shard:
-        return
-    i, n = map(int, shard.split("/"))
-    keep, drop = [], []
-    for item in items:
-        (keep if zlib.crc32(item.nodeid.encode()) % n == i else drop).append(item)
-    config.hook.pytest_deselected(items=drop)
-    items[:] = keep
+    """NURB_TEST_SHARD=i/n keeps one machine's share of the suite (tests/shares.py)."""
+    if shard := os.environ.get("NURB_TEST_SHARD"):
+        import shares
+
+        keep = shares.mine(items, shard)
+        left = set(map(id, keep))
+        config.hook.pytest_deselected(items=[item for item in items if id(item) not in left])
+        items[:] = keep
 
 
 def pytest_configure(config):

@@ -1,0 +1,57 @@
+"""Which tests each of GitHub's machines runs, so that all of them are done at about the same time.
+
+NURB_TEST_SHARD=i/n keeps one share. It goes by `times.json`, what each file and each slow test took the last time somebody wrote it
+down (.github/scripts/test_times.py), and longest first. Nothing breaks when that is old, the shares only get uneven."""
+
+import collections
+import json
+import pathlib
+import sys
+
+FILE = pathlib.Path(__file__).with_name("times.json")
+NEW = 0.5  # seconds for a test nobody has measured
+
+# Drawing and arithmetic, with nothing of the system in it: the same on Windows, which GitHub's machines are slow at, so there only
+# `uv run pytest` runs these. Whatever starts a program, writes a file somebody keeps, holds a wall or talks to a board runs on both,
+# and so does every new file until somebody puts it here.
+SAME_ON_WINDOWS = {f"test_{name}.py" for name in """
+    bearings bending board_files board_kicad board_listen board_makers board_story board_traces cable_channel_fit callouts can_do chains
+    chamfer_errors circuit clashes clearance cnc compartments contacts convexity crown cutter designs facing feet fit_history footprints
+    gears glue going_online grille grip grip_lid gridfinity hinges holes in_place_motion inplace inside instructions joints known_parts
+    lamps laser looks magnets making motion_clearance mounts moving needed next_steps notch_fit object_fit opening_diagrams ordered orient
+    orings own_board own_words pegboards pico_example pico_plant pieces pocket polish_report print_together probe qr reach reading
+    ready_online ready_parts ready_plant reduce robot_example robot_stand rooms sdf seat sheets show_with side_nut snaps soldering
+    span_memo springs stand_in_motion standing starters step_tools text threads ties tower units views week_network wheels_in_a_room wifi_words
+    wiring_picture
+""".split()}
+
+# The first machine alone builds the page that the engine serves.
+FIRST = "test_serve_read_only.py"
+
+
+def of(item):
+    return item.nodeid.split("::")[0].rsplit("/", 1)[-1]
+
+
+def split(items, n, times):
+    """`items` as n lists. Those with the same `xdist_group` stay together, because what they share takes longest to make."""
+    slow, files = times.get("tests", {}), times.get("files", {})
+    units = collections.defaultdict(list)
+    for item in items:
+        group = item.get_closest_marker("xdist_group")
+        units[f"@{group.args[0]}" if group else item.nodeid].append(item)
+    takes = lambda item: slow.get(item.nodeid.removeprefix("tests/"), files.get(of(item), NEW))  # noqa: E731
+    shares, full = [[] for _ in range(n)], [0.0] * n
+    for name, unit in sorted(units.items(), key=lambda u: (of(u[1][0]) != FIRST, -sum(map(takes, u[1])), u[0])):
+        i = 0 if of(unit[0]) == FIRST else full.index(min(full))
+        shares[i] += unit
+        full[i] += sum(map(takes, unit))
+    return shares
+
+
+def mine(items, shard):
+    i, n = map(int, shard.split("/"))
+    if sys.platform == "win32":
+        items = [item for item in items if of(item) not in SAME_ON_WINDOWS]
+    times = json.loads(FILE.read_text("utf-8")) if FILE.exists() else {}
+    return split(items, n, times.get(sys.platform, times.get("linux", {})))[i]

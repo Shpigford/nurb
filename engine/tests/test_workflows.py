@@ -3,9 +3,11 @@
 import re
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import pytest
+import shares
 
 ROOT = Path(__file__).parents[2]
 WORKFLOWS = sorted((ROOT / ".github/workflows").glob("*.yml"))
@@ -42,3 +44,17 @@ def test_quick_tests_follow_the_change():
     assert "tests/test_can_do.py" in picked, "a new guide needs a place on the list of what nurb can do"
     assert {"tests/test_typed_size.py", "tests/test_gears.py", "tests/test_version.py"} <= set(picked)
     assert len(picked) < 14
+
+
+def test_every_test_runs_on_one_machine():
+    """However many machines there are: none is left out, none runs twice, and what shares an expensive setup stays together."""
+    mark = lambda name: types.SimpleNamespace(args=[name])  # noqa: E731
+    items = [types.SimpleNamespace(nodeid=f"tests/test_{file}.py::test_{n}", get_closest_marker=lambda _, file=file: mark(file) if file == "shop" else None) for file in ("serve_read_only", "shop", "gears", "new") for n in range(40)]
+    times = {"files": {"test_gears.py": 2.0}, "tests": {"test_gears.py::test_3": 30.0}}
+    parts = shares.split(items, 7, times)
+    names = [item.nodeid for part in parts for item in part]
+    assert sorted(names) == sorted(item.nodeid for item in items)
+    assert [n for n, part in enumerate(parts) if any("serve_read_only" in item.nodeid for item in part)] == [0]
+    assert sum(any("shop" in item.nodeid for item in part) for part in parts) == 1
+    here = {path.name for path in Path(__file__).parent.glob("test_*.py")}
+    assert shares.SAME_ON_WINDOWS <= here, "a file that is gone or has another name"

@@ -11,6 +11,7 @@ from test_board_link import Table
 
 from nurb import board_finding, board_link, board_wire, db, engine_run, folder, mcp_server, serve
 
+pytestmark = pytest.mark.xdist_group("board_routes")  # one process, because `built` takes long to make
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 
 
