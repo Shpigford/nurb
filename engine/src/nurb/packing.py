@@ -24,6 +24,7 @@ from . import (
     making,
     og,
     plain,
+    private_line,
     programs,
     project_files,
     project_pages,
@@ -429,8 +430,9 @@ def offer(conn, ask, host, part_id, packed, project, after):
         db.end_press(conn, part_id, host)
         raise No(410, {"code": "gone", "error": "This was called off on another computer."})
     by = {published.fingerprint(data): data for data in packed.files.values()}
-    for sha256 in told["missing"]:
-        _asked(ask, "PUT", f"/projects/{project}/files/{sha256}", by[sha256])
+    # A wired project has more than forty files, and each takes the site most of a second.
+    with engine_run.store_released():
+        private_line.together(lambda sha256: _asked(ask, "PUT", f"/projects/{project}/files/{sha256}", by[sha256]), told["missing"])
     return {**told, "missing": []}
 
 

@@ -46,13 +46,23 @@ def _get(host, url, most):
             data = answer.read(most + 1)
     except urllib.error.HTTPError as why:
         if why.code in (404, 410):
-            raise private_line.No(GONE, "gone") from None
+            # A link from before projects has no project behind it, and only this answer says so.
+            raise private_line.No(GONE, "unknown" if why.code == 404 and _says(why) == "unknown" else "gone") from None
         raise private_line.No("nurb.app can’t show this right now. Try again in a few minutes.", "other") from None
     except OSError:
         raise private_line.No(OFFLINE, "offline") from None
     if len(data) > most:
         raise private_line.No(BROKEN, "big")
     return data
+
+
+def _says(why):
+    """The code of the site's no, or None."""
+    try:
+        said = json.loads(why.read(published.MB))
+    except (OSError, ValueError):
+        return None
+    return said.get("code") if isinstance(said, dict) else None
 
 
 def _ask(host, path):

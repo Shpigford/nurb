@@ -31,6 +31,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 ASKED = "NURB_PRIVATE_LINE"  # set by an app that holds the other end
 MARK = "\x1enurb"  # begins each answer, so the app keeps it out of the log
@@ -59,6 +60,22 @@ def ask(method, path, body=None, key=None):
     and `key` goes along as the Idempotency-Key. OSError when no answer came: nobody knows then what happened."""
     line, back = _asking.on
     return line._ask(back, method, path, body, key)
+
+
+def together(work, each):
+    """`work` done with every one of `each`, a few at a time, all for the request that this thread runs. The first error ends it,
+    once what is on its way has come back."""
+    on = getattr(_asking, "on", None)
+
+    def one(it):
+        _asking.on = on
+        return work(it)
+
+    pool = ThreadPoolExecutor(4)
+    try:
+        return list(pool.map(one, each))
+    finally:
+        pool.shutdown(cancel_futures=True)
 
 
 def take():
