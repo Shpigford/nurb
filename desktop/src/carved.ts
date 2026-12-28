@@ -1,5 +1,5 @@
-// The picture somebody has until they choose one: the first letter of their name, cut out of wood. For the app's own
-// window, which can't take anything of the app's page, and for Settings.
+// The picture somebody has until they choose one: the first letter of their name, cut out of wood. For nurb's modal,
+// which can't take anything of the app's page, and for Settings.
 export const FRONT = "#cfa56d";
 export const EDGE = "#8d683c";
 export const CARVED = { "text-anchor": "middle", "font-size": 27, "font-weight": 700, "stroke-width": 1, "stroke-linejoin": "round" } as const;

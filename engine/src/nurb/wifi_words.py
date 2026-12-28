@@ -1,4 +1,4 @@
-"""What the app's own window says when a thing somebody made goes on their Wi-Fi, one screen for each case.
+"""What nurb's modal says when a thing somebody made goes on their Wi-Fi, one screen for each case.
 
 Only what a board can know is said as known. CircuitPython tells three things apart: a password that was refused, a name it
 doesn't hear, and anything else, without a reason. A network that only works at 5 GHz looks like one that isn't there, so
@@ -28,7 +28,7 @@ def called(title):
 
 
 def pictured(device):
-    """The board as a picture for the window, or None for one that nurb can't draw as it looks."""
+    """The board as a picture for the modal, or None for one that nurb can't draw as it looks."""
     from . import needed
 
     if "face" not in device:
