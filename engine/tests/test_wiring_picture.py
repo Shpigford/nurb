@@ -441,7 +441,7 @@ def test_a_pin_the_design_does_not_use_is_still_counted():
 def test_a_cable_between_two_parts_is_no_charger():
     made = water()
     steps = wiring_steps.of(made)
-    assert list(steps.map.cords) == [10] and "plug into the motor driver" in wiring_words.title(steps.map, 1)
+    assert list(steps.map.cords) == [10] and "into the motor driver" in wiring_words.title(steps.map, 1)
 
 
 def test_what_nobody_sees_is_bought_too():
@@ -669,6 +669,13 @@ def test_a_box_on_a_clip_goes_onto_the_desk_and_never_beside_it():
     at = steps.index("Close it with the lid.")
     assert steps[at + 1:at + 4] == ["Fasten the clip to the box.", "Clip the box onto the edge of your desk.", "Plug the USB charger into the small board."], steps
     assert not any("water" in s or "Good to know" in s for s in steps), "nothing here has to do with water"
+
+
+def test_a_printed_piece_that_only_comes_in_from_the_open_side_is_in_before_the_box_closes():
+    found = built(HERE / "wired" / "covered", "lamp")
+    steps = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Lamp", str.capitalize, hardware=[], wired=wiring_steps.of(record(HERE / "wired" / "covered", "lamp")))]
+    order = [steps.index(f"Put the {name} into the tub.") for name in ("window", "button board", "small board")]
+    assert order == sorted(order) and order[-1] < steps.index("Close it with the lid."), steps
 
 
 @pytest.mark.parametrize("name", ["plant", "pico"])

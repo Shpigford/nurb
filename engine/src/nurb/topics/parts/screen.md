@@ -1,4 +1,4 @@
-place: 13
+place: 14
 covers: a small screen for a few words or one big number
 
 ## A small screen

@@ -5,6 +5,7 @@ the tool's own files and a stale copy would teach the wrong rules after an upgra
 """
 
 import pathlib
+import re
 
 from . import __version__, circuit
 
@@ -198,11 +199,18 @@ def parts():
 
 
 def _parts_text(names):
+    from . import known_parts
+
     known = parts()
     wanted = list(dict.fromkeys(name.strip() for name in names.split(",") if name.strip()))
     if not wanted or (lost := [name for name in wanted if name not in known]):
         raise LookupError(f"There is no page for {', '.join(lost) if wanted else 'that'}. The parts are: {', '.join(known)}.")
-    return "\n\n".join([f"# nurb {__version__} guide: {PARTS}", *(known[name][1] for name in wanted)])
+    pages = []
+    for name in wanted:
+        body = known[name][1]
+        sizes = [known_parts.measures(one) for one in dict.fromkeys(re.findall(r'known\("(\w+)"', body)) if one == name or one not in known]
+        pages += [body, *filter(None, sizes)]
+    return "\n\n".join([f"# nurb {__version__} guide: {PARTS}", *pages])
 
 
 def topic_text(slug):

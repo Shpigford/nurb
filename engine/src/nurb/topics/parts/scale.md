@@ -1,4 +1,4 @@
-place: 21
+place: 22
 covers: how heavy something is, up to 1, 5, 10 or 20 kg
 
 ## A scale
