@@ -22,7 +22,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import board_bench, board_copy, board_esp, board_finding, board_kept, board_story, board_update, db, own_words
+from . import board_bench, board_copy, board_drivers, board_esp, board_finding, board_kept, board_story, board_update, db, own_words
 from .board_book import by_line
 from .board_drive import Drive, closed
 from .board_finding import BOARDS, OLDEST, Found, Trouble, by_hand, fits, same_loader
@@ -79,7 +79,7 @@ def wants(conn, project, device=None):
                 continue
             name, signals = program["code"], program["signals"]
             code = {row["name"]: row["source"] for row in db.programs_of(conn, project) if row["source"] is not None}
-            out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}}
+            out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}, "drivers": []}
             if on_a_line(out["board"]):
                 # Somebody has to find it among other things on the desk, so nurb says what it looks like.
                 _, record = _circuit(conn, project)
@@ -91,7 +91,7 @@ def wants(conn, project, device=None):
             # The keyboard is a question for the person, and consent asks it. A maker's page that says something else today is for
             # who designs it: the wires on the desk are the same as yesterday.
             wrong = [f for f in (*told["findings"], *programs.check(name, code, signals, out["board"])) if f["severity"] == "fail" and f["rule"] not in ("acts_as_keyboard", "not_in_source")]
-            out |= {"rev": board_copy.revision(files), "hash": goes["hash"], "files": files}
+            out |= {"rev": board_copy.revision(files), "hash": goes["hash"], "files": files, "drivers": goes["drivers"]}
             if goes["ask"] == "which":
                 # Not a yes or a no: the chat settles it, so nothing goes on until then.
                 return {**out, "blocked": consent.WHICH.format(name)}
@@ -683,6 +683,7 @@ class Desk:
             if by != "person" and project not in _known().get(board.uid, {"projects": []})["projects"]:
                 raise Trouble("press", f"This is the first time for this {name}, so a person presses the button in nurb.")
             backup, heard = self._backup(name), _Heard()
+            self._drivers(self._goes(project, device), board, say)  # before anything on the board is touched
             if board.mode != "python" or not board.version or board.version < OLDEST:
                 if by != "person":
                     raise Trouble("old", f"The {name} needs a newer CircuitPython first, and a person presses the button for that.")
@@ -711,6 +712,14 @@ class Desk:
                 self._tell_story(board.uid, list(heard.lines))
         return {"rev": rev, "copy": _copy(backup), "stopped": plain(heard.trouble, name) if heard.trouble else None}
 
+    def _drivers(self, program, board, say):
+        """{path: bytes} of the drivers this program needs, for the CircuitPython this board has or is about to get."""
+        if not (names := board_drivers.needed(program["drivers"], board.board)):
+            return {}
+        say("Getting the drivers")
+        now = board.version if board.mode == "python" and board.version and board.version >= OLDEST else BOARDS[program["board"]]["python"]["version"]
+        return board_drivers.files(names, now[0], db.home() / "board-files")
+
     def _goes(self, project, device):
         """What `wants` says, when all of it may go on a board right now."""
         with self.read() as conn:
@@ -724,10 +733,10 @@ class Desk:
         return program
 
     def _put(self, board, program, kind, backup, say, heard):
-        name = board_finding.called(kind)
+        name, drivers = board_finding.called(kind), self._drivers(program, board, say)
         if board is self.met:
             try:
-                wire, rev, _ = board_copy.put(self.wire, Files(self.wire, kind), program["files"], program["name"], kind, board.uid, backup, self._restarted, say, heard.feed)
+                wire, rev, _ = board_copy.put(self.wire, Files(self.wire, kind), program["files"], program["name"], kind, board.uid, backup, self._restarted, say, heard.feed, drivers)
                 return wire, rev
             except Trouble as wrong:
                 if wrong.why == "gone":
@@ -741,7 +750,7 @@ class Desk:
             wire = None
             try:
                 wire = self.wire_to(board.port)
-                wire, rev, _ = board_copy.put(wire, Drive(board.drive), program["files"], program["name"], kind, board.uid, backup, self._again(board.uid), say, heard.feed)
+                wire, rev, _ = board_copy.put(wire, Drive(board.drive), program["files"], program["name"], kind, board.uid, backup, self._again(board.uid), say, heard.feed, drivers)
                 return wire, rev
             except Trouble as wrong:
                 if wire:
