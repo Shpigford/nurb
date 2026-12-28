@@ -58,6 +58,7 @@ import StageTools, { type Tool } from "./StageTools"
 import { stageOnTop } from "./stageOnTop"
 import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
+import LookedUp from "./LookedUp"
 import ThingsNeeded from "./ThingsNeeded"
 import { useInside } from "./useInside"
 import {
@@ -621,7 +622,9 @@ export default function PartView({
   // No shape yet, and somebody is on it: the stage is a bed, with the agent's sketch once there is one.
   const drawing = !!part && !viewing && !glbUrl && !!(designer || sketch) && !project?.needs_approval
   // What the thing takes stands there until its first outline or shape.
-  const needed = !glbUrl && !sketch && !viewing && !project?.needs_approval ? part?.needed : undefined
+  const bare = !glbUrl && !sketch && !viewing && !project?.needs_approval
+  const needed = bare ? part?.needed : undefined
+  const lookedUp = bare ? part?.looked_up : undefined
   const doing = glbUrl
     ? undefined
     : !noDesign || project?.spec
@@ -2211,6 +2214,8 @@ export default function PartView({
         >
         {needed ? (
           <ThingsNeeded needed={needed} />
+        ) : lookedUp ? (
+          <LookedUp found={lookedUp} />
         ) : glbUrl || drawing ? (
           // The whole window, under the header and the panels, so a panel that folds away
           // uncovers the part instead of resizing it.
@@ -2494,7 +2499,7 @@ export default function PartView({
             </StageNotice>
           ) : null}
         </div>
-        {drawing && !needed ? (
+        {drawing && !needed && !lookedUp ? (
           <p className="pointer-events-none absolute inset-x-6 bottom-8 z-10 text-center text-[14px] leading-[20px] text-balance text-on-stage-muted">
             {!sketch
               ? "A rough sketch shows up here first. The real part can take several minutes."

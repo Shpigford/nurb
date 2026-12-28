@@ -25,12 +25,14 @@ from datetime import datetime
 from . import board_bench, board_copy, board_drivers, board_esp, board_finding, board_kept, board_story, board_update, db, own_words
 from .board_book import by_line
 from .board_drive import Drive, closed
-from .board_finding import BOARDS, OLDEST, Found, Trouble, by_hand, fits, same_loader
+from .board_finding import BOARDS, OLDEST, Found, Port, Trouble, by_hand, fits, same_loader
 from .board_listen import Listener, plain
+from .board_press import JTAG, LOADERS, Press, by_press
 from .board_serial import Files
 from .board_which import Which, on_a_line, still
 from .platform_support import patiently
 
+PRESSES = False  # the page can't show which buttons to press yet
 LEASE = 30
 HOLDS = 600  # seconds longer for a board that somebody showed with its cable: letting go of it means that they do it again
 PATIENT = 15  # seconds until "no board" also says what to try
@@ -38,6 +40,7 @@ LINES = 500
 REST = 20  # seconds after the last test until the program on the board runs again
 UNPLUGS = 60  # and after a servo was let go: the program would turn it, so the cable can come out first
 HEARS = 12  # seconds: a program says something every ten
+STARTS = 25  # seconds until a board with new software shows its drive
 SENT = {}  # project id -> the state as it was last sent to the pages
 
 NOT_BY_NURB = "The {} needs CircuitPython first, and nurb can't put that on it yet. Its maker's website says how."
@@ -65,6 +68,15 @@ def _remember(uid, project, rev):
     scratch = _file().with_name("boards.json.tmp")
     scratch.write_text(json.dumps(known), encoding="utf-8")
     patiently(lambda: os.replace(scratch, _file()))
+
+
+def _pressed(kind):
+    return PRESSES and by_press(kind)
+
+
+def _ready(board):
+    """Whether it has a CircuitPython that nurb's programs run on."""
+    return board.mode == "python" and board.version is not None and board.version >= OLDEST
 
 
 def wants(conn, project, device=None):
@@ -192,7 +204,9 @@ class Desk:
         self.found, self.wire, self.on, self.heard = [], None, None, _Heard()
         self.has = {}  # board number -> the version of nurb's on it, as `board_copy.running` says it, or the Trouble with its drive
         self.ports = ports or (lambda: board_finding.ports())
+        self.left = False  # nobody is at the buttons any more
         self.which = Which()
+        self.newcomer = False  # a port is there that a board with nothing of ours on it can have
         self.met = None  # the board behind a USB chip that somebody showed and said yes to, as Found
         self.met_has = None, False  # what `has` and `theirs` are for it. It was asked once, because asking stops its program
         self.job = None  # {"project", "step", "press"} while nurb works on the board
@@ -243,7 +257,7 @@ class Desk:
         with self.lock:
             job, found, has, last = self.job, self.found, self.has, self.last.get(project)
         if job:
-            busy = {"state": "working", "says": job["step"], **({"press": job["press"]} if job["press"] else {}), **({"progress": job["progress"]} if job["progress"] is not None else {})}
+            busy = {"state": "working", "says": job["step"], **({"press": job["press"]} if job["press"] else {}), **({"progress": job["progress"]} if job["progress"] is not None else {}), **({"buttons": job["buttons"]} if job.get("buttons") else {})}
             return busy if job["project"] == project else {"state": "busy", "says": "nurb is working on a board for another project."}
         mine = [f for f in found if fits(program["board"], f.board) or same_loader(program["board"], f)]
         if on_a_line(program["board"]) and self.met is None and (asks := self.which.told()):
@@ -254,6 +268,9 @@ class Desk:
             extra["tried"] = tried[1]
         if (holds := self.holds) and holds[0] == project and time.monotonic() < holds[2]:
             extra["holds"] = holds[1]
+        if _pressed(program["board"]) and (mine and not _ready(mine[0]) or not found and (self.newcomer or time.monotonic() - max(since, self.there) > PATIENT)):
+            extra |= {k: program[k] for k in ("blocked", "ask", "hash") if program[k] and (k != "hash" or program["ask"])}
+            return {"state": "press", "says": f"The {name} needs CircuitPython first, the software that runs your code. A person holds its BOOT button and presses RST, at the step for the code in Assemble, and nurb does the rest. It keeps a copy of what is on the board.", "board": name, **extra}
         if not mine:
             if others := [f.name for f in found]:
                 why = next((f" {known['why_not']}" for f in found if "why_not" in (known := BOARDS.get(f.board, {}))), "")
@@ -453,7 +470,9 @@ class Desk:
                         theirs[board.uid] = board_copy.somebodys(Drive(board.drive))
                 except Trouble as wrong:
                     has[board.uid] = wrong
+        newcomer = any(_pressed(program["board"]) for program, _, _ in list(self.wanted.values())) and any(p.usb in LOADERS for p in self.ports())
         with self.lock:
+            self.newcomer = newcomer
             line = self.met is not None or any(on_a_line(program["board"]) for program, _, _ in self.wanted.values())
         if line:
             self._see()
@@ -677,7 +696,7 @@ class Desk:
         kind = self._goes(project, device)["board"]
         name = board_finding.called(kind)
         with self._working(project, f"Looking for the {name}") as say:
-            board = self._one(kind)
+            board = self._new_or_not(kind) if _pressed(kind) else self._one(kind)
             if board is not self.met:
                 self._let_go()
             if by != "person" and project not in _known().get(board.uid, {"projects": []})["projects"]:
@@ -688,7 +707,7 @@ class Desk:
                 if by != "person":
                     raise Trouble("old", f"The {name} needs a newer CircuitPython first, and a person presses the button for that.")
                 # The update is by far the longer half.
-                was, board = board, (self._over_the_line if board is self.met else self._updated)(kind, backup, lambda words, press=None, done=None: say(words, press, None if done is None else 0.8 * done))
+                was, board = board, (self._after_a_press if _pressed(kind) else self._over_the_line if board is self.met else self._updated)(kind, backup, lambda words, press=None, done=None: say(words, press, None if done is None else 0.8 * done))
                 last = say
                 say = lambda words, press=None, done=None: last(words, press, None if done is None else 0.8 + 0.2 * done)  # noqa: E731
                 if was.mode == "python" and was.uid != board.uid:
@@ -815,6 +834,81 @@ class Desk:
         self._take(wire, met.uid)
         return met
 
+    def _new_or_not(self, kind):
+        """The one board of this kind that is plugged in, or what stands for one that nurb can't know yet."""
+        try:
+            return self._one(kind)
+        except Trouble as wrong:
+            if wrong.why != "no_board":
+                raise
+            return Found("other", Port("", (0, 0), ""), kind)
+
+    def _after_a_press(self, kind, backup, say):
+        """CircuitPython onto a board whose buttons somebody presses now. nurb goes on by itself when it is ready."""
+        name, press = board_finding.called(kind), Press()
+        with self.lock:
+            self.left = False
+        while True:
+            port = self._pressing(press, f"Waiting for the {name}", lambda: press.look(self.ports()), say)
+            others = {p for p in self.ports() if p.usb == port.usb} - {port}
+
+            def now(usb=port.usb, others=others):
+                """It goes and comes back between two runs of the tool."""
+                end = time.monotonic() + 8
+                while time.monotonic() < end:
+                    if len(its := [p for p in self.ports() if p.usb == usb and p not in others]) == 1:
+                        return its[0].device
+                    time.sleep(0.2)
+                raise Trouble("gone", f"The {name} went away. Leave the cable in and try once more: nothing is broken.")
+
+            with self.lock:
+                self.job = {**self.job, "buttons": None}
+            try:
+                board_esp.install(kind, now, backup, db.home() / "board-files", say, seconds=5, before=None if port.usb == JTAG else "no-reset", ends="watchdog-reset")
+                break
+            except Trouble as wrong:
+                if wrong.why != "no_loader":
+                    raise
+                press.missed()
+
+        def back():
+            mine = [f for f in self.find() if f.board == kind and f.mode == "python" and f.drive]
+            if len(mine) > 1:
+                raise Trouble("two_boards", f"Two {name}s are plugged in. Unplug the one you don't mean.")
+            return mine[0] if mine and _ready(mine[0]) else None
+
+        say(f"Waiting for the {name}", done=0.97)
+        end = time.monotonic() + STARTS
+        while time.monotonic() < end:
+            if board := back():
+                return board
+            time.sleep(0.3)
+        # A board that got there by its buttons can stay there until somebody starts it.
+        return self._pressing(None, f"Waiting for the {name}", back, say)
+
+    def _pressing(self, press, words, found, say, seconds=900):
+        """Show what to press until `found()` gives something. `press` knows how it goes, or is None for the last press on RST."""
+        end, shown = time.monotonic() + seconds, None
+        while not (it := found()):
+            if self.left or time.monotonic() > end:
+                raise Trouble("left", "Nobody pressed the buttons, so nurb changed nothing." if press else "The software is on the board. Press its RST button once, and it starts.")
+            if shown != (now := press.told() if press else {"step": "start"}):
+                shown = now
+                with self.lock:
+                    self.job = {**self.job, "buttons": now}
+                say(words, "Hold its BOOT button down, press RST once, then let go of BOOT." if press else "Press its RST button once.")
+            time.sleep(0.2)
+        with self.lock:
+            self.job = {**self.job, "buttons": None}
+        return it
+
+    def leave(self, project):
+        """The person went back from the step with the buttons."""
+        with self.lock:
+            if self.job and self.job["project"] == project:
+                self.left = True
+        return {"ok": True}
+
     def _updated(self, kind, backup, say):
         def look():
             mine = [f for f in self.find() if fits(kind, f.board) or same_loader(kind, f)]
@@ -836,11 +930,11 @@ class Desk:
         kind = program["board"]
         name = board_finding.called(kind)
         with self._working(project, f"Looking for the {name}") as say:
-            line = self._one(kind) is self.met
+            line = not _pressed(kind) and self._one(kind) is self.met
             backup = self._backup(name)
             if not line:
                 self._let_go()
-            (self._over_the_line if line else self._updated)(kind, backup, say)
+            (self._after_a_press if _pressed(kind) else self._over_the_line if line else self._updated)(kind, backup, say)
         return {"copy": _copy(backup)}
 
     def asks(self, project, device=None):

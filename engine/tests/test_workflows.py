@@ -37,7 +37,8 @@ def test_a_push_counts_only_on_main(workflow):
 
 
 def test_quick_tests_follow_the_change():
-    changed = "engine/src/nurb/typed.py\nengine/tests/test_gears.py\nengine/src/nurb/gone.py\nREADME.md\n"
+    changed = "engine/src/nurb/typed.py\nengine/tests/test_gears.py\nengine/src/nurb/topics/electronics.md\nengine/src/nurb/gone.py\nREADME.md\n"
     picked = subprocess.run([sys.executable, ".github/scripts/quick_tests.py"], cwd=ROOT, input=changed, capture_output=True, text=True, check=True).stdout.split()
+    assert "tests/test_can_do.py" in picked, "a new guide needs a place on the list of what nurb can do"
     assert {"tests/test_typed_size.py", "tests/test_gears.py", "tests/test_version.py"} <= set(picked)
-    assert len(picked) < 12
+    assert len(picked) < 14
