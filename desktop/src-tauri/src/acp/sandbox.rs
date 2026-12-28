@@ -101,7 +101,8 @@ fn profile(project: &Path, engine_root: &Path) -> String {
          (deny file-read*\n\
          {private})\n\
          (allow file-read*\n\
-         {readable})\n"
+         {readable})\n\
+         {SHUT}"
     )
 }
 
@@ -166,6 +167,35 @@ fn writable_roots(project: &Path, engine_root: &Path) -> Vec<PathBuf> {
     }
     roots
 }
+
+/// What stays shut whatever else is open. A file boundary holds only while a command can't
+/// have somebody outside it do the work, so commands start no apps and send other apps
+/// nothing. nurb opens what the person asks for itself: a link in a reply, a file, a slicer.
+///
+/// A board on the desk belongs to the engine, which asks the person first, so its serial
+/// port and its drive are shut too, along with the service that could mount the drive in another
+/// place. The terminals a command opens for itself (`/dev/ttys*`, `/dev/ptmx`) are others.
+///
+/// Signals go to the agent's own processes, which carry this same profile, and to nobody
+/// else's. Stopping an agent is the app's, from outside.
+const SHUT: &str = r##"(deny file-read* file-write* file-ioctl
+  (regex #"^/dev/(cu|tty)\.")
+  (regex #"^/dev/r?disk"))
+(deny file-mount file-unmount)
+(deny mach-lookup (global-name "com.apple.DiskArbitration.diskarbitrationd"))
+(deny lsopen)
+(deny appleevent-send)
+(deny mach-priv-task-port)
+(deny signal)
+(allow signal (target same-sandbox))
+"##;
+
+/// Told to every agent, so that one asked to open something takes the way that works.
+pub(crate) const OPENS_NOTHING: &str = if cfg!(target_os = "macos") {
+    " Commands you run can't open apps, files, folders or web pages, and trying again changes nothing. Give a web page as a link in your reply, which the user clicks. For a slicer, the user presses the button in Print. A file you exported is in the user's Downloads folder, so say its name."
+} else {
+    ""
+};
 
 fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
@@ -295,6 +325,59 @@ mod tests {
             }
         }
         std::fs::remove_dir_all(&project).ok();
+    }
+
+    fn said(profile: &str, script: &str) -> String {
+        let out = Command::new("/usr/bin/sandbox-exec").args(["-p", profile, "/bin/sh", "-c", script]).output().unwrap();
+        String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned()
+    }
+
+    /// Looks at names only: no port and no drive is opened, whatever is plugged in.
+    #[test]
+    fn a_boards_port_and_any_drive_are_shut_and_a_terminal_is_not() {
+        let project = std::env::temp_dir().join(format!("nurb-sbx-dev-{}", std::process::id()));
+        std::fs::create_dir_all(&project).unwrap();
+        let profile = profile(&project, &project);
+        assert!(sh("(version 1)(allow default)", "ls -ld /dev/disk0"));
+        assert!(said(&profile, "ls -ld /dev/disk0 /dev/rdisk0").matches("not permitted").count() == 2);
+        // A name that isn't there answers so in either case, and a Mac without any port has none to ask for.
+        let ports = "ls /dev | grep -E '^(cu|tty)\\.' | while read p; do ls -ld /dev/$p; done 2>&1";
+        let there = said("(version 1)(allow default)", ports).lines().count();
+        assert_eq!(said(&profile, ports).matches("not permitted").count(), there);
+        assert!(!sh(&profile, "diskutil list"));
+        assert!(sh(&profile, "python3 -c 'import os; a, b = os.openpty(); os.write(b, b\"x\"); os.ttyname(b)'"));
+        assert!(sh(&profile, "df / > /dev/null && mount > /dev/null"));
+        std::fs::remove_dir_all(&project).ok();
+    }
+
+    #[test]
+    fn nothing_outside_works_for_a_command() {
+        let project = std::env::temp_dir().join(format!("nurb-sbx-out-{}", uuid::Uuid::new_v4()));
+        let app = project.join("Probe.app/Contents");
+        std::fs::create_dir_all(app.join("MacOS")).unwrap();
+        std::fs::write(app.join("Info.plist"), "<plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>probe</string><key>CFBundleIdentifier</key><string>dev.nurb.probe</string><key>LSBackgroundOnly</key><true/></dict></plist>").unwrap();
+        crate::process::write_script(&app.join("MacOS/probe"), format!("#!/bin/sh\ntouch '{}/ran'\n", project.display()));
+        let profile = profile(&project, &project);
+        assert!(!sh(&profile, &format!("open -g '{}/Probe.app'", project.display())));
+        assert!(!sh(&profile, "open https://nurb.invalid/"));
+        assert!(!sh(&profile, "osascript -e 'tell application \"System Events\" to count processes'"));
+        assert!(sh(&profile, "osascript -e '1 + 1'"));
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert!(!project.join("ran").exists());
+        std::fs::remove_dir_all(&project).ok();
+    }
+
+    #[test]
+    fn a_command_stops_its_own_processes_and_nobody_elses() {
+        let project = std::env::temp_dir();
+        let profile = profile(&project, &project);
+        let mut other = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        assert!(sh("(version 1)(allow default)", &format!("kill -0 {}", other.id())));
+        assert!(!sh(&profile, &format!("kill -0 {0} || kill {0}", other.id())));
+        assert!(other.try_wait().unwrap().is_none());
+        other.kill().unwrap();
+        other.wait().unwrap();
+        assert!(sh(&profile, "sleep 30 & kill $! && ! wait $!"));
     }
 
     #[test]
