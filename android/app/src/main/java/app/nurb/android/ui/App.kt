@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.nurb.android.alerts.Alerts
+import app.nurb.android.alerts.Thing
 import app.nurb.android.link.PairingCode
 import app.nurb.android.model.NurbModel
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -44,11 +45,16 @@ class Ui(val model: NurbModel) {
     var pairing by mutableStateOf<Pairing?>(null)
     var computerSheet by mutableStateOf(false)
     var project by mutableStateOf<String?>(null)
+    /** Messages from things: null is closed, empty is the list of them, and otherwise the id of one. */
+    var things by mutableStateOf<String?>(null)
+    /** One the person tapped to be asked about again. */
+    var thingAsked by mutableStateOf<Thing?>(null)
     private val onChange: () -> Unit = { tick++ }
     private val onNotice: (String) -> Unit = { notice = it }
-    init { model.changed = onChange; model.notice = onNotice }
+    private val onThing: (String) -> Unit = { things = it; computerSheet = false }
+    init { model.changed = onChange; model.notice = onNotice; model.openThing = onThing }
     /** Clears only this screen's callbacks: after a recreation the old activity is destroyed after the new one has attached. */
-    fun detach() { if (model.changed === onChange) model.changed = null; if (model.notice === onNotice) model.notice = null }
+    fun detach() { if (model.changed === onChange) model.changed = null; if (model.notice === onNotice) model.notice = null; if (model.openThing === onThing) model.openThing = null }
 }
 
 /**
@@ -70,6 +76,7 @@ fun App(ui: Ui) {
     // In landscape the navigation buttons sit at a side edge; keep every screen clear of them.
     Surface(Modifier.fillMaxSize(), color = palette.stage, contentColor = palette.ink) { Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         when {
+            ui.things != null -> ThingsScreen(ui)
             model.chat != null -> key(model.chat, model.surfaceRevision, model.demo) { PartScreen(ui) }
             model.demo || model.paired -> LibraryScreen(ui)
             else -> WelcomeScreen(ui)
@@ -80,6 +87,9 @@ fun App(ui: Ui) {
     } }
     ui.pairing?.let { PairingSheet(ui, it) }
     if (ui.computerSheet) ComputerSheet(ui)
+    // Asked where nothing else is going on, and never over a conversation.
+    val asked = ui.thingAsked ?: model.thingToAsk?.takeIf { model.chat == null && ui.things == null && ui.pairing == null && !ui.computerSheet }
+    asked?.let { key(it) { ThingQuestion(ui, it) { ui.thingAsked = null } } }
     }
     BackHandler(enabled = model.chat == null && (model.demo || ui.project != null)) {
         if (ui.project != null) ui.project = null else model.leaveDemo()
@@ -163,6 +173,9 @@ private fun ComputerSheet(ui: Ui) {
             Text("Your parts and messages travel between here and this computer, encrypted on the way. It has to be awake, with nurb running" + (if (model.alertable) ", also for alerts." else "."),
                 Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
             AlertsOffer(model, Modifier.padding(top = 20.dp), always = true)
+            // Also with the computer gone, because stopping one has to work then.
+            if (model.things.all().isNotEmpty() || (model.thingsPossible && model.offered.isNotEmpty()))
+                MainButton("Messages from your things", Modifier.padding(top = 20.dp), fill = palette.raised, label = palette.ink) { ui.computerSheet = false; ui.things = "" }
             if (!model.ready) MainButton("Reconnect", Modifier.padding(top = 24.dp)) { model.retryConnection() }
             MainButton("Disconnect", Modifier.padding(top = if (model.ready) 24.dp else 10.dp), fill = palette.raised, label = palette.fail) { asking = true }
         }

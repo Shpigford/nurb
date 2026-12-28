@@ -113,6 +113,13 @@ public final class CompanionClient implements AutoCloseable {
         if (!operations.contains(operation)) return failed(new IOException("Update nurb on your computer to use this feature."));
         return active.ask(operation, args);
     }
+    /** The paired computer's room at the relay, or null without one. */
+    public String room() { Computer saved = computer; return saved == null ? null : saved.room(); }
+    /** Says yes to a thing at the relay, itself and not through the computer. Blocks. */
+    public int follow(String thing, String list, String address, String stop) {
+        Computer saved = computer;
+        return saved == null ? 403 : Follow.yes(RelayConnection.HTTP, relay, saved.join(), saved.room(), thing, list, address, stop);
+    }
     /** The computer's code for saying no, or null when it was the connection that failed. */
     public static String refusal(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) if (cause instanceof RelayConnection.Refusal) return ((RelayConnection.Refusal) cause).code;

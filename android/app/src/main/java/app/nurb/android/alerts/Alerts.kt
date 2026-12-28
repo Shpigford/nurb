@@ -25,6 +25,7 @@ object Alerts {
     enum class Answer { UNASKED, YES, NO }
 
     private const val CHANNEL = "parts-and-prints"
+    private const val THINGS = "things"
     private val main = Handler(Looper.getMainLooper())
     /** What Google calls this app on this phone, once it is known. */
     @Volatile var id: String? = null
@@ -41,10 +42,16 @@ object Alerts {
     /** What the person said, and what Android's own settings say since. */
     fun answer(context: Context): Answer = when {
         !saved(context).getBoolean("asked", false) -> Answer.UNASKED
-        NotificationManagerCompat.from(context).areNotificationsEnabled() && open(context) -> Answer.YES
+        NotificationManagerCompat.from(context).areNotificationsEnabled() && open(context, CHANNEL) -> Answer.YES
         else -> Answer.NO
     }
-    private fun open(context: Context) = context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    /** The same for messages from things, which Android lets a person turn off apart. */
+    fun thingsAnswer(context: Context): Answer = when {
+        !saved(context).getBoolean("asked", false) -> Answer.UNASKED
+        NotificationManagerCompat.from(context).areNotificationsEnabled() && open(context, THINGS) -> Answer.YES
+        else -> Answer.NO
+    }
+    private fun open(context: Context, channel: String) = context.getSystemService(NotificationManager::class.java).getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
 
     fun answered(context: Context) {
         saved(context).edit().putBoolean("asked", true).apply()
@@ -53,8 +60,8 @@ object Alerts {
 
     /** Every time the app comes to the front, because Google may have changed the id and the person the settings. */
     fun refresh(context: Context) {
-        channel(context)
-        if (possible(context) && answer(context) == Answer.YES) stand?.let { registered(it) } ?: FirebaseMessaging.getInstance().register()
+        channels(context)
+        if (possible(context) && (answer(context) == Answer.YES || thingsAnswer(context) == Answer.YES)) stand?.let { registered(it) } ?: FirebaseMessaging.getInstance().register()
         changed?.invoke()
     }
 
@@ -84,25 +91,57 @@ object Alerts {
     /** Shows what came from Google. Everything in it is a kind or a number, and anything else is dropped. */
     @SuppressLint("MissingPermission") // answer() asks Android whether it may.
     fun show(context: Context, said: Map<String, String>) {
+        if (said["kind"]?.startsWith("thing_") == true) return showThing(context, said)
         val (title, body) = words(said["kind"]) ?: return
         val ref = said["ref"]?.takeIf { it.length == 32 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } } ?: return
         if (answer(context) != Answer.YES || ref in showing) return
-        channel(context)
-        val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .putExtra(ABOUT, if (said["kind"]!!.startsWith("print_")) LIBRARY else ref)
-        val alert = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_alert).setColor(0xFFD9380F.toInt())
-            .setContentTitle(title).setContentText(body).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setContentIntent(PendingIntent.getActivity(context, ref.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            .build()
         // A later word about the same part takes the place of the one before it.
-        NotificationManagerCompat.from(context).notify(ref, 0, alert)
+        post(context, CHANNEL, ref, title, body, if (said["kind"]!!.startsWith("print_")) LIBRARY else ref)
+    }
+
+    /** A message from something this phone said yes to. One it stopped is not shown, even when it was on its way already. */
+    @SuppressLint("MissingPermission")
+    private fun showThing(context: Context, said: Map<String, String>) {
+        val things = Things.of(context)
+        val one = things.find(said["thing"] ?: return) ?: return
+        val at = said["at"]?.toLongOrNull()?.times(1000)?.takeIf { it > 0 } ?: return
+        val (title, body) = Things.words(one, said) { moment(context, it) } ?: return
+        // For silence the moment is when it last spoke, and in the list it stands when that was noticed.
+        things.heard(one.thing.id, Said(body, if (said["kind"] == "thing_quiet") System.currentTimeMillis() else at))
+        if (thingsAnswer(context) != Answer.YES) return
+        val state = said["kind"] == "thing_quiet" || said["kind"] == "thing_back"
+        post(context, THINGS, "${one.thing.id}-${if (state) "state" else said["say"] ?: "test"}", title, body, THING + one.thing.id, at.takeIf { !state })
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun post(context: Context, channel: String, tag: String, title: String, body: String, about: String, at: Long? = null) {
+        channels(context)
+        val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(ABOUT, about)
+        val alert = NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_alert).setColor(0xFFD9380F.toInt())
+            .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body)).setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        at?.let { alert.setWhen(it).setShowWhen(true) }
+        NotificationManagerCompat.from(context).notify(tag, 0, alert.build())
+    }
+
+    /** "18:04", and the day before it when that isn't today. */
+    fun moment(context: Context, at: Long): String {
+        val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(at))
+        return if (android.text.format.DateUtils.isToday(at)) time else "${day(at)}, $time"
+    }
+    fun day(at: Long): String = when {
+        android.text.format.DateUtils.isToday(at) -> "Today"
+        android.text.format.DateUtils.isToday(at + 86_400_000) -> "Yesterday"
+        else -> java.text.SimpleDateFormat(if (System.currentTimeMillis() - at < 6 * 86_400_000L) "EEEE" else "MMMM d", java.util.Locale.ENGLISH).format(java.util.Date(at))
     }
 
     /** Takes away the alerts about something that is on the screen now. */
     fun clear(context: Context, refs: Set<String>) = refs.forEach { NotificationManagerCompat.from(context).cancel(it, 0) }
 
-    private fun channel(context: Context) = context.getSystemService(NotificationManager::class.java)
-        .createNotificationChannel(NotificationChannel(CHANNEL, "Parts and prints", NotificationManager.IMPORTANCE_DEFAULT))
+    private fun channels(context: Context) = context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
+        NotificationChannel(CHANNEL, "Parts and prints", NotificationManager.IMPORTANCE_DEFAULT),
+        // A warm freezer should be heard.
+        NotificationChannel(THINGS, "Messages from your things", NotificationManager.IMPORTANCE_HIGH)))
 
     /** Android's own page for this app's alerts. */
     fun settings(context: Context): Intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -110,6 +149,7 @@ object Alerts {
     val asks = Build.VERSION.SDK_INT >= 33
     const val ABOUT = "about"
     const val LIBRARY = "library"
+    const val THING = "thing:"
     /** An id that stands in for Google's, set only by the debug build's test door. */
     @Volatile var stand: String? = null
 }
