@@ -45,5 +45,5 @@ if (!matchMedia('(hover: none) and (pointer: coarse)').matches) {
     const name = thing.querySelector('h3');
     name.innerHTML = `<a href="nurb://starter/${thing.dataset.starter}">${name.innerHTML}</a>`;
   }
-  for (const note of document.querySelectorAll('.starters')) note.textContent = 'The ones marked Starter open in nurb, ready to change.';
+  for (const note of document.querySelectorAll('.starters')) note.textContent = 'The words in quotes are what you could write to nurb. The ones marked Starter open in nurb, ready to change.';
 }

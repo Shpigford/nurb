@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nurb: describe it, make it with the tools you have</title>
-<meta name="description" content="Say what you want to make. nurb and the AI you already use design it for the tools you own, then give you the cut list, the files and the steps. Free for Mac, Windows and Linux.">
+<meta name="description" content="nurb is a free app for Mac, Windows and Linux. Say what you want to make, and nurb designs it with an AI like ChatGPT, for the tools you own. You get the cut list, the files and the steps.">
 <meta property="og:title" content="nurb: describe it, make it with the tools you have">
-<meta property="og:description" content="Say what you want to make. nurb and your AI design it for the tools you own, then give you the cut list, the files and the steps.">
+<meta property="og:description" content="A free app that designs what you describe, for the tools you own. You get the cut list, the files and the steps.">
 <meta property="og:url" content="https://nurb.app/">
 <meta property="og:image" content="https://nurb.app/og.png">
 <meta property="og:image:width" content="1200">
@@ -93,6 +93,7 @@
   .laser img { width: 100%; }
   .bed .pic { padding: 12px; }
   .bed img { width: 349px; max-width: 100%; }
+  .steps-title { padding-top: 56px; margin-bottom: 20px; font-size: 24px; line-height: 32px; }
   .steps { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20.5px; padding-top: 36px; border-top: 1px solid var(--line); }
   .steps li { display: flex; flex-direction: column; gap: 8px; }
   .steps li > div { display: flex; align-items: center; justify-content: center; height: 196px; }
@@ -317,29 +318,29 @@
     </div>
   </header>
   <section class="scene">
-    <div class="ask"><p class="said">An adjustable lamp I’d be proud to have on my desk.</p><span class="line" aria-hidden="true"></span></div>
+    <div class="ask"><p class="said">For example: “An adjustable lamp I’d be proud to have on my desk.”</p><span class="line" aria-hidden="true"></span></div>
     <div class="words">
       <h1>Describe it.<br>Make it with the<br>tools you have.</h1>
-      <p class="lead">Say what you want to make. nurb and your AI design it for the tools you own, then give you the cut list, the files and the steps.</p>
+      <p class="lead">nurb is a free app for your computer. Say what you want to make, and nurb designs it with an AI like ChatGPT. You get the plans to make it with the tools you own, even if that’s just a saw and a drill.</p>
       <a class="btn big-btn on-desk on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
       <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
       <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
       <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2F">Send the link to my computer</a>
-      <p class="price screws">Free. The screws are on you.</p>
-      <p class="also on-desk on-mac">Also for <a href="/windows">Windows</a>, <a href="/linux">Linux</a>, and <a href="/ios">iPhone and iPad</a>.</p>
-      <p class="also on-desk on-win">Also for <a href="#start">Mac</a>, <a href="/linux">Linux</a>, and <a href="/ios">iPhone and iPad</a>.</p>
-      <p class="also on-desk on-linux">Also for <a href="#start">Mac</a>, <a href="/windows">Windows</a>, and <a href="/ios">iPhone and iPad</a>.</p>
-      <p class="also on-hand"><span>For <a href="#start">Mac</a>, <a href="/windows">Windows</a> and <a href="/linux">Linux</a>. Then on <a href="/ios">iPhone</a>.</span></p>
+      <p class="price">It works with a free ChatGPT account.</p>
+      <p class="also on-desk on-mac">Also for <a href="/windows">Windows</a> and <a href="/linux">Linux</a>.</p>
+      <p class="also on-desk on-win">Also for <a href="#start">Mac</a> and <a href="/linux">Linux</a>.</p>
+      <p class="also on-desk on-linux">Also for <a href="#start">Mac</a> and <a href="/windows">Windows</a>.</p>
+      <p class="also on-hand"><span>For <a href="#start">Mac</a>, <a href="/windows">Windows</a> and <a href="/linux">Linux</a>. Your <a href="/ios">iPhone</a> can connect to it.</span></p>
     </div>
     <div class="apart" id="lamp">
       <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-apart-dark.webp"><img src="pictures/lamp-apart.webp" width="1340" height="1658" fetchpriority="high" alt="A desk lamp pulled apart: birch arms and a round birch base, an orange cone for a shade, black knobs and bolts, and a steel disc"></picture>
     </div>
     <svg class="lines" viewBox="0 0 1440 828" fill="none" aria-hidden="true"><g stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M690 62C742 62 776 84 800 124M789 120l12 6 4-13"/></g><g stroke="var(--muted)" stroke-width="1.25"><path d="M712 284l14-68M1284 132l-30-26M1110 586l20-58M1044 684l-32 4"/></g><g fill="var(--ink)"><circle cx="726" cy="216" r="3.5"/><circle cx="1254" cy="106" r="3.5"/><circle cx="1130" cy="528" r="3.5"/><circle cx="1012" cy="688" r="3.5"/></g></svg>
     <ul class="from" aria-label="Where each piece comes from">
-      <li class="laser"><picture class="tool"><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-laser-cutter-dark.webp"><img src="pictures/tool-laser-cutter.webp" width="192" height="144" alt=""></picture><picture class="bit"><source media="(prefers-color-scheme: dark)" srcset="pictures/bit-arms-dark.webp"><img src="pictures/bit-arms.webp" width="454" height="506" loading="lazy" alt=""></picture><div><b>Laser cutter</b>Four arms and the base</div></li>
-      <li class="printer"><picture class="tool"><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-3d-printer-dark.webp"><img src="pictures/tool-3d-printer.webp" width="192" height="144" alt=""></picture><picture class="bit"><source media="(prefers-color-scheme: dark)" srcset="pictures/bit-prints-dark.webp"><img src="pictures/bit-prints.webp" width="268" height="506" loading="lazy" alt=""></picture><div><b>3D printer</b>The shade and six small parts</div></li>
-      <li class="order"><picture class="tool"><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-cutting-service-dark.webp"><img src="pictures/tool-cutting-service.webp" width="192" height="144" alt=""></picture><picture class="bit"><source media="(prefers-color-scheme: dark)" srcset="pictures/bit-steel-dark.webp"><img src="pictures/bit-steel.webp" width="506" height="200" loading="lazy" alt=""></picture><div><b>Cut to order</b>One steel disc</div></li>
-      <li class="store"><picture class="tool"><source media="(prefers-color-scheme: dark)" srcset="pictures/screw-dark.webp"><img src="pictures/screw.webp" width="192" height="144" alt=""></picture><picture class="bit"><source media="(prefers-color-scheme: dark)" srcset="pictures/bit-knobs-dark.webp"><img src="pictures/bit-knobs.webp" width="506" height="350" loading="lazy" alt=""></picture><div><b>Hardware store</b>Knobs, bolts, a&nbsp;socket</div></li>
+      <li class="laser"><picture class="tool"><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-laser-cutter-dark.webp"><img src="pictures/tool-laser-cutter.webp" width="192" height="144" alt=""></picture><picture class="bit"><source media="(prefers-color-scheme: dark)" srcset="pictures/bit-arms-dark.webp"><img src="pictures/bit-arms.webp" width="454" height="506" loading="lazy" alt=""></picture><div><b>Laser cutter</b>Cuts the lamp’s arms and base</div></li>
+      <li class="printer"><picture class="tool"><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-3d-printer-dark.webp"><img src="pictures/tool-3d-printer.webp" width="192" height="144" alt=""></picture><picture class="bit"><source media="(prefers-color-scheme: dark)" srcset="pictures/bit-prints-dark.webp"><img src="pictures/bit-prints.webp" width="268" height="506" loading="lazy" alt=""></picture><div><b>3D printer</b>Prints the shade and small parts</div></li>
+      <li class="order"><picture class="tool"><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-cutting-service-dark.webp"><img src="pictures/tool-cutting-service.webp" width="192" height="144" alt=""></picture><picture class="bit"><source media="(prefers-color-scheme: dark)" srcset="pictures/bit-steel-dark.webp"><img src="pictures/bit-steel.webp" width="506" height="200" loading="lazy" alt=""></picture><div><b>Cutting service</b>You order one steel disc</div></li>
+      <li class="store"><picture class="tool"><source media="(prefers-color-scheme: dark)" srcset="pictures/screw-dark.webp"><img src="pictures/screw.webp" width="192" height="144" alt=""></picture><picture class="bit"><source media="(prefers-color-scheme: dark)" srcset="pictures/bit-knobs-dark.webp"><img src="pictures/bit-knobs.webp" width="506" height="350" loading="lazy" alt=""></picture><div><b>Hardware store</b>Has the knobs and bolts</div></li>
     </ul>
   </section>
 </div>
@@ -347,42 +348,42 @@
 <main class="flush">
 <section class="room" aria-labelledby="room-title">
   <div class="wrap top">
-    <h2 id="room-title">Make the thing you’ve been picturing.</h2>
-    <p class="lead">Tick the tools you own, and nurb designs for exactly those.</p>
+    <h2 id="room-title">nurb designs for the tools you own.</h2>
+    <p class="lead">Just a saw and a drill are enough, and so is a 3D printer. Here are some things nurb has designed.</p>
   </div>
   <input type="radio" name="room" id="room-all" checked>
   <input type="radio" name="room" id="room-saw">
   <input type="radio" name="room" id="room-print">
   <div class="switch" role="group" aria-label="Show what I can make with">
-    <label for="room-all">Every tool</label>
+    <label for="room-all">All tools</label>
     <label for="room-saw"><span class="long">Just a saw and a drill</span><span class="short">Saw and drill</span></label>
     <label for="room-print"><span class="long">Just a 3D printer</span><span class="short">3D printer</span></label>
   </div>
   <div class="things all">
-    <figure class="planters"><span class="cast wall"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture></span><figcaption><b>Herb planters</b>A 3D printer and nothing else.</figcaption></figure>
-    <figure class="bench"><span class="cast" style="--r:1.539"><img class="shade" src="pictures/shade/bench.webp" width="475" height="198" loading="lazy" alt=""><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture></span><figcaption><b>Hall bench</b>A circular saw and a drill. Nothing printed.</figcaption></figure>
-    <figure class="desk"><div><span class="cast" style="--r:1.065"><img class="shade" src="pictures/shade/lamp.webp" width="475" height="171" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-dark.webp"><img src="pictures/lamp.webp" width="1370" height="1286" loading="lazy" alt="The desk lamp, put together"></picture></span><span class="cast" style="--r:3.213"><img class="shade" src="pictures/shade/desk-shelf.webp" width="475" height="184" loading="lazy" alt=""><picture><img src="pictures/desk-shelf.webp" width="1658" height="516" loading="lazy" alt="A long birch desk shelf with two small drawers and an orange hook"></picture></span></div><figcaption><b>Desk shelf and lamp</b>Table saw, laser, 3D printer</figcaption></figure>
-    <figure class="whale"><div id="whale"><span class="cast" style="--r:1.146"><img class="shade" src="pictures/shade/whale.webp" width="475" height="220" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/whale-dark.webp"><img src="pictures/whale.webp" width="1226" height="1070" loading="lazy" alt="A whale swimming over three wooden waves, on a box of gears with a crank"></picture></span></div><figcaption><b>Whale</b>Laser, 3D printer. No practical use.</figcaption></figure>
+    <figure class="planters"><span class="cast wall"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture></span><figcaption><b>Herb planters</b>Made with just a 3D printer</figcaption></figure>
+    <figure class="bench"><span class="cast" style="--r:1.539"><img class="shade" src="pictures/shade/bench.webp" width="475" height="198" loading="lazy" alt=""><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture></span><figcaption><b>Hall bench</b>Made with a saw and a drill</figcaption></figure>
+    <figure class="desk"><div><span class="cast" style="--r:1.065"><img class="shade" src="pictures/shade/lamp.webp" width="475" height="171" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-dark.webp"><img src="pictures/lamp.webp" width="1370" height="1286" loading="lazy" alt="The desk lamp, put together"></picture></span><span class="cast" style="--r:3.213"><img class="shade" src="pictures/shade/desk-shelf.webp" width="475" height="184" loading="lazy" alt=""><picture><img src="pictures/desk-shelf.webp" width="1658" height="516" loading="lazy" alt="A long birch desk shelf with two small drawers and an orange hook"></picture></span></div><figcaption><b>Desk shelf and lamp</b>Table saw, laser and 3D printer</figcaption></figure>
+    <figure class="whale"><div id="whale"><span class="cast" style="--r:1.146"><img class="shade" src="pictures/shade/whale.webp" width="475" height="220" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/whale-dark.webp"><img src="pictures/whale.webp" width="1226" height="1070" loading="lazy" alt="A whale swimming over three wooden waves, on a box of gears with a crank"></picture></span></div><figcaption><b>Whale</b>Laser and 3D printer. Just for fun.</figcaption></figure>
     <figure class="arcade"><span class="cast" style="--r:0.923"><img class="shade" src="pictures/shade/arcade.webp" width="475" height="219" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/arcade-dark.webp"><img src="pictures/arcade.webp" width="1132" height="1226" loading="lazy" alt="A two-player arcade cabinet called Night Shift"></picture></span><figcaption><b>Two-player arcade</b>CNC, laser, Cricut, 3D printer</figcaption></figure>
   </div>
   <div class="things saw">
     <figure class="bench"><span class="cast" style="--r:1.539"><img class="shade" src="pictures/shade/bench.webp" width="475" height="198" loading="lazy" alt=""><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture></span><figcaption><b>Hall bench</b>A sheet of plywood and 58 screws</figcaption></figure>
-    <figure class="planter"><span class="cast" style="--r:1.521"><img class="shade" src="pictures/shade/thing-planter.webp" width="475" height="213" loading="lazy" alt=""><picture><img src="pictures/starter-planter.webp" width="794" height="522" loading="lazy" alt="A long wooden planter box"></picture></span><figcaption><b>Planter</b>For the side of the house</figcaption></figure>
-    <figure class="tote"><span class="cast" style="--r:1.293"><img class="shade" src="pictures/shade/thing-tool-tote.webp" width="475" height="217" loading="lazy" alt=""><picture><img src="pictures/starter-tool-tote.webp" width="794" height="614" loading="lazy" alt="A wooden tool tote with a round handle"></picture></span><figcaption><b>Tool tote</b>Carries what you came for</figcaption></figure>
+    <figure class="planter"><span class="cast" style="--r:1.521"><img class="shade" src="pictures/shade/thing-planter.webp" width="475" height="213" loading="lazy" alt=""><picture><img src="pictures/starter-planter.webp" width="794" height="522" loading="lazy" alt="A long wooden planter box"></picture></span><figcaption><b>Planter</b>For flowers along the house</figcaption></figure>
+    <figure class="tote"><span class="cast" style="--r:1.293"><img class="shade" src="pictures/shade/thing-tool-tote.webp" width="475" height="217" loading="lazy" alt=""><picture><img src="pictures/starter-tool-tote.webp" width="794" height="614" loading="lazy" alt="A wooden tool tote with a round handle"></picture></span><figcaption><b>Tool tote</b>Carries your tools to the job</figcaption></figure>
     <figure class="stool"><span class="cast" style="--r:1.346"><img class="shade" src="pictures/shade/thing-step-stool.webp" width="475" height="213" loading="lazy" alt=""><picture><img src="pictures/starter-step-stool.webp" width="794" height="590" loading="lazy" alt="A low wooden step stool"></picture></span><figcaption><b>Step stool</b>Reaches the top shelf</figcaption></figure>
   </div>
   <div class="things print">
-    <figure class="planters"><span class="cast wall"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture></span><figcaption><b>Herb planters</b>14 pieces, no screws in sight</figcaption></figure>
+    <figure class="planters"><span class="cast wall"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture></span><figcaption><b>Herb planters</b>14 printed pieces for the wall</figcaption></figure>
     <figure class="sign"><span class="cast" style="--r:3.254"><img class="shade" src="pictures/shade/thing-name-sign.webp" width="475" height="209" loading="lazy" alt=""><picture><img src="pictures/starter-name-sign.webp" width="794" height="244" loading="lazy" alt="An orange name sign that says Biscuit"></picture></span><figcaption><b>Name sign</b>Any name, any colors</figcaption></figure>
     <figure class="stand"><span class="cast" style="--r:1.025"><img class="shade" src="pictures/shade/thing-phone-stand.webp" width="475" height="230" loading="lazy" alt=""><picture><img src="pictures/starter-phone-stand.webp" width="666" height="650" loading="lazy" alt="An orange phone stand shaped like a tent"></picture></span><figcaption><b>Phone stand</b>Made to your phone’s size</figcaption></figure>
-    <figure class="chain"><span class="cast" style="--r:2.481"><img class="shade" src="pictures/shade/thing-cable-chain.webp" width="475" height="228" loading="lazy" alt=""><picture><img src="pictures/starter-cable-chain.webp" width="794" height="320" loading="lazy" alt="A chain of orange links that holds a cable"></picture></span><figcaption><b>Cable chain</b>Prints already linked</figcaption></figure>
+    <figure class="chain"><span class="cast" style="--r:2.481"><img class="shade" src="pictures/shade/thing-cable-chain.webp" width="475" height="228" loading="lazy" alt=""><picture><img src="pictures/starter-cable-chain.webp" width="794" height="320" loading="lazy" alt="A chain of orange links that holds a cable"></picture></span><figcaption><b>Cable chain</b>Its links come out joined</figcaption></figure>
   </div>
 </section>
 
 <section class="wrap sec" id="how">
   <div class="head">
-    <h2>It’s yours to change.</h2>
-    <p class="lead">Say what’s wrong with it and watch it change. Nobody has to learn CAD first.</p>
+    <h2>Change anything by asking.</h2>
+    <p class="lead">You see your design in 3D. Tell nurb what should be different, and watch it change. You don’t have to learn any design software.</p>
   </div>
   <div class="yours">
     <div class="app clip"><picture><source media="(max-width: 900px)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACw="><source media="(prefers-color-scheme: dark)" srcset="pictures/app-window-dark-small.webp 1440w, pictures/app-window-dark.webp 2880w" sizes="(max-width: 1440px) calc(100vw - 128px), 1312px"><img src="pictures/app-window.webp" srcset="pictures/app-window-small.webp 1440w, pictures/app-window.webp 2880w" sizes="(max-width: 1440px) calc(100vw - 128px), 1312px" width="2880" height="1668" loading="lazy" alt="The nurb app: the desk lamp on the stage, beside the chat. nurb’s last message says: Lowered the shade about an inch and tilted it 5° toward your work. Still clears the desk."></picture><video width="2160" height="1252" muted playsinline preload="none" aria-label="Somebody types: A bit lower. It’s staring at me. nurb goes to work, and the lamp’s shade ends up lower and tilted"><source media="(prefers-color-scheme: dark)" src="pictures/app-window-dark.mp4" type="video/mp4"><source src="pictures/app-window.mp4" type="video/mp4"></video></div>
@@ -395,22 +396,23 @@
     </div>
   </div>
   <div class="cols">
-    <div><h3>Point at it</h3><p>Click a hole, an edge or a face and it goes in your message. “Make this thicker” means that spot.</p></div>
-    <div><h3>Type the size</h3><p>Click a size, type a new one, and the design follows.</p></div>
-    <div><h3>Go back</h3><p>Every version is kept. Bring any of them back when the first idea was the good one.</p></div>
+    <div><h3>Point at it</h3><p>Click a spot on the design and write “Make this thicker”. nurb knows which spot you mean.</p></div>
+    <div><h3>Type the size</h3><p>Click a size and type a new one. The design changes to match.</p></div>
+    <div><h3>Go back</h3><p>nurb keeps every version of your design, so you can always bring an earlier one back.</p></div>
   </div>
 </section>
 
 <section class="wrap sec on" id="files">
   <div class="head">
-    <h2>Then take it to the bench.</h2>
-    <p class="lead">A cut list for the saw, a file for the laser, parts on your printer’s bed, and the steps to put it together.</p>
+    <h2>You get the plans to make it.</h2>
+    <p class="lead">nurb writes a cut list for your saw, files for your laser cutter or 3D printer, and step-by-step instructions.</p>
   </div>
   <div class="files">
-    <figure class="cut"><picture><img src="pictures/cut-list.webp" width="1980" height="1530" loading="lazy" alt="The first page of the desk shelf’s cut list: eight panels laid out on one sheet of birch plywood, a table of their sizes, and the cuts in four steps"></picture><figcaption><b>Cut list</b>The desk shelf from one sheet of plywood, with every cut in order.</figcaption></figure>
-    <figure class="laser"><div class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/laser-file-dark.webp"><img src="pictures/laser-file.webp" width="1500" height="750" loading="lazy" alt="The outlines of four arms and a round base, side by side on a sheet"></picture></div><figcaption><b>Laser file</b>The lamp’s birch pieces, on one 24 × 12 in sheet.</figcaption></figure>
-    <figure class="bed" id="plate"><div class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/print-bed-dark.webp"><img src="pictures/print-bed.webp" width="942" height="643" loading="lazy" alt="The orange lampshade standing on a printer’s bed, wide end up"></picture></div><figcaption><b>Print file</b>The shade, the way it prints.</figcaption></figure>
+    <figure class="cut"><picture><img src="pictures/cut-list.webp" width="1980" height="1530" loading="lazy" alt="The first page of the desk shelf’s cut list: eight panels laid out on one sheet of birch plywood, a table of their sizes, and the cuts in four steps"></picture><figcaption><b>Cut list</b>Every piece to saw, with its size, in the best order. This one is for a desk shelf.</figcaption></figure>
+    <figure class="laser"><div class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/laser-file-dark.webp"><img src="pictures/laser-file.webp" width="1500" height="750" loading="lazy" alt="The outlines of four arms and a round base, side by side on a sheet"></picture></div><figcaption><b>Laser file</b>The shapes your laser cuts out. These are the wooden pieces of the lamp.</figcaption></figure>
+    <figure class="bed" id="plate"><div class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/print-bed-dark.webp"><img src="pictures/print-bed.webp" width="942" height="643" loading="lazy" alt="The orange lampshade standing on a printer’s bed, wide end up"></picture></div><figcaption><b>3D print file</b>Ready for your 3D printer. This is the shade of the lamp.</figcaption></figure>
   </div>
+  <h3 class="steps-title">Step-by-step instructions, here for the lamp</h3>
   <ol class="steps">
     <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/step-1-dark.webp"><img src="pictures/step-1.webp" width="650" height="492" loading="lazy" alt="The black foot above the round base"></picture></div><p class="cap"><b>Add the foot</b>Two screws, two nuts.</p></li>
     <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/step-2-dark.webp"><img src="pictures/step-2.webp" width="386" height="650" loading="lazy" alt="Two upright arms on either side of the foot"></picture></div><p class="cap"><b>Add the uprights</b>One on each side.</p></li>
@@ -422,28 +424,28 @@
 
 <section class="wrap sec on does" id="electronics">
   <div class="head">
-    <h2>Some things should do something.</h2>
-    <p class="lead">Water the basil. Count the barks. nurb picks the parts, draws every wire and puts the code on the board. No soldering.</p>
+    <h2>nurb designs electronics too.</h2>
+    <p class="lead">It lists the parts to buy, designs the case, shows you where each wire goes and writes the code. There’s nothing to solder, because the wires plug in, and nurb puts the code on the gadget for you. Here are three examples.</p>
   </div>
   <div class="doing">
-    <figure class="basil"><span class="cast" style="--r:1.018"><img class="shade" src="pictures/shade/basil-left.webp" width="475" height="236" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-left-dark.webp"><img src="pictures/basil-left.webp" width="1441" height="1416" loading="lazy" alt="A basil in a pot, a glass of water with a tube in it, and a yellow box with a green lid and a smile"></picture></span><figcaption><b>Basil waterer</b>Feels the soil, brings a drink. About $24 in parts.</figcaption></figure>
-    <figure><span class="cast" style="--r:0.650"><img class="shade" src="pictures/shade/desk-buddy.webp" width="475" height="202" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/desk-buddy-dark.webp"><img src="pictures/desk-buddy.webp" width="516" height="794" loading="lazy" alt="A yellow box with a smile and a red flag that says UP!"></picture></span><figcaption><b>Desk buddy</b>Sat for 45 minutes? It waves.</figcaption></figure>
-    <figure><span class="cast" style="--r:1.367"><img class="shade" src="pictures/shade/bark-counter.webp" width="475" height="182" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/bark-counter-dark.webp"><img src="pictures/bark-counter.webp" width="938" height="686" loading="lazy" alt="A brown box with dog ears and a small screen that says 14 barks in 3 of 9 hours"></picture></span><figcaption><b>Bark counter</b>For a talk with the neighbors.</figcaption></figure>
+    <figure class="basil"><span class="cast" style="--r:1.018"><img class="shade" src="pictures/shade/basil-left.webp" width="475" height="236" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-left-dark.webp"><img src="pictures/basil-left.webp" width="1441" height="1416" loading="lazy" alt="A basil in a pot, a glass of water with a tube in it, and a yellow box with a green lid and a smile"></picture></span><figcaption><b>Basil waterer</b>Feels when the soil is dry and waters the plant.</figcaption></figure>
+    <figure><span class="cast" style="--r:0.650"><img class="shade" src="pictures/shade/desk-buddy.webp" width="475" height="202" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/desk-buddy-dark.webp"><img src="pictures/desk-buddy.webp" width="516" height="794" loading="lazy" alt="A yellow box with a smile and a red flag that says UP!"></picture></span><figcaption><b>Desk buddy</b>Waves a flag when you’ve been sitting too long.</figcaption></figure>
+    <figure><span class="cast" style="--r:1.367"><img class="shade" src="pictures/shade/bark-counter.webp" width="475" height="182" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/bark-counter-dark.webp"><img src="pictures/bark-counter.webp" width="938" height="686" loading="lazy" alt="A brown box with dog ears and a small screen that says 14 barks in 3 of 9 hours"></picture></span><figcaption><b>Bark counter</b>Counts how often your dog barks while you’re out.</figcaption></figure>
   </div>
-  <a class="go" href="/electronics">From the sentence to the first drink</a>
+  <a class="go" href="/electronics">See how nurb helps with electronics</a>
 </section>
 
 <section class="band" id="checks">
   <div class="wrap found">
     <div>
-      <h2>It finds the mistake while it’s still on the screen.</h2>
-      <p class="lead">nurb checks every version, moves what moves, and says where pieces meet that shouldn’t. These three are real.</p>
+      <h2>nurb finds mistakes before you make them.</h2>
+      <p class="lead">It checks whether the pieces of your design fit, and whether anything bumps into something else when it moves. Here are three mistakes it found in its own designs.</p>
       <div class="list">
-        <div><h3>Tool wall</h3><p>Lifting the bin shelf off, it touched two screw heads. All nine wall screws now sit deeper.</p></div>
-        <div><h3>Arcade cabinet</h3><p>Both speakers hit a support behind the controls. The support got shorter.</p></div>
-        <div><h3>Desk lamp</h3><p>Tilted back past 21°, the cord caught on the base. The cord now loops higher.</p></div>
+        <div><h3>Tool wall</h3><p>The shelf bumped into two screws when you lift it off. Now the screws sit deeper.</p></div>
+        <div><h3>Arcade cabinet</h3><p>The speakers didn’t fit, because a wooden support was in their way. Now it’s shorter.</p></div>
+        <div><h3>Desk lamp</h3><p>When you tilt the lamp far back, its cord got caught on the base. Now the cord sits higher.</p></div>
       </div>
-      <p class="files-too">Cutting files are compared with your design too. If the two don’t match, you get the reason instead of the file.</p>
+      <p class="files-too">nurb also compares your cut lists and laser files with the design. If one doesn’t match, it tells you why, and doesn’t give you that file.</p>
     </div>
     <picture><img src="pictures/tool-wall.webp" width="1190" height="1226" loading="lazy" alt="A plywood tool wall with a shelf, orange drill holders and a row of orange and yellow bins"></picture>
   </div>
@@ -451,21 +453,21 @@
 
 <section class="wrap sec facts" id="details">
   <div>
-    <h2>Bring the AI you already use.</h2>
-    <p>nurb works with your own account and plan. A free ChatGPT account is enough to start.</p>
+    <h2>It works with ChatGPT, Claude and others.</h2>
+    <p>nurb designs together with an AI, and you choose which one. You sign in with your own account. A free ChatGPT account works. It has a limit, so if you design a lot, you may want a paid plan.</p>
     <ul class="ais"><li>ChatGPT</li><li>Claude</li><li>Antigravity</li><li>Cursor</li><li>Grok</li></ul>
   </div>
   <div>
-    <h2>Your parts stay yours.</h2>
-    <p>They live on your computer, and there’s no nurb account. What you type goes to the AI you picked.</p>
-    <p>Take them with you as PDF, SVG, DXF, 3MF, STL or STEP.</p>
+    <h2>Your designs stay on your computer.</h2>
+    <p>nurb saves them there, and you don’t need a nurb account. The AI you picked sees what you write and the design you’re working on.</p>
+    <p>You can save every design as a file for other programs and machines: PDF, SVG, DXF, 3MF, STL or STEP.</p>
   </div>
 </section>
 
 <section class="wrap sec phone" id="phone">
   <div class="copy">
-    <h2>Ask from your phone.</h2>
-    <p class="lead">Ideas turn up in the garden. Say yours on your phone, or photograph what it has to fit. nurb on your computer designs it, and your phone tells you when it’s ready.</p>
+    <h2>Start a design from your phone.</h2>
+    <p class="lead">With the nurb app on your iPhone or iPad, you can describe an idea anywhere, or take a photo of what it has to fit. nurb on your computer designs it, and your phone tells you when it’s ready.</p>
     <p class="get"><a class="go" href="/ios">nurb for iPhone and iPad</a></p>
   </div>
   <div class="phones">
@@ -476,21 +478,21 @@
 
 <section class="wrap sec on" id="tools">
   <div class="head">
-    <h2>Start with the tool you know.</h2>
-    <p class="lead">Each page shows what nurb makes for it, with real files to look at.</p>
+    <h2>See what nurb does for your tools.</h2>
+    <p class="lead">Pick a tool to see examples, and the plans you get.</p>
   </div>
   <div class="cards">
-    <a class="card" href="/3d-printing"><span class="pic"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt=""></picture></span><b class="go">3D printing</b><span>Parts that fit and print, from a clip to a cabinet.</span></a>
-    <a class="card" href="/woodworking"><span class="pic wall"><picture><img src="pictures/tool-wall.webp" width="1190" height="1226" loading="lazy" alt=""></picture></span><b class="go">Woodworking</b><span>Cut lists you can follow at the saw.</span></a>
-    <a class="card" href="/laser-cutting"><span class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/mountain-light-dark-small.webp 1020w, pictures/mountain-light-dark.webp 2040w" sizes="340px"><img src="pictures/mountain-light.webp" srcset="pictures/mountain-light-small.webp 1020w, pictures/mountain-light.webp 2040w" sizes="340px" width="2040" height="1034" loading="lazy" alt=""></picture></span><b class="go">Laser cutting</b><span>Layers, joints and engraving, one file for each sheet.</span></a>
-    <a class="card" href="/electronics"><span class="pic"><span class="cast" style="--r:1.199"><img class="shade" src="pictures/shade/basil-box.webp" width="475" height="240" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-box-dark.webp"><img src="pictures/basil-box.webp" width="866" height="722" loading="lazy" alt=""></picture></span></span><b class="go">Electronics</b><span>Things that feel, beep and water the basil.</span></a>
+    <a class="card" href="/3d-printing"><span class="pic"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt=""></picture></span><b class="go">3D printing</b><span>Describe a part, check it on screen and print it.</span></a>
+    <a class="card" href="/woodworking"><span class="pic wall"><picture><img src="pictures/tool-wall.webp" width="1190" height="1226" loading="lazy" alt=""></picture></span><b class="go">Woodworking</b><span>Furniture plans with every cut, hole and step.</span></a>
+    <a class="card" href="/laser-cutting"><span class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/mountain-light-dark-small.webp 1020w, pictures/mountain-light-dark.webp 2040w" sizes="340px"><img src="pictures/mountain-light.webp" srcset="pictures/mountain-light-small.webp 1020w, pictures/mountain-light.webp 2040w" sizes="340px" width="2040" height="1034" loading="lazy" alt=""></picture></span><b class="go">Laser cutting</b><span>Boxes, lamps and pictures, as files for your laser.</span></a>
+    <a class="card" href="/electronics"><span class="pic"><span class="cast" style="--r:1.199"><img class="shade" src="pictures/shade/basil-box.webp" width="475" height="240" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-box-dark.webp"><img src="pictures/basil-box.webp" width="866" height="722" loading="lazy" alt=""></picture></span></span><b class="go">Electronics</b><span>Gadgets with sensors, lights and motors. No soldering.</span></a>
   </div>
 </section>
 
 <section class="stage-flat" id="start">
   <div class="wrap sec start">
     <div class="ask">
-      <div><h2>Start with a sentence.</h2><p class="lead">One download, and it sets itself up. It’s free.</p></div>
+      <div><h2>Try it with your own idea.</h2><p class="lead">Download nurb, connect your ChatGPT account or another AI, and write what you want to make. You do all of it in nurb, and nurb is free.</p></div>
       <a class="btn big-btn on-desk on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
       <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
       <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
@@ -511,10 +513,11 @@
     <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="72" height="20" alt="nurb" loading="lazy"></picture></a>
     <nav aria-label="More">
       <a href="/changelog">What’s new</a>
+      <a href="/ios">iPhone and iPad</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
       <a href="/privacy">Privacy</a>
     </nav>
-    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>This one was left over.</p>
+    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>One screw left over. There always is.</p>
   </div>
 </footer>
 
