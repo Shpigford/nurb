@@ -800,7 +800,7 @@ def test_a_printed_piece_that_only_comes_in_from_the_open_side_is_in_before_the_
     found = built(HERE / "wired" / "covered", "lamp")
     steps = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Lamp", str.capitalize, hardware=[], wired=wiring_steps.of(record(HERE / "wired" / "covered", "lamp")))]
     # The screws go in with what they hold, and the box is taped onto the table it stands on, not hung on the jar it touches.
-    order = [steps.index(text) for text in ("Put the window into the tub.", "Put the button board into the tub. Fasten it with 2 screws.", "Put the small board into the tub.", "Close it with the lid.", "Put the box on your table. Fasten it with double-sided tape.")]
+    order = [steps.index(text) for text in ("Put the window into the tub.", "Put the button board into the tub. Fasten it with 2 screws.", "Put the small board into the tub.", "Close it with the lid.", "Stick the box on your table with double-sided tape.")]
     assert order == sorted(order), steps
 
 
@@ -1168,7 +1168,7 @@ def test_a_magnetic_switch_is_never_pressed_and_nobody_puts_down_a_freezer():
     test = next(s["check"] for s in steps if s.get("check", {}).get("test") == "pressed")
     assert "Plug in USB and hold the magnet beside the door switch." in said and "press" not in str(test["states"]).lower()
     at = said.index("Put the box on the left freezer side.")
-    assert said[at + 1] == "Put the door switch on the left freezer side." and steps[at + 1]["more"].startswith("Its magnet goes on the part that moves")
+    assert said[at + 1] == "Put the door switch on the left freezer side." and said[at + 2] == "Put the magnet on the door edge, right beside the door switch."
 
 
 def test_a_bowl_goes_into_its_cradle_and_the_box_never_hangs_on_it():

@@ -19,6 +19,8 @@ WATER = re.compile(r"^((the|some|your) )?water\b", re.I)  # shown by the design,
 EARTH = re.compile(r"\b(soil|earth|dirt|compost|sand)\b", re.I)
 LEAVES = re.compile(r"\b(plant|leaf|leaves|herb|basil|flower|flowers)\b", re.I)  # nobody hangs a clip on these
 TUBE = re.compile(r"\b(tube|tubing|hose)\b", re.I)
+MAGNET = re.compile(r"\bmagnets?\b", re.I)
+ITS_MAGNET = "Its magnet goes on the part that moves, close beside it when that is shut."
 TOUCH = 1.5  # mm
 TAPED = 4.0  # mm, and with foam tape in between
 PLUG = 9.0, 4.5  # mm, the least room a small USB plug needs
@@ -47,6 +49,7 @@ class _Case:
         self.solid, self.kept, self.lifts, self.cables, self.exit = {}, {}, None, {}, None
         self.water, self.lifted = [], []  # what the last look at the glass has in it, and the pieces that come off for it
         self.on = None  # what the box is put on
+        self.seen = set()  # the shown things that a step has brought into the picture
         self.ends = set()  # the pieces that are closed on each other
         self.power = None  # {"n": the join, "inside": is it plugged in before the box closes?, "shot": the picture of the last plug}
         self.boards = next((i for i, b in blocks.items() if set(table.boards) & set(b["leaves"])), None)
@@ -67,8 +70,20 @@ class _Case:
             for i in key:
                 if i not in self.solid:
                     self.solid[i] = _closed(self.meshes(i))
-            self.kept[key] = _gap(self.solid[a], self.solid[b], self.meshes(a), self.meshes(b)) < TOUCH
+            self.kept[key] = _gap(self.solid[a], self.solid[b], self.meshes(a), self.meshes(b)) < TOUCH or bool(self.stuck(a, b))
         return self.kept[key]
+
+    def stuck(self, a, b):
+        """The tape between something and what is only shown, like a box on somebody's jar. It is as thick as it is."""
+        if not (a in self.things or b in self.things):
+            return []
+        return [item for item in self.joins if self.sticks(item, a) and self.sticks(item, b)]
+
+    def sticks(self, item, i):
+        from .instructions import TAPE
+
+        mine = item.get("meshes") or [item["mesh"]]
+        return bool(TAPE.search(item["name"])) and _gap(_closed(mine), self.whole(i), mine, self.meshes(i)) < TOUCH
 
     def device(self, i):
         return next((self.table.devices[p] for p in self.blocks[i]["leaves"] if p in self.table.devices), None)
@@ -96,7 +111,7 @@ class _Case:
         """"the pump", "your pot", "the drinking glass": what somebody calls it, and the shop's name is in the list."""
         if i in self.things:
             first, _, rest = self.things[i]["name"].partition(" ")
-            if first.lower() in ("a", "an", "the", "some") and rest:
+            if first.lower() in ("a", "an", "the", "some", "its") and rest:
                 return f"the {rest}"
             return _low(self.things[i]["name"]) if first.lower() in ("your", "my") else f"the {_low(self.things[i]['name'])}"
         return f"the {self.table.called(self.blocks[i])}"
@@ -122,7 +137,12 @@ class _Case:
         shut = [i for i in inside if i != self.boards and self.device(i) is None]
         if rest:
             self.lead(shut, _span([m for i in shut for m in self.meshes(i)]), first, inside)
-        then = [] if not rest else self.around(rest, bool(carried)) or self.way_of(rest)
+        on_it = self.on_the_box(rest, shut)
+        rest = {i: b for i, b in rest.items() if not any(i in step["ids"] for step in on_it)}
+        on_it += [{"ids": [], "ways": {}, "tilt": False, "said": f"Stand {self.name(t)} on {self.name(i)}.", "also": self.show(self.with_it(t))} for t, i in self.standing(shut).items() if t not in self.seen]
+        then = on_it + ([] if not rest else self.around(rest, bool(carried)) or self.way_of(rest))
+        then += self.magnets(then)
+        self.nowhere(inside)
         for base, (ids, _) in small.items():
             step = next(step for step in then if base in step["ids"])
             at = then.index(step)
@@ -247,7 +267,8 @@ class _Case:
         line = [self.boards, *(i for i in self.blocks if i not in self.turns and self.printed(i) and _round(self.meshes(i), middle))]
         mine = set(line)
         for i in line:
-            more = [j for j in self.blocks if j not in mine | self.turns and self.printed(j) and (self.touch(i, j) or self.screwed(i, j))]
+            # A tab that is taped to somebody's lid is no part of the box, however close it comes to it.
+            more = [j for j in self.blocks if j not in mine | self.turns and self.printed(j) and (self.touch(i, j) and not any(self.stuck(j, t) for t in self.things) or self.screwed(i, j))]
             mine |= set(more)
             line += more
         around = [i for i in line if i != self.boards and _round(self.meshes(i), middle)]
@@ -417,13 +438,17 @@ class _Case:
                     step["more"] = held
                 if found["loose"]:
                     step["loose"] = {"what": what, "in": self.name(i)}
+            front = self.table.record["devices"].get(self.device(j), {}).get("front")
+            if front and what.endswith(" lights"):  # from behind they are a plain board
+                step["more"] = " ".join(filter(None, [step.get("more"), seat.facing(front, from_)]))
             steps.append(step)
         return steps
 
     def held(self, j, i, way):
         """What holds this in the piece it goes into, from `seat.held`, or None when a screw or tape does, or its shape doesn't say."""
         fast = any(self.holds(item, j) and item.get("fastens", True) for item in self.joins) or any(leaf.get("glued") for leaf in self.blocks[j]["leaves"].values())
-        others = [q for q in self.blocks if q != j and not self.cable(q) and not self.blocks[q]["thing"]]
+        # What closes the box is on before anything that goes over it, so when both keep it in, that one is named.
+        others = sorted((q for q in self.blocks if q != j and not self.cable(q) and not self.blocks[q]["thing"]), key=lambda q: q == i or q not in self.ends)
         solids = [None] if fast else [self.whole(q) for q in (j, *others)]
         if any(solid is None for solid in solids):
             return None
@@ -687,16 +712,17 @@ class _Case:
         door or sits on a shelf. None of them when it stands on its own."""
         inside = [i for i in self.blocks if i in inside and i != self.boards]
         low = min(float(self.span(i)[0][2]) for i in inside)
-        tops = {t: self.span(t) for t in self.things if not re.search(r"\b(saucer|tray)\b", self.things[t]["name"], re.I) and not WATER.search(self.things[t]["name"])}
+        tops = {t: self.span(t) for t in self.things if t not in self.standing(inside) and not MAGNET.search(self.things[t]["name"]) and not re.search(r"\b(saucer|tray)\b", self.things[t]["name"], re.I) and not WATER.search(self.things[t]["name"])}
         tops = {t: span for t, span in tops.items() if np.linalg.norm(np.ptp(span, axis=0)) > self.big / 2}  # nobody stands a box on its own cable
         on = any(abs(low - float(h[2])) < 1 for _, h in tops.values())  # a desk can be drawn as thin as a sheet
-        if not tops or not on and abs(low - min(float(l[2]) for l, _ in tops.values())) < 3:
+        taped = [(i, t) for i in inside for t in tops if self.stuck(i, t)]
+        if not tops or not taped and not on and abs(low - min(float(l[2]) for l, _ in tops.values())) < 3:
             return []
         # A clip can be a piece of its own that tape or a screw holds to the box.
-        clips = [i for i in self.blocks if i not in inside and self.printed(i) and any(self.touch(i, t) for t in tops) and any(_gap(_closed(self.meshes(i)), _closed(self.meshes(j)), self.meshes(i), self.meshes(j)) < TAPED for j in inside)]
+        clips = [i for i in self.blocks if i not in inside and self.printed(i) and any(self.touch(i, t) for t in tops) and not any(self.stuck(i, t) for t in tops) and any(_gap(_closed(self.meshes(i)), _closed(self.meshes(j)), self.meshes(i), self.meshes(j)) < TAPED for j in inside)]
         # What it stands on says more than what it only touches, like the jar beside it.
         pairs = sorted(((i, t) for i in (*clips, *inside) for t in tops), key=lambda it: abs(float(self.span(it[0])[0][2] - tops[it[1]][1][2])) > 2)
-        held = next((pair for pair in pairs if self.touch(*pair)), None)
+        held = next(iter(taped), None) or next((pair for pair in pairs if self.touch(*pair)), None)
         if held is None:
             return []
         (i, t), what = held, "the box"
@@ -704,6 +730,8 @@ class _Case:
         name, (l, h), (tl, th) = self.name(t), self.span(i), tops[t]
         if self.inside(t, i) > 0.8:
             said = f"Put {name} into {self.name(i)}."  # a bowl in its cradle
+        elif taped:
+            said = f"Stick {what} on {name}."
         elif l[2] < tl[2] - 1 and h[2] > th[2] + 1:
             said = f"Clip {what} onto the edge of {name}."
         elif l[2] < th[2] - 2:
@@ -716,7 +744,81 @@ class _Case:
         ways = [UP, *(sign * axis for axis in np.eye(3) for sign in (-1, 1))]
         steps = [self.step([], f"Put {self.name(o)} into {self.name(k)}.", also=list(self.things[o]["meshes"]), bowl=True, **listed(o)) for o, k in bowls]
         steps += [self.step([c], f"Fasten {self.name(c)} to the box.", next((way for way in ways if not any(self.blocked(c, j, way) for j in inside)), UP), near=True) for c in clips[:1]]
-        return [*steps, {"ids": [], "ways": {}, "tilt": False, "said": said, "lands": True, "also": [m for m in self.things[t]["meshes"]], **listed(t)}]
+        return [*steps, {"ids": [], "ways": {}, "tilt": False, "said": said, "lands": True, "also": self.show(self.with_it(t)), **listed(t), **({"back": [m for j in inside for m in self.meshes(j)]} if taped else {})}]
+
+    def show(self, things):
+        """What these look like, for the step that brings them into the picture: only the ones that aren't in it yet."""
+        new = [t for t in dict.fromkeys(things) if t not in self.seen]
+        self.seen.update(new)
+        return [m for t in new for m in self.things[t]["meshes"]]
+
+    def magnetic(self, i):
+        return bool(self.device(i)) and board_bench.magnetic(self.table.record["devices"][self.device(i)]["name"])
+
+    def nowhere(self, inside):
+        """Tape with only one side on something: the design doesn't show what the thing goes on, and nobody can say it."""
+        from .instructions import TAPE
+
+        for item in self.joins:
+            if TAPE.search(item["name"]) and sum(self.sticks(item, i) for i in (*self.things, *(i for i, b in self.blocks.items() if not b["thing"]))) < 2:
+                i = next((i for i in self.blocks if self.holds(item, i)), None)
+                low, high = _span(item.get("meshes") or [item["mesh"]])
+                if i is not None and ((low > self.span(i)[0] + 0.5) & (high < self.span(i)[1] - 0.5)).all():
+                    item["fastens"] = False  # it lies in the box, for something there
+                    continue
+                item["nowhere"] = True
+                self.table.nowhere.append("the box" if i is None or i in inside else self.name(i))
+
+    def with_it(self, t):
+        """What this stands with, like the lid on its jar. Nobody hears of that as a step, and it is in the picture."""
+        place = next((p for p in self.places() if t in p), [t])
+        return [t, *(o for o in place if o != t and o not in self.bowls() and not WATER.search(self.things[o]["name"]))]
+
+    def standing(self, box):
+        """{somebody's own thing that stands on a piece of the box, like a jar on its foot: that piece}. The box is under it, and never on it."""
+        out, down = {}, (0.0, 0.0, -TOUCH)
+        for t in self.things:
+            low = float(self.span(t)[0][2])
+            if t in self.bowls() or MAGNET.search(self.things[t]["name"]) or np.linalg.norm(np.ptp(self.span(t), axis=0)) < self.big / 2 or (whole := self.whole(t)) is None:
+                continue
+            for i in box:
+                if self.printed(i) and low > self.span(i)[0][2] + 0.5 and self.touch(i, t) and (under := self.whole(i)) and (whole.translate(down) ^ under).volume() > (whole ^ under).volume() + 100:
+                    out[t] = i
+        return out
+
+    def on_the_box(self, rest, shut):
+        """The steps for what is taped to the outside of the box itself, like a door switch beside the lid of a jar."""
+        from .instructions import TAPE
+
+        steps = []
+        for i in rest:
+            if self.device(i) and not self.cable(i) and any(TAPE.search(item["name"]) and self.holds(item, i) and any(self.holds(item, j) for j in shut) for item in self.joins):
+                led = {"settles": [f"{i} hangs"], "then": self.led(i, [])} if i in self.cables else {}
+                steps.append(self.step([i], f"Stick {self.name(i)} on the box.", near=True, back=self.meshes(i), **led))
+        return steps
+
+    def magnets(self, then):
+        """The steps for the magnet of a door switch, which the design only shows: on the part that moves, beside the switch."""
+        steps = []
+        for i in self.blocks:
+            if not self.magnetic(i):
+                continue
+            mine = [t for t in self.things if MAGNET.search(self.things[t]["name"])]
+            t = min(mine, key=lambda t: float(np.linalg.norm((self.span(t) - self.span(i)).mean(axis=0))), default=None)
+            on = [] if t is None else [o for o in (*self.things, *self.blocks) if o not in (*mine, i) and (o in self.things or self.printed(o)) and self.touch(o, t)]
+            if not on:
+                self.table.nowhere.append(f"the magnet of {self.name(i)}")
+                continue
+            on = min(on, key=lambda o: o not in self.things)
+            tape = [item for item in self.joins if self.sticks(item, t) and not self.sticks(item, i)]
+            by = (self.span(t) - self.span(i)).mean(axis=0)
+            where = ("above" if by[2] > 0 else "below") if abs(by[2]) > max(abs(by[0]), abs(by[1])) else "beside"
+            for step in then:
+                if i in step["ids"] and step.get("more") == ITS_MAGNET:
+                    del step["more"]
+            steps.append({"ids": [], "ways": {}, "tilt": False, "said": f"{'Stick' if tape else 'Put'} the magnet on {self.name(on)}, right {where} {self.name(i)}.",
+                          "more": f"It came with {self.name(i)}. When it is shut, the two are as close together as in the picture.", "names": [i], "uses": [self.things[t].get("label", f"Magnet that came with {self.name(i)}")], "also": self.show([*(self.with_it(on) if on in self.things else ()), t]), "tape": tape, **({"back": self.meshes(t)} if tape else {})})
+        return steps
 
     def bowls(self):
         """{what stands in a printed piece, like a bowl in its cradle: that piece}."""
@@ -740,13 +842,14 @@ class _Case:
         if any(i not in at and i not in tubes for i in left) or not at:
             return None
         used = [n for n in range(len(places)) if n in at.values()]
-        names = [self.first(places[n], at, n) for n in used if self.on not in places[n]]
+        # A door is there already, and nobody stands it next to the box.
+        names = [self.first(places[n], at, n) for n in used if self.on not in places[n] and not self.seen.intersection(places[n]) and not all(self.magnetic(i) for i in at if at[i] == n)]
         dish = next((self.name(t) for n in used for t in places[n] if re.search(r"\b(saucer|tray)\b", self.things[t]["name"], re.I)), None)
         said = "" if not names else f"Stand {names[0]} on {dish}, and {wiring_words._listed(['the box', *names[1:]])} next to it." if dish else f"Stand the box next to {wiring_words._listed(names)}."
         if carried and names:  # the box has its place already
             said = f"Stand {names[0]} on {dish}." if dish else f"Stand {wiring_words._listed(names)} next to it."
-        steps = [] if not names else [{"ids": [], "ways": {}, "tilt": False, "said": said,
-                  "also": [m for n in used for t in places[n] if not WATER.search(self.things[t]["name"]) for m in self.things[t]["meshes"]]}]
+        standing = self.show(t for n in used for t in places[n] if not WATER.search(self.things[t]["name"]))
+        steps = [] if not names else [{"ids": [], "ways": {}, "tilt": False, "said": said, "also": standing}]
         self.water = [m for n in used for t in places[n] if WATER.search(self.things[t]["name"]) for m in self.things[t]["meshes"]]
         there, ends = [], []
         for n in used:
@@ -770,9 +873,9 @@ class _Case:
                         under = [f"{self.name(j)}’s cable" for j in there if at.get(j) == n and self.device(j) and any(self.inside(j, t) > 0.9 for t in places[n])]
                         out = [self.name(t) for t in through] + under if through else []
                         more = more or (f"{_big(wiring_words._listed(out))} go{'es' if len(out) == 1 else ''} through it." if out else "")
-                    if self.device(i) and board_bench.magnetic(self.table.record["devices"][self.device(i)]["name"]):
-                        more = more or "Its magnet goes on the part that moves, close beside it when that is shut."
-                    steps.append(self.step([i], said, near=True, **({"more": more} if more else {})))
+                    if self.magnetic(i):
+                        more = more or ITS_MAGNET
+                    steps.append(self.step([i], said, near=True, **({"more": more} if more else {}), **({"back": self.meshes(i)} if said.startswith("Stick") else {})))
                 if (rise := self.rise(i, places[n])) is not None:
                     steps[-1]["near"], steps[-1]["only"] = rise, _down(self.span(i), rise)
                 if i in self.cables:
@@ -796,6 +899,8 @@ class _Case:
                 steps.append({"ids": [], "ways": {}, "tilt": False, "said": f"Push the other end of {self.name(t)} into {self.name(held[0])}.", "names": [t], "settles": [t], "also": self.meshes(t)})
             else:
                 next(s for s in steps if t in s["ids"])["looks"].pop(t, None)
+        if standing and not names:  # it is there already, and comes into the picture with what goes on it
+            steps[0]["also"] = [*steps[0].get("also", []), *standing]
         for i in cables:  # it lies there as soon as what hangs on it does
             mine = next((s for s in steps if any(self.device(j) in self.hangs(i) for j in s["ids"])), steps[-1])
             mine["ids"].append(i)
@@ -818,7 +923,7 @@ class _Case:
         """What is shown, a pot with its soil, its saucer and its plant as one, and what holds water last."""
         out = []
         for t in self.things:
-            if self.its_own(t):
+            if self.its_own(t) or MAGNET.search(self.things[t]["name"]):
                 continue
             mine = [p for p in out if any(self.touch(t, other) or self.planted(t, other) or self.planted(other, t) for other in p)]
             out = [p for p in out if p not in mine] + [[one for p in mine for one in p] + [t]]
@@ -869,6 +974,8 @@ class _Case:
             its_low, its_high = self.span(t)
             if self.inside(i, t) > 0.9:
                 return f"Put {what} into {self.name(t)}.", ""
+            if self.stuck(i, t):
+                return f"Stick {what} on {self.name(t)}.", ""
             wide = np.ptp(self.span(t), axis=0)[:2]
             if low[2] < its_high[2] < high[2] and (np.abs(((low + high) - (its_low + its_high))[:2] / 2) > wide * 0.25).any():
                 return f"Hang {what} on the rim of {self.name(t)}.", ""
