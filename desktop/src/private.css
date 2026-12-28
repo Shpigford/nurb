@@ -49,7 +49,7 @@ fieldset :focus-visible + span { outline: 2px solid var(--color-accent); outline
 .card b { font-size: 16px; line-height: 24px; }
 .card i { font-style: normal; font-size: 14px; line-height: 20px; color: var(--color-ink-soft); }
 .of { padding: 10px 14px 10px 8px; }
-.of img { flex: none; width: 120px; height: 84px; object-fit: cover; }
+.of img { flex: none; width: 120px; height: 72px; object-fit: contain; }
 .card.gone { display: none; }
 .ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -4px; }
 .ideas:empty { display: none; }

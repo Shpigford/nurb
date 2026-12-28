@@ -273,7 +273,7 @@ def _gathered(design, whole, fixed, glb, sources):
     made, lost = project_files.make(design)
     pieces, buy, tools = _lists(design, made)
     names = {one["name"] for one in pieces}
-    entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, glb), ({"path": "picture.png", "kind": "picture"}, share.picture(glb))]
+    entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, glb), ({"path": "picture.png", "kind": "picture"}, share.cutout(glb))]
     code = {f"code/{one['name']}.py": one["source"].encode() for one in whole.get("programs") or ()}
     # The card for links, the photos and the plan come later, and there has to be room for them.
     most, room = published.MOST - 1 - PHOTOS, published.WHOLE - 2 * published.MB - published_plan.ALL - PHOTOS * PHOTO - sum(len(data) for _, data in entries)

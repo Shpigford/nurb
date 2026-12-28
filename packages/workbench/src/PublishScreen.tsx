@@ -419,7 +419,7 @@ function Compared({ partId, before, words, ready, picture, size, onNews, childre
       <div className="grid grid-cols-2 gap-3.5">
         {([["Everybody sees this", old ? publicPicture(partId) : null], ["You have this", picture]] as const).map(([label, src], n) => (
           <figure key={label} className="flex flex-col gap-1.5">
-            <div className="grid h-[104px] place-items-center overflow-hidden rounded-[6px] bg-stage text-[12px] leading-4 text-on-stage-muted">
+            <div className="grid h-[104px] place-items-center overflow-hidden rounded-[6px] bg-stage p-2 text-[12px] leading-4 text-on-stage-muted">
               {src ? <img src={src} alt="" className="max-h-full max-w-full object-contain" onError={n ? undefined : () => setOld(false)} /> : n ? null : <span className="px-3 text-center">Published on another computer</span>}
             </div>
             <figcaption className="text-[13px] leading-[18px] font-medium text-ink">{label}</figcaption>

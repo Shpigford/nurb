@@ -213,7 +213,7 @@ def _card(title, address, png):
     """The thing the question is about, small enough to look at in the window."""
     from PIL import Image
 
-    shot = Image.open(io.BytesIO(png)).convert("RGB")
+    shot = Image.open(io.BytesIO(png))  # clear where nothing is, so it stands on the window's own color
     shot.thumbnail((360, 360))
     out = io.BytesIO()
     shot.save(out, "PNG")
@@ -288,7 +288,7 @@ def questions(library):
         from . import share
 
         shows = {
-            "account": True, "title": f"Take “{title}” down?" if title != "this" else "Take it down?", "about": _card(title, _plain(told.get("address")) or about["page"], share.picture(glb)) if glb else None,
+            "account": True, "title": f"Take “{title}” down?" if title != "this" else "Take it down?", "about": _card(title, _plain(told.get("address")) or about["page"], share.cutout(glb)) if glb else None,
             "before": [
                 [["The page is gone at once.", True], [" If it’s open somewhere, it can stay on that screen for five minutes.", False]],
                 [["Copies people already have stay with them.", True]],
