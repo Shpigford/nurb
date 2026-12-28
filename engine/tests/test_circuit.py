@@ -411,7 +411,7 @@ def test_an_agent_is_never_left_at_a_number_it_cannot_find():
     assert "ways_out" not in circuit.brief(circuit.told(plant()))
 
 
-@pytest.mark.parametrize("board, ok", [("raspberry_pi_pico", True), ("clue_nrf52840_express", True), ("raspberry_pi_pico2", True), ("circuitplayground_express", True), ("a_board_nobody_knows", False), ("adafruit_feather_esp32_v2", False)])
+@pytest.mark.parametrize("board, ok", [("raspberry_pi_pico", True), ("clue_nrf52840_express", True), ("raspberry_pi_pico2", True), ("circuitplayground_express", True), ("a_board_nobody_knows", False), ("microbit_v2", False)])
 def test_a_board_nurb_cannot_load_is_said_before_somebody_buys_it(board, ok):
     record = plant()
     record["devices"]["clue"]["runs"] = board
@@ -510,12 +510,12 @@ def turning(runs, code, rests_off=True, gives=300, **more):
     (turning("raspberry_pi_pico2", "board.GP9", reads="board.GP5", pulls_down=10000), "weak_low"),
     (turning("raspberry_pi_pico2", "board.GP9", reads="board.GP5", pulls_down=4700), None),
     (turning("raspberry_pi_pico", "board.GP9", reads="board.GP5", pulls_down=10000), None),
-    (turning("adafruit_feather_esp32_v2", "board.D9"), "other_board"),  # it has no drive
+    (turning("microbit_v2", "board.D9"), "other_board"),  # nothing says what its pins survive
 ])
 def test_what_a_board_takes_on_its_pins_comes_from_its_chip(record, rule):
     assert [f["rule"] for f in circuit.check(record)["findings"] if f["severity"] == "fail"] == ([rule] if rule else [])
 
 
 def test_a_board_the_tests_dont_cover_says_so_before_anybody_buys():
-    assert circuit.told(turning(FEATHER, "board.D9"))["check_first"].startswith("nurb's own tests don't cover the Adafruit Feather RP2040. It should work.")
+    assert circuit.told(turning(FEATHER, "board.D9"))["check_first"].startswith("The Adafruit Feather RP2040 should work. nurb hasn't tried this one yet.")
     assert "should work" not in circuit.told(turning("raspberry_pi_pico", "board.GP9", reads="board.GP5"))["check_first"]

@@ -142,7 +142,8 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                         match (said["t"].as_str(), conn) {
                             (Some("phones"), _) => {
                                 line.print_alerts = Some(said["printAlerts"] == true);
-                                phones.reaches(&said["push"]);
+                                line.android = Some(said["android"] == true);
+                                phones.reaches(&said);
                                 phones.set_link(Link::Online);
                                 if let Some(offer) = unheard.pop_front().flatten() {
                                     phones.ready(&offer);

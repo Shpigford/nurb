@@ -309,9 +309,14 @@ impl Phones {
         self.alerted.notified().await;
     }
 
-    /// What the relay said it can alert.
-    pub fn reaches(&self, kinds: &Value) {
-        self.inner().reaches = serde_json::from_value(kinds.clone()).unwrap_or_default();
+    /// What the relay said it can alert. Android has a field of its own there, because an
+    /// older nurb would offer it to the phone and then refuse its token.
+    pub fn reaches(&self, said: &Value) {
+        let mut kinds: Vec<String> = serde_json::from_value(said["push"].clone()).unwrap_or_default();
+        if said["android"] == true {
+            kinds.push("android".into());
+        }
+        self.inner().reaches = kinds;
     }
 
     /// It was looking when it was said, so there is nothing to tell it.
@@ -376,7 +381,7 @@ impl Phones {
         self.alerted.notify_one();
     }
 
-    /// Apple no longer knows this phone by that name.
+    /// Apple or Google no longer knows this phone by that name.
     fn unreachable(&self, id: &str, token: &str) {
         let mut inner = self.inner();
         let Some(phone) = inner.book.phones.iter_mut().find(|phone| phone.id == id) else { return };
@@ -1087,6 +1092,7 @@ pub struct Line {
     pushed: HashMap<u32, (Alert, String)>,
     pushes: u32,
     pub print_alerts: Option<bool>,
+    pub android: Option<bool>,
 }
 
 impl Drop for Line {
@@ -1106,7 +1112,7 @@ impl Drop for Line {
 
 impl Line {
     pub fn new(phones: Arc<Phones>, identity: Identity, answers: mpsc::UnboundedSender<Out>) -> Self {
-        Self { phones, identity, conns: HashMap::new(), answers, pushed: HashMap::new(), pushes: 0, print_alerts: None }
+        Self { phones, identity, conns: HashMap::new(), answers, pushed: HashMap::new(), pushes: 0, print_alerts: None, android: None }
     }
 
     /// Sends the alerts that are waiting, except to a phone that shows that conversation. One
@@ -1116,9 +1122,13 @@ impl Line {
         let waiting = std::mem::take(&mut self.phones.inner().alerts);
         let mut out = Vec::new();
         for alert in waiting {
-            // Older relays close the socket on an unknown kind. Wait for this socket's greeting.
-            if alert.kind.starts_with("print_") && self.print_alerts != Some(true) {
-                if self.print_alerts.is_none() {
+            let to = self.phones.inner().book.phones.iter().find(|known| known.id == alert.phone).and_then(|phone| phone.alerts.clone());
+            let Some(to) = to else { continue };
+            // Older relays close the socket on a kind or a phone they don't know. Wait for this socket's greeting.
+            let print = if alert.kind.starts_with("print_") { self.print_alerts } else { Some(true) };
+            let android = if to.env == "android" { self.android } else { Some(true) };
+            if print != Some(true) || android != Some(true) {
+                if print.is_none() || android.is_none() {
                     self.phones.inner().alerts.push_back(alert);
                 }
                 continue;
@@ -1135,8 +1145,6 @@ impl Line {
                 self.phones.inner().alerts.push_back(alert);
                 continue;
             }
-            let to = self.phones.inner().book.phones.iter().find(|known| known.id == alert.phone).and_then(|phone| phone.alerts.clone());
-            let Some(to) = to else { continue };
             self.pushes += 1;
             let push = json!({ "t": "push", "id": self.pushes, "token": to.token, "env": to.env, "kind": alert.kind, "ref": ops::alert_ref(&alert.about) });
             self.pushed.insert(self.pushes, (alert, to.token));
@@ -1145,7 +1153,7 @@ impl Line {
         out
     }
 
-    /// What Apple said about one.
+    /// What Apple or Google said about one.
     pub fn pushed(&mut self, id: u32, status: u64) {
         let Some((alert, token)) = self.pushed.remove(&id) else { return };
         if status == 410 {

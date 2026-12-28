@@ -105,13 +105,41 @@ struct DemoBar: View {
 /// Which computer this is, and the way out.
 struct ComputerSheet: View {
     let pair: () -> Void
+    /// The thing whose message was tapped, which opens on its own page.
+    var thing: String?
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @State private var asking = false
+    @State private var path: [Page] = []
+    @State private var size = PresentationDetent.medium
+
+    private enum Page: Hashable {
+        case things
+        case thing(String)
+    }
 
     private var name: String { state.computer?.name ?? "your computer" }
 
     var body: some View {
+        NavigationStack(path: $path) {
+            page
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationTitle(name)
+                .navigationDestination(for: Page.self) { page in
+                    switch page {
+                    case .things: ThingsScreen { path.append(.thing($0)) }.navigationTitle("Messages from your things")
+                    case .thing(let id): ThingScreen(id: id)
+                    }
+                }
+        }
+        .tint(Theme.accentInk)
+        .presentationDetents([.medium, .large], selection: $size)
+        .presentationBackground(Theme.ground)
+        .onChange(of: thing, initial: true) { if let thing { path = [.things, .thing(thing)] } }
+        .onChange(of: path.isEmpty, initial: true) { size = path.isEmpty ? .medium : .large }
+    }
+
+    private var page: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(name)
                 .font(Theme.title(24))
@@ -132,6 +160,23 @@ struct ComputerSheet: View {
                 .foregroundStyle(Theme.ink)
                 .buttonStyle(Roomy())
                 .accessibilityIdentifier("privacy")
+            if state.things.any {
+                Button { path = [.things] } label: {
+                    HStack(spacing: 12) {
+                        Text("Messages from your things")
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.muted)
+                    }
+                    .foregroundStyle(Theme.ink)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 52)
+                    .background(Theme.raised, in: .rect(cornerRadius: Theme.radius))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 10)
+                .accessibilityIdentifier("things")
+            }
             if state.alertable, Alerts.shared.answer == .unasked, Alerts.shared.token != nil,
                state.printers.contains(where: { $0.status != nil }) {
                 TellMe().padding(.top, 10)
@@ -167,8 +212,7 @@ struct ComputerSheet: View {
         }
         .font(Theme.text())
         .padding(24)
-        .presentationDetents([.medium, .large])
-        .presentationBackground(Theme.ground)
+        .background(Theme.ground)
         .confirmationDialog("Disconnect from \(name)?", isPresented: $asking, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) {
                 dismiss()

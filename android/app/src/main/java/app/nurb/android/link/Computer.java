@@ -19,12 +19,16 @@ final class Computer {
     }
     Computer named(String name) { return new Computer(name, room, computerKey, phoneKey, joinToken); }
     Noise.Greeting greeting() { return new Noise.Greeting(Noise.concat("nurb-relay-1".getBytes(StandardCharsets.US_ASCII), room), phoneKey, computerKey); }
-    Request request(String relay) {
-        if (!relay.startsWith("wss://") && !relay.startsWith("ws://127.0.0.1:") && !relay.startsWith("ws://localhost:")) throw new IllegalArgumentException("The relay must use a secure connection");
+    String room() {
         StringBuilder hex = new StringBuilder(64);
         for (byte b : room) hex.append(String.format(Locale.ROOT, "%02x", b & 255));
+        return hex.toString();
+    }
+    String join() { return joinToken; }
+    Request request(String relay) {
+        if (!relay.startsWith("wss://") && !relay.startsWith("ws://127.0.0.1:") && !relay.startsWith("ws://localhost:")) throw new IllegalArgumentException("The relay must use a secure connection");
         return new Request.Builder().url(relay.replaceAll("/+$", "") + "/v1/phone")
-            .header("Authorization", "Bearer " + joinToken).header("X-Nurb-Room", hex.toString()).build();
+            .header("Authorization", "Bearer " + joinToken).header("X-Nurb-Room", room()).build();
     }
     JSONObject json() throws JSONException {
         return new JSONObject().put("name", name).put("room", PairingCode.encode(room)).put("computerKey", PairingCode.encode(computerKey))

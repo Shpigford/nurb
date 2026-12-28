@@ -168,7 +168,7 @@ def _record(kind, it, now, modules):
     if "sha256" in it:
         url = _FILE.format(kind, now, "uf2" if it["install"] == "uf2" else "bin")
         out["python"] = {"version": tuple(map(int, now.split("."))), "url": url, "size": it["size"], "sha256": it["sha256"]}
-    if it["chip"] not in CHIPS or it["carry"] != "drive":
+    if it["chip"] not in CHIPS or it["carry"] != "drive" and it["install"] != "esp":
         out["why_not"] = NOT_YET
     return out
 
@@ -225,10 +225,16 @@ def lacks(kind):
     return frozenset().union(*(known["modules"] for known in BOARDS.values())) - BOARDS[kind]["modules"] if kind in BOARDS else frozenset()
 
 
-def find(words):
+def by_line(kind):
+    """Whether nurb puts CircuitPython on this kind over its serial line (board_esp.py)."""
+    known = BOARDS.get(kind, {})
+    return known.get("install") == "esp" and known["carry"] == "serial" and "python" in known
+
+
+def find(asked_for):
     """[id] of up to five boards that somebody can mean by these words, the likeliest first: by name, maker and id. A word few boards have says the most."""
-    asked, rank = _words(words), []
-    every = [(kind, _words(known["name"]), _words(f"{known['name']} {known['maker'] or ''} {kind}")) for kind, known in BOARDS.items()]
+    asked, rank = words(asked_for), []
+    every = [(kind, words(known["name"]), words(f"{known['name']} {known['maker'] or ''} {kind}")) for kind, known in BOARDS.items()]
     says = {}
     for word in asked:
         fits = [kind for kind, _, its in every if any(one == word or len(word) > 3 and one.startswith(word) for one in its)]
@@ -240,6 +246,6 @@ def find(words):
     return [kind for *_, kind in sorted(rank)[:5]]
 
 
-def _words(text):
+def words(text):
     text = re.sub(r"\b(esp32|rp|nrf)[ _-]+(?=[a-z]?\d)", r"\1", text.lower().replace("_", " "))  # "ESP32-S3" and "esp32 s3" are one word
     return set(re.findall(r"[a-z]+(?=\d+\b)|[a-z0-9]+", text)) - {"the", "a", "an", "with", "board", "my", "small", "little", "from", "industries", "llc", "inc"}

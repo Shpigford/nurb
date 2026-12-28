@@ -346,7 +346,7 @@ class Board:
             "wifi": dict(radio=radio), "rtc": dict(RTC=Clock), "socketpool": dict(SocketPool=lambda radio: types.SimpleNamespace(socket=Socket)),
             "ssl": dict(create_default_context=lambda: types.SimpleNamespace(wrap_socket=lambda socket, server_hostname: socket)),
             "gc": dict(collect=lambda: None),
-            "os": {n: getattr(disk, n) for n in ("stat", "statvfs", "listdir", "mkdir", "remove", "rename", "rmdir", "sync")},
+            "os": {n: getattr(disk, n) for n in ("stat", "statvfs", "listdir", "mkdir", "remove", "rename", "rmdir", "sync")} | {"uname": lambda: types.SimpleNamespace(release="11.0.1")},
             "time": dict(sleep=nap, monotonic=time.monotonic, struct_time=tuple),
         }
         return {k: types.SimpleNamespace(**v) for k, v in made.items()}, opened

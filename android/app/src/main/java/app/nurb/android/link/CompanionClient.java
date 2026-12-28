@@ -31,7 +31,8 @@ public final class CompanionClient implements AutoCloseable {
         void onReady(JSONObject hello);
         void onEvent(JSONObject event);
     }
-    private static final String RELAY = "wss://relay.nurb.app";
+    /** A debug build can be pointed at a relay on the computer it is tested from. */
+    public static volatile String relay = "wss://relay.nurb.app";
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, "nurb-companion"); thread.setDaemon(true); return thread;
@@ -91,7 +92,7 @@ public final class CompanionClient implements AutoCloseable {
         CompletableFuture<JSONObject> result = new CompletableFuture<>();
         worker.execute(() -> {
             final PairingCode code;
-            try { code = PairingCode.tidy(text) != null ? PairingCode.find(RelayConnection.HTTP, RELAY, text) : PairingCode.parse(text); }
+            try { code = PairingCode.tidy(text) != null ? PairingCode.find(RelayConnection.HTTP, relay, text) : PairingCode.parse(text); }
             catch (IOException | IllegalArgumentException e) { result.completeExceptionally(e); return; }
             stopConnection("The previous connection was replaced.");
             foreground = true; pairing = result; retry = 0; epoch = ""; sequence = 0;
@@ -111,6 +112,13 @@ public final class CompanionClient implements AutoCloseable {
         if (!ready || active == null) return failed(new RelayConnection.Lost("Connect to your computer before continuing."));
         if (!operations.contains(operation)) return failed(new IOException("Update nurb on your computer to use this feature."));
         return active.ask(operation, args);
+    }
+    /** The paired computer's room at the relay, or null without one. */
+    public String room() { Computer saved = computer; return saved == null ? null : saved.room(); }
+    /** Says yes to a thing at the relay, itself and not through the computer. Blocks. */
+    public int follow(String thing, String list, String address, String stop) {
+        Computer saved = computer;
+        return saved == null ? 403 : Follow.yes(RelayConnection.HTTP, relay, saved.join(), saved.room(), thing, list, address, stop);
     }
     /** The computer's code for saying no, or null when it was the connection that failed. */
     public static String refusal(Throwable failure) {
@@ -185,7 +193,7 @@ public final class CompanionClient implements AutoCloseable {
         cancel(reconnect); reconnect = null;
         long attempt = ++generation;
         status(State.CONNECTING, code == null ? "Connecting to " + target.name + "…" : "Connecting securely to your computer…");
-        RelayConnection next = new RelayConnection(target, RELAY, new RelayConnection.Listener() {
+        RelayConnection next = new RelayConnection(target, relay, new RelayConnection.Listener() {
             @Override public void onReady() {
                 if (!current(attempt)) return;
                 RelayConnection active = connection;

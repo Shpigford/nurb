@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from . import electronics, part_face, raster, step_tools
+from . import board_book, electronics, learned, part_face, raster, step_tools
 from .canvas import Canvas, bend, box, mix, poly, ring
 
 TOOL = "show_things_needed"
@@ -49,6 +49,8 @@ def checked(things, said, photos, saved):
             raise Refused(wrong_length)
         if where == HAVE:
             _known(name, _plain(f"{name} {thing['note']}"), _plain(thing.get("known_from", "")), heard, known, photos)
+        if face := learned.face(thing.get("known")):
+            thing = {**{key: value for key, value in thing.items() if key != "known"}, "face": face}
         if part := thing.get("known") or _numbered(thing):
             try:
                 kind = electronics.known(part).record
@@ -67,7 +69,7 @@ def checked(things, said, photos, saved):
         if where == GET and SCREWS.match(name):
             row["note"] = "Wait: the design says which ones"
         out.append(row)
-    if FEEDS.search(heard) and ANIMAL.search(heard) and any(BOARD.search(one["name"]) for one in out) and not any(one.get("known") == "clock" for one in out):
+    if FEEDS.search(heard) and ANIMAL.search(heard) and any(map(_board, out)) and not any(one.get("known") == "clock" for one in out):
         raise Refused('An animal\'s food never depends on a board that forgets the time when the power fails. Put the clock on the list, "known": "clock", and its coin battery CR1220: read_guide(topic="electronics-parts/clock").')
     return [*out, *_tools(out, saved)], wrong
 
@@ -86,6 +88,13 @@ def _tools(things, saved):
 FEEDS = re.compile(r"\b(feed|feeds|fed|feeder|feeding)\b")
 ANIMAL = re.compile(r"\b(cats?|dogs?|fish|fishes|guppy|guppies|birds?|hamsters?|rabbits?|bunny|bunnies|chickens?|hens?|turtles?|pets?|animals?|horses?|goats?|mice|mouse|rats?|parrots?|tank|aquarium)\b")
 BOARD = re.compile(r"\b(pico|clue)\b", re.I)
+
+
+def _board(thing):
+    """Whether a program goes on it."""
+    return bool(BOARD.search(thing["name"])) or thing.get("known") in board_book.BOARDS
+
+
 SCREWS = re.compile(r"(?!.*\b(with|for)\b)[^,]*\bscrews?\s*(,|$)", re.I)  # and no switch with three of them
 # What else is bought for nearly every one of these, and what it costs where the parts are.
 ALSO = [(r"\bmicro\W?usb\b.*\bcable|\bcable\b.*\bmicro\W?usb\b", 2.95), (r"\bcr\W?1220\b", 0.95), (r"\bscd\W?40\b", 44.95), (r"\bscrewdriver\b(?!.*\bset\b)", 1.50), (r"\bhex key", 12.50), (r"^soft tube\b", 1.50), (JUMPERS := r"\bjumper wires?\b", 1.95)]
@@ -125,8 +134,9 @@ def words(things):
         out.append(f"nurb has no price for {listed}.")
     if screws:
         out.append("Wait with the screws: their size and number come with the design. Order everything then, and you order once.")
-    if any(BOARD.search(one["name"]) for one in things):
-        out.append("You also need a computer with a USB port, once, to put the code on. The micro USB cable for it has to carry data, and not only charge.")
+    if any(map(_board, things)):
+        micro = not any(one.get("known") in board_book.BOARDS for one in things)  # those nurb describes by hand all have that plug
+        out.append(f"You also need a computer with a USB port, once, to put the code on. The {'micro ' if micro else ''}USB cable for it has to carry data, and not only charge.")
     return out
 
 

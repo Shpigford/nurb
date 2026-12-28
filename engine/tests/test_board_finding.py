@@ -7,7 +7,7 @@ import pytest
 from pretend_board import UID, fill
 
 from nurb import board_finding
-from nurb.board_book import TRIED
+from nurb.board_book import BOARDS, TRIED
 from nurb.board_finding import Mount, Port
 
 CLUE = Port("/dev/cu.usbmodem1", (0x239A, 0x8072), UID, "CLUE nRF52840 Express")
@@ -36,6 +36,40 @@ def test_nothing_is_opened_without_a_board_and_no_other_drive_counts(tmp_path, m
     monkeypatch.setattr(board_finding, "mounts", lambda: [Mount(str(copied), label="COPIED")])
     monkeypatch.setattr(board_finding, "about", lambda path: pytest.fail("opened a drive"))
     assert board_finding.boards([]) == []
+
+
+def test_the_loader_of_an_esp32_is_known_by_its_number_and_its_name_together(tmp_path):
+    def tiny(name, board):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "INFO_UF2.TXT").write_text(f"TinyUF2 Bootloader 0.35.0 - tinyusb (0.18.0)\r\nModel: X\r\nBoard-ID: {board}\r\n", newline="")
+        (folder / "AUTORUN.INF").write_text("[Autorun]\r\nIcon=FAVICON.ICO\r\n")
+        return Mount(str(folder), label=name)
+
+    def sees(kind, drive):
+        one, = board_finding.boards([Port("COM5", BOARDS[kind]["loader"][0], "7CDFA1")], [drive])
+        return one.mode, one.board, one.version, one.drive == drive.path
+
+    atom = tiny("CORES3BOOT", "ESP32S3-AtomS3-01")  # a CoreS3 calls itself an AtomS3
+    assert sees("m5stack_cores3", atom) == ("loader", "m5stack_cores3", (0, 35, 0), True)
+    assert sees("m5stack_atoms3", atom) == ("loader", "m5stack_atoms3", (0, 35, 0), True)
+    small = tiny("YDESP32S3", "ESP32S3-N8R8")  # and these two have one number
+    assert BOARDS["yd_esp32_s3_n8r8"]["loader"] == BOARDS["yd_esp32_s3_n16r8"]["loader"]
+    assert sees("yd_esp32_s3_n16r8", small) == ("loader", "yd_esp32_s3_n8r8", (0, 35, 0), True)
+    found, = board_finding.boards([Port("COM5", BOARDS["yd_esp32_s3_n8r8"]["loader"][0], "7CDFA1")], [small])
+    assert board_finding.same_loader("yd_esp32_s3_n8r8", found) and not board_finding.same_loader("yd_esp32_s3_n16r8", found), "the file for 16 MB never goes on 8 MB"
+    assert sees("lolin_s3", small)[3] is False
+
+
+def test_every_loader_nurb_installs_with_is_found(tmp_path):
+    for kind, known in BOARDS.items():
+        if known["install"] != "uf2" or "bytes" in known or "why_not" in known:
+            continue
+        folder = tmp_path / kind
+        folder.mkdir()
+        (folder / "INFO_UF2.TXT").write_text(f"{'Tiny' if known['chip'].startswith('esp') else ''}UF2 Bootloader v3.15.0\r\nModel: X\r\nBoard-ID: {known['loader_id']}\r\n", newline="")
+        one, = board_finding.boards([Port("COM5", known["loader"][0], "1")], [Mount(str(folder))])
+        assert one.mode == "loader" and one.drive and board_finding.same_loader(kind, one) and one.board == kind, (kind, one)
 
 
 def test_two_boards_of_one_kind_are_told_apart_or_left_alone(tmp_path):
