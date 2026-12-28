@@ -11,7 +11,7 @@ import pytest
 from pretend_board import UID, Board, fill
 
 import nurb
-from nurb import board_link, circuit, consent, db
+from nurb import board_copy, board_link, circuit, consent, db
 from nurb.board_copy import running
 from nurb.board_drive import Drive
 from nurb.board_finding import Found, Port, Trouble
