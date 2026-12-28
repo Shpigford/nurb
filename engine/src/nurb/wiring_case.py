@@ -12,6 +12,7 @@ import re
 import numpy as np
 
 from . import board_bench, wiring_arm, wiring_words
+from .circuit import SERVO
 
 WET_PLACE = re.compile(r"glass|jar|cup|bowl|water|bucket|tank", re.I)
 WATER = re.compile(r"^((the|some|your) )?water\b", re.I)  # shown by the design, and in the glass once somebody pours it
@@ -295,6 +296,7 @@ class _Case:
             seen = [m for i in (hold, *halves[hold]) for m in [*self.meshes(i), *(face for p in self.blocks[i]["leaves"] for face in self.table.faces.get(p, ()))]]
             lean = np.array([0, -0.3, 0]) if abs(way[2]) > 0.5 else UP * 0.25  # not quite straight, so that the box still looks like one
             look_in = [(instructions._scene([*seen, *(it.tube for it in self.table.lies)]), tuple(way + lean), "How the wires lie in it")]
+        steps += self.open_try({i for step in steps for i in step["ids"]}, way)
         for n, i in enumerate(shuts):
             if self.power and self.power["inside"] == i:
                 steps.append({"ids": [], "ways": {}, "tilt": False, "said": f"Push the USB cable through {self.name(i)} and plug it into {self.power['board']}.", "more": "Its other end stays unplugged for now.",
@@ -315,6 +317,17 @@ class _Case:
         self.lay(steps)
         return steps, {i for step in steps for i in step["ids"]}
 
+    def open_try(self, there, way):
+        """The steps that try it while the box is open, or none: a pump needs its glass first, a servo its arm, and what
+        goes to a door or into a pot its place."""
+        record = self.table.record
+        outside = any("piece" in device and not any(device["piece"] in self.blocks[i]["leaves"] for i in there) for device in record["devices"].values())
+        if not record["programs"] or not self.table.map.cords or outside or any("submersible" in device["name"].lower() or "piece" in device and SERVO.search(device["name"]) for device in record["devices"].values()):
+            return []
+        cable = self.power["cable"] if self.power and self.power["inside"] is None else []
+        unplug = {**self.table._unplug(len(record["joins"]), None), "more": "It works, so now the box can be closed."}
+        return [{"ids": [], "ways": {}, "from": way, "only": cable, "board": self.meshes(self.boards)[0][1], "page": wiring_words.early(self.table.map)}, {"ids": [], "ways": {}, "page": unplug}]
+
     def lay(self, steps):
         """The wires while the box fills: one hangs from its thing until the other end is in too, and then it lies in its place."""
         home = {self.table.devices[p]: i for step in steps for i in step["ids"] for p in self.blocks[i]["leaves"] if p in self.table.devices}
@@ -323,6 +336,11 @@ class _Case:
             groups.setdefault(frozenset(it.ends), []).append(it)
         there, aside, waits = set(), {}, {ends: {home[d] for d in ends if d in home} for ends in groups}
         for step in steps:
+            if "board" in step:  # it is tried with the other half beside it
+                other = set().union(*aside.values())
+                over = [ends for ends, blocks in waits.items() if blocks <= there | other]
+                step["hides"] = [f"{'-'.join(sorted(ends))} from {i}" for ends in over for i in waits[ends]]
+                step["between"] = lambda by, over=over, other=other, out=step["from"]: [_hangs(it, home.get(it.ends[0]) not in other, out, by) for ends in over for it in groups[ends]]
             if "apart" in step:
                 aside[step["apart"]], there = there, set()
             comes = {*step["ids"], *(aside.pop(step["brings"][0]) if "brings" in step else ())}
@@ -571,7 +589,7 @@ class _Case:
         self.exit, way = found
         hung = self.hung(far, way)
         for step in steps:
-            if step["said"].startswith("Close it"):
+            if step.get("said", "").startswith("Close it"):
                 step["more"] = f"Lead {'the cable' if len(far) == 1 else 'both cables' if len(far) == 2 else 'all cables'} out through the opening first. {step.get('more', '')}".strip()
                 step["rests"] = hung
 

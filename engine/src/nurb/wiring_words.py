@@ -540,6 +540,14 @@ def tried(record):
     return {"text": "Try it.", **({"on_paper": how, "try": tries or []} if record["programs"] else {"more": how})}
 
 
+def early(map_):
+    """The same while the box is still open: a loose wire is found and pushed in again without a screwdriver."""
+    said = tried(map_.record)
+    board = spoken(map_, next(iter(map_.record["programs"])))
+    return {**said, "text": "Try it before you close the box.", "more": f"Plug the USB cable into the {board}. If something is loose, you still get to every wire.",
+            "on_paper": f"{said['on_paper']} If it doesn’t, you still get to every wire."}
+
+
 def begins(record):
     """What happens after the last plug, as the code did it in the pretend week, or nothing."""
     first = record.get("ran_dry", {}).get("first")

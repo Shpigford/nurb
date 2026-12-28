@@ -1369,7 +1369,21 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
     there, shut, loose = [] if later else list(place), set(), {}
     for n, step in enumerate(steps):
         if "page" in step:  # nothing is put anywhere, only something done to what stands there
-            plan.append({**step["page"], "pictures": step["page"].get("pictures") or [(_scene(standing), corner, "")]})
+            if not step["page"].get("pictures"):
+                # A half that lies beside it is in the picture too, with the wires that go over to it.
+                seen, cable = standing, step.get("only", [])
+                other = next(((aside[one["brings"][0]], one["brings"][1]) for one in steps[n:] if "brings" in one and one["brings"][0] in aside), None)
+                if other and "between" in step:
+                    ends = {id(mesh) for key in step["hides"] for _, mesh in loose.get(key, ())}
+                    seen, half = ([m for m in some if id(m[1]) not in ends] for some in (standing, other[0]))
+                    apart = _apart({"ids": [0], "ways": {0: other[1]}}, {0: half}, seen, size)
+                    by = _span(apart)[0] - _span(half)[0]
+                    if any(mesh is step["board"] for _, mesh in half):
+                        cable = _moved(cable, by)
+                    seen = seen + apart + step["between"](by)
+                eye = max(corners, key=lambda c: (step["from"] @ c > 0, c is corner)) if "from" in step else corner
+                step["page"] = {**step["page"], "pictures": [(_scene(seen + cable), eye, "")]}
+            plan.append(step["page"])
             continue
         ids, first = step["ids"], not there or "apart" in step
         if "apart" in step:
