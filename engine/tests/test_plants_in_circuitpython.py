@@ -1,4 +1,5 @@
-"""Both plants' programs in CircuitPython's own interpreter, as they lie in examples and with the wires of their designs.
+"""Both plants' programs in CircuitPython's own interpreter, as they lie in examples and with the wires of their designs, and the
+ready waterer an agent can take whole. (The other ready one, thirsty, is the plant's own: test_ready_plant.py.)
 
 Everywhere else nurb runs them in ordinary Python, which reads more than a board does. NURB_CIRCUITPYTHON says where the
 interpreter is: the workflow `boards` builds it from CircuitPython's source, and without it these tests are skipped.
@@ -18,30 +19,18 @@ from nurb.board_listen import Listener
 
 INTERPRETER = os.environ.get("NURB_CIRCUITPYTHON")
 pytestmark = pytest.mark.skipif(not INTERPRETER, reason="NURB_CIRCUITPYTHON doesn't name CircuitPython's interpreter")
+READY = pathlib.Path(programs.__file__).parent / "ready"
 EXAMPLES = pathlib.Path(__file__).parents[1] / "examples" / "electronics"
 RUNNER = pathlib.Path(__file__).with_name("on_a_board.py")
 PLANTS = {"plant": "clue_nrf52840_express", "pico_plant": "raspberry_pi_pico"}
 MINUTE, SOAK = 60, 600
 
 
-class Plant:
-    def __init__(self, name, home):
-        self.name, self.home = name, home
-        self.board = PLANTS[name]
-        code = {path.stem: path.read_text(encoding="utf-8") for path in (EXAMPLES / name / "code").glob("*.py")}
-        with contextlib.closing(db.connect()) as conn:
-            project, _ = folder.import_folder(conn, EXAMPLES / name)
-            db.approve_project(conn, project)
-            part = next(row for row in db.parts_of(conn, project) if row["name"] == "thirsty_plant")
-            engine_run.run_build(conn, part["id"])
-            [told] = circuit.of_project(conn, project)
-        [program] = told["programs"]
-        signals = program["signals"]
-        self.entry = program["code"]
-        # The CLUE's buttons are on the board itself, and the Pico's come with its screen.
-        self.right = signals.get("button_a", "board.P11").split(".")[1]
-        self.left = signals.get("stick_press", "board.P5").split(".")[1]
-        self.code = home / "code"
+class Board:
+    """A program and its wires, in a folder as they lie on the board."""
+
+    def lay(self, home, board, entry, code, signals):
+        self.home, self.board, self.entry, self.code = home, board, entry, home / "code"
         self.code.mkdir()
         for stem, text in {**code, "wiring": programs.wiring_py(signals)}.items():
             (self.code / f"{stem}.py").write_text(text, encoding="utf-8")
@@ -55,6 +44,24 @@ class Plant:
         *said, did = ran.stdout.splitlines()
         heard = [event for line in said for event in Listener().feed((line + "\r\n").encode()) if event["is"] == "values"]
         return {**json.loads(did), "said": [event["values"] for event in heard]}
+
+
+class Plant(Board):
+    def __init__(self, name, home):
+        self.name = name
+        code = {path.stem: path.read_text(encoding="utf-8") for path in (EXAMPLES / name / "code").glob("*.py")}
+        with contextlib.closing(db.connect()) as conn:
+            project, _ = folder.import_folder(conn, EXAMPLES / name)
+            db.approve_project(conn, project)
+            part = next(row for row in db.parts_of(conn, project) if row["name"] == "thirsty_plant")
+            engine_run.run_build(conn, part["id"])
+            [told] = circuit.of_project(conn, project)
+        [program] = told["programs"]
+        signals = program["signals"]
+        # The CLUE's buttons are on the board itself, and the Pico's come with its screen.
+        self.right = signals.get("button_a", "board.P11").split(".")[1]
+        self.left = signals.get("stick_press", "board.P5").split(".")[1]
+        self.lay(home, PLANTS[name], program["code"], code, signals)
 
     def first(self):
         """A person teaches it the sensor, and then it stands in dry soil."""
@@ -179,3 +186,37 @@ def test_a_press_is_a_small_drink_also_on_a_board_that_was_on_for_a_month(plant,
     assert did["ended"] == "over" and len(did["runs"]) == 2
     (pressed, small), (alone, whole) = did["runs"]
     assert 60 <= pressed < 62 and 0.9 < small < 1.2 and alone > pressed + SOAK - 2 and 1.9 < whole < 2.2
+
+
+@pytest.fixture(params=PLANTS.values())
+def waterer(request, tmp_path):
+    """The one without a screen and without buttons. It knows its sensor's volts, so nobody teaches it."""
+    it = Board()
+    code = {path.stem: path.read_text(encoding="utf-8") for path in (READY / "waterer").glob("*.py")}
+    pins = {"pump": "board.GP22", "soil": "board.GP27"} if "pico" in request.param else {"pump": "board.P2", "soil": "board.P1"}
+    it.lay(tmp_path, request.param, "waterer", code, pins)
+    return it
+
+
+def test_the_ready_waterer_drinks_when_it_is_dry_and_stops_when_it_is_wet(waterer, tmp_path):
+    did = waterer.run(tmp_path / "nvm", 60, wetter=0.06, volts=[2.6, 1.2], feels=[[0, 0.2]])
+    assert did["ended"] == "over" and len(did["runs"]) == 2 and all(at > SOAK and 1.9 < long < 2.2 for at, long in did["runs"]), did["runs"]
+    assert states(did)[-1] == "happy" and float(did["said"][-1]["drinks"]) == 2
+
+
+@pytest.mark.parametrize("far", [0, 0.5, 0.95])
+def test_the_ready_waterer_keeps_count_through_power_cuts(waterer, tmp_path, far):
+    first = waterer.run(tmp_path / "nvm", 15, volts=[2.6, 1.2], feels=[[0, 0.2]])
+    assert len(first["runs"]) == 1
+    for _ in range(3):
+        did = waterer.run(tmp_path / "nvm", 15, volts=[2.6, 1.2], feels=[[0, 0.2]], cut=[1, far])
+        assert did["ended"] == "power" and did["runs"] == []
+    again = waterer.run(tmp_path / "nvm", 1, volts=[2.6, 1.2])
+    assert float(again["said"][-1]["drinks"]) == 1
+
+
+def test_the_ready_waterer_never_waters_blind(waterer, tmp_path):
+    did = waterer.run(tmp_path / "nvm", 90, volts=[2.6, 1.2], feels=[[0, None], [2700, 0]])
+    assert did["ended"] == "over" and did["runs"] == []
+    said = states(did)
+    assert said[0].startswith("no") and said[-1].startswith("can't"), said      # "no answer: is the sensor's wire loose?"
