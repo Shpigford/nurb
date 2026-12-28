@@ -216,6 +216,25 @@ def test_work_inside_of_work_leaves_the_outer_one_heard():
     assert said == [("steps", "ordering"), ("steps", None), ("plan", "picturing"), ("plan", None)]
 
 
+def test_a_picture_of_the_thing_has_what_the_design_colors_and_no_place(tmp_path):
+    source = """from nurb import *
+from nurb.assembly import obstacle
+
+@assembly
+def stand():
+    return [Box(20, 20, 20), %s]
+"""
+    sizes = {}
+    for name, shown in (("alone", ""), ("plain", "obstacle(Pos(60, 0, 0) * Box(40, 40, 40), 'Fence')"), ("desk", "obstacle(add_color(Pos(0, 0, -15) * Box(200, 200, 5), '#c9b79c'), 'Your desk')"), ("jar", "obstacle(add_color(Pos(60, 0, 0) * Box(40, 40, 40), '#9cc3dc'), 'Your jar')")):
+        (tmp_path / name / "parts").mkdir(parents=True)
+        (tmp_path / name / "parts" / "stand.py").write_text(source % shown)
+        made = engine_run._build_in_process(tmp_path / name, "stand", {})
+        assert made["error"] is None, made["error"]
+        with Image.open(io.BytesIO(share.cutout(made["glb_bytes"]))) as shot:
+            sizes[name] = shot.size
+    assert sizes["alone"] == sizes["plain"] == sizes["desk"] != sizes["jar"]
+
+
 def test_a_long_note_keeps_whole_sentences():
     note = " ".join(["For 1/8 in birch plywood, 0.118 in thick.", *["Engrave black, cut red first."] * 19])
     short = project_files._short(note)

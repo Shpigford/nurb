@@ -761,7 +761,7 @@ def _split(glb_bytes, scene=False):
             if not isinstance(geom, trimesh.Trimesh) or not len(geom.faces):
                 continue
             look = (geom.metadata.get("look") or {}) if scene else {}
-            if look and callable(scene) and not scene(geom.metadata.get("name") or ""):
+            if look and callable(scene) and not all(scene(row.get("name") or "") for row in geom.metadata.get("placed") or ()):
                 look = {}
             if look.get("clear"):
                 own = _paint_of(geom_name)
