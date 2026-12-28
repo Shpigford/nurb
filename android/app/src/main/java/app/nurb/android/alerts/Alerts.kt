@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import app.nurb.android.MainActivity
 import app.nurb.android.R
 import com.google.firebase.FirebaseApp
+import com.google.firebase.installations.FirebaseInstallations
 import com.google.firebase.messaging.FirebaseMessaging
 import java.security.MessageDigest
 
@@ -65,9 +66,9 @@ object Alerts {
         changed?.invoke()
     }
 
-    /** Takes the id back, so a computer this phone left can't reach it. */
+    /** Takes the id back and has Google delete it, so a computer this phone left can't reach it. */
     fun leave(context: Context) {
-        if (id != null && stand == null) FirebaseMessaging.getInstance().unregister()
+        if (id != null && stand == null) FirebaseMessaging.getInstance().unregister().addOnCompleteListener { FirebaseInstallations.getInstance().delete() }
         id = null
         NotificationManagerCompat.from(context).cancelAll()
     }
