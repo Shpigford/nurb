@@ -1,0 +1,19 @@
+; What stays shut for an agent's commands, after everything sandbox.rs allows. One rule, or a pair that belongs together,
+; for each paragraph: a macOS that doesn't know one does without that paragraph.
+
+; A board's serial port, and drives below their folders. A command's own terminals are /dev/ttys* and /dev/ptmx.
+(deny file-read* file-write* file-ioctl (regex #"^/dev/(cu|tty)\.") (regex #"^/dev/r?disk"))
+
+(deny file-mount file-unmount)
+
+(deny mach-lookup (global-name "com.apple.DiskArbitration.diskarbitrationd"))
+
+(deny lsopen)
+
+(deny appleevent-send)
+
+(deny mach-priv-task-port)
+
+; An agent's own processes carry the same profile.
+(deny signal)
+(allow signal (target same-sandbox))

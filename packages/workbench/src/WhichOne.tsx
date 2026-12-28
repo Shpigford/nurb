@@ -122,7 +122,7 @@ function Cables({ board }: { board: BoardState }) {
 /** In place of a step that needs the board, while nurb doesn't know which cable goes to it. */
 export function whichOne(desk: Desk, button: Ref<HTMLButtonElement>): { first: { title: string; more: string; back?: ReactNode }; body: ReactNode; button: ReactNode } {
   const board = desk.connecting ?? desk.board
-  const { more, big, small } = desk.connecting ? { ...whichWords(board), big: `Connecting to the ${board.board ?? "board"}.`, small: "Please leave the cable in. This takes a few seconds." } : whichWords(board)
+  const { more, big, small } = desk.connecting ? { ...whichWords(board), big: `Connecting to the ${board.board ?? "board"}.`, small: "Please leave the cable in. This can take half a minute." } : whichWords(board)
   const asks = board.step === "yes" && !desk.connecting
   return {
     first: { title: "Which one is it?", more, back: asks ? <Button size="md" onClick={() => desk.that(false)}>No, let me try again</Button> : undefined },

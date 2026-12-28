@@ -65,7 +65,7 @@ PNG, JPEG, GIF, WebP, BMP and TIFF reference images use native Rust decoding on 
 
 ## Tests and CI
 
-The `windows` GitHub Actions workflow builds on `windows-2022` for `x86_64-pc-windows-msvc`. It runs the UI and staging checks, installs the locked Python environment, exercises real CAD build/export and engine serving, runs Rust tests including process lifecycle integration tests, and builds an NSIS installer. Pull requests exercise the installer code with an unsigned runtime in a scratch directory, including a CAD volume check. The resulting artifact is named `nurb-windows-x64`. A workflow definition is not evidence of a successful workflow run; the verification record lists execution results separately.
+The `windows` GitHub Actions workflow builds on `windows-2022` for `x86_64-pc-windows-msvc`. It runs the UI and staging checks, installs the locked Python environment, exercises real CAD build/export and engine serving, runs Rust tests including process lifecycle integration tests, and, while main's version isn't released yet or when started by hand, builds an NSIS installer. Our own pull requests run it only with the label `full-round`. Pull requests exercise the installer code with an unsigned runtime in a scratch directory, including a CAD volume check. The resulting artifact is named `nurb-windows-x64`. A workflow definition is not evidence of a successful workflow run; the verification record lists execution results separately.
 
 The Credential Manager test is deliberately opt-in. It writes a random test target and deletes it without opening existing app credentials:
 

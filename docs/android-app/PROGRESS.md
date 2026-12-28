@@ -48,7 +48,23 @@ cd android
 
 Done: editing and deleting a waiting message, messages that wait for the computer, the six-letter code, and a tablet layout with the conversation beside the model.
 
-Left, for after the public version: alerts when a part is ready (first), pointing at a spot on the part, scanning an object and measuring with the camera.
+Alerts are built and wait for their release, see Phase 4. Left, for after the public version: pointing at a spot on the part, scanning an object and measuring with the camera.
+
+### Phase 4: Alerts
+**Status:** Built, not released. It waits for a Firebase project and for the versions of the computer and the relay that go with it
+
+The phone hears when a part is ready or needs an answer, when a print finished or stopped, and what something a person made has to say. `relay/PROTOCOL.md` has the contract, under Alerts and Things somebody made.
+
+- **Google hears of a phone only after its person asked for alerts.** Firebase's own start is off in the manifest, there is no Analytics, and `Alerts.refresh` registers after the yes. What Google carries is a kind and scrambled numbers. The words are written on the phone, in `alerts/Alerts.kt` and `alerts/Things.kt`.
+- **Without `res/values/firebase.xml` the app offers no alerts at all.** It holds the four public numbers of the Firebase project: `google_app_id`, `google_api_key`, `gcm_defaultSenderId` and `project_id`. Google's Gradle plugin isn't used.
+- **A yes to a thing goes from the phone to the relay itself**, with a key only the phone has, and taking it back works without the computer. Without internet it counts on the phone at once, and the relay hears of it when nurb is opened again.
+
+#### Evidence
+- On an Android 15 emulator, against the real relay code on this computer, with small programs in place of the computer, the board and Google: all of it in light and dark, with the largest text, with the app closed, and without a connection. 64 unit tests pass.
+- Not tried: a message through Google itself, a real board, a real print.
+
+#### Testing it without Google
+A debug build takes `--es relay ws://127.0.0.1:<port> --es stand_in <22 letters>` with `am start`, after `adb reverse`, and keeps both. Then `adb shell am broadcast -f 32 -n app.nurb.android/.TestAlerts --es kind print_finished --es ref <32 hex>` is a message from Google. The relay takes `FCM_URL` for a stand-in on its side.
 
 ### Phase 3: Release
 **Status:** In progress. Testers have 1.0.0 (6) since 2026-12-27, and the application for production went to Google on 2026-12-28. Google usually answers within 7 days. The same build is meant to become the public version

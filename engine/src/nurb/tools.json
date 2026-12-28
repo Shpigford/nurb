@@ -522,6 +522,289 @@
   }
  },
  {
+  "name": "save_component",
+  "title": "Remember a part nurb doesn't know",
+  "description": "Save a board, sensor, motor or display that nurb has never heard of, after you looked it up, so nurb knows it in this project and every later one. nurb checks each number against the page you quote and puts a drawing and what you found on the stage. Read read_guide(topic=\"electronics-new\") first. With something left in open it isn't saved yet: ask that, then call again with the same name and only what is new.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "Only when the project has other parts already and this is for one of them that has no design yet."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 2,
+     "maxLength": 60,
+     "description": "What to ask for in the shop. The same in every call about it."
+    },
+    "called": {
+     "type": "array",
+     "maxItems": 6,
+     "items": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "description": "What the person calls it, in their words, and what is printed on it. nurb finds it by these."
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "electronics",
+      "sensor",
+      "motor",
+      "servo",
+      "pump",
+      "fan",
+      "display",
+      "led",
+      "relay",
+      "switch",
+      "other"
+     ],
+     "description": "electronics is a board."
+    },
+    "theirs": {
+     "type": "boolean",
+     "description": "True only when they said or showed that they have it."
+    },
+    "chip": {
+     "type": "string",
+     "maxLength": 40,
+     "description": "For a board a program could run on: its chip, as it is printed or as the maker says, like \"ESP32-S3\"."
+    },
+    "runs_like": {
+     "type": "string",
+     "maxLength": 60,
+     "description": "The id of the board in nurb's book whose CircuitPython runs on this one too, only when its maker says so. Each io pin then has a code, like \"board.GP5\"."
+    },
+    "pins": {
+     "type": "object",
+     "maxProperties": 100,
+     "additionalProperties": {
+      "type": "object",
+      "required": [
+       "does"
+      ],
+      "properties": {
+       "does": {
+        "type": "string",
+        "enum": [
+         "supply",
+         "need",
+         "ground",
+         "io",
+         "out",
+         "back",
+         "switch",
+         "pad",
+         "select"
+        ]
+       }
+      },
+      "description": "What the pin does, and its numbers under the names electronics.component uses: {\"does\": \"need\", \"low\": 3.0, \"high\": 5.5, \"takes\": 20}."
+     },
+     "description": "By the names printed on it. Only the ones whose names you know."
+    },
+    "sources": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 20,
+     "description": "Where you read it.",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "says",
+       "from"
+      ],
+      "properties": {
+       "says": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "description": "What it says, with the numbers: \"Runs on 3.0 to 5.5 V\"."
+       },
+       "from": {
+        "type": "string",
+        "enum": [
+         "maker",
+         "chip_maker",
+         "shop",
+         "other",
+         "photo",
+         "printed",
+         "told"
+        ],
+        "description": "Whose page it is, or that it was read off their photo, is printed on it, or the person said so."
+       },
+       "link": {
+        "type": "string",
+        "maxLength": 500,
+        "description": "The page, for the first four."
+       },
+       "quote": {
+        "type": "string",
+        "maxLength": 400,
+        "description": "The words with the number, letter by letter as they stand there."
+       },
+       "about": {
+        "type": "array",
+        "maxItems": 100,
+        "items": {
+         "type": "string"
+        },
+        "description": "The pins this is said about. \"io\" is all of the io pins."
+       }
+      }
+     }
+    },
+    "unsure": {
+     "type": "array",
+     "maxItems": 10,
+     "items": {
+      "type": "string",
+      "maxLength": 160
+     },
+     "description": "What nobody publishes, each with the name of its pin."
+    },
+    "face": {
+     "type": "object",
+     "description": "Its picture, from read_guide(topic=\"part-faces\"). A pin whose name you can't read is \"?\" there."
+    },
+    "facts": {
+     "type": "array",
+     "maxItems": 4,
+     "description": "What else you found that the person cares about. nurb lists the chip, the pins, the power and the size by itself.",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "what",
+       "value",
+       "from"
+      ],
+      "properties": {
+       "what": {
+        "type": "string",
+        "maxLength": 30,
+        "description": "\"Its screen\""
+       },
+       "value": {
+        "type": "string",
+        "maxLength": 30,
+        "description": "\"1.9 inch, color\""
+       },
+       "from": {
+        "type": "string",
+        "enum": [
+         "maker",
+         "chip_maker",
+         "shop",
+         "other",
+         "photo",
+         "printed",
+         "told"
+        ]
+       }
+      }
+     }
+    },
+    "open": {
+     "type": "array",
+     "maxItems": 2,
+     "description": "What only the person can see, two things at most. Leave it out when nothing is.",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "what",
+       "why"
+      ],
+      "properties": {
+       "what": {
+        "type": "string",
+        "maxLength": 40,
+        "description": "\"Two holes at the top left\", \"How long it is\""
+       },
+       "why": {
+        "type": "string",
+        "maxLength": 60,
+        "description": "\"Your thumb is on them\", \"Without the silver plug. For the case\""
+       },
+       "size": {
+        "type": "string",
+        "enum": [
+         "wide",
+         "high"
+        ],
+        "description": "For a size of the board as the face draws it: which one it is."
+       }
+      }
+     }
+    },
+    "same": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "one_of": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "either": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "own": {
+     "type": "number"
+    },
+    "address": {
+     "type": "integer"
+    },
+    "motor": {
+     "type": "boolean"
+    },
+    "always": {
+     "type": "boolean",
+     "description": "This and the six before it are as in component()."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "read_guide",
   "title": "Read the guide",
   "description": "Read nurb's design doctrine, the part-file vocabulary and a build123d sheet. Call this once with no topic before writing any part source; it ends with an index of topics. Then call it with a topic before a part uses that feature or any helper the vocabulary marks with it.",

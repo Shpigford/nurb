@@ -29,10 +29,11 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_link, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, project_files, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, private_line, project_files, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
+PRIVATE = {}  # what the app may ask for over `private_line`: {kind: (look, do)}
 LOCK = "serve.lock"
 CONNECT = "connect.json"
 
@@ -5005,6 +5006,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             try:
                 saved = workshop.remove_hardware(request.path_params["name"])
+                learned.forget(request.path_params["name"])
             except ValueError as exc:
                 raise _Refused(404, str(exc)) from None
             db.changed("workshop", "workshop", None)
@@ -5906,6 +5908,7 @@ def run(port=None):
     # thread holding the GIL inside OCCT cannot keep it quiet.
     if hasattr(signal, "SIGUSR1"):
         faulthandler.register(signal.SIGUSR1, all_threads=True)
+    line = private_line.take()  # before anything is started
     # Which app started this engine, 0 for none, so the next one knows an engine that a crash
     # left behind from one that a person started. Taken out, so nothing started here inherits it.
     app_pid = int(os.environ.pop("NURB_APP_PID", 0))
@@ -5989,6 +5992,8 @@ def run(port=None):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url, "app": app_pid})
     print(f"  serving {url}", flush=True)
+    if line is not None:
+        private_line.Line(PRIVATE).listen(line)
     try:
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit
