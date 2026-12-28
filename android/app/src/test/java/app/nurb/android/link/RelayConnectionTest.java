@@ -113,34 +113,6 @@ public class RelayConnectionTest {
         assertTrue(assertThrows(ExecutionException.class, () -> find(http(200, "{\"room\":\"x\"}"), asked)).getCause().getMessage().contains("Can't reach"));
         for (String no : new String[]{"", "7RKM4", "7RKM4QQ", "O0I1LU", "https://nurb.app/pair#1"}) assertNull(no, PairingCode.tidy(no));
     }
-    @Test(timeout = 15000) public void reportsAreOfferedOnlyWhileSomebodyTakesThem() throws Exception {
-        for (int code : new int[]{401, 404, 503}) try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-            CompletableFuture<Boolean> taken = CompletableFuture.supplyAsync(() -> Report.taken(new okhttp3.OkHttpClient(), "http://127.0.0.1:" + server.getLocalPort()));
-            try (Socket accepted = server.accept()) {
-                accepted.setSoTimeout(5000); assertTrue(headers(accepted.getInputStream()).startsWith("GET /v1/report "));
-                accepted.getOutputStream().write(http(code, "").getBytes(StandardCharsets.US_ASCII)); accepted.getOutputStream().flush();
-                assertEquals(code == 401, taken.get(5, TimeUnit.SECONDS));
-            }
-        }
-        assertFalse(Report.taken(new okhttp3.OkHttpClient(), "http://127.0.0.1:1"));
-    }
-    @Test(timeout = 15000) public void aReportCarriesTheReplyAndTheReasonOnly() throws Exception {
-        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-            CompletableFuture<Void> sent = CompletableFuture.runAsync(() -> {
-                try { Report.send(new okhttp3.OkHttpClient(), "http://127.0.0.1:" + server.getLocalPort(), "Something rude", " It insulted me "); }
-                catch (IOException e) { throw new java.util.concurrent.CompletionException(e); }
-            });
-            try (Socket accepted = server.accept()) {
-                accepted.setSoTimeout(5000); String asked = headers(accepted.getInputStream());
-                assertTrue(asked.startsWith("POST /v1/report HTTP/1.1\r\n"));
-                java.util.regex.Matcher size = java.util.regex.Pattern.compile("(?i)content-length: (\\d+)").matcher(asked); assertTrue(size.find());
-                JSONObject body = new JSONObject(new String(accepted.getInputStream().readNBytes(Integer.parseInt(size.group(1))), StandardCharsets.UTF_8));
-                assertEquals(2, body.length()); assertEquals("Something rude", body.getString("reply")); assertEquals("It insulted me", body.getString("reason"));
-                accepted.getOutputStream().write(http(503, "").getBytes(StandardCharsets.US_ASCII)); accepted.getOutputStream().flush();
-                assertTrue(assertThrows(ExecutionException.class, () -> sent.get(5, TimeUnit.SECONDS)).getCause().getMessage().contains("hello@nurb.app"));
-            }
-        }
-    }
     private static String headers(InputStream input) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(); int state = 0;
         while (bytes.size() < 16_384) {

@@ -90,6 +90,13 @@ class CompanionModelTest {
         assertEquals("Ready to print", part("pass", "mixed" to false).headline)
         assertEquals("Ready to print", part("pass").headline) // an older computer
     }
+    @Test fun aPartWithoutAShapeSaysWhatItWaitsFor() {
+        fun part(state: String) = Part.from(json("id" to "a", "project" to json("id" to "b"), "state" to state))
+        assertTrue(part("unbuilt").waiting.contains("on your computer"))
+        assertTrue(part("failed").waiting.contains("did not build"))
+        assertEquals("The part appears here as it is made.", part("draft").waiting)
+        assertEquals("The part appears here as it is made.", null.waiting)
+    }
     @Test fun draftsPrecedeRecentlyBuiltParts() {
         fun part(id: String, state: String, built: String) = json("id" to id, "name" to id, "project" to json("id" to id), "state" to state, "built_at" to built)
         val ordered = Part.library(json("parts" to JSONArray(listOf(part("old", "built", "2020"), part("recent", "built", "2026"), part("draft", "draft", "")))))
