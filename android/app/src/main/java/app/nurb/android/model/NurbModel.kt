@@ -1,6 +1,8 @@
 package app.nurb.android.model
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import app.nurb.android.link.CompanionClient
@@ -132,6 +134,9 @@ class NurbModel(private val context: Context) {
             }
         }
     })
+    private val network = context.getSystemService(ConnectivityManager::class.java)
+    private val networkBack = object : ConnectivityManager.NetworkCallback() { override fun onAvailable(network: Network) = client.networkBack() }
+    init { runCatching { network.registerDefaultNetworkCallback(networkBack) } }
     val paired get() = client.isPaired
     val selectedPart get() = parts.find { it.id == selectedPartId }
     val agent: JSONObject? get() = chatNow?.optJSONObject("agent") ?: history.optJSONObject("agent") ?: defaultAgent
@@ -573,7 +578,7 @@ class NurbModel(private val context: Context) {
     }
     private fun emit() { if (alive) changed?.invoke() }
     private fun fail(error: Throwable) { if (alive) notice?.invoke(errorText(error)) }
-    fun close() { alive = false; client.close(); io.shutdown(); blobWorkers.shutdownNow(); changed = null; notice = null }
+    fun close() { alive = false; runCatching { network.unregisterNetworkCallback(networkBack) }; client.close(); io.shutdown(); blobWorkers.shutdownNow(); changed = null; notice = null }
     companion object {
         /** The first sentence written for a person, and never the system's own reason underneath it. */
         fun errorText(error: Throwable): String {

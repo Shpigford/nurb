@@ -79,6 +79,13 @@ public final class CompanionClient implements AutoCloseable {
             retry = 0; start(computer, null, null);
         });
     }
+    /** The phone has a network again, so the next try is now and not when the last pause is over. */
+    public void networkBack() {
+        worker.execute(() -> {
+            if (!foreground || connection != null || computer == null) return;
+            retry = 0; start(computer, null, null);
+        });
+    }
     /** Pairs from what the squares say, or from the six letters under them. */
     public CompletableFuture<JSONObject> pair(String text) {
         CompletableFuture<JSONObject> result = new CompletableFuture<>();
