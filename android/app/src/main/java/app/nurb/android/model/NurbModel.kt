@@ -435,7 +435,7 @@ class NurbModel(private val context: Context) {
                     context.assets.open("demo/blobs/$name").use { it.readBytes() }
                 } else store.blob(name) ?: run {
                     check(ready && !demo) { "This part is not saved on this phone. Reconnect your computer to download it." }
-                    val bytes = client.blob(name).get(95, TimeUnit.SECONDS)
+                    val bytes = client.blob(name).get(10, TimeUnit.MINUTES)
                     check(alive && current == generation) { "The connection changed. Open the part again." }
                     store.keepBlob(name, bytes); bytes
                 }

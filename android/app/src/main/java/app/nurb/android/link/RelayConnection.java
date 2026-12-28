@@ -2,7 +2,6 @@ package app.nurb.android.link;
 
 import org.json.JSONException;
 import org.json.JSONObject;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -44,7 +43,6 @@ final class RelayConnection implements AutoCloseable {
         Refusal(String code, String message) { super(message); this.code = code; }
     }
     private static final int MAX_PENDING = 16;
-    private static final int MAX_BLOB = 64 << 20;
     private static final OkHttpClient HTTP = new OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS).pingInterval(20, TimeUnit.SECONDS).build();
     private final ScheduledExecutorService serial = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -56,6 +54,7 @@ final class RelayConnection implements AutoCloseable {
     private final Executor callbacks;
     private final OkHttpClient http;
     private final Map<Long, Pending> pending = new HashMap<>();
+    private final Downloads downloads = new Downloads(this::piece, this::dispatch);
     private WebSocket socket;
     private Noise.Greeting greeting;
     private Channel channel;
@@ -107,10 +106,10 @@ final class RelayConnection implements AutoCloseable {
             } catch (JSONException e) { throw new java.util.concurrent.CompletionException(new IOException("The computer sent an unreadable answer.", e)); }
         });
     }
-    CompletableFuture<byte[]> blob(String name) {
-        CompletableFuture<byte[]> result = new CompletableFuture<>();
-        readPiece(name, 0, new ByteArrayOutputStream(), result);
-        return result;
+    CompletableFuture<byte[]> blob(String name) { return downloads.read(name); }
+    private CompletableFuture<byte[]> piece(String name, int offset) {
+        try { return post("blob.get", new JSONObject().put("blob", name).put("offset", offset), true); }
+        catch (JSONException e) { CompletableFuture<byte[]> failed = new CompletableFuture<>(); failed.completeExceptionally(e); return failed; }
     }
     CompletableFuture<String> uploadPhoto(byte[] jpeg) {
         CompletableFuture<String> result = new CompletableFuture<>();
@@ -159,19 +158,6 @@ final class RelayConnection implements AutoCloseable {
                 if (failure != null) { result.completeExceptionally(failure); return; }
                 if (answer.optInt("offset", -1) != end) { result.completeExceptionally(new IOException(orderError)); return; }
                 uploadPiece(kind, id, data, end, orderError, result);
-            });
-        } catch (JSONException e) { result.completeExceptionally(e); }
-    }
-    private void readPiece(String name, int offset, ByteArrayOutputStream whole, CompletableFuture<byte[]> result) {
-        if (result.isDone()) return;
-        try {
-            post("blob.get", new JSONObject().put("blob", name).put("offset", offset), true).whenComplete((piece, failure) -> {
-                if (failure != null) { result.completeExceptionally(failure); return; }
-                if (result.isDone()) return;
-                if (whole.size() > MAX_BLOB - piece.length) { result.completeExceptionally(new IOException("This part is too large to open on this phone.")); return; }
-                whole.write(piece, 0, piece.length);
-                if (piece.length < Channel.PIECE_SIZE) result.complete(whole.toByteArray());
-                else readPiece(name, offset + piece.length, whole, result);
             });
         } catch (JSONException e) { result.completeExceptionally(e); }
     }
