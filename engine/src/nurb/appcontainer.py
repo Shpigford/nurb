@@ -170,10 +170,10 @@ def open_engine(folders):
 
 
 class Program:
-    """`line` started inside, with what a `subprocess.Popen` answers to. `said` is the number of the file for its output. `handles` are the ones it gets, `errors` the file or
+    """`line` started inside, with what a `subprocess.Popen` answers to. `handles` are the ones it gets, `errors` the file or
     its number that its error output goes to, and `most` how many processes it may be. It ends when this process does."""
 
-    def __init__(self, line, identity, env, cwd, handles=(), pipes=False, most=1, memory=0, seconds=0, errors=None, said=None):
+    def __init__(self, line, identity, env, cwd, handles=(), pipes=False, most=1, memory=0, seconds=0, errors=None):
         import msvcrt
 
         kernel, *_ = _windows()
@@ -190,8 +190,6 @@ class Program:
             self.stdout = open(back, "rb", buffering=0)
             startup.stdin, startup.stdout = msvcrt.get_osfhandle(theirs), msvcrt.get_osfhandle(said)
             close += [functools.partial(os.close, theirs), functools.partial(os.close, said)]
-        if said is not None:
-            startup.stdout = msvcrt.get_osfhandle(said)
         if errors is not None:
             with contextlib.suppress(OSError):  # an app without a console may have none
                 startup.stderr = msvcrt.get_osfhandle(errors if isinstance(errors, int) else errors.fileno())
@@ -359,42 +357,7 @@ def python():
     return os.path.realpath(getattr(sys, "_base_executable", None) or sys.executable), {"__PYVENV_LAUNCHER__": sys.executable}
 
 
-MOST = 24  # processes at a time: a compiler starts three or four
-
-
-@functools.cache
-def _open_kit(folder):
-    open_engine([folder])
-
-
-def behind(line, kit, read, write):
-    """The command that runs `line` in there and ends as it does, for whoever wants a command and no `Program`. See `sandbox.behind`."""
-    for folder in (kit, *read):
-        _open_kit(str(folder))
-    return [sys.executable, "-I", "-S", __file__, str(write), os.environ["LOCALAPPDATA"], "--", *line]
-
-
-def _stand_in(write, line):
-    """In a process of its own: the program inside, with this one's outputs and environment, and its end as this one's."""
-    who = Identity()
-    try:
-        share(write, who, change=True)
-        process = Program(line, who, dict(os.environ), write, errors=2, said=1, most=MOST)
-    except OSError as exc:
-        print(f"walls: {exc}", file=sys.stderr, flush=True)
-        who.forget()
-        return 126  # sandbox.NOT_STARTED
-    code = process.wait()
-    unshare(write, who)
-    return code
-
-
 def engine():
     """The folders all of nurb is in. In a checkout its own is beside the environment, and Python looks for it by its folder."""
     own, home = pathlib.Path(__file__).resolve().parents[1], pathlib.Path(sys.prefix).resolve()
     return [*([] if own.is_relative_to(home) else [own]), home, pathlib.Path(sys.base_prefix)]
-
-
-if __name__ == "__main__":  # see `behind`
-    os.environ["LOCALAPPDATA"] = sys.argv[2]
-    sys.exit(_stand_in(sys.argv[1], sys.argv[4:]))

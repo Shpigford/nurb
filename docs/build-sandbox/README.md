@@ -46,7 +46,7 @@ The same three things hold, with an AppContainer: a process with an identity of 
 - **Folders made with 0o700** are shut by Python itself on Windows, to the worker too (`platform_support.PRIVATE`).
 - **The person's own fonts** stay closed. The serve brings copies.
 
-The second kind (`sandbox.behind`) can also start what Windows itself brings, inside the same walls, because Windows has no rule about that.
+The second kind, for the programs that build code for an Uno or a Nano, isn't there yet: `walled("program")` says no.
 
 What was compared before building it:
 

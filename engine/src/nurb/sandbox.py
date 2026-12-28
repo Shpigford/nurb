@@ -82,7 +82,7 @@ def walled(kind="part", wait=False):
     if kind not in ("part", "program"):
         raise ValueError(f"no such walls: {kind!r}")
     here = capabilities(wait)
-    return here["filesystem"] and here["network"]
+    return here["filesystem"] and here["network"] and (kind == "part" or here["kind"] != "appcontainer")
 
 
 def _quoted(path):
@@ -418,13 +418,9 @@ NOT_STARTED = 126  # what `behind` ends with when the program never ran, as a sh
 
 def behind(line, kit, read, write):
     """The command `line` inside walls: it reads its `kit`, the folders in `read` and the system's libraries, writes into the
-    folder `write`, starts only what is in the kit (on Windows also what the system brings, inside the same walls), and reaches no network. Only where `walled("program")`."""
+    folder `write`, starts only what is in the kit, and reaches no network. Only where `walled("program")`."""
     if sys.platform == "darwin":
         return ["/usr/bin/sandbox-exec", "-p", _program_profile(kit, read, write), *line]
-    if sys.platform == "win32":
-        from . import appcontainer
-
-        return appcontainer.behind(line, kit, read, write)
     # A small Python with one thread puts the walls up and becomes the program. Whatever that starts is inside them too.
     return [sys.executable, "-I", "-S", __file__, str(kit), str(write), *map(str, read), "--", *line]
 
