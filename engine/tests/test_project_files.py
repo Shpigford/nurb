@@ -13,7 +13,7 @@ from starlette.applications import Starlette
 from starlette.testclient import TestClient
 from test_make_export import PLATE, same
 
-from nurb import consent, db, engine_run, folder, programs, project_files, serve, starters, typed
+from nurb import consent, db, engine_run, folder, programs, project_files, project_pages, published, serve, starters, typed, wiring_picture, wiring_steps
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 MIXED = '''from nurb import *
@@ -41,6 +41,14 @@ def shop(tmp_path_factory):
     conn.close()
 
 
+def publishable(files):
+    """Every file as docs/people/PROTOCOL.md wants it, by the check the site has too."""
+    for file in files:
+        assert re.fullmatch(published.FILES[file.kind][0].replace("{name}", published.NAME), file.path), file.path
+        assert 0 < len(file.note) <= 400 and len(file.label) <= 100, file.note
+        published.look(file.kind, file.path, file.data)
+
+
 def built(conn, project, name):
     part = conn.execute("SELECT * FROM parts WHERE project_id = ? AND name = ?", (project, name)).fetchone()
     run_id, result = engine_run.run_build(conn, part["id"])
@@ -53,10 +61,16 @@ def test_a_bench_with_printed_feet_has_everything_for_saw_and_printer(shop):
     part, run = built(conn, project, "step_stool")
     files, lost = project_files.collect(conn, part, run)
     assert lost == []
+    publishable(files)
     by = {f.path: f for f in files}
-    assert list(by) == ["files/cut-list-letter.pdf", "files/cut-list-a4.pdf", "files/print.3mf", "files/step-stool-foot.stl", "files/building-steps.pdf"]
+    assert list(by) == ["files/cut-list-letter.pdf", "files/cut-list-a4.pdf", "files/print.3mf", "files/step-stool-foot.stl", "files/building-steps.pdf", "files/shopping-list.pdf"]
     assert by["files/step-stool-foot.stl"].about["copies"] == 4
     assert "4 × 8 ft sheet of 3/4 in plywood, 0.719 in thick" in by["files/cut-list-letter.pdf"].note, "a sheet is sold by one number and is another"
+    design = project_files.read(conn, part, run)
+    groups = {group["title"]: [(row["count"], row["name"]) for row in group["rows"]] for group in project_pages.shopping(design)}
+    assert groups["Material"] == [(1, "3/4 in plywood"), (0, "PLA filament")]
+    assert groups["Buy"] == [(20, "#8 × 2 in flat head wood screw"), (4, "1/2 in stick-on rubber bumper"), (0, "Wood glue")]
+    assert {name for _, name in groups["Tools"]} == {"Saw", "3D printer", "Tape measure", "Drill", "3/16 in drill bit", "7/64 in drill bit", "Countersink bit", "Screwdriver"}
     # The same file as the button in Make gives, for both papers.
     for paper in ("letter", "a4"):
         page = client.post(f"/api/parts/{part['id']}/sheets/pdf", json={"values": {}, "paper": paper})
@@ -68,7 +82,7 @@ def test_a_bench_with_printed_feet_has_everything_for_saw_and_printer(shop):
         told = file.told()
         if told["path"].endswith(".pdf"):
             with pypdfium2.PdfDocument(file.data) as pages:
-                assert len(pages) > 1
+                assert len(pages) >= 1
         assert re.fullmatch(r"files/[a-z0-9-]+\.[a-z0-9]+", told["path"]) and told["note"].endswith(".") and told["bytes"] and json.dumps(told)
 
 
@@ -83,6 +97,7 @@ def test_no_file_for_a_machine_nobody_named_and_the_buttons_own_one_after(shop, 
     monkeypatch.setattr(project_files.owned, "read", lambda **_: have)
     files, lost = project_files.collect(conn, part, run)
     (svg,) = [f for f in files if f.kind == "svg"]
+    publishable(files)
     assert lost == [] and svg.data == client.post(f"/api/parts/{part['id']}/{tail}", json={"values": {}, "sheet": 1}).content
 
 
@@ -92,7 +107,7 @@ def test_what_can_not_be_made_is_named_and_the_rest_goes_on(shop):
     db.create_part(conn, project, "stand", MIXED)
     files, lost = project_files.collect(conn, *built(conn, project, "stand"))
     assert [why for what, why in lost if what == "Files for the cutting service"] and all("Half plate" in why for _, why in lost), lost
-    assert {"dxf", "true-size"} <= {f.kind for f in files}
+    assert {f.kind for f in files} == {"dxf", "true-size", "steps"}, "and no shopping list with nothing to shop for"
     assert [f.about["for"] for f in files if f.kind in ("dxf", "true-size")] == [["Good plate"]] * 3
 
 
@@ -125,10 +140,20 @@ def test_a_wired_thing_goes_together_without_nurb(shop):
     files, lost = [], []
     project_files._code(design, lambda called, end, kind, label, note, data, **about: files.append((label, data.decode())), lost.append)
     files = dict(files)
+    for name, text in files.items():
+        published.look("code", f"code/{name}", text.encode())
     (board,) = design.boards
     given = consent.bundle(conn, project, board["code"], next(row["signals"] for row in project_files.circuit.told(design.stats["_circuit"], {})["programs"]))["files"]
     assert files == {"code.py": f"# Starts {board['code']}.py, which is the program.\nimport {board['code']}\n", **given}, "what nurb itself would put on"
     assert programs.WIRING_MARK in files["wiring.py"]
+    wires = project_pages.wiring(design)
+    assert len(wires) == len(design.stats["_circuit"]["joins"]) and [row["n"] for row in wires] == list(range(1, len(wires) + 1))
+    assert "pump under water" in wires[-1]["where"], "nobody lets it run dry"
+    published.look("wiring", "files/wiring.pdf", project_pages.wiring_pdf(design, wires, design.title))
+    # On a page with room the boards are there twice, and one that is too small gets the larger picture on a page of its own.
+    table = wiring_steps.of(design.plans["wires"]).map
+    assert wiring_picture.whole(table, 470, 500)[1] is None
+    assert wiring_picture.whole(table, 200, 180)[1](700, 460).size == (700, 460)
     steps = design.together.steps()
     alone = project_files.without_nurb(steps, design.boards)
     said = " ".join(" ".join(str(step.get(k, "")) for k in ("text", "more", "on_paper")) for step in alone)
@@ -139,6 +164,21 @@ def test_a_wired_thing_goes_together_without_nurb(shop):
     plugs = [("in" if step.get("code") else "out") for step in alone if step.get("code") or step.get("check")]
     assert plugs == ["in", "out"]
     assert any("open this step in nurb" in step.get("on_paper", "") for step in steps), "the ones in nurb stay as they were"
+
+
+def test_a_page_without_one_of_its_lines_is_no_page():
+    groups = [{"title": "Buy", "rows": [{"count": 2, "name": f"Screw {n}", "note": "", "link": None, "shot": None} for n in range(60)]}]
+    data = project_pages.shopping_pdf(groups, "Rack")
+    with pypdfium2.PdfDocument(data) as pages:
+        assert len(pages) == 2
+    with pytest.raises(project_files.Refused, match="without “Bolt 7”"):
+        project_pages._verify(data, ["Screw 7", "Bolt 7"])
+
+
+def test_a_long_note_keeps_whole_sentences():
+    note = " ".join(["For 1/8 in birch plywood, 0.118 in thick.", *["Engrave black, cut red first."] * 19])
+    short = project_files._short(note)
+    assert 370 < len(short) <= 400 and short.endswith("first.") and note.startswith(short)
 
 
 def test_two_boards_have_files_of_their_own():

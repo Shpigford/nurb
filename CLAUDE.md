@@ -209,6 +209,7 @@ engine/src/nurb/tower.py         how big the tower gets that a slicer purges the
 engine/src/nurb/nest_search.py   the nesting solver in a process of its own, because nothing else can stop it
 engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpacked into scratch as the JSON tree slicing reads
 engine/src/nurb/project_files.py every file of a design from one build, each saying what it is for and what it assumes, and what has none with its reason; Make, Assemble and Export save theirs through the same functions
+engine/src/nurb/project_pages.py the shopping list and the whole wiring as pages to print, and as plain data for a page on a screen
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library. What a part was opened from is in the table `origins`, one record for each part (`db.origin_of`), for the credit
 engine/src/nurb/published.py     a published project as a list and its files: written, read, and refused with a reason; docs/people/PROTOCOL.md is its contract with the site
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere

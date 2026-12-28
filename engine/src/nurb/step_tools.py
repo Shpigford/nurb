@@ -22,7 +22,7 @@ def spelled(name):
     stood there with the wrong one: nurb draws M screws with a socket or a flat head with a hex socket, and any other is a Phillips."""
     if not re.search(r"\bscrews?\b", name, re.I) or re.search(r"\bscrew (board|terminal|anchor)|\b(comes?|came) with\b|\bthumb screw|\bsmall screws$", name, re.I):
         return name
-    if re.match(r"\s*M\d", name) and re.search(r"\b(socket|flat|button)[ -]head\b", name, re.I) and not re.search(r"self.tapping|\b(phillips|cross|slotted|torx|hex)\b", name, re.I):
+    if re.match(r"\s*M\d", name) and re.search(r"\b(flat|button)[ -]head\b", name, re.I) and not re.search(r"self.tapping|\b(phillips|cross|slotted|torx|hex)\b", name, re.I):
         return f"{name}, with a hex socket"
     return name if DRIVE.search(name) else f"{name}, Phillips"
 
