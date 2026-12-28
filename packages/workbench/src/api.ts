@@ -2054,13 +2054,13 @@ export interface SharedPeek {
   walled?: boolean
 }
 
-export function peekSharedPart(link: string): Promise<SharedPeek> {
-  return post("/api/shares/peek", { link })
+export function peekSharedPart(link: string, projects = false): Promise<SharedPeek> {
+  return post("/api/shares/peek", { link, projects })
 }
 
 /** Copy a part someone shared into this library. With the `mark` of what the person saw and trusts, it builds too. */
-export function openSharedPart(link: string, trusted?: string): Promise<{ project_id: string; part: string }> {
-  return post("/api/shares/open", { link, trusted })
+export function openSharedPart(link: string, trusted?: string, projects = false): Promise<{ project_id: string; part: string }> {
+  return post("/api/shares/open", { link, trusted, projects })
 }
 
 export async function renamePart(

@@ -4495,7 +4495,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         link = word(sent, "link", "link must be the share link")
         try:
-            return JSONResponse(await anyio.to_thread.run_sync(lambda: share.peek(link)))
+            return JSONResponse(await anyio.to_thread.run_sync(lambda: share.peek(link, sent.get("projects") is True)))
         except share.ShareError as exc:
             raise _Refused(400, str(exc)) from None
 
@@ -4504,7 +4504,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         link = word(sent, "link", "link must be the share link")
         try:
-            shared = await anyio.to_thread.run_sync(lambda: share.fetch(link))
+            shared = await anyio.to_thread.run_sync(lambda: share.fetch(link, sent.get("projects") is True))
         except share.ShareError as exc:
             raise _Refused(400, str(exc)) from None
 

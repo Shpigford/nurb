@@ -5,8 +5,11 @@ person types, and the last question in nurb's modal.
 minute. The words and photos are on disk, so they are still there after "Not now", without internet and after a restart.
 
 Everything over HTTP here only reads what is on this computer or keeps a draft. What reaches the site goes over the private
-line: `KINDS` are the questions of the modal, `NOW` is what the app asks without it. The yes is to the list the person had
-on the screen, by its fingerprint: when anything in it is another one by then, nothing is sent.
+line: `questions` are those of the modal, `answers` is what the app asks without it. The yes is to the list the person had
+on the screen, by its fingerprint: when anything in it is another one by then, nothing is published.
+
+Nothing leaves this computer before "Publish…" is pressed. Then the site gets the list, and the question can be read. The
+files follow behind it, and a yes that comes sooner waits for them. "Not now" ends that.
 """
 
 import base64
@@ -33,6 +36,7 @@ class Held:
 
 
 _held, _lock, _gathering = {}, threading.Lock(), threading.Lock()
+_sending = threading.Lock()  # the yes waits here for what is on its way, so no file goes twice
 
 
 # --- what would go along ------------------------------------------------------
@@ -223,7 +227,8 @@ def questions(library):
     """`library` gives the connection, with the store's lock held."""
 
     def publish(about):
-        """What a yes would publish. For that the list goes to the site first, where only its owner sees it."""
+        """What a yes would publish. For that the list goes to the site first, where only its owner sees it: it says what the
+        page would leave out."""
         part_id, host, mark = about["part"], about["host"], about["mark"]
         with library() as conn, _said():
             one = _held.get(part_id)
@@ -259,12 +264,23 @@ def questions(library):
             "account": True, "title": "Update the page?" if after else f"Publish “{said['title']}”?",
             # Its own address comes from the site, once it is public.
             "about": _card(said["title"], _plain(told.get("address")) or about["page"], one.packed.files["picture.png"]), "after": None, "before": lines,
-            "buttons": [{"act": "leave", "label": "Not now", "look": "plain"}, {"act": "yes", "label": "Update it" if after else "Publish it", "look": "accent", "empty": True}],
+            "buttons": [{"act": "leave", "label": "Not now", "look": "plain"}, {"act": "yes", "label": "Update it" if after else "Publish it", "busy": "Updating…" if after else "Publishing…", "look": "accent", "empty": True}],
         }
         return shows, {"project": told["id"], "version": version["version"], "mark": mark, "ignored": version["ignored"], "part": part_id, "host": host, "after": after}
 
+    def files(that, stop):
+        one = _held.get(that["part"])
+        with _sending, _said():
+            if not one or not one.packed or one.packed.mark != that["mark"]:
+                raise private_line.No("Something has changed since you saw this. Close this and look again.", "stale")
+            if not stop.is_set():
+                packing.send(private_line.ask, one.packed, that["project"], that["version"], stop)
+
     def published_(that, act, words, stop, thing):
         part_id, host = that["part"], that["host"]
+        files(that, stop)  # what is still missing, also after an error behind the question
+        if stop.is_set():
+            return
         with library() as conn, _said(UNKNOWN):
             packing.publish(conn, private_line.ask, host, part_id, that["project"], that["version"], that["mark"])
             part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
@@ -302,7 +318,7 @@ def questions(library):
             packing.take_down(conn, private_line.ask, that["host"], that["part"], that["project"])
         _write(that["part"], "sent.json", {"host": that["host"], "down": True})
 
-    return {"publish": (publish, published_), "take-down": (down, taken_down)}
+    return {"publish": (publish, published_, files), "take-down": (down, taken_down)}
 
 
 def _plain(address):
