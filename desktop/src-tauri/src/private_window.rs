@@ -138,12 +138,12 @@ fn put(app: &AppHandle, by: By, shows: Value) -> Result<(), String> {
         .on_navigation(|url| url.path() == "/private.html")
         // Light or dark as the app is, which can differ from the system.
         .theme(main.theme().ok());
-    // Tauri tells the web views of one store only once what nurb's own address is, and on Linux a view that keeps nothing starts
-    // without it. Under a name of its own it is told again. Nothing is written there.
+    // On Linux a view that keeps nothing never learns nurb's own address, because Tauri tells it only once to each store. So it has
+    // a store there, apart from the page's. Its page writes nothing into it.
     #[cfg(target_os = "linux")]
     let modal = match app.path().app_cache_dir() {
-        Ok(folder) => modal.data_directory(folder.join("private")),
-        Err(_) => modal,
+        Ok(folder) => modal.incognito(false).data_directory(folder.join("private")),
+        Err(_) => modal.incognito(false),
     };
     let built = modal.parent(&main).and_then(|window| window.build());
     match built {
@@ -178,6 +178,17 @@ pub fn place(app: &AppHandle) {
     let most = f64::from(room.height) / scale;
     let size = LogicalSize::new(WIDE * zoom + 2.0 * ROOM, (*private.high.lock().unwrap() * zoom + 2.0 * ROOM).min(most));
     let _ = modal.set_size(size);
+    // GTK gives a window that nobody can resize the size it asks for, and hears of no other.
+    #[cfg(target_os = "linux")]
+    {
+        let window = modal.clone();
+        let _ = modal.run_on_main_thread(move || {
+            use gtk::prelude::WidgetExt;
+            if let Ok(window) = window.gtk_window() {
+                window.set_size_request(size.width as i32, size.height as i32);
+            }
+        });
+    }
     let size = size.to_physical::<i32>(scale);
     let _ = modal.set_position(PhysicalPosition::new(at.x + (room.width as i32 - size.width) / 2, at.y + (room.height as i32 - size.height) / 2));
 }
