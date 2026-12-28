@@ -11,10 +11,12 @@ Windows and Linux there are no walls around the process, so there only a program
 
 import collections
 import ctypes
+import functools
 import hashlib
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -77,6 +79,21 @@ def _python():
     return getattr(sys, "_base_executable", None) or sys.executable if sys.platform == "win32" else sys.executable
 
 
+# macOS ends a program that uses more than this by itself, the moment it does. Python's own limits don't do that there:
+# one on addresses leaves out what macOS has set aside for a program from the start.
+HOLDS = ("/usr/sbin/taskpolicy", "-m")  # in MB of 1024 * 1024
+
+
+@functools.cache
+def held():
+    """Whether this Mac really does that. Looked at once, with a program that takes 150 MB and may have 50."""
+    try:
+        return subprocess.run([*HOLDS, "50", sys.executable, "-S", "-E", "-c", "x = bytearray(b'x') * 150_000_000"], env={}, timeout=60,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == -signal.SIGKILL
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def run(job, stop=None):
     """One case. `job` is all the process gets. Returns what `clean` makes of its answer, or {"case", "ended": "stopped", "why"}.
     Only `week` may call this: it knows whose program it is."""
@@ -86,10 +103,13 @@ def run(job, stop=None):
         return gone("the program is too long")
     if stop is not None and stop.is_set():
         return gone("nurb was closed")
+    if sys.platform == "darwin" and not held():
+        return gone("this Mac doesn't hold a program to its memory")
+    first = [*HOLDS, str(MOST_MEMORY >> 20)] if sys.platform == "darwin" else []
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     env = {"SYSTEMROOT": os.environ.get("SYSTEMROOT", "C:\\Windows")} if sys.platform == "win32" else {}
     process = subprocess.Popen(
-        [_python(), "-P", "-S", "-E", str(RUNNER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        [*first, _python(), "-P", "-S", "-E", str(RUNNER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         env=env, cwd=RUNNER.parent, creationflags=flags, close_fds=True, bufsize=0)
     heard, holds = bytearray(), None
 
@@ -128,6 +148,8 @@ def run(job, stop=None):
             if stop is not None and stop.is_set():
                 return gone("nurb was closed")
             time.sleep(0.05)
+        if sys.platform == "darwin" and process.returncode == -signal.SIGKILL:
+            return gone("it took too much memory")  # nobody else ends it like that before it is over
         listener.join(5)
         if process.returncode or listener.is_alive():
             return gone("it broke off")

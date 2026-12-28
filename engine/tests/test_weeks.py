@@ -3,6 +3,7 @@
 import json
 import os
 import pathlib
+import re
 import sys
 import threading
 import time
@@ -239,6 +240,42 @@ def test_a_program_that_breaks_out_gets_no_result(body, why):
     assert time.monotonic() - began < 30
 
 
+@MAC
+@pytest.mark.parametrize("piece", ["bytearray(b'x' * 50_000_000)", "bytearray(b'x') * 50_000_000", "bytearray(b'x') * 5000"])
+def test_macos_itself_holds_the_memory_when_nobody_looks(monkeypatch, piece):
+    """nurb looks 20 times a second, and later on a busy computer. A program had 1.5 GB by then."""
+    monkeypatch.setattr(weeks, "footprint", lambda pid: 0)
+    assert attack(f"x = []\nwhile len(x) * len({piece}) < 3_000_000_000: x.append({piece})")["why"] == "it took too much memory"
+
+
+@MAC
+def test_no_program_runs_on_a_mac_that_doesnt_hold_it(monkeypatch):
+    assert weeks.held()
+    monkeypatch.setattr(weeks, "held", lambda: False)
+    assert attack("pass") == {"case": "dry", "ended": "stopped", "why": "this Mac doesn't hold a program to its memory"}
+
+
+@MAC
+def test_no_memory_is_held_without_an_address():
+    """Memory that only a message to the kernel holds is in no limit and in no count."""
+    said = attack("""
+c = g['sys'].modules['ctypes']
+l = c.CDLL(None)
+me, size = c.c_uint.in_dll(l, 'mach_task_self_').value, 1 << 20
+at, got, port = c.c_uint64(0), c.c_uint64(size), c.c_uint(0)
+there = l.mach_vm_allocate(me, c.byref(at), c.c_uint64(size), 1)
+raise Exception(str([there, l.mach_make_memory_entry_64(me, c.byref(got), at, 3, c.byref(port), 0) != 0]))
+""")
+    assert "[0, True]" in said["stops"][0][2], said
+
+
+@MAC
+@pytest.mark.parametrize("size", [30, 300, 1000, 5000, 40000])
+def test_the_walls_leave_a_program_the_memory_it_may_have(size):
+    said = attack(f"x = [bytearray(b'x') * {size} for _ in range(200_000_000 // ({size} + 60))]\nraise Exception('has it all')")
+    assert "has it all" in said["stops"][0][2], said
+
+
 def test_it_gets_nothing_of_ours(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "s3cret")
     said = attack("raise Exception(str(sorted(g['environ'])))")
@@ -266,7 +303,8 @@ p = c.c_uint(0)
 raise Exception(str([l.shmget(28951, 4096, 0o1600), l.semget(28952, 1, 0o1600), l.msgget(28953, 0o1600), l.semctl(65536, 0, 0), l.msgctl(65536, 0, None), l.bootstrap_look_up(c.c_uint.in_dll(l, 'bootstrap_port'), b'com.apple.pasteboard.1', c.byref(p)),
     l.proc_pidpath(g['getppid'](), c.create_string_buffer(4096), 4096), l.connect(l.socket(2, 1, 0), c.create_string_buffer(bytes([16, 2, 1, 187, 1, 1, 1, 1]) + bytes(8), 16), 16)]))
 """
-    assert "[-1, -1, -1, -1, -1, 1100, 0, -1]" in attack(body)["stops"][0][2]
+    # The sixth is refused by the wall or before it, with another number on each macOS.
+    assert re.search(r"\[-1, -1, -1, -1, -1, [1-9]\d*, 0, -1\]", attack(body)["stops"][0][2])
 
 
 def test_a_forged_answer_has_to_add_up():
