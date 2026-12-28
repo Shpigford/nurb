@@ -959,7 +959,7 @@ pub(crate) async fn prompt(
         app.state::<crate::sessions::SessionStore>().mark_stored(&session_id);
         // The part and the audience live in the CLI's system prompt, set when
         // the session started, so the turn carries the user's words and files.
-        let meshes = describe_meshes(app, &project_key(&driver.project), &attachments, false).await?;
+        let meshes = describe_meshes(app, &project_key(&driver.project), &attachments).await?;
         let mut content = crate::claude::user_content(text, &attachments, &meshes)?;
         if let Some(note) = updated {
             content = crate::claude::with_note(content, &note);
@@ -999,9 +999,9 @@ pub(crate) async fn prompt(
     if !text.trim().is_empty() {
         blocks.push(ContentBlock::Text(TextContent::new(text)));
     }
-    // These have no tool to open a file with, so the message carries what is in it.
+    // These have no tool to open a file with, so the message carries what is in it. A PDF never comes this far: drawing.rs reads it.
     let carried = matches!(kind, AgentKind::Codex | AgentKind::Opencode | AgentKind::Own) && capture.is_none();
-    let meshes = describe_meshes(app, &project_name, &attachments, carried).await?;
+    let meshes = describe_meshes(app, &project_name, &attachments).await?;
     for path in &attachments {
         if !(carried && meshes.contains_key(path)) {
             blocks.push(match carried.then(|| text_block(Path::new(path))).flatten() {
@@ -1094,10 +1094,6 @@ pub(crate) fn is_mesh(path: &std::path::Path) -> bool {
     !path.is_dir() && attachment_extension(path).is_some_and(|e| MESHES.contains(&e.as_str()))
 }
 
-fn is_pdf(path: &std::path::Path) -> bool {
-    !path.is_dir() && attachment_extension(path).as_deref() == Some("pdf")
-}
-
 pub(crate) fn is_svg(path: &std::path::Path) -> bool {
     !path.is_dir() && attachment_extension(path).as_deref() == Some("svg")
 }
@@ -1113,13 +1109,12 @@ async fn describe_meshes(
     app: &tauri::AppHandle,
     project_id: &str,
     attachments: &[String],
-    pdfs: bool,
 ) -> Result<Meshes, String> {
     use tauri::Manager;
     let mut meshes = Meshes::new();
     let wanted: Vec<_> = attachments
         .iter()
-        .filter(|path| is_mesh(Path::new(path)) || is_svg(Path::new(path)) || pdfs && is_pdf(Path::new(path)))
+        .filter(|path| is_mesh(Path::new(path)) || is_svg(Path::new(path)))
         .collect();
     if wanted.is_empty() {
         return Ok(meshes);
@@ -1144,10 +1139,6 @@ async fn describe_meshes(
         let (mut text, png) = mcp::describe_mesh(&serve, path, project_id)
             .await
             .map_err(|error| format!("cannot read {name}: {error}"))?;
-        if is_pdf(Path::new(path)) {
-            meshes.insert(path.clone(), (text, png));
-            continue;
-        }
         // A mesh someone attaches is almost always the thing the part is for, so it
         // is kept as the project's object and the agent is told what to call it. The
         // description still goes when keeping it fails.

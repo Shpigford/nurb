@@ -2234,7 +2234,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return await acted(work)
 
     async def mesh_describe(request):
-        """A mesh file attached to a chat, as its size in words and a four-view picture. A PDF comes back as its text and pages.
+        """A mesh file attached to a chat, as its size in words and a four-view picture.
 
         With `project`, the file is also kept with that project under meshes/, so a part
         can open it with `load_mesh` in this conversation and every later one, and the
@@ -2280,14 +2280,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 scratch.cleanup()
 
     async def _describe(file, project_id):
-        from . import attached_pdf, scan
+        from . import scan
 
-        if file.suffix.lower() == ".pdf":
-            try:
-                text, picture = await anyio.to_thread.run_sync(attached_pdf.describe, file)
-            except (ValueError, OSError):
-                raise _Refused(400, "this PDF can't be read") from None
-            return JSONResponse({"text": text, "png": base64.b64encode(picture).decode(), "kept": None})
         kept, data = None, None
         # Keeping is a convenience on top of the description, so a file too large to
         # keep, or a project the store does not have, still gets described: refusing

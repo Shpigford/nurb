@@ -142,20 +142,15 @@ def read(url):
         if _online():
             raise Closed("there is no such site") from None
         raise
-    text = text_of(data)
-    if text is None or len(text.split()) < FEWEST_WORDS:
-        raise Closed("it can't be read")
-    return text
-
-
-def text_of(data):
-    """The words in a page or a PDF, or None when it can't be read."""
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     try:
         done = subprocess.run([sys.executable, "-P", str(READER)], input=data, capture_output=True, timeout=SECONDS, creationflags=flags)
     except (subprocess.TimeoutExpired, OSError):
-        return None
-    return None if done.returncode else done.stdout.decode("utf-8", "replace")
+        raise Closed("it can't be read") from None
+    text = done.stdout.decode("utf-8", "replace")
+    if done.returncode or len(text.split()) < FEWEST_WORDS:
+        raise Closed("it can't be read")
+    return text
 
 
 # ---------------------------------------------------------------- what is kept, and who may ask
