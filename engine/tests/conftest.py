@@ -12,6 +12,14 @@ if os.name == "nt":
     import nurb  # noqa: F401
 
 
+def pytest_ignore_collect(collection_path):
+    """What Windows leaves out isn't even read there."""
+    if os.environ.get("NURB_TEST_SHARD") and sys.platform == "win32":
+        import shares
+
+        return collection_path.name in shares.SAME_ON_WINDOWS or None
+
+
 def pytest_collection_modifyitems(config, items):
     """NURB_TEST_SHARD=i/n keeps one machine's share of the suite (tests/shares.py)."""
     if shard := os.environ.get("NURB_TEST_SHARD"):

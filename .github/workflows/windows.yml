@@ -101,10 +101,12 @@ jobs:
           workspaces: desktop/src-tauri
           cache-on-failure: true
       - run: npm ci
+        if: matrix.part != 'runtime'
       - run: npm run build --workspace packages/ui
+        if: matrix.part != 'runtime'
       # The engine wheel carries the page.
       - run: npm run build --workspace packages/workbench
-        if: matrix.part != 'ui'
+        if: matrix.part == 'core' || matrix.part == 'all'
       # Typechecks are the same on every OS, and ui.yml runs them.
       - name: Check staging and UI
         if: matrix.part == 'ui' || matrix.part == 'all'
@@ -175,7 +177,8 @@ jobs:
         run: |
           $env:NURB_TEST_ARCHIVE = "$env:RUNNER_TEMP/cad/nurb-windows-x64-runtime.zip"
           $env:NURB_HOME = "$env:RUNNER_TEMP/cad/home"
-          cargo test --locked --target x86_64-pc-windows-msvc --lib provision::windows_runtime::tests::install_staged_runtime -- --ignored --exact
+          # nurb starts other programs through nurb.exe, and that is only built for a test outside the library, like windows_process.
+          cargo test --locked --target x86_64-pc-windows-msvc --lib --test windows_process provision::windows_runtime::tests::install_staged_runtime -- --ignored --exact
       - name: Upload Windows CAD runtime
         if: needs.plan.outputs.bundle == 'true'
         uses: actions/upload-artifact@v4

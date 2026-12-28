@@ -67,12 +67,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: &limit 20
     # tests/shares.py splits the suite by what each test took.
-    env: &parts
-      PARTS: 12
-    strategy: &split
+    env:
+      PARTS: 14
+      # Compiled once here, and not by each of the four test processes as it starts.
+      UV_COMPILE_BYTECODE: "1"
+    strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     steps: &suite
       - uses: actions/checkout@v4
 
@@ -85,16 +87,16 @@ jobs:
 
       # The `/` route test wants the real page, not the "not built" branch of it, and shares.py gives it to the first part.
       - uses: actions/setup-node@v4
-        if: matrix.part == 0
+        if: matrix.part == 0 && runner.os == 'Linux'
         with:
           node-version: 22
           cache: npm
 
       - run: npm ci
-        if: matrix.part == 0
+        if: matrix.part == 0 && runner.os == 'Linux'
 
       - run: npm run build --workspace packages/workbench
-        if: matrix.part == 0
+        if: matrix.part == 0 && runner.os == 'Linux'
 
       # `auto` counts the two real cores of these machines and leaves half of each idle, so `logical`, which is four.
       # `loadgroup` hands out the tests one by one in their order, longest first. One that takes four minutes hangs: its
@@ -121,8 +123,13 @@ jobs:
     if: *full
     runs-on: windows-2022
     timeout-minutes: *limit
-    env: *parts
-    strategy: *split
+    env:
+      PARTS: 10
+      UV_COMPILE_BYTECODE: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps: *suite
 
   # The build sandbox is macOS's own, and what a rule means can differ by version. So parts

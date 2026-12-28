@@ -6,6 +6,7 @@ down (.github/scripts/test_times.py), and longest first. Nothing breaks when tha
 import collections
 import json
 import pathlib
+import re
 import sys
 
 FILE = pathlib.Path(__file__).with_name("times.json")
@@ -15,15 +16,20 @@ NEW = 0.5  # seconds for a test nobody has measured
 # `uv run pytest` runs these. Whatever starts a program, writes a file somebody keeps, holds a wall or talks to a board runs on both,
 # and so does every new file until somebody puts it here.
 SAME_ON_WINDOWS = {f"test_{name}.py" for name in """
-    bearings bending board_files board_kicad board_listen board_makers board_story board_traces cable_channel_fit callouts can_do chains
-    chamfer_errors circuit clashes clearance cnc compartments contacts convexity crown cutter designs facing feet fit_history footprints
-    gears glue going_online grille grip grip_lid gridfinity hinges holes in_place_motion inplace inside instructions joints known_parts
-    lamps laser looks magnets making motion_clearance mounts moving needed next_steps notch_fit object_fit opening_diagrams ordered orient
-    orings own_board own_words pegboards pico_example pico_plant pieces pocket polish_report print_together probe qr reach reading
-    ready_online ready_parts ready_plant reduce robot_example robot_stand rooms sdf seat sheets show_with side_nut snaps soldering
-    span_memo springs stand_in_motion standing starters step_tools text threads ties tower units views week_network wheels_in_a_room wifi_words
-    wiring_picture
+    bearings bending board_files board_kicad board_listen board_makers board_page board_story board_traces board_versions
+    cable_channel_fit callouts can_do chains chamfer_errors circuit clashes clearance cnc compartments contacts convexity crown
+    cutter designs facing family feet fine fit_history footprints gears glue going_online gridfinity grille grip grip_lid hand
+    hinges holes in_place_motion inplace inside instructions joints known_parts labels lamps laser looks magnets making
+    motion_clearance mounts moving needed next_steps not_saved notch_fit object_fit opening_diagrams ordered orient orings
+    own_board own_words pegboards pico_example pico_plant pieces plate pocket polish_report print_together probe qr reach reading
+    ready_online ready_parts ready_plant reduce relationships review revision_compare robot_example robot_stand rooms sdf seat
+    sheets show_with showing side_nut snaps soldering span_memo springs stand_in_motion standing starters step_tools text threads
+    ties tower unfinished units variants views week_network wheels_in_a_room wifi_words wiring_picture
 """.split()}
+
+# Of the hundred tests that start a serve, ten seconds each there, those about its start, its files and locks, and what other
+# programs and computers may ask of it. The rest is what a route answers.
+SERVE_ON_WINDOWS = re.compile("serve|server|port|token|engine|health|refusal_arrives|hangs_up|url|lock|held|file|folder|import|photo|attached|bytes|websocket|web_may|message_stored|deleting|connections|newer_nurb")
 
 # The first machine alone builds the page that the engine serves.
 FIRST = "test_serve_read_only.py"
@@ -52,6 +58,6 @@ def split(items, n, times):
 def mine(items, shard):
     i, n = map(int, shard.split("/"))
     if sys.platform == "win32":
-        items = [item for item in items if of(item) not in SAME_ON_WINDOWS]
+        items = [item for item in items if of(item) not in SAME_ON_WINDOWS and (of(item) != "test_serve.py" or SERVE_ON_WINDOWS.search(item.nodeid.split("::")[1]))]
     times = json.loads(FILE.read_text("utf-8")) if FILE.exists() else {}
     return split(items, n, times.get(sys.platform, times.get("linux", {})))[i]
