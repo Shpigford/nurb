@@ -17,7 +17,6 @@ const DRAWN: Record<string, string> = {
   "Laser cutter": "laser-cutter",
   Cricut: "cricut",
   "CNC machine": "cnc-machine",
-  "Soldering iron": "soldering-iron",
 };
 
 /** A name for a narrow row. The drawing beside it already says Cricut. */
@@ -33,7 +32,6 @@ export function drawingOf(name: string): string {
   const saw = [/table ?saw/i, /circular ?saw|track ?saw|skil ?saw/i, /jig ?saw/i, /hand ?saw|pull ?saw|panel ?saw/i, /band ?saw/i].findIndex((words) => words.test(name));
   if (saw >= 0) return ["table-saw", "circular-saw", "jigsaw", "hand-saw", "band-saw"][saw];
   if (/router/i.test(name)) return "router";
-  if (/\bsoldering (iron|station)\b/i.test(name)) return "soldering-iron";
   return "other";
 }
 
@@ -71,7 +69,7 @@ export function tileOf(tool: OwnedTool, common: CommonTool[]): string | undefine
 }
 
 /** What says most about somebody first: their machines, then the big tools, then what most people have, then what they typed. */
-const TELLING = ["Laser cutter", "Cricut", "CNC machine", "Table saw", "Circular saw", "Jigsaw", "Drill", "Router", "Hand saw", "Soldering iron"];
+const TELLING = ["Laser cutter", "Cricut", "CNC machine", "Table saw", "Circular saw", "Jigsaw", "Drill", "Router", "Hand saw"];
 
 export function inOrder(tools: OwnedTool[], common: CommonTool[]): OwnedTool[] {
   const place = (tool: OwnedTool) => {

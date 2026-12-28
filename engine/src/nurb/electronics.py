@@ -278,13 +278,14 @@ AXES = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0), "+
 SIDES = ("above", "below", "left", "right", "in front", "behind")
 
 
-def known(name, **size):
+def known(name, soldered=False, **size):
     """One of the bought parts nurb knows, as component() would return it: `known("air")`. Its page has the names:
     read_guide(topic="electronics-parts"). A load cell comes in sizes: known("load_cell", kg=1), and a board by its id
-    in the size somebody measured."""
+    in the size somebody measured. soldered=True is the same part with its holes in place of pins, as every design has it unless the person doesn't want to solder:
+    read_guide(topic="soldering")."""
     from . import known_parts
 
-    return known_parts.known(name, **size)
+    return known_parts.known(name, soldered, **size)
 
 
 def chain(*boards, far=()):
@@ -470,7 +471,7 @@ def wire(a, b, color, signal=None, how=None, through=None, solder=False):
     how: how it is held at the end, "under the screw".
     through: the printed piece it is pushed through first, as you return it.
     solder: True to solder two ends that don't hold each other by themselves, like the bare wires of a pump and of a battery
-        holder. A wire to a "hole" is always soldered. Only for somebody who can: read_guide(topic="soldering").
+        holder. A wire to a "hole" is always soldered: read_guide(topic="soldering").
     """
     if not isinstance(color, str) or not color.strip():
         raise ValueError('wire() needs the color of the wire, like "red"')
@@ -498,8 +499,8 @@ def own_board(pico, *parts, size):
 
     pico: what device() returned for a Pico, in its real size and in its place from over_board(), with its chips up:
         front="+Z", and `top` the way its USB plug looks.
-    parts: what device() returned for each thing that plugs into the board. nurb has checked the plugs of three: known("soil"),
-        known("servo"), and known("driver_cable") for a pump or a fan. Everything else keeps its wires.
+    parts: what device() returned for everything that is wired to the Pico, because its pins sit in the board and no loose wire gets to them.
+        known("soil"), known("servo") and known("driver_cable") plug in. The wires of anything else, with holes or bare ends, are soldered into holes of their own.
     size: (length, width) in mm. The Pico lies along the length with its USB plug at the end, so (60, 45) or more.
     Write every wire first, as without a board, and call this after them. nurb moves those between the Pico and these parts onto the board.
     A screw goes in each corner: mount_board(box, (60, 45), at=..., ports=False) makes the posts.
@@ -507,6 +508,8 @@ def own_board(pico, *parts, size):
     """
     if not boards_own.OPEN:
         raise ValueError(boards_own.NOT_YET)
+    from .known_parts import USED
+
     rec, said = _said("own_board()")
     size = boards_own.size_ok(size)
     if rec.missing is not None:
@@ -524,14 +527,17 @@ def own_board(pico, *parts, size):
     here = said.devices[hub]
     if here.get("runs") not in boards_own.footprints.MODULES or "front" not in here:
         raise ValueError(f"own_board() is for a Raspberry Pi Pico so far, with its shape, front= and top=. {here['name']} is none")
+    if any(pin.get("end") == "hole" for pin in here["pins"].values()):
+        raise ValueError(f'{hub!r} has no pins, because it is known(..., soldered=True). On a board of its own the Pico sits in sockets: take known("pico"), true_shape() too')
     moved = {name: _onto_board(said, hub, name) for name in names}
-    rows = [{"called": name, "title": _title(said, name), "pins": pins} for name, pins in moved.items()]
+    if left := next((other for (one, pin), (other, _) in _joined(said) if one == (None, hub) and pin in USED and other[1] not in names), None):
+        raise ValueError(f"{left[1]!r} is wired to the Pico and not in own_board(). The Pico's pins sit in the board, so no loose wire gets to them: put it on the board too")
+    rows = [{"called": name, "title": _title(said, name), "pins": pins, **({"solder": True} if _solders_in(said, name, [p for p, _, to in pins if to]) else {})} for name, pins in moved.items()]
+    solder = {row["called"] for row in rows if "solder" in row}
     laid = boards_own.lay(size, (hub, here["runs"]), rows)
     place = boards_own.under(pico, here["front"], here["top"])
-    board = making.made(place * boards_own.solid(laid, hub), "bought", f"Circuit board, {size[0]:g} × {size[1]:g} mm")
+    board = making.made(place * boards_own.solid(laid, hub, solder), "bought", f"Circuit board, {size[0]:g} × {size[1]:g} mm")
     board._nurb_called = "board"
-
-    from .known_parts import USED
 
     used = [p for p in USED if p in here["pins"]]
     top = [round(v, 6) for v in (place * _at((0, 1, 0))).position - place.position]
@@ -540,12 +546,12 @@ def own_board(pico, *parts, size):
     for name, row in moved.items():
         for pin, label, to in row:
             mine = boards_own.pin_of(name, pin)
-            pins[mine] = dict(pad(label=label, end="servo" if said.devices[name]["pins"][pin].get("end") == "servo" else "pin"))
+            pins[mine] = dict(pad(label=label, end="hole" if name in solder else "servo" if said.devices[name]["pins"][pin].get("end") == "servo" else "pin"))
             if to:
                 same[to].append(mine)
     said.devices["board"] = {
         "name": board.label, "pins": pins, "same": [group for group in same.values() if len(group) > 1], "sources": [["Which pins are joined", "this design"]], "unsure": [],
-        "piece": None, "size": list(size), "face": part_face.clean(boards_own.face(laid, hub)), "front": list(here["front"]), "top": top,
+        "piece": None, "size": list(size), "face": part_face.clean(boards_own.face(laid, hub, solder)), "front": list(here["front"]), "top": top,
     }
     said.own_board = {"module": hub, "size": list(size), "rows": rows, "wires": []}
     joins, plugs = [({"kind": "plug", "how": "All forty pins go into the two black rows"}, [(((None, hub), p), ((None, "board"), p)) for p in used], None)], {}
@@ -557,7 +563,7 @@ def own_board(pico, *parts, size):
         said.own_board["wires"] += [[[a[0][1], a[1]], [b[0][1], b[1]]] for a, b in pairs]
         ends = [next(end for end in pair if end[0] == (None, name)) for pair in pairs]
         onto = [(end, ((None, "board"), boards_own.pin_of(name, end[1]))) for end in ends]
-        if said.devices[name]["pins"][ends[0][1]].get("end") == "socket":
+        if said.devices[name]["pins"][ends[0][1]].get("end") == "socket" or name in solder:
             joins.append((join, onto, through))
             continue
         # One block goes on in one move, whatever its wires are.
@@ -593,6 +599,11 @@ def _joined(said):
             yield b, a
 
 
+def _solders_in(said, name, pins):
+    """Whether its wires are soldered into holes of the board, because it has no plug that goes onto pins there."""
+    return all(said.devices[name]["pins"][p].get("end") in ("hole", "bare", "pin") for p in pins)
+
+
 def _onto_board(said, hub, name):
     """[[pin, the word printed beside it, the Pico's pin or None]] of the row this part goes on, in the order of its pins."""
     kind = said.devices[name]
@@ -601,14 +612,15 @@ def _onto_board(said, hub, name):
         if mine[0] == (None, name) and other[0] == (None, hub) and to.setdefault(mine[1], other[1]) != other[1]:
             raise ValueError(f"{mine[1]} of {name!r} goes to two pins of the Pico. One is enough")
     if not to:
-        raise ValueError(f"no wire goes from {name!r} to the Pico. Write every wire() first, and own_board() after them")
-    if checked := boards_own.footprints.block(kind["name"]):
+        raise ValueError(f"no wire goes from {name!r} to the Pico. Write every wire() first, and own_board() after them. On a board nothing hangs on a chain(): wire() each thing to the Pico, two may share GP4 and GP5")
+    does = lambda p: said.devices[hub]["pins"][to[p]]["does"]  # noqa: E731
+    order = sorted(to, key=lambda p: {"ground": 0, "supply": 1, "need": 1}.get(does(p), 2))
+    if _solders_in(said, name, to) or kind["name"] in boards_own.footprints.CABLES:
+        pass
+    elif checked := boards_own.footprints.block(kind["name"]):
         order = [pad.pin for pad in checked.pads]
-    elif kind["name"] in boards_own.footprints.CABLES:
-        does = lambda p: said.devices[hub]["pins"][to[p]]["does"]  # noqa: E731
-        order = sorted(to, key=lambda p: {"ground": 0, "supply": 1, "need": 1}.get(does(p), 2))
     else:
-        raise ValueError(f"{kind['name']} can't plug into the board: nurb hasn't checked the order of its pins with two sources. So far known(\"soil\"), known(\"servo\") and known(\"driver_cable\") can. Leave {name!r} out of own_board(), and its wires stay as they are")
+        raise ValueError(f"{name!r} ends in sockets or in a plug, and no solder goes there. Take it as known(..., soldered=True), with true_shape() too, or a cable whose ends are bare wires. For one of your own component() says where solder goes, with end=\"hole\" or end=\"bare\"")
     if lost := [p for p in to if p not in order]:
         raise ValueError(f"{lost[0]} of {name!r} is not on its plug")
     return [[p, _label(said, hub, name, p, to.get(p)), to.get(p)] for p in order]

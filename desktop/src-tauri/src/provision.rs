@@ -829,7 +829,9 @@ fn warmup(
     // The first OCCT import is the slow one; do it here, never on the first
     // project open.
     // `nurb.serve` is what the engine runs, so it is what this proves.
-    warmup.args(["-c", WARMUP_IMPORT]);
+    // On Windows it also takes seconds to let a walled build read all of this, so that is done here too.
+    let walls = if cfg!(windows) { "; from nurb import appcontainer; appcontainer.prepare()" } else { "" };
+    warmup.args(["-c", &format!("{WARMUP_IMPORT}{walls}")]);
     run_step(provisioner, channel, warmup, "the CAD engine warmup", None)?;
     // Same tradeoff as the npm cache below: ~480 MB that only speeds up a
     // reinstall, on a machine that just proved it can download the wheels.

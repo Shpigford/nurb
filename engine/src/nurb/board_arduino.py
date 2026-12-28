@@ -23,7 +23,7 @@ import threading
 from . import board_tools, sandbox
 from .board_finding import Trouble
 
-OPEN = False  # nobody is offered these boards until a program can also be tried and put on one
+OPEN = True  # the one switch for these boards
 
 # Pins as Arduino calls them, and the chip's own. From the ATmega328P's data sheet, and Arduino's for each board.
 _DIGITAL = {f"D{n}": (f"PD{n}" if n < 8 else f"PB{n - 8}",) for n in range(14)}
@@ -34,15 +34,16 @@ _CHIP = {
     "only_in": ("ADC6", "ADC7"),  # they read volts and do nothing else
     # After a reset each pin is let go. Left out: 0 and 1 are the cable, and what runs before the program blinks 13.
     "motor_ok": tuple(f"PD{n}" for n in range(2, 8)) + tuple(f"PB{n}" for n in range(5)) + tuple(f"PC{n}" for n in range(6)),
-    "install": "arduino", "carry": "build", "maker": "Arduino", "language": "arduino",
+    "install": "arduino", "carry": "serial", "maker": "Arduino", "language": "arduino",
     # What the board book asks of every board. CircuitPython runs on none of these, so they have none of its modules.
     "tried": False, "runs": (), "loader": (), "modules": frozenset(),
 }
+MARK = 128  # bytes
 BOARDS = {
-    # `room` is what the program that takes new ones leaves of the memory. `sketch` are Arduino's own numbers on USB. Copies have those of a USB chip.
-    "arduino_uno": {**_CHIP, "name": "Arduino Uno", "pins": {**_DIGITAL, **_ANALOG}, "room": 32256, "speed": 115200, "define": "AVR_UNO", "variant": "standard",
+    # `room` is what the program that takes new ones leaves of the memory, without the last page of it: nurb writes there which version is on it (board_uno.py). `sketch` are Arduino's own numbers on USB. Copies have those of a USB chip.
+    "arduino_uno": {**_CHIP, "name": "Arduino Uno", "pins": {**_DIGITAL, **_ANALOG}, "room": 32256 - MARK, "speed": 115200, "define": "AVR_UNO", "variant": "standard",
                     "sketch": ((0x2341, 0x0043), (0x2341, 0x0001), (0x2A03, 0x0043), (0x2341, 0x0243), (0x2341, 0x006A))},
-    "arduino_nano": {**_CHIP, "name": "Arduino Nano", "pins": {**_DIGITAL, **_ANALOG, "A6": ("ADC6",), "A7": ("ADC7",)}, "room": 30720, "speed": 115200, "define": "AVR_NANO", "variant": "eightanaloginputs",
+    "arduino_nano": {**_CHIP, "name": "Arduino Nano", "pins": {**_DIGITAL, **_ANALOG, "A6": ("ADC6",), "A7": ("ADC7",)}, "room": 30720 - MARK, "speed": 115200, "define": "AVR_NANO", "variant": "eightanaloginputs",
                      "sketch": ()},
 }
 PARTS = frozenset({"uno", "nano"})  # what known() calls them

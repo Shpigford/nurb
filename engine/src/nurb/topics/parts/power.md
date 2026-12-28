@@ -8,7 +8,7 @@ covers: a charger, or batteries where no cable goes
 **Batteries, only where no cable goes,** and always a finished holder, never loose lithium cells:
 
 - **With a CLUE:** `known("batteries")`, 3 AA in a box with a switch and a plug. `plug(batteries, clue, {"red": "BAT", "black": "BAT GND"})`.
-- **With a Pico:** `known("pico_on_batteries")` in the screw board, and `known("batteries_with_wires")`, a waterproof box with a switch: `wire((batteries, "red"), (screws, "VSYS screw"), "red")`, `wire((batteries, "black"), (screws, "GND screw"), "black")`. Switch the box off before the USB cable goes in for a new program, and say that.
+- **With a Pico:** `known("pico_on_batteries", soldered=True)`, the same Pico, and `known("batteries_with_wires")`, a waterproof box with a switch: `wire((batteries, "red"), (pico, "VSYS"), "red")`, `wire((batteries, "black"), (pico, "GND"), "black")`. Switch the box off before the USB cable goes in for a new program, and say that.
 
 **Say how long they last, before anybody orders.** A Pico draws roughly 25 mA and a CLUE with its screen on roughly 50, all the time. That is four days on a set of AA for a Pico and two for a CLUE, not months. So for something that has to run for weeks, look for a way to a socket: a flat cable under a door, a sensor outside and the board inside.
 

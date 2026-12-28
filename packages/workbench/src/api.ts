@@ -1112,6 +1112,8 @@ export interface OwnBoard {
   thick?: number
   rows?: string[]
   pins?: number[]
+  /** The places where a thing's own wires are soldered in, by the word printed there. */
+  wires?: string[]
   missing?: string | null
   makers?: { name: string; url: string; color: "green" | "purple"; count: string; choose: string; us: { time: string; way: string; tax: string; price: string } }[]
 }
@@ -2390,6 +2392,8 @@ export interface BoardState {
   loses?: boolean
   /** With "other_board": why nurb puts nothing on that one, when there is more to say than that it is another. */
   why_not?: string
+  /** With "ready": how many MB nurb fetches first, only once. */
+  fetches?: number
   /** With "other_board": it is the right one, and nurb can't put CircuitPython on it. */
   bare?: boolean
   /** The servo that nurb holds right now where its arm goes on, by its name in the design. */

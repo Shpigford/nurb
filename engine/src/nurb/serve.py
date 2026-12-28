@@ -6276,6 +6276,7 @@ def run(port=None):
     db.listeners.append(on_change)
     threading.Thread(target=build_unbuilt, args=(wake, stop), daemon=True).start()
     threading.Thread(target=engine_run.keep_warm, args=(stop,), daemon=True).start()
+    threading.Thread(target=engine_run.ready_walls, daemon=True).start()
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
