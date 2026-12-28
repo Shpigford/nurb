@@ -2678,7 +2678,7 @@ ASKED_TOOLS_NOTE = (
 )
 
 
-CAN_SOLDER_NOTE = "They can solder. For something with electronics, read_guide(topic=\"soldering\") says when a soldered joint is better than a plug. If they say they don't want it, that counts for this project."
+CAN_SOLDER_NOTE = "They can solder. For something with electronics, read_guide(topic=\"soldering\") says when a soldered joint is better than a plug, and how much flatter the case then has to be: work that out before you describe it. If they say they don't want it, that counts for this project."
 NO_SOLDERING_NOTE = "They have a soldering iron, and said that they don't want to solder in this project. So everything plugs in or goes under a screw."
 
 

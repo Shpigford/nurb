@@ -11,6 +11,13 @@ covers: electronics for somebody who can solder: when a soldered joint is better
 - **Cheaper:** a board without its pins, two bare wires joined without a clamp or an adapter cable.
 - **Sturdier:** something that is carried, shaken or driven around.
 
+**Decide how flat it gets before you say what it will look like.** A soldered thing as big as one with plugs has gained nothing. So before the first answer and the first sketch, add up its depth:
+
+- Every board lies flat against the back, side by side, its face to the front. The deepest one decides: 2 mm of wall, 3 mm behind the board, its own height, 5 mm for the wires, 2 mm of front. That is 14 mm for a Pico, and 18 mm with a motion sensor whose dome looks out of the front.
+- **A row of lights lies flat too and shines through the front:** 25 mm in all, with the 15 mm its glow needs. Stood on its edge to shine down it makes the whole case over 40 mm deep, so do that only when they ask for light on the floor.
+- Parts that are joined sit next to each other, hole beside hole, so the outline gets small as well. A cable with plugs needs room for its loops.
+- Neither smaller, cheaper nor sturdier in the end? Then take plugs.
+
 Not for what comes off again: a battery holder that gets replaced, a sensor in the soil, the USB plug. Never solder a battery itself.
 
 ### In the design
@@ -42,13 +49,6 @@ PICO, MOTION, LIGHTS = known("pico", soldered=True), known("motion", soldered=Tr
 nurb puts these on the list itself: the wire by color with its length, measured in the case, the solder, and heat-shrink tube where a joint lies in the open. On the first list, for `show_things_needed`, name them yourself: "Hookup wire, 22 AWG, six colors", "Solder, 0.8 mm, with a rosin core", and "Heat-shrink tube, 3 mm" for joints in the open. The iron, a wire cutter and a wire stripper come by themselves.
 
 ### In the case
-
-**The case has to come out smaller, or the soldering was for nothing.** So work its depth out from the parts, before the first sketch, and never take one from a design with plugs:
-
-- Lay the boards flat and side by side. The deepest one decides: 2 mm of wall, 3 mm behind it, its own height, 5 mm for the wires, 2 mm of lid. That is 14 mm for a Pico and 18 mm with a motion sensor whose dome looks out of the front.
-- A row of lights lies flat too, behind a thin wall or a window in the front. On its edge, to shine down, it alone takes 30 mm.
-- A cable with plugs lies in loops beside the boards. Two parts that sit next to each other are joined by four short wires, as far as their holes go.
-- Neither smaller, cheaper nor sturdier in the end? Then take plugs.
 
 - Each wire goes in from the side with the printed names and is soldered on the other. The solder points stand 2 mm out there: leave 3 mm free, with posts or a ledge under its corners or its edges, and nothing under its holes.
 - On the side with the names a wire leaves its hole upright and bends over: 5 mm.
