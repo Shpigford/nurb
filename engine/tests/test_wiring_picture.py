@@ -741,6 +741,19 @@ def test_the_tool_is_the_one_that_fits_the_screw_in_the_picture():
     assert step_tools.of(["3 x 10 mm countersunk self-tapping screw"], printed={"3 x 10 mm countersunk self-tapping screw"}) == ["Small Phillips screwdriver"]
 
 
+def test_a_board_that_needs_no_wire_gets_its_code_too():
+    """A CLUE out of a drawer has all it needs on it. Nothing but this step puts the code on it."""
+    from nurb.electronics import known
+
+    alone = circuit.clean(json.loads(json.dumps({
+        "devices": {"clue": {**known("clue").record, "piece": "0"}, "charger": known("charger").record}, "programs": {"clue": "laundry"},
+        "joins": [{"kind": "plug", "pairs": [[["charger", "USB"], ["clue", "USB"]], [["charger", "GND"], ["clue", "USB GND"]]]}],
+    })))
+    code, off = wiring_steps.of(alone).before({})
+    assert (code["text"], off["text"]) == ("Put the code on the board.", "Unplug USB.") and code["code"] and "wires" not in code["more"]
+    assert [step["text"] for step in wiring_steps.of({**alone, "programs": {}}).before({})] == []
+
+
 def test_the_table_comes_before_the_case_and_water_before_the_plug():
     steps = [s for s in plan(wiring_steps.of(DESIGNS["plant"]())) if s["heading"].isdigit()]
     assert [s["text"] for s in steps] == [
