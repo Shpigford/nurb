@@ -457,6 +457,12 @@ def test_every_board_a_program_goes_on_is_a_part_that_says_what_is_not_known():
         assert {it["code"] for it in record["pins"].values() if "code" in it} == {f"board.{pin}" for pin in book["pins"]}
 
 
+def test_a_board_is_found_by_what_people_call_it():
+    for said in ("cheap yellow display", "CYD", "ESP32-2432S028R", "yellow ESP32 board 2.8 inch screen", "ESP32-2432S028"):
+        assert board_book.find(said)[0] == "sunton_esp32_2432S028", said
+    assert set(board_book.ALSO) <= set(board_book.BOARDS)
+
+
 def test_a_board_is_found_and_never_guessed():
     with pytest.raises(ValueError, match=f'Did you mean the board known."{FEATHER}"'):
         known("feather rp2040")

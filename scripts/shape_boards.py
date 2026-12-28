@@ -90,8 +90,9 @@ DRAWN = {
         {"piece": "hole", "at": [[4, 4], [82, 4], [4, 46], [82, 46]], "across": 3.2}, {"piece": "screen", "at": [8.3, 0], "size": [69.2, 50]},
     ], "open": [
         "How thick it is: its maker gives no height for the screen, nor for the sockets and the radio on its back",
-        "nurb plans with 5 mm in front of it and 10 mm behind it. Make both sizes the person can change, and say so",
+        "nurb plans with 5 mm in front of it and 10 mm behind it. Your last message has to say that these two are assumed, and that they can measure",
         "Its USB port is on the back, in the short edge left of the screen, its middle 15.6 mm from the upper edge",
+        "Some have a second USB port in that same edge. So make the opening there as wide as the board allows, and ask nothing",
     ]},
     "seeeduino_xiao": xiao("XIAO-SAMD21-DIP"), "seeeduino_xiao_rp2040": xiao("XIAO-RP2040-DIP"), "seeed_xiao_esp32c3": xiao("XIAO-ESP32-C3-DIP"),
 }
