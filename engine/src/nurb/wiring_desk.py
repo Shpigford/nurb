@@ -10,7 +10,7 @@ import itertools
 import numpy as np
 
 from .canvas import Canvas
-from .wiring_picture import Scene, View
+from .wiring_picture import Scene, View, usb_free
 
 ROOM = 26  # mm the wires are seen beyond the boards
 FADE = 6, 22  # mm from the boards where they begin to fade, and where they are gone
@@ -46,6 +46,7 @@ def told(map_, device):
 
 def pixels(map_, dark=False):
     """The picture as RGBA, on a clear ground."""
+    map_ = usb_free(map_)
     x0, y0, x1, y1 = _edges(_boards(map_))
     width, height = x1 - x0 + 2 * ROOM, y1 - y0 + 2 * ROOM
     only = copy.copy(map_)

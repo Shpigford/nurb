@@ -69,7 +69,7 @@ FASTENS = re.compile(
     r"(?<!\bwith )(?<!\bfor )\b(screw|bolt|nut|washer|nail|rivet|dowel|staple|brad|lag|confirmat|cam lock|(zip |cable |twist )tie|strap|clamp|clip|velcro|tape|(cotter|split|spring|locking|clevis) pin)s?"
     r"(?= *$| *[^a-z -]| (in|into|for|to|through|with|and|m\d|set|kit|pack|pin|anchor|plug|eye|hook|cap)\b)"
 )
-TAPE = re.compile(r"\b(tape|velcro)$", re.I)
+TAPE = re.compile(r"\b(tape|velcro)(?= *$| *[^a-z -])", re.I)  # also "Double-sided tape, 60 mm piece"
 # And one that sits in the first it touches, however many are around it. Anything else that touches several,
 # like a circuit board shut in a box, holds nothing together: it is a piece with a step of its own.
 SITS = re.compile(r"\b(caster|castor|wheel|hinge|slide|bearing|magnet|foot|feet|insert|handle|knob|latch|spring)s?\b")

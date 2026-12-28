@@ -5,6 +5,7 @@ else is drawn. The map is seen from straight above. A close-up is the same scene
 how the wire is held. Everything comes from the record of the circuit, so the app, the PDF and a phone show the same.
 """
 
+import copy
 import itertools
 import math
 
@@ -470,6 +471,7 @@ def picture(map_, step, width, height, dark=False, words=True, bare=False):
     """The picture of one step on a clear ground, `width` by `height` points. `words` are the ones under the close-ups.
     `bare` is the map as it was before this step's wire, for the page to draw the wire onto."""
     captions = wiring_words.captions(map_, step) if words else ("", "")
+    map_ = usb_free(map_) if step in map_.cords or step > len(map_.record["joins"]) else map_
     c = Canvas(width, height)
     scene = Scene(map_, step, dark)
     look = scene.look
@@ -646,6 +648,16 @@ def _glass(c, view, x, y, wide_, high, level, dark):
 def _faint_ends(c, view, scene, wires):
     """Wires that go somewhere this picture doesn't show: their first bit, fading away."""
     for wire in wires:
+        if (place := scene.map.places.get(wire.tail[0])) and wire.tail[0] in scene.map.clusters[scene.map.hub] and place.face.ends.get(wire.tail[1]) == "socket" and wire.points:
+            # A small cable goes its own way, or it would stand beside the USB plug.
+            dx, dy = (a - b for a, b in zip(place.pin(wire.tail[1]), wire.points[0]))
+            line, long = [(x + dx, y + dy) for x, y, *_ in wire.points], 0.0
+            for (ax, ay), (bx, by) in zip(line, line[1:]):
+                long += math.dist((ax, ay), (bx, by))
+                if long > 34:
+                    break
+                c.line(poly([view.at(ax, ay), view.at(bx + (bx - ax) * 0.1, by + (by - ay) * 0.1)], False), wire_colors(wire.colors[0])[0], 1.4 * view.scale, 0.95 * min(1, (34 - long) / 14), flat=True)
+            continue
         if wire.head[0] not in scene.map.places:
             continue
         place, pin = scene.map.places[wire.head[0]], wire.head[1]
@@ -668,10 +680,70 @@ def _faint_ends(c, view, scene, wires):
             scene._item(c, view, place, _screw(*place.face.pins[pin], place.face.thick, 20 + 31 * list(place.face.pins).index(pin)))
 
 
+PEEK = 5.6  # mm
+
+
+def under_usb(map_):
+    """[(the board on top, the board below, the item)] for each small socket that lies right under a USB port. On the screw
+    board for a Pico it does: seen from above the metal hides it, and its cable seems to come out of the USB port."""
+    out = []
+    for over, low in map_.stacked.values():
+        top, below = map_.places[over], map_.places[low]
+        for port in (item for item in top.face.items if item.kind == "port"):
+            a, _, b, _ = _bounds(top.out(*q) for q in port.points)
+            out += [(top, below, item) for item in below.face.items if item.kind == "socket" and (box_ := _bounds(below.out(*q) for q in item.points)) and a < (box_[0] + box_[2]) / 2 < b]
+    return out
+
+
+def usb_free(map_):
+    """The map for a picture with a USB cable in it: a small socket under the USB port peeks out on the side its cable goes
+    to, so that nobody takes the one for the other."""
+    found = under_usb(map_)
+    if not found:
+        return map_
+    out = copy.copy(map_)
+    out.places, out.wires = dict(map_.places), dict(map_.wires)
+    for _, below, item in found:
+        mine = {(below.called, p) for p, spot in below.face.pins.items() if below.face.ends[p] == "socket" and _inside(spot, item.points)}
+        ends = [(n, wire, wire.tail in mine) for n, wires in map_.wires.items() for wire in wires if wire.tail in mine or wire.head in mine]
+        far = [(wire.points[-1] if first else wire.points[0])[0] - (wire.points[0] if first else wire.points[-1])[0] for _, wire, first in ends if len(wire.points) > 1]
+        by = PEEK if sum(far) >= 0 else -PEEK
+        dx, dy = {0: (by, 0), 90: (0, -by), 180: (-by, 0), 270: (0, by)}[below.turn]  # in the board's own mm
+        place = copy.copy(below)
+        place.face = face = copy.copy(below.face)
+        face.pins = {p: (x + dx, y + dy) if (below.called, p) in mine else (x, y) for p, (x, y) in face.pins.items()}
+        moved = copy.copy(item)
+        moved.points = [(x + dx, y + dy) for x, y in item.points]
+
+        def paint(c, own=item.paint, dx=dx, dy=dy):
+            with c.moved(1, 0, 0, 1, dx, dy):
+                own(c)
+
+        moved.paint = paint
+        face.items = [moved if one is item else one for one in face.items]
+        out.places[below.called] = place
+        for n, wire, first in ends:
+            new = copy.copy(wire)
+            points = list(wire.points) if first else list(wire.points)[::-1]
+            x0, much, way = points[0][0], 1.0, []
+            for x, *rest in points:  # it comes back to its own way over the next bit
+                much = min(much, max(0.0, 1 - abs(x - x0) / 26))
+                way.append((x + by * much, *rest))
+            new.points = way if first else way[::-1]
+            out.wires[n] = [new if one is wire else one for one in out.wires[n]]
+    return out
+
+
+def _inside(spot, points):
+    a, b, u, v = _bounds(points)
+    return a - 0.1 <= spot[0] <= u + 0.1 and b - 0.1 <= spot[1] <= v + 0.1
+
+
 def check(map_, whole, step, test, state, width, height, dark=False, magnet=None):
     """The picture of a check. `map_` has the board and the one thing that is checked, `whole` everything. `test` is feel,
     nudge or unplug, and `state` is out, in or water: where the USB plug is, and what the sensor is in. `magnet` is the switch
     that somebody holds a magnet to."""
+    map_, whole = (usb_free(map_),) * 2 if map_ is whole else (usb_free(map_), whole)
     c = Canvas(width, height)
     scene = Scene(map_, step if map_ is whole else len(map_.record["joins"]), dark)
     scene.done, scene.now, scene.cords, scene.strength = [*scene.done, *scene.now], [], [], 1.0
