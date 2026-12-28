@@ -739,7 +739,7 @@ def _mesh(glb_bytes):
 
 def _split(glb_bytes, scene=False):
     """(the part, the `context` scenery or None), each welded for edge finding. With `scene`, scenery whose colors the
-    design gives is drawn like the part, and what it calls clear is in the part's `glass` as [(mesh, color)]."""
+    design gives is drawn like the part (or only what `scene` says yes to, by its name), and what it calls clear is in the part's `glass` as [(mesh, color)]."""
     parts, context, paint, sculpted, cut, glass, sheets, around = [], [], [], [], [], [], [], []
     loaded = None if isinstance(glb_bytes, Shot) else trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
     if loaded is None:
@@ -761,6 +761,8 @@ def _split(glb_bytes, scene=False):
             if not isinstance(geom, trimesh.Trimesh) or not len(geom.faces):
                 continue
             look = (geom.metadata.get("look") or {}) if scene else {}
+            if look and callable(scene) and not all(scene(row.get("name") or "") for row in geom.metadata.get("placed") or ()):
+                look = {}
             if look.get("clear"):
                 own = _paint_of(geom_name)
                 glass.append((geom.copy().apply_transform(transform), _hex(look["color"]) if "color" in look else own if own[0] >= 0 else np.array(GHOST)))
