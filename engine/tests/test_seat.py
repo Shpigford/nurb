@@ -128,11 +128,11 @@ def test_each_step_into_a_box_shows_the_spot_and_the_thing_in_it():
 
 def test_the_agent_hears_of_a_board_that_nothing_holds():
     found, record = built("street_light", "street")
-    loose = [one for one in reach.shut(found["glb_bytes"], [], record) if one["rule"] == "board_loose"]
+    loose = [one for one in reach.shut(found["glb_bytes"], [], record)[0] if one["rule"] == "board_loose"]
     assert [one["plain"] for one in loose] == ["Nothing holds the Pico in the tub: it can slide about or fall out."]
     assert "board_loose" in circuit.WAYS_OUT
     found, record = built("freezer_alarm", "magnet")
-    assert not [one for one in reach.shut(found["glb_bytes"], found["stats"].get("hardware") or [], record) if one["rule"] == "board_loose"]
+    assert not [one for one in reach.shut(found["glb_bytes"], found["stats"].get("hardware") or [], record)[0] if one["rule"] == "board_loose"]
 
 
 def jar(folder="jar", name="cookie_jar_alarm", **values):
@@ -140,7 +140,7 @@ def jar(folder="jar", name="cookie_jar_alarm", **values):
     assert found["error"] is None, found["error"]
     record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     plan = instructions.assembly_plan(found["glb_bytes"], "Cookie jar alarm", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))
-    return plan, [one["plain"] for one in reach.shut(found["glb_bytes"], [], record) if one["rule"] == "place_open"]
+    return plan, [one["plain"] for one in reach.shut(found["glb_bytes"], [], record)[0] if one["rule"] == "place_open"]
 
 
 def test_what_sticks_to_somebody_s_own_jar_says_so_and_shows_it():

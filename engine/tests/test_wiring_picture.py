@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from nurb import board_bench, board_story, circuit, db, electronics, engine_run, inside, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
+from nurb import board_bench, board_story, circuit, db, electronics, engine_run, inside, instructions, part_face, raster, step_tools, wiring_case, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box, wide
 from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map, Place
@@ -718,9 +718,9 @@ def plan(wired):
 
 def test_the_tool_is_the_one_that_fits_the_screw_in_the_picture():
     flat, socket = "M3 × 10 mm flat-head screw", "M2 × 6 mm socket-head screw"
-    assert instructions.hex_key([flat]) == "2 mm hex key" and instructions.hex_key([socket]) == "1.5 mm hex key"
-    assert instructions.hex_key([flat, socket, flat]) == "1.5 mm hex key, 2 mm hex key"
-    assert instructions.hex_key([flat, "3 x 10 mm countersunk self-tapping screw"]) is None and instructions.hex_key([]) is None
+    assert step_tools.of([flat]) == ["2 mm hex key"] and step_tools.of([socket]) == ["1.5 mm hex key"]
+    assert step_tools.said(step_tools.of([socket, flat, socket])) == "1.5 mm hex key, 2 mm hex key"
+    assert step_tools.of(["3 x 10 mm countersunk self-tapping screw"], printed={"3 x 10 mm countersunk self-tapping screw"}) == ["Small Phillips screwdriver"]
 
 
 def test_the_table_comes_before_the_case_and_water_before_the_plug():
@@ -743,7 +743,7 @@ def test_the_table_comes_before_the_case_and_water_before_the_plug():
     assert [s["wire"] for s in steps if "wire" in s] == [1, 2, 3, 4, 5, 6, 7]
     assert "No wire may sit under the rim." in steps[16]["more"]
     assert steps[4]["more"].endswith("Now tighten the other two too.") and steps[9]["more"].startswith("Press the tab of the empty hole")
-    assert steps[16]["use"] == "2.5 mm hex key" and steps[2]["use"] == "Small screwdriver"
+    assert steps[16]["use"] == "2.5 mm hex key" and steps[2]["use"] == "Small Phillips screwdriver"
     assert steps[-1]["more"] == "Any USB charger will do." and steps[-2]["more"].startswith("Wipe up any drops first.")
     assert steps[-3]["more"] == "Lift the jar lid for that. Pour in at most 190 ml. If all of it ever ran out, the saucer would still catch it. Is yours smaller than the one in the picture? Then pour in less. That is enough for about three drinks, so look at the glass now and then. The pump must always be under water."
     # Everything that has to be got is still used by one step, and the CLUE goes in only once.
@@ -840,7 +840,7 @@ def test_the_agent_hears_of_it_with_what_is_in_the_way():
 
     def shut(**sizes):
         found = engine_run._build_in_process(HERE / "wired" / "backed", "counter", sizes, defer_render=True)
-        return reach.shut(found["glb_bytes"], [], circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
+        return reach.shut(found["glb_bytes"], [], circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))[0]
 
     [said] = shut(shelf=True)
     assert said["rule"] == "screw_shut" and said["plain"].startswith("No screwdriver gets to") and "small board" in said["plain"] and "in the way" in said["plain"], said

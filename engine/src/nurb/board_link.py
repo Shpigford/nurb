@@ -118,12 +118,20 @@ def _copy(backup):
     return str(backup) if backup.is_dir() and board_copy.worth_a_word(backup) else None
 
 
+def _off(at, said):
+    """How many minutes the board's clock is away from this computer's, as it said this. Around midnight the short way."""
+    here, there = time.localtime(at), said.split(":")
+    away = abs(here.tm_hour * 60 + here.tm_min - int(there[0]) * 60 - int(there[1]))
+    return min(away, 1440 - away)
+
+
 class _Heard:
     """What the board has said since its program started."""
 
     def __init__(self):
         self.ear, self.lines, self.values = Listener(), deque(maxlen=LINES), deque(maxlen=LINES)
         self.trouble, self.rev, self.ended = None, None, False
+        self.clock = None  # what time it said last, and when
         self.spoke = False  # the program said something of its own since it started, so it got past its first lines
 
     def feed(self, data):
@@ -134,7 +142,11 @@ class _Heard:
                 self.spoke = False
             elif kind in ("values", "said"):
                 self.spoke = True
+            if kind == "clock":
+                self.clock = time.time(), event["time"]
+                continue
             if kind in ("started", "running"):
+                self.clock = None
                 self.trouble, self.ended = None, False
                 self.rev = event.get("rev", self.rev)
             elif kind in ("error", "safe_mode"):
@@ -277,6 +289,7 @@ class Desk:
             return {
                 "values": heard.values[-1][1] if heard.values else {},
                 **({"story": self.stories[board.uid].told(time.time())} if board.uid in self.stories else {}),
+                **({"clock": heard.clock[1], "clock_off": _off(*heard.clock)} if heard.clock and time.time() - heard.clock[0] < 90 else {}),
                 **({"trouble": heard.trouble} if heard.trouble else {}),
                 **({"ended": True} if heard.ended else {}),
             }
