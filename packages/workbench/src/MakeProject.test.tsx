@@ -177,3 +177,25 @@ it("counts the plates of a small project once, and leaves a big one until its pl
   await new Promise((done) => setTimeout(done, 800))
   expect(asked.filter(({ url }) => url.endsWith("/plate"))).toEqual([])
 })
+
+it("counts everything for five when the plate has five of it, and sends somebody to the step for the circuit board", async () => {
+  const rows: MadeRow[] = [
+    { ...row("bought", "Circuit board, 60 × 46 mm", 1), board: true }, row("bought", "Raspberry Pi Pico H", 1), row("bought", "Female header, 1 × 20", 2),
+    { ...row("bought", "Pin header, 1 × 40", 1), snap: [3, 3] }, row("bought", "Solder, 0.8 mm", 1), row("bought", "Soldering iron", 1),
+  ]
+  const plant = design("plant", rows, 2)
+  const { rerender, props } = show([plant, design("other", null)])
+  const buys = () => within(within(panel()).getByRole("region", { name: "Buy" })).getAllByRole("listitem").map((li) => li.textContent)
+  expect(panel()).toHaveTextContent("Order the board60 × 46 mmAt least 3 come")
+  expect(buys()).toEqual(["Raspberry Pi Pico H×1", "Female header, 1 × 20×2", "Pin header, 1 × 40Snap off 2 pieces of 3×1", "Solder, 0.8 mm×1", "Soldering iron×1"])
+  const plate = (count: number) => ({ parts: { "part-plant": { count }, "part-other": { count } }, split: false }) as unknown as Project["plate"]
+  rerender(<PartView {...props} project={{ ...props.project, plate: plate(5) }} />)
+  expect(within(panel()).getByRole("heading", { name: "Make five of this project" })).toBeInTheDocument()
+  expect(panel()).toHaveTextContent("Order 5 boards60 × 46 mm5 or 6, by company")
+  // The pins of all five come from one strip, and one roll of solder is enough.
+  expect(buys()).toEqual(["Raspberry Pi Pico H×5", "Female header, 1 × 20×10", "Pin header, 1 × 40Snap off 10 pieces of 3×1", "Solder, 0.8 mm×1", "Soldering iron×1"])
+  rerender(<PartView {...props} project={{ ...props.project, plate: plate(7) }} />)
+  expect(panel()).toHaveTextContent("Pin header, 1 × 40Snap off 14 pieces of 3×2")
+  fireEvent.click(within(panel()).getByRole("button", { name: "How to order" }))
+  expect(props.onSelectPart).toHaveBeenCalledWith("plant")
+})

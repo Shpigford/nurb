@@ -51,7 +51,7 @@ import Library from "./Library";
 import LibraryChat, { LIBRARY } from "./LibraryChat";
 import ProjectPanel from "./ProjectPanel";
 import { chooseExportFolder } from "./exportFolder";
-import { openInSlicer, saveToDownloads, showFolder } from "./downloads";
+import { openInSlicer, saveToDownloads, showFolder, writeDownload } from "./downloads";
 import { isDraft, moveTargets } from "./parts";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
@@ -1466,6 +1466,7 @@ function App() {
           onManagePrinters={() => setSettingsSection("tools")}
           onManageHardware={() => setSettingsSection("hardware")}
           onSaveFile={saveToDownloads}
+          onKeepFile={writeDownload}
           onChooseExportFolder={chooseExportFolder}
           onSuggestExportSettings={(input) => invoke("suggest_export_settings", { agent: defaultAgent, input })}
           onOpenInSlicer={ownEngine ? openInSlicer : undefined}

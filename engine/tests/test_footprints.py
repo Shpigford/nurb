@@ -109,5 +109,5 @@ def test_every_footprint_says_where_its_numbers_are_from():
 
 
 def test_what_to_buy_says_the_height():
-    assert footprints.bought([3, 3]) == {"Female header, 1 × 20, 2.54 mm, 8.5 mm tall": 2, "Pin header, 1 × 3, 2.54 mm": 2}
-    assert footprints.bought([3, 4])["Pin header, 1 × 4, 2.54 mm"] == 1
+    assert footprints.bought([3, 3]) == {"Female header, 1 × 20, 2.54 mm, 8.5 mm tall": 2, "Pin header, 1 × 40, 2.54 mm, to snap apart": 1}
+    assert footprints.bought([3] * 13)[footprints.PINS] == 1 and footprints.bought([3] * 14)[footprints.PINS] == 2, "a strip of 40 has thirteen times three"

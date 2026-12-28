@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inside, labels, learned, library_story, machines, moving, needed, objects, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inside, labels, learned, library_story, machines, moving, needed, objects, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -3552,8 +3552,10 @@ def set_plate(conn, args, base_url, deadline=None):
             change.setdefault("machine_id", args["machine_id"])
         changes[row] = None if wanted.get("remove") else change
     plate.change(conn, project["id"], changes, args.get("split"), args.get("finer_nozzle"))
-    _record(conn, project["id"], "set_plate", args.get("note"), "set up the print plate")
-    return _ok(_plate_answer(conn, project["id"], deadline))
+    offer = board_offer.due(conn, project["id"])
+    _record(conn, project["id"], "set_plate", args.get("note"), "set up the print plate", offer and {"offered_board": offer["part"]})
+    answer = _plate_answer(conn, project["id"], deadline)
+    return _ok({**answer, "offer_a_board": offer["say"]} if offer else answer)
 
 
 def read_findings(conn, args, base_url, waited=False):
@@ -4018,8 +4020,8 @@ def restore_revision(conn, args, base_url, deadline=None):
     )
 
 
-def rewind(conn, project_id, message_id, number):
-    """Put the project back as it stood at one chat message, queue what changed to
+def rewind(conn, project_id, message_id, to):
+    """Put the project back as it stood at one chat message, called `to`, queue what changed to
     rebuild, and say so in the transcript. Shared by the tool and the chat's menu."""
     late = set()
     try:
@@ -4038,7 +4040,7 @@ def rewind(conn, project_id, message_id, number):
         if rows[i]["kind"] not in ("part", db.CODE_KIND):
             rebuild.update(user["id"] for user in importers(conn, project_id, i))
     engine_run.want_rebuild(sorted(rebuild), project_id)
-    summary = f"Went back to message {number}: " + (f"restored {', '.join(names)}" if names else "nothing had changed since")
+    summary = f"Went back to {to}: " + (f"restored {', '.join(names)}" if names else "nothing had changed since")
     _record(conn, project_id, "restore_to_message", f"{summary}.", summary)
     return {"restored": names, "made_later": later, "rebuilding": sorted(rows[i]["name"] for i in rebuild)}
 
@@ -4051,7 +4053,7 @@ def restore_to_message(conn, args, base_url):
     if found is None:
         raise Refused(f"this chat has no message {wanted}; its messages run from 1 to {len(numbers)}")
     said = conn.execute("SELECT role, content FROM messages WHERE id = ?", (found,)).fetchone()
-    result = rewind(conn, project["id"], found, wanted)
+    result = rewind(conn, project["id"], found, f"message {wanted}")
     return _ok({**result, "message": {"role": said["role"], "text": (said["content"] or "")[:200]}})
 
 

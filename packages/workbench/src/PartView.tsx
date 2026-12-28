@@ -328,6 +328,7 @@ export default function PartView({
   onManagePrinters,
   onManageHardware,
   onSaveFile,
+  onKeepFile,
   onChooseExportFolder,
   onSuggestExportSettings,
   onPointAt,
@@ -410,6 +411,8 @@ export default function PartView({
   onSuggestExportSettings?: (input: unknown) => Promise<unknown>
   onChooseExportFolder?: import("./projectFiles").ChooseDestination
   onSaveFile?: (filename: string, blob: Blob) => Promise<string | void>
+  /** The same without showing it, and it says the whole path. */
+  onKeepFile?: (filename: string, blob: Blob) => Promise<string>
   /** Puts a sentence naming a clicked spot on the part into this part's chat. */
   onPointAt?: (text: string) => void
   /** Sends a sentence to this part's agent, as the person who wrote it. The served page has nobody to send it to. */
@@ -591,6 +594,7 @@ export default function PartView({
   // The wires that may be loose, which Assemble shows in place of its steps.
   const [fault, setFault] = useState<number[] | null>(null)
   const [toCode, setToCode] = useState(false)
+  const [toBoard, setToBoard] = useState(false)
   const [fillFor, setFillFor] = useState<string | null>(null)
   useEffect(() => setOpen("design"), [projectId, libraryOpen])
   const [linking, setLinking] = useState(false)
@@ -609,6 +613,7 @@ export default function PartView({
     stopShowing.current()
     setFault(null)
     setToCode(false)
+    setToBoard(false)
     setOpen("assemble")
   }
   const stopShowing = useRef(() => {})
@@ -2147,6 +2152,12 @@ export default function PartView({
                 openPrint()
                 onSelectPart(name)
               })}
+              onOrderBoard={onSelectPart && ((name) => {
+                openAssemble()
+                setToBoard(true)
+                onSelectPart(name)
+              })}
+              counts={project.plate?.parts}
               onCopy={onCopyText}
               printer={!!bedOf(project)}
               plateKey={JSON.stringify([buildKey, project.printer, project.plate ?? null])}
@@ -2175,12 +2186,17 @@ export default function PartView({
           onShowFolder={onShowFolder}
           fault={fault}
           toCode={toCode}
+          toBoard={toBoard}
           onFault={(wires) => {
             setFault(wires)
             // Back to the card that led here.
             if (!wires) setOpen("design")
           }}
           onAsk={part.archived ? undefined : ask}
+          onKeepFile={onKeepFile ?? save}
+          onOpenLink={onOpenLink}
+          onMake={() => openPrint()}
+          onShopping={project?.folder ? () => showFolderView({ kind: "overview" }) : undefined}
           onBuilt={(steps) => sayMade({ steps })}
           closing={question("steps")}
         />
