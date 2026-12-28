@@ -448,6 +448,9 @@ class _Case:
         shuts = sorted((i for i in others if side[i] == way[axis]), key=lambda i: abs((self.span(i).mean(axis=0) - middle)[axis]))
         # A bar that is screwed to the lid from inside closes nothing.
         shuts = [i for n, i in enumerate(shuts) if self.screwed(i, hold) or i == through or not any(self.screwed(i, j) and self.inner(i, hold, j, axis) for j in shuts[n + 1:])]
+        # Nor does something small that nothing screws on, like the pin that a finger presses.
+        wide = lambda i: np.delete(np.ptp(self.span(i), axis=0), axis)  # noqa: E731
+        shuts = [i for i in shuts if i == through or (wide(i) > 0.4 * wide(hold)).any() or any(self.screwed(i, j) for j in (hold, *others) if j != i)]
         return (hold, shuts, way) if shuts else None
 
     def lying(self, i, on, way, said, before, units=(), **more):
@@ -1131,7 +1134,7 @@ def _down(span, rise):
 
 
 def _low(text):
-    return text[:1].lower() + text[1:]
+    return text if text[1:2].isupper() else text[:1].lower() + text[1:]  # a USB cable, and never an uSB one
 
 
 def _big(text):

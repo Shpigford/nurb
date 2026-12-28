@@ -525,14 +525,14 @@ class Table:
     def called(self, block):
         """A piece in a sentence: "soil sensor", "soft tube"."""
         called = next((self.devices[p] for p in block["leaves"] if p in self.devices), None)
-        return wiring_words.spoken(self.map, called) if called else (lambda n: n[:1].lower() + n[1:])(short(block["label"]))
+        return wiring_words.spoken(self.map, called) if called else _low(short(block["label"]))
 
 
 # ---------------------------------------------------------------- the cables in a piece's hole
 
 
 def _low(text):
-    return text[:1].lower() + text[1:]
+    return text if text[1:2].isupper() else text[:1].lower() + text[1:]  # a USB cable, and never an uSB one
 
 
 def _holed(meshes):

@@ -369,12 +369,15 @@ def _same_build(a, b):
     return [label for label, _ in one] == [label for label, _ in other] and np.allclose([far for _, far in one], [far for _, far in other], atol=0.5)
 
 
-def _blocks(leaves, things, named):
+def _blocks(leaves, things, named, boards=()):
     """What each step moves as one: a part, or a smaller assembly built before it. A thing
-    the build was shown with is a block too, once it has a name a person could read."""
-    blocks = {}
+    the build was shown with is a block too, once it has a name a person could read. An assembly that holds the wired
+    `boards` is no step of its own: its pieces go together with their wires on, like in any case."""
+    blocks, opened = {}, {board.split(".")[0] for board in boards if "." in board}
     for place, leaf in leaves.items():
         whole = place.split(".")[0]
+        if whole in opened:
+            whole = ".".join(place.split(".")[:2])
         block = blocks.setdefault(whole, {"leaves": {}, "label": leaf["label"], "thing": False})
         block["leaves"][place] = leaf
         if "within" in leaf and len(block["leaves"]) > 1:
@@ -1024,7 +1027,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         # Nobody drills for a screw that ends in a hole the printer made. One of the same name in wood keeps its drill.
         ends = [(plain(item["name"]), any(_through(item, leaf["meshes"], end=True) for leaf in leaves.values() if "how" not in leaf)) for item in bought.values() if item["fastens"]]
         printed = {name for name, _ in ends} - {name for name, there in ends if not there}
-    blocks = _blocks(leaves, things, named)
+    blocks = _blocks(leaves, things, named, wired.boards if wired else ())
     eyes = _eyes(glb_bytes)
     if wired:
         wired.corners = eyes

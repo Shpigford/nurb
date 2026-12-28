@@ -35,8 +35,9 @@ def _small(name):
 def thing(map_, called):
     """What people call this one."""
     device = map_.record["devices"][called]
-    if "inside" in device:
+    if "inside" in device and any(d.get("inside") != device["inside"] for d in map_.record["devices"].values()):
         return f"{device['inside']} {device['own_name']}".replace("_", " ")
+    called = device.get("own_name", called)  # all of it in one smaller assembly is as if it lay here
     if sum(d["name"] == device["name"] for d in map_.record["devices"].values()) > 1:
         # `wheels` finds the two motors by their side alone, and "put the left into the box" says nothing.
         return called.replace("_", " ") + " motor" * (bool(device.get("motor")) and called in ("left", "right"))
