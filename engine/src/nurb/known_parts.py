@@ -652,7 +652,7 @@ def _gear_motor():
         "Small metal gear motor for a wheel, 6 V, 1:100 (4639)",
         pins={"red": need(low=4.5, high=6.0, takes=150, peak=350, end="bare"), "white": back(end="bare"), **{color: pad(end="bare") for color in ("black", "yellow", "green", "blue")}},
         motor=True, either=[("red", "white")],
-        sources=[("What it runs on, and by which wires", link, "Provide 4.5 to 6V DC (nominal) to the white and red wires"), ("What it draws when it is stuck, at most", data, "马达两端电压必须保持稳定 12.0V） ≤（0.35）A"), ("What it draws while it pulls, at most", data, "Load Torque 1000 g.cm 20rpm±12% ≤（150）mA"),
+        sources=[("What it runs on, and by which wires", link, "Provide 4.5 to 6V DC (nominal) to the white and red wires"), ("What it draws when it is stuck, at most", data, "马达两端电压必须保持稳定 12.0V） ≤（0.35）A"), ("From how many volts on it turns, with nothing on it, at the latest", data, "NO load 无负载 ≤（3.0）V"), ("What it draws while it pulls, at most", data, "Load Torque 1000 g.cm 20rpm±12% ≤（150）mA"),
                  ("What the shop measured", link, "draws about 100mA (200mA when stalled)"), ("Its size, its two holes and where its shaft is", data),
                  ("How long it may be held still with the power on", data, "The motor will be burnt out after the motor shaft was locked")],
         unsure=["Which way it turns. Its data sheet is the one of its slower brother, 1:298, which has the same motor inside"],

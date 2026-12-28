@@ -10,12 +10,15 @@ board made from that picture comes out mirrored and fits nothing, so nothing her
 from dataclasses import dataclass
 
 APART = 2.54  # from one pin to the next
+GRID = APART / 10  # every pin on a board lies on this, so a trace can meet it exactly
 HOLE = 1.02  # the finished hole, right for the tail of a socket and for a 0.64 mm square pin
-RING = 1.7  # the copper round it, which leaves 0.84 between two neighbors
+RING = 1.6  # the copper round it, as on the Pico itself. A trace of 0.3 fits between two of them with 0.3 to spare on each side
+SOCKET = 8.5  # how high a row of sockets stands on the board
+SPACER = 2.5  # the plastic of the pins that are on a module already
 
 ROWS = [
-    ("Sockets: the hole for one", "https://drawings-pdf.s3.amazonaws.com/10492.pdf"),
-    ("Pins: the hole for one", "https://drawings-pdf.s3.amazonaws.com/11636.pdf"),
+    ("Sockets: the hole for one, and how high they are", "https://drawings-pdf.s3.amazonaws.com/10492.pdf"),
+    ("Pins: the hole for one, and their plastic", "https://drawings-pdf.s3.amazonaws.com/11636.pdf"),
 ]
 
 
