@@ -24,6 +24,7 @@ from . import (
     making,
     og,
     plain,
+    private_line,
     programs,
     project_files,
     project_pages,
@@ -420,18 +421,30 @@ def project_of(conn, ask, host, part_id, old_link=None):
 
 
 def offer(conn, ask, host, part_id, packed, project, after):
-    """Send the list and the files the site doesn't have. `after` is the version that was public when the person began.
-    Returns the version as the site has it, waiting for the yes. Asked again after a lost answer, it is the same version."""
+    """Send the list. `after` is the version that was public when the person began. Returns the version as the site has it,
+    waiting for its files and the yes. Asked again after a lost answer, it is the same version."""
     key = db.press_of(conn, part_id, host, packed.mark, after, str(uuid.uuid4()))
     told = _asked(ask, "POST", f"/projects/{project}/versions?after={after}", packed.raw, key)
     if told["state"] == "gone":
         # Somebody called it off meanwhile. Making it again takes a press of its own.
         db.end_press(conn, part_id, host)
         raise No(410, {"code": "gone", "error": "This was called off on another computer."})
+    return told
+
+
+def send(ask, packed, project, version, stop):
+    """The files the site doesn't have yet for this version. Once `stop` is set, no other one begins."""
+    waits = _asked(ask, "GET", f"/projects/{project}").get("waiting") or {}
+    if waits.get("version") != version or waits["state"] != "draft":
+        return
     by = {published.fingerprint(data): data for data in packed.files.values()}
-    for sha256 in told["missing"]:
-        _asked(ask, "PUT", f"/projects/{project}/files/{sha256}", by[sha256])
-    return {**told, "missing": []}
+
+    def one(sha256):
+        if not stop.is_set():
+            _asked(ask, "PUT", f"/projects/{project}/files/{sha256}", by[sha256])
+
+    # A wired project has more than forty files, and each takes the site most of a second.
+    private_line.together(one, waits["missing"])
 
 
 def publish(conn, ask, host, part_id, project, version, mark):

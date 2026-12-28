@@ -101,8 +101,9 @@ def test_a_library_that_rebuilt_on_a_new_kernel_is_counted_once(tmp_path, capfd)
         conn.execute("DROP TABLE origins")
         conn.execute("DROP TABLE publications")
         conn.execute("DROP TABLE publish_presses")
-        # Five migrations that add tables and one that only changes data came since, so roll back past all six.
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 6}")
+        conn.execute("DROP TABLE own_boards")
+        # Six migrations that add tables and one that only changes data came since, so roll back past all seven.
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 7}")
         conn.commit()
     finally:
         conn.close()

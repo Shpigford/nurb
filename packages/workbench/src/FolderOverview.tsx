@@ -7,6 +7,7 @@ import AssembleHint from "./AssembleHint"
 import DeletePartDialog from "./DeletePartDialog"
 import { archivePart, deletePart, nothingPrints, renamePart, type Part } from "./api"
 import { partTree } from "./partTree"
+import type { Mark } from "./mine"
 import { partCard, spokenName } from "./cards"
 import type { Way } from "./made"
 import MakeProject, { brokenOf } from "./MakeProject"
@@ -61,6 +62,7 @@ export default function FolderOverview({
   printer = false,
   plateKey = "",
   onSettings,
+  marks,
 }: {
   folder: string
   exportProps?: ExportActions
@@ -70,6 +72,8 @@ export default function FolderOverview({
   walled?: boolean
   /** Every part in the project, the ones inside assemblies included. */
   parts: Part[]
+  /** Which of them others can see on nurb.app, by id. */
+  marks?: Record<string, Mark>
   onOpen: (name: string) => void
   onNewPart?: () => void
   onMovePart?: (part: Part) => void
@@ -244,6 +248,7 @@ export default function FolderOverview({
                       <PartCard
                         part={partCard(part, {
                           folder: parent ? `In ${spokenName(parent)}` : null,
+                          mark: marks?.[part.id],
                           // An assembly at the top stands for everything inside it, nested ones included.
                           pieces: part.assembly ? 0 : active.filter((p) => p.assembly === part.name).length,
                         })}

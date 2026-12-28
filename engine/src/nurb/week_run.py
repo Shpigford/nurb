@@ -21,6 +21,7 @@ import calendar
 import collections
 import ctypes
 import errno
+import functools
 import importlib.util
 import json
 import math
@@ -110,6 +111,43 @@ def cant(why):
 WORLD = None
 
 
+def plans(job, chance):
+    """[(when, what, about what)]: the person sets the sensor up, and then this case's own trouble."""
+    buttons, case = job["buttons"], job["case"]
+    hold = lambda at, long, pin: [(at, "press", pin), (at + long, "release", pin)]  # noqa: E731
+    for n, pin in enumerate(buttons):  # once in the air, once in water
+        yield from hold(10 + 2 * n, 0.4, pin)
+        yield from hold(45 + 2 * n, 0.4, pin)
+    yield 30, "feels", "water"
+    yield 60 + 2 * len(buttons), "feels", "soil"
+    for n in range(job["days"] * 4):
+        yield n * DAY / 4 + 3600, "level", None
+    if case != "empty":
+        for n in range(job["days"]):  # somebody fills the glass every day
+            yield (n + 0.5) * DAY, "fill", None
+    if case == "wire":
+        yield 2 * DAY, "wire", None
+    elif case == "fallen":
+        yield 2 * DAY, "feels", "air"
+    elif case == "power":
+        yield DAY, "cut_running", 0.3
+        yield 1.5 * DAY, "cut_running", 0.3
+        yield 5 * DAY, "cut_saving", 0.5
+        for day in (2, 4, 6):
+            yield (day + chance.uniform(0.3, 0.7)) * DAY, "cut", None
+        for n in range(40):  # an evening on which it flickers
+            yield 3 * DAY + n * 1500, "cut", None
+    elif case == "refilled":  # half a day after the glass is full again, whoever stopped is started anew, and then asked
+        yield DAY, "cut", None
+        for n, pin in enumerate(buttons):
+            yield from hold(1.5 * DAY + 5 * n, 0.4, pin)
+    elif case == "buttons":
+        for n, pin in enumerate(buttons):
+            yield from hold(DAY + n * DAY / 4, 5 * 3600, pin)
+            for k in range(600):
+                yield from hold(3 * DAY + n * DAY / 4 + 5 * k, 0.4, pin)
+
+
 class World:
     def __init__(self, job):
         self.job, self.t, self.booted, self.dead = job, 0.0, 0.0, None
@@ -136,40 +174,13 @@ class World:
         self._next()
 
     def _plans(self, chance):
-        """[(when, what)]: the person sets the sensor up, and then this case's own trouble."""
-        buttons, case = self.job["buttons"], self.job["case"]
-        hold = lambda at, long, pin: [(at, lambda: self.pressed.add(pin)), (at + long, lambda: self.pressed.discard(pin))]  # noqa: E731
-        for n, pin in enumerate(buttons):  # once in the air, once in water
-            yield from hold(10 + 2 * n, 0.4, pin)
-            yield from hold(45 + 2 * n, 0.4, pin)
-        yield 30, lambda: setattr(self, "feels", "water")
-        yield 60 + 2 * len(buttons), lambda: setattr(self, "feels", "soil")
-        for n in range(self.job["days"] * 4):
-            yield n * DAY / 4 + 3600, self._write_down
-        if case != "empty":
-            for n in range(self.job["days"]):  # somebody fills the glass every day
-                yield (n + 0.5) * DAY, self._fill
-        if case == "wire":
-            yield 2 * DAY, lambda: setattr(self, "wire", False)
-        elif case == "fallen":
-            yield 2 * DAY, lambda: setattr(self, "feels", "air")
-        elif case == "power":
-            yield DAY, lambda: setattr(self, "cut_when_running", 0.3)
-            yield 1.5 * DAY, lambda: setattr(self, "cut_when_running", 0.3)
-            yield 5 * DAY, lambda: setattr(self, "cut_when_saving", 0.5)
-            for day in (2, 4, 6):
-                yield (day + chance.uniform(0.3, 0.7)) * DAY, self._cut
-            for n in range(40):  # an evening on which it flickers
-                yield 3 * DAY + n * 1500, self._cut
-        elif case == "refilled":  # half a day after the glass is full again, whoever stopped is started anew, and then asked
-            yield DAY, self._cut
-            for n, pin in enumerate(buttons):
-                yield from hold(1.5 * DAY + 5 * n, 0.4, pin)
-        elif case == "buttons":
-            for n, pin in enumerate(buttons):
-                yield from hold(DAY + n * DAY / 4, 5 * 3600, pin)
-                for k in range(600):
-                    yield from hold(3 * DAY + n * DAY / 4 + 5 * k, 0.4, pin)
+        """[(when, what)]: `plans`, as something to do."""
+        does = {
+            "press": self.pressed.add, "release": self.pressed.discard, "feels": lambda it: setattr(self, "feels", it), "level": lambda _: self._write_down(), "fill": lambda _: self._fill(),
+            "wire": lambda _: setattr(self, "wire", False), "cut": lambda _: self._cut(), "cut_running": lambda it: setattr(self, "cut_when_running", it), "cut_saving": lambda it: setattr(self, "cut_when_saving", it),
+        }
+        for at, what, about in plans(self.job, chance):
+            yield at, functools.partial(does[what], about)
 
     def _cut(self):
         raise PowerCut
@@ -293,7 +304,8 @@ class World:
 
 class Room(World):
     """Ten minutes on a pretend floor, in meters. The thing has a wheel at each side, by what its motors are called, and a sensor
-    in front. It starts in the middle and looks along x. A motor's first end on turns it forward."""
+    in front. It starts in the middle and looks along x. A motor's first end on turns it forward, and with less than the share
+    `starts` of the power it stands still and hums."""
 
     FAST, WIDE, ROUND = 0.35, 0.12, 0.08  # `known("wheel")` on `known("gear_motor")` at full power in meters a second, how far the two are apart, and how far its body reaches
     STEP, SEES, TABLE = 0.02, 4.0, 0.45  # seconds, how far the sensor reaches, and how far it is to the edge of a table
@@ -306,6 +318,7 @@ class Room(World):
         self.wall = {"wall": (0.15 + self.ROUND, 2.0), "behind": (2.0, 0.02 + self.ROUND)}.get(job["case"], (2.0, 2.0))  # in front, behind
         self.hand, self.clicked, self.frozen, self.quiet = None, False, None, None
         self.moved = self.backed = self.pushed = 0.0
+        self.hums, self.hummed = dict.fromkeys(self.power, 0.0), 0.0  # seconds of too little power: now, and the longest
         self.fell, self.top, self.slow, self.met, self.into = None, 0.0, None, None, 0.0  # slow: the most power before the second press
         super().__init__(job)
 
@@ -328,11 +341,18 @@ class Room(World):
     def _speed(self, name):
         if self.job["case"] == "hangs":
             return 0.0
-        return sum(self.power[name].values()) * self.FAST
+        power = sum(self.power[name].values())
+        return 0.0 if self._weak(power) else power * self.FAST
+
+    def _weak(self, power):
+        return 1e-6 < abs(power) < self.job["starts"] - 0.01
 
     def settle(self):
         """Where it is by now."""
         long, self.at = self.t - self.at, self.t
+        for name, power in self.power.items():
+            self.hums[name] = self.hums[name] + long if self._weak(sum(power.values())) else 0.0
+        self.hummed = max(self.hummed, *self.hums.values())
         sides = {side: [self._speed(name) for name in self.power if side in name.split("_")] for side in ("left", "right")}
         if not any(sides.values()):
             sides = dict.fromkeys(sides, [self._speed(name) for name in self.power])
@@ -412,7 +432,7 @@ class Room(World):
         self.settle()
         near = None if self.met is None else round(self.met * 100, 1)
         return {"boots": [round(at, 2) for at in self.boots[:200]], "quiet": self.quiet, "fell": self.fell, "slow": None if self.slow is None else round(self.slow, 3), "top": round(self.top, 3), "met": near,
-                "moved": round(self.moved, 2), "backed": round(self.backed, 2), "pushed": round(self.pushed, 2), "into": round(self.into, 2)}
+                "moved": round(self.moved, 2), "backed": round(self.backed, 2), "pushed": round(self.pushed, 2), "into": round(self.into, 2), "hummed": round(self.hummed, 2)}
 
 
 # ---------------------------------------------------------------- the board

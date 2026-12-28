@@ -30,6 +30,19 @@ export type Why = { code: string; says: string };
 const ask = <T,>(kind: "find" | "found" | "take", about: object) => invoke<T>("people_now", { kind, about });
 export const findOthers = (about: { words?: string; mine?: boolean; next?: string | null }) => ask<{ projects: OtherProject[]; next: string | null }>("find", about);
 export const lookAtOther = (id: string) => ask<OtherDetails>("found", { id });
+/** The project behind a link from a page, for Find to show with who made it. Null for a link from before there were projects: only the
+ *  site's own "unknown" says that it is one. */
+export async function projectBehind(link: string): Promise<OtherProject | null> {
+  const id = /^nurb:\/\/open\/([A-Za-z0-9]{10})\/?$/.exec(link)?.[1];
+  if (!id) return null;
+  try {
+    const { title, by, tools, picture, photo, ...one } = await lookAtOther(id);
+    return { id: one.id, title, by, tools, made_with: "", picture, photo };
+  } catch (e) {
+    if ((e as Why)?.code === "unknown") return null;
+    throw e;
+  }
+}
 /** A copy in the library, which is the person's own. */
 export const takeOther = (id: string, version: number) => ask<{ project_id: string; part: string }>("take", { id, version });
 export const otherPicture = (id: string, name: string) => absolute(`/api/others/${id}/${name}`);
