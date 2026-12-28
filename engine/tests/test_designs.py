@@ -127,7 +127,7 @@ def test_stale_choice_and_approval(conn, project, monkeypatch):
     monkeypatch.setattr(engine_run, "needs_approval",
         lambda conn, pid: bool((conn.execute("SELECT needs_approval FROM projects WHERE id=?", (pid,)).fetchone() or [0])[0]))
     conn.execute("UPDATE projects SET needs_approval=1")
-    assert "Build it" in save(conn, project, clip)[1]
+    assert "Trust and build" in save(conn, project, clip)[1]
     conn.execute("UPDATE projects SET needs_approval=0")
     db.add_revision(conn, part, SCREW["source"] + "\n")
     assert "changed" in save(conn, project, clip)[1]

@@ -7,7 +7,10 @@ drawn through it. Kept in memory, and gone when nurb is.
 """
 
 import math
+import re
 from collections import deque
+
+from . import own_words
 
 WINDOW = 12 * 3600  # seconds the curve goes back
 EVERY = 30  # seconds between two points that are kept
@@ -63,8 +66,8 @@ class Story:
         self.happened.append({"at": round(at), "is": what, **more})
 
     def _point(self, at, values, heard):
-        # The first number in the line is the one the project is about.
-        name = next((k for k, v in values.items() if number(v) is not None), None)
+        # The first number in the line is the one the project is about, also while its sensor says "none".
+        name = next((k for k, v in values.items() if k == self.tracks or number(v) is not None), None)
         if name is None or name != self.tracks:
             self.points.clear()
             self.tracks = name
@@ -89,7 +92,7 @@ class Story:
 
     def _went_quiet(self, at, values):
         """Once an hour at most: a wire that is almost loose comes and goes."""
-        if "wire" not in values.get("state", ""):
+        if not loose(values.get("state", "")):
             return None
         news, self.lost = at - self.lost > AGAIN, at
         return LOOSE if news else None
@@ -109,6 +112,11 @@ class Story:
         }
 
 
+def loose(state):
+    """Whether a program says that a wire came off. "Open or wire loose" is a lid that is open most of the time."""
+    return re.search(r"wire|plug", state) is not None and re.search(r"[ _]or[ _]", state) is None
+
+
 def loose_wire(told):
     """The wire a sensor's reading comes in by, as {"n", "color"}: the one that is loose when a board reads nothing."""
     return next((join for join in told["joins"] if join["kind"] == "wire" and join.get("signal") and not join.get("drives")), None)
@@ -116,6 +124,12 @@ def loose_wire(told):
 
 def words(what, values, told, at):
     """What nurb writes in the chat when it happens, or None. `told` is the design's circuit, `at` the time on the clock."""
+    if not any("pump" in device["name"].lower() for device in told["devices"]) or not any("soil" in (join.get("signal") or "") for join in told["joins"]):
+        # What follows are a plant's words. Any other project has its own, or nothing.
+        row, own = next(((row, said) for row in told.get("programs", ()) if (said := own_words.said(row, values))), (None, None)) if what == LOOSE else (None, None)
+        if own is None:
+            return None
+        return f"{own} Its board said so at {at}." if row.get("own") else f"“{own}” That is how this project puts “{own_words.plain(values['state'])}”, which its board said at {at}."
     if what == FIRST:
         smiled = " The box smiled." if any(device.get("screen") for device in told["devices"]) else ""
         return f"First drink, {at}. The plant said nothing.{smiled}"

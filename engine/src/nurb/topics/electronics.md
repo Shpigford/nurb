@@ -57,13 +57,14 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 ### The program on the board
 
-- `write_code` writes it and `edit_code` changes it, in CircuitPython. One that waters is ready: topic `electronics-plant`. Pins come from `wiring`, which nurb writes: `wiring.SOIL` for `signal="soil"`. A button on the board itself is `board.BUTTON_A`.
+- Write it in CircuitPython, with `save_code`. One that waters is ready: topic `electronics-plant`. Pins come from `wiring`, which nurb writes: `wiring.SOIL` for `signal="soil"`. Its own button is `board.BUTTON_A`.
 - **Use only what is built into CircuitPython.** There are no libraries, so no `adafruit_clue` or `neopixel`. Draw with `displayio`, `vectorio` and `terminalio`. Read I2C through `board.I2C()`, with the datasheet's registers.
-- **Print one line every 10 seconds: `print("nurb soil=1.42 state=happy")`.** Lowercase names with values. It is all the person sees live.
+- **Print one line every 10 seconds: `print("nurb soil=1.42 state=happy")`.** Lowercase names with values.
+- **Give every state a sentence for people:** `runs(board, "mail", says={"open_or_wire_loose": "The mailbox is open. If it's closed, a wire came loose."})`. Topic `live-board`.
 - **A program can't write files.** What has to survive a power cut goes in `microcontroller.nvm`, only when it changes.
-- A dictionary doesn't keep its order: use a tuple of pairs. Catch `OSError`: there is no `FileNotFoundError`. Text has no `zfill`, `ljust` or `title`. Write `deque((), 3)`. Under a second, use `time.monotonic_ns()`: `monotonic()` gets coarse after days.
+- A dictionary doesn't keep its order: use a tuple of pairs. Catch `OSError`: there is no `FileNotFoundError`. Text has no `zfill`, `ljust` or `title`. Write `deque((), 3)`. Under a second, use `time.monotonic_ns()`.
 - **No Wi-Fi yet.** nurb refuses networks and passwords. Say so before you design for one, and never ask for a password.
-- **A program that switches a motor says how much is allowed:** `runs(board, "name", most={"pump": (3, 7)})`, 3 seconds at a time and 7 times in 24 hours. nurb then runs it through a pretend week: topic `live-board`.
+- **A program that switches a motor says how much is allowed:** `most={"pump": (3, 7)}` in `runs()`, 3 seconds, 7 times a day.
 - Switch every motor off before anything else can fail. Keep its limit while a button is held and after a power cut.
 - A watchdog is `RAISE` on a CLUE, and on a Pico `RESET` with at most 8 seconds.
 

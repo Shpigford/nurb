@@ -51,6 +51,12 @@ def capabilities():
     return {"kind": "seatbelt" if confined else "process", "filesystem": confined, "network": confined, "programs": confined}
 
 
+def walled():
+    """Whether nurb keeps the code of a design away from the person's files and the internet here."""
+    here = capabilities()
+    return here["filesystem"] and here["network"]
+
+
 def _quoted(path):
     return '"' + str(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
 

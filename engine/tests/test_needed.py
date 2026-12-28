@@ -149,3 +149,48 @@ def test_the_agent_that_designs_reads_the_list_that_was_shown(conn, basil):
 def test_a_cable_is_never_drawn_as_loose_wires(conn, basil):
     for name, drawing in (("Adafruit 3894 cable", "plug_to_sockets"), ("3 jumper wires", "jumper_wires"), ("Hook-up wire, red", "wires")):
         assert needed.checked([thing(name, drawing="wires")], [], False, [])[0][0]["drawing"] == drawing
+
+
+def test_the_first_list_is_held_against_the_design():
+    first = [{"name": name, "note": note, "where": "get"} for name, note in (
+        ("SparkFun Qwiic Buzzer BOB-24474", "Sounds the reminder"), ("Raspberry Pi Pico H", "Pins attached"), ("STEMMA QT cable, 100 mm", "For the buzzer"), ("Soft tube, 6 mm inside", "From the pump"),
+        ("12 screws, M2.5 × 10 mm", "Close the case"), ("Double-sided mounting tape", "Holds the case"), ("USB-A to Micro USB data cable", "Power"), ("USB phone charger", "2.4 A or more"), ("Drinking glass", "For the water"))]
+    rows = [("Buzzer, SparkFun Qwiic Buzzer (BOB-24474)", 1), ("Raspberry Pi Pico H, with its pins already on", 1), ("Small 4-pin cable, Qwiic or STEMMA QT, 300 mm (Adafruit 5384)", 1), ("Soft tube, 6 mm inside, 50 cm", 1),
+            ("M2.5 × 10 mm socket-head screw", 6), ("USB charger, 2.4 A or more, and a micro USB data cable", 1), ("Magnetic door switch, SparkFun (COM-13247)", 1)]
+    stats = {"making": {"rows": [{"how": "bought", "name": name, "count": count} for name, count in rows]}, "_circuit": {"looks": {"shown": ["A drinking glass"]}}}
+    found = needed.changes(first, stats)
+    assert found["only_on_the_first_list"] == ["Double-sided mounting tape"] and found["only_in_the_design"] == ["Magnetic door switch, SparkFun (COM-13247)"]
+    cable, screws = found["different"]  # and not the tube, whose length the first list left open
+    assert "100 mm" in cable and "300 mm" in cable and "takes 6, not 12" in screws
+
+
+def test_the_agent_hears_of_it_with_the_build(conn, basil, monkeypatch):
+    call(conn, "show_things_needed", project_id=basil, things=[thing("Double-sided tape")])
+    monkeypatch.setattr(mcp_server.circuit, "of_part", lambda *_: {"findings": []})
+    monkeypatch.setattr(mcp_server.circuit, "brief", lambda *_: {"findings": []})
+    said = mcp_server._wiring(conn, {"project_id": basil}, {"making": {"rows": [{"how": "bought", "name": "Buzzer", "count": 1}]}})
+    assert said["list_changed"]["only_on_the_first_list"] == ["Double-sided tape"] and "plainly" in said["list_changed"]["note"]
+
+
+def test_nothing_is_said_when_the_design_keeps_to_the_list_or_has_none():
+    first = [{"name": "Small screws", "note": "The design says which ones", "where": "get"}, {"name": "Double-sided tape", "note": "Holds it", "where": "get"}]
+    rows = [{"how": "bought", "name": "M3 × 8 mm screw", "count": 4}, {"how": "bought", "name": "Double-sided tape", "count": 2}]
+    assert needed.changes(first, {"making": {"rows": rows}}) is None and needed.changes(first, {}) is None
+
+
+def test_a_small_cable_is_one_that_nurb_knows_or_has_no_length():
+    show = lambda name, **more: needed.checked([{"name": name, "note": "To the sensor", "where": "get", **more}], [], False, [])  # noqa: E731
+    for wrong in ("2 Qwiic to Qwiic cables, 100 mm each", "STEMMA QT cable, 100 mm"):
+        with pytest.raises(needed.Refused, match="300 mm .Adafruit 5384. or .*500 mm"):
+            show(wrong)
+    for right in ("STEMMA QT cable", "Small cable, 300 mm", "Flexible Qwiic cable, 500 mm", "Qwiic to female sockets cable, 150 mm", "Outdoor two-wire cable, 30 m"):
+        show(right)
+
+
+def test_both_lists_draw_a_thing_the_same_way():
+    """What has no face has nurb's own drawing by its name, and never a gray box with words where Assemble has a picture."""
+    from nurb.electronics import known
+
+    for name in ("driver_cable", "charger", "cable", "cable_to_sockets", "servo_cable"):
+        [thing], _ = needed.checked([{"name": known(name).record["name"][:40], "note": "x", "where": "get", "known": name}], [], False, [])
+        assert needed._drawing(thing) is needed.Named(known(name).record["name"]).what is not None, name

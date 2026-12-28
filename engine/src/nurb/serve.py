@@ -1451,9 +1451,9 @@ def _project(conn, project_id, part=None):
         "name": row["name"],
         "folder": bool(row["folder"]),
         "created_at": row["created_at"],
-        # Someone else's code, waiting for the person to say it may run (Windows has no
-        # sandbox around a build).
+        # Someone else's code, waiting for the person to say it may run, and whether it is walled in when it does.
         "needs_approval": engine_run.needs_approval(conn, project_id),
+        "walled": sandbox.walled(),
         "printer": _printer(row["printer_toml"]),
         "printers": _printers(),
         # The hardware saved in Settings, so a part's list marks what the person lacks.
@@ -3591,9 +3591,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL]
         if bad:
             raise _Miswired(409, bad[0]["message"])  # the words Design has for it
-        pumps = [device["pumps"] for device in stats["_circuit"]["devices"].values() if device.get("pumps")]
-        dry = next((said for row in told["programs"] if (said := weeks.ran_dry(row.get("week", {}).get("cases", ()), pumps[0]))), None) if len(pumps) == 1 else None
-        return {**stats["_circuit"], **({"ran_dry": dry} if dry else {})}
+        return weeks.with_dry(told, stats["_circuit"])
 
     def sheets_of(run, *, say=False):
         """The checked cut plan of a build: None when nothing in it is cut from sheet, and False, or
@@ -4434,6 +4432,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             try:
                 project_id, name = share.land(conn, shared)
+                # A yes is to what the person was shown. Whoever shared it can change what is behind the link.
+                if sent.get("trusted") == share.mark(shared):
+                    db.approve_project(conn, project_id)
+                    pages.allow_project(conn, project_id)
             except (share.ShareError, ValueError, KeyError, TypeError) as exc:
                 said = str(exc) if isinstance(exc, share.ShareError) else "this shared part could not be read"
                 raise _Refused(400, said) from None
@@ -5533,13 +5535,17 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def project_board(request):
         """The board of a project's design as it is now. Asking keeps nurb looking for it, so a page asks again within half a minute."""
         project_id, device = request.path_params["project_id"], request.query_params.get("device") or None
-        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id), "asks": desk.asks(project_id, device), "picture": pictured(project_id, device)})
+        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id), "asks": desk.asks(project_id, device), **pictured(project_id, device)})
 
     def pictured(project_id, device):
-        from . import wiring_desk
+        from . import wiring_desk, wiring_words
 
         found = desk.picture(project_id, device)
-        return {**wiring_desk.told(*found), "url": f"/api/projects/{project_id}/board/picture.png"} if found else None
+        return {
+            "picture": {**wiring_desk.told(*found), "url": f"/api/projects/{project_id}/board/picture.png"} if found else None,
+            # What starts a pump again that stopped at an empty glass, as this very program did it in its pretend week.
+            "again": wiring_words.again(found[0]) or None if found else None,
+        }
 
     async def project_board_picture(request):
         """The boards as they are wired, for the step that puts the code on."""

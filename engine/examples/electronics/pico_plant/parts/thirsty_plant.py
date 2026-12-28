@@ -113,7 +113,7 @@ def thirsty_plant(pot_height=120.0, jar_height=80.0):
     wire((pump, "red"), (driver, "OUT+"), "red", how="open the clamp with its screw, put the wire in, and close it", through=lid)
     wire((pump, "black"), (driver, "OUT-"), "black", how="open the clamp with its screw, put the wire in, and close it", through=lid)
     plug(charger, brain, {"USB": "USB", "GND": "USB GND"}, how="It has to give 5 V and 2.5 A")
-    runs(brain, "thirsty", most={"pump": (3, 6)})
+    runs(brain, "thirsty", most={"pump": (3, 6)}, says={"happy": "The soil is wet enough, so the pump rests.", "thirsty": "The plant would like a drink.", "drinking": "The plant is getting a drink.", "stopped for today": "It has had all the water it may get for today."})
     water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))
     return [
         face, back, little_pot, lid, hat, clip, board, brain, face_screen, pump, driver, sensor, soil_cable, driver_cable, tube,

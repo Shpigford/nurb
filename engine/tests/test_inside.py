@@ -107,6 +107,21 @@ def test_a_shape_that_is_not_the_size_of_its_face_gets_none():
     assert inside.picture(record, glb, "board") is None
 
 
+def test_every_part_nurb_knows_is_found_by_its_face_when_it_is_drawn_as_it_says():
+    from nurb import known_parts
+
+    names = [name for name in known_parts.KNOWN if known_parts.known(name).record.get("face")]
+
+    @assembly  # noqa: F405
+    def shelf():
+        shell = Box(200 * len(names), 200, 120) - Box(200 * len(names) - 4, 200, 116)  # noqa: F405
+        return [shell, *(device(known(name), Pos(200 * n - 100 * len(names) + 100, 0, 0) * Rot(90, 0, 0) * true_shape(known(name)), called=name, front="-Y") for n, name in enumerate(names))]  # noqa: F405
+
+    made = shelf()
+    seen = inside.look(circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit))), to_glb(made))
+    assert seen["missing"] == {} and {face["called"] for face in seen["faces"]} == set(names)
+
+
 @pytest.mark.parametrize("wrong", [
     lambda: device(BOARD, Box(40, 1.6, 30), called="b", front="front"),  # noqa: F405
     lambda: device(BOARD, Box(40, 1.6, 30), called="b", front="+Z", top="-Z"),  # noqa: F405
@@ -311,3 +326,25 @@ def test_a_blocked_plug_is_a_problem_of_the_design():
     forged = {**found, "message": "Nothing to see"}
     result = answers.checked({"stats": stats, "glb_bytes": usb.glb, "findings": [forged]}, [])
     assert result["findings"] == [found] and found["where"] == [0.0, -6.1, 16.0]
+
+
+@pytest.mark.parametrize("turned", [False, True])
+def test_the_pins_of_a_pico_need_their_room_whether_the_design_asks_or_not(turned):
+    """A real design had the pins 7 mm from the front wall, asked for room behind the board, and was told that it fits."""
+    pico, daylight = known("pico"), known("daylight")  # noqa: F405
+
+    @assembly  # noqa: F405
+    def case():
+        shell = Box(80, 80, 44) - Box(76, 76, 40)  # noqa: F405
+        # Its pins look down at the floor, 7 mm away, or up into 32 mm of room.
+        place = Pos(0, 0, -11.4) * (Rot(0, 180, 0) if turned else Rot(0, 0, 0))  # noqa: F405
+        board = device(pico, place * Box(21, 51, 1.6), called="pico", front="-Z" if turned else "+Z", top="+Y")  # noqa: F405
+        chain(board, device(daylight, called="daylight"))  # noqa: F405
+        room(board, "behind", 5, "Air")  # noqa: F405
+        return [shell, board]
+
+    made = case()
+    record = circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit)))
+    record["rooms"] = inside.measured(record, to_glb(made))
+    short = [f["plain"] for f in circuit.check(record)["findings"] if f["rule"] == "no_room"]
+    assert (len(short) == 1 and "in front of" in short[0] and "sockets on its pins" in short[0]) if turned else short == []
