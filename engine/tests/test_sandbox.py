@@ -11,6 +11,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import uuid
 import zipfile
 
@@ -199,6 +200,22 @@ def test_a_part_reads_nothing_outside_its_project(shut, tmp_path):
     _, result = built(shut, db.create_project(shut, "nosy"), "reads", READS.format(paths=paths))
     assert "PLANTED" not in str(result)
     assert result["error"].count("PermissionError") == len(paths) and "True" not in result["error"]
+
+
+@walled
+def test_a_design_in_a_folder_outside_nurbs_own_builds_and_reads_nothing_beside_it(shut, tmp_path):
+    """Like the copy that the files of a shared part are made from."""
+    with tempfile.TemporaryDirectory(prefix="nurb-share-") as folder, tempfile.TemporaryDirectory() as beside:
+        root, secret = pathlib.Path(folder), pathlib.Path(beside, "secret.txt")
+        secret.write_text("PLANTED")
+        (root / "parts").mkdir()
+        (root / "kit.py").write_text("WIDTH = 12.0\n")
+        (root / "parts" / "box.py").write_text("from nurb import *\nfrom kit import WIDTH\n\n@part\ndef box(width=WIDTH):\n    return Box(width, 10, 2)\n")
+        (root / "parts" / "reads.py").write_text(READS.format(paths={"file": str(secret)}))
+        assert engine_run.build(root, "box")["error"] is None
+        error = engine_run.build(root, "reads")["error"]
+        assert "PermissionError" in error and "PLANTED" not in error
+        engine_run._stop_all()
 
 
 @walled

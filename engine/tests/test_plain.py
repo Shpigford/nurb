@@ -171,9 +171,10 @@ def test_it_says_where_and_what_in_words():
     assert plain.problems({"name": "shelf", "source": "", "files": [{"path": "kit.pth", "content": ""}]}) and not plain.problems({"name": "shelf", "source": "", "files": [{"path": "meshes/a.stl", "content": ""}]})
 
 
-@pytest.mark.parametrize("system, rules, opens", [("darwin", 0, True), ("win32", 0, False), ("linux", 6, True), ("linux", 0, False), ("freebsd14", 0, False)])
+@pytest.mark.parametrize("system, rules, opens", [("darwin", 0, True), ("win32", 0, False), ("win32", 1, True), ("linux", 6, True), ("linux", 0, False), ("freebsd14", 0, False)])
 def test_one_click_is_where_the_walls_are(system, rules, opens, monkeypatch):
-    """`rules` is the version of Landlock, which an old kernel hasn't got."""
+    """`rules` is the version of Landlock, which an old kernel hasn't got, or whether Windows let nurb set its walls up."""
     monkeypatch.setattr(sandbox, "sys", types.SimpleNamespace(platform=system))
     monkeypatch.setattr(sandbox, "_landlock", lambda: rules)
+    monkeypatch.setattr(sandbox, "_appcontainer", lambda wait: bool(rules))
     assert plain.one_click({"name": "a", "source": HEAD}) is opens and not plain.one_click({"name": "a", "source": "import os\n"})
