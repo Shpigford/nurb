@@ -172,6 +172,8 @@ class Program:
             for number, value in ((0x20009, who), (0x20002, passed), (0x2000D, jobs)):
                 _sure(kernel.UpdateProcThreadAttribute(room, 0, number, ctypes.byref(value), ctypes.sizeof(value), None, None))
             startup.attributes = ctypes.addressof(room)
+            # Without this one Windows doesn't start it: it puts the folder of the identity in its place, and in that of TEMP.
+            env = {"LOCALAPPDATA": os.environ["LOCALAPPDATA"], **env}
             block = ctypes.create_unicode_buffer("".join(f"{k}={v}\0" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0")
             words, started = ctypes.create_unicode_buffer(subprocess.list2cmdline(line)), _Started()
             for handle in given:
