@@ -230,13 +230,15 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
     setWrong(null)
   }
   const away = board?.state === "no_board"
+  // Something else on the desk can stay plugged in.
+  const out = away || (board?.state === "other_board" && !board.bare)
   const there = (is === "wheels" || is === "code") && hasIt(is, board)
   // The two things nurb sees by itself: what it put on is there, and the cable is out.
   useEffect(() => {
     if (at.is === "cable" && there && !busy && !desk?.putting) setAt({ is: "out" })
-    if (at.is === "out" && away) setAt({ is: "on" })
+    if (at.is === "out" && out) setAt({ is: "on" })
     if (at.is === "cable" && away && !busy) setWrong(null)
-  }, [at.is, there, away, busy, desk?.putting])
+  }, [at.is, there, away, out, busy, desk?.putting])
 
   if (!step?.first || !circuit) return null
   const { first } = step
@@ -316,8 +318,9 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
           const working = busy || desk?.putting || board?.state === "working"
           if (!working && (!board || away)) return shown(scene(again ? "Plug in the cable, one last time." : "Now plug in the cable.", board?.waited ? "nurb doesn’t see the robot yet. Push the plug in all the way, or try another cable: some carry no data." : "The wheels stay still as long as it’s in.", null, "in"), waits("Waiting for the cable…"))
           // Copying, somebody else's code and whatever is wrong with a board look here as they do for every board.
-          if (working || !board || !HERE.includes(board.state) || board.ask || board.blocked || (again && (board.last || board.trouble))) {
-            const now = desk && { ...desk, putting: !!working, put: again ? desk.put : () => void test() }
+          if (working || !board || !HERE.includes(board.state) || board.blocked || (again && board.ask) || (again && (board.last || board.trouble))) {
+            // Somebody else's code isn't what goes on here, so nobody is asked about it yet.
+            const now = desk && { ...desk, board: again || !board ? board : { ...board, ask: undefined, hash: undefined }, putting: !!working, put: again ? desk.put : () => void test() }
             // What the pretend room said is about its own code, and this is nurb's test.
             const about = again ? circuit : { ...circuit, programs: circuit.programs.map((one) => ({ ...one, week: undefined })) }
             return shown(<CodeStep desk={now} circuit={about} projectId={projectId} onShowFolder={onShowFolder} />, <CodeButton ref={button} desk={now} circuit={circuit} onNext={() => go({ is: "out" })} onFix={onAsk} />)
@@ -385,7 +388,7 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
           const tracks = mark.tracks?.map((line, n) => <path key={n} d={`M${line.map(([x, y]) => `${x} ${y}`).join("L")}`} fill="none" stroke="var(--color-panel-edge)" strokeWidth={9 * (mark.width / 1200)} strokeDasharray={`${22 * (mark.width / 1200)} ${18 * (mark.width / 1200)}`} />)
           if (at.is === "full") return shown(scene("Press it again. Now it really drives.", "Full speed this time. It stops when its code says so, or when you switch the batteries off.", tracks), ink("Done", next))
           return shown(
-            scene("Press its button.", "It starts gently, so it may only hum at first. After 20 seconds it stops by itself. To stop it sooner, switch the batteries off.", <>{tracks}{press}{battery("To stop")}</>),
+            scene("Press its button.", "New code starts gently, so it may only hum at first, and after 20 seconds it stops by itself. To stop it sooner, switch the batteries off.", <>{tracks}{press}{battery("To stop")}</>),
             two(onAsk ? plain("Something was wrong", () => onAsk("I let it drive for the first time, and something was wrong. This is what it did: ")) : null, ink("It drove well", () => go({ is: "full" }))),
           )
         }

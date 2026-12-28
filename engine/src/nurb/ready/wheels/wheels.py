@@ -1,7 +1,8 @@
 """The wheels of something that drives. Nothing else turns its motors, and nobody changes this piece, because it keeps these:
 
 - Still until somebody presses its button, each time it gets power. Another press stops it.
-- Still while the USB cable goes to a computer, and until the next press once it is out.
+- Still while the USB cable goes to a computer, and until the next press once it is out. It looks each time the program asks
+  for the wheels, and a program that doesn't ask for a second is ended by the watchdog.
 - Never longer than about 3 seconds without 1 second of rest: a motor that is stuck gets hot, and nothing on it notices.
 - When the program hangs, the watchdog ends it within a second, and then it stands still.
 - The first run of new code starts gently, gets a little stronger every 2 seconds up to a limit, and is over after 20 seconds.
@@ -41,7 +42,7 @@ _button.switch_to_input(digitalio.Pull.UP)
 _dog = microcontroller.watchdog
 _now = [0.0, 0.0]               # how fast each side turns now, from -1 to 1
 _awake, _up, _seen = False, False, 0
-_on, _last, _worked, _rests = False, 0, 0, 0
+_on, _last, _worked = False, 0, 0
 _first, _drove = None, 0        # when the first run began to move, and how long it has driven
 
 
@@ -50,6 +51,8 @@ def _new():
 
 
 _slow = _new()
+if NEW is None and any(microcontroller.nvm[_PLACE]):
+    microcontroller.nvm[_PLACE] = bytes(4)      # nurb's test: whatever comes after it has its first run again
 
 
 def _turn(side, speed):
@@ -64,11 +67,14 @@ def _turn(side, speed):
 
 def stop():
     """Both sides stand still, at once."""
-    global _on, _last
+    global _on, _last, _worked, _drove
     _turn(0, 0)
     _turn(1, 0)
     if _on:
-        _on, _last = False, time.monotonic()
+        now = time.monotonic()
+        _worked += now - _last                  # a program may wait long before it says stop
+        _drove += now - _last
+        _on, _last = False, now
         _dog.mode = None
 
 
@@ -106,25 +112,26 @@ def first_run():
 
 
 def _step(left, right):
-    global _on, _last, _worked, _rests, _first, _drove
+    global _on, _last, _worked, _first, _drove
     now = time.monotonic()
-    if not awake() or now < _rests:
+    if not awake():
         stop()
         return False
     if not left and not right:
         stop()
         return True
     if _on:
+        if _worked + now - _last >= LONGEST:
+            stop()
+            return False
         _worked += now - _last
         _drove += now - _last
-        if _worked >= LONGEST:
-            stop()
-            _rests = now + REST
-            return False
         more = (now - _last) / SOFT
     else:
         if now - _last >= REST:
             _worked = 0
+        elif _worked >= LONGEST:
+            return False
         if _slow and _first is None:
             _first, _drove = now, 0
         _dog.timeout = 1

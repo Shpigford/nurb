@@ -53,9 +53,9 @@ def motors(signals):
     return sorted(moving.pairs(signals), key=lambda name: "right" in name.split("_"))
 
 
-def wires(kind, signals):
-    """The board, the motors' pins and the button's: as long as these stay, what somebody saw stays true."""
-    return [kind, *([name, *moving.pairs(signals)[name]] for name in motors(signals)), signals.get("button")]
+def wires(kind, signals, hangs):
+    """The board, the motors' pins, the button's, and which wire of a motor is where (`moving.hangs`): as long as these stay, what somebody saw stays true."""
+    return [kind, *([name, *moving.pairs(signals)[name]] for name in motors(signals)), signals.get("button"), hangs]
 
 
 # ---------------------------------------------------------------- what they said
@@ -86,10 +86,10 @@ def _sound(it, names):
     return {"board": it["board"], "seen": seen} if fine and len({v[0] for v in seen.values()}) == len(seen) else None
 
 
-def held(project, device, kind, signals):
+def held(project, device, kind, signals, hangs):
     """{"board": its number, "seen"} for these wires, or None before the test was on a board."""
     it = _all().get(_key(project, device))
-    return _sound(it, motors(signals)) if isinstance(it, dict) and it.get("wires") == wires(kind, signals) else None
+    return _sound(it, motors(signals)) if isinstance(it, dict) and it.get("wires") == wires(kind, signals, hangs) else None
 
 
 def _keep(project, device, it):
@@ -100,14 +100,14 @@ def _keep(project, device, it):
         patiently(lambda: os.replace(scratch, _file()))
 
 
-def began(project, device, kind, signals, uid):
+def began(project, device, kind, signals, hangs, uid):
     """The test is on this board now, so what they see from here on counts."""
-    _keep(project, device, {"wires": wires(kind, signals), "board": uid, "seen": {}})
+    _keep(project, device, {"wires": wires(kind, signals, hangs), "board": uid, "seen": {}})
 
 
-def saw(project, device, kind, signals, turn, wheel, forward):
+def saw(project, device, kind, signals, hangs, turn, wheel, forward):
     """As the test drove the motor `turn`, the person saw this wheel turn, forward or not. Raises ValueError with what is wrong."""
-    names, it = motors(signals), held(project, device, kind, signals)
+    names, it = motors(signals), held(project, device, kind, signals, hangs)
     if it is None:
         raise ValueError("Put the test on the robot first.")
     if turn not in names or wheel not in names or not isinstance(forward, bool):
@@ -115,7 +115,7 @@ def saw(project, device, kind, signals, turn, wheel, forward):
     seen = {k: v for k, v in it["seen"].items() if names.index(k) < names.index(turn)}  # going back asks again from there
     if any(wheel == before for before, _ in seen.values()):
         raise ValueError(f"The {wheel.replace('_', ' ')} wheel has turned already. Press the button again and watch from the start.")
-    _keep(project, device, {"wires": wires(kind, signals), "board": it["board"], "seen": {**seen, turn: [wheel, forward]}})
+    _keep(project, device, {"wires": wires(kind, signals, hangs), "board": it["board"], "seen": {**seen, turn: [wheel, forward]}})
 
 
 def passed(it, signals):

@@ -234,7 +234,16 @@ def test_only_nurbs_own_piece_turns_wheels():
 
 def test_a_motor_says_its_side():
     record = robot("spin.red > robot.M3A", "spin.white > robot.M3B", spin=known("gear_motor"))
+    assert fails(record) == ["third_motor"] and "Spin is one motor more" in found(record)["third_motor"]
+    record = robot("spin.red > robot.M2A", "spin.white > robot.M2B", motors=("left",), spin=known("gear_motor"))
     assert fails(record) == ["no_side"] and "Spin turns both ways" in found(record)["no_side"]
+
+
+def test_two_signals_called_a_and_b_are_no_motor():
+    pair = {"sensor_a": "board.GP1", "sensor_b": "board.GP2"}
+    assert not moving.drives(pair) and moving.drives({**SIGNALS, **pair}) and set(moving.pairs({**SIGNALS, **pair})) == {"left", "right"}
+    record = robot("eyes.A > robot.GP1 (left_eye_a)", "eyes.B > robot.GP2 (left_eye_b)", eyes=component("Two light sensors", pins={"A": out(3.3), "B": out(3.3)}, sources=HERE))
+    assert "wheels_name" in fails(record)
 
 
 def test_new_code_is_new_to_the_wheels_and_the_same_code_isnt(tmp_path, monkeypatch):

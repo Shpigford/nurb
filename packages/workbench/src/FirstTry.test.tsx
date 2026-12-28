@@ -93,6 +93,17 @@ test("from the batteries off to both wheels, by what the person says and what nu
   expect(next).toHaveBeenCalledOnce()
 })
 
+test("another board that stays plugged in, and somebody else’s code, don’t hold the test up", async () => {
+  render(<Page is="wheels" start={{ ...board("ready"), ask: "code", hash: "h" }} />)
+  await press("They’re off")
+  await press("Put the test on the robot")
+  expect(api.testOnBoard).toHaveBeenCalledWith("p")
+  act(() => now(board("testing")))
+  says("Pull the cable out.")
+  act(() => now(board("other_board")))
+  says("It won’t move yet. It waits for you to press its button.")
+})
+
 test("the other wheel turned: the question is about that one, and then the one that is left", async () => {
   await toTheQuestion()
   await press("Something else")

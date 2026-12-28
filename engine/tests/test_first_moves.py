@@ -98,6 +98,51 @@ def test_other_wires_or_another_board_ask_for_the_test_again(robot, tmp_path):
     assert not until(desk, project, "ready")["first"]["passed"]
 
 
+def test_a_motor_whose_two_wires_changed_places_is_looked_at_again(robot):
+    desk, _, project, told = robot  # noqa: F811
+    told["programs"][0]["hangs"] = [["robot.M1A", "left.red"], ["robot.M1B", "left.white"]]
+    ready(desk, project, *FINE)
+    assert desk.state(project)["first"]["passed"]
+    told["programs"][0]["hangs"] = [["robot.M1A", "left.white"], ["robot.M1B", "left.red"]]
+    assert not desk.state(project)["first"]["passed"]
+    with pytest.raises(Trouble) as wrong:
+        desk.load(project, "person")
+    assert wrong.value.why == "stand"
+
+
+def test_answers_are_only_for_the_board_that_had_the_test_last(robot, tmp_path):
+    desk, _, project, _ = robot  # noqa: F811
+    first = desk.table.board
+    desk.load(project, "person", test=True)
+    until(desk, project, "testing")
+    desk._let_go()
+    desk.table.board = Board(fill(tmp_path / "other", uid="BBBBBBBBBBBBBBBB", code="theirs"), uid="BBBBBBBBBBBBBBBB")
+    until(desk, project, "ready")
+    desk.load(project, "person", test=True)
+    until(desk, project, "testing")
+    desk._let_go()
+    desk.table.board = first
+    assert until(desk, project, "newer_here")["state"] != "testing"
+
+
+def test_nobody_answers_while_code_is_on_its_way(robot):
+    desk, _, project, _ = robot  # noqa: F811
+    ready(desk, project, *FINE)
+    with desk._working(project, "Copying"), pytest.raises(Trouble) as wrong:
+        desk.saw(project, "left", "left", False)
+    assert wrong.value.why == "busy_here" and desk.state(project)["first"]["passed"]
+
+
+def test_somebody_elses_code_waits_for_a_yes_and_nurbs_test_doesnt(robot, monkeypatch):
+    desk, _, project, _ = robot  # noqa: F811
+    wants = board_link.wants
+    monkeypatch.setattr(board_link, "wants", lambda *a: {**wants(*a), "ask": "code"})
+    ready(desk, project, *FINE)
+    with pytest.raises(Trouble) as wrong:
+        desk.load(project, "person")
+    assert wrong.value.why == "ask"
+
+
 def test_putting_the_test_on_again_forgets_what_was_seen(robot):
     desk, _, project, _ = robot  # noqa: F811
     ready(desk, project, *FINE)
@@ -133,8 +178,8 @@ def test_one_wheel_cant_have_turned_twice_and_going_back_asks_again(robot):
 @pytest.mark.parametrize("held", ["", "[]", '{"P clue": 3}', '{"P clue": {"wires": WIRES, "board": "A", "seen": {"left": ["left", 1]}}}', '{"P clue": {"wires": WIRES, "board": "A", "seen": {"left": ["left", true], "right": ["left", true]}}}'])
 def test_a_file_that_somebody_broke_is_no_answer(tmp_path, monkeypatch, held):
     monkeypatch.setenv("NURB_HOME", str(tmp_path))
-    first_moves._file().write_text(held.replace("WIRES", json.dumps(first_moves.wires("clue", NAMES))))
-    assert first_moves.held("P", "clue", "clue", NAMES) is None
+    first_moves._file().write_text(held.replace("WIRES", json.dumps(first_moves.wires("clue", NAMES, []))))
+    assert first_moves.held("P", "clue", "clue", NAMES, []) is None
 
 
 @pytest.mark.parametrize("signals", [NAMES, {**SIGNALS, "button": "board.GP18"}])

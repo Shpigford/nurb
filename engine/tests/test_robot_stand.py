@@ -94,6 +94,31 @@ def test_without_four_places_there_is_none_and_the_design_is_told(how):
         pytest.fail(str(shape._nurb_scene.circuit["stand"]))
 
 
+def box(low, high):
+    import trimesh
+
+    it = trimesh.creation.box(bounds=[low, high])
+    return np.asarray(it.vertices), np.asarray(it.faces)
+
+
+def laid(weight, *more):
+    """Posts under a plate 70 x 100 mm, 20 mm over the floor, with a wheel at each side."""
+    pieces = {"plate": (*box((-35, -50, 20), (35, 50, 24)), True), "l": (*box((-52, -12, 0), (-38, 12, 32)), False), "r": (*box((38, -12, 0), (52, 12, 32)), False), **{str(n): (*it, True) for n, it in enumerate(more)}}
+    return robot_stand.lay(pieces, ["l"], ["r"], weight)
+
+
+def test_its_weight_sits_between_the_posts_or_there_is_no_stand():
+    posts = np.array(laid((12, 0, 30))["boxes"])[:4]
+    assert posts[:, 0].max() > 12 and posts[:, 3].min() < 12
+    assert laid((41, 0, 60)) is None
+
+
+def test_a_rib_thinner_than_a_spot_is_no_place_for_a_post():
+    rib = (-30.4, -50, 10), (-29.6, -40, 20)
+    for x0, y0, _, x1, y1, z1 in laid((0, 0, 30), box(*rib))["boxes"]:
+        assert x1 <= rib[0][0] or x0 >= rib[1][0] or y1 <= rib[0][1] or y0 >= rib[1][1] or z1 <= rib[0][2]
+
+
 def test_a_wheel_that_isnt_shown_is_said():
     record = circuit.clean(robot(sides=("left",))._nurb_scene.circuit)
     said = next(f for f in circuit.check(record)["findings"] if f["rule"] == "no_stand")
