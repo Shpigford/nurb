@@ -5,7 +5,7 @@ goes wrong this time. It runs the program against a board, a pot and a glass tha
 in full detail: every sleep moves one clock, and nothing is skipped. It answers with what the motors
 did, and nothing else.
 
-A program is somebody's code. So before it starts, this process gives up all it can: on a Mac the
+A program is somebody's code. So before it starts, this process gives up all it can: on a Mac and on Linux the
 walls of the build worker with no project folder in them, so no file of the person's, no network, no
 other program. It has no environment, a limit on its time and its memory, and it ends when nurb does.
 What the program itself is given, below, is a small board and not a wall: Python can always reach
