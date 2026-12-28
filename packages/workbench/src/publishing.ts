@@ -110,6 +110,13 @@ export function openSaid(open: Open[]): string {
   return `${COUNT[said.length] ?? `${said.length} things are`} open: ${list}.`
 }
 
+/** "It uses os, …" as the reason why others are asked first. */
+export function asksSaid(asks: Publishable["asks"]): string | null {
+  const [first, ...more] = new Set(asks.map((one) => one.what))
+  if (!first) return null
+  return `Others are asked before this opens, because ${first[0].toLowerCase()}${first.slice(1).replace(/\.$/, "")}${more.length ? ", among other things" : ""}.`
+}
+
 /** Takes a text out of what somebody wrote, and the room it leaves. */
 export const takeOut = (text: string, what: string) => text.split(what).join("").replace(/[ \t]{2,}/g, " ").replace(/ +([.,!?])/g, "$1").trim()
 
@@ -129,7 +136,7 @@ const ROWS: { id: string; title: string; kinds: PublishFile["kind"][]; note?: (f
   { id: "true", title: "Patterns at true size", kinds: ["true-size"] },
   { id: "shop", title: "Shopping list", kinds: ["shopping"] },
   { id: "wires", title: "Wiring", kinds: ["wiring"] },
-  { id: "code", title: "Code", kinds: ["code"], note: () => "What runs on the board" },
+  { id: "code", title: "Code", kinds: ["code", "licenses"], note: () => "What runs on the board" },
 ]
 const firstSentence = (note = "") => (/^.*?[.!?](?=\s|$)/.exec(note)?.[0] ?? note).replace(/\.$/, "")
 export function fileRows(files: PublishFile[]): FileRow[] {

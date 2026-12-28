@@ -7,7 +7,7 @@ import {
   publishPicture, type Exposed, type PagePlan, type Publishable, type PublishFile, type PublishWords,
 } from "./api"
 import PublishedPage from "./PublishedPage"
-import { changes, exposedSaid, fileRows, openSaid, publicSince, stillOpen, takeOut, type Failure, type Open, type Publication } from "./publishing"
+import { asksSaid, changes, exposedSaid, fileRows, openSaid, publicSince, stillOpen, takeOut, type Failure, type Open, type Publication } from "./publishing"
 
 const said = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
 const MOST_PHOTOS = 8
@@ -201,6 +201,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
             <div className="flex flex-col gap-3">
               <h3 className="text-[14px] leading-5 font-semibold text-ink">Everybody can take these</h3>
               <Row title={update ? "The new design" : "The design"} note={ready?.fixed ? `Only its shape. ${ready.fixed}` : "So they can change a copy of their own"} onLook={ready ? () => setLooking({ kind: "design", title: "The design" }) : undefined} />
+              {ready?.asks.length ? <p className="text-[13px] leading-5 text-pretty text-muted">{asksSaid(ready.asks)}</p> : null}
               {exposed.length ? (
                 <div data-open="design" className="flex flex-col gap-2 rounded-[6px] bg-warn-wash px-3 py-2.5 text-[13px] leading-5 text-ink">
                   <p>There’s {exposedSaid(exposed[0].what)} in the design, in {exposed[0].where}: <b className="font-semibold break-all">{exposed[0].text}</b>. Everybody could read it.</p>
@@ -497,7 +498,7 @@ function Looking({ partId, ready, look, onClose }: { partId: string; ready: Publ
   )
 }
 
-const FORMAT: Partial<Record<PublishFile["kind"], string>> = { "3mf": "All pieces laid out to print, for a slicer.", stl: "The shape of one piece, for a slicer.", dxf: "The outline a cutting service needs.", svg: "The outlines your machine’s program opens.", code: "It starts the program when the board gets power." }
+const FORMAT: Partial<Record<PublishFile["kind"], string>> = { "3mf": "All pieces laid out to print, for a slicer.", stl: "The shape of one piece, for a slicer.", dxf: "The outline a cutting service needs.", svg: "The outlines your machine’s program opens.", licenses: "It has to stay with the code." }
 
 function FileLook({ partId, run, file }: { partId: string; run: string; file: PublishFile }) {
   const drawn = /\.(pdf|png)$/.test(file.path)

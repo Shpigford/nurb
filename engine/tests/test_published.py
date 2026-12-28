@@ -325,3 +325,12 @@ def test_what_the_engine_makes_as_a_plan_is_taken():
         plan = published_plan.check(files["plan.json"])
         assert has <= set(plan) and "buy" not in plan and published_plan.files(plan) == {path for path in files if path.startswith("steps/")}
         assert published.read(raw).said["buy"] or name == "hook"
+
+
+def test_what_is_shown_as_a_note_is_what_stays_at_home():
+    source = 'from nurb import *\n\n\n@part\ndef a(width=1.0):\n    """width: from side to side"""\n    # one\n    # two\n\n    # three\n    return Box(width, 1, 1)  # four\n'
+    assert published._taken(source) == ["# one\n# two", "# three", "# four"]
+    assert published._taken(source.replace('"""width', '"""For Anna.\n\n    width')) == ["For Anna.", "# one\n# two", "# three", "# four"]
+    for path in (pathlib.Path(__file__).resolve().parents[1] / "src/nurb/starter_parts").glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        assert bool(published._taken(text)) >= (published.quiet(text).count("#") < text.count("#")), path

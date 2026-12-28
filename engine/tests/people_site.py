@@ -19,7 +19,7 @@ def no(status, code, **more):
 
 class Site:
     def __init__(self):
-        self.people, self.sessions, self.projects, self.links, self.builds = {}, {}, {}, {}, {}
+        self.people, self.sessions, self.projects, self.links, self.builds, self.reports = {}, {}, {}, {}, {}, {}
         self.open = True
         self.made = 0
 
@@ -377,6 +377,19 @@ class Site:
         fine = [one for one in self.builds.values() if one["project"] == id and one["state"] == "public" and self.people[one["by"]]["state"] == "fine"]
         return 200, {"builds": [{"id": one["id"], "by": one["by"], "version": one["version"], "how": one["shown"]["how"], "note": one["shown"]["note"], "photo": bool(one["shown"]["photo"])} for one in fine]}
 
+    def report(self, who, body, key):
+        """From anybody. What it does to a picture is the site's own business, and the answer says whether it can still be seen."""
+        about, before = body["about"], self.reports.get(key)
+        if before and before != body:
+            no(409, "key_used")
+        if body["why"] not in WHY or sum(one in about for one in ("project", "build", "person")) != 1:
+            no(422, "field", where="why" if body["why"] not in WHY else "about")
+        there = self.projects.get(about.get("project")) or self.builds.get(about.get("build")) or self.people.get(about.get("person"))
+        if not there or there.get("state") == "new" and "project" in about:
+            no(404, "unknown")
+        self.reports[key] = body
+        return 200 if before else 201, {"hidden": about.get("file") in there.get("hidden", ())}
+
     def older_nurb(self, who, body, id):
         """What a nurb from before projects asks for, for a link and for a project alike."""
         if (link := self.links.get(id)) and link["state"] == "up":
@@ -413,6 +426,7 @@ class Site:
         return 200, {}
 
 
+WHY = {"intimate", "me_or_child", "dangerous", "private", "hateful", "copied", "spam", "other"}
 ID = "([A-Za-z0-9]{10})"
 ROUTES = {
     ("POST", "/projects"): Site.new_project,
@@ -432,6 +446,7 @@ ROUTES = {
     ("GET", f"/s/{ID}/part.json"): Site.older_nurb,
     ("PUT", f"/api/shares/{ID}"): Site.change_link,
     ("DELETE", f"/api/shares/{ID}"): Site.drop_link,
+    ("POST", "/reports"): Site.report,
     ("DELETE", "/me"): Site.leave,
     ("GET", "/me/projects"): Site.my_projects,
 }

@@ -2421,7 +2421,7 @@ export interface Exposed {
 
 export interface PublishFile {
   path: string
-  kind: "design" | "view" | "picture" | "stl" | "3mf" | "dxf" | "svg" | "cut-list" | "steps" | "true-size" | "shopping" | "wiring" | "code"
+  kind: "design" | "view" | "picture" | "stl" | "3mf" | "dxf" | "svg" | "cut-list" | "steps" | "true-size" | "shopping" | "wiring" | "code" | "licenses"
   label?: string
   note?: string
   paper?: "letter" | "a4"
@@ -2445,6 +2445,8 @@ export interface Publishable {
   fixed: string | null
   /** Buy, as the list has it. */
   buy: { name: string; count: number; note?: string }[]
+  /** Why others are asked before it opens, each in a sentence. Mostly there is nothing. */
+  asks: { where: string; what: string }[]
   /** Whose projects it was made from. They are named on its page. */
   sources: { id: string; version: number; title: string | null; name: string | null; license: NonNullable<PublishWords["license"]> }[]
 }

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest"
 import type { Publishable } from "./api"
-import { changes, dayOf, fileRows, openSaid, photoIn, reasonSaid, standing, stillOpen, takeOut, type SiteProject } from "./publishing"
+import { asksSaid, changes, dayOf, fileRows, openSaid, photoIn, reasonSaid, standing, stillOpen, takeOut, type SiteProject } from "./publishing"
 
 const project: SiteProject = { id: "a", address: "https://nurb.app/@maya/bench", state: "public", shown: true, latest: 1 }
-const ready = { exposed: [], sources: [], files: [], pieces: [], size_mm: [1372, 380, 460] } as unknown as Publishable
+const ready = { exposed: [], sources: [], asks: [], files: [], pieces: [], size_mm: [1372, 380, 460] } as unknown as Publishable
 
 describe("where a design stands", () => {
   test("is what the site says, and public only when others see it", () => {
@@ -44,6 +44,13 @@ describe("what is still open", () => {
     expect(stillOpen({ title: "Bench", license: "CC-BY-4.0" }, [], { ...ready, exposed: [phone] }, true)[0].id).toBe("design")
   })
   test("and taken out without leaving a hole", () => expect(takeOut("Questions? 555-0134 or not.", "555-0134")).toBe("Questions? or not."))
+})
+
+test("why others are asked first is one sentence, and mostly none", () => {
+  const os = { where: "hook", what: "It uses os, which can do more than draw." }
+  expect(asksSaid([])).toBeNull()
+  expect(asksSaid([os, { ...os, where: "clip" }])).toBe("Others are asked before this opens, because it uses os, which can do more than draw.")
+  expect(asksSaid([os, { where: "hook", what: "It reads a file." }])).toBe("Others are asked before this opens, because it uses os, which can do more than draw, among other things.")
 })
 
 test("the files are one row for each kind, and an update says what is another one", () => {
