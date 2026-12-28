@@ -50,7 +50,7 @@ class Accounts(Site):
                 if user["name"]:
                     self.sessions[new] = user["name"]
                 return 200, {"session": new, "name": user["name"]}
-        if not path.startswith(("/sign-out", "/names/", "/me")) or path == "/me/projects":
+        if not path.startswith(("/sign-out", "/names/", "/me")):
             return None
         if not email:
             no(401, "signed_out", error="You're signed out.")
@@ -66,8 +66,9 @@ class Accounts(Site):
             if not user["name"] and method == "PUT":
                 no(403, "no_name", error="Please pick a name first.")
             return self.ask(token, f"{method} {path}", body) if user["name"] else (200, self.picture_of(None))
-        if path == "/me/builds":
-            return self.ask(token, f"{method} {path}") if user["name"] else (200, {"builds": [], "next": None})
+        if path in ("/me/projects", "/me/builds", "/me/made"):
+            nothing = {"projects": []} if path == "/me/projects" else {"builds": [], "next": None}
+            return self.ask(token, f"{method} {path}") if user["name"] else (200, nothing)
         if path == "/me" and method == "PATCH":
             self._change(user, email, body)
         if path == "/me" and method == "DELETE":
