@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from people_site import Answer, Site, listed, no
 
-from nurb import published
+from nurb import published, share
 
 FIXTURES = pathlib.Path(__file__).parents[2] / "docs" / "people" / "fixtures"
 PAGE = 24  # projects in one answer
@@ -105,16 +105,21 @@ class Accounts(Site):
             said = self.told(self.show(None, b"", one["id"])[1])
             files = {kind: file["sha256"] for file in reversed(said["list"]["files"]) if (kind := file["kind"]) in ("photo", "picture")}
             cards.append({
-                "id": one["id"], "address": said["address"], "title": said["list"]["title"], "by": said["by"], "tools": said["list"].get("tools") or [], "made_with": ", ".join(said["list"].get("tools") or []).capitalize(),
+                "id": one["id"], "address": said["address"], "title": said["list"]["title"], "by": said["by"], "tools": said["list"].get("tools") or [], "made_with": ", ".join(said["list"].get("tools") or []),
                 "picture": said["addresses"].get(files.get("photo") or files.get("picture")), "is_photo": "photo" in files, "on": "2026-12-28",
             })
         return {"projects": cards, "next": cards[-1]["id"] if at + PAGE < len(found) else None}
 
-    def put_up(self, folder, by, shown, **changes):
-        """A test project, public at once. Returns its id."""
+    def put_up(self, folder, by, shown, clear=False, **changes):
+        """A test project, public at once. Returns its id. With `clear` its picture has no ground, as nurb sends it today."""
         self.users.setdefault(f"{by}@example.com", {"name": by, "shown": shown})
         self.person(by, by)
         raw, files = listed(FIXTURES, folder, **changes)
+        if clear:
+            said, drawn = json.loads(raw), share.cutout((FIXTURES / folder / "view.glb").read_bytes())
+            entry = next(one for one in said["files"] if one["kind"] == "picture")
+            entry |= {"sha256": published.fingerprint(drawn), "bytes": len(drawn)}
+            raw, files = json.dumps(said, ensure_ascii=False).encode(), files | {entry["sha256"]: drawn}
         id = self.ask(by, "POST /projects", {"design": f"{folder}-{len(self.projects)}"})[1]["id"]
         # What the new version is checked for as it comes in is not what this is about.
         self.projects[id]["versions"][1] = {"n": 1, "after": 0, "key": "1", "raw": raw, "state": "checking", "read": published.read(raw), "look": 1, "reason": None}
@@ -242,6 +247,6 @@ if __name__ == "__main__":
     Handler.closed = "closed" in sys.argv[2:]
     if "full" in sys.argv[2:]:
         for folder, by, shown in (("plate", "sam", "Sam Whitlock"), ("fixed", "tom", "Tom Brandt"), ("riser", "ruth", "Ruth Adair"), ("box", "ines", "Ines Moreau"), ("gadget", "sam", "Sam Whitlock"), ("hook", "tom", "Tom Brandt"), ("bench", "ruth", "Ruth Adair")):
-            Handler.site.put_up(folder, by, shown)
+            Handler.site.put_up(folder, by, shown, clear=True)
     print(f"the pretend nurb.app is at http://127.0.0.1:{sys.argv[1]}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()

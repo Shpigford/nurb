@@ -40,26 +40,28 @@ def test_the_newest_come_first_and_only_what_fits_the_tools_and_the_words(site, 
     every = find()
     assert titles(every) == ["Desk riser", "Hall bench", "Bolt box", "Coat hook 🧥"] and every["next"] is None
     assert every["projects"][1]["by"] == {"name": "ruth", "shown": "Ruth"} and every["projects"][1]["photo"] is True
-    assert others.picture(every["projects"][0]["id"], "tile")[1] == "image/png"
-    assert others.picture("nobody0000", "tile") is None
+    assert others.picture(every["projects"][0]["id"], every["projects"][0]["picture"])[1] == "image/png"
+    assert others.picture("nobody0000", every["projects"][0]["picture"]) is None
     # A table saw is a saw, and somebody without tools finds nothing with that box ticked.
     assert titles(find(mine=True)) == []
     owned.add(tools=[{"name": "DeWalt table saw"}, {"name": "Drill"}])
+    assert titles(find(mine=True)) == ["Hall bench"]
+    site.put_up("plate", "sam", "Sam")  # it says nothing of what it takes
     assert titles(find(mine=True)) == ["Hall bench"]
     assert titles(find(words="BENCH ruth")) == ["Hall bench"] and titles(find(words="spaceship")) == []
     # Nothing of it reaches the site.
     assert all(path.partition("?")[2] in ("", *(f"next={id}" for id in site.projects)) for path in asked)
     monkeypatch.setattr(others, "ENOUGH", 1)
     first = find()
-    assert titles(first) == ["Desk riser", "Hall bench"] and titles(find(next=first["next"])) == ["Bolt box", "Coat hook 🧥"]
+    assert titles(first) == ["Shelf plate", "Desk riser"] and titles(find(next=first["next"])) == ["Hall bench", "Bolt box"]
 
 
 def test_a_project_is_shown_with_its_plan_and_what_of_it_they_have(site):
-    owned.add(tools=[{"name": "Circular saw"}])
+    owned.add(tools=[{"name": "Circular saw"}, {"name": "Cordless drill"}])
     id = site.put_up("bench", "ruth", "Ruth Adair")
     seen = others.look({"host": site.host, "id": id})
     assert (seen["title"], seen["version"], seen["by"]["shown"]) == ("Hall bench", 1, "Ruth Adair")
-    assert seen["plan"]["cuts"][0]["sheets"][0]["picture"] == "sheet-1" and seen["have"] == ["Saw"]
+    assert seen["plan"]["cuts"][0]["sheets"][0]["picture"] == "sheet-1" and seen["have"] == ["Saw", "Drill"]  # and not the drill bits
     assert others.picture(id, seen["pictures"]["steps/sheet-1.png"])[1] == "image/png" and others.picture(id, seen["picture"])[1] == "image/jpeg"
     # Without a plan it is told by its list.
     bare = others.look({"host": site.host, "id": site.put_up("box", "ines", "Ines")})

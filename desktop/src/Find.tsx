@@ -74,7 +74,12 @@ export default function Find({ hidden, tabs, onHome, onNewPart, onTaken, onTools
           const before = after?.projects ?? [];
           setFound({ projects: [...before, ...projects.filter((one) => !before.some((had) => had.id === one.id))], next });
         },
-        (e) => { if (turn === asked.current) setError(whyNot(e)); },
+        (e) => {
+          if (turn !== asked.current) return;
+          setError(whyNot(e));
+          // What is on screen would be the answer to another question.
+          if (!after) setFound(null);
+        },
       )
       .finally(() => { if (turn === asked.current) setBusy(false); });
   }, [words, mine, tools]);
@@ -172,7 +177,7 @@ export default function Find({ hidden, tabs, onHome, onNewPart, onTaken, onTools
             <ul className="grid grid-cols-3 gap-x-6 gap-y-[26px] @min-[1000px]:grid-cols-4">
               {found.projects.map((one) => (
                 <li key={one.id} className="flex min-w-0">
-                  <Tile title={one.title} picture={one.picture ? otherPicture(one.id, "tile") : null} photo={one.photo} lines={[one.made_with, `By ${one.by.shown}`]} onOpen={() => setOpen(one)} />
+                  <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, `By ${one.by.shown}`]} onOpen={() => setOpen(one)} />
                 </li>
               ))}
             </ul>

@@ -8,6 +8,7 @@ The page can't load anything from another host. So the pictures come through her
 """
 
 import functools
+import hashlib
 import json
 import re
 import threading
@@ -25,7 +26,7 @@ GONE = "This project isn’t there any more. Whoever made it may have taken it d
 NEWER = "This project was made with a newer nurb. Update nurb, then open it again."
 BROKEN = "This project didn’t arrive in one piece. Try again."
 
-_pictures, _lock = {}, threading.Lock()  # {(project, a file's fingerprint or "tile"): its address}
+_pictures, _lock = {}, threading.Lock()  # {(project, a file's fingerprint or that of its address): (site, address)}
 
 
 class _Stay(urllib.request.HTTPRedirectHandler):
@@ -94,7 +95,8 @@ def kind(name):
     for one, words in (("cnc", cnc.MACHINE), ("laser", laser.LASER), ("cutter", cutter.CUTTER)):
         if words.search(said):
             return one
-    return next((one for one in ("saw", "drill") if re.search(rf"{one}\b", said)), said.strip())
+    # A drill bit is no drill, and a hole saw goes on one.
+    return next((one for one, words in (("saw", r"(?<!hole )saw\b(?! ?blade)"), ("drill", r"\bdrill\b(?! ?bit)")) if re.search(words, said)), said.strip())
 
 
 def mine():
@@ -104,8 +106,9 @@ def mine():
 
 
 def can(project, have):
-    """Is every tool this project names one they have? One nurb doesn't know counts as missing, unless theirs is called the same."""
-    return {kind(one) for one in project["tools"]} <= have
+    """Is every tool this project names one they have? One nurb doesn't know counts as missing, unless theirs is called the
+    same. A project that says nothing of what it takes doesn't fit, because nobody knows."""
+    return bool(project["tools"] or project["made_with"]) and {kind(one) for one in project["tools"]} <= have
 
 
 def _means(project, words):
@@ -120,11 +123,14 @@ def _card(host, one):
     if not isinstance(one, dict) or not re.fullmatch(r"[A-Za-z0-9]{10}", str(one.get("id"))) or not _text(one.get("title")):
         return None
     by = one["by"] if isinstance(one.get("by"), dict) else {}
-    _name(host, one["id"], "tile", one.get("picture"))
+    # Under a name of its own for each address, so a new picture never comes out of the page's cache as the old one.
+    tile = hashlib.sha256(one["picture"].encode()).hexdigest() if isinstance(one.get("picture"), str) else None
+    if tile:
+        _name(host, one["id"], tile, one["picture"])
     return {
         "id": one["id"], "title": _text(one["title"]), "by": {"name": _text(by.get("name")), "shown": _text(by.get("shown")) or _text(by.get("name"))},
         "tools": [_text(tool) for tool in one.get("tools") or () if isinstance(tool, str)], "made_with": _text(one.get("made_with")),
-        "picture": isinstance(one.get("picture"), str), "photo": one.get("is_photo") is True,
+        "picture": tile, "photo": one.get("is_photo") is True,
     }
 
 
@@ -184,13 +190,14 @@ def look(about):
     for sha256 in [*pictures.values(), *([shown["sha256"]] if shown else [])]:
         _name(host, said["id"], sha256, (said.get("addresses") or {}).get(sha256))
     by, have = said.get("by") if isinstance(said.get("by"), dict) else {}, mine()
-    needs = [one["name"] for one in plan.get("need", ())] if plan else listed.get("tools") or []
+    # The plan says itself which of its tools is a saw. Bits and glue have no kind, and are never said to be here.
+    needs = {one["name"]: one.get("kind") for one in plan.get("need", ())} if plan else {name: kind(name) for name in listed.get("tools") or ()}
     return {
         "id": _id(said.get("id")), "version": said.get("version"), "title": listed["title"], "about": listed.get("about") or "",
         "by": {"name": _text(by.get("name")), "shown": _text(by.get("shown")) or _text(by.get("name"))},
         "tools": listed.get("tools") or [], "pieces": listed.get("pieces") or [], "buy": listed.get("buy") or [], "plan": plan,
         "picture": shown and shown["sha256"], "photo": bool(shown and shown["kind"] == "photo"), "pictures": pictures,
-        "have": [name for name in needs if kind(name) in have],
+        "have": [name for name, what in needs.items() if what in have],
     }
 
 

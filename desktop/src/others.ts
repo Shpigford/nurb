@@ -3,7 +3,7 @@ import { absolute, type PagePlan } from "@nurb/workbench/api";
 
 /** Other people's projects. The engine asks nurb.app for them, and what somebody looks for or owns stays on this computer. */
 export type Maker = { name: string; shown: string };
-export type OtherProject = { id: string; title: string; by: Maker; tools: string[]; made_with: string; picture: boolean; photo: boolean };
+export type OtherProject = { id: string; title: string; by: Maker; tools: string[]; made_with: string; /** The name of its picture, for `otherPicture`. */ picture: string | null; photo: boolean };
 export type OtherDetails = {
   id: string;
   version: number;
@@ -30,6 +30,5 @@ export const findOthers = (about: { words?: string; mine?: boolean; next?: strin
 export const lookAtOther = (id: string) => ask<OtherDetails>("found", { id });
 /** A copy in the library, which is the person's own. */
 export const takeOther = (id: string, version: number) => ask<{ project_id: string; part: string }>("take", { id, version });
-/** `name` is "tile" for the one in the grid, or a fingerprint. */
 export const otherPicture = (id: string, name: string) => absolute(`/api/others/${id}/${name}`);
 export const whyNot = (error: unknown) => (error as Why)?.says ?? "That didn’t work. Try again.";

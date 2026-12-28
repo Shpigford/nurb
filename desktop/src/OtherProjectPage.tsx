@@ -34,7 +34,7 @@ export default function OtherProjectPage({ project, onBack, onTaken }: {
     }
   };
 
-  const picture = seen?.picture ? otherPicture(seen.id, seen.picture) : project.picture ? otherPicture(project.id, "tile") : null;
+  const picture = seen?.picture ? otherPicture(seen.id, seen.picture) : project.picture ? otherPicture(project.id, project.picture) : null;
   const photo = seen ? seen.photo : project.photo;
   return (
     <section aria-label={project.title} className="panel flex min-w-0 flex-1 flex-col overflow-hidden">

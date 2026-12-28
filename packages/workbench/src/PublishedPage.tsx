@@ -5,7 +5,7 @@ import { publishPhoto, publishPicture, type PagePlan, type Publishable, type Pub
 import { fileRows } from "./publishing"
 import ToolPicture from "./ToolPicture"
 
-const TOOLS: Record<string, string> = { saw: "circular-saw", printer: "3d-printer", laser: "laser-cutter", cnc: "cnc-machine", cutter: "cricut" }
+const TOOLS: Record<string, string> = { saw: "circular-saw", drill: "drill", printer: "3d-printer", laser: "laser-cutter", cnc: "cnc-machine", cutter: "cricut" }
 
 /** 48 in wide, 15 in deep, 18 in tall. */
 export function sizeWords(mm: number[], unit: "in" | "mm") {
