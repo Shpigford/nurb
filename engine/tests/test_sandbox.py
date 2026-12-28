@@ -19,6 +19,7 @@ import pytest
 from nurb import answers, checks, db, engine_run, failures, objects, sandbox
 from test_serve import home
 
+REAL_NEEDS_APPROVAL = engine_run.needs_approval  # before conftest neutralizes it
 walled = pytest.mark.skipif(not sandbox.walled(wait=True), reason="no walls on this system")
 mac = pytest.mark.skipif(sys.platform != "darwin", reason="macOS's own")
 linux = pytest.mark.skipif(sys.platform != "linux", reason="Linux's own")
@@ -530,7 +531,7 @@ def test_a_worker_leaves_nothing_behind_on_windows(shut):
 def test_when_windows_has_no_walls_after_all_nurb_goes_on_and_asks_where_it_has_to(shut, monkeypatch, how):
     from nurb import appcontainer
 
-    monkeypatch.setattr(engine_run, "needs_approval", lambda conn, project: db.get_project(conn, project)["needs_approval"] == db.ONLY_BEHIND_WALLS and not sandbox.walled())
+    monkeypatch.setattr(engine_run, "needs_approval", REAL_NEEDS_APPROVAL)
 
     def gone():
         engine_run._stop_all()
@@ -553,6 +554,30 @@ def test_when_windows_has_no_walls_after_all_nurb_goes_on_and_asks_where_it_has_
     assert engine_run.run_build(shut, part_id)[1]["error"] is None
     engine_run._stop_all()
     assert not _registered()
+
+
+@windows
+def test_a_font_the_person_installed_draws_inside_the_walls(shut, monkeypatch, tmp_path):
+    """Windows keeps it in their own folder, which stays closed. nurb brings a copy."""
+    from fontTools.ttLib import TTFont
+
+    from nurb import installed_fonts
+
+    theirs = tmp_path / "local/Microsoft/Windows/Fonts"
+    theirs.mkdir(parents=True)
+    face = TTFont(installed_fonts.installed()["Arial"].path)
+    for record in face["name"].names:
+        if record.nameID in (1, 4, 16):
+            record.string = "Zebra Hand"
+    face.save(str(theirs / "zebra.ttf"))
+    monkeypatch.setattr(installed_fonts, "font_dirs", lambda: [pathlib.Path("C:/Windows/Fonts"), theirs])
+    engine_run.ready_walls()
+    source = 'from nurb import *\n\n@part\ndef tag(width=60.0):\n    return add_text(Box(width, 20, 3), "Zoe", font="Zebra Hand", size=9)\n'
+    _, result = built(shut, db.create_project(shut, "font"), "tag", source)
+    assert result["error"] is None, result["traceback"]
+    (theirs / "zebra.ttf").unlink()
+    installed_fonts.bring(db.home() / "scratch" / engine_run.BROUGHT)
+    assert not list((db.home() / "scratch" / engine_run.BROUGHT).iterdir())
 
 
 def test_nobody_asks_for_walls_of_a_kind_there_is_none_of():
