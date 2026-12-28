@@ -23,6 +23,7 @@ import time
 import urllib.parse
 
 from . import db, quotes
+from .platform_support import kept_json, patiently
 
 MOST_BYTES = 40_000_000
 SECONDS = 60  # for all of it: a board's datasheet has 18 MB, and nobody waits for it
@@ -174,14 +175,11 @@ def _write(file, value):
     file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     scratch = file.with_suffix(".tmp")
     scratch.write_text(json.dumps(value), encoding="utf-8")
-    scratch.replace(file)
+    patiently(lambda: scratch.replace(file))
 
 
-def _load(file, otherwise):
-    try:
-        value = json.loads(file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return otherwise
+def _load(file, otherwise, changing=False):
+    value = kept_json(file, otherwise, changing)
     return value if isinstance(value, type(otherwise)) else otherwise
 
 
@@ -194,9 +192,9 @@ def allow(text):
     links = {_named(link.rstrip(".,;:")) for link in LINK.findall(text or "")}
     if not links:
         return
-    with _lock:
+    with _lock, contextlib.suppress(OSError):  # without it nurb only opens fewer links
         file = _folder() / "allowed.json"
-        allowed = _load(file, [])
+        allowed = _load(file, [], changing=True)
         if new := links - set(allowed):
             _write(file, [*allowed, *sorted(new)][-5000:])
 

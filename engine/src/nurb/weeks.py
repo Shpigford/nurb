@@ -24,7 +24,7 @@ import threading
 import time
 
 from . import board_book, circuit, consent, crew, db, going_online, programs, sandbox
-from .platform_support import patiently
+from .platform_support import kept_json, patiently
 from .week_run import LEFT
 
 VERSION = 4  # of what is pretended: another one runs everything again
@@ -353,19 +353,16 @@ def _mark(program_id, source):
     return hashlib.sha256(json.dumps([program_id, source]).encode()).hexdigest()
 
 
-def _marks():
-    try:
-        held = json.loads(_written().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+def _marks(changing=False):
+    held = kept_json(_written(), [], changing)
     return held if isinstance(held, list) else []
 
 
 def wrote(program_id, source):
     """Somebody on this computer wrote this program, or their agent did. Kept here alone and never synced. It is about this
     program with this text: the same words in another one say nothing about who wrote that."""
-    with _lock:
-        held, said = _marks(), _mark(program_id, source)
+    with _lock, contextlib.suppress(OSError):  # then nurb asks before it runs it, which is all that is lost
+        held, said = _marks(changing=True), _mark(program_id, source)
         if said not in held:
             _write(_written(), [*held, said][-20000:])
 
