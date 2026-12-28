@@ -40,7 +40,7 @@ def page(tmp_path, monkeypatch, built):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     table = Table(tmp_path)
     monkeypatch.setattr(board_finding, "boards", table.look)
-    monkeypatch.setattr(board_wire, "Wire", lambda device: table.board.wire())
+    monkeypatch.setattr(board_wire, "Wire", lambda device, still=False: table.board.wire())
     desks, real = [], board_link.Desk
     monkeypatch.setattr(board_link, "Desk", lambda *given, **more: desks.append(real(*given, **more)) or desks[-1])
     conn = db.connect(check_same_thread=False)

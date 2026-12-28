@@ -1,0 +1,568 @@
+"""Every file somebody needs to make a design, from one build: what each tool cuts, what to print, how it goes
+together and what its boards run. Make, Assemble and Export save one of them at a time through the functions
+in the first half, and `collect` gives all of them at once, so a file has one way to be made.
+
+Each file says in words for somebody who never saw nurb what it is and what it is for: they are made for the
+tools of whoever designed it. A file nurb can't make is named with its reason, and the others are still there.
+"""
+
+import itertools
+import json
+import re
+import unicodedata
+from dataclasses import dataclass, field
+
+from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, ordered, owned, progress, programs, sheets, true_size, typed, weeks
+from .board_finding import called
+from .lettered import letter
+
+Refused = sheets.Refused
+PAPERS = {"letter": "US Letter", "a4": "A4"}
+
+
+class Miswired(Refused):
+    """A check of the wiring fails, so there are no steps to follow."""
+
+
+def titled(part):
+    return part["title"] or part["name"].replace("_", " ").capitalize()
+
+
+# ---- what one build gives each tool ----
+
+
+def _uses(run, how):
+    return any(row["how"] == how for row in (json.loads(run["stats"] or "{}").get("making") or {}).get("rows", ()))
+
+
+def _checked(run, how, made, say, what):
+    """A checked plan: None when nothing in the build is made that way, and False, or why with `say`, when nurb won't give one."""
+    if not _uses(run, how):
+        return None
+    try:
+        # Laying odd shapes out can take seconds, and nothing else has to wait for it.
+        with engine_run.store_released():
+            return made(json.loads(run["stats"]), json.loads(run["findings"] or "[]"), run["glb"])
+    except Refused as why:
+        if say:
+            raise
+        print(f"no {what}: {why}", flush=True)
+        return False
+
+
+def sheets_of(run, *, say=False, have=None):
+    """The cut plan of a build for the saw."""
+    return _checked(run, "sheet", lambda *build: sheets.made(*build, have or owned.read()), say, "cut list")
+
+
+def laser_of(run, *, say=False, have=None):
+    return _checked(run, "laser", lambda *build: laser.made(*build, have or owned.read()), say, "laser file")
+
+
+def cutter_of(conn, part_id, run, *, say=False, have=None):
+    """The files for a cutting machine, which also go by what the person said they write with."""
+    have = cutter.writing(have or owned.read(), db.said_by_person(conn, part_id)) if _uses(run, "cutter") else None
+    return _checked(run, "cutter", lambda *build: cutter.made(*build, have), say, "cutting file")
+
+
+def cnc_of(run, *, say=False, have=None):
+    return _checked(run, "cnc", lambda *build: cnc.made(*build, have or owned.read()), say, "CNC file")
+
+
+def order_of(run, name=None, have=None):
+    """(unit, rows) of what a build orders, each checked. With `name`, that one row or a refusal."""
+    unit, rows = ordered.made(json.loads(run["stats"] or "{}"), json.loads(run["findings"] or "[]"), run["glb"], have or owned.read())
+    if name is not None:
+        row = next((row for row in rows if row["name"] == name), None)
+        if row is None:
+            raise Refused("The design changed, and that piece is no longer in it.")
+        if "refused" in row:
+            raise Refused(row["refused"])
+        return unit, row
+    if not rows:
+        raise Refused("Nothing in this design is ordered.")
+    return unit, rows
+
+
+def wires_of(conn, part, run):
+    """The electronics of a build for its steps, or None. Refused while a check of the wiring fails: nobody is led
+    into connecting something that breaks."""
+    stats = json.loads(run["stats"] or "{}")
+    if not stats.get("_circuit"):
+        return None
+    bad = circuit.problems(stats["_circuit"])
+    told = None if bad else circuit.of_part(conn, part, stats)
+    bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL]
+    if bad:
+        raise Miswired(bad[0]["message"])  # the words Design has for it
+    return {**weeks.with_dry(told, stats["_circuit"]), "own": all(row["own"] for row in told["programs"]), **({"check_first": told["check_first"]} if told.get("check_first") else {})}
+
+
+# ---- one file ----
+
+
+def sheet_file(tool, plan, number, title):
+    """(its name, the SVG) of one sheet or mat. `tool` is `laser`, `cnc` or `cutter`."""
+    sheet = next((sheet for sheet in plan["sheets"] if sheet["number"] == number), None) if plan else None
+    if sheet is None:
+        raise Refused(f"The design changed, and that {'mat' if tool is cutter else 'sheet'} is no longer in it.")
+    return tool.filename(plan, sheet, title), sheet["file"]
+
+
+def on_paper(row, title, unit, paper):
+    """An ordered piece at true size."""
+    return true_size.pdf(row, row["outer"], row["inner"], title, ordered.line(row, unit), paper, [(u, v, wide, f"{kind} {sheets.exact(wide, unit)} {unit}") for u, v, wide, kind in ordered.mouths(row)])
+
+
+def all_on_paper(rows, title, unit, paper):
+    """(the pages of every ordered piece in one file, the names on them, why the others have none)."""
+    body, names, left = None, [], []
+    for row in rows:
+        if "refused" in row:
+            left.append(row["refused"])
+            continue
+        try:
+            page = on_paper(row, title, unit, paper)
+        except Refused as why:
+            left.append(str(why))  # one too big for paper doesn't keep the others from it
+            continue
+        body = cutlist.before(body, page) if body else page
+        names.append(row["name"])
+    if body is None:
+        raise Refused(" ".join(left))
+    return body, names, left
+
+
+@dataclass
+class Together:
+    """What the steps of a build are made from, read in one go."""
+
+    run_id: str
+    title: str
+    glb: bytes
+    names: dict
+    hardware: list
+    again: tuple  # what draws a build from before a build said where each part and screw goes
+    waiting: dict
+    cut: object = None
+    beam: object = None
+    blade: object = None
+    bit: object = None
+    wires: dict = None
+
+    def steps(self):
+        from . import instructions, wiring_steps  # trimesh and the page fonts, only when asked
+
+        glb = engine_run.picture_geometry(*self.again) if instructions.outdated(self.glb) else self.glb
+        with progress.heard(engine_run._telling(self.waiting)):
+            return instructions.assembly_plan(
+                glb, self.title, lambda name: self.names.get(name, name.replace("_", " ").capitalize()), hardware=self.hardware,
+                sawn=self.cut, beamed=self.beam, bladed=self.blade, routed=self.bit, wired=self.wires and wiring_steps.of(self.wires),
+            )
+
+
+def names_in(conn, project_id):
+    """{a part's own name: what people call it}"""
+    return {row["name"]: titled(row) for row in conn.execute("SELECT name, title FROM parts WHERE project_id = ?", (project_id,))}
+
+
+def together(conn, part, run, **plans):
+    """`plans` are the ones already worked out, by their names in `Together`."""
+    plans = plans or {"cut": sheets_of(run), "beam": laser_of(run), "blade": cutter_of(conn, part["id"], run), "bit": cnc_of(run), "wires": wires_of(conn, part, run)}
+    names = names_in(conn, part["project_id"])
+    return Together(
+        run["id"], names.get(part["name"], part["name"]), run["glb"], names, json.loads(run["stats"] or "{}").get("hardware") or [],
+        (engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")), {"project_id": part["project_id"], "part_name": part["name"]}, **plans,
+    )
+
+
+def steps_pdf(steps, title, cut):
+    """The steps to print, after the cut list, because the cutting comes first."""
+    from . import document, instructions
+
+    body = document.pdf(instructions.drawn(steps, title))
+    return cutlist.before(cutlist.pdf(cut, title, "letter"), body) if cut else body
+
+
+def without_nurb(steps, boards):
+    """The steps for somebody who has the files and not nurb. What nurb does on the way by itself, like checking a wire on
+    the real board, isn't there, and the code goes on by hand."""
+    out, powered = [], False
+    for step in steps:
+        step, test = dict(step), (step.get("check") or {}).get("test")
+        if test and test != "unplug" or test == "unplug" and not powered:
+            continue
+        if step.get("code"):
+            step["on_paper"], powered = " ".join(_by_hand(board, len(boards) > 1) for board in boards), True
+        elif test == "unplug":
+            powered = False
+        elif "turn" in step:
+            step["on_paper"] = "This one takes nurb, which is free at nurb.app: open the project there and go to this step."
+        elif "watch" in step:
+            step["more"] = step["more"].replace(", so that nurb can show you what it does", "")
+        elif "try" in step:
+            step.pop("more", None)
+            step["on_paper"] = step["on_paper"].replace(" If it doesn’t, ask in the chat.", "")
+        out.append(step)
+    numbers = itertools.count(1)
+    return [{**step, "heading": str(next(numbers)) if step["heading"].isdigit() else step["heading"]} for step in out]
+
+
+def _saved(name, board, several):
+    """What a board's file is called beside the ones of the other boards: each has a code.py and a wiring.py of its own."""
+    return f"{name[:-3]}_{board['device']}.py" if several and name[:-3] in ("code", programs.WIRING) else name
+
+
+def _by_hand(board, several):
+    """How the code gets on a board without nurb, in a few sentences."""
+    kind, files = called(board["runs"]), [*board["files"], "code.py"]
+    renamed = [f"{_saved(name, board, several)} there {name}" for name in files if _saved(name, board, several) != name]
+    clock = " For the clock, also make a text file nurb_time.txt there with the time now, like 2027 01 31 18 05 00." if "clock.py" in files else ""
+    return (
+        f"Plug the {kind}{f' called {board['device']}' if several else ''} into your computer. If no drive called CIRCUITPY shows up, put CircuitPython on it first: circuitpython.org/board/{board['runs']}. "
+        f"Then copy {_and([_saved(name, board, several) for name in files])} onto that drive, {_saved('code.py', board, several)} last.{f' Call {_and(renamed)}.' if renamed else ''}{clock}"
+    )
+
+
+def prints_called(pieces, names):
+    """{(make, name): the piece with its `label`}: what the assembly steps call each printed piece. `names` is {name: title}."""
+    makes = {(p["make"], p["name"]): {**p, "label": names.get(p["name"], p["name"])} for p in pieces if "make" in p}
+    letter([makes[n] for n in sorted(makes)], lambda a, b: (a["make"], a["name"]) == (b["make"], b["name"]))
+    return makes
+
+
+# ---- all of them ----
+
+
+@dataclass
+class File:
+    path: str
+    kind: str
+    label: str
+    note: str
+    data: bytes = field(repr=False)
+    about: dict = field(default_factory=dict)  # `for`, `paper`, `unit`, `number` and `of`, `copies`, where they fit
+
+    def told(self):
+        return {"path": self.path, "kind": self.kind, "label": self.label, "note": self.note, **self.about, "bytes": len(self.data)}
+
+
+@dataclass
+class Design:
+    """One build and everything around it that a file is made from. `read` it under the store's lock, `make` without."""
+
+    part: dict
+    key: str
+    title: str
+    values: dict
+    stats: dict
+    names: dict
+    identity: tuple
+    plans: dict  # {"cut", "beam", "blade", "bit", "wires": the plan, None for nothing, False for a refusal}
+    order: tuple
+    together: Together
+    boards: list  # [{"device", "runs", "code", "files"}]
+    lost: list  # [(what, why)]
+    _steps: list = None
+
+    def steps(self):
+        """The steps as data, for the PDF and for every list that is read off them. Worked out once."""
+        if self._steps is None and self.together is not None and self.stats.get("assembles"):
+            self._steps = without_nurb(self.together.steps(), self.boards)
+        return self._steps or []
+
+
+CHANGED = "The design changed while its files were made. Try again."
+
+
+def _key(conn, part, values):
+    return engine_run._key_now(conn, part, values or None)
+
+
+def _reason(why):
+    return " ".join(str(why).split())
+
+
+def read(conn, part, run):
+    """What `make` needs of this build, or Refused when nothing can be made from it."""
+    if run is None or run["status"] != "ok" or run["glb"] is None:
+        raise Refused(failures.said(run["error"]) if run is not None and run["error"] else "This isn't built yet, so there are no files.")
+    if typed.not_saved(conn, part, run):
+        raise Refused("This has sizes that aren't saved. Save or undo them first.")
+    values, stats, have = json.loads(run["overrides"] or "{}"), json.loads(run["stats"] or "{}"), owned.read()
+    key = _key(conn, part, values)
+    if run["revision_id"] != part["current_revision_id"] or stats.get("_build_key", key) != key:
+        raise Refused("The design changed since it was built. Build it again first.")
+    lost, plans, order = [], {}, None
+
+    def tried(what, work):
+        try:
+            return work()
+        except Refused as why:
+            lost.append((what, _reason(why)))
+            return False
+
+    plans["cut"] = tried("Cut list", lambda: sheets_of(run, say=True, have=have))
+    plans["bit"] = tried("CNC files", lambda: cnc_of(run, say=True, have=have))
+    plans["beam"] = tried("Laser files", lambda: laser_of(run, say=True, have=have))
+    plans["blade"] = tried("Cutting files", lambda: cutter_of(conn, part["id"], run, say=True, have=have))
+    if _uses(run, "ordered"):
+        order = tried("Files for the cutting service", lambda: order_of(run, have=have)) or None
+    wires = tried("Wiring, code and steps", lambda: wires_of(conn, part, run))
+    plans["wires"] = wires or None
+    boards = _boards(conn, part, stats, wires, lost) if wires else []
+    return Design(
+        dict(part), key, titled(part), values, stats, names_in(conn, part["project_id"]), engine_run.part_identity(conn, part["id"]),
+        plans, order, None if wires is False else together(conn, part, run, **plans), boards, lost,
+    )
+
+
+def _boards(conn, part, stats, wires, lost):
+    """What goes on each board, or why it can't be handed out."""
+    out = []
+    code = circuit.code_of(conn, part["project_id"])
+    told = circuit.told(stats["_circuit"], code)
+    for row in told["programs"]:
+        if row.get("missing"):
+            lost.append(("Code", f"The program {row['code']} isn't written yet."))
+            continue
+        given = consent.bundle(conn, part["project_id"], row["code"], row["signals"])
+        if given["ask"] == "which":
+            lost.append(("Code", consent.WHICH.format(row["code"])))
+            continue
+        out.append({"device": row["device"], "runs": row["runs"], "code": row["code"], "files": given["files"]})
+    return out
+
+
+def unchanged(conn, design):
+    part = conn.execute("SELECT * FROM parts WHERE id = ?", (design.part["id"],)).fetchone()
+    return part is not None and _key(conn, part, design.values) == design.key
+
+
+def collect(conn, part, run):
+    """(files, [(what there is no file for, why)]) of one build. Called with the store's lock held, it lets go of it while it works."""
+    design = read(conn, part, run)
+    with engine_run.store_released():
+        files, lost = make(design)
+    if not unchanged(conn, design):
+        raise Refused(CHANGED)
+    return files, lost
+
+
+def make(design):
+    """The files of a design as `read` found it. Whatever fails is named, and the rest goes on."""
+    from . import raster
+
+    files, lost, taken = [], list(design.lost), set()
+
+    def add(called, end, kind, label, note, data, **about):
+        slug = _slug(called) or kind
+        if kind == "code":
+            path = f"code/{called}.py"
+            if path in taken:
+                return  # two boards share it, and it is one file
+        else:
+            path = f"files/{slug}.{end}"
+        n = 1
+        while path in taken:
+            path, n = f"files/{slug}-{n + 1}.{end}", n + 1
+        taken.add(path)
+        files.append(File(path, kind, label, note, data, {k: v for k, v in about.items() if v not in (None, [], ())}))
+
+    for what, work in (
+        ("Cut list", _cut_lists), ("CNC files", _cnc_files), ("Laser files", _laser_files), ("Cutting files", _cutter_files), ("Print files", _print_files),
+        ("Files for the cutting service", _order_files), ("Building steps", _steps), ("Code", _code),
+    ):
+        try:
+            work(design, add, lambda why, what=what: lost.append((what, _reason(why))))
+        except (ValueError, raster.Unrenderable) as why:
+            lost.append((what, _reason(why)))
+    return files, lost
+
+
+def _slug(text):
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:60].strip("-")
+
+
+def _and(words):
+    words = list(dict.fromkeys(words))
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+def _cap(text):
+    return text[:1].upper() + text[1:]
+
+
+def _an(text):
+    return f"{'an' if re.match(r'8|1[18](?![0-9])|[aeio]', text, re.I) else 'a'} {text}"
+
+
+def _thick(stock, unit):
+    """"3/4 in plywood, 0.719 in thick": a sheet is sold by one number and is another, and the joints are cut for that one."""
+    return stock["material"] if ordered.says(stock["material"], stock["thick"]) else f"{stock['material']}, {sheets.measured(stock['thick'], unit)} {unit} thick"
+
+
+def _cut_lists(design, add, lose):
+    plan = design.plans["cut"]
+    if not plan:
+        return
+    unit = plan["unit"]
+    blade = plan["blade_said"] or f"{sheets.measured(plan['blade'], unit)} {unit}"
+    note = " ".join([f"For {_an(stock['sheet_said'])} sheet of {_thick(stock, unit)}." for stock in plan["stocks"]] + [f"The saw blade cuts {blade} wide.", "Measure yours before you cut: the page says where."])
+    for paper, words in PAPERS.items():
+        add(f"cut list {paper}", "pdf", "cut-list", f"Cut list, {words}", note, cutlist.pdf(plan, design.title, paper), **{"for": [p["name"] for p in plan["panels"]]}, unit=unit, paper=paper)
+
+
+def _sheets(design, add, tool, plan, kind_of_sheet, says):
+    shown, many = tool.shown(plan), len(plan["sheets"])
+    for sheet, told in zip(plan["sheets"], shown["sheets"]):
+        n = sheet["number"]
+        names = {p["letter"]: p["name"] for p in shown["pieces"]}
+        label = f"{'CNC' if tool is cnc else 'Laser' if tool is laser else 'Cutting'} file, {sheet['material']}{f', {kind_of_sheet} {n} of {many}' if many > 1 else ''}"
+        where = f"{'cnc' if tool is cnc else 'laser' if tool is laser else 'cut'} {sheet['material']}{f' {kind_of_sheet} {n}' if many > 1 else ''}"
+        size = f"Opened in your program, all of it together is {told['selected']}. If not, set that size first."
+        add(where, "svg", "svg", label, " ".join([*says(sheet, told), size, *told["notes"]]), sheet["file"],
+            **{"for": list(dict.fromkeys(names[p["letter"]] for p in told["pieces"]))}, unit=plan["unit"], **({"number": n, "of": many} if many > 1 else {}))
+
+
+def _unknown(machine, what):
+    if machine["models"]:
+        raise Refused(f"nurb doesn't know which {what} this is for. Pick it in Make first.")
+
+
+def _laser_files(design, add, lose):
+    plan = design.plans["beam"]
+    if not plan:
+        return
+    unit, does = plan["unit"], {"engrave": "engrave the black shapes", "score": "score the blue lines", "inside": "cut the red lines", "outside": "cut the magenta lines last"}
+    _unknown(laser.shown(plan)["laser"], "laser")
+
+    def says(sheet, told):
+        stock = sheet["stock"]
+        yield f"For {_thick(stock, unit)}. {_cap(', '.join(does[c['kind']] for c in told['colors']))}."
+        kerf = f"The lines already allow for a cut {sheets.measured(stock['kerf'], unit)} {unit} wide, so turn off any kerf setting."
+        yield kerf + (" That width is a guess: cut one small joint in scrap first." if stock["kerf_guess"] else " Another laser cuts another width: cut one small joint in scrap first.") if plan["joined"] else kerf
+
+    _sheets(design, add, laser, plan, "sheet", says)
+
+
+def _cnc_files(design, add, lose):
+    plan = design.plans["bit"]
+    if not plan:
+        return
+    unit = plan["unit"]
+    shown = cnc.shown(plan)
+    _unknown(shown["machine"], "CNC router")
+
+    def says(sheet, told):
+        kinds = told["kinds"]
+        yield f"For {_thick(sheet['stock'], unit)} and {_an(shown['machine']['bit'])} {unit} bit."
+        does = [*([f"clear the gray pockets {told['deep']} deep"] if "pocket" in kinds else []), *(["drill the small holes"] if "drill" in kinds else []), *(["cut inside the lines of slots and holes"] if "inside" in kinds else []), "cut outside the outlines last"]
+        yield f"{_cap(', '.join(does))}. The lines are the finished edges, so let your program move the bit to the side."
+        if "inside" in kinds:
+            yield "The corners of joints are cleared for that bit. A wider one doesn't fit into them."
+
+    _sheets(design, add, cnc, plan, "sheet", says)
+
+
+def _cutter_files(design, add, lose):
+    plan = design.plans["blade"]
+    if not plan:
+        return
+    shown = cutter.shown(plan)
+    _unknown(shown["machine"], "cutting machine")
+
+    def says(sheet, told):
+        yield f"For {sheet['material']} on {_an(shown['machine']['mat'])} mat."
+        if sheet["mirrored"]:
+            yield "Turn Mirror on before you cut: this file isn't mirrored yet, and without it everything comes out backward."
+        else:
+            yield "Leave Mirror off."
+        if told["folds"]:
+            yield "Set the fold lines to score, and attach them to the outline."
+
+    _sheets(design, add, cutter, plan, "mat", says)
+
+
+def _print_files(design, add, lose):
+    if making.nothing_printed(design.stats):
+        return
+    made = engine_run.print_geometry(design.identity, overrides=design.values or None, want="files")
+    if not made["pieces"]:
+        return
+    pieces, called_ = made["pieces"], prints_called(made["pieces"], {**design.names, design.part["name"]: design.title})
+    alone = len(pieces) == 1
+    name = lambda i: called_[pieces[i]["make"], pieces[i]["name"]]["label"] if "make" in pieces[i] else pieces[i]["piece"] or f"Piece {i + 1}"  # noqa: E731
+    bed = " × ".join(f"{v:g}" for v in made["bed"][:2])
+    asks = [line.split(" Check the pause")[0].rstrip(".") + "." for line in design.stats.get("print_settings") or () if not line.startswith("Pause at")]
+
+    def says(some, pauses=()):
+        if plastics := [pieces[i]["material"].upper() for i in some if pieces[i]["material"]]:
+            yield f"For {_and(plastics)}."
+        if held := [name(i) for i in some if pieces[i]["supports"]]:
+            yield "Turn on supports." if len(some) == len(held) else f"Turn on supports for {_and(held)}."
+        if pauses:
+            yield f"Pause at {_and([f'{at:g} mm' for at in pauses])} to put in the hardware."
+        yield from asks
+
+    many = len(made["plates"])
+    for n, plate in enumerate(made["plates"], 1):
+        label = "Print file" + (f", plate {n} of {many}" if many > 1 else "")
+        on = plate["pieces"]
+        if plate["3mf"] is None:
+            lose(f"{_and([name(i) for i in on])} doesn't fit on a {bed} mm bed.")
+            continue
+        note = [f"Laid out for a bed of {bed} mm. Open it in your slicer and pick your own printer.", *says(on, plate["pauses"])]
+        if len(plate["colors"]) > 1:
+            note.append(f"It has {len(plate['colors'])} colors, so give each one its filament.")
+        if plate["nozzle"] and len({p["nozzle"] for p in made["plates"]}) > 1:
+            note.append(f"This plate is for a {plate['nozzle']} mm nozzle.")
+        add("print" + (f" plate {n}" if many > 1 else ""), "3mf", "3mf", label, " ".join(note), plate["3mf"], **{"for": list(dict.fromkeys(name(i) for i in on))}, unit="mm", **({"number": n, "of": many} if many > 1 else {}))
+    for solid in made["solids"]:
+        i, count = solid["piece"], solid["count"]
+        note = ["In mm, lying the way it prints best.", *([f"Print {count} of them."] if count > 1 else []), *says([i])]
+        add(name(i), "stl", "stl", design.title if alone else name(i), " ".join(note), solid["stl"], **{"for": [name(i)]}, unit="mm", copies=count)
+
+
+def _order_files(design, add, lose):
+    if not design.order:
+        return
+    unit, rows = design.order
+    for row in (row for row in rows if "refused" in row):
+        lose(f"{row['name']}: {row['refused']}")
+    if not (good := [row for row in rows if "refused" not in row]):
+        return
+    for row in good:
+        count = len(row["pieces"])
+        note = f"To upload to a service that cuts metal, plastic or wood. {_cap(ordered.line(row, unit).split('. Seen from')[0])}. The file is in {'inches' if unit == 'in' else 'mm'}. Order {count}."
+        add(row["name"], "dxf", "dxf", row["name"], " ".join([note, *ordered._notes(row, unit)]), row["file"], **{"for": [row["name"]]}, unit=unit, copies=count)
+    for paper, words in PAPERS.items():
+        body, names, left = all_on_paper(good, design.title, unit, paper)
+        add(f"true size {paper}", "pdf", "true-size", f"True size, {words}", "Print it at 100% and lay it on the real thing before you order.", body, **{"for": names}, paper=paper)
+    for why in left:
+        lose(why)
+
+
+def _steps(design, add, lose):
+    if not (steps := design.steps()):
+        return
+    add("building steps", "pdf", "steps", "Building steps", "Every step with a picture, and what it takes.", steps_pdf(steps, design.title, None), paper="letter")
+
+
+STARTER = "# Starts {0}.py, which is the program.\nimport {0}\n"
+
+
+def _code(design, add, lose):
+    several = len(design.boards) > 1
+    for board in design.boards:
+        kind = called(board["runs"])
+        files = {"code.py": STARTER.format(board["code"]), **board["files"]}
+        note = f"For the {kind}{f' called {board['device']}' if several else ''}, with CircuitPython on it. Copy {_and(files)} onto its drive CIRCUITPY, code.py last."
+        if "clock.py" in files:
+            note += " Also make a text file nurb_time.txt there with the time now, like 2027 01 31 18 05 00, which sets the clock."
+        for name, text in files.items():
+            says = {"code.py": "The board starts with this one.", f"{programs.WIRING}.py": "Which pin each wire goes to."}.get(name, "The program." if name == f"{board['code']}.py" else "A piece of the program.")
+            if (saved := _saved(name, board, several)) != name:
+                says += f" On the board it is called {name}."
+            add(saved[:-3], "py", "code", saved, f"{says} {note}", text.encode(), **{"for": [board["device"]]})

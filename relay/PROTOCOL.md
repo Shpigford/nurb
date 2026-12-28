@@ -49,7 +49,7 @@ Text frames are between one side and the relay. They never carry anything betwee
 ```
 computer -> relay   {"t":"phones","allow":[{"join":"<hex H(joinToken)>","ttl":300,"find":"<find>","key":"<b64 hostKey.public>"}]}
                     {"t":"drop","conn":N}
-                    {"t":"push","id":N,"token":"<hex>","env":"production|sandbox","kind":"…","ref":"<32 hex>"}
+                    {"t":"push","id":N,"token":"<hex>","env":"production|sandbox|android","kind":"…","ref":"<32 hex>"}
                     {"t":"senders","id":N,"things":[…]}      only when `phones` said `things`, see below
                     {"t":"test","id":N,"thing":"<32 hex>"}
 relay -> computer   {"t":"phones","push":["production"]}   the list is in force
@@ -61,7 +61,7 @@ relay -> phone      {"t":"host","up":true}
 
 `phones` replaces the whole list and closes sockets that are no longer on it, so a phone removed while the computer was offline is gone on the next connect. `ttl` is seconds, at most 600, and `null` for a paired phone. `find` and `key` come only with a code, and let `GET /v1/code` answer until `ttl` runs out. A code is shown only after the relay has answered the list that carries it.
 
-`push` in the answer says which kinds of app this relay can send an alert to, and is empty when it has no key from Apple. Alerts have a section of their own below.
+`push` in the answer says which kinds of app this relay can send an alert to, and is empty when it has no key from Apple. `android: true` beside it says the same for Android and Google's key. It is not in the list, because an older computer hands the list on to a phone and then refuses an Android token. Only then may a `push` have `env` `android`. Alerts have a section of their own below.
 
 Binary frames are encrypted, and the relay only adds or removes the number it gave the phone's connection.
 
@@ -106,7 +106,7 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | Operation | Arguments | Answer |
 |---|---|---|
 | `pair` | `proof`, `name`, and `kind` set to `computer` when another computer pairs | `name` of the computer, and `computer: true` when accepted as a computer. Uses up the code |
-| `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops`, `agent`, `working`, and in `alerts` the kinds of app an alert can reach |
+| `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops`, `agent`, `working`, and in `alerts` the kinds of app an alert can reach, `production`, `sandbox` and `android` |
 | `printers.list` | none | `printers`, each with `id`, `name` and nullable `status` containing `state`, `percent` and `minutes_left`. Read again on library changes. Never cached offline. |
 | `library.list` | none | `parts`, each with `id`, `name`, `slug`, `project`, `assembly`, `state`, `verdict`, `checks`, `size_mm`, `built_at`, `revision`, `mixed`, true when some of it is cut, ordered or bought instead of printed, so it is ready to make and not ready to print, the blobs `glb`, `picture`, `picture_dark`, and `link` with the `url` of its public page and whether that is `current`, or null |
 | `part.get` | `part` | the same fields, `findings` with `severity`, `label`, `message`, `hardware` with `kind`, `name`, `count` and, for an embedded magnet, a `note` saying where to pause the print, for the hardware to buy, and in the same list each piece that isn't printed, with `kind` `sheet`, `ordered`, `bought` or `loose` and a `note` saying what it is cut from or ordered in and its size (a panel to cut has one only when nurb has a checked cut plan), `print_settings`, the lines saying what the part asks of the slicer, `next_steps`, up to three things to do next with an `id`, a `label` and, for a request to send to the chat, the words in `say` (a part with pieces that aren't printed has no print file when neither `print_file` nor `fix` is among them), and `slicer`, the app it opens in on the computer, or null |
@@ -117,6 +117,8 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `part.unlink` | `part` | empty, once the page is gone |
 | `blob.get` | `blob`, `offset` | one `0x02` piece |
 | `alerts.set` | `token`, `env` | empty. Where alerts for this phone go, or nowhere without a token |
+| `things.list` | none | `things`, each with `thing`, `list`, `name`, `called` and `says`, see below. Read again on library changes |
+| `things.answer` | `thing`, `list`, `yes` | empty. What the person said, once the relay has it |
 | `unpair` | none | empty, then the computer forgets the phone |
 | `chat.open` | `chat`, `part` | the conversation now, and a `chat` event each time it moves on, until another is opened. One replaced before its answer is refused with `closed` |
 | `chat.close` | none | empty |
@@ -230,7 +232,16 @@ A test message goes out when the computer asks with `test`. It comes only when t
 
 `list` here is the one phones are asked about. The program on the board carries its own, so in the time between a new program, the relay and a new yes, a phone never reads a number off the wrong one.
 
-**The phone** gets the thing's name and all its sentences from the computer, encrypted as everything else. It shows them and asks. Only then it tells the relay, itself:
+**The phone** gets the thing's name and all its sentences from the computer, encrypted as everything else:
+
+```
+things.list     {"things":[{"thing":"<32 hex>","list":"<32 hex>","name":"Freezer alarm","called":"the freezer alarm",
+                            "says":["The freezer is getting warm.","The freezer is cold again."]}]}
+```
+
+`says` is in the order of the numbers, so number 1 is the first. `name` stands alone, as over an alert, and `called` stands inside a sentence of the phone's, like "May the freezer alarm send you messages?". They come from the project, which can be somebody else's: a phone shows all of it as plain text, cuts a name at 40 characters and a sentence at 120, and makes no link of anything in it. The computer lists a thing only when the relay answered 200 for exactly that `list`.
+
+A phone asks about each `list` it has no answer for, once, and shows every sentence before it asks. "Not now" is an answer. It keeps what it said yes to, with the name and the sentences as they were shown, because an alert is read from that with no computer in reach. A yes goes to the relay first, from the phone itself, and then to the computer with `things.answer`, which can only wait for it and never give it:
 
 ```
 PUT /v1/follow      Authorization: Bearer <joinToken>    X-Nurb-Room: <hex room>

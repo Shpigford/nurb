@@ -201,10 +201,15 @@ def _parts_text(names):
 
     known = parts()
     wanted = list(dict.fromkeys(name.strip() for name in names.split(",") if name.strip()))
-    if not wanted or (lost := [name for name in wanted if name not in known]):
+    # Every board of the book has a page too, by its id or by what somebody calls it.
+    boards = {name: page for name in wanted if name not in known and (page := known_parts.board_page(name))}
+    if not wanted or (lost := [name for name in wanted if name not in known and name not in boards]):
         raise LookupError(f"There is no page for {', '.join(lost) if wanted else 'that'}. The parts are: {', '.join(known)}.")
     pages = []
     for name in wanted:
+        if name in boards:
+            pages.append(boards[name])
+            continue
         body = known[name][1]
         sizes = [known_parts.measures(one) for one in dict.fromkeys(re.findall(r'known\("(\w+)"', body)) if one == name or one not in known]
         pages += [body, *filter(None, sizes)]

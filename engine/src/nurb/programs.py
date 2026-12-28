@@ -344,9 +344,10 @@ def check(name, code, signals=None, board=None):
     `code` is {name: source}, all of the project's. `signals` is {signal: pin} as the wires of the board it
     runs on say it, and None while no design runs it on one: then there is nothing to hold it against. `board` is
     the kind of that board, as `runs` says it: boards differ in what their watchdog can do."""
-    from .board_finding import BOARDS, called
+    from . import board_book
+    from .board_finding import called
 
-    kind = BOARDS.get(board, {})
+    kind, absent = board_book.BOARDS.get(board, {}), board_book.lacks(board)
     can, most = kind.get("watchdog"), kind.get("dog_most")
     found, used, every, own = [], set(), False, set()
 
@@ -370,6 +371,8 @@ def check(name, code, signals=None, board=None):
         brings = {name.split(".")[0] for name in imports(code[one])}
         for lacks in sorted(brings - BUILT_IN - NETWORK - set(code)):
             say("fail", "not_on_board", f"{one}.py imports {lacks}. That isn't built into a board, nurb puts no libraries on one, and the project has no program called that.")
+        for lacks in sorted((brings & BUILT_IN & absent) - NETWORK - set(code)):
+            say("fail", "not_on_board", f"{one}.py imports {lacks}, and the CircuitPython of a {called(board)} has no {lacks}. Do it without.")
         if brings & USB:
             say("fail", "acts_as_keyboard", f"{one}.py lets the board act as a keyboard or another USB device. That needs the person's yes.")
         if line := password_in(code[one]):

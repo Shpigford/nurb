@@ -117,9 +117,9 @@ it("says there are things only when they are on, and keeps nothing while they ar
   const at = await computer();
   const who = phone();
   const { board, entry } = await freezer();
-  expect(await allow(at, who.join)).toEqual({ t: "phones", push: ["sandbox"], printAlerts: true, things: true });
+  expect(await allow(at, who.join)).toEqual({ t: "phones", push: ["sandbox"], printAlerts: true, android: true, things: true });
   (vars as { THINGS: string }).THINGS = "off";
-  expect(await allow(at, who.join)).toEqual({ t: "phones", push: ["sandbox"], printAlerts: true });
+  expect(await allow(at, who.join)).toEqual({ t: "phones", push: ["sandbox"], printAlerts: true, android: true });
   expect(await at.ask({ t: "senders", id: 4, things: [entry] })).toEqual({ t: "senders", id: 4, status: 503 });
   expect((await follow(at.room, who, entry)).status).toBe(503);
   expect((await speak(at.room, board)).status).toBe(503);
@@ -571,4 +571,41 @@ it("lets a phone say no with the whole relay off", async () => {
     (vars as { RELAY: string }).RELAY = "on";
   }
   expect(await (await speak(at.room, board)).json()).toMatchObject({ phones: 0 });
+});
+
+it("reaches an Android phone through Google, with numbers and no words", async () => {
+  const at = await computer();
+  const who = { ...phone(), token: "cXz5b0kMTe6-_x9aQkS0Wd" };
+  const { board, entry } = await freezer();
+  // Without Google's key nothing says a word about it, and a yes for it isn't taken.
+  const key = vars.FCM_KEY;
+  (vars as { FCM_KEY?: string }).FCM_KEY = undefined;
+  expect(await allow(at, who.join)).not.toHaveProperty("android");
+  await at.ask({ t: "senders", id: 1, things: [entry] });
+  expect((await follow(at.room, who, entry, { env: "android" })).status).toBe(501);
+  (vars as { FCM_KEY?: string }).FCM_KEY = key;
+  expect(await allow(at, who.join)).toMatchObject({ push: ["sandbox"], android: true });
+  expect((await follow(at.room, who, entry, { env: "android", token: "a/b" })).status).toBe(400);
+  expect((await follow(at.room, who, entry)).status).toBe(400); // not an address of Apple's
+  expect((await follow(at.room, who, entry, { env: "android" })).status).toBe(204);
+  const asked: { url: string; init: RequestInit }[] = [];
+  let answer = () => Response.json({});
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (String(url).endsWith("/token")) return Response.json({ access_token: "a pass", expires_in: 3599 });
+    asked.push({ url, init });
+    return answer();
+  });
+  await speak(at.room, board, { say: 2 });
+  await vi.waitFor(() => expect(asked).toHaveLength(1));
+  expect(asked[0].url).toBe("https://fcm.googleapis.com/v1/projects/nurb-test/messages:send");
+  expect(new Headers(asked[0].init.headers).get("authorization")).toBe("Bearer a pass");
+  const { message } = JSON.parse(asked[0].init.body as string);
+  expect(message).toEqual({
+    fid: who.token,
+    data: { kind: "thing_says", thing: entry.thing, list: LIST, say: "2", at: expect.stringMatching(/^\d{10}$/) },
+    android: { priority: "HIGH", ttl: expect.stringMatching(/^3(600|59\d)s$/) },
+  });
+  answer = () => new Response('{"error":{"code":404,"details":[{"errorCode": "UNREGISTERED"}]}}', { status: 404 });
+  await speak(at.room, board, { say: 3 });
+  await vi.waitFor(async () => expect(await (await speak(at.room, board)).json()).toMatchObject({ phones: 0 }));
 });

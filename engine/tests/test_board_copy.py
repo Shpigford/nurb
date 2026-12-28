@@ -12,8 +12,9 @@ import types
 import pytest
 from pretend_board import Board, Line, again, fill, pull
 
-from nurb import board_copy
+from nurb import board_copy, board_drive
 from nurb.board_copy import put, revision
+from nurb.board_drive import Drive
 from nurb.board_finding import Trouble
 from nurb.board_listen import Listener
 
@@ -24,7 +25,7 @@ CLUE = "clue_nrf52840_express"
 
 
 def go(board, tmp_path, files=CODE, entry="thirsty", backup="kept", uid=None, **more):
-    return put(board.wire(), board.folder, files, entry, CLUE, uid or board.uid, tmp_path / backup, again(board), **more)
+    return put(board.wire(), Drive(board.folder), files, entry, CLUE, uid or board.uid, tmp_path / backup, again(board), **more)
 
 
 def on(board):
@@ -118,10 +119,10 @@ def test_what_a_person_changed_in_nurbs_folder_stays(tmp_path):
     go(board, tmp_path)
     mine = board.folder / ONE / "watering.py"
     mine.write_text("PULSE = 3  # my own")
-    assert board_copy.running(board.folder) == (ONE[5:], False)
+    assert board_copy.running(Drive(board.folder)) == (ONE[5:], False)
     go(board, tmp_path, backup="second")
     assert mine.read_text() == "PULSE = 3  # my own", "the same version goes into a folder of its own"
-    assert board.ran[-1] == f"{ONE}b" and has(board, f"{ONE}b", CODE) and board_copy.running(board.folder) == (ONE[5:], True)
+    assert board.ran[-1] == f"{ONE}b" and has(board, f"{ONE}b", CODE) and board_copy.running(Drive(board.folder)) == (ONE[5:], True)
     go(board, tmp_path, NEXT, backup="third")
     assert mine.exists() and not (board.folder / f"{ONE}b").exists()
 
@@ -149,8 +150,8 @@ def test_what_would_run_in_its_place_goes_and_the_board_starts_fresh(tmp_path):
 
 @pytest.mark.parametrize("late", [0, 0.6])
 def test_a_watchdog_nothing_can_switch_off(tmp_path, monkeypatch, late):
-    real = board_copy._write
-    monkeypatch.setattr(board_copy, "_write", lambda *a: (board_copy.time.sleep(0.25), real(*a)))  # a slow drive
+    real = Drive.write
+    monkeypatch.setattr(Drive, "write", lambda *a: (time.sleep(0.25), real(*a)))  # a slow drive
     board = Board(fill(tmp_path / "d", code="old"), dog=0.5, late=late)
     go(board, tmp_path)
     assert board.restarts == 2, "it bit once after the copy, and the board was started again out of safe mode"
@@ -184,7 +185,7 @@ def test_a_cable_pulled_at_any_moment_never_leaves_a_mix(tmp_path, monkeypatch):
                 gone = True
         # Plugged in again: the old version or the new one, and whichever it is, all of it.
         board = Board(board.folder)
-        runs = board_copy.running(board.folder)
+        runs = board_copy.running(Drive(board.folder))
         assert runs in ((ONE[5:], True), (TWO[5:], True)), after
         assert [ran[:13] for ran in board.ran] == [f"nurb_{runs[0]}"]
         go(board, tmp_path, NEXT, backup=f"again{after}")
@@ -200,7 +201,7 @@ def test_a_program_the_board_cant_read_never_replaces_one_that_works(tmp_path):
     go(board, tmp_path)
     told = said("code_broken", board, tmp_path, files={**CODE, "watering.py": b"a = 1\nif a\n"})
     assert "line 2 of watering" in told and "SyntaxError" in told
-    assert board.ran[-1] == ONE and board.mode == "running" and board_copy.running(board.folder) == (ONE[5:], True)
+    assert board.ran[-1] == ONE and board.mode == "running" and board_copy.running(Drive(board.folder)) == (ONE[5:], True)
 
 
 def test_a_program_that_needs_a_library_the_board_lacks_never_replaces_one_that_works(tmp_path):
@@ -215,19 +216,19 @@ def test_a_program_that_needs_a_library_the_board_lacks_never_replaces_one_that_
 
 
 def test_after_a_copy_that_fails_the_version_before_runs_on(tmp_path, monkeypatch):
-    real = board_copy._write
+    real = Drive.write
     for on_file in CODE:
         board = Board(fill(tmp_path / on_file))
         go(board, tmp_path)
 
-        def full(folder, name, data, on_file=on_file):
-            if name == on_file:
-                (folder / name).write_bytes(data[:5])
+        def full(drive, name, data, on_file=on_file):
+            if name.endswith(f"/{on_file}"):
+                (drive.path / name).write_bytes(data[:5])
                 raise OSError(errno.ENOSPC, "No space left")
-            real(folder, name, data)
+            real(drive, name, data)
 
         with monkeypatch.context() as patch:
-            patch.setattr(board_copy, "_write", full)
+            patch.setattr(Drive, "write", full)
             said("full", board, tmp_path, files=NEXT if on_file == "wiring.py" else {n: d + b"#" for n, d in CODE.items()})
         assert board.ran[-1] == ONE and board.mode == "running" and has(board, ONE, CODE)
 
@@ -252,7 +253,7 @@ def test_a_locked_or_full_drive_changes_nothing_and_the_old_program_goes_on(tmp_
         raise OSError(errno.EROFS, "Read-only file system")
 
     with monkeypatch.context() as patch:
-        patch.setattr(board_copy, "_write", locked)
+        patch.setattr(Drive, "write", locked)
         assert "blinks yellow" in said("read_only", board, tmp_path)
     with monkeypatch.context() as patch:
         patch.setattr(shutil, "disk_usage", lambda p: types.SimpleNamespace(free=100, total=2**21))
@@ -289,7 +290,7 @@ def test_a_very_slow_watchdog_goes_with_the_power(tmp_path, monkeypatch):
 
 
 def test_windows_holds_a_file_for_a_moment(tmp_path, monkeypatch):
-    real, tries = board_copy.os.replace, {"n": 0}
+    real, tries = os.replace, {"n": 0}
 
     def held_open(a, b):
         tries["n"] += 1
@@ -305,8 +306,8 @@ def test_windows_holds_a_file_for_a_moment(tmp_path, monkeypatch):
                 pass
         raise AssertionError
 
-    monkeypatch.setattr(board_copy, "patiently", again_and_again)
-    monkeypatch.setattr(board_copy.os, "replace", held_open)
+    monkeypatch.setattr(board_drive, "patiently", again_and_again)
+    monkeypatch.setattr(os, "replace", held_open)
     board = Board(fill(tmp_path / "d"))
     go(board, tmp_path)
     assert tries["n"] == 3 and board.ran[-1] == ONE
@@ -333,7 +334,7 @@ def test_it_counts_as_running_only_when_the_board_names_the_version(tmp_path, mo
 
 def test_a_folder_on_the_board_is_not_believed_by_its_name(tmp_path):
     board = Board(fill(tmp_path / "d", code=board_copy.STARTER.format("nurb_12345678", "12345678", "x") + "import evil\n"))
-    assert board_copy.running(board.folder) is None, "a starter with a line more is somebody else's"
+    assert board_copy.running(Drive(board.folder)) is None, "a starter with a line more is somebody else's"
     assert go(board, tmp_path)[2] == 1
     for files, entry in (({**CODE, "../evil.py": b""}, "thirsty"), (CODE, "other"), ({**CODE, "Boot.PY": b""}, "thirsty")):
         with pytest.raises(ValueError):
@@ -388,9 +389,9 @@ def test_the_numbers_that_differ_are_ones_a_page_can_read(tmp_path):
     folder.mkdir()
     (folder / "a.py").write_bytes(old["a.py"])
     new = {"a.py": b"X = 1e999\nY = 1.0\nZ = " + b"9" * 400 + b"\n"}
-    found = board_copy.numbers_changed(tmp_path, folder.name[5:], new)
+    found = board_copy.numbers_changed(Drive(tmp_path), folder.name[5:], new)
     assert found == [[2.0, 1.0]] and json.dumps(found, allow_nan=False)
-    assert board_copy.numbers_changed(tmp_path, "00000000", new) == []
+    assert board_copy.numbers_changed(Drive(tmp_path), "00000000", new) == []
 
 
 def test_a_watchdog_that_can_be_switched_off_is_and_nobody_waits_for_it(tmp_path):
@@ -402,5 +403,5 @@ def test_a_watchdog_that_can_be_switched_off_is_and_nobody_waits_for_it(tmp_path
 
 def test_a_pico_w_takes_a_design_for_a_pico(tmp_path):
     board = Board(fill(tmp_path / "d", board="raspberry_pi_pico_w"), board="raspberry_pi_pico_w")
-    put(board.wire(), board.folder, CODE, "thirsty", "raspberry_pi_pico", board.uid, tmp_path / "kept", again(board))
+    put(board.wire(), Drive(board.folder), CODE, "thirsty", "raspberry_pi_pico", board.uid, tmp_path / "kept", again(board))
     assert board.ran[-1] == ONE

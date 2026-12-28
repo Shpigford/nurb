@@ -117,9 +117,14 @@ def param_docs(fn, params):
     what a Google-style Args section already writes; a deeper-indented line continues
     the one above it, and a name the signature does not declare is ordinary prose.
     """
+    return docs_in(inspect.getdoc(fn) or "", params)
+
+
+def docs_in(text, params):
+    """The same, from a docstring that `inspect.cleandoc` has tidied."""
     docs = {}
     current, indent = None, 0
-    for line in (inspect.getdoc(fn) or "").splitlines():
+    for line in text.splitlines():
         m = re.match(r"(\s*)([A-Za-z_]\w*)\s*(?:\([^)]*\))?:\s+(\S.*)", line)
         if m and m.group(2) in params:
             current, indent = m.group(2), len(m.group(1))

@@ -10,7 +10,7 @@ const notify = (update) => send({ method: "session/update", params: { sessionId,
 let model = "other";
 let mode = "edit";
 if (scenario === "grok") {
-  assert.deepEqual(process.argv.slice(4), ["--tools", "", "--no-memory", "--disable-web-search", "--permission-mode", "plan"]);
+  assert.deepEqual(process.argv.slice(4), ["--deny", "*", "--no-memory", "--disable-web-search", "--permission-mode", "plan"]);
   mode = "launch";
 }
 if (scenario === "antigravity") assert.deepEqual(process.argv.slice(4), ["--sandbox", "--include-default-customizations=false"]);
