@@ -1,10 +1,17 @@
 name: keychain
 
 # Keeps a secret in a real macOS keychain, the way the released app does. A debug build uses a file, so no other check goes
-# there. It builds the desktop core on a Mac, so it runs only when what it is about changes, and by hand.
+# there. It builds the desktop core on a Mac, so it runs only when what it is about changes: on main, and on a pull request
+# with the label full-round.
 on:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/src-tauri/src/phone/book.rs"
+      - "desktop/src-tauri/src/people.rs"
+      - ".github/workflows/keychain.yml"
   pull_request:
-    types: [opened, reopened, synchronize, closed]
+    types: [opened, reopened, synchronize, labeled, closed]
     paths:
       - "desktop/src-tauri/src/phone/book.rs"
       - "desktop/src-tauri/src/people.rs"
@@ -17,13 +24,13 @@ permissions:
 # Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the
 # ref of a merged pull request is main.
 concurrency:
-  group: keychain-${{ github.event.pull_request.number || github.ref }}
+  group: keychain-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   mac:
     if: github.event.action != 'closed'
-    runs-on: macos-15
+    runs-on: macos-26  # the SDK that dictation is built with
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
