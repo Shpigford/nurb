@@ -106,7 +106,7 @@ def board(folder, known, modules):
         install = "uf2" if loader and flash and flash >= 8 else "esp"
     else:
         install = "uf2" if port.name == "raspberrypi" or loader and "uf2" in told.get("CIRCUITPY_BUILD_EXTENSIONS", "") else "none"
-    has = [m for m in modules if m in ALWAYS or told.get(f"CIRCUITPY_{SWITCH.get(m, m.lstrip('_').upper())}") == "1"]
+    has = [m for m in modules if m in ALWAYS or told.get(f"CIRCUITPY_{SWITCH.get(m, m.strip('_').upper())}") == "1"]
     maker = told.get("USB_MANUFACTURER", "").strip('"')
     return {
         "name": CALLED.get(kind) or (name[1].strip() if name else kind), **({"maker": maker} if maker else {}), "chip": chip, "install": install, "carry": "drive" if drive else "serial",
