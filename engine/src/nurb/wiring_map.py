@@ -22,6 +22,7 @@ APART = 2.54
 STRAIGHT = 7.0, 3.0  # how far a wire goes straight on from its own end, and to the other one
 CROSS, NEAR, TURN, OVER, READ, HIDES = 14, 40, 9, 5, 45, 240  # what a wire pays for in its search, against 1 for each step
 CLOSE = 10.0  # mm round a pin that its close-up shows
+REACH = 27.0  # mm: a part's own cable with its plug, when another cable goes on from there
 WIDE = 175.0  # mm: a line of parts on one cable after the other that gets longer than this goes back under itself
 
 
@@ -31,6 +32,7 @@ class Place:
     def __init__(self, called, device, wired=()):
         self.called, self.device, self.wired, self.face = called, device, wired, part_face.of(device, wired)
         self.turn, self.x, self.y, self.base = 0, 0.0, 0.0, 0.0
+        self.reach = 0.0  # how long its own cable is drawn, with the plug at its end, for a cable that goes on from there
         self.screwed = False  # its gold edge is screwed onto posts, so a wire goes under a screw there
 
     def out(self, x, y):
@@ -50,7 +52,7 @@ class Place:
         for p, kind in self.face.ends.items():
             if kind in OWN:
                 (x, y), (ox, oy) = self.face.pins[p], self.face.outs[p]
-                far = {"lead": LEAD + 11, "cable": 14, "socket": 13}[kind]
+                far = {"lead": LEAD + 11, "cable": max(14, self.reach), "socket": 13}[kind]
                 pts.append((x + ox * far, y + oy * far))
         xs, ys = zip(*(self.out(*p) for p in pts))
         return min(xs), min(ys), max(xs), max(ys)
@@ -84,8 +86,12 @@ class Place:
             return x + lx * 2.95 + ox * 3.6, y + ly * 2.95 + oy * 3.6
         if kind == "lead":
             pins = self.beside(pin)
-            o = (pins.index(pin) - (len(pins) - 1) / 2) * 1.1
+            o = (pins.index(pin) - (len(pins) - 1) / 2) * (1.7 if self.face.around == "none" else 1.1)
             return x + ox * LEAD - oy * o, y + oy * LEAD + ox * o
+        if kind == "cable" and self.reach:
+            pins = self.beside(pin)
+            o = (pins.index(pin) - (len(pins) - 1) / 2) * 2.54
+            return x + ox * self.reach - oy * o, y + oy * self.reach + ox * o
         return x, y
 
     def height(self, pin):
@@ -195,6 +201,8 @@ class Map:
         (a, _), (b, _) = ends[0]
         for i, (plug, into) in enumerate(((a, b), (b, a))):
             if a != b and all(kind[i] == "mate" and kind[1 - i] != "mate" for kind in kinds) and plug not in self._under(into) and plug not in dict(self.stacked.values()):
+                if all(kind[1 - i] == "cable" for kind in kinds):
+                    self.places[into].reach = REACH  # the two meet at the end of its own cable, and never at the thing itself
                 self.stacked[n] = self.docked[n] = plug, into  # the plug of a cable: it lies where it belongs, and its wires come out there
                 return
         if join["kind"] == "plug":
@@ -223,6 +231,11 @@ class Map:
             color = join.get("color") or own or ("black" if "ground" in does else "red" if does & {"supply", "need"} else next(spare))
             out.append(Wire(n, tail, head, [color], [(tail, head)]))
         self.wires[n] = out
+
+    def color(self, called, pin):
+        """The color of the wire that comes out of a part there."""
+        found = next((w.colors[0] for ws in self.wires.values() for w in ws if not w.flat and (called, pin) in (w.tail, w.head)), None)
+        return found or part_face.color_in(self.named(called, pin)) or "gray"
 
     def named(self, called, pin):
         """The design's name of a pin: a second socket has the same names as the first."""

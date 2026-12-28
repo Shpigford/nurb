@@ -410,9 +410,16 @@ def _end(said, end):
             raise ValueError(f"{piece.label} has no device called {called!r}. Name one of {', '.join(devices)} and its pin, like \"{next(iter(devices))}.{next(iter(devices[next(iter(devices))]['pins']))}\"")
     if called not in devices:
         raise ValueError(f"{getattr(piece, 'label', '') or 'this piece'!r} has no pins. A wire goes to what device() returned")
+    pin = devices[called].get("once", {}).get(pin, pin)
     if pin not in devices[called]["pins"]:
         raise ValueError(f"{devices[called]['name']} has no pin {pin!r}. It has {', '.join(devices[called]['pins'])}")
     return (nest, called), pin
+
+
+def _once(piece, pin):
+    """What a pin is called now that had this name in an older nurb, or None."""
+    _, said = _said("wire()")
+    return said.devices.get(getattr(piece, "_nurb_called", None), {}).get("once", {}).get(pin)
 
 
 def _join(who, kind, pairs, through, **more):
@@ -427,6 +434,8 @@ def _join(who, kind, pairs, through, **more):
         if len(named) < len(more["signals"]):
             raise ValueError(f"{who}: two things in this smaller assembly have a pin of the same name. Write one plug() for each")
         more["signals"] = named
+    if more.get("signals"):
+        more["signals"] = {_end(said, (pairs[0][0][0], p))[1]: name for p, name in more["signals"].items()} if getattr(pairs[0][0][0], "_nurb_nest", None) is None else more["signals"]
     said.joins.append(({"kind": kind, **{k: v for k, v in more.items() if v is not None}}, [(_end(said, a), _end(said, b)) for a, b in pairs], through))
 
 
@@ -441,6 +450,8 @@ def wire(a, b, color, signal=None, how=None, through=None):
     """
     if not isinstance(color, str) or not color.strip():
         raise ValueError('wire() needs the color of the wire, like "red"')
+    # A wire that belongs to the part has the color it has there, whatever an older nurb called it.
+    color = next((new for piece, pin in (a, b) if isinstance(pin, str) and (new := _once(piece, pin)) and pin == color.strip()), color)
     _join("wire()", "wire", [(a, b)], through, color=color.strip(), signal=None if signal is None else _word(signal, "signal"), how=how)
 
 

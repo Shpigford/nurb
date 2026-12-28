@@ -9,7 +9,7 @@ import numpy as np
 
 ARMS = {"two sides": "the arm with two sides", "one side": "the arm with one side", "cross": "the arm like a cross"}
 THICK, COLLAR, FREE = 1.6, 3.0, 12.0  # mm: the arm, the part of it with the teeth, and the way it needs to get in
-WHITE, STEEL = "color-F4F4F0-0", "color-9AA3AB-0"
+BLACK, STEEL = "color-34393F-0", "color-9AA3AB-0"  # both as they lie in the bag
 
 
 class Arm:
@@ -57,7 +57,7 @@ class Arm:
         for x, y in _ends(self.kind):
             for k in (0.45, 0.65, 0.85):
                 solid -= _round(0.5, -1, THICK + 1).translate((x * k, y * k, 0))
-        return [(WHITE, _mesh(self._put(solid, self.high + lift, self.turn)))]
+        return [(BLACK, _mesh(self._put(solid, self.high + lift, self.turn)))]
 
     def screw(self, lift=0.0):
         solid = _round(1.9, THICK, THICK + 1.3) + _round(0.9, -4, THICK)
