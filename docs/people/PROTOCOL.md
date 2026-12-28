@@ -42,10 +42,10 @@ A project is one design, a part or an assembly, with everything it needs. It has
 | `kind` | `whole` opens and changes in nurb. `fixed` is the shape only |
 | `built` | the person says they have built it |
 | `size_mm` | three numbers, or left out |
-| `tools` | what it takes, up to 30, 60 characters each. Use the names of nurb's own list where it has one. Never what the person owns. The site may sort only by names it knows |
+| `tools` | what it takes, up to 30, 60 characters each. A project is found by them. Never what the person owns. With a plan, each is the `name` of something in its `need`. The site may sort only by names it knows |
 | `pieces` | up to 300. `name` (100 characters) and `count` are needed. `how` is `print`, `sheet`, `cnc`, `laser`, `cutter` or `ordered`. `material`, `size` (two or three numbers) and `thick` in mm when they are known |
-| `buy` | up to 300: `name` (200 characters), `count`, `note` (200 characters) |
-| `files` | up to 60, see Files |
+| `buy` | up to 300: `name` (200 characters), `count`, where 0 is "some", like glue, and `note` (200 characters) |
+| `files` | up to 60, and the plan with its pictures, see Files |
 | `app` | the nurb that made it, as three numbers |
 
 A field that may be left out may also be `null`.
@@ -57,7 +57,7 @@ A field that may be left out may also be `null`.
 - Whatever is wrong with a list or a file, the answer is one of the reasons below and never a crash.
 - Characters are Unicode code points, so an emoji of two UTF-16 units is one. Nobody trims or normalizes: what is sent is what counts.
 - Refused in any text: control characters, half a surrogate pair, U+061C, U+200B, U+200E, U+200F, U+2028 to U+202E, U+2060 to U+2069, U+FEFF and U+FFF9 to U+FFFB. `about` may have U+000A, and no other text may.
-- A whole number is one by its value: `2.0` is 2. `true` is not a number. Counts go from 1 to 10,000 and sizes from 0 to 1,000,000.
+- A whole number is one by its value: `2.0` is 2. `true` is not a number. Counts go from 1 to 10,000 (in `buy` and in the plan from 0) and sizes from 0 to 1,000,000.
 - 1 MB is 1,048,576 bytes. `sha256` is 64 small hex digits.
 
 ## Files
@@ -74,6 +74,9 @@ A field that may be left out may also be `null`.
 | `shopping` | `files/<name>.pdf` or `.txt` | |
 | `wiring` | `files/<name>.pdf` or `.png` | |
 | `code` | `code/<program>.py` | |
+| `licenses` | `code/LICENSES.txt` | at most one, and only together with `code`. The whole license texts of code somebody else wrote |
+| `plan` | `plan.json` | at most one. How to make it, for the project's page, see The plan |
+| `step` | `steps/<name>.png` | the plan's pictures, up to 250. Only together with a `plan` |
 
 `<name>` is 1 to 80 small letters, digits, `-` and `_`, and starts with a letter or digit. `<program>` starts with a letter and has no `-`, because programs import each other by it.
 
@@ -81,11 +84,9 @@ Each entry has `path`, `kind`, `bytes` and `sha256`. It can say what it is for: 
 
 **A file that was sent for an earlier version** isn't sent again, and still is looked at again under its new path and kind. When the yes comes, the site looks at the whole version together, with every file in it.
 
-**Limits:** 40 MB for a file, 20 MB for `design.json`, 5 MB for a photo, 100 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
+**Limits:** 40 MB for a file, 20 MB for `design.json`, 5 MB for a photo, 256 KB for `plan.json`, 300 KB for a picture of the plan and 20 MB for all of those, 100 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
 
 No two entries share a path. Two entries may have the same bytes, and then they have the same kind.
-
-**Kept free for the plan.** The page may show how to make the project itself, and not only as PDFs: tools, shopping list, cuts, and steps with a picture each. For that, two kinds are reserved: `plan` at `plan.json`, one, needed by nobody, and `step` at `steps/<name>.png` for its pictures, which won't count toward the 60. What is in `plan.json` isn't decided. Until it is, both sides refuse the two with `kind`, and nobody uses the names for something else. `tools`, `pieces` and `buy` stay where they are, so the plan points at them and doesn't repeat them.
 
 **What is looked at in every file, by both sides:**
 
@@ -94,6 +95,8 @@ No two entries share a path. Two entries may have the same bytes, and then they 
 | `design.json` | what `share.checked` takes, in a format this nurb knows. `fixed` in it agrees with `kind` in the list. See the next section for what is inside |
 | GLB | version 2 in one piece, a JSON chunk and at most one binary chunk. No `uri` in buffers or images, no `extensionsRequired` |
 | PNG | whole chunks from `IHDR` to `IEND` and nothing after, at most 8,000 pixels a side. No `tEXt`, `zTXt`, `iTXt`, `eXIf` or `tIME` |
+| PNG of the plan | the same, and only the chunks `IHDR`, `PLTE`, `tRNS`, `IDAT` and `IEND` |
+| `plan.json` | what The plan says |
 | JPEG photo | at most 8,000 pixels a side. Before the picture only JFIF and a color profile: no EXIF, XMP, IPTC or comment. The app takes them off |
 | STL | binary, and exactly as long as its number of triangles says |
 | 3MF | stored or deflated, nothing encrypted, no name twice in any spelling of its capitals, at most 1,000 files and 200 MB unpacked. The files stand one right after the other and then the directory, with the same names in both places, no comment and nothing in between. All but the empty file below are clean XML in UTF-8, without a zero byte, DOCTYPE or ENTITY, and all but the models are at most 1 MB. A `.rels` has no `TargetMode` and no `Target` with a colon, so nothing leads out of the file. Only `[Content_Types].xml`, `_rels/.rels`, models and their relations under `3D/`, and `Metadata/model_settings.config`, whose elements are `config`, `object`, `part` and `metadata`, with the keys `name`, `extruder`, `wall_loops` and `sparse_infill_density`. No slicer project, because that holds the person's printer and its start commands. For a pause, PrusaSlicer's `Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml` together with an empty `Metadata/Slic3r_PE.config`, never one without the other: at least one `code` element, each with `type` 1 and `gcode` M601. XML is compared by what it means and not by how it is spelled |
@@ -143,7 +146,7 @@ What a person or their agent wrote down for themselves is not published. `publis
 
 | | What goes along |
 | :-- | :-- |
-| Comments in the code of the design and of its boards | nothing |
+| Comments in the code of the design and of its boards | nothing, with one exception: lines at the left edge, one right after the other, that name a copyright and a license. Somebody else's code comes with them, and they have to stay with it. When code goes along that asks for its whole license text, the text is in `code/LICENSES.txt`, once, under the names of the files it is for |
 | Explanations in the code (docstrings, texts that stand alone) | of a `@part` or `@assembly` only the lines that explain one of its sizes, `width: from end to end`, because nurb shows them beside that size. Of everything else nothing |
 | The card (`card_md`) | only settings nurb knows by name, see below |
 | Saved sizes | nothing. They have names somebody gave them, and the project is one size |
@@ -157,6 +160,39 @@ If the notes can't be taken out without changing what the code does, for example
 What nurb can't tell from a note is a text the code keeps or uses: `reason = "for Anna"` stays. So the app shows the code before the yes, too.
 
 What does go along, and what the app therefore shows before the yes: names of parts, sizes, measurements and files, the lines that explain a size, words that are part of the design such as an engraving, and data files the design reads.
+
+## The plan
+
+A project's page shows how to make the thing, without a download. What it shows comes from `plan.json` and the pictures beside it, which nurb makes from the same build as the files (`project_files.as_page`). It is words, numbers and names of pictures. **The page never works out a size, rounds one or draws a cut,** and it shows every text as text.
+
+A plan is optional. A page without one shows `pieces`, `buy`, `tools` and the files.
+
+| Field | What it holds |
+| :-- | :-- |
+| `nurb` | 1, the version of the plan. The only one that is needed, with `pictures` when there are any |
+| `need` | up to 60 tools: `name`, `why`, and `kind` for those a page can have a drawing of: `saw`, `drill`, `printer`, `laser`, `cnc`, `cutter`, `computer` |
+| `home` | up to 60 names of what people have already |
+| `cuts` | up to 4, one for each `tool` (`saw`, `cnc`, `laser`, `cutter`): `unit` (`in`, `mm`), `say`, up to 60 `sheets` and up to 300 `rows` |
+| `cuts[].sheets[]` | `picture`, `material`, `size`, `left`, `mirrored`, up to 20 `notes` |
+| `cuts[].rows[]` | `letter` (4 characters), `name`, `count`, `size`, and `drawing` when the PDF has one to drill from |
+| `order` | up to 100 pieces a service makes: `name`, `count`, `say`, `picture` |
+| `prints` | `bed`, up to three numbers in mm, and up to 100 `rows`: `name`, `count`, `say`, `picture` |
+| `steps` | up to 200: `title`, `say`, `picture`, up to 60 `takes` (`name`, `count`), `use`, and `careful` when it says what to try before anybody relies on it |
+| `wiring` | `picture`, `closer`, a second picture, and up to 300 `rows`: `text`, `where`, `color` (`#` and six hex digits) |
+| `pictures` | `{"step-1": {"size": [360, 252], "dark": true}}` for every picture named above and no other |
+
+- Needed in each: `name` in `need`, `name` and `count` in every row with a count, `picture` in a sheet, `tool` and `rows` in a cut, `rows` in `prints` and `wiring`, `title` in a step, `text` in a wire, `size` in a picture. Anything else may be left out or `null`.
+- `say` and `notes` have up to 2,000 characters, every other text up to 200, none of them a line break, with the rules for text above. A `count` of 0 is "some". Sizes are texts, the same as in the PDFs.
+- **What to buy stands in the list alone,** in `buy`, so it can't say two things. The page puts it into the plan.
+- **A picture's name** is 1 to 60 small letters, digits and `-`, starts with a letter or digit, and doesn't end in `-dark`. Its file is `steps/<name>.png`. With `dark` there is `steps/<name>-dark.png` too, for a dark page, because black wires vanish there. Without it, the one picture is for both. The pictures are clear where nothing is drawn.
+- `size` is in points, 1 to 1,000 a side, for the page to keep the room. The file has three pixels a point, give or take one pixel, and so has the dark one.
+- The files under `steps/` are exactly the ones the plan names.
+- A `fixed` project has no `wiring` in its plan.
+- **Nobody can hold the words against the design** without building it. So the page never says that they were checked. Only the files say that of themselves.
+
+**Newer and older:** it goes as with `design.json`. A field that comes later gets onto this page and the site first and into the app after that. Packing never writes another one, whoever checks refuses it (`plan`), and whoever shows a plan reads past it. `nurb` goes up when a plan would be wrong without the new thing: a site that doesn't know that number refuses with `newer`, and an app shows the project without its plan.
+
+**A hidden picture** is missing in the list the site hands out, and `plan.json` still names it. So the page goes by the list: a step whose picture isn't there is shown with its words.
 
 ## Reasons to refuse
 
@@ -192,6 +228,7 @@ The site answers 422 with `{"error": "a sentence for the person", "code": "…",
 | `photo` | a photo that still has EXIF or the like |
 | `code` | a program that isn't the one in the design |
 | `notes` | the design still has notes in it, see Notes stay at home |
+| `plan` | the plan has a field nobody knows, a value that isn't allowed, or pictures that don't fit it. `where` is a JSON Pointer into it, or the path of the picture |
 
 ## Newer and older
 
@@ -258,7 +295,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 
 The site makes `address` from the first title. It never changes with a title, but it does with the person's name. So the app never puts one together or keeps it as the truth.
 
-**What the site may change** between what was sent and what it hands out, and nothing else: photos and pictures are made anew, so their `bytes` and `sha256` are different. Fields it doesn't know are gone. A picture it has hidden is gone. The app checks what it downloads against the list the site hands out. It holds the person's yes against the mark.
+**What the site may change** between what was sent and what it hands out, and nothing else: photos, `picture` and `social` are made anew, so their `bytes` and `sha256` are different. The pictures of the plan are handed out as they came. Fields it doesn't know are gone. A picture it has hidden is gone. The app checks what it downloads against the list the site hands out. It holds the person's yes against the mark.
 
 **Why something was refused or waits** comes in a form that the app has its own words for:
 
