@@ -102,9 +102,9 @@ function Measured({ src, size: [w, h], alt, ends }: { src: string; size: [number
 
 function File({ name, note, children }: { name: string; note?: string; children?: ReactNode }) {
   return (
-    <div className="flex min-h-14 shrink-0 items-center gap-3.5 rounded-content border border-line py-2 pr-3 pl-3.5">
+    <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3.5 gap-y-2 rounded-content border border-line py-2 pr-3 pl-3.5">
       <Icon name="file" className="size-5 shrink-0 text-ink" />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-36 flex-1">
         <p className="text-[14px] leading-[19px] font-semibold break-all text-ink">{name}</p>
         {note ? <p className="text-[12px] leading-4 text-muted">{note}</p> : null}
       </div>
