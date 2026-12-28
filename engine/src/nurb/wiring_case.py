@@ -484,6 +484,9 @@ class _Case:
         wall = np.where(out > 0, near[1], near[0])
         at = np.where(out != 0, wall, at) + out * 9
         flat = np.eye(3)[int(np.argmin(np.ptp(_span(board), axis=0)))]
+        # A hollow stand that the plug goes into would hide it.
+        seen = [i for i in case if not ((self.span(i)[0] < at + out * 14).all() and (at + out * 14 < self.span(i)[1]).all())]
+        scene = [m for i in (self.boards, *seen, *within) for m in self.meshes(i)]
         eye = max(instructions.CORNERS, key=lambda c: (float(c @ out) > 0.3, abs(way[2]) < 0.5 or c[2] > 0, float(c @ -way)))
         self.power = {**said, "inside": None, "at": at, "out": out, "eye": eye, "shot": (instructions._scene([*scene, *(m for i in self.turns for m in self.meshes(i)), *_usb(at, out, flat)]), eye),
                       "cable": _usb(at - out * 9, out, flat)}
