@@ -99,10 +99,15 @@ def private(name, password, thing=None):
     return "".join(f"{key} = {json.dumps(word, ensure_ascii=False)}\n" for key, word in (("WIFI_NAME", name), ("WIFI_PASSWORD", password), *((("THING_KEY", thing.key), ("THING_ROOM", thing.room)) if thing else ()))).encode()
 
 
-def hear(wire):
+def renamed(words, name):
+    """The same words for another network. The password in them is neither looked at nor kept."""
+    return re.sub(rb"^WIFI_NAME = .*$", lambda _: private(name, "").splitlines()[0], words, count=1, flags=re.M)
+
+
+def hear(wire, seconds=12):
     """The names a board hears, the strongest first. One that is missing says nothing: a board can miss some. They are the
     neighbors' too, so they are for the person's own window and for nothing that is kept, logged or sent."""
-    said, wrong = board_copy.ask(wire, HEAR, 25)
+    said, wrong = board_copy.ask(wire, HEAR, seconds)
     if wrong:
         return []
     found = []
@@ -114,11 +119,11 @@ def hear(wire):
     return [name for _, name in sorted(found) if name.isprintable()]
 
 
-def sentences(which, tells):
+def sentences(which, tells, moves=True):
     """{name: content} of the file that comes with a program and says which list of sentences it speaks from, and the states that
     have one: `tells` is what `circuit.told` says of the program. It is no secret, and it is with the
     program and not with the password, so that new sentences reach a board whose password stays."""
-    return {f"{going_online.LIST}.py": going_online.list_py(which, tells).encode()}
+    return {f"{going_online.LIST}.py": going_online.list_py(which, tells, moves).encode()}
 
 
 # Any answer of nurb.app's will do for a thing without messages. One with messages has to be known there.

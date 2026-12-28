@@ -144,6 +144,8 @@ def _keep_program(drive, to):
         return 0
     except OSError:
         raise Trouble("gone", "nurb couldn't copy the program that is on the board, so it changed nothing. Plug it in again and try once more.") from None
+    if board_kept.holds_words(data):
+        return 0
     to.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     to.write_bytes(data)
     board_kept.close(to.parent)

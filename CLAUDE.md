@@ -146,7 +146,7 @@ engine/src/nurb/seat.py          where a board goes in its box: the look into it
 engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws at any size
 engine/src/nurb/quotes.py        every number of a bought thing against the words its source quotes, and those words against the page
 engine/src/nurb/pages.py         opens those pages after a build: only links written or approved on this computer, only public https; page_text.py reads what came back in a process of its own
-engine/src/nurb/weeks.py         a pretend week for a board's program: what is on its pins, whose program may run, the cases in the background, and the sentence, which only says what happened
+engine/src/nurb/weeks.py         a pretend week for a board's program: what is on its pins, whose program may run, the cases in the background, and the sentence, which only says what happened. A thing that goes online also gets each kind of network trouble, and has to do its own work just as in the ordinary week
 engine/src/nurb/week_run.py      one such week, in a process of its own with nothing of nurb's in it: the pretend board, the soil and the power cuts. `sandbox.confine_alone` is its wall on a Mac
 engine/src/nurb/week_watch.py    the eye on that process's memory, in a process of its own, for a Mac whose system holds no limit itself; only this computer's own programs run there
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
@@ -183,6 +183,7 @@ engine/src/nurb/board_listen.py  what a board says, as events: started, an error
 engine/src/nurb/board_wifi.py    nurb's own lines for a board's Wi-Fi: which networks it hears, and whether it gets online with the words that are on it already
 engine/src/nurb/board_which.py   which port is a board's that has only a USB chip, by the cable a person pulls and pushes in again. Printers use the same chips, and opening the port of one can restart it, so none is ever opened before a yes, and the yes ends with the cable
 engine/src/nurb/board_wire.py    the serial line to a board
+engine/src/nurb/board_arduino.py  programs for the Uno and Nano, from their text to the chip's bytes, built by nurb itself with Arduino's kit and inside walls of their own; closed (`OPEN`) until they can be tried and put on a board
 engine/src/nurb/board_copy.py    a program onto a board: a folder for each version, checked by the board itself, and `code.py` switched over last, so a failed copy leaves the version before running
 engine/src/nurb/board_drive.py   how those files get onto a board's drive
 engine/src/nurb/board_serial.py  the same over the serial line, for a board without a drive: small pieces with a checksum, because any byte can get lost there
@@ -197,7 +198,8 @@ engine/src/nurb/board_story.py   what a board told lately: the curve, the last t
 engine/src/nurb/own_words.py     a project's own sentences for what its board says, from runs(): what they may be, and their numbers filled in; shown as the project's words and never as nurb's
 engine/src/nurb/board_bench.py   testing one wire on the real board: nurb's own lines, a motor for a second at most, a servo held at its arm's angle while a person puts the arm on, and what a reading means
 engine/src/nurb/private_line.py  the line from the app to the engine it started, for what only a person may do: what a press would do, a ticket for exactly that, and the words somebody typed for it; no route, tool or page has another way to it
-engine/src/nurb/wifi_words.py    what the app's own window says when a thing goes on somebody's Wi-Fi, one screen for each case, and only what a board can know; nothing uses it yet
+engine/src/nurb/wifi_words.py    what the app's own window says when a thing goes on somebody's Wi-Fi, one screen for each case, and only what a board can know
+engine/src/nurb/board_online.py  those screens in their turn, from the window onto the board and off it again: what a press is for as one whole, and the only way to a program with private words
 engine/src/nurb/progress.py      what the engine is busy with, piece by piece, for a page that waits
 engine/src/nurb/built_parts.py   the parts an assembly places, kept on disk as built with their triangles and findings, so a cold engine starts warm
 engine/src/nurb/crew.py          the helper processes that make an assembly's missing parts side by side, and how little of the computer they take
@@ -214,6 +216,7 @@ engine/src/nurb/project_pages.py the shopping list and the whole wiring as pages
 engine/src/nurb/project_plan.py  the same plan for a page on a screen: what it takes, cuts, prints, steps and wires as words and numbers, with a clear picture beside each
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library. What a part was opened from is in the table `origins`, one record for each part (`db.origin_of`), for the credit
 engine/src/nurb/published.py     a published project as a list and its files: written, read, and refused with a reason; docs/people/PROTOCOL.md is its contract with the site
+engine/src/nurb/plain.py         which code of a published design is plain, so that it can open with one click, and on which systems it does: a list of what is allowed, read off the code without running it; when something common and harmless asks, widen it here
 engine/src/nurb/published_plan.py  its plan.json, how to make the thing as words, numbers and pictures for the project page: what may be in it, and that the pictures fit
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
 engine/src/nurb/starters.py      the finished parts New part offers, from starter_parts/, each with its picture, and the ones for other tools with what each needs

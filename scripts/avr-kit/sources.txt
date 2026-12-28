@@ -1,0 +1,11 @@
+# file  sha256  address. The build stops at a file that isn't exactly this one.
+avr-binutils.tar.bz2 7f2ee50c3867ca13be47aee7925c4c9182b15cb5fe6ace23849ee9005081a340 https://downloads.arduino.cc/tools/opensource/Atmel-AVR-GNU-Toolchain/3.6.1/avr-binutils.tar.bz2
+avr-libc.tar.bz2 8dd2a70c6fac96f151eaa1110c109b5579f4f75da76be08e8434475dab8ae575 https://downloads.arduino.cc/tools/opensource/Atmel-AVR-GNU-Toolchain/3.6.1/avr-libc.tar.bz2
+avr8-headers.zip 95242c5a2ecb1c8d92a316f3ef29991e5c41eb62821875fbcadd4d72ef918a62 https://downloads.arduino.cc/tools/opensource/Atmel-AVR-GNU-Toolchain/3.6.1/avr8-headers.zip
+gcc-7.3.0.tar.xz 832ca6ae04636adbb430e865a1451adf6979ab44ca1c8374f61fba65645ce15c https://ftpmirror.gnu.org/gcc/gcc-7.3.0/gcc-7.3.0.tar.xz
+gmp-6.3.0.tar.xz a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898 https://ftpmirror.gnu.org/gmp/gmp-6.3.0.tar.xz
+mpfr-4.2.2.tar.xz b67ba0383ef7e8a8563734e2e889ef5ec3c3b898a01d00fa0a6869ad81c6ce01 https://ftpmirror.gnu.org/mpfr/mpfr-4.2.2.tar.xz
+mpc-1.3.1.tar.gz ab642492f5cf882b74aa0cb730cd410a81edcdbec895183ce930e706c1c759b8 https://ftpmirror.gnu.org/mpc/mpc-1.3.1.tar.gz
+avrdude-8.0.tar.gz a689d70a826e2aa91538342c46c77be1987ba5feb9f7dab2606b8dae5d2a52d5 https://github.com/avrdudes/avrdude/archive/refs/tags/v8.0.tar.gz
+autoconf-2.69.tar.xz 64ebcec9f8ac5b2487125a86a7760d2591ac9e1d3dbd59489633f9de62a57684 https://ftpmirror.gnu.org/autoconf/autoconf-2.69.tar.xz
+automake-1.16.5.tar.xz f01d58cd6d9d77fbdca9eb4bbd5ead1988228fdb73d6f7a201f5f8d6b118b469 https://ftpmirror.gnu.org/automake/automake-1.16.5.tar.xz

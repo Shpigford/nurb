@@ -28,7 +28,7 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 
-from . import bambu, board_link, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
+from . import bambu, board_link, board_online, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
 from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, private_line, project_files, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
@@ -5479,6 +5479,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 db.add_message(conn, project_id, "assistant", words, {"scoped": True, "board": what}, part=told["part"])
 
     desk = board_link.Desk(library, lambda project_id: fan_out("board", project_id, project_id), news=board_news)
+    PRIVATE.update(board_online.Online(desk).kinds())
 
     async def on_desk(work, *args, **more):
         """One thing with the board that is plugged in. It can take a minute, so it never holds the library."""
