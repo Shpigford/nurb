@@ -3,6 +3,8 @@ package app.nurb.android.link
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.nurb.android.alerts.Thing
+import app.nurb.android.alerts.Things
 import app.nurb.android.model.LocalStore
 import app.nurb.android.model.NurbModel
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
@@ -30,7 +32,7 @@ import kotlin.concurrent.thread
 
 /**
  * The whole app over a relay and a computer in this file: whatever ends the connection, the parts saved on the phone stay,
- * and only a removal deletes them. Run it with `-Pfresh`, because it pairs the copy it runs in.
+ * and only a removal deletes them, and ends each yes to messages. Run it with `-Pfresh`, because it pairs the copy it runs in.
  */
 @RunWith(AndroidJUnit4::class)
 class SavedPartsTest {
@@ -50,10 +52,12 @@ class SavedPartsTest {
         before = CompanionClient.relay; CompanionClient.relay = "ws://127.0.0.1:${server.localPort}"
         LocalStore(context).write("library", JSONObject("""{"parts":[{"id":"p","name":"Hook","state":"built","project":{"id":"c","name":"Hook"}}]}"""))
         LocalStore(context).write("chat:c", JSONObject("""{"rows":[{"id":"1","text":"Here is your hook."}]}"""))
+        Things.of(context).agree(Thing("a".repeat(32), "b".repeat(32), "Freezer alarm", "the freezer alarm", listOf("The freezer is getting warm.")), "00", STOP, "address")
     }
     @After fun clear() {
         if (!mine) return
         CompanionClient.relay = before; server.close(); SecureComputerStore(context).clear(); LocalStore(context).clear()
+        Things.of(context).run { leave(); toEnd().forEach { ended(it.second) } }
     }
 
     @Test fun droppedByTheComputer() = staysAfter { upgrade(it); close(it, 4002) }
@@ -70,11 +74,14 @@ class SavedPartsTest {
         if (says != null) assertTrue(model.away, model.away!!.contains(says))
         assertEquals("on the screen", listOf("Hook"), model.parts.map { it.name })
         assertNotNull("the saved library", LocalStore(context).read("library")); assertNotNull("the saved conversation", LocalStore(context).read("chat:c"))
+        assertEquals("what may send messages", listOf("Freezer alarm"), Things.of(context).all().map { it.thing.name })
     }
     private fun goneAfter(end: (Socket) -> Unit) = after(end) { model ->
         assertTrue(model.refused)
         assertEquals(0, model.parts.size)
         assertNull(LocalStore(context).read("library")); assertNull(LocalStore(context).read("chat:c"))
+        // The relay sends nothing here any more, so the phone may not say that the alarm is on.
+        assertEquals(0, Things.of(context).all().size); assertEquals(listOf(STOP), Things.of(context).toEnd().map { it.second })
     }
     /** Connects the real app, ends it once with [end], and looks when the app has said why and has had time to delete. */
     private fun after(end: (Socket) -> Unit, look: (NurbModel) -> Unit) {
@@ -91,6 +98,8 @@ class SavedPartsTest {
             main.runOnMainSync { look(model) }
         } finally { main.runOnMainSync { model.background(); model.close() } }
     }
+
+    private companion object { const val STOP = "stop" }
 
     private fun headers(socket: Socket): String {
         socket.soTimeout = 10_000

@@ -111,6 +111,9 @@ class NurbModel(private val context: Context) {
                 generation++; surfaceRevision++
                 parts = emptyList(); history = JSONObject(); chatNow = null; detail = null
                 io.execute { store.clear(keepOutbox = true) }
+                // The relay dropped each yes with the phone, so none may look as if it still counts. Paired again, the phone asks again.
+                offered = emptyList()
+                if (things.all().isNotEmpty()) { things.leave(); settleThings() }
             }
             emit()
         }
