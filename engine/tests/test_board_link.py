@@ -12,6 +12,7 @@ from pretend_board import UID, Board, fill
 import nurb
 from nurb import board_link, circuit, consent, db
 from nurb.board_copy import running
+from nurb.board_drive import Drive
 from nurb.board_finding import Found, Port, Trouble
 
 KIND = "clue_nrf52840_express"
@@ -121,7 +122,7 @@ def test_a_person_presses_first_and_then_the_agent_may(desk, library):
     desk.load(project, "person")
     db.add_revision(conn, db.programs_of(conn, project)[0]["id"], CODE + "# newer\n")
     rev = desk.load(project, "agent")["rev"]
-    assert running(desk.table.board.folder) == (rev, True)
+    assert running(Drive(desk.table.board.folder)) == (rev, True)
     # Another board of the same kind is another board.
     folder = fill(desk.table.board.folder.parent / "other", uid="BBBBBBBBBBBBBBBB")
     desk.table.board = Board(folder, uid="BBBBBBBBBBBBBBBB")
@@ -185,13 +186,13 @@ def test_there_is_no_other_way_onto_a_board():
         for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(fn, ast.FunctionDef):
                 for call in ast.walk(fn):
-                    if isinstance(call, ast.Call) and ast.unparse(call.func) in ("board_copy.put", "consent.bundle", "self._put", "self._goes", "_send", "_write", "wants"):
+                    if isinstance(call, ast.Call) and ast.unparse(call.func) in ("board_copy.put", "consent.bundle", "self._put", "self._goes", "_send", "on.write", "on.rename", "wants"):
                         calls.setdefault(ast.unparse(call.func), set()).add((path.name, fn.name))
     assert calls["board_copy.put"] == {("board_link.py", "_put")} and {who for who in calls["self._put"] if who[0].startswith("board_")} == {("board_link.py", "load")}
     assert ("board_link.py", "_goes") in calls["wants"] and calls["self._goes"] == {("board_link.py", "load")} and ("board_link.py", "wants") in calls["consent.bundle"]
     calls = {name: {(file, fn) for file, fn in who if name in ("wants", "consent.bundle", "board_copy.put") or file.startswith("board_")} for name, who in calls.items()}
     assert calls["_send"] == {("board_update.py", "update")}
-    assert calls["_write"] == {("board_copy.py", "put")}
+    assert calls["on.write"] == calls["on.rename"] == {("board_copy.py", "put")}
     assert not {"files", "source", "code"} & set(board_link.Desk.load.__code__.co_varnames[: board_link.Desk.load.__code__.co_argcount])
 
 
@@ -246,21 +247,19 @@ def test_an_error_on_the_board_is_said_with_its_line(desk, library):
 
 
 def test_a_board_pulled_out_during_the_copy_is_said_and_can_be_tried_again(desk, library, monkeypatch):
-    from nurb import board_copy
-
     _, project, *_ = library
-    real = board_copy._write
+    real = Drive.write
 
     def pulled(*a):
         desk.table.board.plugged = False
         raise OSError(5, "gone")
 
-    monkeypatch.setattr(board_copy, "_write", pulled)
+    monkeypatch.setattr(Drive, "write", pulled)
     with pytest.raises(Trouble) as wrong:
         desk.load(project, "person")
     assert wrong.value.why == "gone" and desk.job is None
     assert desk.state(project)["last"]["why"] == "gone"
-    monkeypatch.setattr(board_copy, "_write", real)
+    monkeypatch.setattr(Drive, "write", real)
     desk.table.board = Board(desk.table.board.folder)
     desk.load(project, "person")
     assert "last" not in until(desk, project, "running")
@@ -303,7 +302,7 @@ def test_one_press_updates_an_old_board_and_puts_the_code_on(desk, library, monk
         desk.load(project, "agent")
     assert wrong.value.why == "old" and not said, "an agent never updates a board"
     rev = desk.load(project, "person")["rev"]
-    assert said == [KIND] and running(desk.table.board.folder) == (rev, True)
+    assert said == [KIND] and running(Drive(desk.table.board.folder)) == (rev, True)
 
 
 def test_a_board_that_restarts_before_nurb_holds_it_gets_a_second_try(desk, library):
