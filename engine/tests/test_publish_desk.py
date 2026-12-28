@@ -26,7 +26,7 @@ class App:
         def library():
             yield conn
 
-        self.line = private_line.Line(publish_desk.questions(library), publish_desk.answers(library), write=self.hears)
+        self.line = private_line.Line(publish_desk.questions(library), self.hears, publish_desk.answers(library))
 
     def hears(self, line):
         _, back, said = line.split(" ", 2)
@@ -104,7 +104,7 @@ def test_nothing_is_public_before_the_press_and_the_yes_is_to_that_list(conn, ap
     assert seen["shows"]["title"] == "Publish “Coat hook”?" and seen["shows"]["about"]["address"] == "people.test/@ann"
     project = app.site.projects[db.publication_of(conn, part, HOST)]
     assert (project["state"], project["versions"][1]["state"]) == ("new", "draft")
-    # The words change behind the window's back: the list that is asked about is another one now.
+    # The words change behind the modal's back: the list that is asked about is another one now.
     publish_desk.keep(part, {**WORDS, "title": "Another"})
     publish_desk.pack(conn, part, run)
     assert "changed" in app.press(seen)["no"] and project["versions"][1]["state"] == "draft"

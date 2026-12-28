@@ -1,3 +1,4 @@
+import { useRef } from "react"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -29,6 +30,22 @@ describe("ShareMenu", () => {
     expect(onModel).toHaveBeenCalled()
     rerender(<ShareMenu partId="p1" share={null} values={{}} />)
     expect(screen.queryByRole("button", { name: "Download STEP" })).toBeNull()
+  })
+
+  it("has no button of its own when it hangs from another one, and gives the focus back to that", async () => {
+    answering({ share })
+    const onShown = vi.fn()
+    const At = ({ shown }: { shown: boolean }) => {
+      const from = useRef<HTMLDivElement>(null)
+      return <><div ref={from}><button>Publish…</button></div><ShareMenu from={from} shown={shown} onShown={onShown} partId="p1" share={null} values={{}} /></>
+    }
+    const { rerender } = render(<At shown={false} />)
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull()
+    rerender(<At shown />)
+    expect(await screen.findByRole("button", { name: "Create link" })).toBeTruthy()
+    await userEvent.keyboard("{Escape}")
+    expect(onShown).toHaveBeenLastCalledWith(false)
+    expect(document.activeElement?.textContent).toBe("Publish…")
   })
 
   it("makes a link at the values on the sliders", async () => {

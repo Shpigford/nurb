@@ -30,4 +30,4 @@ export interface AddPrinterDialogProps {
     onClose: () => void;
 }
 export declare const bedLine: (bed: number[] | null | undefined) => string;
-export default function AddPrinterDialog({ catalogue, slicers, busy, error, onAdd, onCreateCustom, onClose, }: AddPrinterDialogProps): import("react").JSX.Element;
+export default function AddPrinterDialog({ catalogue, slicers, busy, error, onAdd, onCreateCustom, onClose, }: AddPrinterDialogProps): import('react').ReactPortal;

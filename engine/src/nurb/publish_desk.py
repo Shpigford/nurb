@@ -1,11 +1,11 @@
 """What the app's publish screen works with: what of a design would go along, the page as others would see it, the words the
-person types, and the last question in the app's own window.
+person types, and the last question in nurb's modal.
 
 `packing` makes the files and talks to the site. Here they are kept while somebody types, because they take up to half a
 minute. The words and photos are on disk, so they are still there after "Not now", without internet and after a restart.
 
 Everything over HTTP here only reads what is on this computer or keeps a draft. What reaches the site goes over the private
-line: `KINDS` are the questions of the window, `NOW` is what the app asks without one. The yes is to the list the person had
+line: `KINDS` are the questions of the modal, `NOW` is what the app asks without it. The yes is to the list the person had
 on the screen, by its fingerprint: when anything in it is another one by then, nothing is sent.
 """
 
@@ -195,7 +195,7 @@ UNKNOWN = "No answer came back, so nurb doesn’t know yet whether it arrived. T
 
 @contextlib.contextmanager
 def _said(silence=OFFLINE):
-    """The site's no, and no answer at all, as what the window or the page says."""
+    """The site's no, and no answer at all, as what the modal or the page says."""
     try:
         yield
     except packing.No as why:
@@ -208,10 +208,10 @@ def _said(silence=OFFLINE):
 
 
 def _card(title, address, png):
-    """The thing the question is about, small enough to look at in the window."""
+    """The thing the question is about, small enough to look at in the modal."""
     from PIL import Image
 
-    shot = Image.open(io.BytesIO(png))  # clear where nothing is, so it stands on the window's own color
+    shot = Image.open(io.BytesIO(png))  # clear where nothing is, so it stands on the modal's own color
     shot.thumbnail((360, 360))
     out = io.BytesIO()
     shot.save(out, "PNG")
@@ -309,7 +309,7 @@ def _plain(address):
 
 
 def answers(library):
-    """What the app asks without a window. The page draws its button and the cards from these."""
+    """What the app asks without the modal. The page draws its button and the cards from these."""
 
     def state(about):
         part_id, host = about["part"], about["host"]

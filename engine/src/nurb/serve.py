@@ -34,7 +34,7 @@ from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lo
 
 STATE = "serve.json"
 PRIVATE = {}  # what the app may ask for over `private_line`: {kind: (look, do)}
-PRIVATE_NOW = {}  # and what it may have told or called off without a window: {kind: do}
+PRIVATE_NOW = {}  # and what it may have told or called off without the modal: {kind: do}
 LOCK = "serve.lock"
 CONNECT = "connect.json"
 
@@ -4250,7 +4250,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
     async def publishing_pack(request):
-        """The fingerprint of the list as it is now, which the last question in the app's own window is about."""
+        """The fingerprint of the list as it is now, which the last question in nurb's modal is about."""
         sent = await body_of(request)
         keeps = [one for one in sent.get("keeps") or () if isinstance(one, dict) and isinstance(one.get("id"), str) and type(one.get("version")) is int]
         return JSONResponse({"mark": await on_publish_desk(lambda conn: publish_desk.pack(conn, *at_desk(request), keeps))})
@@ -6126,7 +6126,7 @@ def run(port=None):
     _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url, "app": app_pid})
     print(f"  serving {url}", flush=True)
     if line is not None:
-        private_line.Line(PRIVATE, PRIVATE_NOW).listen(line)
+        private_line.Line(PRIVATE, now=PRIVATE_NOW).listen(line)
     try:
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit

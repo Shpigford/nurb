@@ -1,6 +1,6 @@
-import { desktopPlatform, isMac, shortcut, shortcutAction, updates, type PlatformCapabilities } from "./platform";
+import { desktopPlatform, shortcut, shortcutAction, updates, type PlatformCapabilities } from "./platform";
 import { finished, seenNow, type Seen } from "./buildNews";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -10,7 +10,7 @@ import { ask, message } from "@tauri-apps/plugin-dialog";
 import { openFileDialog } from "./dialogs";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { cue, duration, ease, HeaderDivider, IconButton, LiveActivity, UpdateCard, useLiveActivity, type Message } from "@nurb/ui";
+import { cue, duration, ease, LiveActivity, UpdateCard, useLiveActivity, type Message } from "@nurb/ui";
 import {
   configure,
   createProject,
@@ -60,7 +60,8 @@ import StarterLinkDialog, { type Ticked } from "./StarterLinkDialog";
 import Setup from "./Setup";
 import { usePublishing } from "./usePublishing";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
-import WindowControls from "./WindowControls";
+import SideBar from "./SideBar";
+import WindowControls, { TrafficLights } from "./WindowControls";
 import { addTab, closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
 import Settings, { lastSection, type AboutInfo, type SettingsLink } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
@@ -1185,8 +1186,11 @@ function App() {
   // says the part is being designed.
   const closeTabAt = (index: number) => {
     const next = closeTab(tabs, index);
-    if (screen === "workspace" && index === tabs.active) showTabs(next);
-    else setTabs(next);
+    if (screen === "workspace" && index === tabs.active) {
+      // The settings of the project that was in it go too.
+      setProjectPanel(null);
+      showTabs(next);
+    } else setTabs(next);
   };
 
   const tabParts = tabs.open.map((tab) =>
@@ -1224,18 +1228,28 @@ function App() {
     setSettingsSection(null);
     setProjectPanel(null);
   };
+  // The tab whose part or project is on screen. Settings covers it, and so does a project opened from the library.
+  const shownTab = settingsSection || screen !== "workspace" ? null : tabs.active;
   const goHome = () => {
     leaveOverlays();
     setScreen("library");
     setShowArchived(false);
     setLibraryQuery("");
   };
-  // From the library, stepping starts at the first tab or the last.
+  const openSettings = () => setSettingsSection((section) => section ?? (syncStatus?.problems.length ? "general" : lastSection()));
+  const place = settingsSection ? "settings" : screen === "library" && !projectPanel ? "library" : null;
+  // Library again, while it is on screen, clears the search and leaves the archive.
+  const goLibrary = () => {
+    if (place === "library") return goHome();
+    leaveOverlays();
+    setScreen("library");
+  };
+  // From the library or Settings, stepping starts at the first tab or the last.
   const stepTabs = (by: 1 | -1) => {
     leaveOverlays();
-    showTabs(stepTab(screen === "workspace" ? tabs : { ...tabs, active: null }, by));
+    showTabs(stepTab(shownTab === null ? { ...tabs, active: null } : tabs, by));
   };
-  const openFolder = screen === "workspace" && project?.folder ? project.id : undefined;
+  const openFolder = shownTab !== null && project?.folder ? project.id : undefined;
   shortcuts.current =
     gate !== "app" || engineLost
       ? {}
@@ -1260,11 +1274,11 @@ function App() {
             setScreen("library");
           },
           "close-tab": () => {
-            if (screen === "workspace" && tabs.active !== null) closeTabAt(tabs.active);
+            if (shownTab !== null) closeTabAt(shownTab);
           },
           "next-tab": () => stepTabs(1),
           "previous-tab": () => stepTabs(-1),
-          settings: () => setSettingsSection((section) => section ?? lastSection()),
+          settings: openSettings,
         };
 
   const chatAgents = agentStatuses
@@ -1298,24 +1312,28 @@ function App() {
           installing={updating}
           onLater={() => setUpdateDismissed(true)}
           onInstall={() => void installUpdate()}
-          className="absolute bottom-[68px] left-4 z-20"
+          className="absolute bottom-[68px] left-[calc(16px+var(--side-bar))] z-20"
         />
       ) : null}
     </AnimatePresence>
   );
 
-  // The same cells head the library and the workspace, so switching reads as one bar.
+  // The same cells head every screen, so switching reads as one bar.
   const headerTabs = (
     <HeaderTabs
       tabs={tabViews}
-      active={screen === "workspace" ? tabs.active : null}
-      onLibrary={() => setScreen("library")}
-      onSelect={(index) =>
+      active={shownTab}
+      onSelect={(index) => {
+        leaveOverlays();
         // A project's tab clicked again goes back to its overview.
-        screen === "workspace" && index === tabs.active && tabViews[index]?.folder ? goOverview() : showTabs({ ...tabs, active: index })
-      }
+        if (index === shownTab && tabViews[index]?.folder) goOverview();
+        else showTabs({ ...tabs, active: index });
+      }}
       onClose={closeTabAt}
-      onNewPart={() => void newPart(openFolder)}
+      onNewPart={() => {
+        leaveOverlays();
+        void newPart(openFolder);
+      }}
       onRename={(index, name) => {
         const part = tabParts[index];
         if (!part) return;
@@ -1327,7 +1345,20 @@ function App() {
   );
 
   const app = (
-    <>
+    // Its 86 px and the 16 beside it, which every page leaves free.
+    <div className="contents" style={{ "--side-bar": "102px" } as CSSProperties}>
+      <SideBar
+        at={place}
+        places={[{ id: "library", label: "Library", icon: "grid", keys: shortcut("["), onGo: goLibrary }]}
+        last={{
+          id: "settings",
+          label: "Settings",
+          icon: "gear",
+          keys: shortcut(","),
+          problem: syncStatus?.problems.length ? "sync needs attention" : undefined,
+          onGo: openSettings,
+        }}
+      />
       <div data-screen="workspace" hidden={screen !== "workspace"}>
         {error ? (
           <div
@@ -1391,29 +1422,10 @@ function App() {
           publish={publish}
           dragRegion
           header={{
-            before: (
-              <>
-                {isMac ? <><div className="h-full w-[92px] shrink-0" data-tauri-drag-region /><HeaderDivider /></> : null}
-              </>
-            ),
+            before: <TrafficLights />,
             onHome: goHome,
             nav: headerTabs,
-            end: (
-              <>
-              <div className="relative">
-                <IconButton
-                  icon="gear"
-                  label={syncStatus?.problems.length ? "Settings, sync needs attention" : "Settings"}
-                  title={syncStatus?.problems.length ? `Sync needs attention (${shortcut(",")})` : `Settings (${shortcut(",")})`}
-                  onClick={() => setSettingsSection(syncStatus?.problems.length ? "general" : lastSection())}
-                />
-                {syncStatus?.problems.length ? (
-                  <span className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-fail" />
-                ) : null}
-              </div>
-              <WindowControls />
-              </>
-            ),
+            end: <WindowControls />,
           }}
           chat={
             projectId && activeDir && conversation ? (
@@ -1507,8 +1519,6 @@ function App() {
             if (id === projectId) setProjectId(null);
             void loadProjects();
           }}
-          syncProblem={Boolean(syncStatus?.problems.length)}
-          onSettings={() => setSettingsSection(syncStatus?.problems.length ? "general" : lastSection())}
           onPrinters={() => setSettingsSection("tools")}
           onOpenProject={(id, name) => setProjectPanel({ id, name })}
           tabs={headerTabs}
@@ -1516,9 +1526,10 @@ function App() {
       </div>
 
       {projectPanel ? (
-        <div data-screen="project" className="fixed inset-0 z-30">
+        <div data-screen="project" className="fixed inset-0 z-10">
           <ProjectPanel
             onHome={goHome}
+            tabs={headerTabs}
             projectId={projectPanel.id}
             name={projectPanel.name}
             onClose={() => setProjectPanel(null)}
@@ -1533,9 +1544,10 @@ function App() {
       ) : null}
 
       {settingsSection ? (
-        <div data-screen="settings" className="fixed inset-0 z-30">
+        <div data-screen="settings" className="fixed inset-0 z-10">
           <Settings
             onHome={goHome}
+            tabs={headerTabs}
             agents={agentStatuses.filter((status) => status.installed || status.id === "antigravity")}
             agentStatusState={agentStatusState}
             signingIn={signingIn}
@@ -1558,7 +1570,6 @@ function App() {
               }
             }}
             onMoreAgents={() => setShowAddAgent(true)}
-            onClose={() => setSettingsSection(null)}
           />
         </div>
       ) : null}
@@ -1609,7 +1620,7 @@ function App() {
         onDismiss={dismissActivity}
         className="fixed inset-x-0 bottom-5 z-40"
       />
-    </>
+    </div>
   );
 
   // The next screen is there at once and fades in. It never waits for the last one to fade

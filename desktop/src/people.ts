@@ -6,7 +6,7 @@ export type Person = { email: string; name: string | null; shown: string; addres
 
 /** Null while there are no accounts, and then nothing of it is shown. */
 export const readPerson = () => invoke<Person | null>("people_state");
-/** Opens the app's own window, where everything is typed. */
+/** Opens nurb's modal, where everything is typed. */
 export const signIn = () => invoke<void>("people_sign_in");
 export const signOut = (everywhere: boolean) => invoke<void>("people_sign_out", { everywhere });
 export const onPerson = (heard: (person: Person | null) => void) => listen<Person | null>("people", (event) => heard(event.payload));

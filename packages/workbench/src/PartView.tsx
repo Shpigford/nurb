@@ -1,3 +1,4 @@
+import clsx from "clsx"
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import {
@@ -5,7 +6,6 @@ import {
   EmptyProject,
   FloatingHeader,
   HeaderDivider,
-  HeaderIcons,
   HeaderStack,
   Icon,
   Lockup,
@@ -204,10 +204,12 @@ export interface PublishDesign {
   /** What the engine is busy with, in a line. */
   doing: string | null
   sendLink?: () => void
+  /** It has a public link already. */
+  shared: boolean
   onAgent?: (text: string) => void
   onMake?: () => void
 }
-/** Publishing, which only the desktop can do: it has the session and the window for the last yes. */
+/** Publishing, which only the desktop can do: it has the session and the modal for the last yes. */
 export interface PublishView {
   onPart: (id: string | null) => void
   look: () => void
@@ -584,6 +586,7 @@ export default function PartView({
   const [fillFor, setFillFor] = useState<string | null>(null)
   useEffect(() => setOpen("design"), [projectId, libraryOpen])
   const [linking, setLinking] = useState(false)
+  const lastPlace = useRef<HTMLDivElement>(null)
   const publishPart = part && !libraryOpen ? part.id : null
   useEffect(() => publish?.onPart(publishPart), [publishPart])
   // A new build is another design than the one that was sent.
@@ -1878,6 +1881,7 @@ export default function PartView({
         unit: part.unit === "in" ? "in" : "mm",
         doing: progress ? progressLine(progress, nameOf) : null,
         sendLink: () => setLinking(true),
+        shared: !!part.share,
         onAgent: ask ? (text) => { publish.leave(); ask(text) } : undefined,
         onMake: canPrint ? () => { publish.leave(); openPrint() } : undefined,
       }
@@ -1969,35 +1973,16 @@ export default function PartView({
       }
       end={
         <>
-          {publishable && publish ? <div className="flex h-full shrink-0 items-center border-l border-line px-2">{publish.button(publishable)}</div> : null}
-          {canPrint ? (
-            <div className="flex h-full shrink-0 items-center border-l border-line px-2">
-              <SegmentedControl
-                fit
-                label="What to do with the part"
-                value={publishing ? "" : onPrint ? "print" : onAssemble ? "assemble" : "design"}
-                onValueChange={(next) => (publish?.leave(), next === "print" ? openPrint() : next === "assemble" ? openAssemble() : setOpen("design"))}
-                options={[
-                  { value: "design", label: "Design" },
-                  { value: "print", label: mixed ? "Make" : "Print" },
-                  ...(canAssemble ? [{ value: "assemble", label: "Assemble" }] : []),
-                ]}
-              />
-            </div>
-          ) : null}
-          {part && build?.glb_url && !viewing && !isFitTest(part.name) ? (
-            <ShareMenu
-              buildId={build.id}
-              partId={part.id}
-              share={part.share ?? null}
-              values={values}
-              loose={notSaved.length ? looseSaid(settled, values, notSaved) : null}
-              onCopy={onCopyText}
-              onOpenLink={onOpenLink}
-              shown={linking}
-              onShown={setLinking}
-              onModel={making?.printed === 0 && sheetTabs(making).length ? () => runExport("step") : undefined}
-            />
+          {part && onAddToProject ? (
+            <button
+              type="button"
+              onClick={onAddToProject}
+              title="Add to project"
+              className="chrome flex h-[50px] items-center gap-2 border-l border-line px-3.5 text-muted transition-colors hover:text-ink"
+            >
+              <Icon name="folder" />
+              <span className="text-label whitespace-nowrap max-[1360px]:sr-only">Add to project</span>
+            </button>
           ) : null}
           {part && part.revision_id && !noDesign ? (
             <HistoryMenu
@@ -2012,19 +1997,44 @@ export default function PartView({
               onView={history.open}
             />
           ) : null}
-          {part && onAddToProject ? (
-            <button
-              type="button"
-              onClick={onAddToProject}
-              title="Add to project"
-              className="chrome flex h-[50px] items-center gap-2 border-l border-line px-3.5 text-muted transition-colors hover:text-ink"
-            >
-              <Icon name="folder" />
-              <span className="text-label whitespace-nowrap max-[1360px]:sr-only">Add to project</span>
-            </button>
-          ) : null}
           {folderBoard && !libraryOpen && earlierChats ? <EarlierChats key={projectId} messages={earlierChats} /> : null}
-          {header?.end ? <HeaderIcons className="border-l border-line">{header.end}</HeaderIcons> : null}
+          {canPrint ? (
+            <div className="flex h-full shrink-0 items-center border-l border-line px-2 sm:px-3">
+              <SegmentedControl
+                fit
+                tall
+                label="What to do with the part"
+                value={publishing ? "" : onPrint ? "print" : onAssemble ? "assemble" : "design"}
+                onValueChange={(next) => (publish?.leave(), next === "print" ? openPrint() : next === "assemble" ? openAssemble() : setOpen("design"))}
+                options={[
+                  { value: "design", label: "Design" },
+                  { value: "print", label: mixed ? "Make" : "Print" },
+                  ...(canAssemble ? [{ value: "assemble", label: "Assemble" }] : []),
+                ]}
+              />
+            </div>
+          ) : null}
+          {/* The last place in the bar is for what gives the design to other people. Once that is Publish, a link is in its menu. */}
+          {publish && publishable ? (
+            <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", !canPrint && "border-l border-line pl-2 sm:pl-3")}><div ref={lastPlace}>{publish.button(publishable)}</div></div>
+          ) : null}
+          {part && build?.glb_url && !viewing && !isFitTest(part.name) ? (
+            <ShareMenu
+              cell={!canPrint}
+              from={publishable ? lastPlace : undefined}
+              shown={linking}
+              onShown={setLinking}
+              buildId={build.id}
+              partId={part.id}
+              share={part.share ?? null}
+              values={values}
+              loose={notSaved.length ? looseSaid(settled, values, notSaved) : null}
+              onCopy={onCopyText}
+              onOpenLink={onOpenLink}
+              onModel={making?.printed === 0 && sheetTabs(making).length ? () => runExport("step") : undefined}
+            />
+          ) : null}
+          {header?.end}
         </>
       }
     />
