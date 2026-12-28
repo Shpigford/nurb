@@ -21,6 +21,7 @@ from collections import deque
 from datetime import datetime
 
 from . import board_bench, board_copy, board_finding, board_kept, board_story, board_update, db, own_words
+from .board_drive import Drive, closed
 from .board_finding import BOARDS, OLDEST, Trouble, by_hand, fits, same_loader
 from .board_listen import Listener, plain
 from .platform_support import patiently
@@ -252,7 +253,7 @@ class Desk:
                 return {"state": "needs_python", "says": f"{first}. If something else is on it now, that will be gone: nurb can't copy it. Every board with this chip looks the same here, so make sure that it is a {name}.", "loses": True, **out}
             return {"state": "needs_python", "says": f"{first}, and keeps a copy of what is there now.", **out}
         if board.closed:
-            return {"state": "closed", "says": board_copy.closed().plain, **out}
+            return {"state": "closed", "says": closed().plain, **out}
         if board.drive is None:
             return {"state": "no_drive", "says": f"nurb sees the {name}, and not its drive yet. If this stays, unplug it and plug it in again.", **out}
         if board.version is None or board.version < OLDEST:
@@ -301,7 +302,7 @@ class Desk:
         key = board.uid, was, program["rev"]
         if key not in self.differs:
             self.differs.clear()
-            self.differs[key] = board_copy.numbers_changed(board.drive, was, program["files"])
+            self.differs[key] = board_copy.numbers_changed(Drive(board.drive), was, program["files"])
         return self.differs[key]
 
     def _story(self, uid, project):
@@ -423,9 +424,9 @@ class Desk:
         for board in found:
             if board.mode == "python" and board.drive:
                 try:
-                    has[board.uid] = board_copy.running(board.drive)
+                    has[board.uid] = board_copy.running(Drive(board.drive))
                     if has[board.uid] is None:
-                        theirs[board.uid] = board_copy.somebodys(board.drive)
+                        theirs[board.uid] = board_copy.somebodys(Drive(board.drive))
                 except Trouble as wrong:
                     has[board.uid] = wrong
         with self.lock:
@@ -615,13 +616,13 @@ class Desk:
         name = board_finding.called(kind)
         for last in (False, True):
             if board.drive is None:
-                raise board_copy.closed() if board.closed else Trouble("no_drive", f"The drive of the {name} isn't there. Unplug the {name}, plug it in again and try once more.")
+                raise closed() if board.closed else Trouble("no_drive", f"The drive of the {name} isn't there. Unplug the {name}, plug it in again and try once more.")
             if board.read_only:
                 raise Trouble("read_only", f"The {name} has locked its drive. {by_hand(board.board, 'to_safe')}")
             wire = None
             try:
                 wire = self.wire_to(board.port)
-                wire, rev, _ = board_copy.put(wire, board.drive, program["files"], program["name"], kind, board.uid, backup, self._again(board.uid), say, heard.feed)
+                wire, rev, _ = board_copy.put(wire, Drive(board.drive), program["files"], program["name"], kind, board.uid, backup, self._again(board.uid), say, heard.feed)
                 return wire, rev
             except Trouble as wrong:
                 if wire:
