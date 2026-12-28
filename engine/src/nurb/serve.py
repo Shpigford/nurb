@@ -6019,7 +6019,7 @@ def run(port=None):
     _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url, "app": app_pid})
     print(f"  serving {url}", flush=True)
     if line is not None:
-        private_line.Line(PRIVATE).listen(line)
+        private_line.Line(PRIVATE).listen(line, lambda: _end_with(app_pid))
     try:
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit
@@ -6035,6 +6035,22 @@ def run(port=None):
         conn.close()
         os.close(fd)
         print("  stopped", flush=True)
+
+
+def _end_with(app_pid):
+    """The app's end of the line is gone. When the app is too, because it crashed or somebody ended it, this engine has nobody
+    left to serve and ends as it does when the app quits. On Windows the app's job has ended it by then."""
+    if sys.platform == "win32" or not app_pid:
+        return
+    while True:
+        try:
+            os.kill(app_pid, 0)  # only asks
+        except OSError:
+            break
+        time.sleep(1)
+    os.kill(os.getpid(), signal.SIGTERM)
+    time.sleep(20)  # for the last sync, and no longer: a page or an agent can keep its connection open
+    os._exit(0)
 
 
 def main(port=None):
