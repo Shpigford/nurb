@@ -172,6 +172,7 @@ engine/src/nurb/labels.py        a person's names for spots on a part, snapped t
 engine/src/nurb/hand.py          hand_round() and hand_hole(), what a person changed on the part by hand, and the refusal when its place is gone
 engine/src/nurb/hand_plan.py     from a click to that step in the source: how the spot moves with each size, and the builds that prove it before it is saved
 engine/src/nurb/text.py          add_text(), lettering in the bundled fonts in engine/src/nurb/fonts/, carried as its own body for colour
+engine/src/nurb/reading.py       words that stand on their head or are mirrored once the thing is together, said only when the design shows which way is up
 engine/src/nurb/installed_fonts.py  the fonts installed on this computer: found by family, one face copied out, judged before use
 engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing kept with the project: SVG read, PNG traced
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
@@ -214,7 +215,7 @@ engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpack
 engine/src/nurb/project_files.py every file of a design from one build, each saying what it is for and what it assumes, and what has none with its reason; Make, Assemble and Export save theirs through the same functions
 engine/src/nurb/project_pages.py the shopping list and the whole wiring as pages to print, and as plain data for a page on a screen
 engine/src/nurb/project_plan.py  the same plan for a page on a screen: what it takes, cuts, prints, steps and wires as words and numbers, with a clear picture beside each
-engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library
+engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library. What a part was opened from is in the table `origins`, one record for each part (`db.origin_of`), for the credit
 engine/src/nurb/published.py     a published project as a list and its files: written, read, and refused with a reason; docs/people/PROTOCOL.md is its contract with the site
 engine/src/nurb/plain.py         which code of a published design is plain, so that it can open with one click, and on which systems it does: a list of what is allowed, read off the code without running it; when something common and harmless asks, widen it here
 engine/src/nurb/published_plan.py  its plan.json, how to make the thing as words, numbers and pictures for the project page: what may be in it, and that the pictures fit
