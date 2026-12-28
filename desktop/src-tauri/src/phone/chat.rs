@@ -67,7 +67,6 @@ fn doing(entries: &[Entry]) -> Option<&'static str> {
         "ask_measurement" => "asking for a size",
         "ask_tools" | "save_tools" => "checking what you can use",
         "find_photos" => "looking at the photos",
-        "read_page" => "looking something up",
         "set_label" | "delete_label" => "labeling the part",
         "show" => "pointing at the part",
         "save_view" | "delete_view" => "saving a view of the part",

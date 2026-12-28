@@ -103,7 +103,7 @@ const ACTIVITY: [RegExp, string][] = [
 ];
 
 // A search of the web is a "search" for some agents, like one in files, so its name says which. Each writes it its own way.
-const LOOKS_UP = /web[ _-]?(search|fetch)|search(ing|es|ed)?( for .*)?( on| in)? the web|(open|read)[ _]page|read[ _]url|on (the )?web$/i;
+const LOOKS_UP = /web[ _-]?(search|fetch)|search(ing|es|ed)?( for .*)?( on| in)? the web|open[ _]page|read[ _]url|on (the )?web$/i;
 
 // How long a silence lasts before the line says how long. A model can think for
 // twenty minutes with nothing to show, and a line that never changes reads as a hang.

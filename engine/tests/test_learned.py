@@ -219,14 +219,3 @@ def test_what_they_showed_is_theirs_on_the_first_list(conn, home):
     row = {"name": "The black fork", "note": "Feels the soil", "where": "have", "known": "soil_sensor_capacitive", "known_from": "Found this in a drawer"}
     assert call(conn, "show_things_needed", project_id=home, things=[row])[1]
     assert "nothing says" in call(conn, "show_things_needed", project_id=home, things=[{**row, "known": "motion"}])[0]
-
-
-def test_a_page_somebody_links_to_is_read_as_words_and_in_pieces(conn, monkeypatch):
-    long = "The   bracket is 41.5 mm wide.\n\n" + "word " * 9000
-    monkeypatch.setattr(pages, "read", lambda url: long if url == PAGE else (_ for _ in ()).throw(pages.Closed("it isn't public")))
-    ask = lambda **args: mcp_server.dispatch(conn, "read_page", args, "http://127.0.0.1:0")  # noqa: E731
-    first = json.loads(ask(url=PAGE).content[0].text)
-    assert first["text"].startswith("The bracket is 41.5 mm wide.") and len(first["text"]) == first["next_start"] == 40_000
-    assert "next_start" not in json.loads(ask(url=PAGE, start=first["next_start"]).content[0].text)
-    refused = ask(url="https://localhost/")
-    assert refused.is_error and "isn't public" in refused.content[0].text

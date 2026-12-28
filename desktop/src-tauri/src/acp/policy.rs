@@ -17,10 +17,8 @@
 
 use std::path::Path;
 
-use crate::agents::AgentKind;
-
 use agent_client_protocol::schema::v1::{
-    PermissionOptionId, PermissionOptionKind, RequestPermissionRequest, ToolKind,
+    PermissionOptionId, PermissionOptionKind, RequestPermissionRequest,
 };
 
 pub(super) fn auto_allow(request: &RequestPermissionRequest) -> Option<PermissionOptionId> {
@@ -29,20 +27,6 @@ pub(super) fn auto_allow(request: &RequestPermissionRequest) -> Option<Permissio
         .iter()
         .find(|option| option.kind == PermissionOptionKind::AllowOnce)
         .map(|option| option.option_id.clone())
-}
-
-/// The way to say no to Antigravity's file tool for anything but a file the person attached. It asks
-/// only about files outside its own folders, and it needs the tool for those (own_tools.rs).
-pub(super) fn refused(kind: AgentKind, request: &RequestPermissionRequest) -> Option<PermissionOptionId> {
-    let fields = &request.tool_call.fields;
-    if kind != AgentKind::Antigravity || fields.kind != Some(ToolKind::Read) {
-        return None;
-    }
-    let files = fields.locations.as_deref().unwrap_or_default();
-    if !files.is_empty() && files.iter().all(|file| super::is_attachment_copy(&file.path)) {
-        return None;
-    }
-    request.options.iter().find(|option| option.kind == PermissionOptionKind::RejectOnce).map(|option| option.option_id.clone())
 }
 
 /// The command a terminal-kind call would run. Claude sends a string; codex
@@ -119,21 +103,6 @@ mod tests {
         }
     }
 
-
-    #[test]
-    fn antigravity_reads_only_what_somebody_attached() {
-        let read = |path: &Path| request(serde_json::json!({ "toolCallId": "t", "kind": "read", "locations": [{ "path": path }] }));
-        let copy = crate::acp::attachment_dir("a").unwrap().join("a.txt");
-        std::fs::write(&copy, "x").unwrap();
-        let no = |kind, path: &Path| refused(kind, &read(path)).map(|id| id.to_string());
-        assert_eq!(no(AgentKind::Antigravity, &copy), None);
-        assert_eq!(no(AgentKind::Antigravity, Path::new("/etc/hosts")), Some("reject-once".into()));
-        assert_eq!(no(AgentKind::Antigravity, &copy.join("../../../../../etc/hosts")), Some("reject-once".into()));
-        assert_eq!(no(AgentKind::Codex, Path::new("/etc/hosts")), None);
-        let nowhere = request(serde_json::json!({ "toolCallId": "t", "kind": "read" }));
-        assert!(refused(AgentKind::Antigravity, &nowhere).is_some());
-        std::fs::remove_dir_all(copy.parent().unwrap()).unwrap();
-    }
 
     #[test]
     fn an_offer_without_allow_once_still_reaches_a_dialog() {
