@@ -327,7 +327,7 @@ final class AppState {
         library = nil
         working = [:]
         await saved.forget()
-        if let token = Alerts.shared.token { await things.tidy(token: token, all: true) }
+        if let token = Alerts.shared.token { await things.tidy(token: token, sure: Set(things.active.map(\.thing))) }
     }
 
     private func clearPrinters() {
@@ -516,6 +516,7 @@ final class AppState {
 
     // MARK: Things somebody made
 
+    private var answered: (on: Connection?, told: [String: ThingBook.Answer]) = (nil, [:])
     private struct ThingList: Decodable { let things: [Thing] }
 
     /// The computer has this only when its relay takes such messages.
@@ -523,7 +524,19 @@ final class AppState {
         guard ops.contains("things.list"), let connection else { return things.offersNothing() }
         Task {
             guard let answer: ThingList = try? await connection.ask("things.list"), connection === self.connection else { return }
-            things.heard(answer.things)
+            await things.heard(answer.things, token: Alerts.shared.token)
+            tellAnswers()
+        }
+    }
+
+    /// Tells the computer what the person said, after the relay has it. Whatever got lost with
+    /// a connection is told on the next one.
+    func tellAnswers() {
+        guard ops.contains("things.answer"), let connection else { return }
+        if answered.on !== connection { answered = (connection, [:]) }
+        for answer in things.answers where answered.told[answer.thing] != answer {
+            answered.told[answer.thing] = answer
+            Task { _ = try? await connection.ask("things.answer", answer, as: Connection.Nothing.self) }
         }
     }
 
@@ -541,10 +554,21 @@ final class AppState {
         guard let token = Alerts.shared.token else { throw .unreachable }
         do {
             try await things.accept(thing, token: token)
+            tellAnswers()
         } catch {
             if error == .changed || error == .gone { refreshThings() }
             throw error
         }
+    }
+
+    func decline(_ thing: Thing) {
+        things.decline(thing)
+        tellAnswers()
+    }
+
+    func stop(_ yes: ThingYes) async throws(ThingBook.Trouble) {
+        try await things.stop(yes)
+        tellAnswers()
     }
 
     // MARK: Conversations

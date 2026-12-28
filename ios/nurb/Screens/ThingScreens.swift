@@ -33,12 +33,12 @@ struct ThingSheet: View {
                     .lineSpacing(4)
                 VStack(spacing: 0) {
                     Line()
-                    ForEach(thing.says) { sentence in
-                        said(sentence.text).padding(.vertical, 12).frame(maxWidth: .infinity, minHeight: 49, alignment: .leading)
+                    ForEach(Array(thing.says.enumerated()), id: \.offset) { sentence in
+                        said(sentence.element).padding(.vertical, 12).frame(maxWidth: .infinity, minHeight: 49, alignment: .leading)
                         Line()
                     }
                 }
-                said("If \(thing.noun == nil ? thing.name : "\(thing.short) itself") goes quiet for 3 hours, nurb tells you. It may have no power.", 16, Theme.inkSoft)
+                said("If \(thing.itself) goes quiet for 3 hours, nurb tells you. It may have no power.", 16, Theme.inkSoft)
                     .lineSpacing(4)
                 if let trouble { note(trouble) }
                 VStack(spacing: 4) {
@@ -51,7 +51,7 @@ struct ThingSheet: View {
                     .disabled(busy)
                     .accessibilityIdentifier("thing-yes")
                     Button {
-                        state.things.decline(thing)
+                        state.decline(thing)
                         done()
                     } label: {
                         Text("Not now").font(Theme.text(16, .callout).weight(.medium)).foregroundStyle(Theme.ink)
@@ -286,7 +286,7 @@ struct ThingScreen: View {
                 }
                 heading("Messages it can send").padding(.top, 20)
                 Rows {
-                    ForEach(thing.says) { said($0.text).padding(.vertical, 12).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading) }
+                    ForEach(Array(thing.says.enumerated()), id: \.offset) { said($0.element).padding(.vertical, 12).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading) }
                 }
                 aside("And one from nurb, when \(thing.short) goes quiet for 3 hours.").padding(.vertical, 16)
                 Button {
@@ -294,7 +294,7 @@ struct ThingScreen: View {
                     Task {
                         defer { busy = false }
                         do {
-                            try await state.things.stop(yes)
+                            try await state.stop(yes)
                             dismiss()
                         } catch { failed = true }
                     }
@@ -315,7 +315,7 @@ struct ThingScreen: View {
                 if failed {
                     said("It can still send messages. Check the internet connection of this \(Things.device), then try again.", 14, Theme.fail).lineSpacing(3).padding(.horizontal, 16)
                 } else {
-                    aside("\(thing.noun.map { "The \($0) itself" } ?? thing.name) goes on, it only stops writing to you. This works without your computer too.")
+                    aside("\(thing.itself.prefix(1).uppercased() + thing.itself.dropFirst()) goes on, it only stops writing to you. This works without your computer too.")
                 }
             }
             .task(id: messages.count) { Alerts.shared.clear(thing: id) }

@@ -3,50 +3,50 @@ import Foundation
 /// Something the person built with nurb that is on their Wi-Fi, like an alarm for a freezer,
 /// and every sentence it can send. A board sends only a number and which list it is from.
 struct Thing: Codable, Equatable, Sendable, Identifiable {
-    struct Sentence: Codable, Equatable, Sendable, Identifiable {
-        let say: Int
-        let text: String
-        var id: Int { say }
-    }
-
     let thing: String
     /// Names this list of sentences. Another one whenever a sentence or the name changes.
     let list: String
+    /// How it stands alone, like "Freezer alarm".
     let name: String
-    /// What to call it in a sentence, when that is the last word of its name: "alarm" for
-    /// "Freezer alarm". Without one it goes by its name.
-    let noun: String?
-    let says: [Sentence]
+    /// How it stands inside a sentence: "the freezer alarm", or "Basil".
+    let called: String
+    /// In the order of the numbers a board sends, from 1.
+    let says: [String]
 
     var id: String { list }
 
-    /// Nil when a phone couldn't show all of it, because a yes counts for what was shown.
-    /// The words can come from a project somebody else made.
+    /// As it is shown, and kept. Nil when a phone couldn't show all of it, because a yes counts
+    /// for what was shown. The words can come from a project somebody else made.
     var checked: Thing? {
-        let tidy = { (text: String) in text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-        let name = tidy(name)
-        let says = says.map { Sentence(say: $0.say, text: tidy($0.text)) }
-        guard Things.isID(thing), Things.isID(list), 1...60 ~= name.count,
-            1...20 ~= says.count, Set(says.map(\.say)).count == says.count,
-            says.allSatisfy({ 1...20 ~= $0.say && 1...200 ~= $0.text.count })
-        else { return nil }
-        let last = name.split(separator: " ").last.map(String.init) ?? ""
-        let fits = noun.map { $0.allSatisfy(\.isLetter) && $0.lowercased() == last.lowercased() } == true
-        return Thing(thing: thing, list: list, name: name, noun: fits ? last.lowercased() : nil, says: says)
+        let tidy = { (text: String, most: Int) in
+            let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return line.count > most ? line.prefix(most - 1) + "…" : line
+        }
+        let name = tidy(name, 40), called = tidy(called, 40), says = says.map { tidy($0, 120) }
+        guard Things.isID(thing), Things.isID(list), !name.isEmpty, 1...20 ~= says.count, !says.contains("") else { return nil }
+        return Thing(thing: thing, list: list, name: name, called: called.isEmpty ? name : called, says: says)
     }
 
-    /// In the middle of a sentence: "the freezer alarm", or "Basil".
-    var called: String {
-        guard noun != nil else { return name }
-        // An LED lamp keeps its capitals.
-        let first = name.prefix(1), rest = name.dropFirst()
-        return "the " + (rest.first?.isUppercase == true ? name : first.lowercased() + rest)
+    /// `called` without the word before it, or nil for a name, which has none.
+    private var bare: String? {
+        for word in ["the ", "your "] where called.lowercased().hasPrefix(word) { return String(called.dropFirst(word.count)) }
+        return nil
     }
 
-    /// The same, shorter: "the alarm".
-    var short: String { noun.map { "the \($0)" } ?? name }
+    /// Of two words the last one says what it is, so a freezer alarm is an alarm. A longer
+    /// name can end in anything, like the plant on the windowsill, and stays whole.
+    private var kind: String? {
+        guard let bare else { return nil }
+        let words = bare.split(separator: " ")
+        return words.count == 2 ? String(words[1]) : bare
+    }
+
+    /// Shorter, once the whole name was read: "the alarm".
+    var short: String { kind.map { "the \($0)" } ?? called }
     /// The same to its owner: "Your alarm".
-    var yours: String { noun.map { "Your \($0)" } ?? name }
+    var yours: String { kind.map { "Your \($0)" } ?? called }
+    /// "The alarm itself", and only the name of one that has a name.
+    var itself: String { bare == nil ? called : "\(short) itself" }
 }
 
 /// A yes the person gave on this phone. It ends with `stop`, which nobody else has, so that
@@ -107,7 +107,9 @@ struct ThingMessage: Codable, Equatable, Sendable, Identifiable {
     func words(_ yes: ThingYes, calendar: Calendar = .current, locale: Locale = .current) -> String? {
         let thing = yes.now
         switch kind {
-        case .says: return yes.lists.first { $0.list == list }?.says.first { $0.say == say }?.text
+        case .says:
+            guard let says = yes.lists.first(where: { $0.list == list })?.says, let say, says.indices.contains(say - 1) else { return nil }
+            return says[say - 1]
         case .quiet: return "\(thing.yours) hasn’t said anything since \(Self.since(at, now: came, calendar, locale)). Does it have power and Wi-Fi?"
         case .back: return "\(thing.yours) is back, and can send you messages again."
         case .test: return "This is a test. Messages from \(thing.short) reach this \(Things.device)."

@@ -5,8 +5,8 @@ import Testing
 
 private let freezer = String(repeating: "a", count: 32), first = String(repeating: "1", count: 32), second = String(repeating: "2", count: 32)
 
-private func thing(_ list: String = first, name: String = "Freezer alarm", noun: String? = "alarm", _ says: [String] = ["The freezer is getting warm.", "The freezer is cold again."]) -> Thing {
-    Thing(thing: freezer, list: list, name: name, noun: noun, says: says.enumerated().map { .init(say: $0 + 1, text: $1) })
+private func thing(_ list: String = first, name: String = "Freezer alarm", called: String = "the freezer alarm", _ says: [String] = ["The freezer is getting warm.", "The freezer is cold again."]) -> Thing {
+    Thing(thing: freezer, list: list, name: name, called: called, says: says)
 }
 
 private func yes(_ lists: [Thing] = [thing()], ended: Bool = false) -> ThingYes {
@@ -20,22 +20,19 @@ private func alert(_ kind: String = "thing_says", list: String = first, say: Int
 private func store() -> Things { Things(folder: .temporaryDirectory.appending(path: "things-\(UUID().uuidString)")) }
 
 struct ThingWordsTests {
-    @Test func aThingIsCalledByItsKindOrItsName() {
-        #expect(thing().checked?.called == "the freezer alarm")
-        #expect(thing(name: "LED lamp", noun: "lamp").checked?.called == "the LED lamp")
-        #expect(thing().yours == "Your alarm")
-        let basil = thing(name: "Basil", noun: nil)
-        #expect(basil.called == "Basil" && basil.short == "Basil" && basil.yours == "Basil")
-        // Only a word the person reads in the name anyway.
-        #expect(thing(name: "Basil", noun: "bank").checked?.noun == nil)
+    @Test func aThingIsCalledShorterOnlyWhereThatIsSure() {
+        #expect(thing().short == "the alarm" && thing().yours == "Your alarm" && thing().itself == "the alarm itself")
+        let basil = thing(name: "Basil", called: "Basil")
+        #expect(basil.short == "Basil" && basil.yours == "Basil" && basil.itself == "Basil")
+        #expect(thing(called: "the plant on the windowsill").yours == "Your plant on the windowsill")
+        #expect(thing(called: "your lamp").yours == "Your lamp")
     }
 
-    @Test func aListAPhoneCannotShowIsNotOffered() {
-        #expect(thing(first, ["Fine.\n\nReally"]).checked?.says[0].text == "Fine. Really")
-        #expect(thing(first, []).checked == nil)
-        #expect(thing(first, [" "]).checked == nil)
-        #expect(thing("../../x").checked == nil)
-        #expect(Thing(thing: freezer, list: first, name: "A", noun: nil, says: [.init(say: 1, text: "a"), .init(say: 1, text: "b")]).checked == nil)
+    @Test func wordsAreCutAndAListAPhoneCannotShowIsNotOffered() throws {
+        #expect(thing(first, ["Fine.\n\nReally"]).checked?.says == ["Fine. Really"])
+        let long = try #require(thing(name: String(repeating: "n", count: 50), [String(repeating: "s", count: 200)]).checked)
+        #expect(long.name.count == 40 && long.says[0].count == 120 && long.says[0].hasSuffix("…"))
+        #expect(thing(first, []).checked == nil && thing(first, [" "]).checked == nil && thing("../../x").checked == nil)
     }
 
     @Test func silenceIsToldInThePhonesOwnTime() throws {
@@ -66,11 +63,11 @@ struct ThingStoreTests {
     @Test func aNumberOrAListItDoesNotKnowShowsNoSentence() throws {
         let store = store()
         try store.keep([yes()])
-        #expect(store.took(alert(say: 3)) == nil)
+        #expect(store.took(alert(say: 3)) == nil && store.took(alert(say: 0)) == nil)
         #expect(store.took(alert(list: second)) == nil)
         // It is kept, and has words once the person says yes to them.
         let kept = store.messages(of: freezer)
-        #expect(kept.count == 2 && kept.allSatisfy { $0.text == nil })
+        #expect(kept.count == 3 && kept.allSatisfy { $0.text == nil })
         #expect(kept.first { $0.list == second }?.words(yes([thing(second, ["Hello"]), thing()])) == "Hello")
     }
 
@@ -133,12 +130,13 @@ private final class Relay: URLProtocol, @unchecked Sendable {
     }
 
     @Test func aYesCountsOnceTheRelayHasIt() async throws {
-        book.heard([thing()])
-        #expect(book.unanswered == thing())
+        await book.heard([thing()], token: "t")
+        #expect(book.unanswered == thing() && book.answers.isEmpty)
         try await book.accept(thing(), token: "t")
+        #expect(book.answers == [.init(thing: freezer, list: first, yes: true)])
         #expect(book.unanswered == nil && store.yeses().first?.ended == false)
         // Other sentences are another question, and the old ones stay good until then.
-        book.heard([thing(second, ["Other"])])
+        await book.heard([thing(second, ["Other"])], token: "t")
         #expect(book.unanswered?.list == second)
         try await book.accept(thing(second, ["Other"]), token: "t")
         #expect(store.yeses().map { $0.lists.map(\.list) } == [[second, first]])
@@ -155,7 +153,7 @@ private final class Relay: URLProtocol, @unchecked Sendable {
     }
 
     @Test func stoppingWorksWithoutTheComputerAndNeverPretends() async throws {
-        book.heard([thing()])
+        await book.heard([thing()], token: "t")
         try await book.accept(thing(), token: "t")
         store.took(alert())
         Relay.status = 0
@@ -168,15 +166,22 @@ private final class Relay: URLProtocol, @unchecked Sendable {
         #expect(book.active.isEmpty && store.messages(of: freezer).isEmpty)
         // It isn't asked about again by itself, and is still there to turn on.
         #expect(book.unanswered == nil && book.others == [thing()])
+        #expect(book.answers == [.init(thing: freezer, list: first, yes: false)])
     }
 
-    @Test func aThingTheComputerTookOffIsOver() async throws {
-        book.heard([thing()])
+    @Test func aThingIsOverOnlyWhenTheRelaySaysSo() async throws {
+        await book.heard([thing()], token: "t")
         try await book.accept(thing(), token: "t")
-        book.heard([])
+        // Missing from the computer's list for a moment, with its new sentences on the way.
+        Relay.status = 409
+        await book.heard([], token: "t")
+        #expect(book.active.count == 1)
+        await book.heard([], token: "t")
+        #expect(Relay.asked.count == 2)
+        await book.heard([thing()], token: "t")
+        Relay.status = 404
+        await book.heard([], token: "t")
         #expect(book.active.isEmpty && !book.any)
-        await book.tidy()
-        #expect(store.yeses().isEmpty && Relay.asked.last?.method == "DELETE")
     }
 
     @Test func aNewAddressFromAppleGoesToTheRelayOnce() async throws {
@@ -188,7 +193,7 @@ private final class Relay: URLProtocol, @unchecked Sendable {
         #expect(Relay.asked.count == 2 && store.yeses().first?.token == "u")
         // A relay that lost the yes means there is none, so this phone doesn't claim one.
         Relay.status = 404
-        await book.tidy(token: "u", all: true)
+        await book.tidy(token: "u", sure: [freezer])
         #expect(book.active.isEmpty)
     }
 

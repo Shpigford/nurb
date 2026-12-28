@@ -12,6 +12,8 @@ final class ThingBook {
     private(set) var offered: [Thing] = []
     /// The lists the person said "Not now" to, or stopped.
     private var declined: Set<String> = []
+    /// What has a yes here and isn't on the computer's list.
+    private var missing: Set<String> = []
     private(set) var messages: [String: [ThingMessage]] = [:]
 
     /// Which computer these are from. Set by AppState, and nil without one.
@@ -42,7 +44,7 @@ final class ThingBook {
     func read(_ delivered: [(info: [AnyHashable: Any], came: Date)] = []) {
         guard let store else { return }
         for alert in delivered { store.took(alert.info, came: alert.came) }
-        messages = Dictionary(uniqueKeysWithValues: active.map { ($0.thing, store.messages(of: $0.thing)) })
+        messages = Dictionary(active.map { ($0.thing, store.messages(of: $0.thing)) }, uniquingKeysWith: { $1 })
     }
 
     // MARK: What the screens show
@@ -58,17 +60,29 @@ final class ThingBook {
     /// The sentences the person hasn't said yes to yet, for a thing that has a yes.
     func changed(_ yes: ThingYes) -> Thing? { offered.first { $0.thing == yes.thing && $0.list != yes.now.list } }
 
+    /// What the person said about the things as they are now, which the computer waits for.
+    var answers: [Answer] {
+        offered.compactMap { thing in
+            if yes(to: thing.thing)?.now.list == thing.list { return Answer(thing: thing.thing, list: thing.list, yes: true) }
+            return declined.contains(thing.list) ? Answer(thing: thing.thing, list: thing.list, yes: false) : nil
+        }
+    }
+
+    struct Answer: Encodable, Equatable, Sendable {
+        let thing, list: String
+        let yes: Bool
+    }
+
     // MARK: What the computer says
 
-    /// Its whole list. A thing that is no longer on it is gone, and the watch over its silence too.
-    func heard(_ things: [Thing]) {
-        guard possible, let computer else { return }
+    /// The things it has now. One can be missing for a moment, while the relay hasn't taken its
+    /// new sentences yet, so whether it is gone is the relay's to say.
+    func heard(_ things: [Thing], token: String?) async {
+        guard possible else { return }
         offered = things.compactMap(\.checked)
-        let known = Set(things.map(\.thing))
-        for i in yeses.indices where yeses[i].room == computer.roomID && !known.contains(yeses[i].thing) { end(i) }
-        try? store?.keep(yeses)
-        read()
-        Task { await tidy() }
+        let gone = Set(active.map(\.thing)).subtracting(things.map(\.thing)), news = gone.subtracting(missing)
+        missing = gone
+        if !news.isEmpty { await tidy(token: token, sure: news) }
     }
 
     func offersNothing() { offered = [] }
@@ -93,6 +107,8 @@ final class ThingBook {
             guard status == 204, self.computer?.joinToken == computer.joinToken, let i = yeses.firstIndex(where: { $0.stop == stop }) else { return status == 204 ? nil : status }
             yeses[i].lists = Array(([thing] + yeses[i].lists.filter { $0.list != thing.list }).prefix(3))
             (yeses[i].token, yeses[i].told, yeses[i].ended) = (token, .now, false)
+            declined.subtract([thing.list])
+            UserDefaults.standard.set(Array(declined), forKey: Self.declinedKey)
             return (try? store.keep(yeses)) == nil ? nil : 204
         }
         read()
@@ -123,7 +139,7 @@ final class ThingBook {
     func forget() {
         for i in yeses.indices { end(i) }
         try? store?.keep(yeses)
-        (offered, messages, declined) = ([], [:], [])
+        (offered, messages, declined, missing) = ([], [:], [], [])
         UserDefaults.standard.removeObject(forKey: Self.declinedKey)
         Task { await tidy() }
     }
@@ -136,15 +152,17 @@ final class ThingBook {
 
     /// Tells the relay what it hasn't heard: a yes that is over, and what Apple calls this phone now.
     /// Once a day it hears each yes again, because one it lost would mean silence about a warm freezer.
-    func tidy(token: String? = nil, all: Bool = false) async {
+    /// `sure` names the things to ask about right now.
+    func tidy(token: String? = nil, sure: Set<String> = []) async {
         await inLine { [self] in
             for yes in yeses.filter(\.ended) where await unfollow(yes) { yeses.removeAll { $0.stop == yes.stop } }
             if let token, let computer {
-                for yes in active where yes.room == computer.roomID && (all || yes.token != token || yes.told.timeIntervalSinceNow < -86400) {
+                for yes in active where yes.room == computer.roomID && (sure.contains(yes.thing) || yes.token != token || yes.told.timeIntervalSinceNow < -86400) {
                     let status = await follow(yes.now, stop: yes.stop, token: token, computer)
                     guard let i = yeses.firstIndex(where: { $0.stop == yes.stop }) else { continue }
                     // It has no such yes any more, so this phone doesn't claim one. The computer's list brings the question back.
                     if status == 403 || status == 404 { end(i) }
+                    if status == nil { missing.remove(yes.thing) }
                     if status == 204 { (yeses[i].token, yeses[i].told) = (token, .now) }
                 }
             }

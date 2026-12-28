@@ -64,7 +64,7 @@ struct LibraryScreen: View {
             Alerts.shared.tapped = nil
         }
         .sheet(isPresented: $showingComputer, onDismiss: { tappedThing = nil }) { ComputerSheet(pair: pair, thing: tappedThing) }
-        .sheet(item: Binding(get: { askingThing }, set: { if $0 == nil { putOff() } })) { thing in ThingSheet(thing: thing) { askingThing = nil } }
+        .sheet(item: question) { thing in ThingSheet(thing: thing) { askingThing = nil } }
         .task(id: thingToAsk) {
             // One sheet goes before the next one comes.
             if let askingThing, askingThing != thingToAsk { self.askingThing = nil }
@@ -110,9 +110,15 @@ struct LibraryScreen: View {
         return free ? state.askingThing : nil
     }
 
+    private var question: Binding<Thing?> {
+        // Read here, because SwiftUI doesn't notice a state that only a binding's closure reads.
+        let now = askingThing
+        return Binding(get: { now }, set: { if $0 == nil { putOff() } })
+    }
+
     /// Swiping the question away is a "Not now".
     private func putOff() {
-        if let askingThing { state.things.decline(askingThing) }
+        if let askingThing { state.decline(askingThing) }
         askingThing = nil
     }
 
