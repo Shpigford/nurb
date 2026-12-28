@@ -1020,7 +1020,7 @@ def _standing(recipe, w, h):
     """What stands out of a board: the piece, its (left, right, top, bottom) on the face, and how far out."""
     tall = {**TALL, **OTHER.get(recipe.get("name"), {})}
     for it in recipe["pieces"]:
-        high = it.get("high", tall.get(it["piece"], 0)) if it["piece"] == "box" else tall.get(it["piece"], 0)
+        high = it.get("high", tall.get(it["piece"], 0)) if it["piece"] == "box" else 2 * it["middle"] if "middle" in it else tall.get(it["piece"], 0)
         if not high:
             continue
         if it["piece"] == "round":
@@ -1053,7 +1053,7 @@ def measures(name):
     for it, (x0, x1, y0, y1), high in _standing(recipe, w, h):
         top = max(top, thick + high)
         big = f"{num(x1 - x0)} across" if it["piece"] == "round" else f"{num(x1 - x0)} x {num(y1 - y0)}"
-        said.append(f"{it['piece']} at {spot((x0 + x1) / 2, (y0 + y1) / 2)}, {big}, up to Z {num(thick + high)}")
+        said.append(f"{it['piece']} at {spot((x0 + x1) / 2, (y0 + y1) / 2)}, {big}, up to Z {num(thick + high)}" + (f", the middle of its opening at Z {num(thick + it['middle'])}" if "middle" in it else ""))
     return f"`true_shape(known(\"{name}\"))`, in mm from its middle, its back at Z 0: {num(w)} x {num(h)} x {num(top)}, the board itself {num(thick)}" + "".join(f"; {one}" for one in said) + "."
 
 
