@@ -423,6 +423,10 @@ def _build_in_process(
 
             if making.of(shape) is None:
                 found.extend(near_findings(shape, part_name, root))
+            if not any(f.rule in ("solids", "tipping") for f in found):
+                from . import standing
+
+                found.extend(standing.findings(shape, part_name, root, ctx.material))
             rows = probe.finding_faces(shape, ctx, found) if found else []
             if any(row is not None for row in rows):
                 shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
