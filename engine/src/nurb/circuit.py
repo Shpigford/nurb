@@ -799,6 +799,9 @@ def told(record, code=None, looked=None):
     }
 
 
+CLOCK = re.compile(r"\b(clock|RTC)\b", re.I)
+ACTS = re.compile(r"\b(servo|motor|pump|fan|buzzer|beeper|lights|relay|solenoid)\b", re.I)
+PRESSED = re.compile(r"\b(button|knob|dial|encoder|keypad|joystick|touch|CLUE)s?\b|\b(push|toggle|micro) ?switch", re.I)
 SERVO = re.compile(r"\bservo\b(?!.*\b(cable|board|driver|controller)\b)", re.I)
 WET = re.compile(r"\b(plant|soil|water|pump|submersible|moisture|aquarium)\b", re.I)
 
@@ -820,6 +823,9 @@ def unfinished(record):
         out.append(f"nurb can't show the printed side of {_and(lost)}: say which way it looks, front= in its device().")
     if still := [called for called, kind in record["devices"].items() if "piece" in kind and "arm" not in kind and SERVO.search(kind["name"])]:
         out.append(f"Nobody can tell how what {_and(still)} turns goes on: which arm, and at which angle. Say it with servo_arm(servo, lid, at=145, to=25), `at` the angle your program gives for the piece as it is drawn. Topic `electronics-parts/servo`.")
+    # A feeder once wanted its plug pulled twice each morning to close the lid.
+    if all(any(what.search(kind["name"]) for kind in record["devices"].values()) for what in (CLOCK, ACTS)) and not any(PRESSED.search(kind["name"]) for kind in record["devices"].values()):
+        out.append('It goes by the clock, and there is nothing to press. What somebody does again and again, like closing the lid after filling the bowl, takes a button and never the plug. The same button starts right away what happens at that hour, so they can try it. Add known("button"), say in the program what a press does, and show the list again.')
     # A plant that drinks has a last step of its own.
     if record["programs"] and not any("submersible" in kind["name"].lower() for kind in record["devices"].values()) and not any("tries" in row for row in record.get("words", {}).values()):
         out.append('Nobody can tell at the end whether it works. You wrote the program, so say in runs() what somebody does and what happens then: tries=("Cover the small window with your hand and walk past.", "The front glows.", "glowing"). Topic `live-board`.')

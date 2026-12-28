@@ -2,7 +2,7 @@ import clsx from "clsx"
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react"
 import { Button, EmptyProject, ExportMenu, HardwareList, Icon, StageBuilding, StageColumn, StageWaiting, ViewerIsland, type ExportFormat, type ExportStatus, type HardwareItem, type Params } from "@nurb/ui"
 import { activity } from "./activity"
-import { absolute, exportCopies, exportPrintFile, fetchPartFiner, fetchPrintBed, makingOf, setPrintInPlace, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type SliceResult } from "./api"
+import { absolute, exportCopies, exportPrintFile, fetchPartFiner, fetchPrintBed, makingOf, setPrintInPlace, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type Purging, type SliceResult } from "./api"
 import { printTime, spokenName } from "./cards"
 import { CopiesOptions, CopiesStepper, FillingBar, useCopies, type CopiesPrinter } from "./Copies"
 import { FinerNozzleOffer, TwoNozzles, useFinerOffer } from "./FinerNozzle"
@@ -96,6 +96,14 @@ export function howToPrint(slicer: string | null, opened: boolean, supports: boo
     return { title: `Now in ${slicer}`, steps: [...open, "Pick your printer and filament.", ...extra, "Press Slice now.", "Press Export G-code, and put that file on your printer."] }
   }
   return { title: "How to print it", steps: [`Open the file in ${slicer ?? "your slicer, the app that prepares prints for your printer"}.`, "Pick your printer and filament.", ...extra, "Slice it, then send it to your printer."] }
+}
+
+/** What the block on a plate in several colors is, or that it is missing. */
+export function TowerNote({ tower, crowded }: Purging) {
+  if (crowded) return <span>No room for a purge tower on this plate</span>
+  return tower ? (
+    <span className="flex items-center gap-2"><span aria-hidden className="size-3 bg-panel-edge" /> Purge tower, for changing colors</span>
+  ) : null
 }
 
 /** Which plate is on the stage, once there is more than one. */
@@ -423,6 +431,7 @@ export default function PrintView({
                 instantSwap={several}
                 bed={bedSize ?? [200, 200]}
                 keptClear={several ? copies.laid?.kept_clear : undefined}
+                tower={several ? null : bed?.plates[at]?.tower}
                 floorGrid={floorGrid}
                 viewCube
                 onSide={laying && !side.busy ? (picked) => void layOn(picked) : null}
@@ -471,6 +480,7 @@ export default function PrintView({
                 {several && copies.laid?.kept_clear.length ? (
                   <span className="flex items-center gap-2"><span aria-hidden className="size-3 bg-panel-edge" /> Kept clear for the printer</span>
                 ) : null}
+                {several ? null : <TowerNote {...bed?.plates[at]} />}
               </div>
             ) : null}
           </div>

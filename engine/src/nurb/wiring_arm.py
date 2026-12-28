@@ -68,8 +68,8 @@ class Arm:
         solid = _round(0.05, 0, 4.6, 2.6) + _round(0.9, 4, 9)
         return [("color-F0421F-0", _mesh(self._put(solid if side > 0 else solid.mirror((0, 0, 1)), self.high + high)))]
 
-    def points(self, meshes):
-        """The side most of the piece points to, in words, or None for a wheel and for what points between two sides."""
+    def points(self, meshes, view):
+        """The side most of the piece points to, in words as somebody sees it who looks from `view`, or None for a wheel and for what points between two sides."""
         middle = np.mean([mesh.vertices.min(axis=0) + mesh.vertices.max(axis=0) for _, mesh in meshes], axis=0) / 2 - self.tip
         middle -= self.out * (middle @ self.out)
         size = max(float(np.ptp(np.concatenate([mesh.vertices for _, mesh in meshes]), axis=0).max()), 1.0)
@@ -77,7 +77,7 @@ class Arm:
         rest = np.delete(np.abs(middle), axis).max()
         if abs(middle[axis]) < size * 0.1 or rest > abs(middle[axis]) * 0.5:
             return None
-        return (("to the left", "to the right"), ("to the front", "to the back"), ("down", "up"))[axis][int(middle[axis] > 0)]
+        return (("to the left", "to the right"), ("to the front", "to the back"), ("down", "up"))[axis][int((middle[axis] > 0) != (axis < 2 and view[1] > 0))]  # from behind, left and front are the other way round
 
 
 def _ends(kind):

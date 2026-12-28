@@ -6,7 +6,7 @@ import { Feature, Measurement } from './measure';
 import { Sketch } from './sketch';
 import { SizeChange } from './sizeChange';
 import { Finding, SharpEdge, HoleControl } from '../types';
-import { Piece } from './scene';
+import { PurgeTower, Piece } from './scene';
 import { Flow } from './flow';
 import { Screen } from './screen';
 import { InsideLook, Ruler } from './inside';
@@ -137,6 +137,8 @@ export interface ViewerIslandProps {
     /** The geometry is already where it prints on the bed, and these areas of it, [x0, y0, x1, y1]
      * from its middle, are the printer's own. Undefined centres the part, as for one copy. */
     keptClear?: [number, number, number, number][];
+    /** Where a slicer's purge tower will stand, which also says the geometry is already in its place. */
+    tower?: PurgeTower | null;
     floorGrid?: boolean;
     viewCube?: boolean;
     /** Print-up axis of the part's coordinates. Default [0,0,1]. */

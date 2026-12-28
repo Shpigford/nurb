@@ -1122,16 +1122,22 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
     for stale in (*out_dir.glob("plate_*.gcode"), out_dir / "result.json"):
         stale.unlink(missing_ok=True)
     try:
-        command = _cli_command(exe, out_dir, model)
+        sliced_from, command = model, _cli_command(exe, out_dir, model)
+        loads = _preset_args(out_dir, machine_path, process, filament, settings, colors, exe=exe)
+        if arrange and _purges(_flatten(machine_path), process, filament, settings, colors):
+            # Around the tower first, as a file of its own: a slicer refuses to print one in a place kept free.
+            sliced_from = out_dir / "arranged.3mf"
+            write_project(model, sliced_from, machine_path, process, filament, exe, settings, plate, colors, timeout, hotends=True)
+            command, loads, arrange = _cli_command(exe, out_dir, sliced_from), [], False
         done = subprocess.run(
             [
                 *command,
                 "--curr-bed-type", plate,
-                *_preset_args(out_dir, machine_path, process, filament, settings, colors, exe=exe),
+                *loads,
                 "--arrange", "1" if arrange else "0",
                 "--slice", "0",
                 "--outputdir", str(out_dir),
-                str(model),
+                str(sliced_from),
             ],
             capture_output=True,
             text=True,
@@ -1340,7 +1346,38 @@ def bambu_pauses(heights, process):
     return f'<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n<plate>\n<plate_info id="1"/>\n{codes}<mode value="SingleExtruder"/>\n</plate>\n</custom_gcodes_per_layer>\n'
 
 
-def write_project(model, target, machine_path, process, filament, exe=None, settings=None, plate=PLATE, colors=None, timeout=None, pauses=None, arrange=True):
+def _purges(machine, process, filament, settings, colors):
+    """What `tower.size` needs when a slicer makes a tower for these filaments, or None."""
+    from . import tower
+
+    if len(colors or ()) < 2 or not machine.get("printable_area"):
+        return None
+    presets = [_flatten(f) for f in (dict.fromkeys(filament) if isinstance(filament, list) else [filament])]
+    return tower.facts(machine, {**_flatten(process), **(settings or {})}, presets)
+
+
+def _stood(model, machine, purges, colors):
+    """Where the tower goes on a plate of this file's pieces, as (settings that put it there, the
+    corners to arrange around). From the command line a slicer packs a plain 3MF as if no tower
+    came, and then stands it at 15, 220 on whatever is there."""
+    from . import nest, tower
+
+    xs, ys = zip(*_points(machine["printable_area"]))
+    bed = nest.bed_of((max(xs) - min(xs), max(ys) - min(ys)), machine, tower.size(purges, len(colors), _tallest(model)))
+    x0, y0, x1, y1 = (at + bed.origin[n % 2] for n, at in enumerate(bed.corners[-1]))
+    return (
+        {f"wipe_tower_{axis}": [f"{at:g}"] for axis, at in zip("xy", bed.tower)},
+        [f"{x:g}x{y:g}" for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))],
+    )
+
+
+def _tallest(model):
+    """How high the pieces in a file nurb wrote reach, in mm. They stand on the bed."""
+    with zipfile.ZipFile(model) as held:
+        return max((float(z) for name in held.namelist() if name.endswith(".model") for z in re.findall(rb'<vertex [^>]*z="([^"]+)"', held.read(name))), default=0.0)
+
+
+def write_project(model, target, machine_path, process, filament, exe=None, settings=None, plate=PLATE, colors=None, timeout=None, pauses=None, arrange=True, notes=None, hotends=False):
     """Rewrite a bare 3MF as a project 3MF that carries its print settings.
 
     A bare 3MF is geometry and a unit; the settings a slicer honors on open live in
@@ -1354,11 +1391,17 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
     file whose part sits half off the bed opens as an error. Off for copies that `nest`
     has already placed in the bed's own coordinates.
 
+    A plate in several colors is arranged around the tower the slicer purges into, whose place
+    is excluded like the start lines are and given back after. The slicer leaves out a piece with
+    no room beside it: in one color it gets a plate of its own, where no tower comes, and in
+    several the file goes without a tower, which `notes` then says.
+
     `model` and `target` may be the same path: the export lands in a scratch
     directory and only replaces `target` once the slicer has succeeded.
 
     `pauses` are heights where embedded hardware closes over. The slicer drops a bare
-    file's, so they are written into the project after, for both slicers.
+    file's, so they are written into the project after, for both slicers. `hotends` lists the
+    printer's own in the file, which Bambu Studio's window knows and its command line asks for.
     """
     exe = exe or app()
     target = pathlib.Path(target)
@@ -1366,31 +1409,66 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
     shutil.rmtree(out_dir, ignore_errors=True)
     out_dir.mkdir(parents=True)
     try:
-        command = _cli_command(exe, out_dir, model)
-        # The arrange keeps clear of the start lines only when they are excluded.
         machine = _flatten(machine_path)
         stock = machine.get("bed_exclude_area") or []
-        kept = keep_clear(machine)
-        done = subprocess.run(
-            [
-                *command,
-                "--curr-bed-type", plate,
-                *_preset_args(out_dir, machine_path, process, filament, settings, colors, exclude=kept, exe=exe),
-                "--arrange", "1" if arrange else "0",
-                "--export-3mf", "project.3mf",
-                "--outputdir", str(out_dir),
-                str(model),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-        )
-        written = out_dir / "project.3mf"
-        if done.returncode != 0 or not written.is_file():
-            raise Unavailable(f"the slicer refused this model: {_why(done, out_dir)}")
-        if kept != stock:
-            _restore_exclusion(written, stock)
+
+        def wrote(name, settings, around=()):
+            """The project the slicer makes of the model, arranged clear of what is excluded."""
+            # The arrange keeps clear of the start lines only when they are excluded.
+            kept = keep_clear(machine) + list(around)
+            done = subprocess.run(
+                [
+                    *_cli_command(exe, out_dir, model),
+                    "--curr-bed-type", plate,
+                    *_preset_args(out_dir, machine_path, process, filament, settings, colors, exclude=kept, exe=exe),
+                    "--arrange", "1" if arrange else "0",
+                    "--export-3mf", name,
+                    "--outputdir", str(out_dir),
+                    str(model),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            )
+            if done.returncode != 0 or not (out_dir / name).is_file():
+                raise Unavailable(f"the slicer refused this model: {_why(done, out_dir)}")
+            if kept != stock:
+                changes["bed_exclude_area"] = stock
+            return out_dir / name
+
+        changes = {}  # what the finished file says otherwise than the slicer did
+        purges, stands = _purges(machine, process, filament, settings, colors) if arrange else None, {}
+        if purges:
+            stands, around = _stood(model, machine, purges, colors)
+            model = _centered(model, out_dir / pathlib.Path(model).name)
+            written = wrote("project.3mf", {**(settings or {}), **stands}, around)
+            if left := _left_out(written):
+                # Without the tower's place there may be room, and then it says where.
+                several = any(_objects(written).get(name, (None, 2))[1] > 1 for name in left)
+                if several and purges["flushes"]:
+                    raise Unavailable("a part leaves no room for the purge tower, and this printer needs one to change colors")
+                if several:
+                    settings, stands = {**(settings or {}), "enable_prime_tower": "0"}, {}
+                    if notes is not None:
+                        notes.append("no purge tower, because a part leaves no room for one")
+                whole = wrote("whole.3mf", settings)
+                if several:
+                    written = whole
+                else:
+                    _own_plates(written, whole, left, machine)
+            if notes is not None and (gone := len(_left_out(written))):
+                notes.append(f"{gone} {'part does' if gone == 1 else 'parts do'} not fit on the bed and {'is' if gone == 1 else 'are'} on no plate")
+        else:
+            written = wrote("project.3mf", settings)
+        if hotends and (most := machine.get("extruder_max_nozzle_count")):
+            changes["extruder_nozzle_stats"] = changes["extruder_nozzle_stats_new"] = [f"Standard#{n}" for n in most]
+        if stands:
+            # Once for every plate: a slicer reads one place as the first plate's alone.
+            many = max(len(_on_plates(written)), 1)
+            changes.update({key: at * many for key, at in stands.items()})
+        if changes:
+            _change(written, changes)
         import zipfile
 
         if pauses:
@@ -1480,22 +1558,149 @@ def _points(corners):
     return [tuple(float(v) for v in corner.split("x")) for corner in corners]
 
 
-def _restore_exclusion(project, stock):
-    """Put the printer's own bed_exclude_area back into a project the slicer wrote, so
-    the person sees their printer as it is, not the strip the arrange avoided."""
-    import zipfile
+def _centered(model, copy):
+    """The same model, far off the bed and every piece in several colors about its own middle. What it
+    finds no room for, OrcaSlicer leaves where it was. Bambu Studio sets it beside its plates, but by
+    the piece's origin. Either way it could lie on a plate after all, on top of the rest."""
+    def change(name, data):
+        if not name.endswith(".model"):
+            return data
+        said, spans, middles = data.decode(), {}, {}
+        for own, inside in re.findall(r'<object\b[^>]*?\bid="(\d+)"[^>]*>(.*?)</object>', said, re.S):
+            within = [spans[part] for part in re.findall(r'<component\b[^>]*?objectid="(\d+)"', inside) if part in spans]
+            if within:
+                middles[own] = [(min(s[n] for s in within) + max(s[n + 2] for s in within)) / 2 for n in (0, 1)]
+                continue
+            corners = [(float(x), float(y)) for x, y in re.findall(r'<vertex x="([^"]+)" y="([^"]+)"', inside)]
+            if corners:
+                xs, ys = zip(*corners)
+                spans[own] = min(xs), min(ys), max(xs), max(ys)
 
-    name = "Metadata/project_settings.config"
-    rewritten = project.with_suffix(".restored")
+        def step(tag, by):
+            had = re.search(r'transform="([^"]+)"', tag)
+            at = [float(n) for n in had[1].split()] if had else [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+            at[9:11] = at[9] + by[0], at[10] + by[1]
+            return re.sub(r"\s*/?>$", f' transform="{" ".join(f"{n:.9g}" for n in at)}"/>', re.sub(r'\s*transform="[^"]*"', "", tag))
+
+        def whole(found):
+            middle = middles.get(found[1])
+            return re.sub(r"<component\b[^>]*>", lambda one: step(one[0], (-middle[0], -middle[1])), found[0]) if middle else found[0]
+
+        said = re.sub(r'<object\b[^>]*?\bid="(\d+)"[^>]*>.*?</object>', whole, said, flags=re.S)
+        def away(item):
+            x, y = middles.get(re.search(r'objectid="(\d+)"', item[0])[1], (0, 0))
+            return step(item[0], (x - AFAR, y))
+
+        return _ITEM.sub(away, said).encode()
+
+    shutil.copyfile(model, copy)
+    _rewrite(copy, change)
+    return copy
+
+
+def _rewrite(project, change):
+    """Pass every file in a 3MF through `change(name, data)`."""
+    rewritten = project.with_suffix(".rewritten")
     with zipfile.ZipFile(project) as source, zipfile.ZipFile(rewritten, "w", zipfile.ZIP_DEFLATED) as copy:
         for entry in source.infolist():
-            data = source.read(entry)
-            if entry.filename == name:
-                settings = json.loads(data)
-                settings["bed_exclude_area"] = stock
-                data = json.dumps(settings, indent=4).encode()
-            copy.writestr(entry, data)
+            copy.writestr(entry, change(entry.filename, source.read(entry)))
     os.replace(rewritten, project)
+
+
+def _change(project, settings):
+    """Change settings in a project the slicer wrote. The bed_exclude_area goes back to the printer's
+    own, so the person sees their printer as it is, not what the arrange avoided."""
+    _rewrite(project, lambda name, data: json.dumps({**json.loads(data), **settings}, indent=4).encode() if name == PROJECT else data)
+
+
+AFAR = 20_000.0
+PROJECT, MODEL, PARTS = "Metadata/project_settings.config", "3D/3dmodel.model", "Metadata/model_settings.config"
+_ITEM = re.compile(r'<item\b[^>]*>')
+
+
+def _on_plates(project):
+    """The plates in a project the slicer wrote: for each, {object id: the lines that put it there}."""
+    with zipfile.ZipFile(project) as held:
+        said = held.read(PARTS).decode()
+    return [
+        {re.search(r'key="object_id" value="(\d+)"', one)[1]: one for one in re.findall(r"<model_instance>.*?</model_instance>", plate, re.S)}
+        for plate in re.findall(r"<plate>.*?</plate>", said, re.S)
+    ]
+
+
+def _items(project):
+    """{object id: where it lies, as the 12 numbers of its transform}, in the order they were loaded."""
+    with zipfile.ZipFile(project) as held:
+        said = held.read(MODEL).decode()
+    return {
+        re.search(r'objectid="(\d+)"', item)[1]: [float(n) for n in at[1].split()]
+        for item in _ITEM.findall(said) if (at := re.search(r'transform="([^"]+)"', item))
+    }
+
+
+def _left_out(project):
+    """The ids of what the slicer found no plate for. It says nothing about it."""
+    on = {name for plate in _on_plates(project) for name in plate}
+    return [name for name in _items(project) if name not in on]
+
+
+def _objects(project):
+    """{object id: (which one of the model's it is, how many filaments it prints in)}. The ids are
+    given out anew each time, so only the first says that two files mean the same piece."""
+    with zipfile.ZipFile(project) as held:
+        said = held.read(PARTS).decode()
+    out = {}
+    for name, own in re.findall(r'<object id="(\d+)"[^>]*>(.*?)</object>', said, re.S):
+        source = re.search(r'key="source_object_id" value="(\d+)"', own)
+        # A part that names no filament prints in its object's.
+        used = {(re.search(r'key="extruder" value="(\d+)"', part) or re.search(r'key="extruder" value="(\d+)"', own) or "11")[1] for part in re.findall(r"<part\b.*?</part>", own, re.S)}
+        out[name] = source and source[1], len(used)
+    return out
+
+
+def _own_plates(project, whole, left, machine):
+    """Give each of the pieces `left` out of `project` a plate of its own, lying as it does in `whole`.
+    A slicer sets its plates side by side in a square, so one more can move the others."""
+    xs, ys = zip(*_points(machine["printable_area"]))
+    wide, deep = (max(xs) - min(xs)) * 1.2, (max(ys) - min(ys)) * 1.2
+
+    def corner(plate, count):
+        across = math.ceil(math.sqrt(count))
+        return plate % across * wide, -(plate // across) * deep
+
+    def moved(at, old, new):
+        return [*at[:9], at[9] - old[0] + new[0], at[10] - old[1] + new[1], at[11]]
+
+    plates, items, there = _on_plates(project), _items(project), _on_plates(whole)
+    lies, sources = _items(whole), _objects(project)
+    same = {source: name for name, (source, _) in _objects(whole).items() if source}
+    left = [(name, twin) for name in left if (twin := same.get(sources.get(name, (None, 0))[0])) and any(twin in plate for plate in there)]
+    count, extra = len(plates) + len(left), []
+    for n, plate in enumerate(plates):
+        for name in plate:
+            items[name] = moved(items[name], corner(n, len(plates)), corner(n, count))
+    for n, (name, twin) in enumerate(left, len(plates)):
+        was = next(k for k, plate in enumerate(there) if twin in plate)
+        items[name] = moved(lies[twin], corner(was, len(there)), corner(n, count))
+        put = there[was][twin].replace(f'key="object_id" value="{twin}"', f'key="object_id" value="{name}"')
+        extra.append(
+            f'  <plate>\n    <metadata key="plater_id" value="{n + 1}"/>\n    <metadata key="plater_name" value=""/>\n'
+            f'    <metadata key="locked" value="false"/>\n    {put}\n  </plate>\n'
+        )
+
+    def placed(item):
+        at = items[re.search(r'objectid="(\d+)"', item[0])[1]]
+        return re.sub(r'transform="[^"]+"', f'transform="{" ".join(f"{v:.9g}" for v in at)}"', item[0])
+
+    def change(name, data):
+        if name == MODEL:
+            return _ITEM.sub(placed, data.decode()).encode()
+        if name == PARTS:
+            head, end, tail = data.decode().rpartition("</plate>\n")
+            return (head + end + "".join(extra) + tail).encode()
+        return data
+
+    _rewrite(project, change)
 
 
 def _flatten(path, seen=None, templates=None):

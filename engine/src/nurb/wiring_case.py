@@ -115,17 +115,18 @@ class _Case:
         carried = self.carried(inside)
         if carried:
             first, inside = first + carried, inside | {i for step in carried for i in step["ids"]}
-        within = {i for on in small.values() for i in on}
+        within = {i for ids, lid in small.values() for i in (*ids, lid)}
         rest = {i: b for i, b in self.blocks.items() if i not in inside | within | self.turns and not (b["thing"] and carried)}  # the desk it is clipped to is there already
         shut = [i for i in inside if i != self.boards and self.device(i) is None]
         if rest:
             self.lead(shut, _span([m for i in shut for m in self.meshes(i)]), first, inside)
         then = [] if not rest else self.around(rest, bool(carried)) or self.way_of(rest)
-        for base, (i, _) in small.items():
+        for base, (ids, _) in small.items():
             step = next(step for step in then if base in step["ids"])
             at = then.index(step)
             step["ids"].remove(base)
-            ends = {"settles": [f"{i} hangs"], "then": self.led(i, [])} if i in self.cables else {}
+            led = [i for i in ids if i in self.cables]
+            ends = {"settles": [f"{i} hangs" for i in led], "then": [m for i in led for m in self.led(i, [])]} if led else {}
             said = step["said"] if "said" in step and not step["ids"] else f"Put {self.name(base)} in its place."
             then[at:at + 1] = [*([step] if step["ids"] else []), {**self.closes(base, said, step["ways"].pop(base), True, near=True), **ends}]
         if small:
@@ -172,7 +173,7 @@ class _Case:
         from . import instructions
 
         on, arm, name, which = it["on"], it["arm"], self.name(it["on"]), wiring_arm.ARMS[it["arm"].kind]
-        servo, way, bag = self.name(it["servo"]), arm.points(self.meshes(on)), f"It came in the bag with {self.name(it['servo'])}."
+        servo, way, bag = self.name(it["servo"]), arm.points(self.meshes(on), self.table.corners[0]), f"It came in the bag with {self.name(it['servo'])}."
         page = lambda said: {"ids": [], "ways": {}, "page": said}  # noqa: E731
         points = f"It points {way}, exactly as in the picture." if way else "Turn it exactly as in the picture."
         turn = page({**wiring_words.turned(self.table.map, it["called"], it["at"]), **({"pictures": [(instructions._scene([*(m for i in there for m in self.meshes(i)), *self.power["cable"]]), self.power["eye"], "")]} if self.power and "eye" in self.power else {})})
@@ -183,7 +184,7 @@ class _Case:
             # Only what is close under the shaft's end, or one would look into a box that is cut open.
             planes = [(sign * axis, float(sign * axis @ arm.tip) - (7 if sign * axis @ arm.out > 0.9 else 26)) for axis in np.eye(3) for sign in (1, -1)]
             near = [cut for i in blocks for m in self.meshes(i) if (cut := _cut([m], planes))]
-            return [(instructions._scene([*(m for cut in near for m in cut), *extra]), max(instructions.CORNERS, key=lambda c: float(c @ side)), "")]
+            return [(instructions._scene([*(m for cut in near for m in cut), *extra]), max(self.table.corners, key=lambda c: float(c @ side)), "")]
 
         def lay(said, more, blocks, side=1):
             return {"ids": [], "ways": {}, "tilt": False, "said": said, "more": more, "names": [it["servo"]], "then": arm.arm(), "shots": close(blocks, [*arm.arm(14 * side), *arm.arrow(3.2 if side > 0 else -3.2, side)], arm.out * side)}
@@ -205,22 +206,28 @@ class _Case:
         return [], [turn, lay(f"Press {which} onto the shaft of {servo}.", f"{bag} Its sides point as in the picture.", there), fasten(there), out, put]
 
     def small(self, inside):
-        """{a small case of its own: (the sensor in it, its lid)}, on a cable away from the boards."""
+        """{a small case of its own: (what lies in it, its lid)}, on a cable away from the boards."""
         out = {}
         for i in self.blocks:
-            shells = [j for j in self.blocks if j not in inside and self.printed(j) and self.touch(i, j)] if i not in inside and self.bought(i) and self.device(i) else []
-            if len(shells) == 2 and self.screwed(*shells):
-                base, lid = sorted(shells, key=lambda j: -float(np.prod(np.ptp(self.span(j), axis=0))))
-                out[base] = i, lid
+            if i in inside or not (self.bought(i) and self.device(i)):
+                continue
+            shells = [j for j in self.blocks if j not in inside and self.printed(j) and (self.touch(i, j) or self.inside(i, j) > 0.8)]
+            # It may lie in the base alone, with its lid well above it.
+            lids = [j for j in self.blocks if j not in inside and self.printed(j) and len(shells) == 1 and j != shells[0] and self.inside(i, shells[0]) > 0.8 and self.screwed(shells[0], j)]
+            if len(shells + lids) == 2 and self.screwed(*shells, *lids):
+                base, lid = sorted(shells + lids, key=lambda j: -float(np.prod(np.ptp(self.span(j), axis=0))))
+                out.setdefault(base, ([], lid))[0].append(i)
+        for base, (ids, _) in out.items():  # and what only joins wires, like a lever connector
+            ids += [i for i in self.blocks if i not in inside and i not in ids and self.cable(i) and self.inside(i, base) > 0.8]
         return out
 
     def packed(self, small):
         """The steps that shut such a sensor in, while it all lies on the table: once it is in the freezer nobody reaches its screws."""
         steps = []
-        for base, (i, lid) in small.items():
-            axis = int(np.argmin(np.ptp(self.span(i), axis=0)))
+        for base, (ids, lid) in small.items():
+            axis = int(np.argmin(np.ptp(self.span(ids[0]), axis=0)))
             way = np.eye(3)[axis] * (float(np.sign((self.span(lid) - self.span(base)).mean(axis=0)[axis])) or 1.0)
-            steps += [*self.lying(base, [i], way, f"Take {self.name(base)}, its open side towards you.", steps), self.step([lid], f"Close it with {self.name(lid)}.", way)]
+            steps += [*self.lying(base, ids, way, f"Take {self.name(base)}, its open side towards you.", steps), self.step([lid], f"Close it with {self.name(lid)}.", way)]
         return steps
 
     def box(self):
@@ -354,7 +361,7 @@ class _Case:
                     step["settles"] = [*step.get("settles", []), *(f"{'-'.join(sorted(ends))} from {i}" for i in blocks)]
                     if blocks - comes:
                         hang += [(it, home.get(it.ends[0]) in comes) for it in groups[ends]]
-                    if self.spare(ends, groups[ends][0]):
+                    if self.spare(ends, groups[ends][0]) and "Loop the spare" not in (step.get("more") or ""):
                         step["more"] = " ".join(filter(None, ["Loop the spare cable beside the board.", step.get("more")]))
                 elif step["ids"] and (i := step["ids"][0]) in blocks:
                     step["looks"] = {**step.get("looks", {}), f"{'-'.join(sorted(ends))} from {i}": [_hangs(it, home.get(it.ends[0]) == i, out) for it in groups[ends]]}
@@ -475,7 +482,7 @@ class _Case:
                 out = holes[0][0]
                 cable = [_tube(_curve([out - way * 4, out + way * 14, out + way * 30 - UP * 12, out + way * 38 - UP * 50]), 1.9, "#23282E")]
             scene += cable
-            self.power = {**said, "inside": lid, "cable": cable, "shot": (instructions._scene(scene), max(instructions.CORNERS, key=lambda c: float(c @ way)))}
+            self.power = {**said, "inside": lid, "cable": cable, "shot": (instructions._scene(scene), max(self.table.corners, key=lambda c: float(c @ way)))}
             return
         found = self.reached(board, case)
         if found is None:
@@ -487,7 +494,7 @@ class _Case:
         # A hollow stand that the plug goes into would hide it.
         seen = [i for i in case if not ((self.span(i)[0] < at + out * 14).all() and (at + out * 14 < self.span(i)[1]).all())]
         scene = [m for i in (self.boards, *seen, *within) for m in self.meshes(i)]
-        eye = max(instructions.CORNERS, key=lambda c: (float(c @ out) > 0.3, abs(way[2]) < 0.5 or c[2] > 0, float(c @ -way)))
+        eye = max(self.table.corners, key=lambda c: (float(c @ out) > 0.3, abs(way[2]) < 0.5 or c[2] > 0, float(c @ -way)))
         self.power = {**said, "inside": None, "at": at, "out": out, "eye": eye, "shot": (instructions._scene([*scene, *(m for i in self.turns for m in self.meshes(i)), *_usb(at, out, flat)]), eye),
                       "cable": _usb(at - out * 9, out, flat)}
 
@@ -696,6 +703,8 @@ class _Case:
             waiting = [i for i in left if at.get(i) == n]
             while waiting:
                 ready = [i for i in waiting if not any(self.before(j, i) for j in waiting if j != i)] or waiting
+                held = [i for i in waiting if any(self.touch(i, t) for t in [*places[n], *there])]  # nothing goes on before what it goes on
+                ready = [i for i in ready if i in held] or held or ready
                 i = min(ready, key=lambda i: (not any(self.touch(i, t) for t in places[n]), round(float(self.span(i)[0][2]))))
                 with_it = [t for t in tubes if t not in there and self.device(i) and self.touch(i, t)]
                 said, more = self.put(i, places[n], there)

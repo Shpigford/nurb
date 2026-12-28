@@ -29,6 +29,8 @@ import zlib
 import numpy as np
 import trimesh
 
+from . import facing
+
 VIEW = np.array([0.7, -0.75, 0.6])
 VIEWS = {
     "iso": VIEW,
@@ -112,6 +114,8 @@ def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None
     """The picture as an (h, w, 4) uint8 array, which is what both PNG paths render."""
     mesh, scenery = _split(glb_bytes, scene)
     direction = _direction(view)
+    if (around := mesh.metadata.get("around")) is not None and (view is None or isinstance(view, str) and view == "iso") and not around.all():
+        direction, _ = facing.seen(mesh.triangles[~around], mesh.triangles[around], direction)
     out = _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow, ghost_edge=ghost_edge)
     _spent(mesh, scenery)
     return out
@@ -727,7 +731,7 @@ def _mesh(glb_bytes):
 def _split(glb_bytes, scene=False):
     """(the part, the `context` scenery or None), each welded for edge finding. With `scene`, scenery whose colors the
     design gives is drawn like the part, and what it calls clear is in the part's `glass` as [(mesh, color)]."""
-    parts, context, paint, sculpted, cut, glass, sheets = [], [], [], [], [], [], []
+    parts, context, paint, sculpted, cut, glass, sheets, around = [], [], [], [], [], [], [], []
     loaded = None if isinstance(glb_bytes, Shot) else trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
     if loaded is None:
         for name, mesh in glb_bytes.meshes:
@@ -755,6 +759,7 @@ def _split(glb_bytes, scene=False):
             if look:
                 parts.append(geom.copy().apply_transform(transform))
                 paint.append(np.tile(_hex(look["color"]), (len(geom.faces), 1)))
+                around.append((sum(len(p.faces) for p in parts[:-1]), len(geom.faces)))
                 sculpted.append(np.zeros(len(geom.faces), dtype=bool))
                 cut.append(np.ones(len(geom.faces), dtype=bool))
                 continue
@@ -792,6 +797,10 @@ def _split(glb_bytes, scene=False):
         clear.merge_vertices()
     if glass:
         mesh.metadata["glass"] = glass
+    if around:  # which faces are only shown, for the side it is looked at from
+        mesh.metadata["around"] = np.zeros(len(mesh.faces), dtype=bool)
+        for start, many in around:
+            mesh.metadata["around"][start:start + many] = True
     if sheets:
         mesh.metadata["sheets"] = sheets
     return mesh, ghost

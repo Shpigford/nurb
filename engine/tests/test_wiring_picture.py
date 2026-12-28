@@ -777,6 +777,17 @@ def test_the_last_step_is_the_one_where_somebody_sees_it_work():
     assert "Watch the first drink." in plant and "Try it." not in plant
 
 
+def test_a_second_box_gets_all_that_lies_in_it_before_its_lid():
+    """A switch on tape that never meets the lid, and connectors beside it: there were no steps at all, and Assemble stayed empty."""
+    folder = HERE / "wired" / "street"
+    found = built(folder, "street_light")
+    plan = instructions.assembly_plan(found["glb_bytes"], "street_light", lambda name: name.replace("_", " "), hardware=found["stats"].get("hardware") or [], wired=wiring_steps.of(record(folder, "street_light")))
+    said = [step["text"] for step in plan]
+    at = lambda start: next(n for n, text in enumerate(said) if text.startswith(start))  # noqa: E731
+    order = [at("Take the street case"), at("Put the door switch into the street case. Fasten it with"), at("Put the connector 1 into the street case."), at("Put the connector 2 into the street case."), at("Close it with the street lid."), at("Put the street case into your mailbox. Fasten it with")]
+    assert order == sorted(order) and "tape" in said[order[1]] and "tape" in said[order[-1]], said
+
+
 def test_no_screwdriver_is_looked_for_where_tape_holds():
     """A strip called "Thick double-sided tape, 60 mm piece" was taken for a screw nobody can reach."""
     assert all(instructions.TAPE.search(name) for name in ("Double-sided tape", "Thick double-sided tape, 60 mm piece", "Velcro (20 mm)"))
@@ -866,6 +877,7 @@ def test_a_design_that_says_less_still_has_short_names():
     found = built(HERE / "wired" / "front", "planter")
     leaves, things = instructions._leaves(found["glb_bytes"])
     wired = wiring_steps.of(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
+    wired.corners = instructions.CORNERS  # as `assembly_plan` does
     instructions._called(list(leaves.values()), str, "")
     blocks = instructions._on_the_table(instructions._blocks(leaves, [], str), wired.boards)
     steps = wired.order(blocks, lambda rest: [{"ids": list(rest), "ways": {}, "tilt": False}], [])
@@ -1205,4 +1217,4 @@ def test_the_arm_lies_in_the_groove_that_was_cut_for_it():
         arm = wiring_arm.Arm(servo, [("lid", lid)], (0, 0, 1), "two sides", over)
         low, high = arm.arm()[0][1].bounds
         assert high[1] - low[1] > 30 > 8 > high[0] - low[0] and abs(arm.high) < 1.5, (over, low, high)
-        assert arm.through and arm.points([("lid", lid)]) is None
+        assert arm.through and arm.points([("lid", lid)], (0.7, -0.75, 0.6)) is None
