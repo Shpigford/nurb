@@ -72,7 +72,7 @@ def test_what_was_typed_is_in_no_answer_and_no_log(line, capfd):
     assert "ValueError" in heard.err and "s3cret" not in heard.out + heard.err
 
 
-@pytest.mark.parametrize("request_", ["", "[]", "5", "{", '{"what": "look"}', '{"what": "no", "back": "abc"}', '{"what": "look", "back": "a b"}', '{"what": ["look"], "back": "abc"}', "[" * 100_000])
+@pytest.mark.parametrize("request_", ["", "[]", "5", "{", '{"what": "look"}', '{"what": "no", "back": "abc"}', '{"what": "look", "back": "a b"}', '{"what": ["look"], "back": "abc"}', "[" * 100_000], ids=range(9))  # Windows takes no name as long as the last
 def test_nonsense_is_not_answered(line, request_):
     line.line.answer(request_)
     assert line.said == []
