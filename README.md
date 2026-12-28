@@ -33,6 +33,30 @@ Say what you want to make. nurb and your AI design it for the tools you own, the
   </tr>
 </table>
 
+## Things that do something
+
+Say what it should do. nurb and your AI pick the parts, design the case, draw every wire and write the code. You put it together, and there’s nothing to solder. [See how the basil waters itself](https://nurb.app/electronics).
+
+<table>
+  <tr valign="top">
+    <td width="33%">
+      <img src=".github/readme/basil.webp" width="260" alt="A basil in a green pot, a glass of water, and a yellow box with a smile"><br>
+      <b>“I want my basil to water itself.”</b><br>
+      <sub>3D printer, about $24 in parts</sub>
+    </td>
+    <td width="33%">
+      <img src=".github/readme/desk-buddy.webp" width="260" alt="A small yellow box with a face and a red flag"><br>
+      <b>“I always sit too long at my desk.”</b><br>
+      <sub>Waves a flag after 45 minutes</sub>
+    </td>
+    <td width="33%">
+      <img src=".github/readme/bark-counter.webp" width="260" alt="A brown box in the shape of a dog, with a small screen"><br>
+      <b>“The neighbors say my dog barks all day. I don’t believe them.”</b><br>
+      <sub>Counts, and shows you in the evening</sub>
+    </td>
+  </tr>
+</table>
+
 ## How it works
 
 1. **Say it.** Type it, or add a photo, a PDF or a 3D scan. When a size matters and you haven’t given it, your AI asks.

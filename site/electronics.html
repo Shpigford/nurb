@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hobby electronics from a sentence: parts, wiring, code and case · nurb</title>
+<meta name="description" content="Say what a thing should do. nurb and the AI you already use pick the parts, design the case, draw every wire and write the code for a Raspberry Pi Pico. No soldering. Free.">
+<meta property="og:title" content="Hobby electronics from a sentence: parts, wiring, code and case · nurb">
+<meta property="og:description" content="Say what a thing should do. nurb and your AI pick the parts, design the case, draw every wire and write the code. You put it together.">
+<meta property="og:url" content="https://nurb.app/electronics">
+<meta property="og:image" content="https://nurb.app/og-electronics.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A basil in a pot beside a smiling yellow box that waters it, under the words Your basil can water itself.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://nurb.app/electronics">
+<link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="vendor/fonts/InstrumentSans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script>
+  // Which download to name first. Without scripts it is the Mac's.
+  if (/Windows/.test(navigator.userAgent)) document.documentElement.classList.add('win');
+  else if (/Linux|X11/.test(navigator.userAgent)) document.documentElement.classList.add('linux');
+</script>
+<script src="site.js" defer></script>
+<style>
+  .stage-flat { background: var(--stage); }
+  .hero { --u: min(1px, 100vw / 1440); }
+  .act { display: flex; align-items: center; gap: 12px 20px; }
+  .act .price { font-size: 16px; line-height: 24px; font-weight: 500; }
+  .aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .paper { display: block; width: 100%; height: auto; border: 1px solid var(--panel-edge); border-radius: 6px; background: #fff; }
+  .question { border: 1px solid var(--panel-edge); border-radius: 8px; background: var(--ground); box-shadow: var(--panel-shadow); padding: 18px; font-size: 14px; line-height: 20px; }
+  .question p { color: var(--ink-soft); }
+  .sizes { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 11px; }
+  .sec.start { padding-top: 96px; padding-bottom: 96px; }
+  .start .lead { padding-top: 12px; }
+  @media (min-width: 901px) and (max-width: 1080px) { .head { gap: 40px; } .head h2 { flex: none; font-size: 40px; line-height: 44px; } }
+  :root { --wire: #2f6fd6; --plug: #1b1f26; }
+  @media (prefers-color-scheme: dark) { :root { --wire: #4b8cf0; --plug: #3a4452; } }
+  /* The pot stands on a floor that runs the whole width. */
+  .hero { background: linear-gradient(to top, var(--paper) calc(150 * var(--u)), var(--stage) 0); }
+  .scene { display: flex; justify-content: space-between; gap: 40px; max-width: var(--page); margin: 0 auto; padding: 36px var(--gutter) calc(56 * var(--u)); }
+  .words { flex: 0 1 620px; }
+  .words .said { width: fit-content; }
+  .words h1 { padding-top: 36px; font-size: calc(88 * var(--u)); line-height: calc(88 * var(--u)); }
+  .words .lead { max-width: 520px; padding-top: 24px; font-size: 20px; line-height: 30px; color: var(--ink-soft); }
+  .words .act { padding-top: 30px; }
+  .words .price { max-width: 520px; padding-top: 18px; font-size: 16px; line-height: 24px; color: var(--ink-soft); }
+  .big { position: relative; flex: 0 1 calc(610 * var(--u)); margin-right: calc(40 * var(--u)); }
+  .big .cast { width: 100%; }
+  .big picture img { width: 100%; height: auto; }
+
+  /* One blue wire runs down the story, with a plug where each part of it begins. */
+  .story { position: relative; padding-top: 104px; }
+  .story::before { content: ""; position: absolute; left: 73px; top: 104px; bottom: 0; width: 5px; background: var(--wire); }
+  .chap { position: relative; padding: 0 0 128px 84px; }
+  .plug { position: absolute; left: 0; top: 6px; width: 23px; height: 42px; border-radius: 4px; background: var(--plug); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+  .plug::after { content: ""; position: absolute; left: 7px; top: 9px; width: 9px; height: 16px; border-radius: 2px; background: #d9b65c; }
+  .me { width: fit-content; padding: 10px 14px; border-radius: 6px; background: var(--raised); color: var(--ink); }
+  .chap .copy { position: relative; } .copy .plug { left: -84px; }
+  .shot { overflow: hidden; border: 1px solid var(--panel-edge); border-radius: 10px; background: var(--ground); }
+  .shot img { display: block; width: 100%; height: auto; }
+  .chap .head { align-items: flex-end; margin-bottom: 36px; }
+  .copy .lead { font-size: 19px; line-height: 29px; color: var(--ink-soft); padding-top: 18px; text-wrap: pretty; }
+  .buy, .code { display: flex; align-items: center; justify-content: space-between; gap: 56px; }
+  .buy .copy { flex: 0 1 440px; } .buy .shot { flex: 0 1 730px; padding: 18px; }
+  .talk { display: grid; gap: 16px; padding-top: 26px; font-size: 17px; line-height: 26px; color: var(--ink-soft); }
+  .talk .me { justify-self: end; }
+  .talk b { display: block; font-size: 14px; line-height: 20px; font-weight: 400; color: var(--muted); }
+  .note { padding-top: 20px; font-size: 17px; line-height: 26px; font-weight: 600; }
+  .three { display: grid; grid-template-columns: 1.25fr .82fr 1.25fr; gap: 24px; }
+  .three figure { display: flex; flex-direction: column; }
+  .three .shot { height: 344px; } .three .shot > picture img { height: 100%; object-fit: cover; }
+  .three .plain { overflow: visible; display: grid; place-items: center; border: 0; background: none; } .three .plain .cast { width: 88%; }
+  .three figcaption { padding-top: 14px; font-size: 16px; line-height: 24px; color: var(--ink-soft); }
+  .wires .two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .code .copy { flex: 0 1 460px; } .code .shot { flex: 0 1 600px; }
+
+  .drink .wrap { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 40px; padding-top: 88px; padding-bottom: 88px; }
+  .drink { overflow: clip; background: rgb(22,27,34); }
+  .drink .wrap > div::before { content: ""; position: absolute; left: 9px; bottom: calc(100% - 8px); height: 500px; width: 5px; background: #4b8cf0; }
+  .drink .wrap > div { position: relative; flex: 0 1 560px; padding-left: 84px; }
+  .drink .plug { background: #3a4452; }
+  .drink h2 { color: #fff; font-size: 56px; line-height: 58px; }
+  .drink .lead { padding-top: 22px; font-size: 19px; line-height: 29px; color: var(--ink-text); }
+  .drink blockquote { padding-top: 26px; font-size: 26px; line-height: 34px; font-weight: 600; color: #fff; }
+  .drink picture { flex: 0 1 640px; } .drink img { width: 100%; height: auto; }
+
+  .wishes { list-style: none; display: grid; grid-template-columns: repeat(30, 1fr); gap: 56px 0; }
+  .wishes li { grid-column: span 6; padding-right: 28px; }
+  .wishes .l { grid-column: span 10; }
+  .wishes .thing { display: flex; align-items: flex-end; height: 180px; margin-bottom: 24px; --h: 160px; }
+  .wishes .l .thing { height: 290px; --h: 270px; }
+  .wishes .cast { width: min(100%, var(--h) * var(--r)); }
+  .wishes .thing > picture img { width: auto; height: auto; max-width: 100%; max-height: 170px; }
+  .wishes h3 { font-size: 18px; line-height: 25px; font-weight: 600; letter-spacing: 0; text-wrap: pretty; }
+  .wishes .l h3 { font-size: 24px; line-height: 31px; letter-spacing: -.01em; max-width: 350px; }
+  .wishes p { padding-top: 6px; max-width: 330px; font-size: 16px; line-height: 24px; color: var(--ink-soft); }
+
+  .need { display: flex; flex-direction: row; justify-content: space-between; gap: 56px; }
+  .need h2 { flex: none; font-size: 40px; line-height: 46px; }
+  .need dl { flex: 0 1 780px; }
+  .need dl > div { display: grid; grid-template-columns: 200px 1fr; gap: 24px; padding: 20px 0; border-top: 1px solid var(--line); }
+  .need dt { font-size: 18px; line-height: 27px; font-weight: 600; } .need dd { font-size: 17px; line-height: 27px; color: var(--ink-soft); }
+
+  @media (max-width: 900px) {
+    .hero { background: var(--stage); }
+    .scene { flex-direction: column; gap: 32px; padding-top: 16px; padding-bottom: 40px; }
+    .words { flex: none; } .words h1 { padding-top: 22px; font-size: 52px; line-height: 52px; }
+    .words .lead { padding-top: 16px; font-size: 17px; line-height: 26px; }
+    .big { flex: none; width: 300px; margin: 0 auto; }
+    .story { padding-top: 64px; } .story::before { left: 24px; top: 64px; width: 4px; }
+    .chap { padding: 0 0 72px 32px; } .plug { left: -5px; top: 2px; width: 18px; height: 34px; } .plug::after { left: 5px; top: 7px; width: 8px; height: 13px; }
+    .buy, .code { flex-direction: column; align-items: stretch; gap: 28px; }
+    .buy .copy, .code .copy, .buy .shot, .code .shot { flex: none; } .buy .shot { padding: 10px; }
+    .copy .lead { font-size: 17px; line-height: 26px; padding-top: 14px; }
+    .three, .wires .two { grid-template-columns: minmax(0, 1fr); } .three .shot { height: 260px; } .three .plain { height: 200px; } .three .plain .cast { width: 210px; }
+    .copy .plug { left: -37px; }
+    .chap .head { align-items: flex-start; margin-bottom: 24px; }
+    .drink .wrap { flex-direction: column; align-items: stretch; padding-top: 56px; padding-bottom: 48px; } .drink .wrap > div::before { left: 4px; width: 4px; }
+    .drink .wrap > div, .drink picture { flex: none; } .drink .wrap > div { padding-left: 32px; } .drink h2 { font-size: 36px; line-height: 40px; } .drink blockquote { font-size: 22px; line-height: 30px; }
+    .wishes { gap: 36px 0; } .wishes li { grid-column: span 15; padding-right: 16px; } .wishes .l { grid-column: 1 / -1; } .wishes li:last-child { grid-column: 1 / -1; }
+    .wishes .thing { height: 130px; margin-bottom: 16px; --h: 115px; } .wishes .thing > picture img { max-height: 125px; } .wishes .l .thing { height: 220px; --h: 200px; } .wishes h3 { font-size: 16px; line-height: 22px; } .wishes .l h3 { font-size: 21px; line-height: 28px; } .wishes p { font-size: 15px; line-height: 22px; }
+    .need { flex-direction: column; gap: 20px; } .need h2 { font-size: 34px; line-height: 38px; } .need dl { flex: none; } .need dl > div { grid-template-columns: 1fr; gap: 4px; padding: 16px 0; }
+  }
+  @media (min-width: 601px) and (max-width: 900px) {
+    .three { grid-template-columns: 1.2fr .9fr 1.2fr; gap: 16px; } .three .shot { height: 190px; } .three .plain { height: 190px; } .three .plain .cast { width: 84%; }
+    .wires .two { grid-template-columns: 1fr 1fr; gap: 16px; }
+    .code { flex-direction: row; align-items: center; gap: 28px; } .code .copy, .code .shot { flex: 1 1 50%; }
+    .drink .wrap { flex-direction: row; align-items: center; } .drink .wrap > div, .drink picture { flex: 1 1 50%; }
+    .big { width: 380px; }
+    .wishes .l { grid-column: span 10; } .wishes .l h3 { font-size: 19px; line-height: 26px; } .wishes li:not(.l), .wishes li:last-child { grid-column: span 10; }
+  }
+</style>
+</head>
+<body>
+<div class="hero">
+  <header class="site-head">
+    <div class="wrap masthead">
+      <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="94" height="26" alt="nurb"></picture></a>
+      <nav id="menu" popover aria-label="Main">
+        <a href="/#how">How it works</a>
+        <a href="/can-do">What you can make</a>
+        <a href="/changelog">What’s new</a>
+        <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      </nav>
+      <a class="btn ink head-get" href="/#start"><span class="long">Download</span><span class="short">Get nurb</span></a>
+      <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </header>
+  <section class="scene">
+    <div class="words">
+      <p class="said">I want my basil to water itself.</p>
+      <h1>Your basil can water itself.</h1>
+      <p class="lead">Say what a thing should do. nurb and your AI pick the parts, design the case, draw every wire and write the code. You put it together.</p>
+      <div class="act"><a class="btn big-btn on-desk on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
+      <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
+      <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
+      <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2Felectronics">Send the link to my computer</a></div>
+      <p class="price">nurb is free. The parts cost about $24, and there’s nothing to solder.</p>
+    </div>
+    <div class="big"><span class="cast" style="--r:0.827"><img class="shade" src="pictures/shade/basil.webp" width="475" height="276" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-dark.webp"><img src="pictures/basil.webp" width="1430" height="1730" fetchpriority="high" alt="A basil in a sage green pot. Beside it a yellow box with a green lid and a smile, and a tube that brings water from a drinking glass"></picture></span></div>
+  </section>
+</div>
+
+<main>
+<div class="wrap story">
+  <section class="chap buy" id="how">
+    <div class="copy"><i class="plug" aria-hidden="true"></i>
+      <h2>First you see what it takes.</h2>
+      <div class="talk">
+        <p class="me">I want my basil to water itself.</p>
+        <p><b>nurb</b>When the soil gets dry, it’ll pump a small drink from a glass of water through a tube clipped to the pot. The parts cost about $24 before shipping. A simple cotton wick could also do the job for a few dollars.</p>
+      </div>
+      <p class="note">True. But a wick doesn’t have a face.</p>
+    </div>
+    <div class="shot"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/basil-parts-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/basil-parts-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/basil-parts-dark.webp"><img src="shots/basil-parts.webp" width="1396" height="730" loading="lazy" alt="The things to have at hand in nurb, each with its picture: a Raspberry Pi Pico H, a motor driver, a soil sensor, a small pump, a cable for the driver, a USB charger with its cable and three jumper wires"></picture></div>
+  </section>
+
+  <section class="chap face">
+    <i class="plug" aria-hidden="true"></i>
+    <div class="head"><h2>Then it gets a case.</h2><p class="lead">Drawn round your pot and the boards inside, with room for each plug. Ask for anything else you’d like it to have.</p></div>
+    <div class="three">
+      <figure><div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/basil-sketch-dark.webp"><img src="shots/basil-sketch.webp" width="1240" height="960" loading="lazy" alt="A rough sketch in nurb: pot, glass and a box, with a label on it that says Smile"></picture></div><figcaption><span class="me">13 cm. Can the box have a face?</span></figcaption></figure>
+      <figure><div class="shot plain"><span class="cast" style="--r:1.199"><img class="shade" src="pictures/shade/basil-box.webp" width="475" height="240" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-box-dark.webp"><img src="pictures/basil-box.webp" width="866" height="722" loading="lazy" alt="The finished box: yellow, a green lid, two eyes and a smile"></picture></span></div><figcaption>Three printed pieces: the box, its lid and a clip for the pot.</figcaption></figure>
+      <figure><div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/basil-inside-dark.webp"><img src="shots/basil-inside.webp" width="1560" height="1230" loading="lazy" alt="The same box, see-through, with both boards and all wires in it. Labels say 35 mm in front of the Pico, for the sockets on its pins, and 0.3 mm on each side, room for the Pico to slide in"></picture></div><figcaption>“Does it all fit?” Look inside before you print.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="chap wires" id="wires">
+    <i class="plug" aria-hidden="true"></i>
+    <div class="head"><h2>One wire at a time.</h2><p class="lead">Each step shows one wire and the name printed beside its pin. Then the sensor tells nurb what it feels, so you know the wires are right before the pump comes.</p></div>
+    <div class="two">
+      <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/basil-wire-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/basil-wire-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/basil-wire-dark.webp"><img src="shots/basil-wire.webp" width="1396" height="1476" loading="lazy" alt="Step 8 of 29 in nurb: the blue wire of the soil sensor goes onto the pin marked GP26, with a close-up of both ends"></picture></div>
+      <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/basil-feels-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/basil-feels-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/basil-feels-dark.webp"><img src="shots/basil-feels.webp" width="1396" height="1476" loading="lazy" alt="Step 10 of 29: the sensor hangs beside a glass of water. nurb says: It feels water. All three wires are right"></picture></div>
+    </div>
+  </section>
+
+  <section class="chap code">
+    <div class="copy"><i class="plug" aria-hidden="true"></i>
+      <h2>The code goes on with one button.</h2>
+      <p class="lead">Plug the board into your computer and press it. By then nurb has run the code through a pretend week, with an empty glass and a power cut in it.</p>
+      <p class="lead">Want it to drink less? Say so in the chat, and put it on again.</p>
+    </div>
+    <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/basil-code-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/basil-code-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/basil-code-dark.webp"><img src="shots/basil-code.webp" width="1396" height="1476" loading="lazy" alt="Step 14 of 29: a Pico on a USB cable to a laptop. The Pico is here. There’s nothing to install. The button says Put it on the board"></picture></div>
+  </section>
+</div>
+
+<section class="band drink" id="first-drink">
+  <div class="wrap">
+    <div><i class="plug" aria-hidden="true"></i>
+      <h2>Then you pour the water, and watch.</h2>
+      <p class="lead">The box feels dry soil, the pump hums for two seconds, and nurb tells you:</p>
+      <blockquote>“That was its very first drink.”</blockquote>
+      <p class="lead">Unplug it from the computer, plug it into a charger, and it looks after itself. You only refill the glass.</p>
+    </div>
+    <picture><img src="shots/basil-drink.webp" width="1120" height="980" loading="lazy" alt="The basil’s first drink in nurb: blue water runs through the tube from the glass to the pot, and the yellow box smiles"></picture>
+  </div>
+</section>
+
+<section class="wrap sec" id="more">
+  <div class="head"><h2>What should yours do?</h2><p class="lead">Eight more designs, each from a sentence like these.</p></div>
+  <ul class="wishes">
+    <li class="l"><div class="thing"><span class="cast" style="--r:0.650"><img class="shade" src="pictures/shade/desk-buddy.webp" width="475" height="202" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/desk-buddy-dark.webp"><img src="pictures/desk-buddy.webp" width="516" height="794" loading="lazy" alt=""></picture></span></div><h3>I always sit too long at my desk.</h3><p>Waves a flag after 45 minutes, until you get up.</p></li>
+    <li class="l"><div class="thing"><span class="cast" style="--r:1.367"><img class="shade" src="pictures/shade/bark-counter.webp" width="475" height="182" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/bark-counter-dark.webp"><img src="pictures/bark-counter.webp" width="938" height="686" loading="lazy" alt=""></picture></span></div><h3>The neighbors say my dog barks all day. I don’t believe them.</h3><p>Counts, and shows you in the evening.</p></li>
+    <li class="l"><div class="thing"><span class="cast" style="--r:0.503"><img class="shade" src="pictures/shade/cookie-fox.webp" width="475" height="252" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/cookie-fox-dark.webp"><img src="pictures/cookie-fox.webp" width="472" height="938" loading="lazy" alt=""></picture></span></div><h3>My daughter wants an alarm for her cookie jar. She has a big brother.</h3><p>Beeps when the lid comes off. She knows the secret taps.</p></li>
+    <li><div class="thing"><span class="cast" style="--r:1.337"><img class="shade" src="pictures/shade/washer-beeper.webp" width="475" height="254" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/washer-beeper-dark.webp"><img src="pictures/washer-beeper.webp" width="722" height="540" loading="lazy" alt=""></picture></span></div><h3>I never notice when the washing machine is done.</h3><p>Feels the shaking stop, then beeps.</p></li>
+    <li><div class="thing"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/fish-tank-dark.webp"><img src="pictures/fish-tank.webp" width="792" height="636" loading="lazy" alt=""></picture></div><h3>Somebody has to feed the fish while we’re away.</h3><p>One portion a day, for a week.</p></li>
+    <li><div class="thing"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/night-light-wall-dark.webp"><img src="pictures/night-light-wall.webp" width="652" height="722" loading="lazy" alt=""></picture></div><h3>A night light, but only when somebody walks by.</h3><p>And only when it’s dark.</p></li>
+    <li><div class="thing"><span class="cast" style="--r:0.680"><img class="shade" src="pictures/shade/freezer-alarm.webp" width="475" height="202" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/freezer-alarm-dark.webp"><img src="pictures/freezer-alarm.webp" width="442" height="650" loading="lazy" alt=""></picture></span></div><h3>Our freezer failed last summer.</h3><p>Beeps when it gets too warm in there.</p></li>
+    <li><div class="thing"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/mailbox-light-dark.webp"><img src="pictures/mailbox-light.webp" width="866" height="413" loading="lazy" alt=""></picture></div><h3>I want to know in the kitchen that the mail is here.</h3><p>Lights up red. It takes a cable to the street.</p></li>
+  </ul>
+</section>
+
+<section class="wrap sec on need" id="need">
+  <h2>Before you order</h2>
+  <dl>
+    <div><dt>The board</dt><dd>A Raspberry Pi Pico H, about $5. The H means its pins are already on, so you don’t need to solder. A Pico WH works too. A Pico 2 doesn’t yet.</dd></div>
+    <div><dt>The rest</dt><dd>Each design comes with its list. Get those exact parts: nurb has drawn the case and the wires for them. If it takes a tool, that’s on the list too. You also need a 3D printer and a USB charger.</dd></div>
+    <div><dt>Not over Wi-Fi yet</dt><dd>It can beep, light up, show words or wave a flag where it stands. It can’t send a message to your phone.</dd></div>
+  </dl>
+</section>
+
+<section class="stage-flat" id="start">
+  <div class="wrap sec start">
+    <div class="ask"><div><h2>What should it do?</h2><p class="lead">Say it in a sentence. If it doesn’t need a wire, you won’t see one.</p></div>
+      <a class="btn big-btn on-desk on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
+      <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
+      <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
+      <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2Felectronics">Send the link to my computer</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="72" height="20" alt="nurb" loading="lazy"></picture></a>
+    <nav aria-label="More">
+      <a href="/changelog">What’s new</a>
+      <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>This one was left over.</p>
+  </div>
+</footer>
+</body>
+</html>
