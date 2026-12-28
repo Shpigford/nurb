@@ -1,7 +1,6 @@
 """The walls around the build worker.
 
-A part is Python that an AI wrote, and it can arrive from a stranger's share link. So on
-macOS and Linux the process that runs it has nothing allowed, and gets back only what a
+A part is Python that an AI wrote, and it can arrive from a stranger's share link. So the process that runs it has nothing allowed, and gets back only what a
 build needs:
 
 - It reads nurb itself, its Python and packages, the system's libraries, the fonts
@@ -14,9 +13,9 @@ One worker builds one project (`engine_run._EngineWorker`), because what one par
 in memory is there for the next. What a build needs from anywhere else, the serve reads
 and hands over: copies of nurb's own settings, and answers about the slicer.
 
-macOS does it with Seatbelt, Linux with Landlock for the files and seccomp for the rest. On
-Windows, and on a Linux whose kernel hasn't got both, the worker contains crashes and
-timeouts, but does not isolate filesystem, network or process access. `capabilities` reports
+macOS does it with Seatbelt, Linux with Landlock for the files and seccomp for the rest, and
+Windows with an AppContainer (`appcontainer.py`), which a process is started in. Where the
+system hasn't got it or refuses it, the worker contains crashes and timeouts, but does not isolate filesystem, network or process access. `capabilities` reports
 that distinction to the desktop; a process boundary is not an OS sandbox.
 """
 
@@ -57,20 +56,33 @@ CLOSED = (
 )
 
 
-def capabilities():
-    kind = "seatbelt" if sys.platform == "darwin" else "landlock" if sys.platform == "linux" and _landlock() else "process"
+INSIDE = "NURB_WALLED"  # in the environment of a process that nurb started inside Windows' walls
+
+
+def _appcontainer(wait):
+    if INSIDE in os.environ:
+        return True
+    from . import appcontainer
+
+    return appcontainer.ready(wait)
+
+
+def capabilities(wait=False):
+    """What there is here. On Windows nurb tries it out as it starts, and until that is done it is nothing, unless somebody can `wait`."""
+    kind = ("seatbelt" if sys.platform == "darwin" else "landlock" if sys.platform == "linux" and _landlock()
+            else "appcontainer" if sys.platform == "win32" and _appcontainer(wait) else "process")
     confined = kind != "process"
     return {"kind": kind, "filesystem": confined, "network": confined, "programs": confined}
 
 
-def walled(kind="part"):
+def walled(kind="part", wait=False):
     """Whether nurb keeps code away from the person's files and the internet here. There are walls of two kinds: around the
     code of a "part", which starts no program (`confine`), and around a "program" of nurb's own that reads what somebody else
     wrote and starts others from its folder (`behind`)."""
     if kind not in ("part", "program"):
         raise ValueError(f"no such walls: {kind!r}")
-    here = capabilities()
-    return here["filesystem"] and here["network"]
+    here = capabilities(wait)
+    return here["filesystem"] and here["network"] and (kind == "part" or here["kind"] != "appcontainer")
 
 
 def _quoted(path):
@@ -140,8 +152,13 @@ def confine(read, write):
         read = [*read, *_fonts()]
         _confine_linux([*engine(), *LINUX, *DEVICES, *read], [*write, "/dev/null"])
         _open = tuple(os.path.realpath(p) for p in (*engine(), *LINUX, *DEVICES, *read, *write))
-        for name in ("exists", "isfile", "isdir"):
-            setattr(os.path, name, _as_on_a_mac(getattr(os.path, name)))
+        _look_as_on_a_mac()
+    if sys.platform == "win32" and INSIDE in os.environ:  # the walls are there since this process began
+        _open = tuple(os.path.realpath(p) for p in (*engine(), os.environ["SYSTEMROOT"], *read, *write, *filter(None, [os.environ.get("NURB_BROUGHT_FONTS")])))
+        _look_as_on_a_mac()
+        made = os.mkdir
+        # Python shuts a folder made with 0o700, as `tempfile` does, to everybody but the account. This process is less than that.
+        os.mkdir = lambda path, mode=0o777, *, dir_fd=None: made(path, 0o777, dir_fd=dir_fd)
     if sys.platform != "darwin":
         return
     lib = ctypes.CDLL("/usr/lib/libSystem.dylib")
@@ -342,8 +359,13 @@ def _seccomp(lines):
         raise OSError(ctypes.get_errno(), "Linux would not hold the program to its calls")
 
 
+def _look_as_on_a_mac():
+    for name in ("exists", "isfile", "isdir"):
+        setattr(os.path, name, _as_on_a_mac(getattr(os.path, name)))
+
+
 def _as_on_a_mac(asks):
-    """Seatbelt says that a closed file isn't there, and Landlock only refuses to open it. Many libraries look first, and the
+    """Seatbelt says that a closed file isn't there, and the others only refuse to open it. Many libraries look first, and the
     kernel makes an empty shape of a STEP file it can't open, without a word."""
     def answer(path):
         if not isinstance(path, int) and closed(path):
@@ -442,7 +464,7 @@ def refuse(path):
 def named_closed(exc):
     """Whether what went wrong names a file the walls keep out."""
     named = [exc.filename, exc.filename2] if isinstance(exc, OSError) else []
-    named = [os.fsdecode(n) for n in named if isinstance(n, (str, bytes))] or re.findall(r"/[^'\"\n]+", str(exc))
+    named = [os.fsdecode(n) for n in named if isinstance(n, (str, bytes))] or re.findall(r"(?:/|[A-Za-z]:\\)[^'\"\n]+", str(exc))
     return any(os.path.isabs(n) and closed(n) for n in named)
 
 

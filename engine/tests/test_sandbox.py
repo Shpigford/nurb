@@ -19,15 +19,15 @@ import pytest
 from nurb import answers, checks, db, engine_run, failures, objects, sandbox
 from test_serve import home
 
-walled = pytest.mark.skipif(not sandbox.walled(), reason="no walls on this system")
+walled = pytest.mark.skipif(not sandbox.walled(wait=True), reason="no walls on this system")
 mac = pytest.mark.skipif(sys.platform != "darwin", reason="macOS's own")
 linux = pytest.mark.skipif(sys.platform != "linux", reason="Linux's own")
 
 
 @pytest.mark.skipif("GITHUB_ACTIONS" not in os.environ, reason="somebody's kernel may be older")
-def test_there_are_walls_on_every_mac_and_linux_these_run_on():
+def test_there_are_walls_on_every_system_these_run_on():
     """Without this, a mistake in finding out would skip everything below."""
-    assert sandbox.walled() is (sys.platform != "win32")
+    assert sandbox.walled(wait=True)
 
 HOSTILE = '''from nurb import *
 import pathlib, socket, subprocess, sqlite3

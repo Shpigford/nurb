@@ -7,38 +7,25 @@ concurrency:
   cancel-in-progress: true
 jobs:
   windows:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.name }}
+    runs-on: windows-2022
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        link: [hardlink]
-        os: [windows-2022, windows-11-arm]
+        include:
+          - { name: walls, tests: "tests/test_sandbox.py tests/test_weeks.py tests/test_quotes.py tests/test_owned.py tests/test_platform_support.py tests/test_objects.py tests/test_installed_fonts.py" }
+          - { name: builds, tests: "tests/test_crew.py tests/test_engine_run.py tests/test_starters.py tests/test_print_view.py tests/test_approval.py" }
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - name: Defender's live protection
-        shell: powershell
-        run: |
-          (Get-MpPreference).ExclusionPath | ForEach-Object { if ($_) { Remove-MpPreference -ExclusionPath $_ } }
-          Set-MpPreference -DisableRealtimeMonitoring $false
-          Start-Sleep 5
-          Get-MpComputerStatus | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, OnAccessProtectionEnabled, IsTamperProtected | Format-List
-          "exclusions: $((Get-MpPreference).ExclusionPath)"
-      - name: As an ordinary account
-        shell: powershell
-        run: |
-          Add-Type -AssemblyName System.Web
-          $word = ConvertTo-SecureString ([System.Web.Security.Membership]::GeneratePassword(24, 6) + "aA1!") -AsPlainText -Force
-          New-LocalUser ordinary -Password $word | Out-Null
-          Add-LocalGroupMember -Group Users -Member ordinary
-          $who = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\ordinary", $word)
-          mkdir C:\trial | Out-Null; icacls C:\trial /grant "ordinary:(OI)(CI)M" | Out-Null
-          $uv = (Get-Command uv).Source; copy $uv C:\trial\uv.exe
-          robocopy engine C:\trial\src\engine /E /XD .venv /NFL /NDL /NJH /NJS | Out-Null; copy README.md C:\trial\src\
-          $p = Start-Process C:\trial\src\engine\tests\trial\ordinary.cmd -ArgumentList "C:\trial\src","${{ matrix.link }}","C:\trial\uv.exe" -Credential $who -LoadUserProfile -WorkingDirectory C:\trial -RedirectStandardOutput C:\trial\out.txt -RedirectStandardError C:\trial\err.txt -PassThru
-          $p | Wait-Process -Timeout 900 -ErrorAction SilentlyContinue
-          Get-Content C:\trial\out.txt; Get-Content C:\trial\err.txt -Tail 40
-          Get-MpThreatDetection | Select-Object ThreatID, Resources | Format-List
-          exit 0
+        with:
+          enable-cache: true
+      - run: uv sync --locked --all-extras --dev
+        working-directory: engine
+      - run: uv run python -c "import time; t=time.monotonic(); from nurb import appcontainer; appcontainer.prepare(); print('RULES', time.monotonic()-t); print('READY', appcontainer.ready(), time.monotonic()-t)"
+        working-directory: engine
+      - run: uv run pytest -q -n auto --dist worksteal -o faulthandler_timeout=200 -rs ${{ matrix.tests }}
+        working-directory: engine
+        env:
+          PYTHONUTF8: "1"

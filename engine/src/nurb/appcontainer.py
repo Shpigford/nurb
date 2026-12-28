@@ -9,12 +9,15 @@ needs this file. What runs inside is there from its first moment and puts nothin
   the one process that works on it, from when it settles in until it ends (`share`, `unshare`).
 """
 
+import contextlib
 import ctypes
 import functools
 import os
 import pathlib
 import subprocess
 import sys
+import tempfile
+import threading
 import uuid
 from ctypes import wintypes as w
 
@@ -123,7 +126,7 @@ def tidy():
         userenv.DeleteAppContainerProfile(left.name)
 
 
-def _name(folder, sid, mode, may=0):
+def _name(folder, sid, mode, may=0, flags=4):
     kernel, _, advapi, _ = _windows()
     old, new, whole = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
     path = os.path.realpath(folder)  # a rule on a link stays on the link
@@ -133,7 +136,7 @@ def _name(folder, sid, mode, may=0):
         said = _Access(may=may, mode=mode, inherit=3, who=sid)
         if wrong := advapi.SetEntriesInAclW(1, ctypes.byref(said), old, ctypes.byref(new)):
             raise ctypes.WinError(wrong)
-        if wrong := advapi.SetNamedSecurityInfoW(path, 1, 4, None, None, new, None):
+        if wrong := advapi.SetNamedSecurityInfoW(path, 1, flags, None, None, new, None):
             raise ctypes.WinError(wrong)
     finally:
         kernel.LocalFree(new)
@@ -142,7 +145,12 @@ def _name(folder, sid, mode, may=0):
 
 def share(folder, who, change=False):
     """Let this identity read a folder and all in it, or change it too."""
-    _name(folder, who.sid, 2, CHANGE if change else READ)
+    may = CHANGE if change else READ
+    _name(folder, who.sid, 2, may)
+    # A folder that was shut by itself takes nothing over from the one above. Older nurbs made such ones.
+    for shut in os.scandir(folder):
+        if shut.is_dir(follow_symlinks=False) and not shut.is_junction():
+            _name(shut.path, who.sid, 2, may, flags=4 | 0x20000000)
 
 
 def unshare(folder, who):
@@ -156,10 +164,10 @@ def open_engine(folders):
 
 
 class Program:
-    """`line` started inside, with what a `subprocess.Popen` answers to. `handles` are the ones it gets, `errors` the file
-    its error output goes to, and `most` how many processes it may be. It ends when this process does."""
+    """`line` started inside, with what a `subprocess.Popen` answers to. `handles` are the ones it gets, `errors` the file or
+    its number that its error output goes to, and `most` how many processes it may be. It ends when this process does."""
 
-    def __init__(self, line, identity, env, cwd, handles=(), pipes=False, most=1, memory=0, errors=None):
+    def __init__(self, line, identity, env, cwd, handles=(), pipes=False, most=1, memory=0, seconds=0, errors=None):
         import msvcrt
 
         kernel, *_ = _windows()
@@ -177,12 +185,14 @@ class Program:
             startup.stdin, startup.stdout = msvcrt.get_osfhandle(theirs), msvcrt.get_osfhandle(said)
             close += [functools.partial(os.close, theirs), functools.partial(os.close, said)]
         if errors is not None:
-            startup.stderr = msvcrt.get_osfhandle(errors.fileno())
+            with contextlib.suppress(OSError):  # an app without a console may have none
+                startup.stderr = msvcrt.get_osfhandle(errors if isinstance(errors, int) else errors.fileno())
         given = [*dict.fromkeys([startup.stdin, startup.stdout, startup.stderr, *map(int, handles)])]
         self._job = _sure(kernel.CreateJobObjectW(None, None))
         attributes = None
         try:
-            limits = _Limits(flags=0x8 | 0x2000 | (0x100 if memory else 0), processes=most, process_memory=memory)
+            limits = _Limits(flags=0x8 | 0x2000 | (0x100 if memory else 0) | (0x2 if seconds else 0), processes=most, process_memory=memory)
+            limits.times[0] = seconds * 10**7
             _sure(kernel.SetInformationJobObject(self._job, 9, ctypes.byref(limits), ctypes.sizeof(limits)))
             right = _Right(sid=_engine_right(), on=4)
             who = _Identity(sid=identity.sid, rights=ctypes.addressof(right), count=1)
@@ -198,6 +208,7 @@ class Program:
             env = {"LOCALAPPDATA": os.environ["LOCALAPPDATA"], **env}
             block = ctypes.create_unicode_buffer("".join(f"{k}={v}\0" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0")
             words, started = ctypes.create_unicode_buffer(subprocess.list2cmdline(line)), _Started()
+            were = {handle: os.get_handle_inheritable(handle) for handle in given}
             for handle in given:
                 os.set_handle_inheritable(handle, True)
             # No console, and in place of a window about what is missing, an end with its number.
@@ -206,8 +217,8 @@ class Program:
                 _sure(kernel.CreateProcessW(line[0], words, None, None, True, 0x80000 | 0x400 | 0x8, block, str(cwd), ctypes.byref(startup), ctypes.byref(started)))
             finally:
                 kernel.SetErrorMode(before)
-                for handle in given:
-                    os.set_handle_inheritable(handle, False)
+                for handle, was in were.items():
+                    os.set_handle_inheritable(handle, was)
             kernel.CloseHandle(started.thread)
             self._process, self.pid = started.process, started.pid
         except BaseException:
@@ -242,6 +253,88 @@ class Program:
             _windows()[0].TerminateJobObject(self._job, 1)
 
     terminate = kill
+
+
+def run(line, said, seconds):
+    """(exit code, what it wrote) of a program in there that gets `said`. Raises OSError or subprocess.TimeoutExpired."""
+    process = Program(line, Identity(), {"SYSTEMROOT": os.environ["SYSTEMROOT"], **python()[1]}, os.environ["SYSTEMROOT"], pipes=True)
+    heard = []
+
+    def tell():
+        with contextlib.suppress(OSError):
+            rest = memoryview(said)
+            while rest:
+                rest = rest[process.stdin.write(rest):]
+        process.stdin.close()
+
+    threads = [threading.Thread(target=tell, daemon=True), threading.Thread(target=lambda: heard.append(process.stdout.read()), daemon=True)]
+    try:
+        for one in threads:
+            one.start()
+        code = process.wait(seconds)
+        threads[1].join(5)
+        return code, (heard or [b""])[0]
+    finally:
+        process.kill()
+        process.wait(5)
+
+
+CHECK = """import sys, nurb.sandbox, numpy
+try:
+    open(sys.argv[1]).close()
+except PermissionError:
+    print("walled")
+"""
+_state, _looking = None, threading.Lock()
+
+
+def _holds():
+    """Whether a Python in there starts, finds what it needs, and is kept out of a file of the person's."""
+    with tempfile.NamedTemporaryFile(delete_on_close=False) as mine:
+        mine.close()
+        code, said = run([python()[0], "-P", "-c", CHECK, mine.name], b"", 20)
+        return code == 0 and said.strip() == b"walled"
+
+
+def prepare():
+    """The rules for nurb's own files, while nurb sets itself up. A failure is no reason not to: designs are built without walls then."""
+    try:
+        open_engine(engine())
+    except OSError as exc:
+        print(f"walls: Windows took no rules: {exc}", file=sys.stderr, flush=True)
+
+
+def _look():
+    try:
+        tidy()
+        if not _holds():
+            prepare()
+            return _holds()
+        return True
+    except (OSError, subprocess.SubprocessError, AttributeError) as exc:
+        print(f"walls: Windows has none for nurb: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        return False
+
+
+def ready(wait=True):
+    """Whether nurb can use them here. Tried once, and again only when nurb starts the next time."""
+    global _state
+    if _state is None:
+        if not _looking.acquire(blocking=wait):
+            return False
+        try:
+            if _state is None:
+                _state = _look()
+        finally:
+            _looking.release()
+    return _state
+
+
+def give_up(why):
+    """Something that worked at the start doesn't. From here on designs are built as on a system without walls."""
+    global _state
+    _state = False
+    print(f"walls: given up until nurb starts again: {why}", file=sys.stderr, flush=True)
 
 
 def python():
