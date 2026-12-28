@@ -39,7 +39,8 @@ PREAMBLE = (
 # The one way a new thing starts without a sketch. Said only while nurb does electronics.
 ELECTRONICS_FIRST = (
     "A new thing with a board, a motor, a sensor or lights in it starts another way: no sketch and no question first, but "
-    "read_guide(topic=\"electronics-start\"), then show_things_needed, which puts on the stage what it takes, and then your answer."
+    "read_guide(topic=\"electronics-start\"), then show_things_needed, which puts on the stage what it takes, and then your answer. "
+    "A board, sensor or motor they only name or show in a photo starts with read_guide(topic=\"electronics-new\")."
 )
 
 # Every line was measured against build123d 0.15.0, which is what nurb pins. A part
