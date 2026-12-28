@@ -399,13 +399,13 @@ class Site:
         return 200, {"builds": [{**self._shown(one), "project": about[one["project"]]} for one in self._public() if one["project"] in own and one["by"] != who], "next": None}
 
     def made(self, who, body):
-        """What one person made from other people's projects, also what waits. Nobody else gets this."""
+        """What one person made, from anybody's projects, also what waits. Nobody else gets this."""
         if not who:
             no(401, "signed_out")
         out = []
         for one in reversed(self.builds.values()):
             project = self.projects[one["project"]]
-            if one["by"] != who or project["by"] == who or one["state"] == "down":
+            if one["by"] != who or one["state"] == "down":
                 continue
             by, open = project["by"], project["state"] == "public" and self.people[project["by"]]["state"] == "fine"
             seen = self._shown({**one, "shown": one["shown"] or {**one["waiting"], "photo": None}})

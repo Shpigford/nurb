@@ -283,7 +283,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `GET /me/everything.zip` | signed in | the same as one ZIP with every file in it, also what others can't see. A file that stayed the same is in it once, in the first version that had it. `everything.json` in it says which file belongs where. The two requests share one limit a day |
 | `GET /me/projects` | signed in | own projects with their states, see Lists of projects |
 | `GET /me/builds?next=` | signed in | what others made from all of one's own projects, see "I made this" |
-| `GET /me/made?next=` | signed in | what one made from other people's projects, see "I made this" |
+| `GET /me/made?next=` | signed in | what one made, from anybody's projects, see "I made this" |
 | `POST /projects` | signed in | `{"design": "…", "old_link": {"id", "token"}}`. 201 with a new `id`, or 200 with the one there is, and `old_link`, the link that belongs to it |
 | `POST /projects/{id}/versions?after=N` | owner | the body is the list itself. Needs an `Idempotency-Key`. 201 with `version`, `state`, `mark`, `news`, `missing` and `ignored` |
 | `PUT /projects/{id}/files/{sha256}` | owner | one file from `missing`, as its plain bytes |
@@ -448,7 +448,7 @@ Whoever published the project can report it, and can't change or remove it.
 - It has exactly what others can see in the lists of these projects, without what the person made from their own. So nothing that waits is in it, and nothing for a project that is hidden or down.
 - Where there is nothing, `builds` is empty, also for somebody without a name yet and for a stopped person.
 
-**What one made from other people's projects** is in `GET /me/made`, in the same form and order. Only the person who made them gets this list, so it also has what others can't see:
+**What one made** is in `GET /me/made`, in the same form and order, from other people's projects and from one's own. Only the person who made them gets this list, so it also has what others can't see:
 
 | Field | |
 | :-- | :-- |
