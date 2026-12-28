@@ -6,7 +6,7 @@ import json
 import pytest
 from PIL import Image
 
-from nurb import db, electronics, mcp_server, needed, part_face, sketch
+from nurb import db, electronics, known_parts, mcp_server, needed, part_face, sketch
 
 BASE = "http://127.0.0.1:0"
 SCREEN = {"name": "Screen", "size": [27, 27], "color": "blue", "pieces": [{"piece": "pins", "names": ["GND", "VCC"], "from": [10, 2], "to": [17, 2]}]}
@@ -224,10 +224,23 @@ def test_a_list_for_a_later_wish_says_nothing_of_an_older_design(conn, basil):
 def test_the_total_is_under_the_list_with_what_it_leaves_out_and_the_computer():
     things = [thing("Raspberry Pi Pico H", known="pico"), thing("CO2 sensor, Adafruit SCD-41", known="co2"), {**thing("2 small cables"), "known": "cable"}, thing("USB-A to Micro USB data cable, 1 m"), thing("Small screws"), thing("Double-sided tape"), thing("USB charger", "house")]
     rows, _ = needed.checked(things, [], False, [])
-    cost, computer = needed.words(rows)
-    assert cost.startswith("About $62 to buy, without shipping.") and "has no price: Small screws and Double-sided tape." in cost  # 5.00 + 49.95 + 2 x 1.25 + 2.95 + 1.50 for the screwdriver
+    cost, wait, computer = needed.words(rows)
+    assert cost.startswith("About $62 to buy, without shipping and the screws.") and "has no price: Double-sided tape." in cost  # 5.00 + 49.95 + 2 x 1.25 + 2.95 + 1.50 for the screwdriver
     assert "computer with a USB port, once" in computer and "carry data" in computer
+    assert wait.startswith("Wait with the screws") and rows[4]["note"] == "Wait: the design says which ones"
     assert needed.words([{**thing("Hook"), "note": "x"}]) == ["nurb has no price for Hook."]
+
+
+@pytest.mark.parametrize("name, waits", [("Small outdoor screws", True), ("M4 and M5 screws", True), ("Magnetic door switch, 3 screws", False), ("Round socket with 2 screws", False), ("Screw board for a Pico", False), ("Small Phillips screwdriver", False)])
+def test_only_screws_themselves_wait_for_the_design(name, waits):
+    assert any("Wait with the screws" in line for line in needed.words([thing(name)])) == waits
+
+
+def test_the_parts_of_the_plant_all_have_a_price():
+    """The chat said $24 and the list $22, because only the guide knew what jumper wires cost. They come 20 in a pack."""
+    names = {"pico": "Raspberry Pi Pico H", "soil": "Soil sensor", "pump": "Submersible pump with tube", "driver": "Motor driver", "driver_cable": "Cable for the motor driver", None: "3 jumper wires, pin to socket"}
+    rows, _ = needed.checked([*({**thing(name), **({"known": part} if part else {})} for part, name in names.items()), thing("Micro USB data cable")], [], False, [])
+    assert needed.words(rows)[0] == f"About $24 to buy, without shipping. Prices from {known_parts.READ}, in US dollars."
 
 
 def test_a_part_is_recognized_by_the_number_a_shop_has_it_under():
