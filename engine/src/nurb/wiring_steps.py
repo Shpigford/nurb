@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import board_bench, board_finding, circuit, step_tools, wiring_case, wiring_words
+from . import board_bench, board_finding, circuit, solder_picture, step_tools, wiring_case, wiring_words
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
@@ -53,6 +53,20 @@ class Drawn:
 
     def way(self, width, height):
         return way(self.table.map, self.n, width, height)
+
+
+class Goes:
+    """The picture of a wire or two on their way into their holes. `others` are the wires to parts that aren't on this map."""
+
+    def __init__(self, map_, numbers, others):
+        self.map, self.numbers, self.others = map_, numbers, others
+        self.under = f"{wiring_words.captions_of(map_, numbers)[0]}."
+
+    def pixels(self, width, height, dark=False, scale=2.0, bare=False):
+        return solder_picture.wires_in(self.map, self.numbers, self.others, width, height, dark, bare).pixels(scale)
+
+    def way(self, width, height):
+        return solder_picture.way(self.map, self.numbers, width, height)
 
 
 class Whole:
@@ -125,6 +139,26 @@ class Table:
         self.know = None  # the step before the first plug-in, while nothing has been plugged in
         self.lifts = None  # (what has to come off again for the water, the glass it is on), once the case is worked out
         self.through = max(set(through), key=through.count) if through else None
+        self.batches = self._batches()
+
+    def _batches(self):
+        """The soldered wires of one part after the other, in the order of the design: they go in two at a time, and the boards
+        are turned over once for all of them. [([(a wire or two)], do they go through holes)]"""
+        out, last = [], None
+        for n in sorted(self.map.wires):
+            join, wires = self.record["joins"][n - 1], self.map.wires[n]
+            if join["kind"] != "wire" or len(wires) != 1 or not circuit.soldered(self.record, join):
+                continue
+            ends = wires[0].tail, wires[0].head
+            of = {d for d, _ in ends}, any(map(self.map.soldered, ends))
+            if last != (n - 1, of):
+                out.append(([], of[1]))
+            steps, last = out[-1][0], (n, of)
+            if steps and len(steps[-1]) == 1 and wiring_words.together(self.map, steps[-1][0], n):
+                steps[-1] = (*steps[-1], n)
+            else:
+                steps.append((n,))
+        return out
 
     def rows(self):
         return wiring_words.rows(self.map)
@@ -137,13 +171,17 @@ class Table:
             out += [m for m, ws in self.map.wires.items() if any(plug in (w.tail[0], w.head[0]) for w in ws)] if plug else [n]
         return list(dict.fromkeys(out))
 
+    def _soldered(self, wires):
+        return all(circuit.soldered(self.record, self.record["joins"][n - 1]) for n in wires)
+
     def loose(self, wires, closed=True):
         """What the page shows when these wires may be loose: {"title", "more", "says"}. Raises ValueError for a number that is no wire."""
         if len(wires) > 12 or not (wires := self._ends(wires)) or any(n not in self.map.wires for n in wires):
             raise ValueError("this design has no such wire")
-        title, more = wiring_words.tug(self.map, wires, closed)
+        soldered = self._soldered(wires)
+        title, more = (wiring_words.tug_soldered if soldered else wiring_words.tug)(self.map, wires, closed)
         kind = self.map.places[self.map.wires[wires[0]][0].head[0]].kind(self.map.wires[wires[0]][0].head[1])
-        out = {"title": title, "more": more, "says": " ".join(f"{words}." for words in wiring_words.good_and_loose(kind))}
+        out = {"title": title, "more": more, "says": "Good is a small shiny hill. Loose is a ball." if soldered else " ".join(f"{words}." for words in wiring_words.good_and_loose(kind))}
         # A motor among them can be tried again right there.
         for n, it in self.tests.items():
             if it["test"] == "nudge" and set(wires) & set((said := wiring_words.check(self.map, n, "nudge", it["device"]))["wires"]):
@@ -151,7 +189,11 @@ class Table:
         return out
 
     def loose_pixels(self, wires, width, height, dark=False, scale=2.0):
-        return loose(self.map, self._ends(wires), width, height, dark).pixels(scale)
+        wires = self._ends(wires)
+        if self._soldered(wires):
+            holes = wiring_words.joints(self.map, wires)
+            return (solder_picture.loose(self.map, wires, width, height, dark) if holes else self._tubes(wires)(width, height, dark)).pixels(scale)
+        return loose(self.map, wires, width, height, dark).pixels(scale)
 
     def drawn(self, n):
         return Drawn(self, n)
@@ -171,8 +213,7 @@ class Table:
         under = {self.map.places[d].face.ends[p] for w in self.map.wires.get(n, ()) for d, p in (w.tail, w.head) if self.map.places[d].kind(p) in ("terminal", "screw")}
         uses = [name for name, _, things in wiring_words.brought(self.map) if set(things) & set(self.map.stacked.get(n, ()))]
         tools = [step_tools.FLAT] * bool(under - {"edge"}) + [step_tools.PHILLIPS] * ("edge" in under or any(name.startswith("Screw") for name in uses))  # the big holes of a CLUE take a Phillips screw
-        join = self.record["joins"][n - 1]
-        tools += [step_tools.IRON] * bool(circuit.soldered(self.record, join)) + [step_tools.STRIPPER] * circuit.cut_from_roll(self.record, join)
+        tools += [step_tools.IRON] * bool(circuit.soldered(self.record, self.record["joins"][n - 1]))
         return {**({"tools": tools} if tools else {}), "text": wiring_words.title(self.map, n), "more": " ".join(filter(None, [wiring_words.held(self.map, n), wiring_words.sentence(self.map, n)])), "pictures": [(Drawn(self, n), None, "")], "wire": n, **({"draws": True} if len(self.map.wires.get(n, ())) == 1 else {}),
                 "says": " ".join(f"{words}." for words in wiring_words.captions(self.map, n) if words),
                 # What sits on what with screws uses the ones from its package.
@@ -183,32 +224,84 @@ class Table:
         out, pushed, power, last = [*self._coin(), *self._named(leaves)], set(), False, 0
         pin, self.know = self._first_pin(), self._know(leaves)
         every = max((n for n in range(1, len(self.record["joins"]) + 1) if n not in self.map.cords), default=0)
+        batch_of, told = {n: batch for batch in self.batches for some in batch[0] for n in some}, set()
         for n, join in enumerate(self.record["joins"], 1):
-            if n in self.map.cords:
-                continue
-            place = join.get("through_piece")
+            batch = batch_of.get(n)
+            if n in self.map.cords or batch and n != batch[0][0][0]:
+                continue  # the wires of a batch come with its first
+            numbers = [m for some in batch[0] for m in some] if batch else [n]
             if power:
                 out.append(self._unplug(last, n))
                 power = False
-            if place in leaves and place not in pushed and _holed(leaves[place]["meshes"]):
-                pushed.add(place)
-                out.append(self._push(place, leaves))
+            for place in dict.fromkeys(self.record["joins"][m - 1].get("through_piece") for m in numbers):
+                if place in leaves and place not in pushed and _holed(leaves[place]["meshes"]):
+                    pushed.add(place)
+                    out.append(self._push(place, leaves))
             if pin and n == pin[0]:
                 out.append(pin[1])
-            out.append(self._join(n))
-            last = n
-            if self.know and (self.ready.get(n) or n == every and self.record["programs"]):
+            out += self._solder(*batch, told) if batch else [self._join(n)]
+            last = numbers[-1]
+            ready = [test for m in numbers for test in self.ready.get(m, ())]
+            if self.know and (ready or last == every and self.record["programs"]):
                 out.append(self.know)  # before the very first time it gets power
                 self.know = None
-            if n == every and self.record["programs"]:
+            if last == every and self.record["programs"]:
                 out.append(self._code())
                 power = True
-            for test in self.ready.get(n, ()):
-                out.append(self._check(test, n))
+            for test in ready:
+                out.append(self._check(test, last))
                 power = True
         if power:
             out.append(self._unplug(last, None))
         return out
+
+    def _tubes(self, wires):
+        colors = [self.map.wires[n][0].colors[0] for n in wires][:2]
+        return lambda width, height, dark: solder_picture.join(colors, width, height, dark)
+
+    def _solder(self, steps, holes, told):
+        """The steps for the soldered wires of one part. `told` is what somebody learned already: how the wires are cut, and
+        how a joint is made."""
+        out, numbers = [], [n for some in steps for n in some]
+        if "cut" not in told and any(circuit.cut_from_roll(self.record, self.record["joins"][n - 1]) for n in numbers):
+            told.add("cut")
+            said, rows = wiring_words.cut_wires(self.map)
+            out.append({**said, "tools": [step_tools.CUTTER, step_tools.STRIPPER], "wires": [], "pictures": [(Alone(lambda *size: solder_picture.cut(rows, *size)), None, "")]})
+        part, here, before, others = self._part(numbers)
+        first = len(out)
+        for some in steps:
+            if holes:
+                out.append({**wiring_words.wires_in(self.map, some), "wire": some[0], "wires": list(some), "draws": True, "pictures": [(Goes(part, [here[n] for n in some], others), None, "")]})
+            else:
+                out.append({**wiring_words.join_wires(self.map, some), "wire": some[0], "wires": list(some), "tools": [step_tools.IRON], "pictures": [(Alone(self._tubes(some)), None, "")]})
+        out[first]["more"] = f"{wiring_words.USB_OUT} {out[first]['more']}"  # once for all the wires of a part: said in each step, nobody reads it any more
+        if not holes:
+            return out
+        color = lambda: solder_picture.board_color(self.map, numbers)  # noqa: E731
+        compare = Alone(solder_picture.compare), None, ""
+        turn = Alone(lambda *size: solder_picture.turn(part, [here[n] for n in numbers], before, *size)), None, ""
+        if new := "joint" not in told:
+            told.add("joint")
+            out.append({**wiring_words.how_joint(wiring_words.joints(self.map, numbers)), "wires": numbers, "tools": [step_tools.IRON, step_tools.CUTTER], "use": step_tools.said([step_tools.IRON, "Solder", step_tools.CUTTER]), "pictures": [(Alone(lambda *size: solder_picture.how(color(), *size)), None, "")]})
+        # On paper the three to compare it with are there once, and on the screen whenever somebody asks.
+        out.append({**wiring_words.turn_over(self.map, numbers), "wires": numbers, "pictures": [turn, compare], "printed": [turn, compare] if new else [turn]})
+        return out
+
+    def _part(self, numbers):
+        """(the table with only the boards and this part, {the number of a wire: its number there}, the ends that are soldered
+        already, the wires that go to other parts). The names of the pins are then large enough to read."""
+        keep = {*self.map.clusters[self.map.hub], *(end[0] for n in numbers for w in self.map.wires[n] for end in (w.tail, w.head))}
+        joins = [n for n, join in enumerate(self.record["joins"], 1) if n <= numbers[-1] and n not in self.map.cords and all(d in keep for pair in join["pairs"] for d, _ in pair)]
+
+        def fixed(n):
+            """A join with the very holes it has on the whole table: a board has several GND, and a wire never changes its own."""
+            join, wires = self.record["joins"][n - 1], self.map.wires.get(n, ())
+            return {**join, "pairs": [[list(wires[0].tail), list(wires[0].head)]]} if join["kind"] == "wire" and len(wires) == 1 and circuit.soldered(self.record, join) else join
+
+        small = Map({"devices": {d: it for d, it in self.record["devices"].items() if d in keep}, "joins": [fixed(n) for n in joins], "programs": {}})
+        before = [end for n, wires in self.map.wires.items() if n < numbers[0] for w in wires for end in (w.tail, w.head) if end[0] in small.places and self.map.soldered(end) and end[1] in small.places[end[0]].face.pins]
+        others = [w for n, wires in self.map.wires.items() if n < numbers[0] and n not in joins for w in wires]
+        return small, {n: k for k, n in enumerate(joins, 1)}, before, others
 
     def _code(self):
         """The code goes on once every wire is in, and before the motor that it runs is tried."""

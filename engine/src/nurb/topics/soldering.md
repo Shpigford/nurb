@@ -28,7 +28,7 @@ Not for what comes off again: a battery holder that gets replaced, a sensor in t
 
 ### What to buy
 
-nurb puts these on the list itself: the wire by color with its length, measured in the case, the solder, and heat-shrink tube where a joint lies in the open. On the first list, for `show_things_needed`, name them yourself: "Hookup wire, 22 AWG, six colors", "Solder, 0.8 mm, with a rosin core", and "Heat-shrink tube, 3 mm" for joints in the open. The iron and a wire stripper come by themselves.
+nurb puts these on the list itself: the wire by color with its length, measured in the case, the solder, and heat-shrink tube where a joint lies in the open. On the first list, for `show_things_needed`, name them yourself: "Hookup wire, 22 AWG, six colors", "Solder, 0.8 mm, with a rosin core", and "Heat-shrink tube, 3 mm" for joints in the open. The iron, a wire cutter and a wire stripper come by themselves.
 
 ### In the case
 

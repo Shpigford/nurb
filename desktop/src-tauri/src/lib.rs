@@ -625,7 +625,7 @@ pub fn run() {
             ));
             app.manage(launcher);
             app.manage(private_window::Private::default());
-            app.manage(people::Door::at(&dir));
+            app.manage(people::Door::at(&dir, &app.package_info().version.to_string()));
             app.manage(sessions::SessionStore::load(&dir));
             app.manage(prefs::PrefStore::load(&dir));
             app.manage(AppData(dir.clone()));

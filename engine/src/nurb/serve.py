@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_link, board_online, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, others, owned, pages, pdfium, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
@@ -1429,6 +1429,7 @@ def _card_entry(conn, project_id, part, grouping):
 def _all_parts(conn, *, cards=False):
     """Every part in the store, which is what the library's one grid draws."""
     entry = _card_entry if cards else _part_entry
+    opened = {row["part_id"] for row in conn.execute("SELECT part_id FROM origins")}
     out = []
     for row in conn.execute("SELECT * FROM projects WHERE id != ? ORDER BY created_at", (db.LIBRARY_CHAT,)).fetchall():
         rows = db.parts_of(conn, row["id"])
@@ -1442,6 +1443,7 @@ def _all_parts(conn, *, cards=False):
                     "project_id": row["id"],
                     "project_name": row["name"],
                     "folder": bool(row["folder"]),
+                    **({"opened": True} if part["id"] in opened else {}),
                 }
             )
     return out
@@ -3678,7 +3680,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare") if step.get(k)},
+                **({"wires": step["wires"]} if "wires" in step else {}),
                 **({"try": step["try"]} if "try" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],
@@ -4226,6 +4229,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     def at_desk(request):
         return request.path_params["part_id"], request.path_params["run_id"]
+
+    async def others_picture(request):
+        """A picture of somebody else's project. Only one that a search or a look over the private line named."""
+        found = await anyio.to_thread.run_sync(lambda: others.picture(request.path_params["project"], request.path_params["name"]))
+        if found is None:
+            raise _Refused(404, "no such picture")
+        return Response(found[0], media_type=found[1], headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
 
     async def publishing_plan(request):
         """The page as others would see it. It draws a picture for each step, so it can take half a minute."""
@@ -5584,6 +5594,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     PRIVATE.update(publish_desk.questions(library))
     PRIVATE_NOW.update(publish_desk.answers(library))
+    PRIVATE_NOW.update(others.questions(library))
     desk = board_link.Desk(library, lambda project_id: fan_out("board", project_id, project_id), news=board_news)
     PRIVATE.update(board_online.Online(desk).kinds())
 
@@ -5901,6 +5912,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/copies/slice", endpoint=answering(copies_slice), methods=["POST"]),
         Route("/api/parts/{part_id}/copies/{index:int}.glb", endpoint=copies_glb),
         Route("/api/parts/{part_id}/publishing", endpoint=answering(publishing), methods=["POST"]),
+        Route("/api/others/{project}/{name}", endpoint=answering(others_picture)),
         Route("/api/parts/{part_id}/publishing/words", endpoint=answering(publishing_drafted)),
         Route("/api/parts/{part_id}/publishing/words", endpoint=answering(publishing_words), methods=["PUT"]),
         Route("/api/parts/{part_id}/publishing/public.png", endpoint=answering(publishing_public)),
@@ -6142,7 +6154,7 @@ def run(port=None):
     _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url, "app": app_pid})
     print(f"  serving {url}", flush=True)
     if line is not None:
-        private_line.Line(PRIVATE, now=PRIVATE_NOW).listen(line)
+        private_line.Line(PRIVATE, now=PRIVATE_NOW).listen(line, lambda: _end_with(app_pid))
     try:
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit
@@ -6158,6 +6170,22 @@ def run(port=None):
         conn.close()
         os.close(fd)
         print("  stopped", flush=True)
+
+
+def _end_with(app_pid):
+    """The app's end of the line is gone. When the app is too, because it crashed or somebody ended it, this engine has nobody
+    left to serve and ends as it does when the app quits. On Windows the app's job has ended it by then."""
+    if sys.platform == "win32" or not app_pid:
+        return
+    while True:
+        try:
+            os.kill(app_pid, 0)  # only asks
+        except OSError:
+            break
+        time.sleep(1)
+    os.kill(os.getpid(), signal.SIGTERM)
+    time.sleep(20)  # for the last sync, and no longer: a page or an agent can keep its connection open
+    os._exit(0)
 
 
 def main(port=None):

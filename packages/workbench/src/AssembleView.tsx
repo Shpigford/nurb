@@ -165,12 +165,13 @@ export default function AssembleView({ ref, part, named, values, building, progr
   const things = plan?.needs.things ?? []
   // While somebody wires it, the list is the wires: which are in, and which is this one.
   const wire = steps[at]?.wire
+  const these = steps[at]?.wires ?? wire
   const wires = plan?.wires ?? []
   // The step for the code has all of them in, and so has a check.
   const coding = steps[at]?.code
   const checked = steps[at]?.check
-  const next = wire ?? steps.slice(at).find((step) => step.wire !== undefined && wires.some(({ rows }) => rows.some((row) => row.n === step.wire)))?.wire ?? (checked || coding ? Infinity : undefined)
-  const wiring = wires.length && next !== undefined && steps.slice(0, at + 1).some((step) => step.wire !== undefined) ? wires : null
+  const next = (steps[at]?.wires?.length ? Math.min(...steps[at].wires) : wire) ?? steps.slice(at).find((step) => step.wire !== undefined && wires.some(({ rows }) => rows.some((row) => row.n === step.wire)))?.wire ?? (checked || coding ? Infinity : undefined)
+  const wiring = wires.length && next !== undefined && steps.slice(0, at + 1).some((step) => step.wire !== undefined || step.wires) ? wires : null
   const trouble = !failed && plan?.trouble
   // The wires beside a fault, and the ones it looks at.
   const [allWires, setAllWires] = useState<LooseWires["wires"] | null>(null)
@@ -242,7 +243,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
 
       <aside ref={card} aria-label="What you need" className={clsx("panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden", plan?.wires && "max-[1280px]:w-[232px]")}>
         <div className="min-h-0 overflow-y-auto">
-          {fault && allWires ? <WireList groups={allWires} now={looking} next={Infinity} /> : wiring ? <WireList groups={wiring} now={loose ?? wire} next={next!} /> : null}
+          {fault && allWires ? <WireList groups={allWires} now={looking} next={Infinity} /> : wiring ? <WireList groups={wiring} now={loose ?? these} next={next!} /> : null}
           {!wiring && !fault && pieces.length ? grouped(pieces, `Pieces of ${named(part.name)}`).map(({ title, items }) => (
             <div key={title} className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>{title}</h2>

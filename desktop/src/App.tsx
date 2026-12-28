@@ -59,6 +59,10 @@ import { isStarterLink, starterNamed } from "./starterLink";
 import StarterLinkDialog, { type Ticked } from "./StarterLinkDialog";
 import Setup from "./Setup";
 import { usePublishing } from "./usePublishing";
+import Find from "./Find";
+import MyPage, { Face } from "./MyPage";
+import { useMine } from "./useMine";
+import type { OtherProject } from "./others";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
 import SideBar from "./SideBar";
 import WindowControls, { TrafficLights } from "./WindowControls";
@@ -144,9 +148,14 @@ function App() {
   const [repair, setRepair] = useState(false);
   const [serveLog, setServeLog] = useState<string | null>(null);
 
-  // The app is two screens: the library it opens on, and the workspace a part
-  // card leads into. Settings takes the whole window over both.
-  const [screen, setScreen] = useState<"library" | "workspace">("library");
+  // The app is four screens: the library it opens on, other people's projects, the person's own page, and
+  // the workspace a part card leads into. Settings takes the whole window over both.
+  const [screen, setScreen] = useState<"library" | "find" | "page" | "workspace">("library");
+
+  // Built with the first visit, and kept from then on.
+  const [findShown, setFindShown] = useState(false);
+  const [pageShown, setPageShown] = useState(false);
+  const [lookAt, setLookAt] = useState<OtherProject | null>(null);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [allParts, setAllParts] = useState<LibraryPart[]>([]);
@@ -205,7 +214,10 @@ function App() {
     void invoke("set_default_agent", { agent: defaultAgent }).catch(() => {});
   }, [defaultAgent]);
 
-  const publish = usePublishing();
+  const { publish, person, stands, preview } = usePublishing();
+  const { marks, face } = useMine(person, libraryKnown, stands);
+  // Whoever closes the site takes Find and My page with it.
+  useEffect(() => { if ((screen === "find" || screen === "page") && !person) setScreen("library"); }, [screen, person]);
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsLink | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -1018,6 +1030,18 @@ function App() {
     );
   }, []);
 
+  /** A new part with a request in its chat box, for the person to send. */
+  const askNew = useCallback(
+    async (text: string) => {
+      const id = await newPart();
+      if (!id) return;
+      setProjectPanel(null);
+      setPartChatHidden(false);
+      setComposerSeed({ projectId: id, text });
+    },
+    [newPart],
+  );
+
   // "Ask nurb for this" on nurb.app/can-do arrives as nurb://ask?text=…: a new part with
   // the request in its chat box. Never sent from here: a web page does not speak for the person.
   const askFromLink = useCallback(
@@ -1029,14 +1053,9 @@ function App() {
       } catch {
         return;
       }
-      if (!text) return;
-      const id = await newPart();
-      if (!id) return;
-      setProjectPanel(null);
-      setPartChatHidden(false);
-      setComposerSeed({ projectId: id, text });
+      if (text) await askNew(text);
     },
-    [newPart],
+    [askNew],
   );
   const takeSharedLinks = useCallback(async () => {
     for (const link of await invoke<string[]>("take_open_links")) {
@@ -1237,12 +1256,23 @@ function App() {
     setLibraryQuery("");
   };
   const openSettings = () => setSettingsSection((section) => section ?? (syncStatus?.problems.length ? "general" : lastSection()));
-  const place = settingsSection ? "settings" : screen === "library" && !projectPanel ? "library" : null;
+  const place = settingsSection ? "settings" : projectPanel || screen === "workspace" ? null : screen;
   // Library again, while it is on screen, clears the search and leaves the archive.
   const goLibrary = () => {
     if (place === "library") return goHome();
     leaveOverlays();
     setScreen("library");
+  };
+  const goPage = () => {
+    leaveOverlays();
+    setPageShown(true);
+    setScreen("page");
+  };
+  const goFind = (project?: OtherProject) => {
+    leaveOverlays();
+    if (project) setLookAt(project);
+    setFindShown(true);
+    setScreen("find");
   };
   // From the library or Settings, stepping starts at the first tab or the last.
   const stepTabs = (by: 1 | -1) => {
@@ -1349,7 +1379,16 @@ function App() {
     <div className="contents" style={{ "--side-bar": "102px" } as CSSProperties}>
       <SideBar
         at={place}
-        places={[{ id: "library", label: "Library", icon: "grid", keys: shortcut("["), onGo: goLibrary }]}
+        places={[
+          { id: "library", label: "Library", icon: "grid", keys: shortcut("["), onGo: goLibrary },
+          // Only once there is a site with projects on it.
+          ...(person
+            ? [
+                { id: "find", label: "Find", icon: "search" as const, onGo: () => goFind() },
+                { id: "page", label: "My page", icon: "user" as const, picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-[22px] rounded-[4px]" : "size-10"} /> : undefined, onGo: goPage },
+              ]
+            : []),
+        ]}
         last={{
           id: "settings",
           label: "Settings",
@@ -1374,7 +1413,7 @@ function App() {
         <PartView
           project={project}
           earlierChats={conversation && "history" in conversation ? conversation.history : undefined}
-          libraryOpen={screen === "library"}
+          libraryOpen={screen !== "workspace"}
           chatReplies={conversation?.messages.filter((m) => m.role !== "user").length}
           chatHidden={partChatHidden}
           onMovePart={project?.folder ? (part) => {
@@ -1469,10 +1508,51 @@ function App() {
         />
       </div>
 
+      {findShown && person ? (
+        <div data-screen="find" hidden={screen !== "find"}>
+          <Find
+            hidden={screen !== "find"}
+            look={lookAt}
+            onLooked={() => setLookAt(null)}
+            tabs={headerTabs}
+            onHome={goHome}
+            onNewPart={() => void newPart()}
+            onTaken={async (projectId, part) => {
+              await loadProjects();
+              openPart(projectId, part);
+            }}
+            onTools={() => setSettingsSection("tools")}
+            onDesign={(word) => void askNew(word)}
+          />
+        </div>
+      ) : null}
+
+      {pageShown && person ? (
+        <div data-screen="page" hidden={screen !== "page"}>
+          <MyPage
+            hidden={screen !== "page"}
+            person={person}
+            face={face}
+            stands={stands}
+            parts={allParts}
+            tabs={headerTabs}
+            onHome={goHome}
+            onNewPart={() => void newPart()}
+            onOpen={(part) => openPart(part.project_id, part.name)}
+            onPreview={(part) => {
+              preview(part.id);
+              openPart(part.project_id, part.name);
+            }}
+          />
+        </div>
+      ) : null}
+
       <div data-screen="library" hidden={screen !== "library"}>
         <Library
           hidden={screen !== "library"}
           tickedRef={tickedRef}
+          marks={marks}
+          onFind={person ? goFind : undefined}
           chat={(onClose, ideas, onSend, seed, onSeed) => served && (
             <LibraryChat
               ideas={ideas}
