@@ -13,7 +13,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from . import circuit, color, making, own_words, part_face, quotes
+from . import circuit, color, going_online, making, own_words, part_face, quotes
 from .assembly import _recorder
 from .scenery import glass_of_water, potted_plant
 
@@ -233,7 +233,7 @@ class Said:
     """What an assembly said about its electronics, while it runs."""
 
     def __init__(self):
-        self.devices, self.joins, self.programs, self.most, self.words, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, [], [], [], {}
+        self.devices, self.joins, self.programs, self.most, self.words, self.talks, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, {}, [], [], [], {}
         self.nests = 0  # smaller assemblies with electronics of their own that use() placed
 
 
@@ -474,7 +474,7 @@ def plug(a, b, pins, how=None, through=None, signals=None):
     _join("plug()", "plug", [((a, x), (b, y)) for x, y in pins.items()], through, how=how, signals={p: _word(name, "a signal") for p, name in signals.items()} if signals else None)
 
 
-def runs(board, program, most=None, says=None, numbers=None, tries=None):
+def runs(board, program, most=None, says=None, numbers=None, tries=None, talks_to=None):
     """Say which program of the project runs on this board, by its name.
 
     most: how long what it switches may run: {"pump": (3, 7)} is 3 seconds at a time and 7 times in any 24 hours. nurb holds the
@@ -499,6 +499,11 @@ def runs(board, program, most=None, says=None, numbers=None, tries=None):
         if lost := [motor for motor in most if motor not in said.devices]:
             raise ValueError(f"runs(): most names {lost[0]!r}, and no device() is called that")
         said.most[called] = {motor: list(two) for motor, two in most.items()}
+    if talks_to is not None:
+        try:
+            said.talks[called] = going_online.hosts(talks_to)
+        except ValueError as why:
+            raise ValueError(f"runs(): {why}") from None
     if says is not None or numbers is not None or tries is not None:
         try:
             said.words[called] = own_words.kept(says or {}, numbers or {}, tries)
@@ -537,7 +542,7 @@ def settled(rec, returned, at):
             if called in pieces:
                 raise ValueError(f"{called!r} is returned twice. Call device() once for each, with a name of its own")
             pieces[called] = str(at[id(solid)])
-    devices, joins, programs, prefix, most, words, waters, rooms, left = {}, [], {}, {}, dict(said.most), dict(said.words), [], [], []
+    devices, joins, programs, prefix, most, words, talks, waters, rooms, left = {}, [], {}, {}, dict(said.most), dict(said.words), dict(said.talks), [], [], []
 
     def add(called, record):
         if called in devices:
@@ -570,6 +575,7 @@ def settled(rec, returned, at):
                 **({"through_piece": f"{place}.{join['through_piece']}"} if "through_piece" in join else {}),
             })
         programs.update({before + called: program for called, program in inner["programs"].items()})
+        talks.update({before + board: list(row) for board, row in inner.get("talks", {}).items()})
         most.update({before + board: {before + motor: two for motor, two in row.items()} for board, row in inner.get("most", {}).items()})
         words.update({before + board: row for board, row in inner.get("words", {}).items()})
         waters += [{**row, "pump": before + row["pump"]} for row in inner.get("water", ())]
@@ -603,7 +609,7 @@ def settled(rec, returned, at):
     waters += said.waters
     rooms += said.rooms
     left += said.left_out
-    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {})}
 
 
 def _at(point):
