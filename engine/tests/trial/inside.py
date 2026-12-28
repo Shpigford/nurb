@@ -7,11 +7,12 @@ said = {"python": sys.version.split()[0]}
 
 
 def tried(do):
+    began = time.monotonic()
     try:
         out = do()
         return "DONE" if out is None else f"DONE {str(out)[:40]}"
     except BaseException as exc:
-        return f"{type(exc).__name__} {getattr(exc, 'winerror', '') or ''}".strip()
+        return f"{type(exc).__name__} {getattr(exc, 'winerror', '') or ''} {time.monotonic() - began:.1f}s"
 
 
 try:

@@ -88,7 +88,7 @@ def main():
     python = os.path.realpath(sys._base_executable)
     kernel.SetErrorMode(0x8007)  # a program that can't start says so and shows no window
     line = [python, "-P", str(HERE / "inside.py"), str(room), str(work), str(secret), str(pathlib.Path.home()), str(server.getsockname()[1])]
-    env = {"SYSTEMROOT": os.environ["SYSTEMROOT"], "TEMP": str(work), "TMP": str(work), "USERPROFILE": str(pathlib.Path.home()), "LOCALAPPDATA": os.environ["LOCALAPPDATA"], "__PYVENV_LAUNCHER__": sys.executable, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "OPENBLAS_NUM_THREADS": "4"}
+    env = {"SYSTEMROOT": os.environ["SYSTEMROOT"], "TEMP": str(work), "TMP": str(work), "USERPROFILE": str(work), "LOCALAPPDATA": os.environ["LOCALAPPDATA"], "__PYVENV_LAUNCHER__": sys.executable, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "OPENBLAS_NUM_THREADS": "4"}
     print("base", python, "venv", sys.prefix)
     for n in range(2):
         free = subprocess.run(line, env=env, cwd=work, capture_output=True, text=True)
@@ -108,7 +108,7 @@ def main():
     for name, code in (("starts", "print(1)"), ("path", "import os,sys;print(sys.prefix, os.path.realpath(sys.prefix), os.path.exists(os.path.expanduser('~')))"), ("numpy", "import numpy;print(numpy.__version__)"), ("kernel", "import build123d;print('ok')")):
         t = time.monotonic()
         print("STEP", name, start([python, "-P", "-X", "faulthandler", "-c", code], env, work, sid), round(time.monotonic() - t, 2), flush=True)
-    for n in range(3):
+    for n in range(4):
         t = time.monotonic()
         said, code = start(line, env, work, sid)
         print("WALLED", code, round(time.monotonic() - t, 2), "s", said[-3000:], flush=True)
