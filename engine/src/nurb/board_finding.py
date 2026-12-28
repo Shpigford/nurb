@@ -18,12 +18,11 @@ import sys
 import time
 from dataclasses import dataclass
 
-from .board_kinds import BOARDS
+from .board_book import BOARDS
 
 MOST_BYTES = 64 * 1024 * 1024
 MOST_LOADER = 136 * 1024 * 1024  # a Pico's loader says that it has 128 MB
 OLDEST = (10, 0, 0)  # the CircuitPython nurb's code is written for
-BY_ID = tuple(dict.fromkeys(known["by_id"] for known in BOARDS.values() if "by_id" in known))  # what Linux calls a loader that has no number
 
 
 class Trouble(Exception):
@@ -78,7 +77,7 @@ def fits(kind, board):
 
 def same_loader(kind, found):
     """Whether a board in its loader can be the kind that is meant: a Pico and a Pico W look the same there."""
-    return found.mode == "loader" and found.board in BOARDS and kind in BOARDS and BOARDS[found.board].get("loader") == BOARDS[kind].get("loader")
+    return found.mode == "loader" and found.board in BOARDS and kind in BOARDS and BOARDS[found.board]["loader"] == BOARDS[kind]["loader"]
 
 
 def by_hand(board, what):
@@ -224,7 +223,7 @@ def boards(seen=None, drives=None):
             closed = True
     out = []
     for port in seen:
-        board, mode = next(((b, m) for b, k in BOARDS.items() for m, ids in (("python", (k["runs"],)), ("loader", (k.get("loader"),)), ("other", k["sketch"])) if port.usb in ids), (None, None))
+        board, mode = next(((b, m) for b, k in BOARDS.items() for m, ids in (("python", k["runs"]), ("loader", k["loader"]), ("other", k["sketch"])) if port.usb in ids), (None, None))
         if mode == "loader":
             # It gives no number, so it counts only while there is one of each.
             mine = [(m, it) for m, it in told if it["mode"] == "loader" and it["board"] == board]
@@ -241,19 +240,24 @@ def boards(seen=None, drives=None):
     # Its size is part of it: a copy of its two files on somebody's stick is still a stick.
     lone = [(m, it) for m, it in told if it["mode"] == "loader" and (size := BOARDS.get(it["board"], {}).get("bytes")) and abs(m.size - size) < size // 20]
     for mount, it in lone:
-        port = Port("", BOARDS[it["board"]]["loader"], "", called(it["board"]))
+        port = Port("", BOARDS[it["board"]]["loader"][0], "", called(it["board"]))
         out.append(Found("loader", port, it["board"], mount.path if len(lone) == 1 else None, mount.read_only, it["version"]))
     return out
 
 
 def mount_loaders():
     """The same for the loaders without a number, while there is one of a name."""
-    for name in BY_ID:
+    for name in numberless():
         mount_by_hand(name)
 
 
 def _usb(known):
-    return known["runs"], *known["sketch"], known.get("loader")
+    return *known["runs"], *known["sketch"], *known["loader"]
+
+
+def numberless():
+    """What Linux calls the loaders that have no number."""
+    return {known["by_id"]: None for known in BOARDS.values() if "by_id" in known}
 
 
 def _same(it, port, board, seen, told):
@@ -276,12 +280,12 @@ _tried = {}
 
 def mount_by_hand(uid, by_id="/dev/disk/by-id", run=subprocess.run):
     """Ask Linux to mount the drive of one board, where nothing does that by itself. The device is named
-    after the board's own number, so it can be no other drive. One of BY_ID is the name a Pico's loader has there."""
-    if not sys.platform.startswith("linux") or not (uid in BY_ID or re.fullmatch(r"[0-9A-F]{8,64}", uid)) or time.monotonic() - _tried.get(uid, -60) < 10:
+    after the board's own number, so it can be no other drive. One of numberless() is the name a Pico's loader has there."""
+    if not sys.platform.startswith("linux") or not (uid in numberless() or re.fullmatch(r"[0-9A-F]{8,64}", uid)) or time.monotonic() - _tried.get(uid, -60) < 10:
         return False
     names = sorted(p for p in pathlib.Path(by_id).glob("usb-*") if re.search(rf"[-_]{uid}[-_]", p.name.upper()))
     parts = [p for p in names if "-part" in p.name] or names
-    if not parts or uid in BY_ID and len(parts) != 1:
+    if not parts or uid in numberless() and len(parts) != 1:
         return False
     _tried[uid] = time.monotonic()
     try:
