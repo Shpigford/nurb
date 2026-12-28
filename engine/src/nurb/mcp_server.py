@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, guide, inside, labels, learned, library_story, machines, needed, objects, owned, pages, part_face, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inside, labels, learned, library_story, machines, needed, objects, owned, pages, part_face, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -3319,8 +3319,9 @@ def _save_code(conn, project, name, source, note, tool, was=None):
 def _ready(conn, project, name):
     """A program of nurb's own that is tried and tested, with the files it takes along. Returns what save_code answers."""
     folder = pathlib.Path(__file__).parent / "ready" / name
-    if programs.name_problem(name) or name == "shared" or not folder.is_dir():
-        raise Refused(f"nurb has no ready program {name}. It has {', '.join(sorted(one.name for one in folder.parent.iterdir() if (one / f'{one.name}.py').is_file()))}: write any other one yourself.")
+    has = sorted(one.name for one in folder.parent.iterdir() if (one / f"{one.name}.py").is_file() and (going_online.OPEN or one.name != going_online.PIECE))
+    if name not in has:
+        raise Refused(f"nurb has no ready program {name}. It has {', '.join(has)}: write any other one yourself.")
     # What it imports comes first, so that it is whole when it is checked. Some of that several pieces have in common.
     own = sorted(folder.glob("*.py"), key=lambda path: path.stem == name)
     wanted = {one for path in own for one in programs.imports(path.read_text(encoding="utf-8"))}
