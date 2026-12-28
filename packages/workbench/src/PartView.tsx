@@ -50,7 +50,7 @@ import {
 import AboutPart, { sharpSaid, type AboutRow } from "./AboutPart"
 import { fitGaps } from "./FitMeasurements"
 import { EarlierChats } from "./Transcript"
-import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
+import ApproveBuild, { approvalCaption } from "./ApproveBuild"
 import { NextStepsContext, onTheWay, pass, passed, useSteadySteps, type OfferedStep } from "./nextSteps"
 import { MotionControls, usePlayback, useSweep } from "./MotionBar"
 import PieceMenu from "./PieceMenu"
@@ -269,6 +269,7 @@ function browserDownload(filename: string, blob: Blob) {
 export default function PartView({
   project,
   opening,
+  trusted,
   partName,
   designer: who,
   elsewhere,
@@ -310,6 +311,8 @@ export default function PartView({
   project: Project | null
   /** A project is chosen and its read has not landed, which a running build can hold up. */
   opening?: boolean
+  /** The person has just added it from a link and said yes to its code, so it builds without another press. */
+  trusted?: boolean
   partName: string | null
   /** Who is at work in this project right now ("nurb"), while that turn runs. The stage
    * says so. Null is nobody, and a page that cannot know leaves it out. */
@@ -716,6 +719,10 @@ export default function PartView({
     setValues({ ...found.values })
     void sendParams(part.id, { ...found.values })
   }, [projectId, part?.name])
+
+  useEffect(() => {
+    if (trusted && part && !part.build && !project?.needs_approval) void sendParams(part.id, {})
+  }, [trusted, part?.id])
 
   // The variant last picked or saved, so of two that hold the same values that one is named.
   const [preferred, setPreferred] = useState<{ part: string; name: string | null } | null>(null)
@@ -2045,6 +2052,7 @@ export default function PartView({
               }}
               projectId={project.id}
               needsApproval={project.needs_approval}
+              walled={project.walled}
               parts={parts}
               onOpen={(name) => onSelectPart?.(name)}
               onNewPart={onNewPart}
@@ -2332,7 +2340,7 @@ export default function PartView({
                     : failedBuild
                     ? "The card on the right says what went wrong. Ask for a fix in the chat, and it rebuilds."
                     : project?.needs_approval
-                    ? APPROVAL_CAPTION
+                    ? approvalCaption(project.walled)
                     : "Build it once and it appears here. Changing a size rebuilds it from then on."
               }
             />

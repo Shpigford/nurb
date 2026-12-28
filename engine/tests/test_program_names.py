@@ -34,8 +34,8 @@ def design(conn, project):  # noqa: F811
 @pytest.fixture
 def plant(conn, project):  # noqa: F811
     db.add_revision(conn, design(conn, project)["id"], PLATE)
-    call(conn, "write_code", project, name="watering", source="PULSE = 2.0\nclass Plant: pass\n")
-    call(conn, "write_code", project, name="thirsty", source=MAIN)
+    call(conn, "save_code", project, name="watering", source="PULSE = 2.0\nclass Plant: pass\n")
+    call(conn, "save_code", project, name="thirsty", source=MAIN)
     return project
 
 
@@ -87,11 +87,11 @@ def test_only_a_program_nothing_uses_is_deleted_and_a_message_brings_it_back(con
 
 
 def test_a_deleted_programs_name_is_free_and_stays_with_whoever_has_it(conn, project):  # noqa: F811
-    call(conn, "write_code", project, name="thirsty", source="X = 1\n")
+    call(conn, "save_code", project, name="thirsty", source="X = 1\n")
     message = db.add_message(conn, project, "user", "another one", {})
     first = of(conn, project, "thirsty")["id"]
     call(conn, "delete_code", project, name="thirsty")
-    call(conn, "write_code", project, name="thirsty", source="X = 2\n")
+    call(conn, "save_code", project, name="thirsty", source="X = 2\n")
     mcp_server.rewind(conn, project, message, 1)
     assert code(conn, project) == {"thirsty": "X = 2\n", f"thirsty_{first[:8]}": "X = 1\n"}
 
@@ -260,7 +260,7 @@ def test_a_program_stays_this_computers_after_a_new_name_and_a_step_back(conn, p
         assert "when as watering" in source
         return weeks.written_here(program, source)
 
-    assert weeks.written_here(program, MAIN)  # as write_code leaves it
+    assert weeks.written_here(program, MAIN)  # as save_code leaves it
     only_the_first()
     call(conn, "rename_code", plant, name="watering", new_name="when")
     assert now() is ours

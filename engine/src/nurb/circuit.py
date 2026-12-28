@@ -14,7 +14,7 @@ import math
 import os
 import re
 
-from . import part_face, programs, quotes
+from . import own_words, part_face, programs, quotes
 
 FAIL, WARN = "fail", "warn"
 ORDER = {FAIL: 0, WARN: 1}
@@ -186,6 +186,9 @@ def clean(record):
     need(isinstance(most, dict) and all(board in programs and isinstance(row, dict) for board, row in most.items()))
     need(all(motor in devices and isinstance(two, (list, tuple)) and len(two) == 2 for row in most.values() for motor, two in row.items()))
     most = {board: {motor: [number(two[0], 86400), number(two[1], 86400)] for motor, two in row.items()} for board, row in most.items()}
+    words = record.get("words", {})
+    need(isinstance(words, dict) and all(board in programs and isinstance(row, dict) for board, row in words.items()))
+    words = {board: own_words.kept(row.get("says", {}), row.get("numbers", {}), row.get("tries")) for board, row in words.items()}
     waters = record.get("water", [])
     need(isinstance(waters, list) and len(waters) <= MOST_DEVICES and all(isinstance(row, dict) and isinstance(row.get("pump"), str) and row["pump"] in devices for row in waters))
     waters = [{"pump": row["pump"], **{k: [text(what, 40), number(ml, 1e6)] for k in ("holds", "catches") for what, ml in [pair(row.get(k))]}} for row in waters]
@@ -194,7 +197,7 @@ def clean(record):
     looks = record.get("looks", {})
     need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
     looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
-    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {})}
 
 
 def link_ok(link):
@@ -748,7 +751,7 @@ def told(record, code=None, looked=None):
              **({"wire": name} if (name := _jumper(record, join)) else {}), **({"drives": True} if join.get("signal") and _drives(wired, join) else {})}
             for n, join in enumerate(record["joins"], 1)
         ],
-        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
+        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **record.get("words", {}).get(d, {}), **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
         **({"rooms": record["rooms"]} if record.get("rooms") else {}),
         **({"ports": record["ports"]} if record.get("ports") else {}),
         "to_do": unfinished(record),
@@ -775,6 +778,9 @@ def unfinished(record):
         out.append("The printed pieces have no color. Choose one or two that suit the thing, and add_color() them in their own files.")
     if lost := [called for called, kind in record["devices"].items() if "piece" in kind and "face" in kind and "front" not in kind and not kind.get("motor")]:
         out.append(f"nurb can't show the printed side of {_and(lost)}: say which way it looks, front= in its device().")
+    # A plant that drinks has a last step of its own.
+    if record["programs"] and not any("submersible" in kind["name"].lower() for kind in record["devices"].values()) and not any("tries" in row for row in record.get("words", {}).values()):
+        out.append('Nobody can tell at the end whether it works. You wrote the program, so say in runs() what somebody does and what happens then: tries=("Cover the small window with your hand and walk past.", "The front glows.", "glowing"). Topic `live-board`.')
     return out
 
 
@@ -800,13 +806,16 @@ def code_of(conn, project_id):
 
 def of_part(conn, part, stats):
     """The circuit of one build of this part, or None for a design without one."""
-    from . import pages, weeks
+    from . import db, pages, weeks
 
     record = (stats or {}).get("_circuit")
     if not record:
         return None
+    # One that came in and was deleted counts too: its design, with the sentences in it, is still somebody else's.
+    own = not any(db.came_in(conn, row["id"]) for hidden in (False, True) for row in db.programs_of(conn, part["project_id"], hidden))
     said = told(record, code_of(conn, part["project_id"]), pages.looked(record, part["project_id"]))
     for row in said["programs"]:
+        row["own"] = own
         if week := weeks.looked(conn, part, record, row["device"], row["code"], row["signals"]):
             said["findings"] = sorted([*said["findings"], *week.pop("findings")], key=lambda one: ORDER[one["severity"]])
             row["week"] = week

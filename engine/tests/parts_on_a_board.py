@@ -281,7 +281,7 @@ class BusDisplay(Display):
 pull = Module("_pull", UP="UP", DOWN="DOWN")
 names = {"P%d" % n: Pin("P%d" % n) for n in range(21)} if CLUE else {"GP%d" % n: Pin("GP%d" % n) for n in range(29)}
 on_board = dict(names)
-wired = {"SCL": "P19", "SDA": "P20", "DOOR": "P1", "SERVO": "P0", "FAN": "P2"} if CLUE else {"SCL": "GP5", "SDA": "GP4", "DOOR": "GP14", "SERVO": "GP16", "FAN": "GP15"}
+wired = {"SCL": "P19", "SDA": "P20", "DOOR": "P1", "SERVO": "P0", "FAN": "P2"} if CLUE else {"SCL": "GP5", "SDA": "GP4", "DOOR": "GP14", "SERVO": "GP16", "FAN": "GP15", "MIC_DATA": "GP20", "MIC_CLOCK": "GP21"}
 if CLUE:
     on_board.update({"SCL": names["P19"], "SDA": names["P20"], "BUTTON_A": names["P5"], "BUTTON_B": names["P11"]})
     on_board.update({name: Pin(name) for name in ("SPEAKER", "WHITE_LEDS", "MICROPHONE_CLOCK", "MICROPHONE_DATA")})
@@ -306,9 +306,15 @@ class PDMIn(Holds):
         assert (sample_rate, bit_depth) == (16000, 16)
         self.hold(clock_pin, data_pin)
 
+    sleeps, busy, loose = 0, 0, False
+
     def record(self, into, many):
+        if self.busy:                               # an interrupt came in between, and the Pico gives what it has
+            self.busy -= 1
+            many = 40
         for n in range(many):
-            into[n] = 32768 + (self.sound if n % 2 else -self.sound)
+            up = 0 if self.loose else 9000 if n < self.sleeps else self.sound   # nonsense until it is awake
+            into[n] = 32768 + (up if n % 2 else -up)
         sleep(many / 16000)
         return many
 
@@ -726,6 +732,19 @@ def try_scale():
     near(scale.grams(), 512, 0.5)
     scale.per_gram(840)
     near(scale.grams(), 256, 0.5)
+
+
+def try_microphone():
+    PDMIn.sleeps = 160
+    import microphone
+    PDMIn.sound = 1040
+    near(microphone.loud(), 94, 0.1)
+    PDMIn.sound = 104
+    near(microphone.loud(), 74, 0.1)
+    PDMIn.busy = 3
+    near(microphone.loud(), 74, 0.1)
+    PDMIn.loose = True
+    assert microphone.loud() is None
 
 
 def try_door():

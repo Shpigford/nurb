@@ -546,6 +546,36 @@ def test_a_second_part_turns_its_container_into_a_folder_named_for_the_set(tmp_p
         conn.close()
 
 
+def test_a_project_is_called_what_its_design_is(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    piece = "from nurb import *\n\n@part\ndef {0}():\n    return Box(1, 1, 1)\n"
+    design = 'from nurb import *\n\n@assembly\ndef {0}():\n    return use("basil_base"), use("pot_clip")\n'
+    called = lambda project: db.get_project(conn, project)["name"]  # noqa: E731
+    try:
+        for named, expected in ((None, "Basil waterer"), ("For Mom", "For Mom")):
+            project = db.create_project(conn, "Peppy Calibration Cube")
+            for name in ("basil_base", "pot_clip"):
+                db.create_part(conn, project, name, piece.format(name))
+            assert called(project) == "Basil base"
+            if named:
+                db.rename_project(conn, project, named)
+            made = db.create_part(conn, project, "basil_waterer", design.format("basil_waterer"))
+            assert called(project) == expected
+            # Named back by the person, it stays, whatever happens to the design.
+            db.rename_project(conn, project, "Basil base")
+            db.add_revision(conn, made, design.format("basil_waterer") + "# bigger\n")
+            assert called(project) == "Basil base"
+        # An agent that starts with the design itself, and one that fills in a draft.
+        project = db.create_project(conn, "Peppy Calibration Cube")
+        draft = db.create_part(conn, project, "new_part", "")
+        db.create_part(conn, project, "basil_base", piece.format("basil_base"))
+        db.rename_project(conn, project, "Basil base")
+        db.adopt_draft(conn, draft, "basil_waterer", design.format("basil_waterer"))
+        assert called(project) == "Basil waterer"
+    finally:
+        conn.close()
+
+
 def test_a_set_shares_its_leading_words_or_takes_its_first_part_name():
     assert db.folder_name(["vise_body", "vise_jaw", "vise"]) == "Vise"
     assert db.folder_name(["cable_clip_small", "cable_clip_large"]) == "Cable clip"

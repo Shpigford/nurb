@@ -84,6 +84,8 @@ export interface Making {
   /** How many of the pieces are prints. */
   printed: number
   rows: MadeRow[]
+  /** What is drawn and comes in the package of something else, so it is on no list. */
+  along?: string[]
 }
 
 export interface PartBuild {
@@ -350,8 +352,10 @@ export interface Project {
   /** False for the invisible container that holds one part and nothing else. */
   folder: boolean
   /** True while someone else's code waits for the person to say it may run: a shared
-   * link or an imported folder, on a computer with no sandbox around the build. */
+   * link that nobody trusted yet, or an imported folder. */
   needs_approval?: boolean
+  /** nurb keeps the code it builds away from the person's files and the internet: on a Mac. */
+  walled?: boolean
   printer: Printer | null
   /** Every profile the project could name, whether or not it has named one. */
   printers: string[]
@@ -1201,6 +1205,8 @@ export interface AssemblyStep {
   check?: WireCheck
   /** The step where somebody sees the first drink. */
   watch?: WatchStep
+  /** The step where somebody tries it, in the project’s own words: what to do, what happens then, and the state its board says for it. Empty when the design doesn’t say. */
+  try?: string[]
   hardware: { url: string; count: number; name: string }[]
   /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
   uses: string[]
@@ -1949,15 +1955,19 @@ export interface SharedPeek {
   params: number
   size_mm?: number[] | null
   picture: string
+  /** This exact part, for a yes that covers nothing else the link holds later. An older engine has none, and asks again before it builds. */
+  mark?: string
+  /** See `Project.walled`. */
+  walled?: boolean
 }
 
 export function peekSharedPart(link: string): Promise<SharedPeek> {
   return post("/api/shares/peek", { link })
 }
 
-/** Copy a part someone shared into this library. */
-export function openSharedPart(link: string): Promise<{ project_id: string; part: string }> {
-  return post("/api/shares/open", { link })
+/** Copy a part someone shared into this library. With the `mark` of what the person saw and trusts, it builds too. */
+export function openSharedPart(link: string, trusted?: string): Promise<{ project_id: string; part: string }> {
+  return post("/api/shares/open", { link, trusted })
 }
 
 export async function renamePart(
@@ -2232,6 +2242,8 @@ export interface BoardStory {
 /** The question before somebody else's code goes on a board. The yes is to `hash`. */
 export interface BoardAsks {
   hash: string
+  /** nurb would run it here behind walls. */
+  walled?: boolean
   can: string[]
   code: { name: string; text: string }[]
 }
@@ -2244,6 +2256,8 @@ export interface BoardAnswer {
   tests: BoardTests
   asks: BoardAsks | null
   picture: BoardPicture | null
+  /** How its pump goes on after an empty glass, as the program did it in the pretend week. Null when nobody has seen it. */
+  again?: string | null
 }
 
 /** The boards as they are wired. All in millimeters from the picture's left top corner. */
@@ -2275,7 +2289,7 @@ export interface Circuit {
   /** `piece` is its number in the assembly, for one that is drawn. */
   devices: { called: string; name: string; piece?: string; runs?: string | null; /** Of its glass, in mm. */ screen?: [number, number]; pins: { pin: string; does: string }[] }[]
   joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string; /** It turns something on, and brings in nothing a sensor reads. */ drives?: boolean }[]
-  programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek }[]
+  programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek; /** The project’s own sentence for a state, with {names} of numbers in it. A stranger’s design brings a stranger’s: see `own`. */ says?: Record<string, string>; /** What a number in the program’s line is called, and its unit. */ numbers?: Record<string, string[]>; /** How somebody tries it: what to do, what happens, and the state that says so. */ tries?: string[]; /** The person’s own project, and no program in it came from somebody else. */ own?: boolean }[]
 }
 
 /** What the program does in a pretend week, which nurb runs on this computer in the background. */

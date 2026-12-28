@@ -1,4 +1,4 @@
-place: 19
+place: 20
 covers: water from a glass: two pumps, and the board that switches one from a CLUE
 
 ## A pump

@@ -85,7 +85,8 @@ def made(solid, how, name, material=None, grain=None):
         cutting machine, such as a Cricut. "bought" for a finished thing from a shop, like a screw or a caster.
         "ordered" for one a cutting service makes.
     name: what the person calls it. For something bought, what to ask for in the shop, like
-        "#8 × 2 in wood screw".
+        "#8 × 2 in wood screw". What is in the package of another thing says so, like "Tube, comes with
+        the pump", and is on no list to buy.
     material: for all but "bought", like "3/4 in plywood". The thickness is the solid's own.
     grain: for "sheet", which way the wood's lines run: along its "long" side, which it is when you
         don't say, along its "short" side, or "any" when nobody will see it, which wastes less.
@@ -196,6 +197,11 @@ def gluing(shape):
         return scene is not None and (bool(scene.glued) or any(map(glued, [h.solid for h in scene.hinges] + scene.statics)))
 
     return leaves(shape) or (_every(shape) if glued(shape) else None)
+
+
+# "Tube, cut from the meter that comes with the pump": it is drawn, and nobody buys it by itself. A slide that "comes with
+# screws" is still to buy.
+ALONG = re.compile(r"\bcomes? with the\b", re.I)
 
 
 def loose(one):
@@ -475,8 +481,11 @@ def summary(found, rows, glues=()):
     for everything else, the same ones in the same order as the steps list them. `glues` is `glue` of
     the same build, a row to buy for each kind, with a count of 0, which is "some". A panel comes
     without its size: that is a number somebody cuts to, and only the checked plan gives those."""
-    listed = {}
+    listed, along = {}, []
     for row in rows.values():
+        if row["how"] == "bought" and ALONG.search(row["called"]):
+            along.append(row["called"])
+            continue
         if row["how"] in CUT:
             row = {k: v for k, v in row.items() if k not in ("size", "thick")}
         listed.setdefault((row["how"], row["called"]), {**row, "name": row["called"], "count": 0})["count"] += 1
@@ -486,6 +495,7 @@ def summary(found, rows, glues=()):
     return {
         "printed": sum(one["made"] is None and not loose(one) for one in found),
         "rows": [{k: v for k, v in row.items() if k != "called"} for row in sorted(listed.values(), key=lambda row: (way.get(row["how"], 9), len(row.get("letter", "")), row.get("letter", "")))],
+        **({"along": along} if along else {}),
     }
 
 

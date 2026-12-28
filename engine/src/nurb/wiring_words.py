@@ -9,7 +9,7 @@ import re
 
 import numpy as np
 
-from . import circuit
+from . import board_bench, circuit
 from .part_face import OWN, cable, short, wire_colors
 
 NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
@@ -120,12 +120,22 @@ def hole(map_, end):
         which = f"{ORDER[near]} hole from the {side}" if near < 3 else f"hole number {i + 1} from the {'top' if down else 'left'}"
     which += "" if "hole" in which else " hole"
     names = [printed(map_, (called, p)) if p else says for _, p, says in row]
-    return f"the {which}, marked {names[i]}" if names.count(names[i]) == 1 else f"the {which} of {names[i]}"
+    which = which if which.startswith("hole number") else f"the {which}"
+    return f"{which}, marked {names[i]}" if names.count(names[i]) == 1 else f"{which}, one of those marked {names[i]}"
 
 
 def _into(map_, wire):
-    """The hole a wire goes into, or None when it doesn't matter which: a pump runs both ways round."""
-    return None if _either(map_, wire) else hole(map_, wire.head)
+    """The hole a wire goes into, or None when it doesn't matter which: a pump runs both ways round. With the part it is
+    on when there are several of that kind, each with its name on a piece of tape."""
+    which = None if _either(map_, wire) else hole(map_, wire.head)
+    name = map_.record["devices"][wire.head[0]]["name"]
+    if which and sum(it["name"] == name for it in map_.record["devices"].values()) > 1:
+        which = re.sub(r"\bhole( number \d+)?", lambda said: f"{said[0]} of the {spoken(map_, wire.head[0])}", which, count=1)
+    return which
+
+
+def _plug_of(name):
+    return f"the plug of the {name}" if name.startswith("cable ") else f"the {name}’s plug"
 
 
 def title(map_, n):
@@ -137,7 +147,7 @@ def title(map_, n):
         return f"Connect the {spoken(map_, a)} and the {spoken(map_, b)} with a {_small(short(map_.record['devices'][join['cable']]['name']))}."
     if n in map_.docked:
         plug, into = map_.docked[n]
-        return f"Push the {spoken(map_, plug)}’s plug into the {spoken(map_, into)}."
+        return f"Push {_plug_of(spoken(map_, plug))} into the {spoken(map_, into)}."
     if n in map_.stacked:
         over, under = map_.stacked[n]
         if map_.places[over].screwed:
@@ -148,7 +158,7 @@ def title(map_, n):
     tail, head = _kinds(map_, wire)
     to = printed(map_, wire.head)
     if wire.flat:
-        return f"Push the {spoken(map_, wire.tail[0])}’s plug onto the pins marked {to}."
+        return f"Push {_plug_of(spoken(map_, wire.tail[0]))} onto the pins marked {to}."
     if len(wires) > 1:
         return f"Connect the {spoken(map_, wire.tail[0])} to the {spoken(map_, wire.head[0])}."
     into = _into(map_, wire) or (to if re.search(r"\w", to) else f"the hole marked {to}")
@@ -412,6 +422,9 @@ def check(map_, n, test, board, code=None, last=None):
         press, works = f"the {what}", f"The {what} works."
         if sum(it["does"] == "out" for it in pins.values()) > 1 and (key := _key(map_, called, board, code)):
             press, works = f"{key} on the {what}", f"{key} works."  # one of several buttons
+        if board_bench.magnetic(map_.record["devices"][called]["name"]):
+            states |= {"ready": [f"Hold the magnet beside the {what} now.", "Start with it a hand away, then bring it close."], "works": [works, right]}
+            return {"text": f"Plug in USB and hold the magnet beside the {what}.", "more": f"nurb checks {'its wires' if own else 'how it sits'}.", "states": states, "thing": called}
         states |= {"ready": [f"Press {press} now.", "nurb waits five seconds for it."], "works": [works, right]}
         return {"text": f"Plug in USB and press {press}.", "more": f"nurb checks {'its wires' if own else 'how it sits'}.", "states": states, "thing": called}
     signal = next((w for w in own if pins[mine(w)[1]]["does"] == "out"), own[-1] if own else None)
@@ -498,6 +511,16 @@ def watch(map_, board, record):
     """The step with the first drink. On paper it says when to look, and the page follows the board."""
     return {"text": "Watch the first drink.", "more": f"Wipe up any drops first. Then plug the USB cable of the {spoken(map_, board)} into your computer once more, so that nurb can show you what it does.",
             "on_paper": " ".join(filter(None, [begins(record), "The pump hums for a moment, and water runs through the tube."]))}
+
+
+def tried(record):
+    """The last step: somebody sees it work. Only the design knows how, and without that this says less. None for something
+    that pumps water by itself and doesn't say: its plug says when the first drink comes. A stranger's words are in quotes."""
+    tries = next((row["tries"] for row in record.get("words", {}).values() if "tries" in row), None)
+    if tries is None and any("submersible" in device["name"].lower() for device in record["devices"].values()):
+        return None
+    how = (f"{tries[0]} {tries[1]}" if record.get("own") else f"“{tries[0]} {tries[1]}”") if tries else "Do what it’s made for, and see whether it does it. If it doesn’t, ask in the chat."
+    return {"text": "Try it.", **({"on_paper": how, "try": tries or []} if record["programs"] else {"more": how})}
 
 
 def begins(record):
