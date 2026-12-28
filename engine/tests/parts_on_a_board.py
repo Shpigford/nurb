@@ -401,6 +401,123 @@ def try_air():
     near(air.fahrenheit(100), 212, 0.01)
 
 
+class Clock(Registers):
+    """PCF8523. It runs by itself, on its battery too, and says with the highest bit of the seconds that it stood still."""
+    started, stood, empty = 0.0, True, False
+
+    def wake(self):
+        self.held = getattr(self, "held", {0: 0, 2: 0xE0})
+        if self.held[2] & 0xE0 or self.empty:       # its battery isn't used until somebody says so
+            self.stood = True
+
+    def put(self, where, byte):
+        self.held[where] = byte
+        if where == 3:
+            self.stood, self.started = bool(byte & 0x80), clock[0]
+
+    def get(self, where):
+        number = lambda n, mask: (self.held.get(n, 0) & mask) // 16 * 10 + (self.held.get(n, 0) & 15)
+        if where == 2:
+            return self.held[2] | (4 if self.empty else 0)
+        if not 3 <= where <= 9 or 3 not in self.held:
+            return 0x80 if where == 3 else self.held.get(where, 0)
+        seconds = number(3, 0x7F) + number(4, 0x7F) * 60 + number(5, 0x3F) * 3600 + int(clock[0] - self.started)
+        days, rest = seconds // 86400, seconds % 86400
+        said = {3: rest % 60, 4: rest // 60 % 60, 5: rest // 3600, 6: number(6, 0x3F) + days, 7: 0, 8: number(8, 0x1F), 9: number(9, 0xFF)}[where]
+        return said // 10 << 4 | said % 10 | (0x80 if where == 3 and self.stood else 0)
+
+
+def try_clock():
+    memory = Module("microcontroller", nvm=bytearray(b"\xff" * 64))
+    it = cable[0x68] = Clock()
+    import clock as piece
+    piece._told = lambda: None
+    assert piece.now() is None and piece.due(0) is False    # nobody told it the time
+    piece._told = lambda: bytes((26, 12, 27, 15, 30, 0))
+    assert piece.now() == (2026, 12, 27, 15, 30, 0) and piece.battery() is True
+    assert it.held[2] == 0
+    assert piece.due(12) is False                            # noon was past when it was set
+    assert piece.due(15, 30) is True and piece.due(15, 30) is False
+    sleep(20 * 3600)                                         # 11:30 the next day
+    assert piece.due(12) is False
+    it.unplug()
+    assert piece.now() is None and piece.due(12) is False and piece.battery() is None
+    sleep(3600)
+    it.plug()                                                # half an hour late, after a power cut
+    assert piece.now()[:4] == (2026, 12, 28, 12)
+    assert piece.due(12) is True and piece.due(12) is False and piece.due(12, which=1) is True
+    sleep(3600)
+    assert piece.due(12, late=30, which=2) is False
+    assert piece.due(23, 50, which=3) is False               # yesterday's was before it was set at all, and 14 hours are too late
+    it.empty = True
+    it.unplug()
+    it.plug()
+    assert piece.now() is None and piece.battery() is False  # it stood still, so it says nothing and never a wrong time
+    it.empty = False
+    piece._told = lambda: bytes((27, 3, 1, 0, 5, 0))
+    assert piece.now() == (2027, 3, 1, 0, 5, 0) and piece.due(23, 50, which=3) is False
+    assert [piece._day(*day) for day in ((2000, 1, 1), (2026, 12, 31), (2027, 1, 1), (2028, 2, 29), (2028, 3, 1))] == [0, 9861, 9862, 10286, 10287]
+
+
+class Air2(Part):
+    """SCD-41. It measures only after it was told to, has something new every 5 seconds, and takes no other order meanwhile."""
+    ppm, warm, damp, spoiled = 650, 21.0, 45.0, False
+
+    def wake(self):
+        self.began, self.said = None, b""
+
+    def heard(self, said):
+        new = self.began is not None and clock[0] - self.began >= 5
+        if said == b"\x21\xb1":
+            if self.began is not None:
+                raise OSError(5)
+            self.began = clock[0]
+        elif said == b"\xe4\xb8":
+            self.said = self.words(0x8006 if new else 0x8000)
+        elif said == b"\xec\x05":
+            if not new:
+                raise OSError(5)
+            self.began = clock[0]
+            self.said = self.words(self.ppm, int((self.warm + 45) / 175 * 65535), int(self.damp / 100 * 65535))
+        else:
+            raise AssertionError(said)
+
+    def words(self, *numbers):
+        out = b""
+        for number in numbers:
+            two = bytes([number >> 8, number & 255])
+            out += two + bytes([Air.crc(two) ^ self.spoiled])
+        return out
+
+    def answer(self, many):
+        assert many == len(self.said)
+        return self.said
+
+
+def try_co2():
+    it = cable[0x62] = Air2()
+    import co2
+    assert co2.read() is None                   # its first seconds
+    sleep(5.1)
+    got = co2.read()
+    assert got[0] == 650
+    near(got[1], 21, 0.01), near(got[2], 45, 0.01)
+    it.ppm = 1400
+    assert co2.read()[0] == 650                 # nothing new yet
+    sleep(5.1)
+    assert co2.read()[0] == 1400
+    it.spoiled, it.ppm = True, 9
+    sleep(5.1)
+    assert co2.read()[0] == 1400
+    it.spoiled = False
+    it.unplug()
+    assert co2.read() is None
+    it.plug()                                   # it forgot that it should measure
+    assert co2.read() is None
+    sleep(5.1)
+    assert co2.read()[0] == 9
+
+
 class Button(Registers):
     def wake(self):
         self.held = {0: 0x5D}

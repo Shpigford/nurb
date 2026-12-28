@@ -514,6 +514,8 @@ export function resolveBase(): Promise<string> | null {
 /** What a project takes, in the rows the stage shows. The pictures are the engine's, with their size in px. */
 export interface WhatItTakes {
   id: string
+  /** What it costs together, and that a computer is needed once. Older engines send none. */
+  words?: string[]
   groups: { title: string; things: { name: string; note: string; url: string; width: number; height: number }[] }[]
 }
 

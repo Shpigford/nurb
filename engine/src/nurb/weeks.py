@@ -11,10 +11,12 @@ Windows and Linux there are no walls around the process, so there only a program
 
 import collections
 import ctypes
+import functools
 import hashlib
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -27,6 +29,7 @@ from .week_run import BOARDS, LEFT
 
 VERSION = 3  # of what is pretended: another one runs everything again
 RUNNER = pathlib.Path(__file__).with_name("week_run.py")
+WATCHER = pathlib.Path(__file__).with_name("week_watch.py")
 MOST_MEMORY = 400_000_000  # bytes; the plant's own takes 30 MB
 MOST_ANSWER = 1_000_000  # bytes
 MOST_JOB = 1_000_000
@@ -77,6 +80,21 @@ def _python():
     return getattr(sys, "_base_executable", None) or sys.executable if sys.platform == "win32" else sys.executable
 
 
+# A newer macOS ends a program that uses more than this by itself, the moment it does. An older one doesn't know -m, and
+# there `week_watch.py` looks. A limit on addresses is no help: it leaves out what macOS has set aside for a program before.
+HOLDS = ("/usr/sbin/taskpolicy", "-m")  # in MB of 1024 * 1024
+
+
+@functools.cache
+def held():
+    """Whether this Mac really does that. Looked at once, with a program that takes 150 MB and may have 50."""
+    try:
+        return subprocess.run([*HOLDS, "50", sys.executable, "-S", "-E", "-c", "x = bytearray(b'x') * 150_000_000"], env={}, timeout=60,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == -signal.SIGKILL
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def run(job, stop=None):
     """One case. `job` is all the process gets. Returns what `clean` makes of its answer, or {"case", "ended": "stopped", "why"}.
     Only `week` may call this: it knows whose program it is."""
@@ -86,10 +104,12 @@ def run(job, stop=None):
         return gone("the program is too long")
     if stop is not None and stop.is_set():
         return gone("nurb was closed")
+    watched = sys.platform == "darwin" and not held()
+    first = [*HOLDS, str(MOST_MEMORY >> 20)] if sys.platform == "darwin" and not watched else []
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     env = {"SYSTEMROOT": os.environ.get("SYSTEMROOT", "C:\\Windows")} if sys.platform == "win32" else {}
     process = subprocess.Popen(
-        [_python(), "-P", "-S", "-E", str(RUNNER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        [*first, _python(), "-P", "-S", "-E", str(RUNNER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         env=env, cwd=RUNNER.parent, creationflags=flags, close_fds=True, bufsize=0)
     heard, holds = bytearray(), None
 
@@ -106,11 +126,16 @@ def run(job, stop=None):
             pass  # it is gone, which the loop below sees
 
     listener, teller = threading.Thread(target=listen, daemon=True), threading.Thread(target=tell, daemon=True)
-    ends, blind = time.monotonic() + PATIENCE, 0
+    ends, blind, watcher = time.monotonic() + PATIENCE, 0, None
     try:
         crew.lower(process)
         if sys.platform == "win32":
             holds = _job(process)  # it waits for the job on its line until then
+        if watched:  # and so it does here
+            watcher = subprocess.Popen([sys.executable, "-P", "-S", "-E", str(WATCHER), str(process.pid), str(MOST_MEMORY)],
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={}, close_fds=True)
+            if watcher.stdout.readline() != b"looking\n":
+                return gone("nurb couldn't watch it")
         listener.start()
         teller.start()
         while process.poll() is None:
@@ -127,7 +152,15 @@ def run(job, stop=None):
                     return gone("it took too much memory")
             if stop is not None and stop.is_set():
                 return gone("nurb was closed")
+            if watcher and watcher.poll() is not None:
+                try:
+                    process.wait(2)  # it has just ended it
+                    continue
+                except subprocess.TimeoutExpired:
+                    return gone("nurb couldn't watch it")
             time.sleep(0.05)
+        if sys.platform == "darwin" and process.returncode == -signal.SIGKILL:
+            return gone("it took too much memory")  # nobody else ends it like that before it is over
         listener.join(5)
         if process.returncode or listener.is_alive():
             return gone("it broke off")
@@ -137,6 +170,10 @@ def run(job, stop=None):
     finally:
         process.kill()
         process.wait()
+        if watcher:
+            watcher.kill()
+            watcher.wait()
+            watcher.stdout.close()
         if holds:
             ctypes.WinDLL("kernel32").CloseHandle(ctypes.c_void_p(holds))
         # A thread that still listens keeps its end: closing it under the thread could wait for ever.
@@ -326,10 +363,10 @@ def _ours(conn, project_id, files):
 
 def may_run(conn, project_id, name, signals):
     """(the files to run, None), or (None, why nurb doesn't): "yes" when the person has to say yes to them first, "elsewhere"
-    when it was written on another computer and this one has no walls to run it in."""
+    when it was written on another computer and this one has no walls to run it in, or holds no program to its memory."""
     said = consent.bundle(conn, project_id, name, signals)
     files = {path.removesuffix(".py"): text for path, text in said["files"].items()}
-    if sys.platform != "darwin" and not _ours(conn, project_id, {one: text for one, text in files.items() if one != programs.WIRING}):
+    if not _ours(conn, project_id, {one: text for one, text in files.items() if one != programs.WIRING}) and not (sys.platform == "darwin" and held()):
         return None, "elsewhere"  # first, because no yes changes that
     if said["ask"]:
         return None, "yes"

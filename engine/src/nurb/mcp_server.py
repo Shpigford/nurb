@@ -2065,8 +2065,9 @@ def show_things_needed(conn, args, base_url):
     db.changed("sketch", row["id"], project["id"])
     return _ok({
         "shown": [{"title": group["title"], "things": [one["name"] for _, one in group["things"]]} for group in needed.groups(things)],
+        "under_it": needed.words(things),
         **({"faces_to_fix": wrong} if wrong else {}),
-        "next": "It is on the person's screen, so don't list it in the chat. Now answer: what it will be, in two or three sentences, and at most one question. "
+        "next": "It is on the person's screen, so don't list it in the chat. Say the total in your answer too, with what isn't counted, and that a computer is needed once. Now answer: what it will be, in two or three sentences, and at most one question. "
                 "With a question, end your turn. Without one, go on with sketch_part.",
     })
 

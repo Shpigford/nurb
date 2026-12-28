@@ -1,4 +1,4 @@
-place: 7
+place: 8
 covers: temperature and humidity, also in a freezer
 
 ## Temperature and humidity
