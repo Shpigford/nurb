@@ -47,6 +47,12 @@ fn secure(host: &str) -> Option<String> {
     (url.scheme() == "https" || url.scheme() == "http" && here).then(|| url.origin().ascii_serialization())
 }
 
+/// Whether this version comes before that one, by its numbers. One that isn't a version is before none.
+fn older(this: &str, that: &str) -> bool {
+    let numbers = |version: &str| version.split('-').next().unwrap_or_default().split('.').map(|n| n.parse::<u32>().ok()).collect::<Option<Vec<_>>>();
+    matches!((numbers(this), numbers(that)), (Some(this), Some(that)) if this < that)
+}
+
 /// Who is signed in, as the keychain has it.
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct Kept {
@@ -73,6 +79,10 @@ pub struct People {
     host: String,
     http: reqwest::Client,
     vault: Vault,
+    /// This app's.
+    version: String,
+    /// Whether something can be published there with this app, as the site said last. None until it answered.
+    offers: Mutex<Option<bool>>,
     /// The outer one is None until the keychain was asked.
     kept: Mutex<Option<Option<Kept>>>,
 }
@@ -92,7 +102,7 @@ pub enum Step {
 pub type Next = Option<(Value, Step)>;
 
 impl People {
-    fn new(host: String, vault: Vault) -> Result<Self, String> {
+    fn new(host: String, vault: Vault, version: &str) -> Result<Self, String> {
         let http = reqwest::Client::builder()
             // A session doesn't go along to wherever an answer points.
             .redirect(reqwest::redirect::Policy::none())
@@ -100,7 +110,7 @@ impl People {
             .user_agent("nurb")
             .build()
             .map_err(|error| error.to_string())?;
-        Ok(Self { host, http, vault, kept: Mutex::default() })
+        Ok(Self { host, http, vault, version: version.into(), offers: Mutex::default(), kept: Mutex::default() })
     }
 
     /// The site as people read it. The pretend one on this computer stands for the real one.
@@ -206,12 +216,27 @@ impl People {
         }
     }
 
-    /// What Settings shows, or None while there is nothing to show.
+    /// Whether the site is open, and only a clear yes counts. It also says which apps are too old to publish:
+    /// those still open projects and take them down.
+    async fn is_open(&self) -> bool {
+        let said = self.ask(Method::GET, "/hello", None, None).await;
+        // Without an answer, what it said last still holds.
+        if said.as_ref().is_err_and(|no| no.code.is_empty()) {
+            return false;
+        }
+        let hello = said.unwrap_or_default();
+        let open = hello["open"] == true;
+        *self.offers.lock().unwrap() = Some(open && !older(&self.version, hello["min_app"].as_str().unwrap_or_default()));
+        open
+    }
+
+    /// What Settings and the Publish button show, or None while there is nothing to show.
     async fn told(&self) -> Result<Option<Value>, String> {
         let kept = self.kept()?;
-        if kept.is_none() && self.ask(Method::GET, "/hello", None, None).await.map_or(true, |hello| hello["open"] != true) {
+        if kept.is_none() && !self.is_open().await {
             return Ok(None);
         }
+        let offers = *self.offers.lock().unwrap();
         Ok(Some(match kept {
             Some(one) => json!({
                 "email": one.email,
@@ -219,8 +244,9 @@ impl People {
                 "shown": one.shown,
                 "address": one.name.as_ref().map(|name| format!("{}/@{name}", self.site())),
                 "page": one.name.as_ref().map(|name| format!("{}/@{name}", self.host)),
+                "offers": offers,
             }),
-            None => json!({ "email": null }),
+            None => json!({ "email": null, "offers": offers }),
         }))
     }
 
@@ -522,7 +548,7 @@ fn young() -> Value {
 pub struct Door(Option<Arc<People>>);
 
 impl Door {
-    pub fn at(dir: &Path) -> Self {
+    pub fn at(dir: &Path, version: &str) -> Self {
         #[cfg(debug_assertions)]
         let vault = Vault::File(dir.join("people-key.json"));
         #[cfg(not(debug_assertions))]
@@ -530,7 +556,7 @@ impl Door {
             let _ = dir;
             Vault::System("dev.nurb.desktop.people")
         };
-        Self(host().and_then(|host| People::new(host, vault).ok()).map(Arc::new))
+        Self(host().and_then(|host| People::new(host, vault, version).ok()).map(Arc::new))
     }
 
     pub fn open(&self) -> Result<Arc<People>, String> {
@@ -555,7 +581,13 @@ pub async fn people_state(app: AppHandle, door: State<'_, Door>) -> Result<Optio
     let Ok(people) = door.open() else { return Ok(None) };
     let told = people.told().await?;
     tauri::async_runtime::spawn(async move {
-        if people.look().await.unwrap_or(false) {
+        let offered = *people.offers.lock().unwrap();
+        // Nobody signed in was asked about just now.
+        if people.kept().is_ok_and(|kept| kept.is_some()) {
+            people.is_open().await;
+        }
+        let new = *people.offers.lock().unwrap() != offered;
+        if people.look().await.unwrap_or(false) || new {
             changed(&app);
         }
     });

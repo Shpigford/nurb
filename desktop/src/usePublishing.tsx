@@ -6,7 +6,7 @@ import { exportPublishable, fetchPublishWords, keepPublishWords } from "@nurb/wo
 import type { PublishView } from "@nurb/workbench/PartView";
 import PublishButton from "@nurb/workbench/PublishButton";
 import PublishScreen from "@nurb/workbench/PublishScreen";
-import { standing, type Failure, type Publication } from "@nurb/workbench/publishing";
+import { onlyDown, standing, type Failure, type Publication } from "@nurb/workbench/publishing";
 import { onPerson, readPerson, type Person } from "./people";
 import { saveToDownloads } from "./downloads";
 
@@ -22,7 +22,9 @@ export function usePublishing(): PublishView | undefined {
   const [at, setAt] = useState<{ part: string; publication: Publication } | null>(null);
   const [failed, setFailed] = useState<{ part: string; failure: Failure } | null>(null);
   const [here, setHere] = useState<string | null>(null);
-  const publication = at?.part === part ? at.publication : null;
+  const offers = person?.offers === true;
+  const known = at?.part === part ? at.publication : null;
+  const publication = useMemo(() => (offers ? known : onlyDown(known)), [offers, known]);
   const failure = failed?.part === part ? failed.failure : null;
   const signedIn = !!person?.email;
 
@@ -42,9 +44,9 @@ export function usePublishing(): PublishView | undefined {
       latest.current();
     });
     // No answer counts as closed, and somebody can have been offline when nurb started. So it asks again until it knows.
-    let known = false;
+    let answered = false;
     const ask = () => {
-      if (!known) readPerson().then((next) => { if (live && next) { known = true; setPerson(next); } }, () => {});
+      if (!answered) readPerson().then((next) => { if (live && next) { answered = next.offers !== null; setPerson(next); } }, () => {});
     };
     ask();
     window.addEventListener("focus", ask);
@@ -74,7 +76,7 @@ export function usePublishing(): PublishView | undefined {
   useEffect(() => { if (stands === "checking") setHere(null); }, [stands]);
 
   return useMemo(() => {
-    if (!person) return undefined;
+    if (!person || !(offers || publication)) return undefined;
     const project = publication?.project;
     const callOff = async () => {
       if (!project?.waiting) return;
@@ -143,5 +145,5 @@ export function usePublishing(): PublishView | undefined {
         />
       ),
     };
-  }, [person, part, here, publication, failure, look]);
+  }, [person, offers, part, here, publication, failure, look]);
 }
