@@ -28,6 +28,7 @@ NETWORK = {"wifi", "socketpool", "adafruit_requests", "adafruit_minimqtt", "adaf
 SECRET = re.compile(r"passw(or)?d|passphrase|(?<![a-z])(psk|pwd)(?![a-z])|secret|(api|aio)_?key|(auth|access)_?token", re.I)
 NO_WIFI = "nurb can't do Wi-Fi yet, so a program can't have a password or use a network"
 TAKEN = sys.stdlib_module_names | {
+    "nurb_list", "nurb_private",  # nurb puts these beside a program
     "adafruit_bus_device", "adafruit_pixelbuf", "aesio", "alarm", "analogbufio", "analogio", "atexit", "audiobusio", "audiocore",
     "audiofilters", "audioio", "audiomixer", "audiomp3", "audiopwmio", "binascii", "bitbangio", "bitmapfilter", "bitmaptools",
     "bitops", "board", "boot", "busdisplay", "busio", "camera", "canio", "code", "countio", "cyw43", "digitalio", "displayio",
@@ -46,7 +47,7 @@ SMALLER = {
     "ipaddress", "json", "locale", "math", "os", "platform", "random", "re", "select", "ssl", "struct", "sys", "time", "traceback", "warnings", "zlib",
 }
 # What a program can import besides the project's own and CircuitPython's drivers (board_drivers.py).
-BUILT_IN = (TAKEN - sys.stdlib_module_names | SMALLER | {"_bleio", "audiodelays", "audiofreeverb", "audiospeed", "spitarget"}) - {"boot", "code", "lib", "machine", "main", "safemode", "settings"}
+BUILT_IN = (TAKEN - sys.stdlib_module_names | SMALLER | {"_bleio", "audiodelays", "audiofreeverb", "audiospeed", "spitarget"}) - {"boot", "code", "lib", "nurb_list", "nurb_private", "machine", "main", "safemode", "settings"}
 
 
 def name_problem(name):
@@ -215,6 +216,13 @@ def _text(node):
     return False
 
 
+def no_password():
+    """What to do instead of writing one out, or that nurb can't do Wi-Fi yet."""
+    from . import going_online
+
+    return "A program only says its name, like nurb_private.KEY, and the person types it in a window of the app as the code goes on the board" if going_online.OPEN else NO_WIFI
+
+
 def password_in(source):
     """The line where a program has a password written out, or None. It never says what stands there."""
     try:
@@ -337,14 +345,15 @@ def _lets_go(tree):
     return min([line for pin, does, line in calls if does == "switch_to_input" and pin in out] + [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "OPEN_DRAIN"], default=None)
 
 
-def check(name, code, signals=None, board=None):
+def check(name, code, signals=None, board=None, talks_to=(), moves=False):
     """What is wrong with a program, by its text alone: no shape is built and nothing runs. It finds mistakes, and is
     no wall against somebody who hides something: that wall is the person's yes (see consent.py).
 
     `code` is {name: source}, all of the project's. `signals` is {signal: pin} as the wires of the board it
     runs on say it, and None while no design runs it on one: then there is nothing to hold it against. `board` is
-    the kind of that board, as `runs` says it: boards differ in what their watchdog can do."""
-    from . import board_book, board_drivers
+    the kind of that board, as `runs` says it: boards differ in what their watchdog can do. `talks_to` are the addresses the
+    design names, and `moves` whether anything in it moves or gets hot (circuit.net)."""
+    from . import board_book, board_drivers, going_online
     from .board_finding import called
 
     kind, absent = board_book.BOARDS.get(board, {}), board_book.lacks(board)
@@ -370,20 +379,27 @@ def check(name, code, signals=None, board=None):
         used, every = used | names, every or all_of_them
         brings = {name.split(".")[0] for name in imports(code[one])}
         drivers = board_drivers.needed(sorted(brings - set(code)), board)
-        for lacks in sorted(brings - BUILT_IN - NETWORK - set(code) - set(drivers)):
+        piece = going_online.OPEN and going_online.is_piece(one, code[one])
+        for lacks in sorted(brings - BUILT_IN - NETWORK - set(code) - set(drivers) - {going_online.PRIVATE, *([] if going_online.OPEN else [going_online.PIECE])}):
             say("fail", "not_on_board", f"{one}.py imports {lacks}. That isn't built into a board, CircuitPython has no driver called that, and the project has no program called that.")
         for lacks in sorted(board_drivers.uses(drivers) & absent - set(drivers)):
             say("fail", "not_on_board", f"{one}.py imports a driver that needs {lacks}, and the CircuitPython of a {called(board)} has no {lacks}. Do it without.")
         # A driver can type or go online for the program, so it counts as if the program did.
         brings |= set(drivers) | board_drivers.uses(drivers) | board_drivers.uses(drivers, at_times=True) & USB
-        for lacks in sorted((brings & BUILT_IN & absent) - NETWORK - set(code) - set(drivers) - board_drivers.uses(drivers)):
+        for lacks in sorted((brings & BUILT_IN & absent) - NETWORK - set(code) - set(drivers) - board_drivers.uses(drivers)) if not piece else ():
             say("fail", "not_on_board", f"{one}.py imports {lacks}, and the CircuitPython of a {called(board)} has no {lacks}. Do it without.")
         if brings & USB:
             say("fail", "acts_as_keyboard", f"{one}.py lets the board act as a keyboard or another USB device. That needs the person's yes.")
         if line := password_in(code[one]):
-            say("fail", "no_wifi", f"Line {line} of {one}.py has a password in it. {NO_WIFI}.")
-        elif _asks_for_wifi(tree, brings):
+            say("fail", "no_wifi", f"Line {line} of {one}.py has a password in it. {no_password()}.")
+        elif not going_online.OPEN and (_asks_for_wifi(tree, brings) or brings & {going_online.PIECE, going_online.PRIVATE} - set(code)):
             say("fail", "no_wifi", f"{one}.py asks for Wi-Fi. {NO_WIFI}.")
+        elif going_online.OPEN and not piece:
+            network = brings & (NETWORK | {"ssl", "mdns"}) or ({"os.getenv"} if _asks_for_wifi(tree, set()) else set())
+            for rule, plain in going_online.check(one, tree, brings, network, talks_to, moves):
+                say("fail", rule, plain)
+        if piece and "wifi" in absent:
+            say("fail", "no_radio", f"A {called(board)} has no Wi-Fi. Take a board that has it, like a Pico W.")
         if brings & {"storage", "supervisor"}:
             say("warn", "touches_drive", f"{one}.py can lock or restart the board.")
         modes = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and "WatchDogMode" in {getattr(n.value, "id", None), getattr(n.value, "attr", None)}}
@@ -417,10 +433,11 @@ def check(name, code, signals=None, board=None):
 
 
 # What a program can do with a module, in the words of the person who is asked about it. The first ones matter most.
+ONLINE = "Go online over Wi-Fi"
 CAN = (
     ({"usb_hid"}, "Type and click on this computer, as if it were a keyboard and a mouse"),
     ({"usb_cdc", "usb_midi", "usb_host", "usb_video"}, "Talk to this computer through the cable"),
-    ({"wifi", "socketpool", "ssl", "cyw43", "hostnetwork", "mdns", "adafruit_requests", "adafruit_connection_manager"}, "Go online over Wi-Fi"),
+    ({"wifi", "socketpool", "ssl", "cyw43", "hostnetwork", "mdns", "adafruit_requests", "adafruit_connection_manager"}, ONLINE),
     ({"espnow"}, "Send radio messages to other boards"),
     ({"_bleio", "adafruit_ble"}, "Talk over Bluetooth"),
     ({"camera", "espcamera", "imagecapture"}, "Take pictures"),
@@ -432,10 +449,10 @@ CAN = (
 HIDES = {"exec", "eval", "__import__"}
 
 
-def can(code, devices):
+def can(code, devices, talks_to=()):
     """What these programs can do on a board, as short lines for the question before a stranger's code goes on. It is read
     from their text, so it finds what they say and not what somebody hides, and a program that could hide something says so."""
-    from . import board_drivers
+    from . import board_drivers, going_online
 
     brings, hides = set(), False
     for source in code.values():
@@ -445,6 +462,8 @@ def can(code, devices):
     drivers = board_drivers.needed(sorted(brings - set(code)))
     brings |= set(drivers) | board_drivers.uses(drivers) | board_drivers.uses(drivers, at_times=True) & USB
     said = [words for modules, words in CAN if brings & modules]
+    if talks_to:
+        said = [f"Go online, to {' and '.join(going_online.said(talks_to))}" if words == ONLINE else words for words in said]
     name = lambda d: re.split(r"[,(]", d["name"])[0].strip()  # noqa: E731
     small = lambda n: n if n[:2].isupper() else n[:1].lower() + n[1:]  # noqa: E731
     for d in devices:

@@ -20,11 +20,16 @@ pub const LABEL: &str = "private";
 const LOOK: Duration = Duration::from_secs(20);
 /// To do it. Putting a program on a board can wait for the person to press its button.
 const DO: Duration = Duration::from_secs(15 * 60);
+const WIDE: f64 = 440.0;
 /// A second click, or an Enter still held down, was meant for the page that opened this.
 const SETTLE: Duration = Duration::from_millis(600);
 
 #[derive(Default)]
-pub struct Private(Mutex<Option<Open>>);
+pub struct Private {
+    open: Mutex<Option<Open>>,
+    /// What the engine is doing after a press, for somebody who doesn't want to wait.
+    doing: Mutex<Option<(Arc<Line>, Value)>>,
+}
 
 struct Open {
     line: Arc<Line>,
@@ -45,11 +50,10 @@ pub fn open(app: &AppHandle, kind: &str, about: Value) -> Result<(), String> {
         let _ = before.set_focus();
         return Err("Finish the other question first.".into());
     }
-    let title = said["shows"]["title"].as_str().unwrap_or("nurb").to_string();
-    *app.state::<Private>().0.lock().unwrap() = Some(Open { line, shows: said["shows"].clone(), ticket: said["ticket"].clone(), seen: None });
+    *app.state::<Private>().open.lock().unwrap() = Some(Open { line, shows: said["shows"].clone(), ticket: said["ticket"].clone(), seen: None });
     let mut window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("private.html".into()))
-        .title(title)
-        .inner_size(420.0, 360.0)
+        .title("nurb")
+        .inner_size(WIDE, 420.0)
         .resizable(false)
         .minimizable(false)
         .maximizable(false)
@@ -58,7 +62,8 @@ pub fn open(app: &AppHandle, kind: &str, about: Value) -> Result<(), String> {
         .incognito(true)
         .on_navigation(|url| url.path() == "/private.html");
     if let Some(main) = app.get_webview_window("main") {
-        window = window.parent(&main).map_err(|e| e.to_string())?;
+        // Light or dark as the app is, which can differ from the system.
+        window = window.theme(main.theme().ok()).parent(&main).map_err(|e| e.to_string())?;
     }
     // A test must not take the screen from the person who works on this computer.
     #[cfg(debug_assertions)]
@@ -66,7 +71,7 @@ pub fn open(app: &AppHandle, kind: &str, about: Value) -> Result<(), String> {
         window = window.focused(false).visible(false);
     }
     window.build().map(|_| ()).map_err(|e| {
-        app.state::<Private>().0.lock().unwrap().take();
+        app.state::<Private>().open.lock().unwrap().take();
         e.to_string()
     })
 }
@@ -79,31 +84,47 @@ fn own(window: &WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 pub fn private_shows(window: WebviewWindow, private: State<Private>) -> Result<Value, String> {
     own(&window)?;
-    let mut open = private.0.lock().unwrap();
+    let mut open = private.open.lock().unwrap();
     let open = open.as_mut().ok_or("Start again.")?;
     open.seen.get_or_insert_with(Instant::now);
     Ok(open.shows.clone())
 }
 
-/// The press, with what was typed. The window closes when it is done, and stays with the
-/// sentence when it isn't: its ticket is used up then, so the page offers only to close.
+/// As high as what it shows, which only its page can tell.
 #[tauri::command]
-pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, words: Value) -> Result<bool, String> {
+pub fn private_high(window: WebviewWindow, high: f64) -> Result<(), String> {
+    own(&window)?;
+    window.set_size(tauri::LogicalSize::new(WIDE, high.clamp(160.0, 760.0))).map_err(|e| e.to_string())
+}
+
+/// A press on one of its buttons, with what was typed. The window closes when all is done,
+/// and otherwise gets what it shows next. It stays with the sentence when something went
+/// wrong: the ticket is used up then, so the page offers only to close.
+#[tauri::command]
+pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, act: String, words: Value) -> Result<Value, String> {
     own(&window)?;
     let (line, ticket) = {
-        let mut held = private.0.lock().unwrap();
+        let mut held = private.open.lock().unwrap();
         let open = held.as_ref().ok_or("Start again.")?;
         if open.seen.is_none_or(|seen| seen.elapsed() < SETTLE) {
-            return Ok(false);
+            return Ok(json!({ "soon": true }));
         }
         let open = held.take().expect("looked at above");
         (open.line, open.ticket)
     };
-    tauri::async_runtime::spawn_blocking(move || line.ask(json!({ "what": "do", "ticket": ticket, "words": words }), DO))
-        .await
-        .map_err(|_| "That didn’t work. Close this and try again.".to_string())??;
-    let _ = window.close();
-    Ok(true)
+    *private.doing.lock().unwrap() = Some((line.clone(), ticket.clone()));
+    let asked = line.clone();
+    let said = tauri::async_runtime::spawn_blocking(move || asked.ask(json!({ "what": "do", "ticket": ticket, "act": act, "words": words }), DO)).await;
+    let stopped = private.doing.lock().unwrap().take().is_none();
+    let said = said.map_err(|_| "That didn’t work. Close this and try again.".to_string())??;
+    let next = !stopped && said.get("shows").is_some();
+    if next {
+        // Its first moment: the person has been looking at this window all along.
+        *private.open.lock().unwrap() = Some(Open { line, shows: said["shows"].clone(), ticket: said["ticket"].clone(), seen: Some(Instant::now()) });
+    } else {
+        let _ = window.close();
+    }
+    Ok(json!({ "shows": if next { said["shows"].clone() } else { Value::Null } }))
 }
 
 #[tauri::command]
@@ -112,7 +133,13 @@ pub fn private_leave(window: WebviewWindow) -> Result<(), String> {
     window.close().map_err(|e| e.to_string())
 }
 
-/// The window is gone, however it went.
+/// The window is gone, however it went. What the engine was at for it ends.
 pub fn closed(app: &AppHandle) {
-    app.state::<Private>().0.lock().unwrap().take();
+    let private = app.state::<Private>();
+    private.open.lock().unwrap().take();
+    let doing = private.doing.lock().unwrap().take();
+    if let Some((line, ticket)) = doing {
+        // On its own, because this runs on the main thread.
+        std::thread::spawn(move || line.ask(json!({ "what": "stop", "ticket": ticket }), LOOK));
+    }
 }

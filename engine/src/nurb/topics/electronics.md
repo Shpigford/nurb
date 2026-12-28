@@ -7,7 +7,7 @@ The wires are part of the assembly's source, and nurb checks them after every bu
 
 A new wish starts with `read_guide(topic="electronics-start")`: what to say first, and which parts to choose.
 
-**Parts nurb knows come first,** by name, with cables and tried programs: `known("motion")`, `chain(pico, motion, lights)`. `read_guide(topic="electronics-parts")` lists them. `component()` is for the rest.
+**Parts nurb knows come first,** by name, with cables and tried programs: `known("motion")`, `chain(pico, motion, lights)`. `read_guide(topic="electronics-parts")` lists them. For the rest: `electronics-new`.
 
 **Say no, and name what to use instead:** mains wiring (a finished USB charger, a smart plug), loose lithium cells and homemade packs (a power bank, a holder for AA or AAA), and anything somebody's safety hangs on. Start from USB power.
 
@@ -26,7 +26,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 # in the assembly's own file, which imports nurb.electronics too
     clue = device(CLUE, at * board, called="clue", front="-Y")      # which way its printed side looks
-    charger = device(CHARGER, called="charger")      # nothing to draw, still on the list to buy
+    charger = device(CHARGER, called="charger")      # not drawn, still bought
     plug(charger, clue, {"USB": "USB", "GND": "GND"}, how="Plug it in last")
     wire((sensor, "AOUT"), (clue, "1"), "yellow", signal="soil", how="under the screw", through=back)
     runs(clue, "thirsty")
@@ -50,7 +50,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - `wire()` and `plug()` go in the order the hands do them: boards first, power last. One wire is one call.
 - `signal` is the word the code uses for that pin. A motor behind a `switch` goes by its `called`.
 - A screen that sits on the pins takes many: `plug(..., signals={"DC": "screen_dc"})`. Also those the program never uses.
-- A thing inside a smaller assembly is named through it: `wire((leg, "knee.SIG"), (driver, "S3"), "yellow")`. Placed four times, they are `leg_1_knee` to `leg_4_knee`, or "front left knee" with `leg.label = "front left"`.
+- A thing inside a smaller assembly is named through it: `wire((leg, "knee.SIG"), (driver, "S3"), "yellow")`. Placed four times, they are `leg_1_knee` to `leg_4_knee`.
 - A pump: refuse a design where more water can come out than something catches, and say both: `water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))`.
 
 **The case around it:** `read_guide(topic="electronics-case")`, for `front`, the room a plug needs and the look inside.
@@ -58,12 +58,12 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 ### The program on the board
 
 - CircuitPython, with `save_code`. One that waters is ready: topic `electronics-plant`. Pins come from `wiring`, which nurb writes: `wiring.SOIL` for `signal="soil"`. Its own button is `board.BUTTON_A`.
-- **For a sensor, screen or light, take CircuitPython's own driver:** `read_guide(topic="electronics-drivers/bme280")`, by its chip. nurb puts it on the board. No other library works. Draw with `displayio`, `vectorio` and `terminalio`.
+- **For a sensor, screen or light, take CircuitPython's driver:** `read_guide(topic="electronics-drivers/bme280")`, by its chip. nurb puts it on. Draw with `displayio`, `vectorio` and `terminalio`.
 - **Print one line every 10 seconds: `print("nurb soil=1.42 state=happy")`.** Names in lowercase.
 - **Give every state a sentence for people:** `runs(board, "mail", says={"open_or_wire_loose": "The mailbox is open. If it's closed, a wire came loose."})`. And how somebody tries it, `tries=`. Topic `live-board`.
 - **A program can't write files.** What has to survive a power cut goes in `microcontroller.nvm`, only when it changes.
 - A dictionary keeps no order: use a tuple of pairs. Catch `OSError`: there is no `FileNotFoundError`. Text has no `zfill`, `ljust` or `title`. Write `deque((), 3)`. Under a second, use `time.monotonic_ns()`.
-- **No Wi-Fi yet.** nurb refuses networks and passwords. Say so before you design, and never ask for a password.
+- **No Wi-Fi yet:** nurb refuses it. Say so before you design, and never ask for a password.
 - **A program that switches a motor says how much is allowed:** `most={"pump": (3, 7)}` in `runs()`, 3 seconds, 7 times a day.
 - Switch every motor off before anything else can fail. Keep its limit while a button is held and after a power cut.
 - A watchdog is `RAISE` on a CLUE, and on a Pico `RESET` with at most 8 seconds.

@@ -52,4 +52,4 @@ Until they have answered, put your best guess for that size into the face, with 
 
 ### In a design
 
-`saved` brings `source`: copy it into `parts_used.py` as it is. On the first list it is `"known": "<the name in saved>"`. No ready program comes with it, so write one from what the maker says, for the modules its board has, and say once that nurb hasn't tried this part.
+`saved` brings `source`: copy it into `parts_used.py` as it is. On the first list it is `"known": "<the name in saved>"`. For a sensor, a screen or lights look for its driver by the name of its chip, `read_guide(topic="electronics-drivers/bme280")`. Without one, write the program from what the maker says. Say once that nurb hasn't tried this part.

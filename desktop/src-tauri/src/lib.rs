@@ -667,6 +667,7 @@ pub fn run() {
             platform_info,
             relaunch_app,
             private_window::private_shows,
+            private_window::private_high,
             private_window::private_press,
             private_window::private_leave,
             serve_info,
