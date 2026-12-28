@@ -1,4 +1,4 @@
-place: 17
+place: 18
 covers: switches a pump, a motor or a fan that a pin can't carry
 
 ## The driver

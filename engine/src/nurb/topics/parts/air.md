@@ -5,7 +5,7 @@ covers: temperature and humidity, also in a freezer
 
 `known("air")`, Adafruit AHT20 (4566), $4.50, on the small plug. Good to about 1 °C, from -40 to 85 °C, so it works in a freezer too.
 
-`write_code(name="air", source="ready")`: `air.read()` gives `(celsius, percent)`, or None when its plug is loose. `air.fahrenheit(celsius)`. Ask every 10 seconds, not more often, or it warms itself. **None is never a temperature:** show a question mark, and after a minute say that the plug is loose.
+`save_code(name="air", source="ready")`: `air.read()` gives `(celsius, percent)`, or None when its plug is loose. `air.fahrenheit(celsius)`. Ask every 10 seconds, not more often, or it warms itself. **None is never a temperature:** show a question mark, and after a minute say that the plug is loose.
 
 **It has to feel the air:** a grille over it, away from the board, which is warm, and out of the sun. In a fridge or freezer only the sensor goes in, and the board stays outside in the warm: a small cable of 500 mm, SparkFun PRT-17257, $2.75, is thin enough for the door's seal. Damp freezes on it when the door is open often, so put it into a small printed cage with slits.
 

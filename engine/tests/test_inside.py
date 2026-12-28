@@ -107,6 +107,21 @@ def test_a_shape_that_is_not_the_size_of_its_face_gets_none():
     assert inside.picture(record, glb, "board") is None
 
 
+def test_every_part_nurb_knows_is_found_by_its_face_when_it_is_drawn_as_it_says():
+    from nurb import known_parts
+
+    names = [name for name in known_parts.KNOWN if known_parts.known(name).record.get("face")]
+
+    @assembly  # noqa: F405
+    def shelf():
+        shell = Box(200 * len(names), 200, 120) - Box(200 * len(names) - 4, 200, 116)  # noqa: F405
+        return [shell, *(device(known(name), Pos(200 * n - 100 * len(names) + 100, 0, 0) * Rot(90, 0, 0) * true_shape(known(name)), called=name, front="-Y") for n, name in enumerate(names))]  # noqa: F405
+
+    made = shelf()
+    seen = inside.look(circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit))), to_glb(made))
+    assert seen["missing"] == {} and {face["called"] for face in seen["faces"]} == set(names)
+
+
 @pytest.mark.parametrize("wrong", [
     lambda: device(BOARD, Box(40, 1.6, 30), called="b", front="front"),  # noqa: F405
     lambda: device(BOARD, Box(40, 1.6, 30), called="b", front="+Z", top="-Z"),  # noqa: F405

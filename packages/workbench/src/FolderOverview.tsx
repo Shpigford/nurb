@@ -44,6 +44,7 @@ export default function FolderOverview({
   exportProps,
   projectId,
   needsApproval,
+  walled,
   parts,
   onOpen,
   onNewPart,
@@ -64,6 +65,7 @@ export default function FolderOverview({
   projectId?: string
   /** Someone else's code waiting for a yes before anything builds. */
   needsApproval?: boolean
+  walled?: boolean
   /** Every part in the project, the ones inside assemblies included. */
   parts: Part[]
   onOpen: (name: string) => void
@@ -225,7 +227,7 @@ export default function FolderOverview({
           ) : null}
           {/* The room at the sides is for a card's shadow and the ring of the one with the focus. */}
           <div className={clsx("flex min-w-0 flex-col gap-4 pb-6 @min-[560px]:-ml-2 @min-[560px]:min-h-0 @min-[560px]:flex-1 @min-[560px]:overflow-y-auto @min-[560px]:pt-[18px] @min-[560px]:pl-2", makes ? "@min-[560px]:pr-6" : "@min-[560px]:-mr-2 @min-[560px]:pr-2")}>
-            {needsApproval && projectId ? <ApproveBuild projectId={projectId} what={`the parts in ${folder}`} /> : null}
+            {needsApproval && projectId ? <ApproveBuild projectId={projectId} walled={walled} what={`the parts in ${folder}`} /> : null}
             {active.length > 0 ? (
               <>
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">

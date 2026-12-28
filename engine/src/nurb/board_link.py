@@ -74,8 +74,9 @@ def wants(conn, project, device=None):
                 return {**out, "blocked": f"The program {name} isn't written yet."}
             goes = consent.bundle(conn, project, name, signals)
             files = {path: text.encode() for path, text in goes["files"].items()}
-            # The keyboard is a question for the person, and consent asks it.
-            wrong = [f for f in (*told["findings"], *programs.check(name, code, signals, out["board"])) if f["severity"] == "fail" and f["rule"] != "acts_as_keyboard"]
+            # The keyboard is a question for the person, and consent asks it. A maker's page that says something else today is for
+            # who designs it: the wires on the desk are the same as yesterday.
+            wrong = [f for f in (*told["findings"], *programs.check(name, code, signals, out["board"])) if f["severity"] == "fail" and f["rule"] not in ("acts_as_keyboard", "not_in_source")]
             out |= {"rev": board_copy.revision(files), "hash": goes["hash"], "files": files}
             if goes["ask"] == "which":
                 # Not a yes or a no: the chat settles it, so nothing goes on until then.
@@ -646,10 +647,10 @@ class Desk:
             told, _ = _circuit(conn, project)
         if program is None or program["ask"] not in ("code", "keyboard"):
             return None
-        from . import programs
+        from . import programs, sandbox
 
         code = {path.removesuffix(".py"): text.decode() for path, text in program["files"].items()}
-        return {"hash": program["hash"], "can": programs.can(code, told["devices"] if told else []), "code": [{"name": n, "text": t} for n, t in code.items() if n != programs.WIRING]}
+        return {"hash": program["hash"], "walled": sandbox.walled(), "can": programs.can(code, told["devices"] if told else []), "code": [{"name": n, "text": t} for n, t in code.items() if n != programs.WIRING]}
 
     def picture(self, project, device=None):
         """(the map of a design's wires, the board its code goes on), for the picture of the boards on the desk, or None."""
