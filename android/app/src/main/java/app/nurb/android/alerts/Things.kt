@@ -107,7 +107,7 @@ class Things private constructor(private val file: AtomicFile) {
                 val sentence = said["say"]?.toIntOrNull()?.takeIf { said["list"] == one.thing.list }?.let { one.thing.says.getOrNull(it - 1) }
                 if (sentence != null) one.thing.name to sentence else one.thing.name to "It has news. Open nurb to see what it can say now."
             }
-            "thing_quiet" -> one.thing.name to "${one.thing.begins} hasn’t said anything since ${time((said["at"]?.toLongOrNull() ?: return null) * 1000)}. Does it have power and Wi-Fi?"
+            "thing_quiet" -> said["at"]?.toLongOrNull()?.let { one.thing.name to "${one.thing.begins} hasn’t said anything since ${time(it * 1000)}. Does it have power and Wi-Fi?" }
             "thing_back" -> one.thing.name to "${one.thing.begins} is back."
             "thing_test" -> one.thing.name to "This is the test message. It works."
             else -> null

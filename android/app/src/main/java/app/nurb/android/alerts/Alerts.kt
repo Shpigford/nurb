@@ -26,7 +26,7 @@ object Alerts {
 
     private const val CHANNEL = "parts-and-prints"
     private const val THINGS = "things"
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
     /** What Google calls this app on this phone, once it is known. */
     @Volatile var id: String? = null
         private set

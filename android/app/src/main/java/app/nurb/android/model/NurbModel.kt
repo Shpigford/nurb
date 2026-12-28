@@ -26,6 +26,7 @@ class NurbModel(private val context: Context) {
     private val store = LocalStore(context)
     private val outboxFilesDir = File(context.filesDir, "outbox-files")
     private val preferences = context.getSharedPreferences("companion-ui", Context.MODE_PRIVATE)
+    val things = Things.of(context)
     var changed: (() -> Unit)? = null
     var notice: ((String) -> Unit)? = null
     var parts = runCatching { store.read("library")?.let(Part::library) ?: emptyList() }.getOrDefault(emptyList())
@@ -177,7 +178,6 @@ class NurbModel(private val context: Context) {
         // One this phone has not heard of yet comes with the library.
         if (part != null) { tapped = null; if (selectedPartId != part.id || chat != part.projectId) openPart(part) }
     }
-    val things = Things.of(context)
     /** The things the computer has now. */
     var offered = emptyList<Thing>()
         private set
