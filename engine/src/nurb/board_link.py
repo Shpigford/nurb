@@ -100,7 +100,7 @@ def wants(conn, project, device=None):
             files = {path: text.encode() for path, text in goes["files"].items()}
             # The keyboard is a question for the person, and consent asks it. A maker's page that says something else today is for
             # who designs it: the wires on the desk are the same as yesterday.
-            wrong = [f for f in (*told["findings"], *programs.check(name, code, signals, out["board"], program.get("talks_to", ()), program.get("moves", False))) if f["severity"] == "fail" and f["rule"] not in ("acts_as_keyboard", "not_in_source")]
+            wrong = [f for f in (*told["findings"], *programs.check(name, code, signals, out["board"], program.get("talks_to", ()), program.get("moves", False), program.get("tells"))) if f["severity"] == "fail" and f["rule"] not in ("acts_as_keyboard", "not_in_source")]
             out |= {"rev": board_copy.revision(files), "hash": goes["hash"], "files": files, "drivers": goes["drivers"]}
             if going_online.OPEN and (names := _asks_for(goes["files"], out["talks_to"])):
                 came = any(db.came_in(conn, row["id"]) for row in db.programs_of(conn, project) if f"{row['name']}.py" in files)

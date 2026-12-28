@@ -13,7 +13,7 @@ import json
 import re
 import time
 
-from . import board_copy
+from . import board_copy, going_online
 from .board_bench import FEED
 
 HOST = "relay.nurb.app"
@@ -119,12 +119,11 @@ def hear(wire, seconds=12):
     return [name for _, name in sorted(found) if name.isprintable()]
 
 
-def sentences(which):
-    """{name: content} of the file that comes with a program and says which list of sentences it speaks from. It is no secret, and
-    it is with the program and not with the password, so that new sentences reach a board whose password stays."""
-    if not re.fullmatch("[0-9a-f]{32}", which):
-        raise ValueError("not the number of a list")
-    return {"nurb_list.py": f'LIST = "{which}"\n'.encode()}
+def sentences(which, tells):
+    """{name: content} of the file that comes with a program and says which list of sentences it speaks from, and the states that
+    have one: `tells` is what `circuit.told` says of the program. It is no secret, and it is with the
+    program and not with the password, so that new sentences reach a board whose password stays."""
+    return {f"{going_online.LIST}.py": going_online.list_py(which, tells).encode()}
 
 
 # Any answer of nurb.app's will do for a thing without messages. One with messages has to be known there.

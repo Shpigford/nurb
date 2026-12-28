@@ -17,6 +17,7 @@ from .board_finding import called
 from .lettered import letter
 
 Refused = sheets.Refused
+NOTE = 400  # characters, as docs/people/PROTOCOL.md has it
 PAPERS = {"letter": "US Letter", "a4": "A4"}
 
 
@@ -249,7 +250,8 @@ class File:
     label: str
     note: str
     data: bytes = field(repr=False)
-    about: dict = field(default_factory=dict)  # `for`, `paper`, `unit`, `number` and `of`, `copies`, where they fit
+    # `for`, `paper`, `unit`, `number` and `of`, `copies`, where they fit.
+    about: dict = field(default_factory=dict)
 
     def told(self):
         return {"path": self.path, "kind": self.kind, "label": self.label, "note": self.note, **self.about, "bytes": len(self.data)}
@@ -272,12 +274,19 @@ class Design:
     boards: list  # [{"device", "runs", "code", "files"}]
     lost: list  # [(what, why)]
     _steps: list = None
+    _prints: dict = None
 
     def steps(self):
         """The steps as data, for the PDF and for every list that is read off them. Worked out once."""
         if self._steps is None and self.together is not None and self.stats.get("assembles"):
             self._steps = without_nurb(self.together.steps(), self.boards)
         return self._steps or []
+
+    def prints(self):
+        """Every plate and piece as `engine_run.print_geometry` makes them for any printer, or None. Made once."""
+        if self._prints is None and not making.nothing_printed(self.stats):
+            self._prints = engine_run.print_geometry(self.identity, overrides=self.values or None, want="files")
+        return self._prints
 
 
 CHANGED = "The design changed while its files were made. Try again."
@@ -375,11 +384,11 @@ def make(design):
         while path in taken:
             path, n = f"files/{slug}-{n + 1}.{end}", n + 1
         taken.add(path)
-        files.append(File(path, kind, label, note, data, {k: v for k, v in about.items() if v not in (None, [], ())}))
+        files.append(File(path, kind, label[:100], _short(note), data, {k: v for k, v in about.items() if v not in (None, [], ())}))
 
     for what, work in (
         ("Cut list", _cut_lists), ("CNC files", _cnc_files), ("Laser files", _laser_files), ("Cutting files", _cutter_files), ("Print files", _print_files),
-        ("Files for the cutting service", _order_files), ("Building steps", _steps), ("Code", _code),
+        ("Files for the cutting service", _order_files), ("Building steps", _steps), ("Shopping list", _shopping), ("Wiring", _wiring), ("Code", _code),
     ):
         try:
             work(design, add, lambda why, what=what: lost.append((what, _reason(why))))
@@ -391,6 +400,13 @@ def make(design):
 def _slug(text):
     plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:60].strip("-")
+
+
+def _short(note):
+    """As many whole sentences as a note has room for. The first ones say the most."""
+    said = re.split(r"(?<=[.!?]) (?=[A-Z])", note)
+    fits = next((n for n in range(len(said), 1, -1) if len(" ".join(said[:n])) <= NOTE), 1)
+    return " ".join(said[:fits])[:NOTE]
 
 
 def _and(words):
@@ -429,7 +445,7 @@ def _sheets(design, add, tool, plan, kind_of_sheet, says):
         names = {p["letter"]: p["name"] for p in shown["pieces"]}
         label = f"{'CNC' if tool is cnc else 'Laser' if tool is laser else 'Cutting'} file, {sheet['material']}{f', {kind_of_sheet} {n} of {many}' if many > 1 else ''}"
         where = f"{'cnc' if tool is cnc else 'laser' if tool is laser else 'cut'} {sheet['material']}{f' {kind_of_sheet} {n}' if many > 1 else ''}"
-        size = f"Opened in your program, all of it together is {told['selected']}. If not, set that size first."
+        size = f"Check its size in your program: {told['selected']} for all of it."
         add(where, "svg", "svg", label, " ".join([*says(sheet, told), size, *told["notes"]]), sheet["file"],
             **{"for": list(dict.fromkeys(names[p["letter"]] for p in told["pieces"]))}, unit=plan["unit"], **({"number": n, "of": many} if many > 1 else {}))
 
@@ -443,14 +459,14 @@ def _laser_files(design, add, lose):
     plan = design.plans["beam"]
     if not plan:
         return
-    unit, does = plan["unit"], {"engrave": "engrave the black shapes", "score": "score the blue lines", "inside": "cut the red lines", "outside": "cut the magenta lines last"}
+    unit, does = plan["unit"], {"engrave": "engrave black", "score": "score blue", "inside": "cut red first", "outside": "cut magenta last"}
     _unknown(laser.shown(plan)["laser"], "laser")
 
     def says(sheet, told):
         stock = sheet["stock"]
         yield f"For {_thick(stock, unit)}. {_cap(', '.join(does[c['kind']] for c in told['colors']))}."
-        kerf = f"The lines already allow for a cut {sheets.measured(stock['kerf'], unit)} {unit} wide, so turn off any kerf setting."
-        yield kerf + (" That width is a guess: cut one small joint in scrap first." if stock["kerf_guess"] else " Another laser cuts another width: cut one small joint in scrap first.") if plan["joined"] else kerf
+        kerf = f"{sheets.measured(stock['kerf'], unit)} {unit}"
+        yield f"Drawn for a cut {kerf} wide{', a guess' if stock['kerf_guess'] else ''}, so turn kerf off{' and try one joint in scrap' if plan['joined'] else ''}."
 
     _sheets(design, add, laser, plan, "sheet", says)
 
@@ -494,10 +510,7 @@ def _cutter_files(design, add, lose):
 
 
 def _print_files(design, add, lose):
-    if making.nothing_printed(design.stats):
-        return
-    made = engine_run.print_geometry(design.identity, overrides=design.values or None, want="files")
-    if not made["pieces"]:
+    if not (made := design.prints()) or not made["pieces"]:
         return
     pieces, called_ = made["pieces"], prints_called(made["pieces"], {**design.names, design.part["name"]: design.title})
     alone = len(pieces) == 1
@@ -558,6 +571,22 @@ def _steps(design, add, lose):
     add("building steps", "pdf", "steps", "Building steps", "Every step with a picture, and what it takes.", steps_pdf(steps, design.title, None), paper="letter")
 
 
+def _shopping(design, add, lose):
+    from . import project_pages
+
+    groups = project_pages.shopping(design)
+    # Filament and a printer, or a piece to order, is no trip to a shop.
+    if any(group["title"] == "Buy" for group in groups) or any(design.plans[tool] for tool in ("cut", "bit", "beam", "blade")):
+        add("shopping list", "pdf", "shopping", "Shopping list", "What it's made of, what to buy and which tools it takes, for one.", project_pages.shopping_pdf(groups, design.title), paper="letter")
+
+
+def _wiring(design, add, lose):
+    from . import project_pages
+
+    if design.plans["wires"]:
+        add("wiring", "pdf", "wiring", "Wiring", "Every wire in the order it goes in, by the names printed on the parts.", project_pages.wiring_pdf(design, project_pages.wiring(design), design.title), paper="letter")
+
+
 STARTER = "# Starts {0}.py, which is the program.\nimport {0}\n"
 
 
@@ -573,4 +602,4 @@ def _code(design, add, lose):
             says = {"code.py": "The board starts with this one.", f"{programs.WIRING}.py": "Which pin each wire goes to."}.get(name, "The program." if name == f"{board['code']}.py" else "A piece of the program.")
             if (saved := _saved(name, board, several)) != name:
                 says += f" On the board it is called {name}."
-            add(saved[:-3], "py", "code", saved, f"{says} {note}", text.encode(), **{"for": [board["device"]]})
+            add(saved[:-3], "py", "code", saved, f"{says} {note}", text.encode())

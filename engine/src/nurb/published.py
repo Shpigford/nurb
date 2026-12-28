@@ -16,6 +16,7 @@ import re
 import struct
 import tokenize
 import xml.etree.ElementTree as ET
+import xml.parsers.expat
 import zipfile
 import zlib
 from dataclasses import dataclass
@@ -375,9 +376,45 @@ STARTS = re.compile(r"# Starts ([a-z][a-z0-9_]*)\.py, which is the program\.\nim
 INSIDE = {"stl", "3mf", "step", "stp", "obj", "ply", "glb", "svg", "png", "jpg", "jpeg", "py", "json", "csv", "txt", "toml"}
 
 
+# Every field a published design can have, and those of what is in its lists. Another one could hold anything, and nobody
+# would see it. `share.land` reads past what it doesn't know, so an older nurb opens a design with a field that came later.
+FIELDS = {
+    "": ("format", "name", "title", "fixed", "making", "params", "size_mm", "hardware", "print_settings", "checks", "source", "card_md", "modules", "parts", "programs", "files", "measurements"),
+    "making": ("printed", "rows", "along"),
+    "making/rows": ("how", "name", "count", "material", "letter", "grain", "size", "thick"),
+    "params": ("name", "kind", "value"),
+    "hardware": ("name", "count", "note"),
+    "checks": ("fail", "warn"),
+    "modules": ("name", "kind", "source"),
+    "parts": ("name", "title", "source", "card_md"),
+    "programs": ("name", "source"),
+    "files": ("path", "content", "executable"),
+    "measurements": ("name", "value", "unit", "how", "provisional"),
+}
+# More than this many values take far more memory than the file, and no design has them.
+VALUES = 300_000
+
+
+def known(design, dropped=None):
+    """The design with only the fields a published one can have. `dropped` collects where the others stood, like "/parts/0/memo"."""
+    dropped = [] if dropped is None else dropped
+
+    def kept(value, under, at):
+        if isinstance(value, list) and under in FIELDS:
+            return [kept(one, under, f"{at}/{n}") for n, one in enumerate(value)]
+        if not isinstance(value, dict) or under not in FIELDS:
+            return value
+        dropped.extend(f"{at}/{key}" for key in value if key not in FIELDS[under])
+        return {key: kept(one, f"{under}/{key}".lstrip("/"), f"{at}/{key}") for key, one in value.items() if key in FIELDS[under]}
+
+    return kept(design, "", "")
+
+
 def _design(data):
     from . import share
 
+    if len(re.findall(rb"[,\[{]", re.sub(rb'"(?:[^"\\]|\\.)*"', b"", data, flags=re.DOTALL))) > VALUES:
+        raise Refused("design", "design.json")
     shared = _json(data, "design", "design.json")
     if not isinstance(shared, dict) or isinstance(shared.get("format"), bool):
         raise Refused("design", "design.json")
@@ -388,6 +425,10 @@ def _design(data):
         files = share.checked(shared)[4]
     except (share.ShareError, TypeError, AttributeError, KeyError, ValueError):
         raise Refused("design", "design.json") from None
+    strange = []
+    known(shared, strange)
+    if strange:
+        raise Refused("design", strange[0])
     if shared.get("fixed") is True:
         # The shape and what loads it. Anything else would be a design that says it is only a shape.
         more = any(shared.get(key) for key in ("modules", "parts", "programs", "measurements"))
@@ -432,7 +473,7 @@ def without_notes(design):
     """The design as it is published. What a person or their agent wrote down for themselves stays at home: comments and
     explanations in the code, the card's text, the saved sizes with their names, and how something was measured. The
     line that explains a size stays, because nurb shows it beside that size. What the design builds is the same."""
-    out = json.loads(json.dumps(design))
+    out = known(json.loads(json.dumps(design)))
     for one in (out, *(out.get("modules") or ()), *(out.get("parts") or ()), *(out.get("programs") or ())):
         one["source"] = quiet(one["source"])
         if "card_md" in one:
@@ -676,25 +717,61 @@ def _3mf(data, path):
                 raise ValueError
             if any(row.flag_bits & 1 or row.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for row in rows) or sum(row.file_size for row in rows) > UNPACKED:
                 raise ValueError
-            if (PAUSES in names) != (BLANK in names):
+            if (PAUSES in names) != (BLANK in names) or len(names) > 1000:
                 raise ValueError
+            _tight(data, archive)
             for name in names:
                 body = archive.read(name)
                 if name == BLANK:
                     if body.strip(b" \t\r\n"):
                         raise ValueError
                     continue
-                text = body.decode("utf-8")
-                if "<!DOCTYPE" in text or "<!ENTITY" in text:
+                if not name.endswith(".model") and len(body) > MB:
                     raise ValueError
-                if name == PAUSES:
+                _xml(body)
+                text = body.decode("utf-8")
+                if name.endswith(".rels"):
+                    # What belongs together inside the file. An address would lead out of it.
+                    if any("TargetMode" in one.attrib or ":" in one.get("Target", "") for one in ET.fromstring(text).iter()):
+                        raise ValueError
+                elif name == PAUSES:
                     _pauses(ET.fromstring(text))
                 elif name == SETTINGS:
                     _slots(ET.fromstring(text))
                 elif not ENTRIES.fullmatch(name):
                     raise ValueError
-    except (ValueError, zipfile.BadZipFile, zlib.error, EOFError, OSError, NotImplementedError, RuntimeError, ET.ParseError):
+    except (ValueError, zipfile.BadZipFile, zlib.error, EOFError, OSError, NotImplementedError, RuntimeError, struct.error, ET.ParseError, xml.parsers.expat.ExpatError):
         raise Refused("3mf" if data[:4] == b"PK\x03\x04" else "type", path) from None
+
+
+def _tight(data, archive):
+    """One file right after the other and then the directory, each called the same in both places, so that no two programs
+    find different things in it."""
+    at = 0
+    for row in sorted(archive.infolist(), key=lambda row: row.header_offset):
+        mark, _, flags, method, *_, long, extra = struct.unpack("<4sHHHHHIIIHH", data[at : at + 30])
+        if row.header_offset != at or mark != b"PK\x03\x04" or flags & 0b1001 or method != row.compress_type or data[at + 30 : at + 30 + long].decode() != row.orig_filename:
+            raise ValueError
+        at += 30 + long + extra + row.compress_size
+    if at != archive.start_dir or archive.comment:
+        raise ValueError
+
+
+def _xml(data):
+    """Clean XML in UTF-8, without a type or entities of its own. Read piece by piece, since a model can be big."""
+
+    def never(*_):
+        raise ValueError
+
+    def declared(_, encoding, __):
+        if encoding and encoding.lower() != "utf-8":
+            raise ValueError
+
+    if b"\0" in data or not data.lstrip()[:1] == b"<":
+        raise ValueError
+    reader = xml.parsers.expat.ParserCreate()
+    reader.StartDoctypeDeclHandler, reader.EntityDeclHandler, reader.XmlDeclHandler = never, never, declared
+    reader.Parse(data, True)
 
 
 def _pauses(root):
@@ -716,6 +793,7 @@ def _slots(root):
 # --- SVG ----------------------------------------------------------------------
 
 SVG = "{http://www.w3.org/2000/svg}"
+NODES = 100_000
 SHAPES = {"svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan", "title", "desc"}
 NEVER = {"script", "foreignobject", "iframe", "object", "embed", "audio", "video", "image", "feimage", "a", "link", "handler", "listener", "set", "animate", "animatemotion", "animatetransform", "discard"}
 
@@ -727,10 +805,13 @@ def _svg(data, path, drawn=True):
         text = _words(data)
         if re.search(r"<!|<\?(?!xml\s)", re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)):
             raise ValueError
+        _xml(data)
         root = ET.fromstring(text)
-        if root.tag != SVG + "svg":
+        nodes = list(root.iter())
+        # nurb names the SVG language once, and nothing else. In a drawing a web page can't be hidden.
+        if root.tag != SVG + "svg" or len(nodes) > NODES or drawn and text.count("xmlns") != 1 or re.search(r"xmlns(?::[\w.-]+)?\s*=\s*[\"'][^\"']*xhtml", text, re.IGNORECASE):
             raise ValueError
-        for node in root.iter():
+        for node in nodes:
             name = node.tag.rsplit("}", 1)[-1]
             if drawn and (not node.tag.startswith(SVG) or name not in SHAPES) or name.lower() in NEVER:
                 raise ValueError
@@ -741,15 +822,15 @@ def _svg(data, path, drawn=True):
                 key = key.rsplit("}", 1)[-1].lower()
                 if key == "style" and re.search(r"animation|transition", value, re.IGNORECASE):
                     raise ValueError
-                if key.startswith("on") or key in ("href", "src") and not value.startswith("#") or drawn and key == "style":
+                if key.startswith("on") or key == "srcset" or key in ("href", "src") and not value.startswith("#") or drawn and key == "style":
                     raise ValueError
                 _style(value)
-    except (Refused, ValueError, ET.ParseError, RecursionError):
+    except (Refused, ValueError, ET.ParseError, xml.parsers.expat.ExpatError, RecursionError):
         raise Refused("svg" if data.lstrip()[:1] == b"<" else "type", path) from None
 
 
 def _style(text):
-    if text and ("@import" in text.lower() or "\\" in text or re.search(r"url\(\s*[\"']?(?!\s*[\"']?#)", text, re.IGNORECASE)):
+    if text and re.search(r"@import|\\|image-set\(|src\(|url\((?!#)", re.sub(r"[\s\"']", "", text), re.IGNORECASE):
         raise ValueError
 
 
@@ -764,14 +845,17 @@ def _dxf(data, path):
         rows = _words(data).replace("\r\n", "\n").rstrip("\n").split("\n")
         if len(rows) % 2:
             raise ValueError
+        if not all(re.fullmatch(r"\s*[+-]?[0-9]{1,9}\s*", rows[n]) for n in range(0, len(rows), 2)):
+            raise ValueError
         tags = [(int(rows[n]), rows[n + 1].strip()) for n in range(0, len(rows), 2)]
-        if tags[0] != (0, "SECTION") or tags[-1] != (0, "EOF"):
+        tags = [tag for tag in tags if tag[0] != 999]  # a comment, which every reader skips
+        if not tags or tags[0] != (0, "SECTION") or tags[-1] != (0, "EOF"):
             raise ValueError
         section = None
         for before, (code, value) in zip([(None, None), *tags], tags):
             if before == (0, "SECTION") and code == 2:
                 section = value
-            elif section == "ENTITIES" and code == 0 and value not in LINES | {"ENDSEC", "SECTION"} or section == "BLOCKS" and code == 0 and value not in ("BLOCK", "ENDBLK", "ENDSEC", "SECTION"):
+            elif section == "ENTITIES" and code == 0 and value not in LINES | {"ENDSEC", "SECTION", "EOF"} or section == "BLOCKS" and code == 0 and value not in ("BLOCK", "ENDBLK", "ENDSEC", "SECTION", "EOF"):
                 raise ValueError
     except (Refused, ValueError):
         raise Refused("type", path) from None
@@ -780,7 +864,7 @@ def _dxf(data, path):
 # --- PDF ----------------------------------------------------------------------
 
 LINK = b"(https://nurb.app)"
-ACTS = {b"/JavaScript", b"/JS", b"/OpenAction", b"/AA", b"/Launch", b"/EmbeddedFile", b"/EmbeddedFiles", b"/Filespec", b"/SubmitForm", b"/ImportData", b"/GoToR", b"/GoToE", b"/RichMedia", b"/Movie", b"/Sound", b"/Rendition", b"/AcroForm", b"/XFA", b"/ObjStm", b"/XRef", b"/Encrypt"}
+ACTS = {b"/JavaScript", b"/JS", b"/OpenAction", b"/AA", b"/Launch", b"/EmbeddedFile", b"/EmbeddedFiles", b"/Filespec", b"/SubmitForm", b"/ImportData", b"/GoToR", b"/GoToE", b"/RichMedia", b"/Movie", b"/Sound", b"/Rendition", b"/AcroForm", b"/XFA", b"/ObjStm", b"/XRef", b"/Encrypt", b"/EF", b"/FS", b"/AF", b"/FileAttachment"}
 WORD = re.compile(rb"[\0\t\n\f\r ]+|%[^\r\n]*|<<|>>|<[0-9A-Fa-f\s]*>|/[^\0\t\n\f\r ()<>\[\]{}/%]*|[\[\]]|[^\0\t\n\f\r ()<>\[\]{}/%]+")
 STRING = re.compile(rb"[()\\]")
 

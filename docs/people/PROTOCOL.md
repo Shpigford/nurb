@@ -96,24 +96,46 @@ No two entries share a path. Two entries may have the same bytes, and then they 
 | PNG | whole chunks from `IHDR` to `IEND` and nothing after, at most 8,000 pixels a side. No `tEXt`, `zTXt`, `iTXt`, `eXIf` or `tIME` |
 | JPEG photo | at most 8,000 pixels a side. Before the picture only JFIF and a color profile: no EXIF, XMP, IPTC or comment. The app takes them off |
 | STL | binary, and exactly as long as its number of triangles says |
-| 3MF | stored or deflated, nothing encrypted, no name twice in any spelling of its capitals, at most 200 MB unpacked, no DOCTYPE or ENTITY. Only `[Content_Types].xml`, `_rels/.rels`, models and their relations under `3D/`, and `Metadata/model_settings.config`, whose elements are `config`, `object`, `part` and `metadata`, with the keys `name`, `extruder`, `wall_loops` and `sparse_infill_density`. No slicer project, because that holds the person's printer and its start commands. For a pause, PrusaSlicer's `Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml` together with an empty `Metadata/Slic3r_PE.config`, never one without the other: at least one `code` element, each with `type` 1 and `gcode` M601. XML is compared by what it means and not by how it is spelled |
-| SVG | only `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`, `tspan`, `title` and `desc`. No `style`, no attribute that starts with `on`, no address other than `#…`, no DOCTYPE, CDATA or processing instruction |
-| DXF | text in pairs from `SECTION` to `EOF`. What is drawn is `LINE`, `ARC`, `CIRCLE` and `LWPOLYLINE`. Blocks are empty |
-| PDF | one table of objects that points only at objects found by reading the file from front to back. Every stream has its length as a number. No packed objects, no encryption, no attached files, no forms, no `#` in a name. `/S` is followed by `/URI` or `/Transparency` and nothing else, so the only action there is goes to an address, and the only address is `https://nurb.app` |
+| 3MF | stored or deflated, nothing encrypted, no name twice in any spelling of its capitals, at most 1,000 files and 200 MB unpacked. The files stand one right after the other and then the directory, with the same names in both places, no comment and nothing in between. All but the empty file below are clean XML in UTF-8, without a zero byte, DOCTYPE or ENTITY, and all but the models are at most 1 MB. A `.rels` has no `TargetMode` and no `Target` with a colon, so nothing leads out of the file. Only `[Content_Types].xml`, `_rels/.rels`, models and their relations under `3D/`, and `Metadata/model_settings.config`, whose elements are `config`, `object`, `part` and `metadata`, with the keys `name`, `extruder`, `wall_loops` and `sparse_infill_density`. No slicer project, because that holds the person's printer and its start commands. For a pause, PrusaSlicer's `Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml` together with an empty `Metadata/Slic3r_PE.config`, never one without the other: at least one `code` element, each with `type` 1 and `gcode` M601. XML is compared by what it means and not by how it is spelled |
+| SVG | only `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`, `tspan`, `title` and `desc`. No `style`, no attribute that starts with `on`, no address other than `#…`, no DOCTYPE, CDATA or processing instruction, `xmlns` once, at most 100,000 elements |
+| DXF | text in pairs from `SECTION` to `EOF`. What is drawn is `LINE`, `ARC`, `CIRCLE` and `LWPOLYLINE`. Blocks are empty. A comment (999) is skipped before anything is judged |
+| PDF | one table of objects that points only at objects found by reading the file from front to back. Every stream has its length as a number. No packed objects, no encryption, no attached files (`/EF`, `/FS`, `/AF`, `/Filespec`, `/EmbeddedFile`, `/FileAttachment`), no forms, no `#` in a name. `/S` is followed by `/URI` or `/Transparency` and nothing else, so the only action there is goes to an address, and the only address is `https://nurb.app` |
 | TXT, code | UTF-8 without a zero byte. Code at most 200,000 characters |
 
 Each program under `code/` is, letter for letter, the program of that name in the design. There are two exceptions, both written by nurb. What a board starts with, `code/code.py` or `code/code_<board>.py`, is exactly `# Starts <program>.py, which is the program.` and `import <program>`, a line each, and that program is in the design. And what comes from the wires, `code/wiring.py` or `code/wiring_<board>.py`: its first line, `import board`, and names for pins (`SOIL_DATA = board.GP4`), nothing else. Whether they are the right pins only a build can say. So nurb never puts this file on a board: it writes its own from the design.
 
 ### Inside `design.json`
 
-It is today's `part.json`, formats 1 to 3, unchanged (`share.bundle` writes it, `share.land` opens it). A nurb that knows the format opens it without knowing anything about projects. It holds more than one file, so whoever looks at a project has to look in here too:
+It is today's `part.json`, formats 1 to 3 (`share.bundle` writes it, `share.land` opens it), without the notes and with only the fields listed below. A nurb that knows the format opens it without knowing anything about projects. It holds more than one file, so whoever looks at a project has to look in here too:
 
 - `source`, `modules[].source`, `parts[].source`: Python that builds the shape. It runs on the computer of whoever opens it, behind the same question and the same walls as a link today.
 - `programs[].source`: code for boards.
-- `files[]`: base64. The endings allowed are `.stl`, `.3mf`, `.step`, `.stp`, `.obj`, `.ply`, `.glb`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.py`, `.json`, `.csv`, `.txt` and `.toml`, and each file is what its ending says. 3MF, GLB and PNG follow the table above. An STL may also be text. A JPEG follows the rule for photos. An SVG somebody drew may have more elements than nurb's own, as long as nothing in it runs, moves, fetches or links: no script, no `image`, `a`, `set`, `animate…` or `foreignObject`, and in styles no `@`, `animation`, `transition`, backslash or `url()` other than `url(#…)`.
+- `files[]`: base64. The endings allowed are `.stl`, `.3mf`, `.step`, `.stp`, `.obj`, `.ply`, `.glb`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.py`, `.json`, `.csv`, `.txt` and `.toml`, and each file is what its ending says. 3MF, GLB and PNG follow the table above. An STL may also be text. A JPEG follows the rule for photos. An SVG somebody drew may have more elements than nurb's own, as long as nothing in it runs, moves, fetches or links: no script, no `image`, `a`, `set`, `animate…` or `foreignObject`, nothing of a web page (a namespace with `xhtml` in it, `srcset`), and in styles no `@`, `animation`, `transition`, backslash, `image-set()`, `src()` or `url()` other than `url(#…)`. Spaces and quotes are taken out of a style before it is judged. At most 100,000 elements.
 - Text people wrote: `title`, `card_md`, `parts[].title`, `parts[].card_md`, `measurements[].how`, `hardware`, `print_settings`.
 
 A `fixed` design is its shape and what loads it: the source of `share.fixed_source`, one file, `meshes/snapshot.stl`, a binary STL, and no `modules`, `parts`, `programs` or `measurements`.
+
+**The fields it can have,** and no other one, because nobody would see what is in it:
+
+| In | Fields |
+| :-- | :-- |
+| the design | `format`, `name`, `title`, `fixed`, `making`, `params`, `size_mm`, `hardware`, `print_settings`, `checks`, `source`, `card_md`, `modules`, `parts`, `programs`, `files`, `measurements` |
+| `making` | `printed`, `rows`, `along` |
+| `making.rows[]` | `how`, `name`, `count`, `material`, `letter`, `grain`, `size`, `thick` |
+| `params[]` | `name`, `kind`, `value` |
+| `hardware[]` | `name`, `count`, `note` |
+| `checks` | `fail`, `warn` |
+| `modules[]` | `name`, `kind`, `source` |
+| `parts[]` | `name`, `title`, `source`, `card_md` |
+| `programs[]` | `name`, `source` |
+| `files[]` | `path`, `content`, `executable` |
+| `measurements[]` | `name`, `value`, `unit`, `how`, `provisional` |
+
+- **Packing leaves another field out,** so a person never hears of it. Whoever checks refuses it: `design`, with `where` as a JSON Pointer, `/parts/0/memo`. That never happens to a design nurb packed.
+- **Opening reads past a field it doesn't know,** as every nurb does today. So an older nurb opens a design with a field that came later, just without it.
+- **A field that comes later** gets into this table and onto the site first, and into the app after that. If a design is wrong without it, `format` goes up instead, and an older nurb says "Update nurb".
+
+It has at most 300,000 values, counted as the commas and opening brackets outside of texts.
 
 ### Notes stay at home
 
