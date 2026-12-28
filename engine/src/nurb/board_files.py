@@ -18,6 +18,7 @@ from .board_traces import BOTTOM, TOP, VIA, VIA_HOLE
 
 OPENING = 0.1  # how much larger the hole in the solder mask is than the copper in it
 LINE = 0.15
+SCREW = 4.1  # the copper round a screw hole. A hole without any leaves a manufacturer guessing whether it was meant
 NAME = 3.0, 1.6  # the project's name in the free strip below the Pico, at most and at least
 BACK = "Solder on this side", 4.0
 LAYERS = {"GTL": "Copper,L1,Top", "GBL": "Copper,L2,Bot", "GTS": "Soldermask,Top", "GBS": "Soldermask,Bot", "GTO": "Legend,Top", "GBO": "Legend,Bot", "GKO": "Profile,NP"}
@@ -147,6 +148,8 @@ def write(made, project, number):
     for side, ending in ((TOP, "GTL"), (BOTTOM, "GBL")):
         for hole in laid.holes:
             out[ending].dot(hole.at, footprints.RING)
+        for at in laid.screws:
+            out[ending].dot(at, SCREW)
         for via in made.vias:
             out[ending].dot(via.at, VIA)
         for trace in made.traces:
@@ -156,7 +159,7 @@ def write(made, project, number):
         for hole in laid.holes:
             out[ending].dot(hole.at, footprints.RING + OPENING)
         for at in laid.screws:
-            out[ending].dot(at, own_board.HOLE + 2 * OPENING)
+            out[ending].dot(at, SCREW + OPENING)
     for word in (*laid.words, name_of(laid, project, number)):
         _write(out["GTO"], word)
     for x, y, a, b in (laid.module, *laid.frames):
@@ -196,8 +199,9 @@ def saved(record, project, number):
     board, and `Faulty` when the files are wrong. There is no other way to them."""
     from . import board_read
 
-    data = packed(write(own_board.made(record), project, number))
-    if wrong := board_read.faults(data, record, own_board.loud(record)):
+    made = own_board.made(record)
+    data = packed(write(made, project, number))
+    if wrong := board_read.faults(data, record, own_board.loud(record), name_of(made.laid, project, number).says):
         raise Faulty(wrong)
     return data
 

@@ -6,7 +6,7 @@ the traces against what somebody wants joined and not against what the maker of 
 
 import json
 
-from nurb import board_read, board_traces, footprints, own_board
+from nurb import board_files, board_read, board_traces, footprints, own_board
 
 # What the manufacturers ask for, with room to spare: KiCad says every place that is closer.
 # There is no library of footprints to hold them against.
@@ -36,7 +36,7 @@ def written(record, made=None):
     for part, pads in parts.items():
         rows.append(f'(footprint "nurb:{part}" (layer "F.Cu") (at 0 0) (property "Reference" "{part}" (at 0 0 0) (layer "F.Fab") (hide yes)) (attr through_hole exclude_from_pos_files exclude_from_bom) (duplicate_pad_numbers_are_jumpers yes) {" ".join(pads)})')
     for x, y in screws:
-        rows.append(f'(footprint "nurb:screw" (layer "F.Cu") (at {at((x, y))}) (attr exclude_from_pos_files exclude_from_bom) (pad "" np_thru_hole circle (at 0 0) (size {own_board.HOLE} {own_board.HOLE}) (drill {own_board.HOLE}) (layers "*.Cu" "*.Mask")))')
+        rows.append(f'(footprint "nurb:screw" (layer "F.Cu") (at {at((x, y))}) (attr exclude_from_pos_files exclude_from_bom) (pad "" thru_hole circle (at 0 0) (size {board_files.SCREW} {board_files.SCREW}) (drill {own_board.HOLE}) (layers "*.Cu" "*.Mask")))')
     named = {}
     for link in board_traces.links(made.laid, record["own_board"]["rows"], own_board.loud(record), made.module):
         named[link.net] = link.end.pin
