@@ -8,6 +8,7 @@ const bindings = {
   APNS_TEAM: "TESTTEAM00",
   APNS_SANDBOX_KEY_ID: "TESTKEYID0",
   APNS_SANDBOX_KEY: privateKey.export({ type: "pkcs8", format: "pem" }) as string,
+  REPORTS_KEY: "a key for this run",
   TEST_PUBLIC: publicKey.export({ type: "spki", format: "der" }).toString("base64"),
 };
 
