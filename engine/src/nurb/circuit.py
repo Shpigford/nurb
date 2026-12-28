@@ -13,12 +13,12 @@ import json
 import math
 import re
 
-from . import board_book, going_online, own_words, part_face, programs, quotes
+from . import board_book, going_online, moving, own_words, part_face, programs, quotes
 from .board_book import CODE
 
 FAIL, WARN = "fail", "warn"
 ORDER = {FAIL: 0, WARN: 1}
-DOES = ("supply", "need", "ground", "io", "out", "back", "switch", "pad", "select")
+DOES = ("supply", "need", "ground", "io", "out", "back", "switch", "bridge", "pad", "select")
 OHMS = ("pulls_up", "pulls_down")
 VOLTS, CURRENT = ("volts", "low", "high", "reads"), ("gives", "takes", "peak", "limit")  # in V and in mA
 # How a pin is held. These take a single wire, and every other word is the kind of a plug, like "usb-c", which only fits its own kind.
@@ -94,7 +94,7 @@ def clean(record):
         need(isinstance(it, dict) and it.get("does") in DOES)
         out = {"does": it["does"]}
         out.update({k: number(it[k], SURVIVES if k == "high" else MOST_VOLTS if k in VOLTS else 1e6) for k in (*VOLTS, *CURRENT) if k in it})
-        out.update({k: text(it[k]) for k in ("by", "bus", "code", "busy", "label", "pulls_to") if k in it})
+        out.update({k: text(it[k]) for k in ("by", "bus", "code", "busy", "label", "pulls_to", "other") if k in it})
         out.update({k: number(it[k], 1e7) for k in OHMS if k in it})
         if "end" in it:
             need(isinstance(it["end"], str) and END.fullmatch(it["end"]))
@@ -141,7 +141,8 @@ def clean(record):
         sources, proven = linked(sources, quoted=True), linked(it.get("proven", []))
         groups = {k: [texts(g) for g in it[k]] for k in ("same", "one_of", "either") if isinstance(it.get(k), list) and len(it[k]) <= 200}
         need(all(one and all(p in pins for p in one) for g in groups.values() for one in g))
-        need(all(p in pins for one in pins.values() for p in (*one.get("fed", ()), *(one[k] for k in ("by", "pulls_to") if k in one))))
+        need(all(p in pins for one in pins.values() for p in (*one.get("fed", ()), *(one[k] for k in ("by", "pulls_to", "other") if k in one))))
+        need(all(p != one.get("other") and "by" in one and pins.get(one.get("other"), {}).get("other") == p for p, one in pins.items() if one["does"] == "bridge"))
         devices[called(name)] = {
             "name": text(it.get("name")), "pins": pins, "sources": sources, "unsure": texts(it.get("unsure", [])), **groups,
             **({"runs": text(it["runs"])} if it.get("runs") else {}),
@@ -275,6 +276,18 @@ class _Wired:
         """The pins on the same metal as x that do one of these."""
         return [y for y in self.net_of.get(x, ()) if self.pins[y]["does"] in does]
 
+    def volts(self, x):
+        """What a pin gives at most. The end of a bridge gives what its driver runs from."""
+        it = self.pins[x]
+        if it["does"] == "bridge":
+            return max((self.pins[s]["volts"] for p in it.get("fed", ()) for s in self.on((x[0], p), "supply")), default=0)
+        return it.get("volts") or 0
+
+    def turned_by(self, x):
+        """The pins of a board that say what a driver's output does. It can be the board's own driver, with no wire between."""
+        by = (x[0], self.pins[x].get("by"))
+        return [y for y in dict.fromkeys((by, *self.net_of.get(by, ()))) if self.pins.get(y, {}).get("code")]
+
     def grounds(self, d):
         return {self.net_of[x] for x in self.of_device(d, "ground") if x in self.net_of}
 
@@ -374,6 +387,7 @@ def check(record, names=_Wired):
         _joined(w, net, say)
         _shared(w, net, say)
         _heard(w, net, say)
+        moving.joined(w, net, say)
     _held(w, say)
     _powered(w, say)
     budget = _current(w, say)
@@ -404,14 +418,16 @@ def _on_board(w, d, budget, say):
             if known.get("sticks") and w.pins[y].get("pulls_down", 0) > HOLDS_LOW:
                 say(FAIL, "weak_low", f"{w.pin(y)} is held at 0 V by {w.pins[y]['pulls_down']:g} ohms, and some {known['name']}s need {HOLDS_LOW} or less to see that. Put a resistor of {HOLDS_LOW} ohms from that wire to GND, or take another part.", x, y)
     for s, it in w.pins.items():
-        motor = next((x for x in w.on(s, "back") if w.motor(x)), None) if it["does"] == "switch" else None
-        by = next((x for x in w.net_of.get((s[0], it.get("by")), ()) if coded.get(x)), None) if motor else None
+        motor = next((x for x in w.on(s, "back", "need") if w.motor(x)), None) if it["does"] in ("switch", "bridge") else None
+        by = next((x for x in w.turned_by(s) if x[0] == d and names.get(w.pins[x]["code"].removeprefix("board."))), None) if motor else None
         if by is None:
             continue
-        if coded[by] not in good or w.pins[by].get("busy"):
+        built_in = by[0] == s[0]  # its maker joined the two, so nobody else uses that pin
+        coded.setdefault(by, names[w.pins[by]["code"].removeprefix("board.")])
+        if coded[by] not in good or w.pins[by].get("busy") and not built_in:
             why = board_book.busy(kind, coded[by]) or w.pins[by].get("busy")
             say(FAIL, "motor_pin", f"{w.pin(by)} is no pin for {w.name(motor[0])}: {f'the board uses it for {why}' if why else 'nobody can say that it stays off while the board starts'}. {f'Take one of {_and(good[:6])}.' if good else 'nurb knows no pin of this board for a motor yet. Take a Pico.'}", by, s)
-        elif not tried and not it.get("rests_off"):
+        elif not tried and not it.get("rests_off") and not (built_in and known.get("held_down")):
             say(FAIL, "not_held_off", f"While no program runs, nothing holds {w.pin(by)} at 0 V, and {w.name(motor[0])} could start. Take a driver that keeps itself off, with a resistor from its signal to ground.", by, s)
     for x in w.of_device(d, "supply"):
         # What a regulator on a board gives beside the board itself, nobody knows before its maker says it.
@@ -443,7 +459,7 @@ def _joined(w, net, say):
         say(FAIL, "always_on", f"{w.pin(switches[0])} is joined to ground, so it switches nothing{' and ' + _and(w.name(x[0]) for x in backs) + ' can never be switched off' if backs else ''}.", switches[0], *backs, grounds[0])
     elif grounds:
         for x in backs:
-            if w.motor(x) and not w.devices[x[0]].get("always"):
+            if w.motor(x) and not w.devices[x[0]].get("always") and not any(w.on(y, "bridge") for y in w.of_device(x[0], "need")):
                 say(FAIL, "always_on", f"{w.name(x[0])} goes straight to ground, so nothing can switch it off. Put a motor driver in its way back.", x, grounds[0])
     # Two pins of one board at one voltage are one supply.
     if len({(x[0], pins[x]["volts"]) for x in supplies}) > 1 and not all(pins[x].get("parallel") for x in supplies):
@@ -451,7 +467,8 @@ def _joined(w, net, say):
     if talks and (supplies or grounds):
         other = (supplies or grounds)[0]
         say(FAIL, "signal_short", f"{w.pin(talks[0])} is a signal, and it is joined straight to {w.pin(other)}.", talks[0], other)
-    top = max((pins[x].get("volts") or 0 for x in (*supplies, *talks)), default=0)
+    gives = (*supplies, *of("bridge"), *talks)
+    top = max(map(w.volts, gives), default=0)
     pulled = {x: volts for x in talks if (volts := w.pulled(x)) is not None}
     for x in ios:
         most = pins[x].get("high")
@@ -462,7 +479,7 @@ def _joined(w, net, say):
     for x in (*needs, *ios):
         most, normal = pins[x].get("high"), pins[x].get("volts")
         if most is not None and top > most + SLACK:
-            say(FAIL, "too_many_volts", f"{w.pin(x)} takes {most:g} V at most and gets {top:g} V from {w.pin(next(y for y in (*supplies, *talks) if (pins[y].get('volts') or 0) == top))}. That can break it.", x)
+            say(FAIL, "too_many_volts", f"{w.pin(x)} takes {most:g} V at most and gets {top:g} V from {w.pin(next(y for y in gives if w.volts(y) == top))}. That can break it.", x)
         elif most is None and normal and top > normal * 1.2:
             say(WARN, "too_many_volts", f"{w.pin(x)} is made for {normal:g} V and gets {top:g} V.", x)
     for x in needs:
@@ -596,24 +613,24 @@ def _powered(w, say):
     for d, kind in w.devices.items():
         needs, backs = w.of_device(d, "need"), w.of_device(d, "back")
         if kind.get("motor") and (loose := [
-            x for x in (*needs, *backs) if w.on(x, "out", "io") and not w.on(x, *(("supply",) if x in needs else ("ground", "switch")))]):
+            x for x in (*needs, *backs) if w.on(x, "out", "io") and not w.on(x, "bridge", *(("supply",) if x in needs else ("ground", "switch")))]):
             pin = w.on(loose[0], "out", "io")[0]
             say(FAIL, "motor_on_pin", f"{w.name(d)} hangs straight on {w.pin(pin)}. A pin can't drive a motor. Put a motor driver between them.", loose[0], pin)
             continue
         # A pin gives a little too, enough for an LED.
-        feeds = {x: got for x in needs if (got := w.on(x, "supply") or w.on(x, "out", "io"))}
+        feeds = {x: got for x in needs if (got := w.on(x, "supply", "bridge") or w.on(x, "out", "io"))}
         choice = kind.get("one_of", ())
         either = {p for group in choice for p in group}
         missing = [x for x in needs if x not in feeds and x[1] not in either and not w.pins[x].get("optional")]
         missing += [(d, group[0]) for group in choice if not any((d, p) in feeds for p in group)]
         if missing:
             say(FAIL, "no_power", f"{_and(w.pin(x) for x in missing)} gets no power." if feeds else f"{w.name(d)} gets no power.", *missing)
-        if loose := [x for x in backs if not w.on(x, "ground", "switch", "out", "io")]:
+        if loose := [x for x in backs if not w.on(x, "ground", "switch", "bridge", "out", "io")]:
             say(FAIL, "no_ground", f"{w.name(d)} has no way back to ground.", *loose)
             lost.add(d)
             continue
         # Its current goes back by its own ground, or by whatever its other lead is on.
-        ways = [d] if w.of_device(d, "ground") else [y[0] for x in backs for y in w.on(x, "ground", "switch", "out", "io")]
+        ways = [d] if w.of_device(d, "ground") else [y[0] for x in backs for y in w.on(x, "ground", "switch", "bridge", "out", "io")]
         for x, got in feeds.items():
             if (ways or not backs) and not any(w.share(way, s[0]) for way in ways or [d] for s in got):
                 say(FAIL, "no_ground", f"{w.name(d)} gets its power from {w.name(got[0][0])}, and nothing leads back to that one's ground.", x, *w.of_device(d, "ground", "back"))
@@ -630,7 +647,7 @@ def _powered(w, say):
 
 def _current(w, say):
     """{pin: {draws, peak, gives}} in mA for all that gives or switches current, with what is wrong about it said."""
-    pins, known, busy, budget = w.pins, {}, set(), {}
+    pins, known, busy, budget, drives = w.pins, {}, set(), {}, moving.moves(w)
 
     def own(x):
         """What a thing with a brain draws for itself, on each of the rails it can run from."""
@@ -645,6 +662,8 @@ def _current(w, say):
         if "peak" in it or not kind.get("motor") or w.proven(x[0]):
             return max(it.get("takes", 0), it.get("peak", 0))
         return it.get("takes", 0) * STARTS
+
+    through = {d: moving.carries(w, d, say, starts) for d in w.devices}
 
     def load(net):
         """(running, all of it starting at once), asked of whatever feeds this metal. Each thing behind it once."""
@@ -662,6 +681,9 @@ def _current(w, say):
             if pins[x]["does"] != "need":
                 continue
             run, rush = run + pins[x].get("takes", 0) + own(x), rush + starts(x) + own(x)
+            for a, _ in moving.ends(w, x[0]):
+                if a in through[x[0]] and x[1] in pins[a].get("fed", ()):
+                    run, rush = run + through[x[0]][a][0], rush + through[x[0]][a][1]
             for y in w.of_device(x[0], "supply"):
                 if x[1] in pins[y].get("fed", ()) and y in w.net_of:
                     behind[x[0], w.net_of[y]] = y
@@ -692,9 +714,11 @@ def _current(w, say):
             most = it.get("gives")
             run, rush = add(x, *load(net), most)
             if most is None and not it.get("fed"):
-                say(WARN, "current_unknown", f"Nobody says how much current {w.pin(x)} gives, and {run:g} mA is asked of it. Take one that says it.", x)
+                say(FAIL if drives else WARN, "current_unknown", f"Nobody says how much current {w.pin(x)} gives, and {run:g} mA is asked of it. Take one that says it.", x)
             elif most is not None and run > most:
                 say(FAIL, "too_much_current", f"{w.pin(x)} gives {most:g} mA at most, and {run:g} mA is asked of it.", x)
+            elif most is not None and rush > most and drives:
+                say(FAIL, "too_weak_to_drive", f"With every motor stuck at once, {rush:g} mA is asked of {w.pin(x)}, and it gives {most:g} mA. Then the board restarts on the way.", x)
             elif most is not None and rush > most:
                 say(WARN, "peak", f"Everything behind {w.pin(x)} may ask for {rush:g} mA for a moment, and it gives {most:g} mA.", x)
         elif it["does"] in ("io", "out") and needs and not w.on(x, "supply") and not any(map(w.motor, needs)):
@@ -703,6 +727,8 @@ def _current(w, say):
                 say(FAIL, "too_much_current", f"{w.pin(x)} gives {it.get('gives', A_PIN):g} mA at most, and {run:g} mA is asked of it. Switch it with a driver.", x)
         elif it["does"] == "switch":
             _switched(w, x, add, say)
+        elif it["does"] == "bridge" and x in through[x[0]]:
+            add(x, *through[x[0]][x])
         elif it["does"] == "need" and "takes" not in it and not w.devices[x[0]].get("runs") and "own" not in w.devices[x[0]]:
             passes = any(pins[y]["does"] == "supply" and x[1] in pins[y].get("fed", ()) or pins[y]["does"] == "pad" and y in net for y in w.of_device(x[0], "supply", "pad"))
             if not passes:  # what only passes current on is counted by what hangs on it
@@ -746,6 +772,13 @@ def _signals(w, programs, say):
             say(FAIL, "two_names", f"One wire is called {_and(name.replace('_', ' ') for name in names)}. Two things can't share it: give each a pin of its own.", *names.values())
     wanted = [(net, name, x) for net, names in named.items() for name, x in names.items()]
     for s, it in w.pins.items():
+        if it["does"] == "bridge" and s in w.net_of and (motors := moving.hung(w, s)):
+            said = list(named.get(w.net_of[s], ()))
+            if len(motors) == 1 or said:
+                wanted.append((tuple(w.turned_by(s)), said[0] if said else f"{motors[0]}_{moving.letters(w, s)}", s))
+            elif any(x[0] in programs for x in w.turned_by(s)):
+                say(FAIL, "name_it", f"{_and(w.name(d) for d in motors)} turn together. Give each of the two wires that turn them a signal name.", s)
+            continue
         hangs = w.on(s, "back") if it["does"] == "switch" else []
         turns = w.net_of.get((s[0], it.get("by")))
         if not hangs or turns is None or turns in named:
@@ -967,6 +1000,8 @@ def of_project(conn, project_id):
 WAYS_OUT = {
     "current_unknown": "Can't look it up? Take a part that has its number. read_guide(topic=\"electronics-parts\") has pumps, a small motor, a fan, a servo, sensors and boards by name. If the person owns this one, ask what is printed on it, and design with the known one meanwhile.",
     "peak": "For one small pump, a motor or the CO2 sensor this is fine as it is, and no reason for a second supply: take a charger of 2.4 A or more, and start it softly, over half a second, with pwmio.",
+    "too_weak_to_drive": "Something that drives never gets by with \"for a moment\": a robot against a wall pushes on. Take a supply that gives all of it, or fewer or smaller motors. Starting them one after the other doesn't help.",
+    "half_bridge": "Both wires of one motor go to the two ends of the same bridge, like M1A and M1B. Which wire goes to which doesn't matter: the program finds out which way is forward.",
     "peak_unknown": "known(\"driver\") carries 1500 mA, five times what a motor of 300 mA draws.",
     "screw_shut": "Give the screwdriver a straight way as the box goes together: turn the screw round so its head is on the open side, move it, or let the piece in the way go in later. Then build again.",
     "place_open": "Draw the real thing it goes on where it stands, in a few plain shapes with the name the person uses, so that Assemble can say and show it: obstacle(add_color(jar, \"#9cc3dc\", clear=True), \"Your cookie jar\"). The tape is between the two and touches both. The magnet of a door switch is a shown thing too, obstacle(..., \"Magnet of the door switch\"), on the part that moves. Ask the person when you don't know what it goes on. Then build again.",
