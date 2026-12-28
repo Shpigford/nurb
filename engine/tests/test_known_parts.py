@@ -466,9 +466,28 @@ def test_a_board_is_found_and_never_guessed():
     with pytest.raises(ValueError, match="how wide and how long"):
         known(FEATHER, size=23)
     with pytest.raises(ValueError, match="Ask the person for its width and length"):
-        true_shape(known(FEATHER))
+        true_shape(known("lolin_s2_mini"))
     size = true_shape(known(FEATHER, size=(22.9, 50.8))).bounding_box().size
     assert (round(size.X, 1), round(size.Y, 1), round(size.Z, 1)) == (22.9, 50.8, 4.8)
+
+
+def test_a_common_board_has_its_makers_shape():
+    """Read by scripts/shape_boards.py. nurb's own check of a face holds each one, so nothing lies on a name or over an edge."""
+    for kind in known_parts._shapes():
+        board = known(kind)
+        face = part_face.of(board.record)
+        assert [one for one in face.wrong if "hole" not in one] == [], kind
+        lines = [pin for piece in board.record["face"]["pieces"] if piece["piece"] == "pins" for pin in piece["pins"] if pin]
+        assert {"3V", "GND"} < set(lines) <= set(board.record["pins"]), kind
+    # What reaches over the edge belongs to the shape: a case has to leave room for this one's radio.
+    assert round(true_shape(known("espressif_esp32_devkitc_v4_wroom_32e")).bounding_box().size.Y, 1) == 54.3
+    size = true_shape(known(FEATHER)).bounding_box().size
+    # Its plug reaches over the edge, which a shape cut at the board's edge leaves out, and the battery's socket is the highest.
+    assert (round(size.X, 1), round(size.Y, 1), round(size.Z, 1)) == (50.8, 22.9, 7.1)
+    page = guide.topic_text(f"electronics-parts/{FEATHER}")
+    assert "ask nothing for a case" in page and "50.8 x 22.9" in page and "holes of 2.5" in page
+    assert "ask them one thing" in guide.topic_text("electronics-parts/lolin_s2_mini")
+    assert any("back" in one for one in known("adafruit_qtpy_rp2040").record["unsure"])
 
 
 def test_what_an_agent_reads_of_a_board():
