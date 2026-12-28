@@ -250,6 +250,19 @@ it("shows no wire of a board that isn't soldered yet, and none as done", async (
   expect(marked()).toHaveLength(2)
 })
 
+it("goes back to the order when the design no longer is the board somebody solders", async () => {
+  steps = [{ ...step("1", "Order your board."), board: true }, { ...step("2", "Push the Pico into its sockets."), arrived: true }]
+  const side = { number: 1, ordered: true, file: "box-board-1.zip", said: "Made for the design before", now: "Made for the design as it is now" }
+  let board: object = { size: [60, 46], number: 1, saved: true, ordered: "PCBWay", before: null, makers: [], pictures: "/b", file: "box-board-1.zip", words: ["Soil"], rows: ["2 long rows"], pins: [3], holes: 47, corners: 4, thick: 1.6, missing: null }
+  vi.stubGlobal("fetch", async (url: string) => new Response(JSON.stringify(url.endsWith("/own-board") ? board : { title: "Box", steps, needs: { pieces: [{ name: "Body", count: 1 }], things: [] } })))
+  const { rerender } = render(view({ onKeepFile: vi.fn() }))
+  await userEvent.click(await screen.findByRole("button", { name: "It’s here" }))
+  await screen.findByText(/Push the Pico/)
+  board = { ...board, number: 2, saved: false, ordered: null, before: side, file: "box-board-2.zip" }
+  rerender(view({ onKeepFile: vi.fn(), part: { ...box, revision: 2, build: { ...box.build!, id: "r2" } } }))
+  await screen.findByRole("button", { name: "Go back to board 1" })
+})
+
 it("counts as built only for somebody who stayed on the steps, and asks under the finished thing", async () => {
   const onBuilt = vi.fn()
   vi.useFakeTimers({ shouldAdvanceTime: true })

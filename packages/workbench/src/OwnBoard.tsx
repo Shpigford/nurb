@@ -156,7 +156,7 @@ export function useOwnBoard({ part, values, on, onKeepFile, onShowFile, onOpenLi
   onAsk?: (text: string) => void
   onMake?: () => void
   onShopping?: () => void
-}): { /** The step in which it is ordered. */ order: (next: () => void, button: Ref<HTMLButtonElement>) => OwnBoardStep; /** What its company makes it in. */ color: Color; /** Under the first step after the mail. */ fits: ReactNode } | null {
+}): { /** The step in which it is ordered. */ order: (next: () => void, button: Ref<HTMLButtonElement>) => OwnBoardStep; /** What its company makes it in. */ color: Color; /** Whether the design has changed since they saved or ordered a board, so what follows is about another one. */ older: boolean; /** Under the first step after the mail. */ fits: ReactNode } | null {
   const dark = useIsDark()
   const [board, setBoard] = useState<OwnBoard | null>(null)
   const [place, setPlace] = useState<Place>({ at: "pick" })
@@ -412,7 +412,7 @@ export function useOwnBoard({ part, values, on, onKeepFile, onShowFile, onOpenLi
       </div>
     ), <Button size="md" className="min-w-20" onClick={() => go({ at: "pick" })}>Back</Button>)
   }
-  return { order, color: board?.makers?.find((maker) => maker.name === bought)?.color ?? "green", fits: <DoesntFit board={board} maker={bought} onAsk={onAsk} onOpenLink={onOpenLink} /> }
+  return { order, color: board?.makers?.find((maker) => maker.name === bought)?.color ?? "green", older: !!board?.before && !board.saved, fits: <DoesntFit board={board} maker={bought} onAsk={onAsk} onOpenLink={onOpenLink} /> }
 }
 
 const REPORT = "https://github.com/Shpigford/nurb/issues/new"

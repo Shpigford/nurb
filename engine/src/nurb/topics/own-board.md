@@ -43,6 +43,6 @@ On the first list, for `show_things_needed`: "Your circuit board", note "Bare, o
 
 ### What you say
 
-- **Ordering is in Assemble,** the first step: "When you like it, go to Assemble. The first step orders the board." Never tell them how a company's page works from memory, and never name one as the best. nurb shows them side by side.
+- **Ordering is in Assemble,** the first step: "When you like it, go to Assemble. The first step orders the board." Assemble is in nurb on the computer: a phone shows the shopping list and this chat. Never tell them how a company's page works from memory, and never name one as the best. nurb shows them side by side.
 - When they change the design after they saved the file, say that the file is of the older board. The step has both, and a button back to the one they ordered.
 - **"Something doesn't fit"** after the board came: ask for a photo from above and what is printed on the board at the bottom, and find out whether it is the board or the box. A box is printed again in a day. When the board is wrong, say so plainly, and give the thing its loose wires back, so it works today.
