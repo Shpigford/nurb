@@ -25,7 +25,8 @@ pub const LABEL: &str = "private";
 /// To say what a press would do. The engine may have to look for a board first.
 const LOOK: Duration = Duration::from_secs(20);
 /// To do it. Putting a program on a board can wait for the person to press its button.
-const DO: Duration = Duration::from_secs(15 * 60);
+/// So can the files of a big project on a slow line.
+const DO: Duration = Duration::from_secs(30 * 60);
 const WIDE: f64 = 440.0;
 /// Around the card, for its shadow. `private.css` has the same.
 const ROOM: f64 = 16.0;
@@ -113,7 +114,7 @@ pub fn open_people(app: &AppHandle, shows: Value, step: Step, then: Option<Then>
     put(app, By::People(step, then), shows)
 }
 
-/// After the last step the files go to the site, which can take a while.
+/// After the last step the site gets the list, which can take a while.
 fn with_working(mut shows: Value, then: &Option<Then>) -> Value {
     if then.is_some() {
         shows["working"] = json!({ "account": true, "title": "Getting it ready…", "before": [[["Nothing is public yet. The last question comes right after this.", false]]] });
@@ -169,12 +170,22 @@ pub fn put(app: &AppHandle, by: By, shows: Value) -> Result<(), String> {
             }
             let _ = modal.set_zoom(private.zoom.lock().unwrap().unwrap_or(1.0));
             place(app);
+            behind(&private);
             Ok(())
         }
         Err(error) => {
             private.open.lock().unwrap().take();
             Err(error.to_string())
         }
+    }
+}
+
+/// Has the engine begin with what can go on while the question is read, like a project's files.
+/// What goes wrong there is said after the press, which tries it again.
+fn behind(private: &Private) {
+    if let Some(Open { by: By::Engine { line, ticket, .. }, .. }) = private.open.lock().unwrap().as_ref() {
+        let (line, ticket) = (line.clone(), ticket.clone());
+        std::thread::spawn(move || line.ask(json!({ "what": "behind", "ticket": ticket }), DO));
     }
 }
 
@@ -389,6 +400,7 @@ pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, a
     let _ = window.set_title(titled(&shows));
     // Its first moment: the person has been looking at this window all along.
     *private.open.lock().unwrap() = Some(Open { by, shows: shows.clone(), seen: Some(Instant::now()) });
+    behind(&private);
     Ok(json!({ "shows": shows }))
 }
 
@@ -481,13 +493,21 @@ pub fn private_leave(window: WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
-/// The window is gone, however it went. What the engine was at for it ends.
+/// The window is gone, however it went. What the engine was at for it ends, also behind a
+/// question that nobody answered.
 pub fn closed(app: &AppHandle) {
     let private = app.state::<Private>();
-    private.open.lock().unwrap().take();
+    let open = private.open.lock().unwrap().take();
     people::changed(app);
     let doing = private.doing.lock().unwrap().take();
-    if let Some(Doing::Engine(line, ticket)) = doing {
+    let ends = match (doing, open) {
+        (Some(Doing::Engine(line, ticket)), _) | (None, Some(Open { by: By::Engine { line, ticket, .. }, .. })) => Some((line, ticket)),
+        _ => None,
+    };
+    if let Ok(people) = app.state::<people::Door>().open() {
+        people.closed.notify_waiters();
+    }
+    if let Some((line, ticket)) = ends {
         // On its own, because this runs on the main thread.
         std::thread::spawn(move || line.ask(json!({ "what": "stop", "ticket": ticket }), LOOK));
     }

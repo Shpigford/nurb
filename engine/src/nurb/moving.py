@@ -25,6 +25,11 @@ PIECES = frozenset({
     "d775051731307c2f7b9df9c2278b7be1e969f0001c2730fba7deb61c0fce5f08",
 })
 
+HEAD = "head"  # the servo that `look` turns. That piece stops the wheels first and lets go before they turn again, so the two never draw at once
+LOOKS = frozenset({
+    "e5cc42b3cc0310faa701974fa6e5c32a403b09cfd5c64c6eff21ba5f31a77d9b",
+})
+
 
 def ends(w, d):
     """[(one end, the other)] of each bridge of a device, the one it names first in front."""
@@ -158,14 +163,18 @@ def check(code, signals, say):
         say("fail", "not_through_wheels", 'Only nurb\'s ready piece turns wheels, because it knows when to stand still. Take it with save_code(name="wheels", source="ready"), and call wheels.go(left, right).')
     elif not is_piece(PIECE, code[PIECE]):
         say("fail", "not_through_wheels", "wheels.py isn't the one nurb wrote, so nobody knows whether it still stops. Take it again with save_code(name=\"wheels\", source=\"ready\").")
+    if HEAD in signals:
+        ends.add("HEAD")
+        if "look" in code and hashlib.sha256(code["look"].encode()).hexdigest() not in LOOKS:
+            say("fail", "not_through_look", "look.py isn't the one nurb wrote, so nobody knows whether the head still lets go before the wheels turn. Take it again with save_code(name=\"look\", source=\"ready\").")
     for name, source in code.items():
-        if name == PIECE:
+        if name in READY:
             continue
         tree = ast.parse(source)
         for n in ast.walk(tree):
             word = n.attr if isinstance(n, ast.Attribute) else n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) else n.name if isinstance(n, ast.alias) else ""
             if word in ends:
-                say("fail", "not_through_wheels", f"Line {n.lineno} of {name}.py takes the motor's pin {word} itself. Only wheels.go(left, right) turns the wheels.")
+                say("fail", "not_through_wheels", f"Line {n.lineno} of {name}.py takes the pin {word} itself. " + ("Only look.to(degrees) turns the head, because it lets go before the wheels turn." if word == "HEAD" else "Only wheels.go(left, right) turns the wheels."))
                 break
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == PIECE and (n.attr.startswith("_") or not isinstance(n.ctx, ast.Load)):
                 say("fail", "not_through_wheels", f"Line {n.lineno} of {name}.py changes how the wheels work. It may only call go, stop, sleep, awake and first_run.")

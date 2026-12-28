@@ -144,11 +144,12 @@ class Made:
 
 
 class Refused(ValueError):
-    """Why there is no board: `size` is one that would do, or None when the wires have to stay."""
+    """Why there is no board: `size` is one that would do, or None when the wires have to stay. An agent reads how to change
+    it, and a person `people`. `part` is what is printed at the place that has no way."""
 
-    def __init__(self, why, size=None):
+    def __init__(self, why, people, size=None, part=None):
         super().__init__(why)
-        self.size = size
+        self.people, self.size, self.part = people, size, part
 
 
 STRONG = 100  # mA: what asks for more than this, if only as it starts, gets a ground of its own
@@ -176,6 +177,12 @@ def loud(record):
     return out
 
 
+def laid(record):
+    """Where everything lies on it, also when no way was found for its traces."""
+    own = record["own_board"]
+    return lay(own["size"], (own["module"], record["devices"][own["module"]]["runs"]), own["rows"])
+
+
 def made(record):
     """The board of a design as `Made`, or `Refused`. The same record gives the same board, and it is worked out once."""
     own = record["own_board"]
@@ -198,7 +205,7 @@ def _why_not(size, module, rows, strong):
 
     said = {row["called"]: row["title"] for row in json.loads(rows)}
     if (much := sum(dict(strong).values())) > board_traces.CARRIES:
-        return Refused(f"{much:g} mA would go over this board, and its traces carry {board_traces.CARRIES}. What needs that much keeps its wires")
+        return Refused(f"{much:g} mA would go over this board, and its traces carry {board_traces.CARRIES}. What needs that much keeps its wires", "Its parts take more current than the thin lines on a board can carry. A wire can.")
     try:
         _tried(size, module, rows, strong)
     except board_traces.NoWay as no:
@@ -207,10 +214,10 @@ def _why_not(size, module, rows, strong):
                 if max(larger) <= MOST:
                     try:
                         _tried(larger, module, rows, strong)
-                        return Refused(f"this doesn't fit on two layers: there is no way left for {said[no.part]}. It does with size=({larger[0]:g}, {larger[1]:g})", larger)
+                        return Refused(f"this doesn't fit on two layers: there is no way left for {said[no.part]}. It does with size=({larger[0]:g}, {larger[1]:g})", f"There’s no way left for the {said[no.part].lower()}.", larger, said[no.part])
                     except (board_traces.NoWay, ValueError):
                         continue
-        return Refused(f"this doesn't fit on two layers: there is no way left for {said[no.part]}, on a larger board either. Move its signal to a pin of the Pico that lies nearer, or leave it out of own_board(), and its wires stay")
+        return Refused(f"this doesn't fit on two layers: there is no way left for {said[no.part]}, on a larger board either. Move its signal to a pin of the Pico that lies nearer, or leave it out of own_board(), and its wires stay", f"There’s no way left on it for the {said[no.part].lower()}, on a larger board either. With wires it works.", part=said[no.part])
     return None
 
 

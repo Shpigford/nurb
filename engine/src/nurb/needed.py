@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from . import board_book, electronics, learned, part_face, raster, step_tools
+from . import board_book, electronics, learned, own_board, part_face, raster, step_tools
 from .canvas import Canvas, bend, box, mix, poly, ring
 
 TOOL = "show_things_needed"
@@ -179,10 +179,17 @@ def _known(name, about, source, heard, known, photos):
 
 def groups(things):
     """The rows of the stage: [{title, things}], and nothing for a row that is empty."""
-    by = {where: [(n, one) for n, one in enumerate(things) if one["where"] == where] for where in (HAVE, GET, HOUSE)}
+    board = [(n, one) for n, one in enumerate(things) if own_board.OPEN and ON_BOARD.search(one["name"])]
+    by = {where: [(n, one) for n, one in enumerate(things) if one["where"] == where and (n, one) not in board] for where in (HAVE, GET, HOUSE)}
     count = len(by[GET])
     get = "What it takes" if not by[HAVE] else "One thing to get" if count == 1 else f"{COUNTS[count] if count < len(COUNTS) else count} things to get"
-    return [{"title": title, "things": by[where]} for where, title in ((HAVE, "You have these"), (GET, get), (HOUSE, "From around the house")) if by[where]]
+    if board:
+        get = "What plugs in"
+    return [*([{"title": "For the board", "things": board}] if board else []), *({"title": title, "things": by[where]} for where, title in ((HAVE, "You have these"), (GET, get), (HOUSE, "From around the house")) if by[where])]
+
+
+# A circuit board of their own, and what is soldered onto it, as somebody or a shop calls these.
+ON_BOARD = re.compile(r"\b(your|own) (circuit )?boards?\b|\bcircuit boards?\b(?=, \d|$)|\brows? of 20 sockets\b|\bstrips? of 40 pins\b|\bfemale header\b|\bpin header\b", re.I)
 
 
 def latest(conn, part):
@@ -710,7 +717,39 @@ def _cutter(c, dark):
 SMALL_TO = r"^(?!.*\b(?:three|3)\b)(?=.*\bcables?\b)(?=.*\b(?:qwiic|stemma|small)\b).*(?:{})"
 
 # What a thing on either list looks like by its name, when nothing else says it: the first that fits.
+def _own_board(c, dark):
+    c.fill(box(0.5, 0.5, 60, 46, 2), "#2b8a58")
+    c.line(box(0.5, 0.5, 60, 46, 2), "#1b5a39", 0.4)
+    c.line(box(1.5, 18.5, 51, 21, 1), "#ffffff", 0.3)
+    for x, y in ((3.4, 3.4), (57.6, 3.4), (3.4, 43.6), (57.6, 43.6)):
+        c.fill(ring(x, y, 2.05), "#d9a441")
+        c.fill(ring(x, y, 1.35), "#161b22" if dark else "#e8f0fa")
+    for x, y in [(2.9 + 2.54 * n, y) for y in (20.1, 37.9) for n in range(20)] + [(x + 2.54 * n, 7.4) for x in (15, 26.4) for n in range(3)]:
+        c.fill(ring(x, y, 0.8), "#d9a441")
+        c.fill(ring(x, y, 0.45), "#0b0d10")
+    for x in (13, 24.4):
+        c.line(box(x, 1.8, 9.2, 14, 1), "#ffffff", 0.3)
+
+
+def _sockets(c, dark):
+    c.fill(box(0.5, 0.5, 51, 8.5, 0.6), "#20252c")
+    c.line(box(0.5, 0.5, 51, 8.5, 0.6), "#7c8798" if dark else "#000000", 0.3)
+    for n in range(20):
+        x = 1.8 + 2.54 * n
+        c.line(poly([(x - 0.6, 2), (x + 0.6, 2)], False), "#8b97a6", 0.7)
+        c.line(poly([(x, 9), (x, 12.2)], False), "#c39a3a", 0.7)
+
+
+def _strip(c, dark):
+    for n in range(40):
+        x = 1.8 + 2.54 * n
+        c.line(poly([(x, 0.5), (x, 12)], False), "#c39a3a", 0.75)
+    c.fill(box(0.5, 6.4, 101.6, 2.6, 0.3), "#20252c")
+    c.line(box(0.5, 6.4, 101.6, 2.6, 0.3), "#7c8798" if dark else "#000000", 0.3)
+
+
 BY_NAME = [
+    (r"\brows? of 20 sockets\b|\bfemale header\b", ((0, 0, 52, 12.8), _sockets)), (r"\bstrips? of 40 pins\b|\bpin header\b", ((0, 0, 102.6, 12.5), _strip)), (r"\b(your|own) (circuit )?boards?\b|\bcircuit board(?=, \d|$)", ((0, 0, 61, 47), _own_board)),
     *(ENDS := [(r"\bservo\b.*\bcable|\b5515\b", ((-4, 2, 81, 20), _servo_adapter)), (r"\b17261\b|\bcable\b.*\bfour (single )?sockets\b|" + SMALL_TO.format(r"sockets?\b|female"), ((2, 1, 69, 28), lambda c, dark: _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "socket"))), (r"\b17912\b|\bcable\b.*\bfour (single )?pins\b|" + SMALL_TO.format(r"(?:(?<!-)\bpins\b)|\bmale"), ((2, 1, 75, 28), _plug_to_pins))]),  # how these end is known
     (r"\bsoldering iron", ((-5, 3, 69, 21), _iron)), (r"\bwire stripper", ((0, 1, 59, 22), _stripper)), (r"\bwire cutter", ((0, 1, 48, 22), _cutter)), (r"\bheat.?shrink", ((1, 1, 50, 26), _shrink)), (r"^solder\b", ((1, 1, 53, 38), _solder)),
     *((rf"\bhook-?up wire\b.*\b{color}\b", ((3, 2, 65, 31), lambda c, dark, color=color: _hookup(c, dark, color))) for color in ("red", "black", "yellow", "green", "blue", "white", "orange", "purple", "brown", "gray")), (r"\bhook-?up wire", DRAWINGS["wires"]),

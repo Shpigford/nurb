@@ -958,11 +958,13 @@ def assembly_pages(glb_bytes, title, named, hardware=()):
     return drawn(assembly_plan(glb_bytes, title, named, hardware), title)
 
 
-def drawn(plan, title):
-    """Every step of a plan as a page."""
+def drawn(plan, title, number=1):
+    """Every step of a plan as a page. `number` is the one on a circuit board of their own, which is drawn for black ink here."""
+    onto = lambda shots: [(shot.painted("paper", title, number) if hasattr(shot, "painted") else shot, *rest) for shot, *rest in shots]  # noqa: E731
+
     def draw(at):
         n, step = at
-        return page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else []), *([step["on_paper"]] if "on_paper" in step else []), *(f"{note['title']} {note['text']}" for note in step.get("notes", ()))]) + (f"\nUse: {step['use']}." if "use" in step else ""), step.get("printed", step["pictures"]), (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware")
+        return page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else []), *([step["on_paper"]] if "on_paper" in step else []), *(f"{note['title']} {note['text']}" for note in step.get("notes", ()))]) + (f"\nUse: {step['use']}." if "use" in step else ""), onto(step.get("printed", step["pictures"])), (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware")
 
     # Threads for the reason raster.turntable has them: a page is mostly numpy on whole images.
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:

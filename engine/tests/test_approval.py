@@ -98,7 +98,7 @@ def test_the_page_reads_the_question_and_answers_it(conn, client):
 
 def test_one_yes_covers_adding_a_shared_part_and_building_it(conn, client, monkeypatch):
     behind = {"format": share.FORMAT, "name": "slab", "source": SOURCE}
-    monkeypatch.setattr(share, "fetch", lambda link: json.loads(json.dumps(behind)))
+    monkeypatch.setattr(share, "fetch", lambda link, *_: json.loads(json.dumps(behind)))
     monkeypatch.setattr(share, "_request", lambda *_, **__: b"png")
     seen = client.post("/api/shares/peek", json={"link": "Abcde12345"}).json()
     waits = lambda sent: client.get("/api/projects/" + client.post("/api/shares/open", json={"link": "Abcde12345", **sent}).json()["project_id"]).json()["needs_approval"]  # noqa: E731

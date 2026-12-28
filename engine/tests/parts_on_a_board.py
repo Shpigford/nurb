@@ -988,13 +988,9 @@ def try_look():
     out = PWMOut.made["GP0"]
     assert not wheels.first_run() and look.to(90) is False and out.duty_cycle == 0
     press()
-    us = lambda: out.duty_cycle / 65535 * 20000
     assert wheels.go(1, 1, 0.5) and look.to(90) is True and turns() == [0, 0] and dog.mode is None
-    near(us(), 1500, 1)
-    assert look.to(0)
-    near(us(), 700 + 1600 / 6, 1)
-    look.rest()
-    assert out.duty_cycle == 0
+    assert look._at == 90 and out.duty_cycle == 0, "it lets go by itself, before the wheels can turn"
+    assert look.to(0) and look._at == 30 and out.duty_cycle == 0
     Runtime.usb_connected = True
     assert look.to(90) is False and out.duty_cycle == 0
 

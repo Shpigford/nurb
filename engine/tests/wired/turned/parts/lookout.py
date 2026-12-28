@@ -25,5 +25,6 @@ def lookout(over=True):
     plug(charger, pico, {"USB": "USB", "GND": "USB GND"})
     runs(pico, "look_round")
     servo_arm(motor, head, at=90, to=150, over=over)
+    hat = Pos(0, 20, 90) * use("lookout_hat")
     screws = [screw(Pos(x, y, 43)) for x, y in ((-34, -44), (34, 44))] + [screw(Pos(x, 38, 72) * Rot(-90, 0, 0)) for x in (-23, 23)]
-    return [box, lid, head, back, base, pico, eyes, motor, *screws]
+    return [box, lid, head, back, hat, base, pico, eyes, motor, *screws]

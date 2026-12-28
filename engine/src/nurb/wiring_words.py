@@ -38,7 +38,8 @@ def thing(map_, called):
     if "inside" in device:
         return f"{device['inside']} {device['own_name']}".replace("_", " ")
     if sum(d["name"] == device["name"] for d in map_.record["devices"].values()) > 1:
-        return called.replace("_", " ")
+        # `wheels` finds the two motors by their side alone, and "put the left into the box" says nothing.
+        return called.replace("_", " ") + " motor" * (bool(device.get("motor")) and called in ("left", "right"))
     return device.get("face", {}).get("name") or short(device["name"])
 
 
@@ -47,6 +48,11 @@ def spoken(map_, called):
     name, first = thing(map_, called), thing(map_, called).split(" ")[0]
     own = {word for d, device in map_.record["devices"].items() if device.get("runs") and not thing(map_, d).endswith(" board") for word in thing(map_, d).split()}
     return name if first in own else _small(name)
+
+
+def on_row(map_, called):
+    """What is plugged into a circuit board of their own, in a sentence: the motor driver, and not its cable."""
+    return spoken(map_, called).removeprefix("cable for the ")
 
 
 def printed(map_, end):
@@ -792,17 +798,22 @@ def brought(map_):
 def rows(map_):
     """The list beside the steps: [{"title", "rows": [{"n", "colors", "edges", "name", "to"}]}], one group for each part
     or smaller assembly the wires come from."""
-    groups = {}
+    groups, rank = {}, {}
     for n, wires in map_.wires.items():
         for wire in wires:
             device = map_.record["devices"][wire.tail[0]]
             inside = device.get("inside")
             title = _big(inside if inside else thing(map_, wire.tail[0]))
+            if row := next((row for row in map_.record.get("own_board", {}).get("rows", ()) if wire.head[0] == "board" and row["called"] == wire.tail[0]), None):
+                title = f"{_big(on_row(map_, wire.tail[0]))}, at {row['title']}"
             name = _big(device["own_name"].replace("_", " ")) if inside and wire.flat else thing(map_, wire.tail[0]) if wire.flat else _big(printed(map_, wire.tail)) if map_.places[wire.tail[0]].kind(wire.tail[1]) == "lead" else printed(map_, wire.tail)
             kind = _kinds(map_, wire)[1]
             to = printed(map_, wire.head)
             paint = [wire_colors(c) for c in wire.colors]
             if map_.soldered(wire.tail) and map_.soldered(wire.head):  # both names are on boards, and the wire itself has only its color
                 name, to, kind = _big(wire.colors[0]), printed(map_, wire.head), "hole"
+            if row:  # a plug on a circuit board of their own: its colors in the order they lie beside each other there
+                name = _big(wire.colors[0])
+                rank[title] = {label: k for k, (_, label, _) in enumerate(row["pins"])}
             groups.setdefault(title, []).append({"n": n, "colors": [c for c, _ in paint], "edge": paint[0][1], "name": name, "to": f"screw {to}" if kind == "screw" else to})
-    return [{"title": title, "rows": rows} for title, rows in groups.items()]
+    return [{"title": title, "rows": sorted(rows, key=lambda one: rank[title].get(one["to"], 0)) if title in rank else rows} for title, rows in groups.items()]

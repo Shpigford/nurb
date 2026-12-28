@@ -8,6 +8,7 @@ person pulls the cable and pushes it in again. Then it asks, and opens that one 
   all the same one, so nobody can tell what is plugged in next.
 - It is also over when nobody has looked at the list for a while, because then nobody saw a cable go.
 - A printer that says so itself is never asked about.
+- An Arduino's own number on USB doesn't settle it either: a milling machine can have an Uno for its brain.
 """
 
 import dataclasses
@@ -42,7 +43,7 @@ class Which:
 
     def look(self, ports):
         """Take in what is plugged in now. Nothing is opened."""
-        numbers = {usb for known in BOARDS.values() for usb in (*known["runs"], *known["sketch"], *known["loader"])}
+        numbers = {usb for known in BOARDS.values() for usb in (*known["runs"], *(() if known.get("carry") == "serial" else known["sketch"]), *known["loader"])}
         ports = frozenset(p for p in ports if p.usb not in numbers)
         printers = frozenset(p for p in ports if _is_printer(p))
         now, was = ports - printers, self.seen

@@ -42,10 +42,15 @@ def _bindings(tree):
 
 def settings(source):
     """[{name, value, kind, note}] for every setting in one shared file's source."""
+    return [dict(item) for item in _settings(source)]
+
+
+@functools.lru_cache(maxsize=1024)
+def _settings(source):
     try:
         tree = ast.parse(source or "")
     except SyntaxError:
-        return []
+        return ()
     lines = (source or "").splitlines()
     out = []
     for name, nodes in _bindings(tree).items():
@@ -61,7 +66,7 @@ def settings(source):
         tail = lines[node.end_lineno - 1][node.value.end_col_offset :]
         note = tail.split("#", 1)[1].strip() if "#" in tail else ""
         out.append({"name": name, "value": value, "kind": "int" if isinstance(value, int) else "float", "note": note})
-    return out
+    return tuple(out)
 
 
 def panel_settings(source):
@@ -191,12 +196,19 @@ def _carried(modules, file, name):
     return touched
 
 
+@functools.lru_cache(maxsize=16)
+def _readers(parts, modules):
+    """[(part, what it uses from shared files, whether it places others)], read once for a project as it is now. A page
+    asks about every setting for every part, and reading them all again each time took minutes at 275 parts."""
+    return [(part, _reads(_tree(source), *_brought(source, modules)), bool(placed(source))) for part, source in parts]
+
+
 def changed_by(parts, modules, file, name):
     """Which of `parts`, {name: source}, are drawn with that setting, in their order. One that only places others counts
     when nothing else does: a drawer of four trays is four trays."""
     touched = _carried(modules, file, name)
-    using = [part for part, source in parts.items() if _reads(_tree(source), *_brought(source, modules)) & touched]
-    return [part for part in using if not placed(parts[part])] or using
+    using = [(part, places) for part, reads, places in _readers(tuple(parts.items()), modules) if not reads.isdisjoint(touched)]
+    return [part for part, places in using if not places] or [part for part, _ in using]
 
 
 def pieces(source):

@@ -163,7 +163,7 @@ def test_a_strangers_program_needs_a_yes_to_everything_that_makes_it(conn, monke
     consent.give(conn, project, "watering", SIGNALS, first["hash"], UNO)
     assert ask()["ask"] is None
     others = {ask(signals={**SIGNALS, "pump": "board.D8"})["hash"], ask(board="arduino_nano")["hash"]}
-    monkeypatch.setattr(consent, "_made_with", lambda: ["another"])
+    monkeypatch.setattr(consent, "made_with", lambda: ["another"])
     assert len({first["hash"], ask()["hash"], *others}) == 4, "the wires, the board and what builds it are part of the yes"
 
 
@@ -233,7 +233,7 @@ def test_a_design_with_one_is_checked_with_its_program(board):
     assert "waits_with_motor" in [row["rule"] for row in circuit.told(record, {"watering": bad})["findings"]]
     with pytest.raises(ValueError, match="can't pretend to be"):
         weeks.plan(record, "uno")
-    assert "can't put a program on" in board_link._wrong({"findings": []}, program, {"watering": example()}, f"arduino_{board}")
+    assert board_link._wrong({"findings": []}, program, {"watering": example()}, f"arduino_{board}") is None
 
 
 @pytest.mark.parametrize("was, now, rule", [
