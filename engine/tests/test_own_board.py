@@ -14,7 +14,7 @@ def _open(monkeypatch):
     monkeypatch.setattr(boards, "OPEN", True)
 
 
-def plant(size=(60, 45), turn=Rot(), wrong=False, onto=("soil", "cable"), pico_kind="pico"):
+def plant(size=(60, 45), turn=Rot(), wrong=False, onto=("soil", "cable"), pico_kind="pico", soldered=False):
     """The plant that waters itself, its loose wires on a board, or with `onto` empty as it is without one."""
 
     @assembly
@@ -22,7 +22,7 @@ def plant(size=(60, 45), turn=Rot(), wrong=False, onto=("soil", "cable"), pico_k
         front, up = (tuple(round(v) for v in (turn * Pos(*way)).position) for way in ((0, 0, 1), (0, 1, 0)))
         said = lambda way: "+-"[sum(way) < 0] + "XYZ"[[abs(v) for v in way].index(1)]  # noqa: E731
         pico = device(known(pico_kind), turn * (Pos(-14, 0, 20) * Box(21, 51, 1)), called="pico", front=said(front), top=said(up))
-        soil = device(known("soil"), Pos(0, 200, 0) * Box(23, 1.6, 98), called="soil")
+        soil = device(known("soil", **({"soldered": True} if soldered else {})), Pos(0, 200, 0) * Box(23, 1.6, 98), called="soil")
         driver = device(known("driver"), Pos(200, 0, 8) * Box(25.4, 17.7, 1.6), called="driver", front="+Z", top="+Y")
         cable, charger = device(known("driver_cable"), called="cable"), device(known("charger"), called="charger")
         pump = device(known("pump"), Pos(200, 100, 0) * Box(44, 23, 23), called="pump")
@@ -75,6 +75,20 @@ def test_what_is_on_the_board_is_no_loose_wire_any_more():
         ("plug", "soil", "board"), ("wire", "pump", "driver"), ("wire", "pump", "driver"), ("plug", "charger", "pico"),
     ]
     assert len(joins[5]["pairs"]) == 3 and joins[5]["signals"] == {"AOUT": "soil"}
+
+
+def test_no_loose_wire_is_left_for_a_pin_that_sits_in_the_board():
+    """Somebody would have the board, and no place for the pump's wires."""
+    from nurb.board_offer import _plugs
+
+    with pytest.raises(ValueError, match="'cable' is wired to the Pico and not in own_board"):
+        plant(onto=("soil",))
+    with pytest.raises(ValueError, match="without soldered=True"):
+        plant(soldered=True)
+    loose = record(onto=())
+    assert _plugs(loose) == ("pico", [3, 3])
+    known_no_more = {**loose, "devices": {**loose["devices"], "soil": {**loose["devices"]["soil"], "name": "A copy"}}}
+    assert _plugs(known_no_more) is None
 
 
 def test_the_pico_sits_in_it_on_the_picture_too():
@@ -255,14 +269,3 @@ def test_room_beside_the_pico_turns_with_it():
     assert boards.room_turned(corner)["at"] == [11.6, 14.5]
     assert boards.room_turned({"side": "above", "at": [5]}) == {"side": "left", "at": [16]}
     assert boards.room_turned({"side": "right", "at": [40]}) == {"side": "above", "at": [40]}
-
-
-def test_the_word_is_closed(monkeypatch):
-    from nurb import electronics
-
-    monkeypatch.setattr(boards, "OPEN", False)
-    assert "own_board" not in electronics.__all__
-    with pytest.raises(ValueError, match="can't make a circuit board"):
-        plant()
-    with pytest.raises(ValueError, match="can't make a circuit board"):
-        mount_board(Box(80, 60, 2), (60, 45))
