@@ -11,8 +11,8 @@ A design keeps the name, so a name that was here once stays, with the same pins.
 import functools
 import re
 
-from . import board_book, board_press, circuit, part_face
-from .electronics import Component, _join, back, component, device, ground, io, need, out, pad, plug, supply, switch, wire
+from . import board_book, board_press, circuit, moving, part_face
+from .electronics import Component, _join, back, bridge, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
 SHEET_2 = "https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf"
@@ -569,6 +569,110 @@ def _soil():
     )
 
 
+# ---------------------------------------------------------------- what drives, closed for now: moving.OPEN
+
+
+def _robot_board():
+    """The board and the driver of four motors in one, so nobody wires a driver. There are two versions of it, and every
+    number is the lower one of the two, because a shop doesn't say which it sends."""
+    old, new = "https://www.electrokit.com/upload/quick/5f/62/6a8c_MOTION-2350-PRO-Datasheet.pdf", "https://www.farnell.com/datasheets/4726021.pdf"
+    fed = ["VIN", "USB"]
+    pairs = {1: (8, 9), 2: (10, 11), 3: (12, 13), 4: (14, 15)}
+    row = (18, 19, 26, 27, 28, 29)
+    motor = lambda n, end, by, other: bridge(3000, by=f"GP{by}", other=f"M{n}{other}", fed=fed, peak=5000, end="screw")  # noqa: E731
+    return component(
+        "Robot board, Cytron MOTION 2350 Pro (Adafruit 6080)",
+        pins={
+            "VIN": need(low=3.6, high=16, end="screw", label="+"), "VIN GND": ground(end="screw", label="−"),
+            "USB": need(5.0, low=3.6, high=16, end="usb-c"), "USB GND": ground(end="usb-c"),
+            **{f"M{n}{end}": motor(n, end, by, other) for n, both in pairs.items() for end, by, other in zip("AB", both, "BA")},
+            **{f"GP{by}": io(3.3, code=f"board.GP{by}", busy=f"its own driver, at M{n}{end}", end="inside") for n, both in pairs.items() for end, by in zip("AB", both)},
+            **{f"GP{n}": io(3.3, code=f"board.GP{n}", end="servo") for n in range(8)}, "5V": supply(5.0, gives=2000, fed=fed, end="servo", count=8), "SERVO GND": ground(end="servo", label="GND", count=8),
+            "QT 3V": supply(3.3, gives=200, fed=fed, converter=True, end="qt"), "QT GND": ground(end="qt"),
+            "QT SDA": io(3.3, code="board.GP16", bus="i2c.sda", end="qt"), "QT SCL": io(3.3, code="board.GP17", bus="i2c.scl", end="qt"),
+            **{f"GP{n}": io(3.3, code=f"board.GP{n}", analog=n > 25, end="pin") for n in row}, "3V3": supply(3.3, gives=200, fed=fed, converter=True, end="pin", count=8), "GND": ground(end="pin", count=8),
+        },
+        one_of=[("VIN", "USB")], same=[("QT 3V", "3V3")], diode=True, runs="cytron_motion_2350_pro",
+        sources=[
+            ("What it runs from", old, "Terminal for external 3.6V - 16V DC power input."), ("What each motor may draw", old, "Continuous - 3 A Peak (< 5 seconds) - 5 A"),
+            ("All servos together", old, "Total +5V Output Current (Servo Ports) VIN < 5.8V - 3 A VIN > 5.8V - 2 A"), ("Its servos' 5 V", old, "It will step down the VIN voltage to 5V."),
+            ("3V3 and the small plugs together", old, "Total +3V3 Output Current (GPIO Breakout & Grove Ports) - 200 mA"), ("Its pins", old, "High Level 2.6 3.3 V"),
+            ("Which pin turns which motor", "https://circuitpython.org/board/cytron_motion_2350_pro/"),
+            ("The older version stops nothing when a motor draws too much", old, "The motor driver do not have overcurrent protection"),
+            ("The newer one does, and carries more", new, "The motor driver is integrated with overcurrent and overtemperature features."),
+            ("How to tell them apart", new, "The REV 2.0 board has ‘REV 2.0' silkscreen label just below the 'MOTION 2350 PRO' logo."),
+            ("Its small white buttons turn the motors, whatever the program does", new, "The motor will run at full speed."),
+        ],
+        unsure=[
+            "Which of its two versions somebody gets. nurb plans with the weaker one",
+            "Whether a resistor holds its motors still while no program runs. Its chip holds those pins at 0 V as it starts",
+            "How much the board itself draws. nurb keeps 250 mA free for it",
+        ],
+        face={"name": "Robot board", "size": [95.2, 57.2], "color": "purple", "corner": 3, "pieces": [
+            {"piece": "pins", "names": [f"GP{n}" for n in range(8)], "from": [17, 8.4], "to": [34.8, 8.4], "header": True, "names_go": "above"},
+            {"piece": "pins", "names": ["5V"] * 8, "from": [17, 10.94], "to": [34.8, 10.94], "header": True, "printed": False},
+            {"piece": "pins", "names": ["GND"] * 8, "pins": ["SERVO GND"] * 8, "from": [17, 13.48], "to": [34.8, 13.48], "header": True, "printed": False},
+            {"piece": "word", "at": [15.4, 11.6], "says": "SERVO", "high": 1.6, "turned": True},
+            {"piece": "pins", "names": ["GND"] * 8, "from": [17, 43.6], "to": [34.8, 43.6], "header": True, "printed": False},
+            {"piece": "pins", "names": ["3V3"] * 8, "from": [17, 46.14], "to": [34.8, 46.14], "header": True, "printed": False},
+            {"piece": "pins", "names": ["GP16", "GP17", *(f"GP{n}" for n in row)], "pins": ["", "", *(f"GP{n}" for n in row)], "from": [17, 48.68], "to": [34.8, 48.68], "header": True, "names_go": "below"},
+            {"piece": "word", "at": [15.4, 46.8], "says": "GPIO", "high": 1.6, "turned": True},
+            {"piece": "terminal", "at": [60.6, 0.2], "size": [20, 7.8], "wires_from": "top", "names": ["M1B", "M1A", "M2B", "M2A"], "kind": "screw", "color": "black"},
+            {"piece": "terminal", "at": [60.6, 49.2], "size": [20, 7.8], "wires_from": "bottom", "names": ["M3A", "M3B", "M4A", "M4B"], "kind": "screw", "color": "black"},
+            {"piece": "terminal", "at": [87.1, 7.5], "size": [8.1, 10.1], "wires_from": "right", "names": ["−", "+"], "pins": ["VIN GND", "VIN"], "kind": "screw", "color": "green"},
+            {"piece": "usb", "at": [88.5, 26.1], "size": [8.6, 8.9], "side": "right"},
+            {"piece": "plug", "at": [0.8, 37.1], "size": [3.6, 6.6], "names": ["QT SCL", "QT SDA", "QT 3V", "QT GND"], "printed": False},
+            {"piece": "box", "at": [0.8, 29.1], "size": [3.6, 6.6], "color": "white", "high": 3}, {"piece": "box", "at": [9.6, 29.1], "size": [3.6, 6.6], "color": "white", "high": 3},
+            {"piece": "box", "at": [0, 13], "size": [14.5, 13], "color": "silver", "high": 14}, {"piece": "box", "at": [85.5, 40.5], "size": [9.7, 8.5], "color": "white", "high": 4, "name": "ON"},
+            *({"piece": "button", "at": at, "size": 3, "name": name} for name, at in {"BOOT": [22.7, 19], "RST": [30.7, 19], "GP20": [3.4, 47.6], "GP21": [3.4, 53.6]}.items()),
+            *({"piece": "button", "at": [x, y], "size": 2.6} for y in (4.4, 53) for x in (40.8, 46, 51.3, 56.4)),
+            {"piece": "hole", "at": [[11.6, 4.6], [83.6, 4.6], [11.6, 52.6], [83.6, 52.6]], "across": 4.8},
+            {"piece": "word", "at": [31, 30], "says": "MOTION 2350 PRO", "high": 2.2},
+        ]},
+    )
+
+
+def _gear_motor():
+    """Its shaft looks out at both sides. The shape has the one in front, 9 mm long, and the other one is the same."""
+    link, drawn = "https://www.adafruit.com/product/3777", "https://github.com/adafruit/Adafruit_CAD_Parts/tree/main/3777%20TT%20Motor"
+    return component(
+        "Yellow gear motor for a wheel, with its wires on it (3777)",
+        pins={"red": need(low=3.0, high=6.0, takes=160, peak=1500, end="pin"), "black": back(end="pin")},
+        motor=True, either=[("red", "black")],
+        sources=[("What it runs on", link, "You can power these motors with 3VDC up to 6VDC"), ("What it draws, turning freely and stuck", link, "At 6VDC we measured 160mA @ 250 RPM no-load, and 1.5 Amps when stalled."),
+                 ("How strong it is", link, "Stall Torque (6V): 0.8kg.cm"), ("Its size, its two holes and where its shaft is", drawn)],
+        unsure=["How much it draws on the floor with a robot on it. It is between the 160 mA and the 1500 mA of a stuck one, which nurb counts with"],
+        face={"name": "Gear motor", "size": [70.6, 22.4], "color": "yellow", "thick": 18.6, "outline": [[0, 8.7], [4.8, 8.7], [4.8, 0], [52.8, 0], [52.8, 1.2], [70.6, 1.2], [70.6, 21.2], [52.8, 21.2], [52.8, 22.4], [4.8, 22.4], [4.8, 13.7], [0, 13.7]], "pieces": [
+            {"piece": "round", "at": [16, 11.2], "across": 5.4, "kind": "plain", "color": "white"}, {"piece": "hole", "at": [[36.6, 2.4], [36.6, 20]], "across": 3},
+            {"piece": "lead", "names": ["red", "black"], "at": [70.6, 11.2], "side": "right", "around": "none", "housing": "black"}, {"piece": "word", "at": [44, 12.2], "says": "Motor", "high": 3.2}]},
+    )
+
+
+def _wheel():
+    """It has no wires. It is here for its size and its place on the list."""
+    link = "https://www.adafruit.com/product/3766"
+    kind = component(
+        "Wheel for a yellow gear motor, 63 mm (3766)", pins={"-": pad()}, sources=[("How it goes on", link, "equipped with a nice, thick silicone tread and a press-fit design"), ("Its size", link, "Wheel body: 63 x 29mm")],
+        unsure=["How far it goes onto the shaft. Leave 2 mm between it and the body"],
+        face={"name": "Wheel", "size": [63, 63], "color": "cream", "corner": 31.4, "thick": 29, "pieces": [{"piece": "round", "at": [31.5, 31.5], "across": 44, "kind": "plain", "color": "orange"}]},
+    )
+    return Component(kind.name, {**kind.record, "pins": {}})
+
+
+def _batteries_4():
+    """What drives takes far more at once than a sensor, and what the cells give there is measured. What the holder carries nobody says."""
+    link, cells = "https://www.pololu.com/product/1159", "https://www.kronium.cz/uploads/BK-3MCCE.pdf"
+    return component(
+        "Holder for 4 AA batteries with a lid and a switch, Pololu 1159",
+        pins={"red": supply(5.2, gives=4000, end="bare"), "black": ground(end="bare")},
+        sources=[("What four rechargeable ones give", "https://www.adafruit.com/product/830", "4.8V DC for rechargeables (5.2V when fully charged, 4.4V when discharged)"), ("Its wires", link, "This battery holder features two 6″, 24-gauge leads"),
+                 ("Good rechargeable ones, like Panasonic's eneloop, were measured by their maker with up to 6000 mA", cells, "Dischaerge : 400,1000,2000,4000,6000mA")],
+        unsure=["How much its contacts, its switch and red carry. nurb plans with 4000 mA for some seconds, and no maker of such a holder says it"],
+        face={"name": "Batteries", "size": [65, 71], "color": "black", "corner": 3, "thick": 20, "pieces": [
+            {"piece": "lead", "names": ["red", "black"], "at": [50, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [32, 38], "says": "4 AA", "high": 6}], "guessed": ["where its wires come out"]},
+    )
+
+
 KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.startswith("_") and getattr(make, "__module__", None) == __name__ and name not in ("_on_cable", "_corners", "_order", "_once")}
 
 
@@ -578,16 +682,26 @@ PRICES = {
     "pico": 5.00, "pico_2": 6.60, "pico_on_batteries": 5.00, "screws": 12.50, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
     "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
     "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
+    "robot_board": 31.25, "gear_motor": 2.95, "wheel": 1.50, "batteries_4": 4.34,
 }
+
+
+def names():
+    """The parts nurb knows now: KNOWN without what is still closed."""
+    return [name for name in KNOWN if moving.OPEN or name not in moving.PARTS]
 
 
 NUMBER = r"(?:\b|(?<=SEN)|(?<=FIT))\d{3,}\b(?! ?mm)"
 
 
-@functools.lru_cache(maxsize=1)
+@functools.lru_cache(maxsize=2)
+def _numbers(open_now):
+    return {number: name for name in names() for number in re.findall(NUMBER, _made(name).record["name"])}
+
+
 def by_number():
     """{the number a shop has it under: its name here}: 24474 is the beeper."""
-    return {number: name for name in KNOWN for number in re.findall(NUMBER, _made(name).record["name"])}
+    return _numbers(moving.OPEN)
 
 
 # mm, by a number or a word in its name: the cables that don't say their length there, and the one a servo has of its own.
@@ -600,11 +714,11 @@ BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspbe
 
 def known(name, **size):
     name = BY_HAND.get(name, name)
-    if name not in KNOWN and name in board_book.BOARDS:
+    if name not in (here := names()) and name in board_book.BOARDS:
         return _of_the_book(name, **size)
-    if name not in KNOWN:
+    if name not in here:
         near = [f'known("{kind}")' for kind in board_book.find(str(name))]
-        raise ValueError(f"nurb doesn't know a part called {name!r}. {f'Did you mean the board {circuit._and(near)}? ' if near else ''}It knows {', '.join(sorted(KNOWN))}. Describe any other with component()")
+        raise ValueError(f"nurb doesn't know a part called {name!r}. {f'Did you mean the board {circuit._and(near)}? ' if near else ''}It knows {', '.join(sorted(here))}. Describe any other with component()")
     try:
         return _made(name, **size)
     except (KeyError, TypeError):
@@ -718,7 +832,7 @@ def _pins(piece):
 
 # How far each kind of piece stands out of its board, in mm, and what a part has that differs.
 TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, "usb": 2.7}
-OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Lights": {"box": 1.6}}
+OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Gear motor": {"round": 9.0}, "Wheel": {"round": 0}, "Robot board": {"pins": 8.5, "usb": 3.3}, "Lights": {"box": 1.6}}
 
 
 def _standing(recipe, w, h):
