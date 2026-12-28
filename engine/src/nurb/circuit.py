@@ -13,7 +13,7 @@ import json
 import math
 import re
 
-from . import board_book, going_online, moving, own_words, part_face, programs, quotes, sketches
+from . import board_book, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
 from .board_book import CODE
 
 FAIL, WARN = "fail", "warn"
@@ -229,7 +229,7 @@ def clean(record):
     looks = record.get("looks", {})
     need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
     looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
-    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {}), **(own or {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {}), **(own or {}), **({"stand": robot_stand.clean(record["stand"], need, number)} if "stand" in record else {})}
 
 
 def link_ok(link):
@@ -410,6 +410,10 @@ def check(record, names=_Wired, solders=False):
     _thin(w, budget, say)
     signals = _signals(w, record["programs"], say)
     moving.named(w, signals, say)
+    if moving.moves(w) and "stand" not in record and any("piece" in device for device in w.devices.values() if device.get("motor")):
+        say(FAIL, "no_stand", robot_stand.NONE if robot_stand.wheels(record) else "The design doesn't show a wheel on each side, so nurb can't make the stand for its first try. Put each wheel in with device() and called=\"left_wheel\" and \"right_wheel\".")
+    if record.get("stand", {}).get("swapped"):
+        say(FAIL, "left_right", robot_stand.SWAPPED)
     for d in record["programs"]:
         _on_board(w, d, budget, say)
     if "own_board" in record:
@@ -945,7 +949,7 @@ def told(record, code=None, looked=None, solders=False):
              **({"wire": name} if (name := _jumper(record, join)) else {}), **({"drives": True} if join.get("signal") and _drives(wired, join) else {})}
             for n, join in enumerate(record["joins"], 1)
         ],
-        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **record.get("words", {}).get(d, {}), **(net(record, d) if d in record.get("talks", {}) or sketches.on(record["devices"][d].get("runs")) else {}), **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
+        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **({"hangs": hangs} if moving.OPEN and (hangs := moving.hangs(wired, d)) else {}), **record.get("words", {}).get(d, {}), **(net(record, d) if d in record.get("talks", {}) or sketches.on(record["devices"][d].get("runs")) else {}), **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
         **({"rooms": record["rooms"]} if record.get("rooms") else {}),
         **({"ports": record["ports"]} if record.get("ports") else {}),
         "to_do": unfinished(record),
