@@ -61,7 +61,7 @@ def basil_waterer(pot_height=130.0, glass_height=80.0):
     wire((pump, "red"), (driver, "OUT+"), "red")
     wire((pump, "black"), (driver, "OUT-"), "black")
     plug(charger, pico, {"USB": "USB", "GND": "USB GND"})
-    runs(pico, "waterer", most={"pump": (2, 6)})
+    runs(pico, "waterer", most={"pump": (2, 6)}, says={"happy": "The soil is wet enough, so the pump rests.", "thirsty": "The plant would like a drink.", "drinking": "The plant is getting a drink.", "stopped for today": "It has had all the water it may get for today."})
     water(pump, holds=("glass", glass.ml), catches=("saucer", plant.saucer_ml))
     room(pico, "above", 30, "For the USB plug", wide=11)  # an opening right in front of its port, and no post beside it
     return [box, lid, pico, driver, soil, pump, tube, *plant, *glass]

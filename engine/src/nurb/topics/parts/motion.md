@@ -9,4 +9,6 @@ It sees a warm body that moves, in a cone of 90 degrees and up to 5 m. It doesn'
 
 `save_code(name="motion", source="ready")`: `motion.seen()` is True when somebody moved since you last asked, False if not and in its first 30 seconds, None when its plug is loose. So one second of sleep in your program misses nobody.
 
+For its states in `runs()`: `says={"check_motion_plug": "The motion sensor doesn't answer. Its plug may be loose."}`
+
 Board 25.4 x 25.4 mm, two holes of 3.3 mm at its upper corners, 20.3 mm apart.
