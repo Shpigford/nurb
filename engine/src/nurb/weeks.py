@@ -298,7 +298,7 @@ def plan(record, board):
                             motors[hung] = w.devices[hung].get("pumps", 0)
     if not motors:
         return None
-    if runs not in board_book.BOARDS:
+    if "why_not" in board_book.BOARDS.get(runs, {"why_not": ""}):
         raise ValueError(f"nurb can't pretend to be {w.devices[board]['name']} yet")
     names = board_book.names(runs)
     if gone := [name for name in pins if name not in names]:

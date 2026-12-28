@@ -7,6 +7,7 @@ import pytest
 from pretend_board import UID, fill
 
 from nurb import board_finding
+from nurb.board_book import TRIED
 from nurb.board_finding import Mount, Port
 
 CLUE = Port("/dev/cu.usbmodem1", (0x239A, 0x8072), UID, "CLUE nRF52840 Express")
@@ -125,7 +126,7 @@ def test_a_design_for_a_pico_runs_on_a_pico_w_and_on_nothing_else():
 
 
 def test_every_board_says_what_to_do_by_hand():
-    for board in board_finding.BOARDS:
+    for board in TRIED:
         for what in ("to_loader", "to_safe"):
             assert board_finding.called(board) in board_finding.by_hand(board, what)
     assert "small button" not in board_finding.by_hand("raspberry_pi_pico", "to_safe") and board_finding.by_hand("another", "to_safe").startswith("Unplug")
@@ -200,3 +201,11 @@ def test_linux_mounts_only_the_boards_own_drive(tmp_path, monkeypatch):
     assert not board_finding.mount_by_hand("RPI_RP2", tmp_path, run)
     (tmp_path / "usb-RPI_RP2_E0C9125B0D9B-0_0-part1").touch()
     assert board_finding.mount_by_hand("RPI_RP2", tmp_path, run) and asked[-1] == "usb-RPI_RP2_E0C9125B0D9B-0_0-part1"
+
+
+def test_a_stick_named_like_some_boards_loader_is_never_opened(tmp_path, monkeypatch):
+    """The book has the drive names of hundreds of loaders. Only those that have no number of their own are looked at without a board on USB."""
+    monkeypatch.setattr(board_finding, "about", lambda path: pytest.fail("opened a drive"))
+    names = {known["label"] for known in board_finding.BOARDS.values() if "label" in known and "by_id" not in known}
+    assert "FEATHERBOOT" in names
+    assert board_finding.boards([], [Mount(str(tmp_path), label=name, size=32 * 1024 * 1024) for name in names]) == []

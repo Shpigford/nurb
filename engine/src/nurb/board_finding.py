@@ -211,7 +211,7 @@ def boards(seen=None, drives=None):
     """[Found] for every board on USB. A drive that can't be matched to exactly one board is left out."""
     seen = ports() if seen is None else seen
     seen = [p for p in seen if p.serial or any(p.usb in _usb(k) for k in BOARDS.values())]
-    told, closed, bare = [], False, tuple({known["label"] for known in BOARDS.values() if "label" in known})
+    told, closed, bare = [], False, tuple({known["label"] for known in BOARDS.values() if "by_id" in known})
     for mount in mounts() if drives is None else drives:
         # Without a board on a serial line, only a drive with the name of a loader that has no such line is looked at.
         if not mount.label.startswith(bare) and (not seen or mount.size > MOST_BYTES):
