@@ -403,7 +403,8 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
         of a font installed on this computer, like "Futura", which draws in Standard
         wherever it is not installed. Declare a `Font` parameter to offer them all as a
         picker.
-    rotation: degrees, counter-clockwise as you look at the face.
+    rotation: degrees, counter-clockwise as you look at the face. On the underside the letters stand with their top
+        towards -Y, so the front of a case that is printed face down and then stood up with +Y at the top takes rotation=180.
     color: "#rrggbb" for the letters. Declare a `FilamentColor` parameter to make it
         adjustable. Leave it out for light raised or flush letters, or to engrave in the
         part's own color.
@@ -434,17 +435,18 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
 
     return place(
         body, flat, face, size=size, depth=depth, style=style, margin=margin, color=color,
-        name=font, ratio=ratio, probe=drawn, typed=True, missing=missing,
+        name=font, ratio=ratio, probe=drawn, typed=True, missing=missing, says=text, turned=rotation,
     )
 
 
-def place(body, sketch_at, face=None, *, size, depth, style, margin, color, name, ratio, probe=None, typed=False, missing=None):
+def place(body, sketch_at, face=None, *, size, depth, style, margin, color, name, ratio, probe=None, typed=False, missing=None, says=None, turned=0.0):
     """Raise, engrave or inlay a flat drawing on a face of `body`: the core of `add_text`.
 
     `sketch_at(size)` draws it at a size, flat on XY, anywhere. `ratio` is its
     narrowest stroke as a fraction of the size, which is what the `text` check judges,
     and `name` is what that check calls it. `probe(size)`, when cheaper, measures the
     drawing for fitting; outlines scale with size, so one measurement at 10 does.
+    `says` and `turned` are its words and their rotation, when it is words.
     """
     from build123d import Pos, extrude
 
@@ -544,6 +546,10 @@ def place(body, sketch_at, face=None, *, size, depth, style, margin, color, name
         color=color,
     )
     carry(body, whole, cut)
+    if says is not None:
+        from .reading import write
+
+        write(body, whole, says, turned, plane, sketch, normal * depth if style == "raised" else (0, 0, 0))
     drawn = DRAWN.get()
     if drawn is not None and new:
         drawn.append((style, new, whole._nurb_text))

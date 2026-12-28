@@ -123,7 +123,7 @@ def _runs(tree):
     """Each runs(board, name) in a design, as the node that names the program."""
     for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
         if (call.func.id if isinstance(call.func, ast.Name) else getattr(call.func, "attr", None)) == "runs":
-            yield from [*call.args[1:2], *(k.value for k in call.keywords if k.arg not in ("board", "device"))]
+            yield from [*call.args[1:2], *(k.value for k in call.keywords if k.arg in ("program", None))]
 
 
 def run_by(source, name):
@@ -180,6 +180,14 @@ def set_apart(name, row_id):
 def twins(name, names):
     """The other versions of this program that another computer made under the same name."""
     return sorted(n for n in names if re.fullmatch(rf"{re.escape(name)}_[0-9a-f]{{8}}", n))
+
+
+def _only_looks(tree):
+    """Whether all it wants from `supervisor` is to know if a computer is there, as what drives has to. Any other way to write it counts as more."""
+    said = ast.unparse(tree)
+    for fine, left in ((r"from supervisor import runtime$", ""), (r"^(\s*import (?:.*, )?)supervisor(?=,|$)", r"\1"), (r"\b(supervisor\.)?runtime\.(usb|serial)_connected\b", "")):
+        said = re.sub(fine, left, said, flags=re.M)
+    return not re.search(r"\b(supervisor|runtime)\b", said)
 
 
 def imports(source):
@@ -345,15 +353,15 @@ def _lets_go(tree):
     return min([line for pin, does, line in calls if does == "switch_to_input" and pin in out] + [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "OPEN_DRAIN"], default=None)
 
 
-def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=None):
+def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=None, asks=None):
     """What is wrong with a program, by its text alone: no shape is built and nothing runs. It finds mistakes, and is
     no wall against somebody who hides something: that wall is the person's yes (see consent.py).
 
     `code` is {name: source}, all of the project's. `signals` is {signal: pin} as the wires of the board it
     runs on say it, and None while no design runs it on one: then there is nothing to hold it against. `board` is
     the kind of that board, as `runs` says it: boards differ in what their watchdog can do. `talks_to` are the addresses the
-    design names, `tells` the sentences it has for a phone, and `moves` whether anything in it moves or gets hot (circuit.net)."""
-    from . import board_book, board_drivers, going_online
+    design names, `tells` the sentences it has for a phone, `asks` its questions for private words, and `moves` whether anything in it moves or gets hot (circuit.net)."""
+    from . import board_book, board_drivers, going_online, moving
     from .board_finding import called
 
     kind, absent = board_book.BOARDS.get(board, {}), board_book.lacks(board)
@@ -396,12 +404,12 @@ def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=
             say("fail", "no_wifi", f"{one}.py asks for Wi-Fi. {NO_WIFI}.")
         elif going_online.OPEN and not piece:
             network = brings & (NETWORK | {"ssl", "mdns"}) or ({"os.getenv"} if _asks_for_wifi(tree, set()) else set())
-            for rule, plain in going_online.check(one, tree, brings, network, talks_to, moves, tells):
+            for rule, plain in going_online.check(one, tree, brings, network, talks_to, moves, tells, asks):
                 say("fail", rule, plain)
             trees.append(tree)
         if piece and "wifi" in absent:
             say("fail", "no_radio", f"A {called(board)} has no Wi-Fi. Take a board that has it, like a Pico W.")
-        if brings & {"storage", "supervisor"}:
+        if "storage" in brings or "supervisor" in brings and not _only_looks(tree):
             say("warn", "touches_drive", f"{one}.py can lock or restart the board.")
         modes = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and "WatchDogMode" in {getattr(n.value, "id", None), getattr(n.value, "attr", None)}}
         if can == "RAISE" and "RESET" in modes:
@@ -416,14 +424,16 @@ def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=
             say("fail", "lets_go", f"Line {line} of {one}.py lets go of a pin that was an output. On some {called(board)}s it can stay on then, and a motor with it. Set it to False and leave it an output.")
         own |= {
             n.attr for n in ast.walk(tree)
-            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "board" and re.fullmatch(r"(P|D|A|GP|IO)\d+", n.attr)
+            if not moving.is_piece(one, code[one]) and isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "board" and re.fullmatch(r"(P|D|A|GP|IO)\d+", n.attr)
         }
     for rule, plain in going_online.unsaid(trees, tells) if tells and trees and whole else ():
         say("warn", rule, plain)
     if signals is None:
         return found
     pins = {signal.upper(): pin for signal, pin in signals.items()}
-    for pin in sorted(own):
+    used |= moving.check({one: code[one] for one in group(name, code)}, signals, say) if whole else set()
+    # A button on the board itself has no wire, so nothing else can name it.
+    for pin in sorted(own - {*kind.get("presses", ()), *kind.get("on_it", ())}):
         say("warn", "pin_in_code", f"The program names {pin} itself. Take it from wiring, so the wires and the program can't differ.")
     for missing in sorted(used - set(pins)):
         say("fail", "not_wired", f"The program uses {missing.lower()}, and nothing is wired as that.")

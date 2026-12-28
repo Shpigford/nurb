@@ -1,17 +1,18 @@
 import clsx from "clsx"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { createPortal } from "react-dom"
 import { Button, Icon, relativeTime, useBeside, type Params } from "@nurb/ui"
 import { previewShare, reviewShare, type ShareReview, sharePart, unsharePart, type PartShare } from "./api"
 
 /**
- * The header's Share button: a public link to the part on nurb.app, no account. The link
+ * The header's Share button, or only its panel once Publish has that place: a public link to the part on nurb.app, no account. The link
  * shows the part at the numbers on the sliders, and anyone with it can download the
  * files or open a copy in nurb. A part that has built again since keeps its link and
  * offers to bring it up to date, because the link may already be in someone's inbox.
  */
 export function ShareMenu({
   cell,
+  from,
   partId,
   buildId,
   share,
@@ -25,6 +26,8 @@ export function ShareMenu({
 }: {
   /** Nothing in the header leads up to it, so it brings the line that divides it from what is before. */
   cell?: boolean
+  /** Where the panel hangs when it is opened from somewhere else, through `shown`. Then there is no button of its own. */
+  from?: RefObject<HTMLElement | null>
   partId: string
   buildId?: string
   share: PartShare | null
@@ -37,7 +40,7 @@ export function ShareMenu({
   onOpenLink?: (url: string) => void
   /** Saves the design as a STEP file, for a part that is cut from files and has no print menu with it. */
   onModel?: () => Promise<void>
-  /** Open from somewhere else too, like the menu beside Publish. */
+  /** For whoever opens it with `from`. */
   shown?: boolean
   onShown?: (open: boolean) => void
 }) {
@@ -64,6 +67,7 @@ export function ShareMenu({
     return () => { current = false }
   }, [partId, buildId, inputs, needsReview, retry])
   const trigger = useRef<HTMLButtonElement>(null)
+  const anchor = from ?? trigger
   const panel = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -78,7 +82,7 @@ export function ShareMenu({
     }
   }, [open])
 
-  useBeside(panel, trigger, open)
+  useBeside(panel, anchor, open, from ? { align: "right" } : undefined)
   useLayoutEffect(() => {
     if (open) panel.current?.focus()
   }, [open])
@@ -93,7 +97,7 @@ export function ShareMenu({
       if (event.key !== "Escape") return
       event.preventDefault()
       setOpen(false)
-      trigger.current?.focus()
+      ;(from ? from.current?.querySelector("button") : trigger.current)?.focus()
     }
     document.addEventListener("pointerdown", onPointerDown)
     document.addEventListener("keydown", onKeyDown)
@@ -122,7 +126,7 @@ export function ShareMenu({
 
   return (
     <>
-      <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", cell && "border-l border-line pl-2 sm:pl-3")}>
+      {from ? null : <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", cell && "border-l border-line pl-2 sm:pl-3")}>
       <button
         ref={trigger}
         type="button"
@@ -139,7 +143,7 @@ export function ShareMenu({
         <Icon name="share" className={share ? "text-accent" : undefined} />
         <span className="whitespace-nowrap max-sm:sr-only">{share ? "Shared" : "Share"}</span>
       </button>
-      </div>
+      </div>}
       {open
         ? createPortal(
             <div

@@ -16,6 +16,8 @@ export interface PublishActions {
   /** A letter to a person at nurb. */
   write: (about: string) => void
   sendLink?: () => void
+  /** There is such a link already. */
+  shared: boolean
   saveFiles?: () => Promise<void>
   /** The card about a press that came to nothing was read. */
   seen: () => void
@@ -81,7 +83,7 @@ export default function PublishButton({ publication, failure, here, says, action
   const leave = (work: () => void) => () => { setOpen(false); work() }
   const again = leave(() => { actions.seen(); actions.open() })
 
-  if (here) return <span aria-current="page" className="flex h-[34px] items-center rounded-[4px] border border-ink px-3.5 text-[13px] leading-[18px] font-semibold whitespace-nowrap text-ink">{at === "public" || at === "changed" ? "Update the page…" : "Publish…"}</span>
+  if (here) return <span aria-current="page" className="flex h-9 items-center rounded-[4px] border border-ink px-3.5 text-[13px] leading-[18px] font-semibold whitespace-nowrap text-ink">{at === "public" || at === "changed" ? "Update the page…" : "Publish…"}</span>
 
   const press = () => (at === "changed" || plain ? actions.open() : setOpen(!open))
   const address = project?.address
@@ -91,6 +93,8 @@ export default function PublishButton({ publication, failure, here, says, action
   const callOff = <Button disabled={busy} onClick={() => run(actions.callOff)}>Don’t publish it</Button>
   const write = <Button onClick={leave(() => actions.write(says))}>Write to a person</Button>
   const without = (label: string, variant: "accent" | "outline") => <Button variant={variant} disabled={busy} onClick={() => run(() => actions.openWithout(photo!), () => setOpen(false))}>{label}</Button>
+  // Nobody is asked to hand around what nurb took away, but a link that is out can always be turned off.
+  const link = actions.sendLink && (actions.shared || !["removed", "hidden"].includes(at)) ? <button type="button" className={quiet} onClick={leave(actions.sendLink)}>{actions.shared ? "Your shared link" : "Send a link"}</button> : null
   const up = address ? (
     <>
       <p className="truncate rounded-[3px] border border-line bg-raised px-2.5 py-1.5 text-[14px] leading-5 text-ink select-all">{site(address)}</p>
@@ -99,6 +103,7 @@ export default function PublishButton({ publication, failure, here, says, action
         <Button onClick={leave(() => actions.visit(address))}>Open the page</Button>
       </div>
       <p className="flex gap-3">
+        {link}
         {actions.saveFiles ? <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.saveFiles!, () => setOpen(false))}>Save the files</button> : null}
         <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down</button>
       </p>
@@ -117,7 +122,7 @@ export default function PublishButton({ publication, failure, here, says, action
     : at === "hidden" ? <Card title="Nobody can see it right now" say={reasonSaid(reason, true) || "nurb is looking at it. It may come back."}><div className="flex gap-2">{write}<button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down</button></div></Card>
     : (
       <div className="flex flex-col p-1.5">
-        {actions.sendLink ? <Item icon="link" title="Send a link" say="Anybody with the link can open it. No name, no account." onClick={leave(actions.sendLink)} /> : null}
+        {actions.sendLink ? <Item icon="link" title={actions.shared ? "Your shared link" : "Send a link"} say={actions.shared ? "Copy it, update it or turn it off." : "Anybody with the link can open it. No name, no account."} onClick={leave(actions.sendLink)} /> : null}
         {actions.saveFiles ? <Item icon="download" title={busy ? "Making the files…" : "Save the files"} say="Cut list, print files, steps" disabled={busy} onClick={() => run(actions.saveFiles!, () => setOpen(false))} /> : null}
       </div>
     )
@@ -126,7 +131,7 @@ export default function PublishButton({ publication, failure, here, says, action
   const button = "chrome flex h-full items-center text-[13px] leading-[18px] font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
   return (
     <>
-      <div ref={trigger} className={clsx("flex h-[34px] shrink-0 overflow-hidden rounded-[4px]", dark ? "bg-ink text-ground" : "border border-panel-edge bg-ground")}>
+      <div ref={trigger} className={clsx("flex h-9 shrink-0 overflow-hidden rounded-[4px]", dark ? "bg-ink text-ground" : "border border-panel-edge bg-ground")}>
         <button type="button" aria-haspopup={split ? undefined : "dialog"} aria-expanded={split ? undefined : open} onClick={press} className={clsx(button, "gap-2 px-3.5", dark ? "hover:bg-ink-soft" : at === "public" ? "text-ink hover:bg-raised" : "font-medium! text-ink-soft hover:bg-raised")}>
           {at === "public" ? <Icon name="eye" /> : null}
           {word}
@@ -137,6 +142,7 @@ export default function PublishButton({ publication, failure, here, says, action
       {open ? createPortal(
         <div ref={panel} role="dialog" aria-label={word} tabIndex={-1} className="fixed z-30 w-[340px] overflow-y-auto rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)] outline-none">
           {card}
+          {link && (told || !(plain || at === "public" || at === "changed")) ? <p className="px-4.5 pb-4">{link}</p> : null}
           {error ? <p role="alert" className="px-4.5 pb-4 text-[13px] leading-5 text-fail">{error}</p> : null}
         </div>,
         document.body

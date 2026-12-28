@@ -170,6 +170,14 @@ def test_text_on_a_side_face_reads_left_to_right():
     assert letters.size.X > letters.size.Z  # laid along the face, not up it
 
 
+def test_on_the_underside_the_letters_have_their_top_towards_minus_y():
+    """The front of a case that is printed face down is stood up with +Y at the top, and then they stand on their head without rotation=180."""
+    bottom = plate().faces().sort_by(Axis.Z)[0]
+    # An L has more of itself at its foot.
+    lean = lambda **how: (cut := plate() - add_text(plate(), "L", bottom, size=10, style="engraved", **how)).center().Y - cut.bounding_box().center().Y  # noqa: E731
+    assert lean() > 0.5 and lean(rotation=180) < -0.5
+
+
 def test_raised_text_on_top_knows_where_a_filament_swap_goes():
     assert lettering(add_text(plate(), "AB")).swap_mm == 2.0
     assert lettering(add_text(plate(), "AB", style="flush")).swap_mm is None

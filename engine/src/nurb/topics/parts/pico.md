@@ -1,10 +1,13 @@
 place: 1
-covers: the board to buy when they have none, and how one or more parts join it
+[closed]covers: the board to buy when they have none, and how one or more parts join it
+[open]covers: the board to buy when they have none, and `pico_w`, the one with Wi-Fi, and how one or more parts join it
 
 ## A Raspberry Pi Pico
 
-`known("pico")`: a Pico with its pins already on, a "Pico H". Say in the shop's words "Pico H" or "Pico WH", which has a radio nurb doesn't use yet and does the same. A plain Pico has bare holes and has to be soldered.
+[closed]`known("pico")`: a Pico with its pins already on, a "Pico H". Say in the shop's words "Pico H" or "Pico WH", which has a radio nurb doesn't use yet and does the same. A plain Pico has bare holes and has to be soldered.
+[open]`known("pico")`: a Pico with its pins already on, a "Pico H". **For anything that goes online take `known("pico_w")`,** a "Pico WH" with Wi-Fi (Adafruit 5544), $7.00: the same in everything on this page, and only its program may go online. A plain Pico has bare holes and has to be soldered.
 
+[open]`known("pico_2_w")` is the Pico 2 WH (Adafruit 6315), $8.00, with Wi-Fi too.
 `known("pico_2")` is the Pico 2 H, or a Pico 2 WH: the same in everything on this page, for somebody who has one already. A button on it goes between its pin and GND, with `Pull.UP`: some of them can't hold a pin at 0 V themselves, and nurb refuses `Pull.DOWN`.
 
 **It has one `3V3` pin and takes one wire on it.** So:

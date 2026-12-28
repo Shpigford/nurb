@@ -92,9 +92,8 @@ class Accounts(Site):
                 no(403, "no_name", error="Please pick a name first.")
             return self.ask(token, f"{method} {path}", body) if user["name"] else (200, self.picture_of(None))
         if path in ("/me/projects", "/me/builds", "/me/made"):
-            if not user["name"]:
-                return 200, {"projects": []} if path == "/me/projects" else {"builds": [], "next": None}
-            return 200, self.here(self.ask(token, f"{method} {path}")[1])
+            nothing = {"projects": []} if path == "/me/projects" else {"builds": [], "next": None}
+            return 200, self.here(self.ask(token, f"{method} {path}")[1]) if user["name"] else nothing
         if path == "/me" and method == "PATCH":
             self._change(user, email, body)
         if path == "/me" and method == "DELETE":
@@ -168,9 +167,9 @@ class Accounts(Site):
         project = self.projects[said["id"]]
         first = next((v["read"].said["title"] for v in project["versions"].values() if v["state"] == "public"), None)
         slug = first and "-".join(re.findall("[a-z0-9]+", first.lower()))
-        shown = next((user["shown"] for user in self.users.values() if user["name"] == said["by"]["name"]), "")
+        shown = next((user["shown"] for user in self.users.values() if user["name"] == project["by"]), "")
         days = [{"version": n, "news": v["read"].said.get("news"), "on": time.strftime("%Y-%m-%d", time.gmtime())} for n, v in project["versions"].items() if v["state"] == "public"]
-        return {**said, "by": {"name": said["by"]["name"], "shown": shown}, **({"addresses": {one["sha256"]: f"http://127.0.0.1:{self.port}/p/{project['id']}/{one['sha256']}" for one in said["list"]["files"]}} if "list" in said else {}), "address": slug and f"http://127.0.0.1:{self.port}/@{said['by']['name']}/{slug}", **({"versions": days} if "list" in said else {})}
+        return {**said, **({"by": {"name": project["by"], "shown": shown}} if "by" in said else {}), **({"addresses": {one["sha256"]: f"http://127.0.0.1:{self.port}/p/{project['id']}/{one['sha256']}" for one in said["list"]["files"]}} if "list" in said else {}), "address": slug and f"http://127.0.0.1:{self.port}/@{project['by']}/{slug}", **({"versions": days} if "list" in said else {})}
 
     def look_alone(self):
         """What the machine's look would come to."""

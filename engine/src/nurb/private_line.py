@@ -2,13 +2,13 @@
 
 A request over HTTP doesn't show who sent it: any program on this computer can send one. This line is the engine's
 standard input, so only the app that started the engine has its other end. The app asks here what a press would do, shows
-exactly that in a window of its own, and sends the press, with the words somebody typed there. No route, tool or page has
+exactly that in a modal that no page can read, and sends the press, with the words somebody typed there. No route, tool or page has
 another way to it, and an engine that the app only found running has no line at all.
 
-A yes is to one thing as a whole. `look` says what would happen now: the words for the window, and everything it would
+A yes is to one thing as a whole. `look` says what would happen now: the words for the modal, and everything it would
 be done with. The answer carries a ticket for exactly that, which works once. When any of what it would be done with has
 changed by the time of the press, nothing happens, and what is done is done with what was looked at and never with something
-read anew. So whatever the window tells of has to be in there; what only changes by itself, like a network that comes and
+read anew. So whatever the modal tells of has to be in there; what only changes by itself, like a network that comes and
 goes, stays out.
 
 A press can lead to another screen, with a ticket of its own: a password that doesn't seem right is asked for again.
@@ -82,12 +82,12 @@ class Thing:
 
 
 class Line:
-    """`kinds` is what the app may ask for: {kind: (look, do)}. `look(about)` gives (what the window shows, or a function
+    """`kinds` is what the app may ask for: {kind: (look, do)}. `look(about)` gives (what the modal shows, or a function
     that finds it out when that takes a while and a press needn't do it again, all that it would be done with), and `do(that, act, words, stop, thing)` does it, with a Thing or None. `act` is the button's, `stop` is an event for somebody who doesn't want
-    to wait any longer. It may take minutes, and returns what the window shows next, or None to close it."""
+    to wait any longer. It may take minutes, and returns what the modal shows next, or None to close it."""
 
-    def __init__(self, kinds, now=None, write=None):
-        """`now` is what the app may have done or told without a window, {kind: do(about)}: nothing in it makes anything public."""
+    def __init__(self, kinds, write=None, now=None):
+        """`now` is what the app may have done or told without the modal, {kind: do(about)}: nothing in it makes anything public."""
         self.kinds, self.now, self.write = kinds, now or {}, write or _write
         self.asked = {}
         self.tickets, self.running, self.lock = {}, {}, threading.Lock()

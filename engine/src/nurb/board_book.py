@@ -22,6 +22,9 @@ nurb doesn't know is left out of a record and never guessed. A record is flat, w
     only_in        the chip's pins that can switch nothing and have no resistor inside, so a button there needs one of its own
     motor_ok       the chip's pins a motor's driver may hang on. A list of what is allowed: a pin nobody has read about isn't in it
     watchdog       the mode there is, "RAISE", "RESET" or "both". Without one, `modules` has no watchdog either
+    held_down      its chip holds each pin at 0 V as it starts and CircuitPython doesn't change that, so a driver on the board itself stays off
+    presses        the pins of buttons that are on the board for programs, where its own names don't say so
+    on_it          the pins of what else is on it for programs, like a buzzer
     held_low       the pins that a resistor on the board holds at 0 V
     also           the boards that a design for this one runs on too
     modules        what its CircuitPython has built in, beside the language's own
@@ -74,6 +77,7 @@ CHIPS = {  # `measures` is from each chip's data sheet
         "watchdog": "RESET",  # it has no other mode, and stopping the program switches it off
         "dog_most": 8,  # seconds
         "pages": 1, "adds": True,  # where nothing was written since the page was erased, it writes without erasing
+        "held_down": True,
         "loses": True,  # its loader gives no copy of the program that is on it
         "motor_ok": _LEGS,  # each is pulled down in a reset, by its data sheet
         **_BOOT,
@@ -87,7 +91,7 @@ CHIPS = {  # `measures` is from each chip's data sheet
         "measures": _FOUR,
         "sketch": ((0x2E8A, 0x0009),),
         "loader": ((0x2E8A, 0x000F),), "loader_id": "RP2350", "label": "RP2350", "by_id": "RPI_RP2350", "bytes": _ROOM,
-        "watchdog": "RESET", "dog_most": 8, "pages": 1, "adds": True, "loses": True, "sticks": True, "motor_ok": _LEGS,
+        "watchdog": "RESET", "dog_most": 8, "pages": 1, "adds": True, "loses": True, "sticks": True, "held_down": True, "motor_ok": _LEGS,
         **_BOOT,
     },
     # The small one of many Feathers, Trinkets and XIAOs. By its data sheet its pins do nothing after a reset. It has no watchdog in CircuitPython.
@@ -146,6 +150,7 @@ MORE = {
     "raspberry_pi_pico_w": _WHITE_BUTTON,
     "raspberry_pi_pico2": {"also": ("raspberry_pi_pico2_w",), **_WHITE_BUTTON},
     "raspberry_pi_pico2_w": _WHITE_BUTTON,
+    "cytron_motion_2350_pro": {"presses": ("GP20", "GP21"), "on_it": ("GP22", "GP23")},
 }
 _FILE = "https://downloads.circuitpython.org/bin/{0}/en_US/adafruit-circuitpython-{0}-en_US-{1}.{2}"
 TRIED = ("clue_nrf52840_express", "raspberry_pi_pico", "raspberry_pi_pico_w", "raspberry_pi_pico2", "raspberry_pi_pico2_w")
@@ -233,10 +238,14 @@ def by_line(kind):
     return known.get("install") == "esp" and known["carry"] == "serial" and "python" in known
 
 
+# What people call a board that its own name doesn't say.
+ALSO = {"sunton_esp32_2432S028": "2432S028R ESP32-2432S028R cheap yellow display CYD 2.8 inch touch screen"}
+
+
 def find(asked_for):
     """[id] of up to five boards that somebody can mean by these words, the likeliest first: by name, maker and id. A word few boards have says the most."""
     asked, rank = words(asked_for), []
-    every = [(kind, words(known["name"]), words(f"{known['name']} {known['maker'] or ''} {kind}")) for kind, known in BOARDS.items()]
+    every = [(kind, words(known["name"]), words(f"{known['name']} {known['maker'] or ''} {kind} {ALSO.get(kind, '')}")) for kind, known in BOARDS.items()]
     says = {}
     for word in asked:
         fits = [kind for kind, _, its in every if any(one == word or len(word) > 3 and one.startswith(word) for one in its)]

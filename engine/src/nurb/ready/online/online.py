@@ -34,6 +34,9 @@ _waiting, _sent = [], {}            # sentences that wait, as [number, since whe
 _well, _beat = None, 0              # when the sensors were fine, and when to say so next
 _kept = {}                          # what was fetched, by its address: [when, what, when to ask again]
 _set = False                        # the board knows the time
+_calm = nurb_list is not None and not nurb_list.MOVES   # nothing in the design moves or gets hot
+if nurb_list is not None and nurb_list.LIST is None:    # and it sends no messages
+    nurb_list = None
 
 
 def _now():
@@ -83,9 +86,9 @@ def _join():
     return False
 
 
-def _find(pool, host):
-    """Looks up where this is, which the board then remembers. When a router has no internet, that can take 14 seconds, and
-    nothing can feed the watchdog meanwhile. It always comes to an end, so the watchdog stands still for it."""
+def _unwatched(do, *what):
+    """Does something that nobody can feed the watchdog in, and that always comes to an end by itself. The watchdog stands
+    still for it. A Pico's can't wait longer than 8 seconds."""
     dog = mode = None
     try:
         dog = microcontroller.watchdog
@@ -94,7 +97,7 @@ def _find(pool, host):
     except Exception:               # it has none, or one that can't be stopped
         pass
     try:
-        pool.getaddrinfo(host, 443)
+        return do(*what)
     finally:
         if mode is not None:
             dog.mode = mode
@@ -115,16 +118,21 @@ def _set_clock(date):
 
 def _ask(host, path, body=None, most=0):
     """(the number of the answer, what stands over it, up to `most` bytes of it), or None."""
-    line, got, ends = None, b"", _now() + LONG
+    line, got = None, b""
     try:
         pool = socketpool.SocketPool(wifi.radio)
-        _find(pool, host)
+        _unwatched(pool.getaddrinfo, host, 443)     # a router without internet takes 14 seconds to say so
         line = pool.socket()
-        line.settimeout(3)          # it takes several waits to get through, and a Pico's watchdog bites after 8 seconds
+        # It takes several waits to get through. Where something moves, the watchdog stays on, so each is a short one.
+        line.settimeout(10 if _calm else 3)
         line = ssl.create_default_context().wrap_socket(line, server_hostname=host)
-        line.connect((host, 443))   # it checks here that this is really the one
+        if _calm:                   # it checks here that this is really the one
+            _unwatched(line.connect, (host, 443))
+        else:
+            line.connect((host, 443))
         line.settimeout(WAIT)
         _feed()
+        ends = _now() + LONG
         # The older way of asking: the answer comes in one piece, and the line is closed after it.
         text = ("GET " if body is None else "POST ") + path + " HTTP/1.0\r\nHost: " + host + "\r\nConnection: close\r\n"
         if body is not None:
@@ -212,7 +220,7 @@ def step():
     while _waiting and _now() - _waiting[0][1] > HOUR:  # nobody needs it any more
         _waiting.pop(0)
     if nurb_list is None:
-        if _join():
+        if _join() and _shown != "no_answer":   # an address that doesn't answer says so until it does
             _show("yes")
     elif _now() >= _again[1] and (_waiting or _well is not None and _now() - _well < LATELY and _now() >= _beat) and _join():
         _send()
@@ -252,6 +260,8 @@ def get(address, every=1800, most=4000):
     if now < kept[2] or not address.startswith("https://") or not _join():
         return kept[1]
     host, path = (address[8:] + "/").split("/", 1)
+    # A town can have a space or an accent in it, and an address can't.
+    path = "".join([chr(b) if 32 < b < 127 else "%%%02X" % b for b in path.encode()])
     came = _ask(host, "/" + path[:-1], most=most)
     if came is None:                # only this address waits, and never what goes to the phone
         kept[2] = _now() + 300000

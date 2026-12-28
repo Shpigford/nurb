@@ -17,6 +17,8 @@ on:
       - "engine/src/nurb/board_serial.py"
       - "engine/src/nurb/board_drivers.py"
       - "engine/src/nurb/board_book.py"
+      - "engine/src/nurb/board_arduino.py"
+      - "engine/src/nurb/board_tools.py"
       - "engine/src/nurb/board_data/**"
       - "engine/tests/on_a_board.py"
       - "engine/tests/test_board_serial.py"
@@ -24,11 +26,13 @@ on:
       - "engine/tests/test_plants_in_circuitpython.py"
       - "engine/tests/parts_on_a_board.py"
       - "engine/tests/test_ready_parts.py"
+      - "engine/tests/test_board_arduino.py"
+      - "engine/tests/arduino/**"
       - "engine/tests/online_on_a_board.py"
       - "engine/tests/test_ready_online.py"
       - ".github/workflows/boards.yml"
   pull_request:
-    types: [opened, reopened, synchronize, closed]
+    types: [opened, reopened, synchronize, labeled, closed]
     paths: *paths
   workflow_dispatch:
 
@@ -89,3 +93,27 @@ jobs:
         env:
           PYTHONUTF8: "1"
           NURB_CIRCUITPYTHON: ${{ github.workspace }}/circuitpython-bin/micropython
+
+  # Programs for an Uno, built with Arduino's own files and held against what Arduino's own tools make. About 50 MB each time.
+  arduino:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps: &arduino
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --locked --all-extras --dev
+        working-directory: engine
+      - run: uv run pytest -q tests/test_board_arduino.py
+        working-directory: engine
+        env:
+          PYTHONUTF8: "1"
+          NURB_ARDUINO: fetch
+
+  arduino-windows:
+    if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps: *arduino

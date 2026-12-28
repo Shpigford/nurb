@@ -88,15 +88,25 @@ print('{word}', said)
 """
 
 
-def private(name, password, thing=None):
-    """What `nurb_private.py` holds for a Wi-Fi, and for a thing that sends messages (a `private_line.Thing`). Raises ValueError with a sentence for words that no Wi-Fi has."""
+def private(name, password, thing=None, own=()):
+    """What `nurb_private.py` holds for a Wi-Fi, for a thing that sends messages (a `private_line.Thing`), and the words of the design's own, as [(name, word)]. Raises ValueError with a sentence for words that no Wi-Fi has."""
     if not 0 < len(name.encode()) <= LONGEST[0]:
         raise ValueError("A Wi-Fi name has up to 32 letters.")
     if password and not (8 <= len(password.encode()) <= LONGEST[1] or re.fullmatch(r"[0-9a-fA-F]{64}", password)):
         raise ValueError("A Wi-Fi password has 8 to 63 letters.")
     if any(ord(c) < 32 for c in name + password):
         raise ValueError("There is a character in it that can't be typed.")
-    return "".join(f"{key} = {json.dumps(word, ensure_ascii=False)}\n" for key, word in (("WIFI_NAME", name), ("WIFI_PASSWORD", password), *((("THING_KEY", thing.key), ("THING_ROOM", thing.room)) if thing else ()))).encode()
+    for _, word in own:
+        if wrong := fault(word):
+            raise ValueError(wrong)
+    return "".join(f"{key} = {json.dumps(word, ensure_ascii=False)}\n" for key, word in (("WIFI_NAME", name), ("WIFI_PASSWORD", password), *((("THING_KEY", thing.key), ("THING_ROOM", thing.room)) if thing else ()), *own)).encode()
+
+
+def fault(word):
+    """Why somebody can't have typed this for a word of a design's own, or None."""
+    if not word.strip() or len(word) > 200:
+        return "This needs 1 to 200 letters."
+    return None if word.isprintable() else "There is a character in it that can't be typed."
 
 
 def renamed(words, name):
@@ -119,11 +129,11 @@ def hear(wire, seconds=12):
     return [name for _, name in sorted(found) if name.isprintable()]
 
 
-def sentences(which, tells):
+def sentences(which, tells, moves=True):
     """{name: content} of the file that comes with a program and says which list of sentences it speaks from, and the states that
     have one: `tells` is what `circuit.told` says of the program. It is no secret, and it is with the
     program and not with the password, so that new sentences reach a board whose password stays."""
-    return {f"{going_online.LIST}.py": going_online.list_py(which, tells).encode()}
+    return {f"{going_online.LIST}.py": going_online.list_py(which, tells, moves).encode()}
 
 
 # Any answer of nurb.app's will do for a thing without messages. One with messages has to be known there.
