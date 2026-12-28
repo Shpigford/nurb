@@ -8,6 +8,7 @@ import Readings from "./Readings"
 import { MotorButton, SilentButton, useMotor } from "./TryMotor"
 import WiringPicture, { sized } from "./WiringPicture"
 import { heldAt, TURN, useServo } from "./useServo"
+import { askAbout, stepsOf, useWay } from "./useWay"
 import { useWireCheck } from "./useWireCheck"
 
 /** One picture, which says that it is being drawn until it is. A page of twenty parts takes a few seconds. */
@@ -50,13 +51,15 @@ function load(src: string): { came: Promise<void>; stop: () => void } {
 const doneLine = (count: number) => (count > 1 ? `All ${count} steps done` : count ? "1 step done" : "Done")
 
 /** The steps for putting a part together, one at a time over the stage: the PDF's own pages. */
-export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, onFault, own, className }: {
+export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, onFault, onAsk, own, className }: {
   steps: ShownStep[]
   at: number
   projectId: string
   onStep: (at: number) => void
   /** Somebody heard nothing from a motor: these wires may be loose. */
   onFault?: (wires: number[]) => void
+  /** Writes a message in the chat for the person to send. */
+  onAsk?: (text: string) => void
   /** Works the steps out again, and gives new `steps`. */
   onRetry: () => void
   /** What a step shows under its title and its button at the right, in place of pictures and Next. */
@@ -98,10 +101,14 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   useEffect(() => void (strayed && motorHere.again()), [strayed])
   const trying = !strayed && (checking?.here || motorHere?.phase === "asked") ? motorHere : null
   const line = trying?.line ?? checking?.line
-  const shut = !!checking && !checking.done && !checking.skip
-  const go = (by: number) => {
-    const to = at + by
-    if (by > 0 && shut) return
+  const shut = !!checking && !checking.done
+  // A test that comes to nothing never keeps somebody here: they look at the wires again, ask, or go on where that can't do harm.
+  const stuck = !!checking && !trying?.wires && trying?.phase !== "asked" && (checking.stuck || !!trying?.refused)
+  const way = useWay(steps, at)
+  const wired = step.check?.part && stepsOf(steps, step.check.part, at).length ? step.check.part : null
+  const go = (by: number, anyway = false) => {
+    const to = (by > 0 ? way.next : way.back) ?? at + by
+    if (by > 0 && shut && !anyway) return
     setOnward(by > 0)
     if (to >= 0 && to < steps.length) onStep(to)
   }
@@ -152,7 +159,9 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   const numbered = /^\d+$/.test(step.heading)
   const closing = step.closing
   const last = at >= steps.length - 1
-  const several = step.pictures.length > 1
+  // A check has a picture for each state, and shows the one the board is in.
+  const shown = step.check ? step.pictures.slice(checking?.look ?? 0).slice(0, 1) : step.pictures
+  const several = shown.length > 1
   const mine = own?.(step, () => go(1), next, step.pictures[0] && <Picture key={`${version.current.n}:${step.pictures[0].url}`} src={picture(step.pictures[0].url)} alt={step.text} failed={failed} onError={onLost} />)
   return (
     <section
@@ -174,6 +183,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           </p>
         )}
         {step.more ? <p className="-mt-2.5 text-[13px] leading-[18px] text-pretty text-ink-soft">{step.more}</p> : null}
+        {way.on ? <p role="note" className="-mt-2 text-[14px] leading-5 font-semibold text-pretty text-ink">Take the USB cable out before you touch a wire or a plug.</p> : null}
         {step.use ? (
           <p className="-mt-2 text-[14px] leading-5 text-ink">
             <span className="text-muted">Use</span>&ensp;{step.use}
@@ -244,7 +254,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           </ul>
         ) : (
         <div className={clsx("grid min-h-[200px] flex-1 gap-4", several && "grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))]")}>
-          {step.pictures.map(({ url, label }) => (
+          {shown.map(({ url, label }) => (
             // New steps can have new pictures at the same address.
             <figure key={`${version.current.n}:${url}`} className="flex min-h-[150px] min-w-0 flex-col items-center gap-1">
               <div className="relative min-h-0 w-full flex-1">
@@ -272,6 +282,22 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
               <p className="text-[20px] leading-7 font-semibold text-balance text-ink">{line![0]}</p>
               <p className="text-[13px] leading-[18px] text-balance text-ink-soft">{line![1]}</p>
             </div>
+            {step.turn || step.check?.test !== "unplug" ? (
+              // Its room is kept, so nothing moves when they come.
+              <div className="flex min-h-9 flex-wrap items-center justify-center gap-2">
+                {stuck ? (
+                  <>
+                    {wired ? <Button size="md" onClick={() => {
+                      const first = way.start(wired)
+                      setOnward(false)
+                      if (first !== null) onStep(first)
+                    }}>{step.check!.wires?.length ? "Show me the wires" : "Show me how it goes on"}</Button> : null}
+                    {onAsk ? <Button size="md" icon="chat" title="Writes the request in the chat for you to send" onClick={() => onAsk(askAbout(step, line!, checking.readings))}>Ask in the chat</Button> : null}
+                    {step.check?.harmless ? <Button variant="ghost" size="md" onClick={() => go(1, true)}>Go on without it</Button> : null}
+                  </>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : null}
         {letGo ? (
@@ -293,12 +319,8 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           <MotorButton ref={next} trying={trying} motor={motor} onHums={() => onStep(at + 1)} />
         ) : checking?.update ? (
           <Button ref={next} variant="accent" size="md" onClick={checking.update}>Update the board</Button>
-        ) : checking?.fault ? (
-          <Button variant="ink" size="md" onClick={() => onStep(Math.max(0, steps.findIndex((s) => s.wire !== undefined && step.check?.wires?.includes(s.wire))))}>Show me the wires</Button>
-        ) : checking?.skip ? (
-          <Button size="md" onClick={() => go(1)}>Go on without it</Button>
         ) : (
-        <Button ref={next} disabled={shut} variant={closing ? "outline" : "ink"} size="md" className={closing ? "px-[18px]! text-ink!" : "min-w-20"} onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : "Next"}</Button>
+        <Button ref={next} disabled={shut} variant={closing ? "outline" : "ink"} size="md" className={closing ? "px-[18px]! text-ink!" : "min-w-20"} onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : way.last ? "Test it again" : "Next"}</Button>
         )}
       </footer>
     </section>

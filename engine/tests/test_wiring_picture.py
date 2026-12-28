@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from nurb import board_bench, board_story, circuit, db, electronics, engine_run, inside, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
+from nurb import board_bench, board_story, circuit, db, electronics, engine_run, inside, instructions, part_face, raster, step_tools, wiring_case, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box, wide
 from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map, Place
@@ -598,6 +598,91 @@ def test_the_hole_that_stays_empty_is_dark_and_the_other_has_its_wire():
     assert red > 150 and green < 120  # the red wire
 
 
+def screwed():
+    """One wire for every screw of the board a Pico sits on, on both of its sides."""
+    from nurb import known_parts
+
+    board = known_parts.known("screws")
+    pins = [p for p in board.record["pins"] if p.endswith(" screw")]
+    return table({"screws": board, "far": component("Box of wires", {f"w{n}": io(3.3) for n in range(len(pins))}, SAID)}, [f"far.w{n} screws.{p.replace(' ', '-')} red" for n, p in enumerate(pins)], " ")
+
+
+def covered(map_, wire, head):
+    """How much of the place where this wire ends its own color covers in the close-up, from 0 to 1."""
+    called, pin = wire.head if head else wire.tail
+    place = map_.places[called]
+    kind, (ox, oy), (high, turn) = place.kind(pin), place.leaves(pin), wiring_picture._seen(place, pin)
+    view = View(100 / wiring_picture.ACROSS[kind], (*wiring_picture._spot(map_, wire, head), place.height(pin) if high < 90 else 0), (100, 100), high, turn - place.turn)
+    seen = []
+    for now in ([wire], []):
+        scene, c = Scene(map_, wire.n, False), Canvas(200, 200)
+        scene.now = now
+        scene.draw(c, view, "#ffffff")
+        seen.append(c.pixels(1)[..., :3].astype(int))
+    far = -1.2 if view.flat and kind in ("clamp", "terminal") else 1.5 if kind == "socket" else 0  # a hole seen from above lies in the edge, and a plug hides its socket
+    x, y = place.pin(pin)
+    if kind == "screw":  # the copper lies round it, beside its head
+        (x, y), far = place.tip(pin), -3.6
+    x, y = (int(v) for v in view.at(x + ox * far, y + oy * far, place.height(pin)))
+    r = max(2, int(0.6 * view.scale))
+    return float((np.abs(seen[0] - seen[1]).max(axis=2) > 25)[y - r:y + r + 1, x - r:x + r + 1].mean())
+
+
+@pytest.mark.parametrize("name", ["screws", "terminals", "plant", "pico", "robot", "busy", "hallway_light", "noon_feeder", "freezer_alarm"])
+def test_a_wire_that_was_just_put_in_is_seen_where_it_ends(name):
+    folder = {"hallway_light": "wide", "noon_feeder": "bowl", "freezer_alarm": "magnet"}.get(name)
+    map_ = laid(name) if name in DESIGNS else Map({"screws": screwed, "terminals": terminals}[name]() if folder is None else small_cables(name, folder)[1])
+    for wire in itertools.chain(*map_.wires.values()):
+        for head in (True, False):
+            called, pin = wire.head if head else wire.tail
+            if head or map_.places[called].kind(pin) in ("clamp", "terminal", "screw", "post", "hole"):
+                assert covered(map_, wire, head) > 0.5, (wire.n, called, pin)
+
+
+def test_a_block_whose_holes_are_seen_stands_in_front_of_the_pins_behind_it():
+    """The screws of the screw board, on both of its sides, right where the close-up shows them."""
+    map_ = Map(screwed())
+    place = map_.places["screws"]
+    for pin in ("GP2 screw", "GP20 screw"):
+        block = next(i for i in place.face.items if i.mouths and pin in i.pins)
+        view = View(9, (*place.pin(pin), 3), (150, 150), *wiring_picture._seen(place, pin))
+        c = Canvas(300, 300)
+        scene = Scene(map_, 0, False)
+        scene.draw(c, view, "#ffffff")
+        (x, y), (ox, oy) = place.pin(pin), place.leaves(pin)
+        xs = [q[0] for q in block.points]
+        wide_ = max(xs) - min(xs)
+        a, b = view.at(x - ox * wide_ * 0.62, y - oy * wide_ * 0.62 + 1.2, place.base + block.high)
+        red, green, blue = c.pixels(1)[int(b), int(a)][:3].astype(int)
+        assert max(red, green, blue) > 120, (pin, red, green, blue)  # a screw in its green block, and never the black strip
+
+
+def test_the_loose_end_is_circled_where_it_goes_in_and_never_at_its_part():
+    map_ = Map(plugged())
+    for n in (2, 3, 4):
+        wire = map_.wires[n][0]
+        there, here = wiring_picture.circled(map_, wire)
+        assert wiring_words.captions(map_, n)[1].startswith("The loose end") and here == there == map_.places["brain"].pin(wire.head[1])
+    # A wire that is fixed at both ends has two places.
+    map_ = Map(terminals())
+    there, here = wiring_picture.circled(map_, map_.wires[1][0])
+    assert math.dist(there, here) > 10
+
+
+def test_a_plug_lies_apart_until_its_step_comes():
+    made = plugged()
+    made["joins"] = [*made["joins"][1:], made["joins"][0]]  # the single wires first, and then the plug
+    map_ = Map(made)
+    assert map_.docked == {4: ("cable", "sensor")}
+    gap = lambda m: math.dist(m.places["cable"].pin("red plug"), m.places["sensor"].pin("red"))  # noqa: E731
+    for n in (1, 2, 3):
+        seen = wiring_picture.unplugged(map_, n)
+        assert gap(seen) > 7 and gap(map_) < 1.5
+        wire, own = seen.wires[n][0], map_.wires[n][0]
+        assert math.dist(wire.points[0], seen.places["cable"].tip(wire.tail[1])) < 0.1 and wire.points[-1] == own.points[-1]  # the wire goes along
+    assert wiring_picture.unplugged(map_, 4) is map_
+
+
 def test_every_servo_plug_has_the_right_names_beside_its_rows():
     m = laid("robot")
     driver = m.places["driver"]
@@ -631,6 +716,13 @@ def plan(wired):
     return instructions.assembly_plan(found["glb_bytes"], "Thirsty plant", lambda n: n.replace("_", " ").capitalize(), hardware=found["stats"]["hardware"], wired=wired)
 
 
+def test_the_tool_is_the_one_that_fits_the_screw_in_the_picture():
+    flat, socket = "M3 × 10 mm flat-head screw", "M2 × 6 mm socket-head screw"
+    assert step_tools.of([flat]) == ["2 mm hex key"] and step_tools.of([socket]) == ["1.5 mm hex key"]
+    assert step_tools.said(step_tools.of([socket, flat, socket])) == "1.5 mm hex key, 2 mm hex key"
+    assert step_tools.of(["3 x 10 mm countersunk self-tapping screw"], printed={"3 x 10 mm countersunk self-tapping screw"}) == ["Small Phillips screwdriver"]
+
+
 def test_the_table_comes_before_the_case_and_water_before_the_plug():
     steps = [s for s in plan(wiring_steps.of(DESIGNS["plant"]())) if s["heading"].isdigit()]
     assert [s["text"] for s in steps] == [
@@ -651,7 +743,7 @@ def test_the_table_comes_before_the_case_and_water_before_the_plug():
     assert [s["wire"] for s in steps if "wire" in s] == [1, 2, 3, 4, 5, 6, 7]
     assert "No wire may sit under the rim." in steps[16]["more"]
     assert steps[4]["more"].endswith("Now tighten the other two too.") and steps[9]["more"].startswith("Press the tab of the empty hole")
-    assert steps[16]["use"] == "2.5 mm hex key" and steps[2]["use"] == "Small screwdriver"
+    assert steps[16]["use"] == "2.5 mm hex key" and steps[2]["use"] == "Small Phillips screwdriver"
     assert steps[-1]["more"] == "Any USB charger will do." and steps[-2]["more"].startswith("Wipe up any drops first.")
     assert steps[-3]["more"] == "Lift the jar lid for that. Pour in at most 190 ml. If all of it ever ran out, the saucer would still catch it. Is yours smaller than the one in the picture? Then pour in less. That is enough for about three drinks, so look at the glass now and then. The pump must always be under water."
     # Everything that has to be got is still used by one step, and the CLUE goes in only once.
@@ -708,7 +800,7 @@ def test_a_printed_piece_that_only_comes_in_from_the_open_side_is_in_before_the_
     found = built(HERE / "wired" / "covered", "lamp")
     steps = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Lamp", str.capitalize, hardware=[], wired=wiring_steps.of(record(HERE / "wired" / "covered", "lamp")))]
     # The screws go in with what they hold, and the box is taped onto the table it stands on, not hung on the jar it touches.
-    order = [steps.index(text) for text in ("Put the window into the tub.", "Put the button board into the tub. Fasten it with 2 screws.", "Put the small board into the tub.", "Close it with the lid.", "Put the box on your table. Fasten it with double-sided tape.")]
+    order = [steps.index(text) for text in ("Put the window into the tub.", "Put the button board into the tub. Fasten it with 2 screws.", "Put the small board into the tub.", "Close it with the lid.", "Stick the box on your table with double-sided tape.")]
     assert order == sorted(order), steps
 
 
@@ -748,7 +840,7 @@ def test_the_agent_hears_of_it_with_what_is_in_the_way():
 
     def shut(**sizes):
         found = engine_run._build_in_process(HERE / "wired" / "backed", "counter", sizes, defer_render=True)
-        return reach.shut(found["glb_bytes"], [], circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
+        return reach.shut(found["glb_bytes"], [], circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))[0]
 
     [said] = shut(shelf=True)
     assert said["rule"] == "screw_shut" and said["plain"].startswith("No screwdriver gets to") and "small board" in said["plain"] and "in the way" in said["plain"], said
@@ -1069,7 +1161,7 @@ def test_a_magnetic_switch_is_never_pressed_and_nobody_puts_down_a_freezer():
     test = next(s["check"] for s in steps if s.get("check", {}).get("test") == "pressed")
     assert "Plug in USB and hold the magnet beside the door switch." in said and "press" not in str(test["states"]).lower()
     at = said.index("Put the box on the left freezer side.")
-    assert said[at + 1] == "Put the door switch on the left freezer side." and steps[at + 1]["more"].startswith("Its magnet goes on the part that moves")
+    assert said[at + 1] == "Put the door switch on the left freezer side." and said[at + 2] == "Put the magnet on the door edge, right beside the door switch."
 
 
 def test_a_bowl_goes_into_its_cradle_and_the_box_never_hangs_on_it():
@@ -1154,9 +1246,14 @@ def test_a_wire_between_two_things_in_the_box_never_leaves_it():
 def test_it_is_tried_once_before_the_box_closes_and_once_at_the_end():
     found, made = small_cables()
     made = {**made, "programs": made["programs"] or {next(d for d, it in made["devices"].items() if "runs" in it): "glow"}}
-    said = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Hallway light", lambda n: n.replace("_", " "), hardware=[], wired=wiring_steps.of(made))]
+    steps = instructions.assembly_plan(found["glb_bytes"], "Hallway light", lambda n: n.replace("_", " "), hardware=[], wired=wiring_steps.of(made))
+    said = [s["text"] for s in steps]
     at = said.index("Try it before you close the box.")
     assert said[at + 1] == "Unplug USB." and said[at + 2].startswith("Close it") and said[-2] == "Try it.", said
+    # The boards are in the box by then, so the plug is pulled out of the box and not out of a bare board.
+    before, (plugged_in, pulled) = steps[at]["pictures"][0], steps[at + 1]["pictures"]
+    assert nearly(instructions.picture(steps[at], 0, 500, 375), instructions.picture(steps[at + 1], 0, 500, 375)) and before[1] is plugged_in[1] is pulled[1]
+    assert not nearly(instructions.picture(steps[at + 1], 0, 500, 375), instructions.picture(steps[at + 1], 1, 500, 375))
     # A servo has no arm yet, a pump no water, and a door switch isn't at its door.
     for folder, name in (("bowl", "noon_feeder"), ("magnet", "freezer_alarm")):
         found, made = small_cables(name, folder)
@@ -1192,6 +1289,12 @@ def test_what_a_servo_turns_goes_on_its_arm_with_the_servo_in_its_place():
         "Turn the servo to its starting position.", "Lay the swing lid over the shaft of the servo.", "Press the arm with two sides onto the shaft.",
         "Fasten the arm with the smallest screw from the bag of the servo.", "Unplug USB."], said
     assert steps[at]["turn"] == {"device": "servo", "at": 145} and "points to the front" in steps[at + 1]["more"]
+    # From then on the arm and its screw are in every picture, and USB is pulled out of the closed box.
+    from nurb import wiring_arm
+
+    has = lambda shot: {wiring_arm.BLACK, wiring_arm.STEEL} <= {name for name, _ in shot.meshes}  # noqa: E731
+    last = said.index("Plug the USB charger into the Pico.")
+    assert last > at + 4 and all(has(shot) for step in steps[at + 4:last + 2] for shot, *_ in step["pictures"]) and not has(steps[at]["pictures"][0][0])
     # The bowl is under the lid, so it goes in before, and the box is closed by then.
     assert said.index("Put your steel bowl into the cradle.") < at and next(n for n, words in enumerate(said) if words.startswith("Close it")) < at
     assert not any(words.startswith("Put the swing lid") for words in said)

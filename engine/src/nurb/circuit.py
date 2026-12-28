@@ -880,10 +880,11 @@ def of_part(conn, part, stats):
     lost = needed.lost(conn, part, stats, record)
     if (lost or any(f["rule"] in FROM_THE_WHOLE for f in said["findings"])) and is_piece(conn, part):
         lost, said["findings"] = [], [f for f in said["findings"] if f["rule"] not in FROM_THE_WHOLE]
-    shut = reach.looked(conn, part, stats, record) if not any(f["severity"] == FAIL for f in said["findings"]) else []  # Assemble has no steps yet
-    if shut is None:
+    seen = reach.looked(conn, part, stats, record) if not any(f["severity"] == FAIL for f in said["findings"]) else ([], [])  # Assemble has no steps yet
+    if seen is None:
         said["looking"] = True
-    said["findings"] = sorted([*said["findings"], *(shut or ()), *lost], key=lambda one: ORDER[one["severity"]])
+    shut, said["tools"] = seen or ([], [])
+    said["findings"] = sorted([*said["findings"], *shut, *lost], key=lambda one: ORDER[one["severity"]])
     return said
 
 
@@ -908,6 +909,7 @@ WAYS_OUT = {
     "peak": "For one small pump, a motor or the CO2 sensor this is fine as it is, and no reason for a second supply: take a charger of 2.4 A or more, and start it softly, over half a second, with pwmio.",
     "peak_unknown": "known(\"driver\") carries 1500 mA, five times what a motor of 300 mA draws.",
     "screw_shut": "Give the screwdriver a straight way as the box goes together: turn the screw round so its head is on the open side, move it, or let the piece in the way go in later. Then build again.",
+    "place_open": "Draw the real thing it goes on where it stands, in a few plain shapes with the name the person uses, so that Assemble can say and show it: obstacle(add_color(jar, \"#9cc3dc\", clear=True), \"Your cookie jar\"). The tape is between the two and touches both. The magnet of a door switch is a shown thing too, obstacle(..., \"Magnet of the door switch\"), on the part that moves. Ask the person when you don't know what it goes on. Then build again.",
     "board_loose": "Give it a seat in the printed piece: a post under each corner with a screw, slots its edges slide into, or four pins, and then something of the lid that reaches down to it, a millimeter away. Tape counts when it is drawn between the two. Then build again.",
     "list_lost": "Put it into the design, so that it has a step and stays on the list: made(Pos(...) * Cylinder(5, 3), \"bought\", \"Round magnet, 10 x 3 mm\") where it sits. Only when it really isn't needed: left_out(\"its name on the list\", \"the reason, for the person\") in the assembly, and say so in your last message too.",
     "other_board": "Take a Pico, or a CLUE if they have one: known(\"pico\") or known(\"clue\").",

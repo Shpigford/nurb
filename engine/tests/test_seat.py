@@ -5,6 +5,7 @@ import pathlib
 
 import manifold3d
 import numpy as np
+import pytest
 import trimesh
 
 from nurb import circuit, engine_run, instructions, reach, seat, wiring_steps
@@ -48,6 +49,22 @@ def test_what_holds_a_board_is_measured():
     found = seat.held(edge, rails, [rails, block(80, 80, 2, (0, 0, 22))], UP)
     assert (found["how"], found["many"], found["loose"]) == ("slots", 2, False)
     assert seat.words(found, False, None, False) == "It slides into the two slots."
+
+
+def test_what_goes_on_first_is_what_holds_it():
+    """A servo's lid and the arm over it stop it at the same height, and the lid is on long before the arm."""
+    over = block(20, 60, 2, (0, 0, 6))
+    assert [seat.held(BOARD, WALLS, others, UP)["by"] for others in ([NEAR, over, WALLS], [over, NEAR, WALLS], [LID, over, WALLS])] == [0, 0, 1]
+
+
+def test_which_way_the_lights_face():
+    """For somebody who looks into the open back of a box that hangs on a wall, and into one that lies on the table."""
+    back, down = np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, -1.0])
+    assert seat.facing(down, back) == "The side with the lights faces down, as in the picture."
+    assert seat.facing(-back, back) == "The side with the lights faces into the box, away from you."
+    assert seat.facing(np.array([-1.0, 0, 0]), back) == "The side with the lights faces right, as in the picture.", "from behind, left and right change places"
+    assert seat.facing(UP, UP) == "The side with the lights faces out of the box, towards you."
+    assert seat.facing(np.array([0.7, 0, 0.7]), UP) == "", "at a slant, the picture says it"
 
 
 def test_a_board_that_can_fall_out_or_slide_about_is_loose():
@@ -111,8 +128,71 @@ def test_each_step_into_a_box_shows_the_spot_and_the_thing_in_it():
 
 def test_the_agent_hears_of_a_board_that_nothing_holds():
     found, record = built("street_light", "street")
-    loose = [one for one in reach.shut(found["glb_bytes"], [], record) if one["rule"] == "board_loose"]
+    loose = [one for one in reach.shut(found["glb_bytes"], [], record)[0] if one["rule"] == "board_loose"]
     assert [one["plain"] for one in loose] == ["Nothing holds the Pico in the tub: it can slide about or fall out."]
     assert "board_loose" in circuit.WAYS_OUT
     found, record = built("freezer_alarm", "magnet")
-    assert not [one for one in reach.shut(found["glb_bytes"], found["stats"].get("hardware") or [], record) if one["rule"] == "board_loose"]
+    assert not [one for one in reach.shut(found["glb_bytes"], found["stats"].get("hardware") or [], record)[0] if one["rule"] == "board_loose"]
+
+
+def jar(folder="jar", name="cookie_jar_alarm", **values):
+    found = engine_run._build_in_process(WIRED / folder, name, values, defer_render=True)
+    assert found["error"] is None, found["error"]
+    record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    plan = instructions.assembly_plan(found["glb_bytes"], "Cookie jar alarm", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))
+    return plan, [one["plain"] for one in reach.shut(found["glb_bytes"], [], record)[0] if one["rule"] == "place_open"]
+
+
+def test_what_sticks_to_somebody_s_own_jar_says_so_and_shows_it():
+    """The jar is only shown and nobody buys it, but the box, the switch and its magnet end on it, and so does the last picture."""
+    plan, open_ = jar()
+    said = [step["text"] for step in plan]
+    at = said.index("Stick the box on your glass jar with removable foam mounting tape.")
+    assert said[at + 1:at + 3] == ["Stick the door switch on your glass jar with removable foam mounting tape.", "Stick the magnet on your wooden lid, right above the door switch, with removable foam mounting tape."]
+    assert said[at + 3] == "Plug the USB charger into the Pico." and open_ == []
+    assert not any("tape" in text for text in said[:at]), "the tape waits until the box gets there"
+    assert all(len(step["pictures"]) == 2 for step in plan[at:at + 3]), "the tape on its back, and then where it goes"
+    blue = lambda step: (np.abs(instructions.picture(step, 0, 300, 300)[..., :3].astype(int) - (0x8A, 0xAC, 0xC4)).max(axis=2) < 25).sum()  # noqa: E731
+    assert blue(plan[-1]) > 2000, "the jar is in the last picture"
+
+
+def test_the_agent_hears_of_tape_and_a_magnet_that_go_nowhere():
+    plan, open_ = jar(shown=False)
+    assert open_ == ["The design doesn't show what the magnet of the door switch is stuck to.", "The design doesn't show what the box is stuck to.", "The design doesn't show what the door switch is stuck to."]
+    assert "place_open" in circuit.WAYS_OUT
+    assert any("The design doesn’t show what it goes on." in (step.get("more") or "") for step in plan)
+
+
+@pytest.mark.parametrize("bought", [False, True])
+def test_a_switch_on_the_box_and_a_magnet_on_a_tab_of_the_lid(bought):
+    """The same jar as another agent drew it: a printed tab a hair over the box carries the magnet, which can be a bought thing too."""
+    plan, open_ = jar("tab", bought=bought)
+    said = [step["text"] for step in plan]
+    at = said.index("Stick the box on the cookie jar with lid with double-sided mounting tape.")
+    assert said[at + 1:at + 4] == [
+        "Stick the door switch on the box with double-sided mounting tape.", "Stick the lid tab on the wooden lid with double-sided mounting tape.",
+        "Stick the magnet on the lid tab, right beside the door switch, with double-sided mounting tape.",
+    ]
+    assert not any("tab" in text for text in said[:at]) and open_ == []
+    name = "Magnet included with door contact" if bought else "Magnet that came with the door switch"
+    assert name in plan[at + 3]["uses"] and name in [row["name"] for row in plan[0]["needs"]["things"]], "it is on the list, so a step has it"
+
+
+def test_a_jar_that_stands_on_the_foot_of_the_box():
+    """And as a third one drew it: the box stands on the table, the jar on the box, and only the magnet is taped, to the lid."""
+    plan, open_ = jar("foot", name="cookie_guard_on_jar")
+    said = [step["text"] for step in plan]
+    at = said.index("Put the box on your table.")
+    assert said[at + 1:at + 4] == ["Stand your cookie jar on the guard base.", "Stick the magnet on the wooden lid, right beside the door switch, with double-sided tape.", "Plug the USB charger into the Pico."]
+    assert open_ == [] and not any("the its" in text for text in said)
+
+
+def test_a_jar_stands_on_the_tray_and_the_tray_waits_for_what_is_under_it():
+    """The tray of a scale touched the jar and passed for a clip that holds the box to it: it came before the spacer under it, and the jar before its screws."""
+    found, record = built("scale_tray", "scale")
+    plan = instructions.assembly_plan(found["glb_bytes"], "scale_tray", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))
+    said = [step["text"] for step in plan]
+    at = lambda start: next(n for n, text in enumerate(said) if text.startswith(start))  # noqa: E731
+    order = [at("Put the box on your table"), at("Add the spacer"), at("Add the tray. Fasten it with 2"), at("Stand your cookie jar on the tray")]
+    assert order == sorted(order) and not any("to the box" in text or "Hang the box" in text for text in said), said
+    assert not [one for one in reach.shut(found["glb_bytes"], [], record)[0] if one["rule"] == "screw_shut"]

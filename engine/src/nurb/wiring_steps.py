@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import board_bench, board_finding, wiring_case, wiring_words
+from . import board_bench, board_finding, step_tools, wiring_case, wiring_words
 from .circuit import _jumper
 from .part_face import short, wire_colors
 from .wiring_case import _span
@@ -118,6 +118,7 @@ class Table:
         self.pours = {}
         self.power = None  # how the power gets into the closed box, from the same place
         self.lies, self.faces = [], {}  # the wires in the box, each a `Lies`, and the painted faces, once the case is worked out
+        self.nowhere = []  # what sticks to something, and the design doesn't show to what
         self.rim = 0.0  # how high the glass is that the pump lies in
         self.know = None  # the step before the first plug-in, while nothing has been plugged in
         self.lifts = None  # (what has to come off again for the water, the glass it is on), once the case is worked out
@@ -167,17 +168,14 @@ class Table:
                 count[name] = count.get(name, 0) + 1
         return list(count.items())
 
-    def tools(self):
-        """What has to lie ready for the wires, for the list."""
-        arm = ["Small screwdriver"] if any("arm" in device for device in self.record["devices"].values()) else []
-        return list(dict.fromkeys([*(step["use"] for n in self.map.wires if "use" in (step := self._join(n))), *arm]))
-
     def _join(self, n):
-        turned = any({self.map.places[d].kind(p) for d, p in (w.tail, w.head)} & {"terminal", "screw"} for w in self.map.wires.get(n, ()))
-        return {**({"use": "Small screwdriver"} if turned else {}), "text": wiring_words.title(self.map, n), "more": " ".join(filter(None, [wiring_words.held(self.map, n), wiring_words.sentence(self.map, n)])), "pictures": [(Drawn(self, n), None, "")], "wire": n, **({"draws": True} if len(self.map.wires.get(n, ())) == 1 else {}),
+        under = {self.map.places[d].face.ends[p] for w in self.map.wires.get(n, ()) for d, p in (w.tail, w.head) if self.map.places[d].kind(p) in ("terminal", "screw")}
+        uses = [name for name, _, things in wiring_words.brought(self.map) if set(things) & set(self.map.stacked.get(n, ()))]
+        tools = [step_tools.FLAT] * bool(under - {"edge"}) + [step_tools.PHILLIPS] * ("edge" in under or any(name.startswith("Screw") for name in uses))  # the big holes of a CLUE take a Phillips screw
+        return {**({"tools": tools} if tools else {}), "text": wiring_words.title(self.map, n), "more": " ".join(filter(None, [wiring_words.held(self.map, n), wiring_words.sentence(self.map, n)])), "pictures": [(Drawn(self, n), None, "")], "wire": n, **({"draws": True} if len(self.map.wires.get(n, ())) == 1 else {}),
                 "says": " ".join(f"{words}." for words in wiring_words.captions(self.map, n) if words),
                 # What sits on what with screws uses the ones from its package.
-                **({"uses": uses} if (uses := [name for name, _, things in wiring_words.brought(self.map) if set(things) & set(self.map.stacked.get(n, ()))]) else {})}
+                **({"uses": uses} if uses else {})}
 
     def before(self, leaves):
         """The steps on the table, as dicts. Cables from outside, like a USB charger's, wait until the end."""
@@ -300,7 +298,10 @@ class Table:
         pictures = [(Checked(self, n, it["test"] if wet else "plain", state, small, magnet), None, "") for state in states]
         return {"text": said["text"], "more": said["more"] + self._which(), "pictures": pictures, "printed": pictures[-1:],
                 "on_paper": f"Plug the {wiring_words.thing(self.map, it['device'])} into your computer and open this step in nurb: it tells you what to do, and when it is right.",
-                "check": {"test": it["test"], "wire": test, "states": said["states"], "looks": states, **{k: said[k] for k in ("wet", "run", "wires") if said.get(k)}}}
+                "check": {"test": it["test"], "wire": test, "states": said["states"], "looks": states, **{k: said[k] for k in ("wet", "run", "wires") if said.get(k)},
+                          # Where to look when nothing comes: the steps that put it in.
+                          "part": [k for k in board_bench.joins_of(self.record, thing) if k not in self.map.cords],
+                          **({"harmless": True} if it["test"] != "nudge" and not board_bench.drives(self.record) else {})}}
 
     def _unplug(self, last, n):
         said = wiring_words.unplug(self.map, n)

@@ -62,6 +62,7 @@ export default function TryIt({ desk, circuit, tries, picture, onFault, onAsk }:
             <ol aria-label={`What the ${name} says`} className="flex flex-col items-center gap-0.5">
               {heard.map(({ state, line }, n) => <li key={`${n}${state}`} className={n === heard.length - 1 ? "text-[14px] leading-5 font-semibold text-ink" : "text-[13px] leading-[18px] text-muted"}>{line}</li>)}
             </ol>
+            {board?.clock ? <p className="text-[13px] leading-[18px] text-ink-soft">{(board.clock_off ?? 0) <= 2 ? `Its clock says ${board.clock}. That’s right.` : `Its clock says ${board.clock}, and that’s wrong. Put the code on again, and it’s right.`}</p> : null}
             {works ? <p className="text-[13px] leading-[18px] text-ink-soft">Do you see that too? Then it works.</p> : null}
           </>
         ) : (

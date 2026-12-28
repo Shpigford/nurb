@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_link, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, weeks, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, true_size, turntable, typed, units, variants, weeks, workshop
 from .lettered import letter
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
@@ -1039,8 +1039,12 @@ def _page_stats(conn, part, stats):
     """A build's stats as the page reads them, with its electronics checked against the project's programs as they are now."""
     wired = circuit.of_part(conn, part, stats)
     check = (wired or {}).get("check_first") if stats.get("making") else None
+    tools = [{"how": "bought", "name": name, "count": 1} for name in (wired or {}).get("tools", ())] if stats.get("making") else []
+    if wired:  # each screw with what turns it, as the steps say it
+        spelled = lambda rows: [{**row, "name": step_tools.spelled(row["name"])} for row in rows]  # noqa: E731
+        stats = {**stats, **({"making": {**stats["making"], "rows": spelled(stats["making"]["rows"])}} if stats.get("making") else {}), **({"hardware": spelled(stats["hardware"])} if stats.get("hardware") else {})}
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {}),
-            **({"making": {**stats["making"], "check": check}} if check else {}),
+            **({"making": {**stats["making"], "rows": [*stats["making"]["rows"], *tools], **({"check": check} if check else {})}} if check or tools else {}),
             # Whether there is something to see in its case.
             **({"inside": True} if wired and any("front" in d for d in stats["_circuit"]["devices"].values()) else {})}
 

@@ -485,9 +485,9 @@ def check(map_, n, test, board, code=None, last=None):
             press, works = f"{key} on the {what}", f"{key} works."  # one of several buttons
         if board_bench.magnetic(map_.record["devices"][called]["name"]):
             states |= {"ready": [f"Hold the magnet beside the {what} now.", "Start with it a hand away, then bring it close."], "works": [works, right]}
-            return {"text": f"Plug in USB and hold the magnet beside the {what}.", "more": f"The magnet is the block without a cable. nurb checks {'the wires' if own else 'how the switch sits'}.", "states": states, "thing": called}
+            return {"text": f"Plug in USB and hold the magnet beside the {what}.", "more": f"The magnet is the block without a cable. nurb checks {'the wires' if own else 'how the switch sits'}.", "states": states, "thing": called, "wires": [w.n for w in own]}
         states |= {"ready": [f"Press {press} now.", "nurb waits five seconds for it."], "works": [works, right]}
-        return {"text": f"Plug in USB and press {press}.", "more": f"nurb checks {'its wires' if own else 'how it sits'}.", "states": states, "thing": called}
+        return {"text": f"Plug in USB and press {press}.", "more": f"nurb checks {'its wires' if own else 'how it sits'}.", "states": states, "thing": called, "wires": [w.n for w in own]}
     signal = next((w for w in own if pins[mine(w)[1]]["does"] == "out"), own[-1] if own else None)
     plus = next((w for w in own if pins[mine(w)[1]]["does"] == "need"), None)
     screws = all(map_.places[other(w)[0]].kind(other(w)[1]) == "screw" for w in own)
@@ -589,7 +589,8 @@ def tried(record):
     if tries is None and any("submersible" in device["name"].lower() for device in record["devices"].values()):
         return None
     how = (f"{tries[0]} {tries[1]}" if record.get("own") else f"“{tries[0]} {tries[1]}”") if tries else "Do what it’s made for, and see whether it does it. If it doesn’t, ask in the chat."
-    return {"text": "Try it.", **({"on_paper": how, "try": tries or []} if record["programs"] else {"more": how})}
+    clock = {"more": "Is its clock right? Plug it into the computer with nurb for a moment, and this step tells you."} if any(circuit.CLOCK.search(device["name"]) for device in record["devices"].values()) and record["programs"] else {}
+    return {"text": "Try it.", **clock, **({"on_paper": how, "try": tries or []} if record["programs"] else {"more": how})}
 
 
 def early(map_):

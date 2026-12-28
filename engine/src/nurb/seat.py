@@ -67,7 +67,7 @@ def slots(solid, half, flat, along):
 
 def held(solid, half, others, way):
     """How a thing with no screw is held: {"how": "pins" | "slots" | "walls" | "clip" | None, "many", "by": the index in
-    `others` of what keeps it from coming out again or None, "loose": can it fall out or slide about, "way": the side it
+    `others` of what keeps it from coming out again or None, the first when several do at once, "loose": can it fall out or slide about, "way": the side it
     really comes from}. `half` is the piece it goes into, and one of `others`."""
     axis = int(np.argmax(np.abs(way)))
     aside = [sign * line for n, line in enumerate(np.eye(3)) if n != axis for sign in (1, -1)]
@@ -89,8 +89,7 @@ def held(solid, half, others, way):
             how = "walls"
     by = None
     if not clip and out <= OUT:
-        moved = solid.translate(tuple(map(float, way * out)))
-        by = int(np.argmax([(moved ^ other).volume() - (solid ^ other).volume() for other in others]))
+        by = next((n for n, other in enumerate(others) if travel(solid, [other], way) <= out + 1), None)
     return {"how": how, "many": many, "by": by, "loose": not clip and (out > OUT or max(free) > ASIDE), "way": way}
 
 
@@ -109,6 +108,15 @@ def words(found, many, by, closes):
         return " ".join(filter(None, [said, f"nurb sees nothing that holds {them} there. Ask for a change in the chat before you print."]))
     last = "" if not by else f"{by[:1].upper()}{by[1:]} hold{'' if by.endswith('s') else 's'} {them} in {'once the box is closed' if closes else 'a few steps from now'}."
     return " ".join(filter(None, [said, last]))
+
+
+def facing(front, way):
+    """Which way the side with the lights faces, for somebody who looks into the open box from the side `way`."""
+    right = np.cross(UP, way) if abs(way[2]) < 0.5 else np.array([1.0, 0, 0])
+    up = UP if abs(way[2]) < 0.5 else np.array([0, 1.0, 0])
+    ways = {"out of the box, towards you": way, "into the box, away from you": -way, "up": up, "down": -up, "right": right, "left": -right}
+    said, line = max(ways.items(), key=lambda one: float(np.dot(front, one[1])))
+    return f"The side with the lights faces {said}{', as in the picture' if said in ('up', 'down', 'right', 'left') else ''}." if np.dot(front, line) > 0.9 else ""
 
 
 # ---- the pictures ----
@@ -198,7 +206,7 @@ class Spot:
         near = _corners(np.maximum(box_low, low - room), np.minimum(box_high, high + room))
         framed = np.vstack([near, _corners(low, high), _corners(low, high) + away])
         shadow = raster.SHADOW_DARK if dark else raster.SHADOW
-        layer = lambda meshes, shadow=None: raster._frame(raster._split(raster.Shot(meshes))[0], None, None, width, height, view, shadow=shadow, bounds=framed)  # noqa: E731
+        layer = lambda meshes, shadow=None: raster._frame(raster._split(raster.Shot(meshes))[0], None, None, width, height, view, shadow=shadow, bounds=framed, page=raster.PAGE[dark])  # noqa: E731
         project = raster._camera(framed, view, width, height)[0]
         if self.lifted is not None:
             out = layer(self.there, shadow)

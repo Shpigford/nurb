@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from . import electronics, part_face, raster
+from . import electronics, part_face, raster, step_tools
 from .canvas import Canvas, bend, box, mix, poly, ring
 
 TOOL = "show_things_needed"
@@ -67,14 +67,25 @@ def checked(things, said, photos, saved):
         out.append(row)
     if FEEDS.search(heard) and ANIMAL.search(heard) and any(BOARD.search(one["name"]) for one in out) and not any(one.get("known") == "clock" for one in out):
         raise Refused('An animal\'s food never depends on a board that forgets the time when the power fails. Put the clock on the list, "known": "clock", and its coin battery CR1220: read_guide(topic="electronics-parts/clock").')
-    return out, wrong
+    return [*out, *_tools(out, saved)], wrong
+
+
+def _tools(things, saved):
+    """The screwdrivers this takes that the agent didn't list. nurb's wires go under slotted screws and its boxes close with Phillips screws."""
+    listed = [one["name"] for one in things]
+    takes = [
+        (step_tools.PHILLIPS, "For the small screws", any(re.search(r"\bscrews?\b(?! (board|terminal))", name, re.I) for name in listed) or any(one.get("known") == "buckaroo" for one in things)),
+        (step_tools.FLAT, "For the screws that hold the wires", any(piece["piece"] == "terminal" and piece.get("kind") == "screw" for one in things if one.get("known") for piece in electronics.known(one["known"]).record.get("face", {}).get("pieces", ()))),
+    ]
+    has = lambda name: any(step_tools.IS.search(whole) and step_tools.same(name, whole) for _, whole in saved)  # noqa: E731
+    return [{"name": name, "note": note, "where": HAVE if has(name) else GET} for name, note, needs in takes if needs and not any(step_tools.same(name, one) for one in listed)]
 
 
 FEEDS = re.compile(r"\b(feed|feeds|fed|feeder|feeding)\b")
 ANIMAL = re.compile(r"\b(cats?|dogs?|fish|fishes|guppy|guppies|birds?|hamsters?|rabbits?|bunny|bunnies|chickens?|hens?|turtles?|pets?|animals?|horses?|goats?|mice|mouse|rats?|parrots?|tank|aquarium)\b")
 BOARD = re.compile(r"\b(pico|clue)\b", re.I)
 # What else is bought for nearly every one of these, and what it costs where the parts are.
-ALSO = [(r"\bmicro\W?usb\b.*\bcable|\bcable\b.*\bmicro\W?usb\b", 2.95), (r"\bcr\W?1220\b", 0.95), (r"\bscd\W?40\b", 44.95)]
+ALSO = [(r"\bmicro\W?usb\b.*\bcable|\bcable\b.*\bmicro\W?usb\b", 2.95), (r"\bcr\W?1220\b", 0.95), (r"\bscd\W?40\b", 44.95), (r"\bscrewdriver\b(?!.*\bset\b)", 1.50), (r"\bhex key", 12.50)]
 
 
 def _numbered(thing):
@@ -198,15 +209,16 @@ def _alike(one, name):
     return share + 0.1 * bool(_lengths(text) & _lengths(name)) if share >= 0.5 else 0.0
 
 
-def changes(first, stats):
+def changes(first, stats, tools=None):
     """What differs between the list somebody saw first and what the design takes now, in words, or None. A build
-    without its own list of what to buy says nothing."""
+    without its own list of what to buy says nothing. `tools` are those of its steps, or None while nurb still works them out."""
     rows = [(row["name"], row["count"]) for row in (stats.get("making") or {}).get("rows", ()) if row["how"] == "bought"]
     if not rows:
         return None
     shown = (((stats.get("_circuit") or {}).get("looks")) or {}).get("shown", ())
     gone, met = [], {}
-    for one in first:
+    lists = [one["name"] for one in first]
+    for one in (one for one in first if not step_tools.IS.search(one["name"])):  # a tool that nothing needs any more harms nobody
         name, _ = max(((name, _alike(one, name)) for name in (*(name for name, _ in rows), *shown)), key=lambda it: it[1])
         if _alike(one, name):
             met.setdefault(name, []).append(one)
@@ -223,8 +235,11 @@ def changes(first, stats):
         if said and all(said) and (was := sum(int(it[1]) for it in said)) != takes:
             other.append(f"{ones[0]['name']}: the design takes {takes}, not {was}")
     new = [name for name, _ in rows if not any(_alike(one, name) for one in first)]  # "Small screws" may be two kinds
+    more = [tool for tool in tools or () if not any(step_tools.same(tool, name) for name in lists)]
+    new += more
     found = {key: value for key, value in (("only_on_the_first_list", gone), ("only_in_the_design", new), ("different", other)) if value}
-    return {**found, "note": DRAW_IT} if found else None
+    keys = [tool for tool in more if "hex key" in tool.lower()]
+    return {**found, "note": DRAW_IT + (f" The steps need a {' and a '.join(keys)}, which few people have: take Phillips screws of the same size, and call them so." if keys else "")} if found else None
 
 
 def list_of(conn, part):
@@ -563,10 +578,31 @@ def _screwdriver(c, dark):
         c.line(poly([(5, y), (21, y)], False), "#a8311a", 0.9)
 
 
+def _hex_key(c, dark):
+    c.line([("m", (4, 24)), ("l", (4, 9)), ("c", (4, 5.5, 6.5, 4, 9, 4)), ("l", (58, 4))], METAL_EDGE, 4.4, flat=True)
+    c.line([("m", (4, 24)), ("l", (4, 9)), ("c", (4, 5.5, 6.5, 4, 9, 4)), ("l", (58, 4))], METAL, 3.2, flat=True)
+    c.line([("m", (9, 3.4)), ("l", (58, 3.4))], "#eef1f4", 0.7, flat=True)
+
+
+def _drill_bit(c, dark):
+    c.fill(box(2, 6, 20, 4), METAL)
+    c.fill(poly([(22, 5.4), (58, 5.4), (63, 8), (58, 10.6), (22, 10.6)]), METAL_EDGE)
+    for x in range(24, 56, 7):
+        c.line(poly([(x, 10.2), (x + 5, 5.8)], False), "#eef1f4", 1.2)
+
+
+def _wrench(c, dark):
+    c.fill(box(9, 6.6, 42, 5.8, 1), METAL)
+    for x in (9, 51):
+        c.fill(ring(x, 9.5, 8), METAL)
+        c.line(ring(x, 9.5, 8), METAL_EDGE, 0.4)
+        c.fill(ring(x, 9.5, 3.8), METAL_EDGE)
+
+
 # What a thing on either list looks like by its name, when nothing else says it: the first that fits.
 BY_NAME = [
     *(ENDS := [(r"\bservo\b.*\bcable|\b5515\b", ((-4, 2, 81, 20), _servo_adapter)), (r"\b17261\b|\bcable\b.*\bfour (single )?sockets\b", ((2, 1, 69, 28), lambda c, dark: _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "socket"))), (r"\b17912\b|\bcable\b.*\bfour (single )?pins\b", ((2, 1, 75, 28), _plug_to_pins))]),  # how these end is known
-    (r"\bscrewdriver", ((0, 3, 62, 14), _screwdriver)), (r"\bjumper", DRAWINGS["jumper_wires"]), (r"\bcharger|power supply|adapter", DRAWINGS["charger"]), (r"\bscrews?\b", DRAWINGS["screws"]),
+    (r"\bscrewdriver", ((0, 3, 62, 14), _screwdriver)), (r"\bhex key", ((0, 0, 60, 26), _hex_key)), (r"\bdrill bit", ((0, 3, 65, 10), _drill_bit)), (r"\bwrench", ((0, 0, 60, 19), _wrench)), (r"\bjumper", DRAWINGS["jumper_wires"]), (r"\bcharger|power supply|adapter", DRAWINGS["charger"]), (r"\bscrews?\b", DRAWINGS["screws"]),
     (r"\busb\b.*\bcable", DRAWINGS["usb_cable"]),
     (r"^(?!.*(socket|pin\b|pins\b(?! at))).*\b(qwiic|stemma)\b.*\bcable|^small 4-pin cable", DRAWINGS["plug_to_plug"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"\bcoin (battery|cell)|\bcr\W?1220", ((0.5, 0.5, 29, 29), _coin)), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),
     (r"\btape\b", DRAWINGS["tape"]),

@@ -7,6 +7,7 @@ CLOCK = 0x68
 PLACE = "/nurb_time.txt"        # nurb writes the time of the person's computer there, as it puts the code on
 _memory = microcontroller.nvm
 _AT = len(_memory) - 14         # the last bytes: when nurb set it, and the day each thing was done last
+_shown = None                   # the minute it said last
 _BEFORE = (0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
 
 
@@ -53,7 +54,13 @@ def now():
     if said[3] & 0x80:
         return None
     second, minute, hour, day, _, month, year = [_number(byte & mask) for byte, mask in zip(said[3:10], (0x7F, 0x7F, 0x3F, 0x3F, 7, 0x1F, 0xFF))]
-    return (2000 + year, month, day, hour, minute, second) if month and day else None
+    if not (month and day):
+        return None
+    global _shown
+    if _shown != minute:                                        # nurb shows it at the last step, so somebody sees that it is right
+        _shown = minute
+        print("nurb clock %02d:%02d" % (hour, minute))
+    return 2000 + year, month, day, hour, minute, second
 
 
 def weekday():

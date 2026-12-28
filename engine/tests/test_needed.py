@@ -225,14 +225,14 @@ def test_the_total_is_under_the_list_with_what_it_leaves_out_and_the_computer():
     things = [thing("Raspberry Pi Pico H", known="pico"), thing("CO2 sensor, Adafruit SCD-41", known="co2"), {**thing("2 small cables"), "known": "cable"}, thing("USB-A to Micro USB data cable, 1 m"), thing("Small screws"), thing("Double-sided tape"), thing("USB charger", "house")]
     rows, _ = needed.checked(things, [], False, [])
     cost, computer = needed.words(rows)
-    assert cost.startswith("About $60 to buy, without shipping.") and "has no price: Small screws and Double-sided tape." in cost  # 5.00 + 49.95 + 2 x 1.25 + 2.95
+    assert cost.startswith("About $62 to buy, without shipping.") and "has no price: Small screws and Double-sided tape." in cost  # 5.00 + 49.95 + 2 x 1.25 + 2.95 + 1.50 for the screwdriver
     assert "computer with a USB port, once" in computer and "carry data" in computer
     assert needed.words([{**thing("Hook"), "note": "x"}]) == ["nurb has no price for Hook."]
 
 
 def test_a_part_is_recognized_by_the_number_a_shop_has_it_under():
     rows, _ = needed.checked([{**thing("Qwiic to female sockets CAB-17261")}, {**thing("Pico terminal board, Adafruit 5907")}, thing("USB-A phone charger", "house")], [], False, [])
-    assert [row.get("known") for row in rows] == ["cable_to_sockets", "screws", None]
+    assert [row.get("known") for row in rows] == ["cable_to_sockets", "screws", None, None], "and the screwdriver for it"
     names = ("Raspberry Pi Pico H", "Raspberry Pi Pico WH", "2 STEMMA QT cables", "Small 4-pin cable", "Screw board for the Pico", "Qwiic cable to sockets", "Adafruit SCD-41 CO₂ sensor", "Shoelaces")
     assert [needed.checked([thing(name)], [], False, [])[0][0].get("known") for name in names] == ["pico", "pico", "cable", "cable", None, None, "co2", None]
     assert needed._drawing(rows[0]) and rows[1]["face"]["name"] == "Screw board" and needed._drawing(rows[2]) is needed.DRAWINGS["charger"]

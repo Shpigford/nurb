@@ -16,11 +16,11 @@ _lock, _kept, _waiting, _worker = threading.Lock(), collections.OrderedDict(), c
 
 
 def looked(conn, part, stats, record):
-    """The findings, a list, or None while nurb is still looking. A build that is on no page any more has none."""
+    """(the findings, the tools of all steps), or None while nurb is still looking. A build that is on no page any more has neither."""
     global _worker
     run = db.latest_ok_run(conn, part["id"])
     if run is None or not run["glb"] or json.loads(run["stats"]).get("glb_hash") != stats.get("glb_hash"):
-        return []
+        return [], []
     key = hashlib.sha256(json.dumps([stats.get("glb_hash"), record], sort_keys=True).encode()).hexdigest()
     with _lock:
         if key in _kept:
@@ -45,7 +45,7 @@ def _work():
             found = shut(glb, hardware, record)
         except Exception as exc:  # no steps for it, which Assemble says itself
             print(f"no look at what holds it: {type(exc).__name__}: {exc}", flush=True)
-            found = []
+            found = [], []
         with _lock:
             _kept[key] = found
             while len(_kept) > KEPT:
@@ -56,13 +56,17 @@ def _work():
 
 
 def shut(glb, hardware, record):
-    from . import instructions, wiring_steps
+    """(what is wrong, the tools of all steps)."""
+    from . import instructions, step_tools, wiring_steps
 
-    steps = instructions.assembly_plan(glb, "", lambda name: name.replace("_", " "), hardware=hardware, wired=wiring_steps.of(record))
+    wired = wiring_steps.of(record)
+    steps = instructions.assembly_plan(glb, "", lambda name: name.replace("_", " "), hardware=hardware, wired=wired)
     return [
         {"rule": "screw_shut", "severity": "warn", "where": [], "plain": f"No screwdriver gets to {'the screw' if one['many'] == 1 else f'''{one['many']} screws'''} at the {one['holds']}: {one['by']} in the way when {'it goes' if one['many'] == 1 else 'they go'} in."}
         for step in steps if (one := step.get("shut"))
     ] + [
         {"rule": "board_loose", "severity": "warn", "where": [], "plain": f"Nothing holds {one['what']} in {one['in']}: {'they' if one['what'].endswith('s') else 'it'} can slide about or fall out."}
         for step in steps if (one := step.get("loose"))
-    ]
+    ] + [
+        {"rule": "place_open", "severity": "warn", "where": [], "plain": f"The design doesn't show what {what} is stuck to."} for what in dict.fromkeys(wired.nowhere)
+    ], step_tools.among(steps)

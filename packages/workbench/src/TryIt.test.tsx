@@ -42,6 +42,13 @@ describe("the last step", () => {
     expect(onAsk).toHaveBeenCalledWith("I tried it: “Cover the small window with your hand and walk past.” It should be: “The front glows.” That didn’t happen. The Pico says “daytime”. Help me find out why.")
     expect(whatHappened(tries, board(undefined, { state: "no_board" }))).toContain("The board isn’t on this computer right now.")
   })
+  it("says whether the clock is right", () => {
+    const { rerender } = render(page(board("daytime", { clock: "14:32", clock_off: 1 })))
+    rerender(page(board("glowing", { clock: "14:32", clock_off: 1 })))
+    expect(screen.getByText("Its clock says 14:32. That’s right.")).toBeInTheDocument()
+    rerender(page(board("glowing", { clock: "03:10", clock_off: 38 })))
+    expect(screen.getByText(/Its clock says 03:10, and that’s wrong\. Put the code on again/)).toBeInTheDocument()
+  })
   it("goes to the wire when the board says that one is loose", async () => {
     const onFault = vi.fn()
     const wired = { ...circuit, joins: [{ n: 4, kind: "wire", pairs: [["light.OUT", "pico.GP2"]], signal: "light" }] } as unknown as Circuit

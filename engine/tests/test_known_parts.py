@@ -434,7 +434,7 @@ def test_a_board_with_the_small_socket_has_no_plug_of_its_own():
 
 
 def test_the_motor_driver_has_tabs_and_its_minus_on_top():
-    """As printed on the board. The other way round a fan would run backwards."""
+    """As printed on the board. A fan doesn’t run the other way round."""
     face = part_face.of(known("driver").record)
     assert face.ends["OUT+"] == face.ends["OUT-"] == "clamp" and face.pins["OUT-"][1] < face.pins["OUT+"][1]
     table = wired_up({"screws": "screws", "driver": "driver", "fan": "fan"}, [("wire", "red", (("fan", "red"), ("driver", "OUT+")))])
