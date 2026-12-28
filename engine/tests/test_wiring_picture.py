@@ -1088,6 +1088,25 @@ def test_the_wires_stay_in_the_picture_while_the_box_fills():
     assert sum("Loop the spare cable beside the board." in (s.get("more") or "") for s in steps) == len(cables)
 
 
+def test_a_loose_wire_is_no_wall_for_a_screwdriver():
+    """It hangs from its board while the screws go in, and somebody bends it aside."""
+    screw = {"way": np.array([0, 0, -1.0]), "mouth": np.zeros(3)}
+    over = wiring_steps._tube([(-10, 0, 9), (0, 0, 9), (10, 0, 9)], 0.75, "#e0382b")
+    solid = (over[0], over[1].copy())
+    solid[1].metadata.clear()
+    assert instructions._shut_off(screw, [solid]) and not instructions._shut_off(screw, [over])
+
+
+def test_a_wire_between_two_things_in_the_box_never_leaves_it():
+    """Also when the design draws one of them its own way, and nobody can tell where its cable starts."""
+    found, made = small_cables("noon_feeder", "bowl")
+    servo = made["devices"]["servo"]
+    servo["face"] = {**servo["face"], "size": [60, 40]}
+    table_ = wiring_steps.of(made)
+    instructions.assembly_plan(found["glb_bytes"], "Noon feeder", lambda n: n.replace("_", " "), hardware=[], wired=table_)
+    assert table_.lies and not any("servo" in it.ends for it in table_.lies)
+
+
 def test_it_is_tried_once_before_the_box_closes_and_once_at_the_end():
     found, made = small_cables()
     made = {**made, "programs": made["programs"] or {next(d for d, it in made["devices"].items() if "runs" in it): "glow"}}

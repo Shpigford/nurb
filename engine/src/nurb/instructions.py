@@ -683,7 +683,7 @@ DRIVER = 1.5, 100.0  # mm, half as thick as a small screwdriver, and how long it
 
 
 def _shut_off(item, meshes):
-    """Does any of these meshes stand between a screwdriver and this screw's head?"""
+    """Does any of these meshes stand between a screwdriver and this screw's head? A loose wire doesn't: it is bent aside."""
     out, (thin, long) = -item["way"], DRIVER
     side = np.cross(out, (0, 0, 1) if abs(out[2]) < 0.9 else (1, 0, 0))
     side = side / np.linalg.norm(side)
@@ -691,6 +691,8 @@ def _shut_off(item, meshes):
     # Lines along the screwdriver, seen from its end: a triangle is in the way when one of them goes through it.
     lines = np.vstack([[0, 0], thin * np.stack([np.cos(turns), np.sin(turns)], axis=1)])
     for _, mesh in meshes:
+        if mesh.metadata.get("wire"):
+            continue
         tri = np.asarray(mesh.triangles) - item["mouth"]
         flat, far = np.stack([tri @ side, tri @ over], axis=2), tri @ out
         near = (far.max(axis=1) > 0.5) & (far.min(axis=1) < long) & (flat.min(axis=1) < thin).all(axis=1) & (flat.max(axis=1) > -thin).all(axis=1)

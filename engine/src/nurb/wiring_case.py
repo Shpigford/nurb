@@ -278,6 +278,8 @@ class _Case:
             boards.update(out)
         self.port(shuts, [i for i in line if i != self.boards], [i for i in (*tucked, *behind) if i not in line], way, near)
         self.table.lies = [it for it in self.table.lies if (it.points[0] > near[0] - 2).all() and (it.points[0] < near[1] + 2).all()]
+        within = {self.table.devices[p] for i in {i for step in steps for i in step["ids"]} for p in self.blocks[i]["leaves"] if p in self.table.devices}
+        self.table.lies = [it for it in self.table.lies if not (it.leaves and within.issuperset(it.ends))]
         walls = [solid for i in line if i != self.boards and (solid := _closed(self.meshes(i)))]
         # One that runs through a wall doesn't lie like that, and neither do the others between these two.
         wrong = {frozenset(it.ends) for it in self.table.lies if (wire := _closed([it.tube])) and any((wire ^ wall).volume() > 8 for wall in walls)}

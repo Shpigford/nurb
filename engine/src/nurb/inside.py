@@ -728,7 +728,7 @@ def _cables(record, frames, placed, case, held, box, first):
         else:
             points += _away(points[-1], outward, box, first, bundle * 5.0 + nth * 0.4)
         core, edge = part_face.wire_colors(join["color"])
-        out.append({"_key": key, "color": core, "edge": edge, "r": THICK, "ends": names, "points": [[round(float(v), 2) for v in p] for p in points], **({} if b else {"leaves": True})})
+        out.append({"_key": key, "color": core, "edge": edge, "r": THICK, "ends": [a[0], b[0] if b else other], "points": [[round(float(v), 2) for v in p] for p in points], **({} if b else {"leaves": True})})
     return [{k: v for k, v in row.items() if k != "_key"} for row in out], lost
 
 
@@ -756,9 +756,9 @@ def _wired(record):
 
 
 def in_the_box(record, glb):
-    """[(color, points, the things at its ends)] of every wire as far as it lies in the closed case."""
+    """[(color, points, the things at its ends, does it leave)] of every wire as far as it lies in the closed case."""
     seen = kept(record, glb)
-    return [(row["color"], np.array(row["points"][:-AWAY] if row.get("leaves") else row["points"]), row["ends"]) for row in (seen or {}).get("cables", ())]
+    return [(row["color"], np.array(row["points"][:-AWAY] if row.get("leaves") else row["points"]), row["ends"], bool(row.get("leaves"))) for row in (seen or {}).get("cables", ())]
 
 
 def _shut(frames, placed, near, end, start):

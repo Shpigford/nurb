@@ -38,6 +38,7 @@ class Lies:
     color: str
     points: np.ndarray
     ends: list
+    leaves: bool  # it goes out of the box, or to a thing in it that doesn't say where its cable starts
 
 
 class Drawn:
@@ -362,7 +363,7 @@ class Table:
         """The steps for the case and what stands round it, or None: `wiring_case.order`."""
         from . import inside
 
-        self.lies = [Lies(_tube(points, 0.75, color), color, points, ends) for color, points, ends in inside.in_the_box(self.record, glb)] if glb else []
+        self.lies = [Lies(_tube(points, 0.75, color), color, points, ends, leaves) for color, points, ends, leaves in inside.in_the_box(self.record, glb)] if glb else []
         steps, self.lifts, self.power, self.pours = wiring_case.order(self, blocks, things, joins, way_of)
         return steps
 
@@ -443,7 +444,7 @@ def _tube(points, r, color):
     last = (len(points) - 1) * n
     for k in range(n):
         faces += [((k + 1) % n, k, len(verts) - 2), (last + k, last + (k + 1) % n, len(verts) - 1)]
-    return f"color-{color.lstrip('#').upper()}-0", trimesh.Trimesh(verts, faces, process=False, metadata={"how": "bought"})  # its outline is a shade of its own color
+    return f"color-{color.lstrip('#').upper()}-0", trimesh.Trimesh(verts, faces, process=False, metadata={"how": "bought", "wire": True})  # its outline is a shade of its own color
 
 
 def _curve(points, steps=14):
