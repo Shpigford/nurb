@@ -235,6 +235,7 @@ def _frames(record, placed):
 
 
 BENDS = 5.0  # mm over a hole with a soldered wire in it
+JOINT = 8.0  # mm where several wires meet under a tube, which lies on the bent ones
 SOCKETS = 25.0  # mm over a board's pins: the pin, the socket on it and the bend of its wire
 SPARE_ROUND = 1.0  # mm that a case leaves round what goes into a board of the person's own: a print is never exact, and that board is paid for by then
 ON_ROWS = 14.0 + 6.0 - 5.84 + SPARE_ROUND  # mm over its pins, which stand 5.84 high: the block on them, the bend of its wires, and that
@@ -247,13 +248,14 @@ def _pushed_on(record, frames):
     if "own_board" in record and (f := frames.get("board")) and f.face and ("board", "in front") not in asked:
         for pin in (f"{row['called']} {pin}" for row in record["own_board"]["rows"] for pin, _, _ in row["pins"]):
             out.append({"device": "board", "side": "in front", "needs": round(ON_ROWS, 1), "why": "For the plugs on its pins and the bend of their wires", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
+    joints = {end for end, _ in circuit.shared(record)}
     for join in record["joins"]:
         for called, pin in (end for pair in join["pairs"] for end in pair if join["kind"] == "wire"):
             f = frames.get(called)
             if f is None or not f.face or (called, "in front") in asked:
                 continue
             if f.device["pins"].get(pin, {}).get("end") == "hole" and pin in f.face.pins:
-                out.append({"device": called, "side": "in front", "needs": BENDS, "why": "For its soldered wires, which stand up before they bend", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
+                out.append({"device": called, "side": "in front", "needs": JOINT if (called, pin) in joints else BENDS, "why": "For the joint of several wires under its tube" if (called, pin) in joints else "For its soldered wires, which stand up before they bend", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
                 continue
             if f.device["pins"].get(pin, {}).get("end") == "socket" and f.face.ends.get(pin) == "hole":  # a breadboard
                 out.append({"device": called, "side": "in front", "needs": SOCKETS, "why": "For the wires in its holes", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})

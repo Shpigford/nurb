@@ -69,7 +69,7 @@ def test_nothing_else_is_let_through():
     assert "thin_wire" in said(record, True) and "thin_wire" in said(record, False)
     assert said(table({"a": five, "b": component("Light", {"+": need(5.0, takes=3000, end="hole"), "-": ground(end="hole")}, HERE)}, ["a.+ > b.+", "a.- > b.-"]), True) == []
     two = component("Two", {"1": pad(end="hole"), "2": pad(end="hole")}, HERE)
-    assert "pin_full" in said(table({"a": two, "b": two}, ["a.1 > b.1", "a.1 > b.2"]), True)
+    assert "pin_full" not in said(table({"a": two, "b": two}, ["a.1 > b.1", "a.1 > b.2"]), True)
 
 
 BOARD = component("Small board", {"3V": supply(3.3, gives=300, fed=["USB"], end="hole"), "GND": ground(end="hole"), "D4": io(3.3, code="board.GP4", end="hole"), "USB": need(5.0, end="usb-c")}, HERE)
@@ -327,3 +327,18 @@ def test_a_part_to_solder_looks_like_the_same_part_with_plugs(name):
     base = lambda **how: coloring(known_parts.true_shape(known_parts.known(name, **how))).base_color  # noqa: E731
     assert base(soldered=True) == base() and "#c6ced8" in looks(soldered=True)
     assert looks() - {"#15181c"} <= looks(soldered=True), "only the pins of a Pico are gone"
+
+
+def test_wires_that_share_a_hole_meet_at_a_short_one():
+    """A Pico has one hole for 5 V. What hangs on it is joined under a tube, with its wire and its tube on the list, and checked for its current as ever."""
+    board = component("Board", {"USB": supply(5.0, gives=500, end="hole"), "G": ground(end="hole", count=1)}, HERE)
+    fan = component("Fan", {"red": need(5.0, takes=200, end="bare"), "black": back(end="bare")}, HERE)
+    record = table({"board": board, "one": fan, "two": fan}, ["one.red > board.USB", "one.black > board.G", "two.red > board.USB", "two.black > board.G"])
+    for join, color in zip(record["joins"], ("red", "black", "red", "black")):
+        join["color"] = color
+    assert circuit.shared(record) == [(("board", "USB"), [1, 3]), (("board", "G"), [2, 4])] and "pin_full" not in said(record, True)
+    assert circuit.supplies(record) == {f"{circuit.HOOKUP}, red, 5 cm": 1, f"{circuit.HOOKUP}, black, 5 cm": 1, circuit.SOLDER: 1, circuit.SHRINK: 1}
+    steps = Table(record).before({})
+    assert [step["text"].split(" wires of")[0] for step in steps] == ["Cut two wires.", "Join the red", "Join the black", "Short red and black wires: into the board.", "How one joint is made.", "Turn the board over and solder the 2 wires."]
+    five = table({"board": board, **{f"fan{n}": fan for n in range(5)}}, [f"fan{n}.red > board.USB" for n in range(5)])
+    assert {"pin_full", "too_much_current"} <= set(said(five, True))
