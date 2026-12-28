@@ -241,7 +241,9 @@ def questions(library):
             origin = {"host": urllib.parse.urlsplit(host).netloc.lower(), "id": said["id"], "version": version, "title": listed["title"], "name": by.get("shown") or by.get("name"), "license": listed["license"]}
             at_once = plain.one_click(design)
             with library() as conn:
-                project_id, name = share.land(conn, design, origin)
+                # Called what it was called where they found it, and not by its maker's working name.
+                project_id, name = share.land(conn, design | {"title": listed["title"]}, origin)
+                db.rename_project(conn, project_id, listed["title"])
                 if at_once:
                     db.approve_project(conn, project_id)
                     pages.allow_project(conn, project_id)

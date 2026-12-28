@@ -87,6 +87,10 @@ def test_open_makes_a_copy_that_asks_only_when_it_has_to(conn, site, monkeypatch
     part = next(row for row in db.parts_of(conn, made["project_id"]) if row["name"] == made["part"])
     credit = dict(db.origin_of(conn, part["id"]))
     assert (credit["id"], credit["version"], credit["name"], credit["license"]) == (id, 1, "Ruth Adair", "CC-BY-NC-4.0")
+    # A thing in several pieces is called what it was called in the list, too.
+    air = take({"host": site.host, "id": site.put_up("gadget", "sam", "Sam"), "version": 1})
+    assert db.get_project(conn, air["project_id"])["name"] == "Room air"
+    assert next(row["title"] for row in db.parts_of(conn, air["project_id"]) if row["name"] == air["part"]) == "Room air"
     # What arrives has to be what the list names, and what is gone can't be opened.
     count = lambda: conn.execute("SELECT count(*) FROM projects").fetchone()[0]  # noqa: E731
     before = count()
