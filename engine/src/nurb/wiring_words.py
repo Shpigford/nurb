@@ -401,7 +401,10 @@ def wires_in(map_, numbers, short=()):
     cut = map_.record["devices"][first.tail[0]].get("cut")
     off = f"Cut {cut} off{'' if of else ' its cable'} first, and bare 4 mm of each wire." if cut and numbers[0] == min(n for n, ws in map_.wires.items() if ws[0].tail[0] == first.tail[0]) else ""
     how = dict.fromkeys(_big(join["how"].rstrip(".")) + "." for join in joins if join.get("how"))
-    hang = [f"The {map_.wires[n][0].colors[0]} one is the short wire, with the others on it." for n in short]
+    if list(numbers) == list(short):  # nothing but the short wire itself
+        text = f"Short {' and '.join(w.colors[0] for w in wires)} wire{'s' if len(wires) > 1 else ''}: into {'' if len(wires) > 1 else f'{printed(map_, first.head)} on '}the {to}."
+        push, off = f"Push {'each' if len(wires) > 1 else 'the'} bare end in from the side with the names until its colored cover meets the board. Bend the copper over a little underneath.", ""
+    hang = [f"The {map_.wires[n][0].colors[0]} one is the short wire, with the others on it." for n in short if list(numbers) != list(short)]
     return {"text": text, "more": " ".join(filter(None, [off, turned, push, *hang, *how])), "says": " ".join(f"{words}." for words in captions_of(map_, numbers))}
 
 

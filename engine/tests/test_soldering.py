@@ -339,6 +339,6 @@ def test_wires_that_share_a_hole_meet_at_a_short_one():
     assert circuit.shared(record) == [(("board", "USB"), [1, 3]), (("board", "G"), [2, 4])] and "pin_full" not in said(record, True)
     assert circuit.supplies(record) == {f"{circuit.HOOKUP}, red, 5 cm": 1, f"{circuit.HOOKUP}, black, 5 cm": 1, circuit.SOLDER: 1, circuit.SHRINK: 1}
     steps = Table(record).before({})
-    assert [step["text"].split(" wires of")[0] for step in steps] == ["Cut two wires.", "Join the red", "Join the black", "Red and black one wires: into the board.", "How one joint is made.", "Turn the board over and solder the 2 wires."]
+    assert [step["text"].split(" wires of")[0] for step in steps] == ["Cut two wires.", "Join the red", "Join the black", "Short red and black wires: into the board.", "How one joint is made.", "Turn the board over and solder the 2 wires."]
     five = table({"board": board, **{f"fan{n}": fan for n in range(5)}}, [f"fan{n}.red > board.USB" for n in range(5)])
     assert {"pin_full", "too_much_current"} <= set(said(five, True))
