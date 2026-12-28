@@ -14,6 +14,7 @@ import os
 import pathlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -71,6 +72,7 @@ class Built:
     image: bytes  # what goes into the chip's memory, from its start
     room: int  # how much of that there is
     memory: int  # what the program keeps for itself from the start, of the chip's 2048 bytes
+    where: dict = dataclasses.field(default_factory=dict)  # for a pretend week: where the clock and delay() are in it
 
 
 def wiring_h(signals):
@@ -83,8 +85,12 @@ def wiring_h(signals):
     return "// Written by nurb from the wires in the design. A change here is lost.\n#pragma once\n#include <Arduino.h>\n\n" + "".join(lines)
 
 
-def build(board, name, source, signals, folder, ours):
-    """A program for one of BOARDS, as Built. `folder` is where nurb keeps what it fetched, `ours` whether the program was written
+# The compiler may dissolve delay() into the one place that calls it. With a second one it stays whole, and a pretend week can skip it.
+KEEPS = "\n__attribute__((used)) void nurb_keeps(unsigned long ms) { delay(ms); }\n"
+
+
+def build(board, name, source, signals, folder, ours, week=False):
+    """A program for one of BOARDS, as Built. `week` is for a pretend week and never for a board. `folder` is where nurb keeps what it fetched, `ours` whether the program was written
     on this computer by the person or their agent. Raises Mistake for one that can't be built."""
     known = BOARDS[board]
     if not NAME.fullmatch(name) or len(source) > MOST:
@@ -102,7 +108,7 @@ def build(board, name, source, signals, folder, ours):
             ready = _core(run, kept)
         # Arduino's tools put the same lines in front. The program's own lines keep their numbers.
         (work / "wiring.h").write_text(wiring_h(signals), encoding="utf-8", newline="\n")
-        (work / f"{name}.cpp").write_text(f'#include <Arduino.h>\nvoid setup();\nvoid loop();\n#line 1 "{name}.ino"\n{source}\n', encoding="utf-8", newline="\n")
+        (work / f"{name}.cpp").write_text(f'#include <Arduino.h>\nvoid setup();\nvoid loop();\n#line 1 "{name}.ino"\n{source}\n{KEEPS if week else ""}', encoding="utf-8", newline="\n")
         where = [f"-I{core / 'libraries' / one / 'src'}" for one in wanted]
         made = [run.compile(work / f"{name}.cpp", where, name)]
         for one in wanted:
@@ -112,6 +118,7 @@ def build(board, name, source, signals, folder, ours):
         run("avr-gcc", *_LINK, "-o", elf, *made, ready, "-lm", program=name)
         run("avr-objcopy", "-O", "ihex", "-R", ".eeprom", elf, text)
         image, sizes = _image(text.read_text("ascii")), run("avr-size", "-A", elf)
+        places = _places(elf.read_bytes()) if week else {}
     finally:
         shutil.rmtree(work, ignore_errors=True)
     memory = sum(int(n) for n in re.findall(r"^\.(?:data|bss|noinit)\s+(\d+)", sizes, re.M))
@@ -122,7 +129,7 @@ def build(board, name, source, signals, folder, ours):
         says.append((None, f"the program keeps {memory} bytes in memory, and an {known['name']} has {known['memory_bytes']}. Text for Serial.print can stay out of it: F(\"...\")"))
     if says:
         raise Mistake(says)
-    return Built(image, known["room"], memory)
+    return Built(image, known["room"], memory, places)
 
 
 def _core(run, kept):
@@ -195,6 +202,25 @@ def _mistakes(said, program):
     # A path is the person's folder, and says nothing about the program.
     clean = [(line, re.sub(r"(?:[A-Za-z]:)?[\\/][^\s'\"‘’]*[\\/]", "", "".join(c if c.isprintable() else " " for c in what))[:300]) for line, what in dict.fromkeys(found)]
     return clean[:SAYS] or [(None, "it can't be built, and nothing says which line is wrong")]
+
+
+def _places(elf):
+    """{what a pretend week looks for: its address}, out of the table of names in the built program."""
+    at, many = struct.unpack_from("<I", elf, 32)[0], struct.unpack_from("<H", elf, 48)[0]
+    parts, found = [struct.unpack_from("<10I", elf, at + 40 * n) for n in range(many)], {}
+    for part in parts:
+        if part[1] != 2:
+            continue
+        words = parts[part[6]][4]
+        for n in range(part[5] // 16):
+            word, value, size = struct.unpack_from("<3I", elf, part[4] + 16 * n)
+            found[elf[words + word:elf.index(b"\0", words + word)].decode("ascii", "replace")] = value, size
+    memory = lambda name: found[name][0] - 0x800000 if name in found else None  # noqa: E731
+    isr = found.get("__vector_16", (0, 0))
+    return {
+        "delay": found.get("delay", (None,))[0], "millis": memory("timer0_millis"), "overflows": memory("timer0_overflow_count"), "fract": memory("timer0_fract"),
+        "ticks": [isr[0], sum(isr)], "bottom": next(memory(name) for name in ("_end", "__bss_end", "_edata") if name in found),
+    }
 
 
 def _image(text):

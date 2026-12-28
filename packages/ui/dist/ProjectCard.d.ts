@@ -13,6 +13,11 @@ export interface ProjectCardProject {
     }[];
     /** A turn is running in the project's conversation. */
     designing?: boolean;
+    /** Whether others can see it, or some of it, on nurb.app. */
+    mark?: {
+        says: string;
+        seen: boolean;
+    };
 }
 export default function ProjectCard({ project, onOpen, menu, }: {
     project: ProjectCardProject;

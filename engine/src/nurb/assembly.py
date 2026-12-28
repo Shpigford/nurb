@@ -49,7 +49,7 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 
-from . import making, progress
+from . import making, progress, robot_stand
 from .inplace import MOVING
 from .platform_support import portable_component
 from .registry import PartDef, declared, param_docs, parameter_controls
@@ -121,6 +121,7 @@ class Scene:
     whole: object = field(default=None, repr=False)  # the PrintInstance it prints as in place: see `inplace.settle`
     settled: str = ""  # the settings `whole` was worked out with
     circuit: dict | None = None  # its electronics as a plain record, when it has any: see electronics.py
+    stand: object = field(default=None, repr=False)  # what it stands on for its first try, when it drives: see robot_stand.py
 
     def stand_ins(self):
         """The obstacles that move with the motion, as places in `obstacles`. Each is a mesh of its
@@ -733,6 +734,8 @@ def assembly(fn):
                 raise ValueError("Return what print_in_place() returned, with every printed piece in it. If something goes on later, make an assembly of the pieces that print together and place it here with use()")
             if making.leaves(comp) is not None:
                 raise ValueError("print_in_place() is for pieces that are all printed. Leave it out of a design with a made() piece, or make an assembly of the printed ones and place it here with use()")
+        if scene.circuit is not None:
+            robot_stand.of(comp)
         return comp
 
     choices, colors, fonts, artworks, layouts = parameter_controls(fn, params)

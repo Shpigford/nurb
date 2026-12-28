@@ -46,13 +46,23 @@ def _get(host, url, most):
             data = answer.read(most + 1)
     except urllib.error.HTTPError as why:
         if why.code in (404, 410):
-            raise private_line.No(GONE, "gone") from None
+            # A link from before projects has no project behind it, and only this answer says so.
+            raise private_line.No(GONE, "unknown" if why.code == 404 and _says(why) == "unknown" else "gone") from None
         raise private_line.No("nurb.app can’t show this right now. Try again in a few minutes.", "other") from None
     except OSError:
         raise private_line.No(OFFLINE, "offline") from None
     if len(data) > most:
         raise private_line.No(BROKEN, "big")
     return data
+
+
+def _says(why):
+    """The code of the site's no, or None."""
+    try:
+        said = json.loads(why.read(published.MB))
+    except (OSError, ValueError):
+        return None
+    return said.get("code") if isinstance(said, dict) else None
 
 
 def _ask(host, path):
@@ -251,7 +261,7 @@ def questions(library):
                 project_id, name = share.land(conn, design | {"title": listed["title"]}, origin)
                 db.rename_project(conn, project_id, listed["title"])
                 if at_once:
-                    db.approve_project(conn, project_id)
+                    db.open_behind_walls(conn, project_id)
                     pages.allow_project(conn, project_id)
         except published.Refused as why:
             raise private_line.No(NEWER if why.code == "newer" else BROKEN, why.code) from None
@@ -259,4 +269,12 @@ def questions(library):
             raise private_line.No(str(why), "refused") from None
         return {"project_id": project_id, "part": name}
 
-    return {"find": find, "found": look, "take": take}
+    def where(about):
+        """The page of a project somebody opened, to say there how it went."""
+        said = _ask(about["host"], f"/projects/{_id(about.get('id'))}")
+        address = said.get("address")
+        if said.get("shown") is not True or not isinstance(address, str) or not address.startswith(f"{about['host']}/@"):
+            raise private_line.No(GONE, "gone")
+        return {"address": address}
+
+    return {"find": find, "found": look, "take": take, "where": where}

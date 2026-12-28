@@ -71,7 +71,7 @@ def from_here(conn, project_id):
     _add([*marks, *([_design_mark(conn, project_id)] if wires else [])])
 
 
-def _made_with():
+def made_with():
     """What turns an Arduino program into the bytes for the chip. The same text, wires and board with the same of these are the
     same bytes on every computer, so a yes to all of them is one to what runs."""
     return [board_tools.KITS[one]["version"] for one in ("avr-gcc", "arduino-core")]
@@ -95,7 +95,7 @@ def bundle(conn, project_id, name, signals, board=None):
     # A name can only mean the one driver that nurb knows by hash, so the yes to the names is one to what goes on.
     brings = [one for source in (code[n] for n in group) for one in programs.imports(source) if one not in code]
     drivers = [one for one in dict.fromkeys(brings) if one in board_drivers.all_of_them()]
-    said = hashlib.sha256(json.dumps([project_id, name, sorted(files.items()), *([drivers] if drivers else []), *([[board, libraries, _made_with()]] if arduino else [])]).encode()).hexdigest()
+    said = hashlib.sha256(json.dumps([project_id, name, sorted(files.items()), *([drivers] if drivers else []), *([[board, libraries, made_with()]] if arduino else [])]).encode()).hexdigest()
     keyboard = any(row["rule"] == "acts_as_keyboard" for row in programs.check(name, code))
     given = set(_given())
 

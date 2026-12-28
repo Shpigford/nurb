@@ -13,7 +13,7 @@ import json
 import math
 import re
 
-from . import board_book, footprints, going_online, moving, own_words, part_face, programs, quotes, sketches
+from . import board_book, footprints, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
 from .board_book import CODE
 
 FAIL, WARN = "fail", "warn"
@@ -229,7 +229,7 @@ def clean(record):
     looks = record.get("looks", {})
     need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
     looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
-    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {}), **(own or {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {}), **(own or {}), **({"stand": robot_stand.clean(record["stand"], need, number)} if "stand" in record else {})}
 
 
 def link_ok(link):
@@ -410,6 +410,10 @@ def check(record, names=_Wired, solders=False):
     _thin(w, budget, say)
     signals = _signals(w, record["programs"], say)
     moving.named(w, signals, say)
+    if moving.moves(w) and "stand" not in record and any("piece" in device for device in w.devices.values() if device.get("motor")):
+        say(FAIL, "no_stand", robot_stand.NONE if robot_stand.wheels(record) else "The design doesn't show a wheel on each side, so nurb can't make the stand for its first try. Put each wheel in with device() and called=\"left_wheel\" and \"right_wheel\".")
+    if record.get("stand", {}).get("swapped"):
+        say(FAIL, "left_right", robot_stand.SWAPPED)
     for d in record["programs"]:
         _on_board(w, d, budget, say)
     if "own_board" in record:
@@ -952,7 +956,7 @@ def told(record, code=None, looked=None, solders=False):
              **({"wire": name} if (name := _jumper(record, join)) else {}), **({"drives": True} if join.get("signal") and _drives(wired, join) else {})}
             for n, join in enumerate(record["joins"], 1)
         ],
-        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **record.get("words", {}).get(d, {}), **(net(record, d) if d in record.get("talks", {}) or sketches.on(record["devices"][d].get("runs")) else {}), **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
+        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **({"hangs": hangs} if moving.OPEN and (hangs := moving.hangs(wired, d)) else {}), **record.get("words", {}).get(d, {}), **(net(record, d) if d in record.get("talks", {}) or sketches.on(record["devices"][d].get("runs")) else {}), **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
         **({"rooms": record["rooms"]} if record.get("rooms") else {}),
         **({"ports": record["ports"]} if record.get("ports") else {}),
         "to_do": unfinished(record),
@@ -1097,6 +1101,7 @@ WAYS_OUT = {
     "half_bridge": "Both wires of one motor go to the two ends of the same bridge, like M1A and M1B. Which wire goes to which doesn't matter: the program finds out which way is forward.",
     "peak_unknown": "known(\"driver\") carries 1500 mA, five times what a motor of 300 mA draws.",
     "screw_shut": "Give the screwdriver a straight way as the box goes together: turn the screw round so its head is on the open side, move it, or let the piece in the way go in later. Then build again.",
+    "not_looked": "Nothing in the design has to be wrong. Build once more, and if it stays, go through the screws yourself: each needs a straight way for the screwdriver at the moment it goes in, and each board something that holds it. Then tell the person in one sentence that nurb couldn't check that, and never that it is fine.",
     "place_open": "Draw the real thing it goes on where it stands, in a few plain shapes with the name the person uses, so that Assemble can say and show it: obstacle(add_color(jar, \"#9cc3dc\", clear=True), \"Your cookie jar\"). The tape is between the two and touches both. The magnet of a door switch is a shown thing too, obstacle(..., \"Magnet of the door switch\"), on the part that moves. Ask the person when you don't know what it goes on. Then build again.",
     "board_loose": "Give it a seat in the printed piece: a post under each corner with a screw, slots its edges slide into, or four pins, and then something of the lid that reaches down to it, a millimeter away. Tape counts when it is drawn between the two. Then build again.",
     "list_lost": "Put it into the design, so that it has a step and stays on the list: made(Pos(...) * Cylinder(5, 3), \"bought\", \"Round magnet, 10 x 3 mm\") where it sits. Only when it really isn't needed: left_out(\"its name on the list\", \"the reason, for the person\") in the assembly, and say so in your last message too.",

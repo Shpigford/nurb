@@ -13,6 +13,7 @@ use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::sync::Notify;
 
 use crate::phone::Vault;
 use crate::private_line::Line;
@@ -85,6 +86,8 @@ pub struct People {
     offers: Mutex<Option<bool>>,
     /// The outer one is None until the keychain was asked.
     kept: Mutex<Option<Option<Kept>>>,
+    /// Told when the modal closes.
+    pub closed: Notify,
 }
 
 /// Where somebody is on the way to a name.
@@ -110,7 +113,7 @@ impl People {
             .user_agent("nurb")
             .build()
             .map_err(|error| error.to_string())?;
-        Ok(Self { host, http, vault, version: version.into(), offers: Mutex::default(), kept: Mutex::default() })
+        Ok(Self { host, http, vault, version: version.into(), offers: Mutex::default(), kept: Mutex::default(), closed: Notify::new() })
     }
 
     /// The site as people read it. The pretend one on this computer stands for the real one.
@@ -184,6 +187,8 @@ impl People {
 
     /// Makes a request of the engine's with the session, which it never sees. Projects, and what
     /// others made from them. Of who somebody is, it hears only what their page shows of them.
+    ///
+    /// A file on its way ends when the modal closes: "Not now" is also for one that takes minutes.
     async fn relay(&self, asks: &Value) -> Option<(u16, Value)> {
         let path = asks["path"].as_str()?;
         if !may_ask(asks["method"].as_str()?, path) {
@@ -199,7 +204,10 @@ impl People {
         } else if !asks["json"].is_null() {
             request = request.json(&asks["json"]);
         }
-        let said = answered(request).await?;
+        let said = tokio::select! {
+            said = answered(request) => said?,
+            () = self.closed.notified(), if asks["file"].is_string() => return None,
+        };
         if said.1["code"] == "signed_out" {
             let _ = self.forget(&kept.session);
         }
@@ -638,7 +646,7 @@ fn tell_apart(said: Result<Value, String>) -> Result<Value, Value> {
 pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, about: Value) -> Result<Value, Value> {
     let people = door.open().map_err(|why| json!({ "code": "closed", "says": why }))?;
     // Other people's projects are for everybody. The engine asks for them without a session.
-    let for_all = matches!(kind.as_str(), "find" | "found" | "take");
+    let for_all = matches!(kind.as_str(), "find" | "found" | "take" | "where");
     if !for_all && people.kept().map_err(|why| json!({ "code": "other", "says": why }))?.is_none() {
         return Err(json!({ "code": "signed_out", "says": "You’re signed out." }));
     }
@@ -677,8 +685,8 @@ pub async fn people_ask(app: AppHandle, door: State<'_, Door>, kind: String, abo
     .map_err(|_| json!({ "code": "other", "says": "That didn’t work. Try again." }))?
 }
 
-/// Asks the engine what a yes would do. For "publish" the list and its files go to the site
-/// first, where only their owner sees them. Blocks, for minutes when they are big.
+/// Asks the engine what a yes would do. For "publish" the list goes to the site first, where
+/// only its owner sees it. Its files follow behind the question. Blocks.
 pub fn question(app: &AppHandle, kind: &str, mut about: Value) -> Result<(Value, By), Value> {
     let other = |why: String| json!({ "code": "other", "says": why });
     let people = app.state::<Door>().open().map_err(other)?;

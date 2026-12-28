@@ -387,7 +387,7 @@ def rail(width=40.0):
     assert b"unavailable.stl" not in outgoing["part.json"]
     bundle = json.loads(outgoing["part.json"])
     assert bundle["fixed"] is True
-    monkeypatch.setattr(share, "_request", lambda *args, raw=False: outgoing["part.png"] if raw else bundle)
+    monkeypatch.setattr(share, "_request", lambda *args, raw=False, **_: outgoing["part.png"] if raw else bundle)
     assert share.peek("Abcde12345")["fixed"]
     copied, _ = share.land(conn, bundle)
     row, run = build(conn, copied, "rail")

@@ -16,6 +16,8 @@ What nurb knows of CircuitPython's drivers is in `engine/src/nurb/board_data/dri
 
 The ready program for the small screen, `engine/src/nurb/ready/screen/screen.py`, sets the screen up the way [Adafruit's driver](https://github.com/adafruit/Adafruit_CircuitPython_DisplayIO_SSD1306) does: the start bytes and the call that uses them are from there, under the MIT license, which stands beside it in `engine/src/nurb/ready/screen/LICENSE`.
 
+The pretend chip on which nurb tries an Arduino's program, `engine/src/nurb/avr8js/`, is eight files of [avr8js](https://github.com/wokwi/avr8js) 0.21.2 by Uri Shaked and contributors, copied unchanged from its npm package, under the MIT license, which stands beside them.
+
 nurb talks to boards on USB with [pyserial](https://github.com/pyserial/pyserial) (BSD-3-Clause).
 
 Fill the plate nests copies with [spyrrow](https://github.com/PaulDL-RS/spyrrow) (MIT), which wraps the [sparrow](https://github.com/JeroenGar/sparrow) solver (MIT) and its collision engine [jagua-rs](https://github.com/JeroenGar/jagua-rs) (MPL-2.0). The Windows runtime archive includes the published wheel unmodified, and other platforms install it. The links above have the source.

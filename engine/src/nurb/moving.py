@@ -5,7 +5,7 @@ turns the motor one way, and the other way round it turns back. So both wires of
 end ever meets plus, ground or another end: whichever way it is switched, one of the two would be a short circuit.
 
 Its program turns them only through nurb's ready piece `wheels`, exactly as nurb wrote it: that one waits for a press, rests, stands
-still on the cable and does its first run gently. `check` finds mistakes, and is no wall against somebody who hides something.
+still on the cable and does its first run slowly. `check` finds mistakes, and is no wall against somebody who hides something.
 
 OPEN is the one switch for all of it. While it is closed nurb has no such word and knows none of PARTS.
 """
@@ -22,7 +22,7 @@ NOT_YET = "nurb can't help with something that drives yet"
 PIECE, READY = "wheels", frozenset({"wheels", "look"})
 # The piece as nurb has ever written it. A project keeps the one it began with, so a hash is never taken away.
 PIECES = frozenset({
-    "ba03a90d3ad72b3a8f3bd968add466822634bc6ef5f89be17f9816b85ee325cb",
+    "d775051731307c2f7b9df9c2278b7be1e969f0001c2730fba7deb61c0fce5f08",
 })
 
 
@@ -104,14 +104,24 @@ def is_piece(name, source):
     return OPEN and name == PIECE and hashlib.sha256(source.encode()).hexdigest() in PIECES
 
 
+def side(name):
+    """{"left"} or {"right"} by a motor's name, and nothing or both when it doesn't say it."""
+    return {"left", "right"} & set(name.split("_"))
+
+
 def pairs(signals):
-    """{motor: (the pin that turns it one way, the other way)} by the names that a program has for them."""
-    return {name[:-2]: (pin, signals[f"{name[:-2]}_b"]) for name, pin in signals.items() if name.endswith("_a") and f"{name[:-2]}_b" in signals}
+    """{motor: (the pin that turns it one way, the other way)} by the names that a program has for them, each with its side in it."""
+    return {name[:-2]: (pin, signals[f"{name[:-2]}_b"]) for name, pin in signals.items() if name.endswith("_a") and f"{name[:-2]}_b" in signals and len(side(name)) == 1}
 
 
 def drives(signals):
-    """Whether the program with these names turns wheels."""
-    return OPEN and bool(pairs(signals))
+    """Whether the program with these names turns wheels: a motor on each side. Two buttons can be called a and b too."""
+    return OPEN and {min(side(name)) for name in pairs(signals)} == {"left", "right"}
+
+
+def hangs(w, d):
+    """[[the end of a bridge, the motor's wire on it]] of what this board turns: moved to the other end, that motor turns the other way."""
+    return sorted([".".join(x), ".".join(y)] for x, it in w.pins.items() if it["does"] == "bridge" and any(z[0] == d for z in w.turned_by(x)) for y in w.on(x, "need", "back"))
 
 
 def named(w, signals, say):
@@ -121,12 +131,20 @@ def named(w, signals, say):
         if not motors:
             continue
         loose = {y[0] for x, it in w.pins.items() if it["does"] == "bridge" and any(y[0] == d for y in w.turned_by(x)) for y in w.on(x, "need", "back")} - motors  # said already
-        sides = [{"left", "right"} & set(name.split("_")) for name in pairs(names)]
-        if not loose and all(len(side) == 1 for side in sides) and sorted(map(min, sides)) != ["left", "right"]:
-            say("fail", "two_wheels", f"What nurb helps with has one motor on the left and one on the right, and {w.name(d)} turns {len(sides)}. Motors on one side can share a bridge: give its two wires the names left_a and left_b.")
-        for name in pairs(names):
-            if len({"left", "right"} & set(name.split("_"))) != 1:
-                say("fail", "no_side", f"{name.replace('_', ' ').capitalize()} turns both ways, and its name doesn't say on which side it is. Call it by its side, like left and right.", *((m, p) for m in sorted(motors) if m == name for p in w.devices[m]["pins"]))
+        by = {w.pins[y]["code"] for x, it in w.pins.items() if it["does"] == "bridge" for y in w.turned_by(x) if y[0] == d and "code" in w.pins[y]}
+        turned = {name[:-2] for name, pin in names.items() if name.endswith("_a") and pin in by and names.get(f"{name[:-2]}_b") in by}
+        sided = sorted(min(side(name)) for name in turned if len(side(name)) == 1)
+        if not loose and len(sided) == len(turned) and sided != ["left", "right"]:
+            say("fail", "two_wheels", f"What nurb helps with has one motor on the left and one on the right, and {w.name(d)} turns {len(sided)}. Motors on one side can share a bridge: give its two wires the names left_a and left_b.")
+        for name in sorted(turned):
+            if len(side(name)) != 1:
+                at = [(m, p) for m in sorted(motors) if m == name for p in w.devices[m]["pins"]]
+                if sided == ["left", "right"]:
+                    say("fail", "third_motor", f"{name.replace('_', ' ').capitalize()} is one motor more than nurb helps with yet. What works today is one for the left wheel and one for the right, and servos. Take it out, and let a wheel turn what it was for.", *at)
+                else:
+                    say("fail", "no_side", f"{name.replace('_', ' ').capitalize()} turns both ways, and its name doesn't say on which side it is. Call it by its side, like left and right.", *at)
+        for name in sorted(set(pairs(names)) - turned):
+            say("fail", "wheels_name", f"{name.replace('_', ' ').capitalize()} has the name of a motor, and it is none, so the wheels would take its pins. Give its wires names that don't end in a and b.")
         if "button" not in names and press(w.devices[d].get("runs")) is None:
             say("fail", "no_button", f"What drives stands still until somebody presses its button, and {w.name(d)} has none. Wire one with signal=\"button\".")
 

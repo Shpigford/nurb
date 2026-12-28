@@ -24,12 +24,13 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import urllib.parse
 import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, others, own_board, owned, pages, pdfium, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, others, own_board, owned, pages, pdfium, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
@@ -1285,7 +1286,7 @@ def _to_make(conn, part, build, shown):
     return {"makes": True} if makes else {}
 
 
-def _part_entry(conn, project_id, part, grouping=({}, {})):
+def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
     """One part as a page draws it: its source, its sliders, and its last build."""
     owner, placed = grouping
     # Without a revision_id: a crashed edit still shows the last picture, stale.
@@ -1300,7 +1301,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
     # The numbers are the last build's, so its own source says their unit, and not one that still waits for a build.
     built = run and conn.execute("SELECT source FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()
     sizes = _sizes_in(conn, part["id"], shown, built["source"]) if built else {}
-    links, loose = typed.shared_sizes(conn, part)
+    links, loose = typed.shared_sizes(conn, part, project)
     return {
         "id": part["id"],
         "name": part["name"],
@@ -1430,7 +1431,7 @@ def _card_entry(conn, project_id, part, grouping):
 def _all_parts(conn, *, cards=False):
     """Every part in the store, which is what the library's one grid draws."""
     entry = _card_entry if cards else _part_entry
-    opened = {row["part_id"] for row in conn.execute("SELECT part_id FROM origins")}
+    opened, made = {row["part_id"] for row in conn.execute("SELECT part_id FROM origins")}, finished.every()
     out = []
     for row in conn.execute("SELECT * FROM projects WHERE id != ? ORDER BY created_at", (db.LIBRARY_CHAT,)).fetchall():
         rows = db.parts_of(conn, row["id"])
@@ -1445,6 +1446,7 @@ def _all_parts(conn, *, cards=False):
                     "project_name": row["name"],
                     "folder": bool(row["folder"]),
                     **({"opened": True} if part["id"] in opened else {}),
+                    **({"finished": made[part["id"]]} if part["id"] in made else {}),
                 }
             )
     return out
@@ -1463,6 +1465,7 @@ def _project(conn, project_id, part=None):
         return None
     rows = db.parts_of(conn, project_id)
     grouping = _grouping(conn, project_id, rows)
+    sources = typed.sources(rows)
     files = db.project_files_of(conn, project_id)
     reads = mcp_server._measurement_uses(rows, files)
     measurements = db.measurements_of(conn, project_id)
@@ -1475,7 +1478,7 @@ def _project(conn, project_id, part=None):
         spots = db.labels_of(conn, entry["id"])
         coupon = fit_tests.is_coupon(entry)
         run = db.latest_run(conn, entry["id"], summary=True) if coupon else None
-        part_data = _part_entry(conn, project_id, entry, grouping)
+        part_data = _part_entry(conn, project_id, entry, grouping, sources)
         # A measurement changes the geometry without creating a source revision.
         build = part_data["build"]
         if build and any(changed.get(name, "") > build["started_at"] for name in reads[entry["id"]]):
@@ -3663,6 +3666,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
             steps = await anyio.to_thread.run_sync(its.steps)
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
+        except Exception:
+            traceback.print_exc()
+            raise _Refused(409, "nurb couldn't work out the steps for this design. That is a fault in nurb, not in the design.") from None
         run_id = its.run_id
         plans[run_id] = (basis, steps)
         for old in list(plans)[:-FILLS_KEPT]:
@@ -3682,7 +3688,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare", "board", "arrived") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare", "board", "arrived", "first") if step.get(k)},
                 **({"wires": step["wires"]} if "wires" in step else {}),
                 **({"try": step["try"]} if "try" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
@@ -4305,6 +4311,25 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return JSONResponse(await on_publish_desk(work))
 
+    async def finished_of(request):
+        """What somebody made of it for real, and whether nurb may still ask about it. A POST says that something happened."""
+        sent = await body_of(request) if request.method == "POST" else {}
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            if type(sent.get("steps")) is int and sent["steps"] > 0:
+                finished.steps_done(part["id"], sent["steps"])
+                db.changed("part", part["id"], part["project_id"])
+            if isinstance(sent.get("file"), str):
+                finished.handed(part["id"], part["project_id"], sent["file"][:512])
+            if sent.get("asked") is True:
+                finished.ask_no_more(part["id"])
+            if sent.get("never") is True:
+                finished.ask_no_more()
+            return finished.of(part["id"]) | {"asked": finished.asked([one["id"] for one in db.parts_of(conn, part["project_id"])])}
+
+        return JSONResponse(await query(work))
+
     async def publishing_drafted(request):
         """The words as they were left, at once: the files take longer, and somebody can type meanwhile."""
 
@@ -4575,7 +4600,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         link = word(sent, "link", "link must be the share link")
         try:
-            return JSONResponse(await anyio.to_thread.run_sync(lambda: share.peek(link)))
+            return JSONResponse(await anyio.to_thread.run_sync(lambda: share.peek(link, sent.get("projects") is True)))
         except share.ShareError as exc:
             raise _Refused(400, str(exc)) from None
 
@@ -4584,7 +4609,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         link = word(sent, "link", "link must be the share link")
         try:
-            shared = await anyio.to_thread.run_sync(lambda: share.fetch(link))
+            shared = await anyio.to_thread.run_sync(lambda: share.fetch(link, sent.get("projects") is True))
         except share.ShareError as exc:
             raise _Refused(400, str(exc)) from None
 
@@ -5655,10 +5680,17 @@ def _routes(conn, lock, server, token, pid, lent=None):
             plate_glbs.clear()
             for key in readers.tasks.keys() - machines.read().keys():
                 readers.stop(key)
+        elif event.get("print_alert") and event["status"]["state"] == "finished":  # an alert is also for one that failed
+            running["loop"].run_in_executor(None, print_done, event["status"])
         elif event["kind"] in ("part", "build"):
             plate_glbs.pop(event["project_id"], None)
         for queue in list(sockets):
             queue.put_nowait(event)
+
+    def print_done(status):
+        with contextlib.suppress(OSError):
+            if found := finished.print_done((status["job"], status["file_name"])):
+                db.changed("part", *found)
 
     readers = printer_status.Readers(deliver)
 
@@ -5752,6 +5784,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def project_board_load(request):
         sent = await body_of(request)
         return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None)
+
+    async def project_board_try(request):
+        """nurb's own test for the wheels onto the board."""
+        sent = await body_of(request)
+        return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None, test=True)
+
+    async def project_board_saw(request):
+        """What the person saw as that test turned one motor."""
+        sent = await body_of(request)
+        if not isinstance(sent.get("forward"), bool):
+            raise _Refused(400, "forward is true or false")
+        return await on_desk(desk.saw, request.path_params["project_id"], word(sent, "turn", "Say which turn it was."), word(sent, "wheel", "Say which wheel turned."), sent["forward"], word(sent, "device", "device is a word") or None)
 
     async def project_board_back(request):
         sent = await body_of(request)
@@ -5910,6 +5954,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/which", endpoint=answering(project_board_which), methods=["POST"]),
         Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
         Route("/api/projects/{project_id}/board/leave", endpoint=answering(project_board_leave), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/try", endpoint=answering(project_board_try), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/saw", endpoint=answering(project_board_saw), methods=["POST"]),
         Route("/api/projects/{project_id}/board/back", endpoint=answering(project_board_back), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
@@ -6018,6 +6064,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/copies/{index:int}.glb", endpoint=copies_glb),
         Route("/api/parts/{part_id}/publishing", endpoint=answering(publishing), methods=["POST"]),
         Route("/api/others/{project}/{name}", endpoint=answering(others_picture)),
+        Route("/api/parts/{part_id}/finished", endpoint=answering(finished_of), methods=["GET", "POST"]),
         Route("/api/parts/{part_id}/publishing/words", endpoint=answering(publishing_drafted)),
         Route("/api/parts/{part_id}/publishing/words", endpoint=answering(publishing_words), methods=["PUT"]),
         Route("/api/parts/{part_id}/publishing/public.png", endpoint=answering(publishing_public)),
@@ -6073,9 +6120,9 @@ def next_unbuilt(conn, skip=()):
         " AND NOT EXISTS (SELECT 1 FROM build_runs WHERE build_runs.revision_id = parts.current_revision_id)"
         f" AND parts.current_revision_id NOT IN ({','.join('?' * len(skip))})"
         # Someone else's code waits for the person: never build it before they say yes.
-        " AND projects.needs_approval = 0"
+        " AND projects.needs_approval IN (0, ?)"
         " ORDER BY projects.created_at, parts.name LIMIT 1",
-        [*skip],
+        [*skip, db.ONLY_BEHIND_WALLS if sandbox.walled("part") else 0],
     ).fetchone()
     return (row["id"], row["current_revision_id"]) if row else None
 
