@@ -52,7 +52,7 @@ use tauri::{AppHandle, Manager, RunEvent, State};
 pub use process::managed_child;
 
 /// Whether this is the Intel build on a Mac with an Apple chip, which macOS translates as it runs.
-fn translated() -> bool {
+pub(crate) fn translated() -> bool {
     #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
     {
         let (mut yes, mut size) = (0i32, std::mem::size_of::<i32>());
@@ -701,6 +701,7 @@ pub fn run() {
             own_model::own_model_server_models,
             own_model::own_model_save,
             provision::provision_status,
+            provision::wrong_mac,
             provision::parts_import_ok,
             provision::provision,
             provision::about_info

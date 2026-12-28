@@ -570,6 +570,18 @@ pub async fn provision_status(app: tauri::AppHandle) -> Result<bool, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Whether somebody is about to set up the Intel nurb on a Mac with an Apple chip. One that was
+/// set up before goes on, because its next update brings the right build.
+#[tauri::command]
+pub fn wrong_mac(launcher: tauri::State<Launcher>) -> bool {
+    crate::translated() && launcher.paths().is_some_and(|paths| never_set_up(&read_stamp(paths)))
+}
+
+/// The chat runtime is the last thing setup installs, so without it nobody has used this nurb yet.
+fn never_set_up(stamp: &Stamp) -> bool {
+    stamp.node.is_empty()
+}
+
 /// Asked after the serve fails to start, so a venv damaged since install goes
 /// back through setup instead of failing the same way on every retry.
 #[tauri::command]
@@ -1298,6 +1310,13 @@ mod tests {
         assert!(!other_chip([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2], "aarch64"));
         assert!(!other_chip(*b"#!/bin/s", "aarch64"));
         assert!(!for_other_mac(std::path::Path::new("/no/such/program")));
+    }
+
+    #[test]
+    fn only_a_nurb_nobody_finished_setting_up_is_a_new_one() {
+        let parts = Stamp { lock: "a".into(), wheel: "b".into(), ..Stamp::default() };
+        assert!(super::never_set_up(&Stamp::default()) && super::never_set_up(&parts));
+        assert!(!super::never_set_up(&Stamp { node: "v24.0.0".into(), ..parts }));
     }
 
     /// The Intel nurb on an Apple chip has brought the right one. What it installed would still
