@@ -23,6 +23,24 @@ function Face({ dots, at: [x, y, w, h] }: { dots: Dot[]; at: [number, number, nu
   )
 }
 
+/** This computer, 66 wide. */
+export function Laptop({ dark }: { dark: boolean }) {
+  const [side, base] = dark ? ["#3b4654", "#2a3340"] : ["#aab7c6", "#c6d0dc"]
+  return (
+    <g>
+      <rect width="66" height="42" rx="2.4" fill={side} />
+      <rect x="2.2" y="2.2" width="61.6" height="37.6" rx="1" fill="var(--color-stage)" />
+      <path d="M-6 42H72L69.5 46.4A2 2 0 0 1 67.7 47.4H-1.7A2 2 0 0 1 -3.5 46.4Z" fill={base} />
+      <g transform="translate(23.6 12.2) scale(.78)">
+        <polygon points="3.34,7 6.64,8.9 17.36,8.9 20.66,7 13,2.2 11,2.2" fill="var(--color-part-top)" />
+        <polygon points="3.06,7.5 6.64,8.9 12,18.19 12,22 4,17.7 3.06,16" fill="var(--color-part-front)" />
+        <polygon points="20.94,7.5 17.36,8.9 12,18.19 12,22 20,17.7 20.94,16" fill="var(--color-part-side)" />
+        <polygon points="6.64,8.9 17.36,8.9 12,18.19" fill="#ff8a6b" />
+      </g>
+    </g>
+  )
+}
+
 /** The board on the desk, its cable and this computer. */
 export default function DeskPicture({ picture, name, cable, face, className }: {
   picture: BoardPicture | null
@@ -36,7 +54,6 @@ export default function DeskPicture({ picture, name, cable, face, className }: {
   const line = dark ? "#4b525b" : "#15181c"
   const [px, py] = picture?.plug ?? [0, 0]
   const scale = picture ? Math.min(1, WIDEST / picture.boards[2], TALLEST / picture.boards[3]) : 1
-  const [side, base] = dark ? ["#3b4654", "#2a3340"] : ["#aab7c6", "#c6d0dc"]
   return (
     <svg viewBox="-12 -46 196 132.8" className={className} role="img" aria-label={cable === "in" ? `The ${name} on its cable to this computer` : `The ${name} and this computer, with no connection between them`}>
       <path data-cable={cable} d="M25.7 -17V-24C25.7 -44 62 -40 74 -26S92 36 104 39" fill="none" stroke={cable === "in" ? line : "var(--color-faint)"} strokeWidth="2.8" strokeDasharray={cable === "in" ? undefined : "5 4"} />
@@ -52,15 +69,7 @@ export default function DeskPicture({ picture, name, cable, face, className }: {
         </g>
       ) : null}
       <g transform="translate(110 -6)">
-        <rect width="66" height="42" rx="2.4" fill={side} />
-        <rect x="2.2" y="2.2" width="61.6" height="37.6" rx="1" fill="var(--color-stage)" />
-        <path d="M-6 42H72L69.5 46.4A2 2 0 0 1 67.7 47.4H-1.7A2 2 0 0 1 -3.5 46.4Z" fill={base} />
-        <g transform="translate(23.6 12.2) scale(.78)">
-          <polygon points="3.34,7 6.64,8.9 17.36,8.9 20.66,7 13,2.2 11,2.2" fill="var(--color-part-top)" />
-          <polygon points="3.06,7.5 6.64,8.9 12,18.19 12,22 4,17.7 3.06,16" fill="var(--color-part-front)" />
-          <polygon points="20.94,7.5 17.36,8.9 12,18.19 12,22 20,17.7 20.94,16" fill="var(--color-part-side)" />
-          <polygon points="6.64,8.9 17.36,8.9 12,18.19" fill="#ff8a6b" />
-        </g>
+        <Laptop dark={dark} />
       </g>
     </svg>
   )

@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from nurb import Box, assembly, board_finding, circuit, color, guide, known_parts, needed, part_face, quotes, wiring_words
+from nurb import Box, assembly, board_book, board_finding, circuit, color, guide, known_parts, needed, part_face, quotes, wiring_words
 from nurb.wiring_map import Map
 from nurb.electronics import back, chain, component, device, ground, known, need, pad, plug, runs, supply, true_shape, wire
 
@@ -440,3 +440,59 @@ def test_the_motor_driver_has_tabs_and_its_minus_on_top():
     table = wired_up({"screws": "screws", "driver": "driver", "fan": "fan"}, [("wire", "red", (("fan", "red"), ("driver", "OUT+")))])
     step = table._join(1)
     assert "lower hole, marked +" in step["text"] and "Press the tab" in step["more"] and "screw" not in step["more"]
+
+
+# ---------------------------------------------------------------- the boards of the book
+
+FEATHER = "adafruit_feather_rp2040"
+
+
+def test_every_board_a_program_goes_on_is_a_part_that_says_what_is_not_known():
+    for kind, book in board_book.BOARDS.items():
+        if "why_not" in book or book["tried"]:
+            continue
+        record = known(kind).record
+        assert circuit.clean({"devices": {"board": record}, "joins": [], "programs": {}})["devices"]["board"]["runs"] == kind
+        assert "gives" not in record["pins"]["3V"] and "3V" in " ".join(record["unsure"]) and quotes.check({"devices": {"board": record}}) == [], kind
+        assert {it["code"] for it in record["pins"].values() if "code" in it} == {f"board.{pin}" for pin in book["pins"]}
+
+
+def test_a_board_is_found_and_never_guessed():
+    with pytest.raises(ValueError, match=f'Did you mean the board known."{FEATHER}"'):
+        known("feather rp2040")
+    assert known("raspberry_pi_pico_w") is known("pico") and "`known(\"clue\")`" in guide.topic_text("electronics-parts/clue_nrf52840_express")
+    with pytest.raises(ValueError, match="not what its chip survives"):
+        known("teensy41")
+    with pytest.raises(ValueError, match="how wide and how long"):
+        known(FEATHER, size=23)
+    with pytest.raises(ValueError, match="Ask the person for its width and length"):
+        true_shape(known(FEATHER))
+    size = true_shape(known(FEATHER, size=(22.9, 50.8))).bounding_box().size
+    assert (round(size.X, 1), round(size.Y, 1), round(size.Z, 1)) == (22.9, 50.8, 4.8)
+
+
+def test_what_an_agent_reads_of_a_board():
+    page = guide.topic_text("electronics-parts/feather rp2040, driver")
+    assert f'known("{FEATHER}")' in page and "should work. nurb hasn't tried" in page and "Other boards with such a name" in page and "MOSFET Driver" in page
+    assert "`D13`, a light on the board" in page and len(page) < 9000
+    assert "needs CircuitPython first" in guide.topic_text("electronics-parts/lolin_s2_mini")
+    assert "No program goes on it yet" in guide.topic_text("electronics-parts/adafruit_feather_esp32_v2")
+    assert "no analogio" not in guide.topic_text("electronics-parts/seeeduino_xiao") and "watchdog" in guide.topic_text("electronics-parts/seeeduino_xiao")
+    with pytest.raises(LookupError):
+        guide.topic_text("electronics-parts/hamster")
+
+
+def test_a_chain_goes_from_any_board_that_has_the_two_pins():
+    @assembly
+    def desk():
+        board = device(known(FEATHER, size=(22.9, 50.8)), true_shape(known(FEATHER, size=(22.9, 50.8))), called="board")
+        air = device(known("air"), called="air")
+        charger = device(known("charger"), called="charger")
+        chain(board, air)
+        plug(charger, board, {"USB": "USB", "GND": "USB GND"})
+        runs(board, "desk")
+        return [board]
+
+    said = circuit.told(circuit.clean(desk()._nurb_scene.circuit))
+    assert [f["rule"] for f in said["findings"] if f["severity"] == "fail"] == []
+    assert said["programs"][0]["signals"] == {"sda": "board.SDA", "scl": "board.SCL"} and said["check_first"].startswith("The Adafruit Feather RP2040 should work.")

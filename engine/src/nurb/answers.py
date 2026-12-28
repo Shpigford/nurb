@@ -131,6 +131,9 @@ def checked(result, kits):
             _print_file(result["bytes"])
     if result.get("3mf"):
         _print_file(result["3mf"])
+    for one in result.get("plates") or ():
+        if isinstance(one, dict) and one.get("3mf"):
+            _print_file(one["3mf"])
     if result.get("settings"):
         _settings(result["settings"])
     if (stats := result.get("stats")) and "_circuit" in stats:

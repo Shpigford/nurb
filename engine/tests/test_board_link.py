@@ -473,7 +473,7 @@ def test_a_pico_from_the_cable_to_running_code_in_one_press(desk, library, monke
     _, project, *_ = library
     library[3]["devices"][0].update(name="Pico", runs="raspberry_pi_pico")
     pico = PicoDesk(tmp_path / "p" if (tmp_path / "p").mkdir() is None else None, monkeypatch, mode)
-    monkeypatch.setattr(board_update, "fetch", lambda it, folder: PYTHON)
+    monkeypatch.setattr(board_update, "fetch", lambda it, folder, what: PYTHON)
 
     def look():
         found = pico.look()
