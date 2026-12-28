@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, fetchBoard, leaveBoard, putOnBoard, sayYesToCode, thatOne, updateBoard, type BoardAnswer, type BoardState, type BoardTests, type Circuit, type Making } from "./api"
+import { ApiError, fetchBoard, goBackOnBoard, leaveBoard, putOnBoard, sayYesToCode, thatOne, updateBoard, type BoardAnswer, type BoardState, type BoardTests, type Circuit, type Making } from "./api"
 import type { Dot, Flow, Piece, Screen } from "@nurb/ui"
 import { subscribe } from "./live"
 
@@ -13,6 +13,9 @@ export interface Desk extends BoardAnswer {
   /** Where what was on the board before is kept, right after it went. */
   copy: string | null
   put: () => void
+  /** Goes back to `board.back`, and why that didn't work. */
+  goBack: () => void
+  stayed: string | null
   /** nurb waits for somebody to press the buttons on the board. Then its first software goes on, and with `code` the code too. */
   press: (code: boolean) => void
   /** They went away from it. */
@@ -33,6 +36,7 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
   const [putting, setPutting] = useState(false)
   const [copy, setCopy] = useState<string | null>(null)
   const [connecting, setConnecting] = useState<BoardState | null>(null)
+  const [stayed, setStayed] = useState<string | null>(null)
   const live = useRef(0)
   const of = wired ? projectId : null
 
@@ -54,6 +58,7 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     setPutting(false)
     setConnecting(null)
     setCopy(null)
+    setStayed(null)
     void refresh()
     const timer = setInterval(() => mine === live.current && void refresh(), ASK_AGAIN)
     const stop = subscribe((event) => {
@@ -107,6 +112,21 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     if (of) void leaveBoard(of).catch(() => {})
   }, [of])
 
+  const rev = board?.back?.rev
+  const goBack = useCallback(async () => {
+    if (!of || !rev) return
+    setPutting(true)
+    setCopy(null)
+    setStayed(null)
+    try {
+      await goBackOnBoard(of, rev)
+    } catch (failure) {
+      setStayed(failure instanceof ApiError ? curly(failure.message) : "That didn’t work. Try once more.")
+    }
+    await refresh()
+    setPutting(false)
+  }, [of, rev, refresh])
+
   const which = board?.which
   const that = useCallback(async (yes: boolean) => {
     if (!of || !board || which === undefined) return
@@ -117,7 +137,7 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     setConnecting(null)
   }, [of, board, which, refresh])
 
-  return it && board ? { ...it, board, putting, copy, connecting, that: (yes) => void that(yes), put: () => void put(), press: (code) => void press(code), leave, refresh: () => void refresh() } : null
+  return it && board ? { ...it, board, putting, copy, connecting, that: (yes) => void that(yes), put: () => void put(), goBack: () => void goBack(), stayed, press: (code) => void press(code), leave, refresh: () => void refresh() } : null
 }
 
 /** The engine writes plain apostrophes. */
@@ -231,7 +251,7 @@ export function codeScreen(board: BoardState | null, putting = false, circuit?: 
       return { big: `The code is on the ${name}.`, small: "nurb hasn’t heard from it yet. That can take ten seconds.", cable: "in", offer: { do: "next" } }
     case "stopped": {
       const [big, small] = split(board.says)
-      if (board.trouble?.is === "error") return { big, small: "nurb can look at what it said and fix it.", cable: "in", offer: { do: "fix" } }
+      if (board.trouble?.is === "error" || board.trouble?.is === "again") return { big: stopped(board, big), small: "nurb can look at what it said and fix it.", cable: "in", offer: { do: "fix" } }
       return { big, small, ...put("Start it again") }
     }
     default: {
@@ -254,7 +274,7 @@ export interface LiveWords {
   small: string
   /** The number of the wire that is probably loose. */
   wire?: number
-  offer?: "put" | "wire" | "fix" | "look"
+  offer?: "put" | "wire" | "fix" | "look" | "back"
 }
 
 /** A plant that waters itself: it has a pump, and feels its soil. Only for one of these does nurb know what the program's words mean. */
@@ -377,7 +397,14 @@ function nurbsWords(board: BoardState, circuit: Circuit, again?: string | null):
   }
   if (board.state === "stopped") {
     const [big, small] = split(board.says)
-    return board.trouble?.is === "error" ? { big: [big], small: "nurb can look at what it said and fix it.", offer: "fix" } : { big: [big], small, offer: "put" }
+    const asks = board.trouble?.is === "error" || board.trouble?.is === "again"
+    const otherwise: LiveWords = asks ? { big: [stopped(board, big)], small: "nurb can look at what it said and fix it.", offer: "fix" } : { big: [big], small, offer: "put" }
+    const back = board.back
+    // `trouble` too: a board that somebody stopped with its button is not one whose code broke.
+    if (!back?.worked || !(asks || ["hang", "memory", "crash"].includes(board.trouble?.why ?? ""))) return otherwise
+    if (!back.fits) return { ...otherwise, small: `The code from ${when(back.at)} worked, but the wiring in the design has changed since, so it doesn’t fit any more.${asks ? " nurb can fix the new one." : ""}` }
+    // After going back, the one that worked can be the newer one.
+    return { big: [stopped(board, big, back.newer ? undefined : "The new code")], small: `The code from ${when(back.at)} ran without an error. ${back.newer ? "This" : "The new"} one stays in History.`, offer: "back" }
   }
   if (board.state === "starting") return { big: [`The code is on the ${name}.`], small: "nurb hasn’t heard from it yet." }
   if (!state) return { big: ["It’s on."], small: Object.keys(values).length ? "" : "This code doesn’t tell nurb what it feels or does." }
@@ -449,6 +476,15 @@ export function happened(it: NonNullable<BoardState["story"]>["happened"][number
   if (!plant || it.was === undefined || it.now === undefined) return "Got your change"
   return it.now < it.was ? "Learned to water less" : "Learned to water more"
 }
+
+/** "14:32" today, and "Dec 27, 14:32" on any other day. */
+export function when(seconds: number, now = new Date()): string {
+  const at = new Date(seconds * 1000)
+  return at.toDateString() === now.toDateString() ? clock(seconds) : `${at.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${clock(seconds)}`
+}
+
+/** What a stopped program comes to for somebody who doesn't write code. Its line and file are for the fix (`whatFailed`). Too little memory is said as it is. */
+const stopped = (board: BoardState, big: string, which = "The code") => (board.trouble?.is === "error" && board.trouble.kind !== "MemoryError" ? `${which} stopped with an error.` : big)
 
 /** "8:00" */
 export function clock(seconds: number): string {
