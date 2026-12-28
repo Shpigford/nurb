@@ -6,8 +6,10 @@ import sys, time, os, pathlib
 from multiprocessing.connection import PipeConnection
 line = PipeConnection(int(sys.argv[1]))
 t = time.monotonic()
+import tempfile
+os.environ["TEMP"] = os.environ["TMP"] = tempfile.tempdir = os.environ["USERPROFILE"]
 from nurb import builder
-line.send(["ready", round(time.monotonic() - t, 2)])
+line.send(["ready", os.environ.get("TEMP"), round(time.monotonic() - t, 2)])
 while True:
     what, *given = line.recv()
     t = time.monotonic()
@@ -61,7 +63,7 @@ def main():
         print("IDENTITY", round((time.monotonic() - t) * 1000, 1), "ms", flush=True)
         walls.share(home, sid, change=True)
         t = time.monotonic()
-        process = walls.Program([python, "-P", "-c", WORKER, str(theirs.fileno())], sid, env, os.environ["SYSTEMROOT"], handles=[theirs.fileno()])
+        process = walls.Program([python, "-P", "-c", WORKER, str(theirs.fileno())], sid, env, os.environ["SYSTEMROOT"], handles=[theirs.fileno()], errors=(errors := open(top / f"errors-{name}.txt", "w+b")))
         theirs.close()
         if name == "a":
             u = time.monotonic()
@@ -71,7 +73,13 @@ def main():
             ours.send(what)
             return ours.recv() if ours.poll(wait) else ["NOTHING", wait]
 
-        print("WORKER", name, ours.recv() if ours.poll(60) else ("NOTHING", process.poll()), round(time.monotonic() - t, 2), "s", flush=True)
+        try:
+            print("WORKER", name, ours.recv() if ours.poll(60) else ("NOTHING", process.poll()), round(time.monotonic() - t, 2), "s", flush=True)
+        except EOFError:
+            print("WORKER", name, "ENDED", hex(process.wait(5) & 0xFFFFFFFF), flush=True)
+            errors.flush()
+            print("SAID", (top / f"errors-{name}.txt").read_text(errors="replace")[-2500:], flush=True)
+            raise
         return process, sid, ask
 
     def room(name):
@@ -89,7 +97,7 @@ def main():
                 for folder in walls.engine():
                     walls.share(folder, sid)
             env = {"SYSTEMROOT": os.environ["SYSTEMROOT"], "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1", "USERPROFILE": str(top), **extra}
-            it = walls.Program([python, "-P", *flags, "-c", code], sid, env, os.environ["SYSTEMROOT"], pipes=True, errors=True)
+            it = walls.Program([python, "-P", *flags, "-c", code], sid, env, os.environ["SYSTEMROOT"], pipes=True, errors=sys.stdout)
             if forget:
                 sid.forget()
             it.stdin.close()

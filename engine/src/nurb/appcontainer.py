@@ -137,10 +137,10 @@ def open_engine(folders):
 
 
 class Program:
-    """`line` started inside, with what a `subprocess.Popen` answers to. `handles` are the ones it gets, and `most` how many
-    processes it may be. It ends when this process does."""
+    """`line` started inside, with what a `subprocess.Popen` answers to. `handles` are the ones it gets, `errors` the file
+    its error output goes to, and `most` how many processes it may be. It ends when this process does."""
 
-    def __init__(self, line, identity, env, cwd, handles=(), pipes=False, most=1, memory=0, errors=False):
+    def __init__(self, line, identity, env, cwd, handles=(), pipes=False, most=1, memory=0, errors=None):
         import msvcrt
 
         kernel, *_ = _windows()
@@ -155,9 +155,9 @@ class Program:
             back, said = os.pipe()
             self.stdout = open(back, "rb", buffering=0)
             startup.stdin, startup.stdout = msvcrt.get_osfhandle(theirs), msvcrt.get_osfhandle(said)
-            if errors:
-                startup.stderr = startup.stdout
             close += [functools.partial(os.close, theirs), functools.partial(os.close, said)]
+        if errors is not None:
+            startup.stderr = msvcrt.get_osfhandle(errors.fileno())
         given = [*dict.fromkeys([startup.stdin, startup.stdout, startup.stderr, *map(int, handles)])]
         self._job = _sure(kernel.CreateJobObjectW(None, None))
         attributes = None
