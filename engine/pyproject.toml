@@ -64,6 +64,8 @@ source-include = [
     "src/nurb/ready/**/*",
     "src/nurb/printers.toml",
     "src/nurb/tools.json",
+    "src/nurb/week_uno.cjs",
+    "src/nurb/avr8js/**/*",
     "src/nurb/hardware.json",
     "src/nurb/services.json",
     "src/nurb/lasers.json",

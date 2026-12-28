@@ -21,6 +21,7 @@ import calendar
 import collections
 import ctypes
 import errno
+import functools
 import importlib.util
 import json
 import math
@@ -110,6 +111,43 @@ def cant(why):
 WORLD = None
 
 
+def plans(job, chance):
+    """[(when, what, about what)]: the person sets the sensor up, and then this case's own trouble."""
+    buttons, case = job["buttons"], job["case"]
+    hold = lambda at, long, pin: [(at, "press", pin), (at + long, "release", pin)]  # noqa: E731
+    for n, pin in enumerate(buttons):  # once in the air, once in water
+        yield from hold(10 + 2 * n, 0.4, pin)
+        yield from hold(45 + 2 * n, 0.4, pin)
+    yield 30, "feels", "water"
+    yield 60 + 2 * len(buttons), "feels", "soil"
+    for n in range(job["days"] * 4):
+        yield n * DAY / 4 + 3600, "level", None
+    if case != "empty":
+        for n in range(job["days"]):  # somebody fills the glass every day
+            yield (n + 0.5) * DAY, "fill", None
+    if case == "wire":
+        yield 2 * DAY, "wire", None
+    elif case == "fallen":
+        yield 2 * DAY, "feels", "air"
+    elif case == "power":
+        yield DAY, "cut_running", 0.3
+        yield 1.5 * DAY, "cut_running", 0.3
+        yield 5 * DAY, "cut_saving", 0.5
+        for day in (2, 4, 6):
+            yield (day + chance.uniform(0.3, 0.7)) * DAY, "cut", None
+        for n in range(40):  # an evening on which it flickers
+            yield 3 * DAY + n * 1500, "cut", None
+    elif case == "refilled":  # half a day after the glass is full again, whoever stopped is started anew, and then asked
+        yield DAY, "cut", None
+        for n, pin in enumerate(buttons):
+            yield from hold(1.5 * DAY + 5 * n, 0.4, pin)
+    elif case == "buttons":
+        for n, pin in enumerate(buttons):
+            yield from hold(DAY + n * DAY / 4, 5 * 3600, pin)
+            for k in range(600):
+                yield from hold(3 * DAY + n * DAY / 4 + 5 * k, 0.4, pin)
+
+
 class World:
     def __init__(self, job):
         self.job, self.t, self.booted, self.dead = job, 0.0, 0.0, None
@@ -136,40 +174,13 @@ class World:
         self._next()
 
     def _plans(self, chance):
-        """[(when, what)]: the person sets the sensor up, and then this case's own trouble."""
-        buttons, case = self.job["buttons"], self.job["case"]
-        hold = lambda at, long, pin: [(at, lambda: self.pressed.add(pin)), (at + long, lambda: self.pressed.discard(pin))]  # noqa: E731
-        for n, pin in enumerate(buttons):  # once in the air, once in water
-            yield from hold(10 + 2 * n, 0.4, pin)
-            yield from hold(45 + 2 * n, 0.4, pin)
-        yield 30, lambda: setattr(self, "feels", "water")
-        yield 60 + 2 * len(buttons), lambda: setattr(self, "feels", "soil")
-        for n in range(self.job["days"] * 4):
-            yield n * DAY / 4 + 3600, self._write_down
-        if case != "empty":
-            for n in range(self.job["days"]):  # somebody fills the glass every day
-                yield (n + 0.5) * DAY, self._fill
-        if case == "wire":
-            yield 2 * DAY, lambda: setattr(self, "wire", False)
-        elif case == "fallen":
-            yield 2 * DAY, lambda: setattr(self, "feels", "air")
-        elif case == "power":
-            yield DAY, lambda: setattr(self, "cut_when_running", 0.3)
-            yield 1.5 * DAY, lambda: setattr(self, "cut_when_running", 0.3)
-            yield 5 * DAY, lambda: setattr(self, "cut_when_saving", 0.5)
-            for day in (2, 4, 6):
-                yield (day + chance.uniform(0.3, 0.7)) * DAY, self._cut
-            for n in range(40):  # an evening on which it flickers
-                yield 3 * DAY + n * 1500, self._cut
-        elif case == "refilled":  # half a day after the glass is full again, whoever stopped is started anew, and then asked
-            yield DAY, self._cut
-            for n, pin in enumerate(buttons):
-                yield from hold(1.5 * DAY + 5 * n, 0.4, pin)
-        elif case == "buttons":
-            for n, pin in enumerate(buttons):
-                yield from hold(DAY + n * DAY / 4, 5 * 3600, pin)
-                for k in range(600):
-                    yield from hold(3 * DAY + n * DAY / 4 + 5 * k, 0.4, pin)
+        """[(when, what)]: `plans`, as something to do."""
+        does = {
+            "press": self.pressed.add, "release": self.pressed.discard, "feels": lambda it: setattr(self, "feels", it), "level": lambda _: self._write_down(), "fill": lambda _: self._fill(),
+            "wire": lambda _: setattr(self, "wire", False), "cut": lambda _: self._cut(), "cut_running": lambda it: setattr(self, "cut_when_running", it), "cut_saving": lambda it: setattr(self, "cut_when_saving", it),
+        }
+        for at, what, about in plans(self.job, chance):
+            yield at, functools.partial(does[what], about)
 
     def _cut(self):
         raise PowerCut
