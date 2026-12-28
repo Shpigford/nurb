@@ -1360,6 +1360,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "default_slice": json.loads(priced) if (priced := db.default_slice(conn, part["current_revision_id"])) else None,
         "fixed_copy": part["source"] == share.fixed_source(part["name"]),
         "share": _share_of(conn, part["id"], run),
+        # Who to credit, when it was opened from a link.
+        **({"origin": dict(came)} if (came := db.origin_of(conn, part["id"])) else {}),
         # Saved before its size check finished. The background builder is on it.
         "checking_sizes": trials.owes(conn, part["id"]),
         # The agent's rough shape, on the stage until a build takes its place.
@@ -4215,7 +4217,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return JSONResponse(await on_publish_desk(lambda: publish_desk.page(*at_desk(request)), store=False))
 
     async def publishing_picture(request):
-        data = await on_publish_desk(lambda: publish_desk.picture(*at_desk(request), request.path_params["name"]), store=False)
+        data = await on_publish_desk(lambda: publish_desk.picture(*at_desk(request), request.path_params["path"]), store=False)
         if data is None:
             raise _Refused(404, "no such picture")
         return Response(data, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
@@ -4249,7 +4251,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def publishing_pack(request):
         """The fingerprint of the list as it is now, which the last question in the app's own window is about."""
-        return JSONResponse({"mark": await on_publish_desk(lambda conn: publish_desk.pack(conn, *at_desk(request)))})
+        sent = await body_of(request)
+        keeps = [one for one in sent.get("keeps") or () if isinstance(one, dict) and isinstance(one.get("id"), str) and type(one.get("version")) is int]
+        return JSONResponse({"mark": await on_publish_desk(lambda conn: publish_desk.pack(conn, *at_desk(request), keeps))})
 
     async def share_review(request):
         sent = await body_of(request)
@@ -4460,7 +4464,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             try:
-                project_id, name = share.land(conn, shared)
+                project_id, name = share.land(conn, shared, {"host": share.host(), "id": share.share_id(link)})
                 # A yes is to what the person was shown. Whoever shared it can change what is behind the link.
                 if sent.get("trusted") == share.mark(shared):
                     db.approve_project(conn, project_id)
@@ -5877,7 +5881,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/publishing/photos", endpoint=answering(publishing_photo), methods=["POST"]),
         Route("/api/parts/{part_id}/publishing/photos/{name}.jpg", endpoint=answering(publishing_photo_shown)),
         Route("/api/parts/{part_id}/publishing/{run_id}/plan", endpoint=answering(publishing_plan)),
-        Route("/api/parts/{part_id}/publishing/{run_id}/plan/{name}.png", endpoint=answering(publishing_picture)),
+        Route("/api/parts/{part_id}/publishing/{run_id}/pictures/{path:path}", endpoint=answering(publishing_picture)),
         Route("/api/parts/{part_id}/publishing/{run_id}/look", endpoint=answering(publishing_look)),
         Route("/api/parts/{part_id}/publishing/{run_id}/pack", endpoint=answering(publishing_pack), methods=["POST"]),
         Route("/api/parts/{part_id}/share/review", endpoint=answering(share_review), methods=["POST"]),

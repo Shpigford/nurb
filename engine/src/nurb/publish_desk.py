@@ -16,8 +16,9 @@ import io
 import json
 import shutil
 import threading
+import urllib.parse
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from . import __version__, db, packing, private_line, project_files, published, requirements
 
@@ -28,8 +29,6 @@ FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool
 class Held:
     run: str
     gathered: object
-    plan: dict = None
-    pictures: dict = field(default_factory=dict)
     packed: object = None
 
 
@@ -74,19 +73,23 @@ def page(part_id, run_id):
     """The plan as the page shows it. Its pictures stay here, and `picture` hands them out."""
     one = held(part_id, run_id)
     with _gathering:
-        if one.plan is None:
-            one.plan, one.pictures = project_files.as_page(one.gathered.key)
-    return one.plan
+        return packing.add_plan(one.gathered)
 
 
-def picture(part_id, run_id, name):
-    return held(part_id, run_id).pictures.get(name)
+def _entry(part_id, run_id, path):
+    return next(((entry["kind"], data) for entry, data in held(part_id, run_id).gathered.entries if entry["path"] == path), (None, None))
+
+
+def picture(part_id, run_id, path):
+    """The design's own picture and those of its plan, the very files that would go along."""
+    kind, data = _entry(part_id, run_id, path)
+    return data if kind in ("picture", "step") else None
 
 
 def look(part_id, run_id, path, number):
     """(how many pages, one of them as a PNG) of a file as it would go along: a PDF's pages and a picture. None for anything
     a page can't show, which the screen describes."""
-    kind, data = next(((entry["kind"], data) for entry, data in held(part_id, run_id).gathered.entries if entry["path"] == path), (None, b""))
+    data = _entry(part_id, run_id, path)[1] or b""
     if data[:4] == b"\x89PNG":
         return 1, data
     if data[:4] != b"%PDF":
@@ -169,15 +172,19 @@ def public_picture(part_id):
         return None
 
 
-def pack(conn, part_id, run_id):
-    """The list with the words as they are kept now: its fingerprint, which the yes will be to."""
+def pack(conn, part_id, run_id, keeps=()):
+    """`keeps` are the projects the public version names, which an update has to go on naming. The list with the words as they are kept now: its fingerprint, which the yes will be to."""
     one, words = held(part_id, run_id), draft(part_id)
     if not packing.unchanged(conn, one.gathered):
         raise project_files.Refused("The design changed since you opened this. Open it again.")
     if words.get("license") is None:
         raise published.Refused("license", "license")
     photos = [shot for name in words.get("photos", ()) if (shot := photo(part_id, name))]
-    one.packed = packing.pack(one.gathered, words, photos=photos, app=__version__)
+    with _let_go():
+        page(part_id, run_id)
+    sources = {(source["id"], source["version"]): source for source in one.gathered.sources}
+    sources |= {(kept["id"], kept["version"]): kept for kept in keeps if kept["id"] not in {id for id, _ in sources}}
+    one.packed = packing.pack(one.gathered, words, photos=photos, sources=list(sources.values()), app=__version__)
     return one.packed.mark
 
 
@@ -223,6 +230,8 @@ def questions(library):
             one = _held.get(part_id)
             if not one or not one.packed or one.packed.mark != mark or not packing.unchanged(conn, one.gathered):
                 raise private_line.No("Something has changed since you saw this. Close this and look again.", "stale")
+            if any(source["host"] != urllib.parse.urlsplit(host).netloc.lower() for source in one.gathered.sources):
+                raise private_line.No("A part of this was opened from another site, so its credit can't come along here.", "source")
             told = packing.project_of(conn, private_line.ask, host, part_id)
             waiting, after = told.get("waiting"), told["latest"]
             if waiting and waiting["state"] == "draft" and waiting["mark"] != mark:

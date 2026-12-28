@@ -22,7 +22,7 @@ export interface SiteProject {
   waiting?: Version | null
   refused?: Version | null
   reason?: Reason
-  list?: { title: string; about?: string | null; license: NonNullable<PublishWords["license"]>; built?: boolean | null; size_mm?: number[] | null; pieces?: { name: string; count: number }[]; files: PublishFile[] }
+  list?: { from?: { id: string; version: number }[]; title: string; about?: string | null; license: NonNullable<PublishWords["license"]>; built?: boolean | null; size_mm?: number[] | null; pieces?: { name: string; count: number }[]; files: PublishFile[] }
   versions?: { version: number; news?: string | null; on: string }[]
 }
 /** What nurb knows of a design on nurb.app. */
@@ -98,7 +98,8 @@ export function stillOpen(words: PublishWords, found: Exposed[], ready: Publisha
   if (!words.title?.trim()) open.push({ id: "title", said: "its name" })
   for (const one of found) if (!left.has(one.text)) open.push({ id: "words", said: THE[one.what] })
   if (!update && words.built === undefined) open.push({ id: "built", said: "whether you built it" })
-  if (!words.license) open.push({ id: "license", said: "what others may do with it" })
+  const nc = ready?.sources?.some((one) => one.license === "CC-BY-NC-4.0")
+  if (!words.license || (nc && words.license === "CC-BY-4.0")) open.push({ id: "license", said: "what others may do with it" })
   if (ready?.exposed.some((one) => !left.has(one.text))) open.push({ id: "design", said: `${THE[ready.exposed.find((one) => !left.has(one.text))!.what]} in the design` })
   return open
 }

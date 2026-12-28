@@ -168,6 +168,13 @@ def files(plan):
     return {f"steps/{name}{end}.png" for name, one in plan["pictures"].items() for end in (("", "-dark") if one.get("dark") else ("",))}
 
 
+def named(plan):
+    """The names of the pictures that are shown somewhere in it."""
+    r = _Reader(strict=False)
+    r.object({key: value for key, value in plan.items() if key != "pictures"}, "", _fields(r))
+    return r.used
+
+
 def picture(data, path):
     """A picture of the plan by itself. It is handed out as it was sent, so there is nothing in it but the picture."""
     if len(data) > PICTURE:

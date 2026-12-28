@@ -1,7 +1,7 @@
 import clsx from "clsx"
 import type { ReactNode } from "react"
 import { Icon, inches, Lockup, useIsDark } from "@nurb/ui"
-import { planPicture, publishPhoto, type PagePlan, type Publishable, type PublishWords } from "./api"
+import { publishPhoto, publishPicture, type PagePlan, type Publishable, type PublishWords } from "./api"
 import { fileRows } from "./publishing"
 import ToolPicture from "./ToolPicture"
 
@@ -32,11 +32,12 @@ export default function PublishedPage({ partId, wide, words, by, ready, plan, pi
 }) {
   const dark = useIsDark()
   const shot = (name: string, className?: string) => {
-    const known = plan?.pictures[name]
+    const known = plan?.pictures?.[name]
     return known && ready ? (
-      <img src={planPicture(partId, ready.run_id, dark && known.dark ? `${name}-dark` : name)} width={known.size[0]} height={known.size[1]} alt="" draggable={false} loading="lazy" className={clsx("h-auto max-w-full", className)} />
+      <img src={publishPicture(partId, ready.run_id, `steps/${name}${dark && known.dark ? "-dark" : ""}.png`)} width={known.size[0]} height={known.size[1]} alt="" draggable={false} loading="lazy" className={clsx("h-auto max-w-full", className)} />
     ) : null
   }
+  const from = ready?.sources?.map((one) => `“${one.title ?? "a project"}”${one.name ? ` by ${one.name}` : ""}`) ?? []
   const rows = ready ? fileRows(ready.files) : []
   const pdfs = ready?.files.filter((file) => file.path.endsWith(".pdf") && file.paper !== "a4").length ?? 0
   const photo = words.photos?.[0]
@@ -47,6 +48,7 @@ export default function PublishedPage({ partId, wide, words, by, ready, plan, pi
         <span className="grid size-8 place-items-center rounded-[4px] bg-raised text-muted"><Icon name="user" /></span>
         Designed by <span className="font-semibold text-ink underline underline-offset-4">{by ?? "Your name"}</span>
       </p>
+      {from.length ? <p className="mt-2 text-[15px] leading-[22px] text-ink-soft">Changed from {and(from)}</p> : null}
       <div className="my-6 grid min-h-[200px] place-items-center">{photo ? <img src={publishPhoto(partId, photo)} alt="" className="w-full rounded-[8px]" /> : picture}</div>
       {words.about?.trim() ? <p className="text-[17px] leading-[26px] break-words whitespace-pre-wrap text-ink-soft">{words.about.trim()}</p> : null}
       <div className="mt-6 grid grid-cols-2 gap-2.5">
@@ -83,9 +85,9 @@ export default function PublishedPage({ partId, wide, words, by, ready, plan, pi
               {plan.home?.length ? <Say>{plan.need?.length ? "Also" : "Only"} {and(plan.home.map(lower))}.</Say> : null}
             </Section>
           ) : null}
-          {plan.buy?.length ? (
+          {ready?.buy?.length ? (
             <Section title="Buy">
-              <Rows rows={plan.buy.map((one) => [one.count ? String(one.count) : "", <>{one.name}{one.note ? <span className="block text-[14px] leading-5 text-muted">{one.note}</span> : null}</>])} />
+              <Rows rows={ready.buy.map((one) => [one.count ? String(one.count) : "", <>{one.name}{one.note ? <span className="block text-[14px] leading-5 text-muted">{one.note}</span> : null}</>])} />
             </Section>
           ) : null}
           {plan.cuts?.map((cut) => (
@@ -175,14 +177,14 @@ function Rows({ rows }: { rows: ReactNode[][] }) {
   )
 }
 
-function Shown({ wide, picture, title, say, careful }: { wide: boolean; picture: ReactNode; title: string; say?: string; careful?: string }) {
+function Shown({ wide, picture, title, say, careful }: { wide: boolean; picture: ReactNode; title: string; say?: string; /** It says what to try before anybody relies on it. */ careful?: boolean }) {
   return (
     <div className={clsx("flex", wide ? "items-center gap-6" : "flex-col gap-3")}>
       <div className={clsx("grid place-items-center overflow-hidden rounded-[8px] bg-stage", wide && "w-[48%] shrink-0")}>{picture}</div>
       <div className="flex min-w-0 flex-col gap-1">
         <p className="text-[17px] leading-6 font-semibold text-ink">{title}</p>
-        {say ? <Say>{say}</Say> : null}
-        {careful ? <p className="text-[15px] leading-[22px] font-medium text-ink">{careful}</p> : null}
+        {say ? careful ? <p className="text-[15px] leading-[22px] font-medium text-ink">{say}</p> : <Say>{say}</Say> : null}
+        
       </div>
     </div>
   )

@@ -212,7 +212,7 @@ engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpack
 engine/src/nurb/project_files.py every file of a design from one build, each saying what it is for and what it assumes, and what has none with its reason; Make, Assemble and Export save theirs through the same functions
 engine/src/nurb/project_pages.py the shopping list and the whole wiring as pages to print, and as plain data for a page on a screen
 engine/src/nurb/project_plan.py  the same plan for a page on a screen: what it takes, cuts, prints, steps and wires as words and numbers, with a clear picture beside each
-engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library
+engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library. What a part was opened from is in the table `origins`, one record for each part (`db.origin_of`), for the credit
 engine/src/nurb/published.py     a published project as a list and its files: written, read, and refused with a reason; docs/people/PROTOCOL.md is its contract with the site
 engine/src/nurb/packing.py       a design packed as that: every file, what goes along and what stays at home, photos made small and without a place, and the way to the site and back through whoever holds the session
 engine/src/nurb/publish_desk.py  what the publish screen works with: the files kept while somebody types, their words and photos on disk, and the last question over the private line

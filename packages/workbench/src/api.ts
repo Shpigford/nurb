@@ -182,6 +182,8 @@ export interface Part {
   assembly?: string | null
   /** The part's public link on nurb.app, or null when it is not shared. */
   share?: PartShare | null
+  /** What it was opened from. Today's links say nothing of who made it. */
+  origin?: { host: string; id: string; version: number | null; title: string | null; name: string | null; license: string | null }
   fixed_copy?: boolean
   /** The project measurements its source reads. */
   measures?: string[]
@@ -2441,13 +2443,16 @@ export interface Publishable {
   exposed: Exposed[]
   /** Why only the shape goes along. */
   fixed: string | null
+  /** Buy, as the list has it. */
+  buy: { name: string; count: number; note?: string }[]
+  /** Whose projects it was made from. They are named on its page. */
+  sources: { id: string; version: number; title: string | null; name: string | null; license: NonNullable<PublishWords["license"]> }[]
 }
 
 /** A design as its page shows how to make it: `project_plan.py`. */
 export interface PagePlan {
   need?: { name: string; kind?: string; why?: string }[]
   home?: string[]
-  buy?: { name: string; count: number; note?: string }[]
   cuts?: {
     tool: "saw" | "cnc" | "laser" | "cutter"
     unit: "in" | "mm"
@@ -2457,9 +2462,10 @@ export interface PagePlan {
   }[]
   order?: { name: string; count: number; say?: string; picture: string }[]
   prints?: { bed: number[]; rows: { name: string; count: number; say?: string; picture: string }[] }
-  steps?: { title: string; say?: string; picture: string; takes?: { count: number; name: string }[]; use?: string; careful?: string }[]
+  steps?: { title: string; say?: string; picture: string; takes?: { count: number; name: string }[]; use?: string; careful?: boolean }[]
   wiring?: { picture: string; closer?: string; rows: { text: string; where?: string; color?: string }[] }
-  pictures: Record<string, { size: [number, number]; dark?: boolean }>
+  /** Missing for a design whose plan nurb can't make. */
+  pictures?: Record<string, { size: [number, number]; dark?: boolean }>
 }
 
 const publishUrl = (id: string, tail = "") => partUrl(id, `publishing${tail}`)
@@ -2476,12 +2482,13 @@ export async function keepPublishWords(partId: string, words: PublishWords): Pro
 /** Makes every file that would go along. It can take half a minute. */
 export const fetchPublishable = (partId: string) => post<Publishable>(publishUrl(partId), {})
 export const fetchPagePlan = (partId: string, run: string) => get<PagePlan>(publishUrl(partId, `/${run}/plan`))
-export const planPicture = (partId: string, run: string, name: string) => absolute(publishUrl(partId, `/${run}/plan/${encodeURIComponent(name)}.png`))
+/** `path` is picture.png or steps/<name>.png: the files that would go along. */
+export const publishPicture = (partId: string, run: string, path: string) => absolute(publishUrl(partId, `/${run}/pictures/${path}`))
 export const lookInto = (partId: string, run: string, path: string, page: number) => get<{ pages: number; picture: string }>(publishUrl(partId, `/${run}/look?path=${encodeURIComponent(path)}&page=${page}`))
 export const publishPhoto = (partId: string, name: string) => absolute(publishUrl(partId, `/photos/${name}.jpg`))
 export const publicPicture = (partId: string) => absolute(publishUrl(partId, "/public.png"))
 /** The fingerprint of everything as it is now, which the last question is about. */
-export const packPublication = (partId: string, run: string) => post<{ mark: string }>(publishUrl(partId, `/${run}/pack`), {}).then((said) => said.mark)
+export const packPublication = (partId: string, run: string, keeps: { id: string; version: number }[] = []) => post<{ mark: string }>(publishUrl(partId, `/${run}/pack`), { keeps }).then((said) => said.mark)
 
 export async function addPublishPhoto(partId: string, photo: Blob): Promise<string> {
   const res = await fetch(base + publishUrl(partId, "/photos"), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: photo })

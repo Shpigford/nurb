@@ -4,7 +4,7 @@ import { createPortal } from "react-dom"
 import { Button, formatBbox, Icon, SegmentedControl, useIsDark } from "@nurb/ui"
 import {
   addPublishPhoto, fetchPagePlan, fetchPublishable, fetchPublishWords, keepPublishWords, lookInto, packPublication, publicPicture, publishPhoto,
-  type Exposed, type PagePlan, type Publishable, type PublishFile, type PublishWords,
+  publishPicture, type Exposed, type PagePlan, type Publishable, type PublishFile, type PublishWords,
 } from "./api"
 import PublishedPage from "./PublishedPage"
 import { changes, exposedSaid, fileRows, openSaid, publicSince, stillOpen, takeOut, type Failure, type Open, type Publication } from "./publishing"
@@ -41,7 +41,6 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
 }) {
   // The library's drawing has a pool of shade under it, which is another one on a dark page.
   const shade = useIsDark() ? "&theme=dark" : ""
-  const drawing = picture && picture + shade
   const [words, setWords] = useState<PublishWords | null>(null)
   const [found, setFound] = useState<Exposed[]>([])
   const [ready, setReady] = useState<Publishable | null>(null)
@@ -58,6 +57,8 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
   const update = !!before
 
   // What was typed last, or what is public, or the design's own name.
+  // The file that goes along, as soon as there is one. Until then the library's.
+  const drawing = ready ? publishPicture(partId, ready.run_id, "picture.png") : picture && picture + shade
   const start = useRef(before)
   start.current = before
   useEffect(() => {
@@ -134,7 +135,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
     setTrouble(null)
     try {
       await flush()
-      await onAsk(await packPublication(partId, ready.run_id))
+      await onAsk(await packPublication(partId, ready.run_id, before?.from))
     } catch (e) {
       const failure = e as Partial<Failure>
       setTrouble(typeof failure.says === "string" ? failure.says : said(e))
@@ -156,7 +157,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
   }, [looking, onLeave])
 
   const size = (mm: number[]) => `${formatBbox(mm, unit)} ${unit}`
-  const fields = words ? <Fields partId={partId} words={words} warned={warned} update={update} onChange={change} onLeaveIn={leaveIn} onTrouble={setTrouble} /> : null
+  const fields = words ? <Fields partId={partId} words={words} nc={!!ready?.sources.some((one) => one.license === "CC-BY-NC-4.0")} warned={warned} update={update} onChange={change} onLeaveIn={leaveIn} onTrouble={setTrouble} /> : null
   const rows = ready ? fileRows(ready.files) : []
   const exposed = ready?.exposed.filter((one) => !left.has(one.text)) ?? []
   const since = project && publicSince(project)
@@ -283,9 +284,11 @@ function Preview({ wide, children }: { wide: boolean; children: ReactNode }) {
   )
 }
 
-function Fields({ partId, words, warned, update, onChange, onLeaveIn, onTrouble }: {
+function Fields({ partId, words, nc, warned, update, onChange, onLeaveIn, onTrouble }: {
   partId: string
   words: PublishWords
+  /** It was made from something nobody may sell, so nobody may sell this either. */
+  nc: boolean
   warned: Exposed[]
   update: boolean
   onChange: (next: Partial<PublishWords>) => void
@@ -331,8 +334,8 @@ function Fields({ partId, words, warned, update, onChange, onLeaveIn, onTrouble 
                 ["CC-BY-NC-4.0", "Anything but selling it", "Not what they make, not the plans. They have to name you. CC BY-NC 4.0"],
               ] as const).map(([value, title, note]) => (
                 <label key={value} className={clsx("flex gap-2.5 rounded-[6px] border px-3 py-2.5 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent", words.license === value ? "border-ink shadow-[inset_0_0_0_0.5px_var(--color-ink)]" : "border-panel-edge hover:border-ink-soft")}>
-                  <input type="radio" name="license" checked={words.license === value} onChange={() => onChange({ license: value })} className="mt-0.5 size-[18px] shrink-0 accent-ink outline-none" />
-                  <span className="min-w-0"><span className="block text-[14px] leading-5 font-medium text-ink">{title}</span><span className="block text-[13px] leading-[19px] text-muted">{note}</span></span>
+                  <input type="radio" name="license" disabled={nc && value === "CC-BY-4.0"} checked={words.license === value} onChange={() => onChange({ license: value })} className="mt-0.5 size-[18px] shrink-0 accent-ink outline-none" />
+                  <span className="min-w-0"><span className="block text-[14px] leading-5 font-medium text-ink">{title}</span><span className="block text-[13px] leading-[19px] text-muted">{nc && value === "CC-BY-4.0" ? "Not possible here: you made this from a project that nobody may sell." : note}</span></span>
                 </label>
               ))}
             </div>
