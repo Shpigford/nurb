@@ -196,6 +196,7 @@ engine/src/nurb/nest.py          as many copies of one part as a bed holds: the 
 engine/src/nurb/tower.py         how big the tower gets that a slicer purges the last color into, off its own presets, so its place is off the bed before anything is laid out
 engine/src/nurb/nest_search.py   the nesting solver in a process of its own, because nothing else can stop it
 engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpacked into scratch as the JSON tree slicing reads
+engine/src/nurb/project_files.py every file of a design from one build, each saying what it is for and what it assumes, and what has none with its reason; Make, Assemble and Export save theirs through the same functions
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
 engine/src/nurb/starters.py      the finished parts New part offers, from starter_parts/, each with its picture, and the ones for other tools with what each needs

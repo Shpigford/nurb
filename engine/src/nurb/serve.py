@@ -29,8 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_link, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, true_size, turntable, typed, units, variants, weeks, workshop
-from .lettered import letter
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, project_files, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
@@ -3220,8 +3219,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         offered, named = await query(ids)
         # Called what the assembly steps call it.
-        makes = {(p["make"], p["name"]): {**p, "label": named.get(p["name"], (None, p["name"]))[1]} for p in bed.made["pieces"] if "make" in p}
-        letter([makes[n] for n in sorted(makes)], lambda a, b: (a["make"], a["name"]) == (b["make"], b["name"]))
+        makes = project_files.prints_called(bed.made["pieces"], {name: title for name, (_, title) in named.items()})
         return JSONResponse({
             **{k: v for k, v in bed.made.items() if k in ("bed", "arranger", "colors", "beside", "in_place")},
             # A piece is laid on another side by its own part's id.
@@ -3618,65 +3616,30 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run = _run_for(conn, part, _values(conn, part, sent.get("values")))
             if run["glb"] is None:
                 raise _Refused(409, failures.said(run["error"]))
-            rows = conn.execute("SELECT name, title FROM parts WHERE project_id = ?", (part["project_id"],))
-            names = {row["name"]: row["title"] or row["name"].replace("_", " ").capitalize() for row in rows}
-            hardware = json.loads(run["stats"] or "{}").get("hardware") or []
-            waiting = {"project_id": part["project_id"], "part_name": part["name"]}
-            again = engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")
-            return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again, waiting, sheets_of(run), laser_of(run), cutter_of(conn, part["id"], run), cnc_of(run), wires_of(conn, part, run)
+            try:
+                return project_files.together(conn, part, run)
+            except project_files.Miswired as why:
+                raise _Miswired(409, str(why)) from None
 
-        run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, bit, wires = await query(prepare)
+        its = await query(prepare)
+        cut, beam, blade, bit = its.cut, its.beam, its.blade, its.bit
         # Another sheet or saw is another plan, though the build is the same.
-        basis = names, cut and (cut["unit"], [s["sheet_said"] for s in cut["stocks"]], len(cut["sheets"])), beam and [(s["material"], s["size"]) for s in beam["sheets"]], blade and [(s["material"], s["mirrored"]) for s in blade["sheets"]], bit and [(s["material"], s["size"], s["bit"]) for s in bit["sheets"]]
-        basis = *basis, wires and json.dumps(wires, sort_keys=True)
+        basis = its.names, cut and (cut["unit"], [s["sheet_said"] for s in cut["stocks"]], len(cut["sheets"])), beam and [(s["material"], s["size"]) for s in beam["sheets"]], blade and [(s["material"], s["mirrored"]) for s in blade["sheets"]], bit and [(s["material"], s["size"], s["bit"]) for s in bit["sheets"]]
+        basis = *basis, its.wires and json.dumps(its.wires, sort_keys=True)
         async with one_plan:
-            kept = plans.get(run_id)
+            kept = plans.get(its.run_id)
             if not kept or kept[0] != basis:
-                await make_plan(run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, bit, wires, basis)
-            return run_id, title, plans[run_id][1]
+                await make_plan(its, basis)
+            return its.run_id, its.title, plans[its.run_id][1]
 
-    def wires_of(conn, part, run):
-        """The electronics of a build for its steps, or None. Refused while a check of the wiring fails: nobody is led
-        into connecting something that breaks."""
-        stats = json.loads(run["stats"] or "{}")
-        if not stats.get("_circuit"):
-            return None
-        bad = circuit.problems(stats["_circuit"])
-        told = None if bad else circuit.of_part(conn, part, stats)
-        bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL]
-        if bad:
-            raise _Miswired(409, bad[0]["message"])  # the words Design has for it
-        return {**weeks.with_dry(told, stats["_circuit"]), "own": all(row["own"] for row in told["programs"]), **({"check_first": told["check_first"]} if told.get("check_first") else {})}
-
-    def sheets_of(run, *, say=False):
-        """The checked cut plan of a build: None when nothing in it is cut from sheet, and False, or
-        why with `say`, when nurb won't give one."""
-        stats = json.loads(run["stats"] or "{}")
-        if not any(row["how"] == "sheet" for row in (stats.get("making") or {}).get("rows", ())):
-            return None
-        try:
-            return sheets.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read())
-        except sheets.Refused as why:
-            if say:
-                raise
-            print(f"no cut list: {why}", flush=True)
-            return False
-
-    async def make_plan(run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, bit, wires, basis):
-        from . import instructions, raster, wiring_steps  # trimesh and the page fonts, only when asked
-
-        def work():
-            drawn = glb
-            if instructions.outdated(glb):
-                # Built by a nurb from before a build said where each part and screw goes.
-                drawn = engine_run.picture_geometry(*again)
-            with progress.heard(engine_run._telling(waiting)):
-                return instructions.assembly_plan(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware, sawn=cut, beamed=beam, bladed=blade, routed=bit, wired=wires and wiring_steps.of(wires))
+    async def make_plan(its, basis):
+        from . import raster
 
         try:
-            steps = await anyio.to_thread.run_sync(work)
+            steps = await anyio.to_thread.run_sync(its.steps)
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
+        run_id = its.run_id
         plans[run_id] = (basis, steps)
         for old in list(plans)[:-FILLS_KEPT]:
             plans.pop(old, None)
@@ -3837,13 +3800,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def part_instructions(request):
         """The same steps as a PDF: the button's own, with no agent in the loop."""
         run_id, title, steps = await plan_of(request)
-        from . import document, instructions, raster
+        from . import raster
 
         try:
-            body = await anyio.to_thread.run_sync(lambda: document.pdf(instructions.drawn(steps, title)))
-            # The cut list goes first, because the cutting does.
-            if cut := await query(lambda conn: sheets_of(_run_row(conn, run_id))):
-                body = await anyio.to_thread.run_sync(lambda: cutlist.before(cutlist.pdf(cut, title, "letter"), body))
+            cut = await query(lambda conn: project_files.sheets_of(_run_row(conn, run_id)))
+            body = await anyio.to_thread.run_sync(lambda: project_files.steps_pdf(steps, title, cut))
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
         headers = {"Content-Disposition": _named(f"{title} instructions.pdf"), "Cache-Control": "no-store"}
@@ -3870,7 +3831,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             _, _, run = cut_run(conn, request, sent)
             try:
-                plan = sheets_of(run, say=True)
+                plan = project_files.sheets_of(run, say=True)
             except sheets.Refused as why:
                 cut = json.loads(run["stats"] or "{}").get("_cut") or []
                 return {"refused": str(why).split("\n"), **cutlist.sizes_shown(*sheets.stocks_of(cut, have := owned.read()), sheets.saw_of(have))}
@@ -3880,21 +3841,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
-    def laser_of(run, *, say=False):
-        """The checked laser files of a build, the way `sheets_of` answers for a saw."""
-        stats = json.loads(run["stats"] or "{}")
-        if not any(row["how"] == "laser" for row in (stats.get("making") or {}).get("rows", ())):
-            return None
-        try:
-            # Laying odd shapes out can take seconds, and nothing else has to wait for it.
-            with engine_run.store_released():
-                return laser.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read())
-        except sheets.Refused as why:
-            if say:
-                raise
-            print(f"no laser file: {why}", flush=True)
-            return False
-
     async def part_laser(request):
         """The pieces laid out for the laser, or why there is no file and what to do about it."""
         sent = await body_of(request)
@@ -3902,7 +3848,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             _, _, run = cut_run(conn, request, sent)
             try:
-                plan = laser_of(run, say=True)
+                plan = project_files.laser_of(run, say=True)
             except sheets.Refused as why:
                 rows = json.loads(run["stats"] or "{}").get("_laser") or []
                 return {"refused": str(why).split("\n"), **laser.sizes_shown(*laser.stocks_of(rows, owned.read()))}
@@ -3922,7 +3868,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part, _, run = cut_run(conn, request, sent)
-            title = part["title"] or part["name"].replace("_", " ").capitalize()
+            title = project_files.titled(part)
             try:
                 if test:
                     rows = [row for row in json.loads(run["stats"] or "{}").get("_laser") or [] if row["material"] == test]
@@ -3931,32 +3877,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     if not rows or verdict["verdict"] != "ok":
                         raise _Refused(409, verdict["say"] if rows else "The design changed, and that material is no longer in it.")
                     return f"Fit test, {test}.svg".replace("/", "-").replace('"', ""), laser.fit_test(unit, stocks[0]["room"] if stocks else laser.AREA)[0]
-                plan = laser_of(run, say=True)
+                return project_files.sheet_file(laser, project_files.laser_of(run, say=True), number, title)
             except sheets.Refused as why:
                 raise _Refused(409, str(why).replace("\n", " ")) from None
-            sheet = next((sheet for sheet in plan["sheets"] if sheet["number"] == number), None) if plan else None
-            if sheet is None:
-                raise _Refused(409, "The design changed, and that sheet is no longer in it.")
-            return laser.filename(plan, sheet, title), sheet["file"]
 
         filename, body = await query(work)
         headers = {"Content-Disposition": _named(filename), "Cache-Control": "no-store"}
         return Response(body, media_type="image/svg+xml", headers=headers)
-
-    def cutter_of(conn, part_id, run, *, say=False):
-        """The checked files for a cutting machine, the way `laser_of` answers for a laser."""
-        stats = json.loads(run["stats"] or "{}")
-        if not any(row["how"] == "cutter" for row in (stats.get("making") or {}).get("rows", ())):
-            return None
-        have = cutter.writing(owned.read(), db.said_by_person(conn, part_id))
-        try:
-            with engine_run.store_released():
-                return cutter.made(stats, json.loads(run["findings"] or "[]"), run["glb"], have)
-        except sheets.Refused as why:
-            if say:
-                raise
-            print(f"no cutting file: {why}", flush=True)
-            return False
 
     async def part_cutter(request):
         """The pieces laid out on the mat, or why there is no file and what to do about it."""
@@ -3965,7 +3892,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             _, _, run = cut_run(conn, request, sent)
             try:
-                plan = cutter_of(conn, request.path_params["part_id"], run, say=True)
+                plan = project_files.cutter_of(conn, request.path_params["part_id"], run, say=True)
             except sheets.Refused as why:
                 rows = json.loads(run["stats"] or "{}").get("_cutter") or []
                 return {"refused": str(why).split("\n"), **cutter.sizes_shown(*cutter.stocks_of(rows, cutter.writing(owned.read(), db.said_by_person(conn, request.path_params["part_id"]))))}
@@ -3984,32 +3911,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part, _, run = cut_run(conn, request, sent)
-            title = part["title"] or part["name"].replace("_", " ").capitalize()
+            title = project_files.titled(part)
             try:
-                plan = cutter_of(conn, request.path_params["part_id"], run, say=True)
+                return project_files.sheet_file(cutter, project_files.cutter_of(conn, request.path_params["part_id"], run, say=True), number, title)
             except sheets.Refused as why:
                 raise _Refused(409, str(why).replace("\n", " ")) from None
-            sheet = next((sheet for sheet in plan["sheets"] if sheet["number"] == number), None) if plan else None
-            if sheet is None:
-                raise _Refused(409, "The design changed, and that mat is no longer in it.")
-            return cutter.filename(plan, sheet, title), sheet["file"]
 
         filename, body = await query(work)
         return Response(body, media_type="image/svg+xml", headers={"Content-Disposition": _named(filename), "Cache-Control": "no-store"})
-
-    def cnc_of(run, *, say=False):
-        """The checked files for a CNC router, the way `laser_of` answers for a laser."""
-        stats = json.loads(run["stats"] or "{}")
-        if not any(row["how"] == "cnc" for row in (stats.get("making") or {}).get("rows", ())):
-            return None
-        try:
-            with engine_run.store_released():
-                return cnc.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read())
-        except sheets.Refused as why:
-            if say:
-                raise
-            print(f"no CNC file: {why}", flush=True)
-            return False
 
     async def part_cnc(request):
         """The pieces laid out for the CNC router, or why there is no file and what to do about it."""
@@ -4018,7 +3927,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             _, _, run = cut_run(conn, request, sent)
             try:
-                plan = cnc_of(run, say=True)
+                plan = project_files.cnc_of(run, say=True)
             except sheets.Refused as why:
                 rows = json.loads(run["stats"] or "{}").get("_cnc") or []
                 return {"refused": str(why).split("\n"), **cnc.sizes_shown(*cnc.stocks_of(rows, owned.read()))}
@@ -4037,15 +3946,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part, _, run = cut_run(conn, request, sent)
-            title = part["title"] or part["name"].replace("_", " ").capitalize()
+            title = project_files.titled(part)
             try:
-                plan = cnc_of(run, say=True)
+                return project_files.sheet_file(cnc, project_files.cnc_of(run, say=True), number, title)
             except sheets.Refused as why:
                 raise _Refused(409, str(why).replace("\n", " ")) from None
-            sheet = next((sheet for sheet in plan["sheets"] if sheet["number"] == number), None) if plan else None
-            if sheet is None:
-                raise _Refused(409, "The design changed, and that sheet is no longer in it.")
-            return cnc.filename(plan, sheet, title), sheet["file"]
 
         filename, body = await query(work)
         return Response(body, media_type="image/svg+xml", headers={"Content-Disposition": _named(filename), "Cache-Control": "no-store"})
@@ -4059,9 +3964,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part, _, run = cut_run(conn, request, sent)
-            title = part["title"] or part["name"].replace("_", " ").capitalize()
+            title = project_files.titled(part)
             try:
-                plan = sheets_of(run, say=True)
+                plan = project_files.sheets_of(run, say=True)
                 if plan is None:
                     raise _Refused(409, "Nothing in this design is cut from sheet.")
                 return title, cutlist.pdf(plan, title, paper)
@@ -4078,7 +3983,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             _, _, run = cut_run(conn, request, sent)
-            return {**ordered.shown(*order_of(run)), "glb_url": f"/api/parts/{request.path_params['part_id']}/order/{run['id']}.glb"}
+            try:
+                found = project_files.order_of(run)
+            except sheets.Refused as why:
+                raise _Refused(409, str(why)) from None
+            return {**ordered.shown(*found), "glb_url": f"/api/parts/{request.path_params['part_id']}/order/{run['id']}.glb"}
 
         return await acted(work)
 
@@ -4096,20 +4005,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
         body = await anyio.to_thread.run_sync(lambda: ordered.laid(rows, glb))
         return Response(body, media_type="model/gltf-binary", headers={"Cache-Control": "private, max-age=86400"})
 
-    def order_of(run, name=None):
-        """(unit, rows) of what a build orders, each checked. With `name`, that one row or a refusal."""
-        unit, rows = ordered.made(json.loads(run["stats"] or "{}"), json.loads(run["findings"] or "[]"), run["glb"], owned.read())
-        if name is not None:
-            row = next((row for row in rows if row["name"] == name), None)
-            if row is None:
-                raise _Refused(409, "The design changed, and that piece is no longer in it.")
-            if "refused" in row:
-                raise _Refused(409, row["refused"])
-            return unit, row
-        if not rows:
-            raise _Refused(409, "Nothing in this design is ordered.")
-        return unit, rows
-
     async def part_order_file(request):
         """One ordered piece as the DXF to upload, or as a page at true size. Without a name, the pages of every piece in one file."""
         sent = await body_of(request)
@@ -4120,27 +4015,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part, _, run = cut_run(conn, request, sent)
-            unit, row = order_of(run, name)
-            title = part["title"] or part["name"].replace("_", " ").capitalize()
-            if name is None:
-                body, left = None, []
-                for one in row:
-                    try:
-                        page = None if "refused" in one else on_paper(one, title, unit, paper)
-                    except _Refused as why:
-                        left.append(why.said)  # one too big for paper doesn't keep the others from it
-                        continue
-                    body = cutlist.before(body, page) if body and page else body or page
-                if body is None:
-                    raise _Refused(409, " ".join(left or [one["refused"] for one in row]))
-                return f"{title} on paper.pdf", body, " ".join(left)
-            if paper is None:
-                return ordered.filename(row, unit), row["file"], ""
-            return f"{row['name']} on paper.pdf", on_paper(row, title, unit, paper), ""
-
-        def on_paper(row, title, unit, paper):
+            title = project_files.titled(part)
             try:
-                return true_size.pdf(row, row["outer"], row["inner"], title, ordered.line(row, unit), paper, [(u, v, wide, f"{kind} {sheets.exact(wide, unit)} {unit}") for u, v, wide, kind in ordered.mouths(row)])
+                unit, row = project_files.order_of(run, name)
+                if name is None:
+                    body, _, left = project_files.all_on_paper(row, title, unit, paper)
+                    return f"{title} on paper.pdf", body, " ".join(left)
+                if paper is None:
+                    return ordered.filename(row, unit), row["file"], ""
+                return f"{row['name']} on paper.pdf", project_files.on_paper(row, title, unit, paper), ""
             except sheets.Refused as why:
                 raise _Refused(409, str(why)) from None
 
