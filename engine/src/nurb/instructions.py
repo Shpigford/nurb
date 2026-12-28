@@ -130,7 +130,7 @@ def _in_reach(leaves, own=()):
         fastens = fastener[place]
         # A nut comes off the end of its bolt, whatever else is around it.
         bolt = next((out[p] for p in held[place] if p in out and out[p]["fastens"]), None)
-        way, mouth = _way_in(leaf, [m for p in held[place] for m in leaves[p]["meshes"]], bolt and bolt["way"], fastens)
+        way, mouth = _way_in(leaf, [m for p in held[place] for m in leaves[p]["meshes"]], bolt and bolt["way"], fastens, bool(own))
         # The piece its head is in, which it comes out of and which comes off the same way.
         just = mouth + way * 2
         head = min(on, key=lambda p: min(np.linalg.norm(np.maximum(0, np.maximum(m.bounds[0] - just, just - m.bounds[1]))) for _, m in leaves[p]["meshes"]))
@@ -193,14 +193,17 @@ def _head(verts, axis):
     return 0 if max(top, bottom) < min(top, bottom) * 1.2 else 1 if top > bottom else -1
 
 
-def _way_in(leaf, around, out=None, headed=False):
+def _way_in(leaf, around, out=None, headed=False, sure=False):
     """(way, mouth): which way a bought thing goes in, and where. It came from the side it has
     the least far to go to be clear of what it sits in: a screw along itself, a caster from below.
-    One with a head comes out on the side of its head."""
+    One with a head comes out on the side of its head, and when `sure`, never across itself."""
     low, high = _span(around)
     verts = np.concatenate([m.vertices for _, m in leaf["meshes"]])
     best = None if out is None else (0, out)
-    for axis in [np.array(a, dtype=float) for a in ((0, 0, 1), (1, 0, 0), (0, 1, 0), *leaf.get("axes", ()))] if out is None else ():
+    axes = [np.array(a, dtype=float) for a in ((0, 0, 1), (1, 0, 0), (0, 1, 0), *leaf.get("axes", ()))] if out is None else []
+    if sure and headed:
+        axes = [axis for axis in axes if _head(verts - verts.mean(axis=0), axis)] or axes
+    for axis in axes:
         along = verts @ axis
         corners = np.array([[x, y, z] for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]) @ axis
         ends = [(axis, corners.max() - along.min()), (-axis, along.max() - corners.min())]
@@ -671,6 +674,33 @@ def _through(item, meshes):
             off = off[(np.abs(off @ way) < 0.05) & (far > 0.1) & (far < radius)]
             angles = np.sort(np.arctan2(off @ np.cross(way, side), off @ side))
             if len(angles) > 1 and np.diff(angles, append=angles[0] + 2 * np.pi).max() < np.pi + 0.1:
+                return True
+    return False
+
+
+DRIVER = 1.5, 100.0  # mm, half as thick as a small screwdriver, and how long it is with the hand that holds it
+
+
+def _shut_off(item, meshes):
+    """Does any of these meshes stand between a screwdriver and this screw's head?"""
+    out, (thin, long) = -item["way"], DRIVER
+    side = np.cross(out, (0, 0, 1) if abs(out[2]) < 0.9 else (1, 0, 0))
+    side = side / np.linalg.norm(side)
+    over, turns = np.cross(out, side), np.arange(8) * np.pi / 4
+    # Lines along the screwdriver, seen from its end: a triangle is in the way when one of them goes through it.
+    lines = np.vstack([[0, 0], thin * np.stack([np.cos(turns), np.sin(turns)], axis=1)])
+    for _, mesh in meshes:
+        tri = np.asarray(mesh.triangles) - item["mouth"]
+        flat, far = np.stack([tri @ side, tri @ over], axis=2), tri @ out
+        near = (far.max(axis=1) > 0.5) & (far.min(axis=1) < long) & (flat.min(axis=1) < thin).all(axis=1) & (flat.max(axis=1) > -thin).all(axis=1)
+        for (a, b, c), depth in zip(flat[near], far[near]):
+            (bx, by), (cx, cy), (x, y) = b - a, c - a, (lines - a).T
+            whole = bx * cy - by * cx
+            if abs(whole) < 1e-9:
+                continue
+            v, w = (x * cy - y * cx) / whole, (y * bx - x * by) / whole
+            at = depth[0] + v * (depth[1] - depth[0]) + w * (depth[2] - depth[0])
+            if ((v >= 0) & (w >= 0) & (v + w <= 1) & (at > 0.5) & (at < long)).any():
                 return True
     return False
 
@@ -1302,7 +1332,8 @@ def _corners(blocks):
 def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
     """The pages that put `blocks` together, and everything standing at the end of them.
     `alone` is the part's name when there is only one, and its screws go into the world. `order` is the steps
-    when they are known already."""
+    when they are known already: one with `apart` leaves the piece of that name on the table with all that is on it, and
+    one that `brings` (that piece, the way) puts it on."""
     meshes_of = {i: [m for place in b["leaves"] for m in fitted.get(place, b["meshes"])] for i, b in blocks.items()}
     if cut:
         place, steps = [], _order_pieces(blocks) if "row" not in next(iter(blocks.values())) else [
@@ -1312,14 +1343,22 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         steps = order or _order(blocks, place, _driven(joins))
     home = {p: i for i, b in blocks.items() for p in b["leaves"]}
     step_of = {i: n for n, step in enumerate(steps) for i in step["ids"]}
+    joined, aside = _joined(steps), {}
     size = _size([m for i in step_of for m in blocks[i]["meshes"]])
-    corners = _corners(blocks)
+    later = any("places" in step for step in steps)  # the wall comes with one of the steps, and hides nothing before
+    corners = CORNERS if later else _corners(blocks)
     corner = corners[0]
     plan = []
-    standing = [m for i in place for m in meshes_of[i]]
-    there, shut, loose = list(place), set(), {}
+    standing = [] if later else [m for i in place for m in meshes_of[i]]
+    there, shut, loose = [] if later else list(place), set(), {}
     for n, step in enumerate(steps):
-        ids, first = step["ids"], not there
+        ids, first = step["ids"], not there or "apart" in step
+        if "apart" in step:
+            aside[step["apart"]], standing = standing, []
+        walls = [m for i in place for m in meshes_of[i]] if "places" in step else []
+        if step.get("places") == "first":
+            standing, there, walls, corners = standing + walls, there + place, [], _corners(blocks)
+            corner = corners[0]
         # A tube whose other end is still free, or a cable that hangs out of the box, looks different until its step comes.
         gone = {id(mesh) for key in step.get("settles", ()) for _, mesh in loose.pop(key, ())}
         standing = [m for m in standing if id(m[1]) not in gone] + step.get("also", [])
@@ -1329,17 +1368,18 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         now = {**meshes_of, **{i: looks[i] for i in ids if i in looks}}
         if ids:
             now[ids[0]] = now[ids[0]] + [m for key, meshes in looks.items() if key not in ids for m in meshes]
-        added = [m for i in ids for m in now[i]]
+        added = [m for i in ids for m in now[i]] + ([*aside.pop(step["brings"][0]), *(m for meshes in looks.values() for m in meshes)] if "brings" in step else [])
         text, looking, pictures = step.get("said") or _said(blocks, step, place, there, first), corner, []
         if first:
             apart = added
             if "said" in step:  # seen from the side the next piece comes from
                 looking = max(corners, key=lambda c: (sum(way @ c > 0 for way in step["ways"].values()), c is corner))
         else:
-            apart = _apart(step, now, standing, size)
+            apart = _apart(*(({"ids": [0], "ways": {0: step["brings"][1]}}, {0: added}) if "brings" in step else (step, now)), standing, size)
             # From where each comes off towards the eye, when the usual corner is behind them all.
-            if ids and all(way @ looking < -0.1 for way in step["ways"].values()):
-                looking = max(corners, key=lambda c: sum(way @ c > 0 for way in step["ways"].values()))
+            sides = [step["from"]] if "from" in step else list(step["ways"].values())
+            if sides and all(way @ looking < -0.1 for way in sides):
+                looking = max(corners, key=lambda c: sum(way @ c > 0 for way in sides))
         if "shots" in step:
             pictures += step["shots"]
         elif not alone:
@@ -1351,11 +1391,11 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         text = " ".join([text, *said])
         kept = [i for i in _keeps(blocks, ids, there, joins) if i not in shut]
         shut.update(kept)
-        standing, there = standing + added + step.get("then", []), there + ids
+        standing, there = standing + added + step.get("then", []) + walls, there + ids
         # What only sits in a piece goes on with the first one it touches, not the last.
-        mine = [item for item in joins if (max if item.get("fastens", True) else min)(step_of[home[p]] for p in item["through"] if home[p] in step_of) == n]
+        mine = [item for item in joins if (joined if item.get("fastens", True) else min)(step_of[home[p]] for p in item["through"] if home[p] in step_of) == n]
         if mine:
-            them = "them" if len(ids) > 1 else "it"
+            them = "them" if len(ids) > 1 or ids and blocks[ids[0]].get("wired") else "it"
             screws, pins, wall = ([i for i in mine if i["kind"] == kind] for kind in ("screw", "pin", "wall_screw"))
             it = _the(alone) if alone else them
             sits, holds = ([i for i in mine if i["kind"] == "bought" and i["fastens"] == fastens] for fastens in (False, True))
@@ -1369,6 +1409,8 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
             text = " ".join(([] if alone else [text]) + said)
             text = re.sub(r"^(Fasten .+ to the box)\. Fasten it with", r"\1 with", text)
             pictures += _labelled(_hardware_views(standing, mine, leaves, _size(standing)))
+            if order and (hidden := [item for item in _driven(mine) if _shut_off(item, standing)]):
+                step["more"] = " ".join(filter(None, [step.get("more"), f"nurb sees no straight way for a screwdriver to {'this screw' if len(hidden) == 1 else 'these screws' if len(hidden) == len(mine) else f'{len(hidden)} of these screws'}. Ask for a change in the chat before you print."]))
             standing = standing + _of(mine)
         if kept and "said" not in step:
             text = f"{text} That holds {_some(blocks, kept, there)} in place."
@@ -1376,6 +1418,27 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         glue = {"pins": ["1.75 mm filament", "Glue"], None: []}.get(step.get("joint"), ["Glue"])
         plan.append((None, (text, step["more"]) if "more" in step else text, pictures, _boxed(mine), [*dict.fromkeys(uses), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
     return plan, standing
+
+
+def _joined(steps):
+    """What says at which step pieces are all together, by the steps they came with: the last of them, or the one that
+    brings one half of a box to the other."""
+    halves, after = [], []
+    for n, step in enumerate(steps):
+        if "apart" in step or not halves:
+            halves.append(set())
+        halves[-1].add(n)
+        if "brings" in step:
+            other = next(half for half in halves if any(step["brings"][0] in steps[k]["ids"] for k in half))
+            halves = [half for half in halves if half is not other]
+            halves[-1] |= other
+        after.append([set(half) for half in halves])
+
+    def joined(came):
+        came = set(came)
+        return next((n for n, now in enumerate(after) if any(came <= half for half in now)), None)
+
+    return joined
 
 
 def _by_glue(rows):
