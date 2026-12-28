@@ -251,7 +251,7 @@ def questions(library):
                 project_id, name = share.land(conn, design | {"title": listed["title"]}, origin)
                 db.rename_project(conn, project_id, listed["title"])
                 if at_once:
-                    db.approve_project(conn, project_id)
+                    db.open_behind_walls(conn, project_id)
                     pages.allow_project(conn, project_id)
         except published.Refused as why:
             raise private_line.No(NEWER if why.code == "newer" else BROKEN, why.code) from None

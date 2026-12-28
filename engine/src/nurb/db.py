@@ -1730,6 +1730,18 @@ def end_press(conn, part_id, host):
         conn.execute("DELETE FROM publish_presses WHERE part_id = ? AND host = ?", (part_id, host))
 
 
+# What `projects.needs_approval` holds: 0 for a project that never asks, 1 for one that waits for the person's yes, and this for
+# somebody else's that they opened with one click. It asks as well as soon as there are no walls around its build.
+ONLY_BEHIND_WALLS = 2
+
+
+def open_behind_walls(conn, project_id):
+    """Somebody else's project that builds without a question as long as there are walls."""
+    with transaction(conn):
+        conn.execute("UPDATE projects SET needs_approval = ? WHERE id = ?", (ONLY_BEHIND_WALLS, project_id))
+    changed("project", project_id, project_id)
+
+
 def approve_project(conn, project_id):
     """The person said to build this project's code, so nothing asks again."""
     with transaction(conn):
