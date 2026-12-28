@@ -36,7 +36,8 @@ const Rule = () => <span className="absolute inset-x-0 bottom-0 h-0.5 bg-accent"
 /**
  * What is open, as cells of the floating header: one cell per part on
  * its own or per project, then a new part. Each cell ends in a divider, like every other header cell. Tabs
- * past the bar's width scroll, and a fade marks each side that has more.
+ * give up their width first, with their names shortened, the one on screen last. Only when every one is at its
+ * smallest do they scroll, and a fade marks each side that has more.
  */
 export default function HeaderTabs({ tabs, active, onSelect, onClose, onNewPart, onRename }: HeaderTabsProps) {
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -117,9 +118,15 @@ export default function HeaderTabs({ tabs, active, onSelect, onClose, onNewPart,
             </button>
           );
           return (
-            // Wide enough that a short name sits clear of the close button that appears on hover,
-            // and scrolled into sight it stops clear of the fade.
-            <div key={tab.key} className="group relative flex h-full min-w-[120px] shrink-0 scroll-mx-12 items-center">
+            // At its smallest, a tab is its picture, and the title says the name. One without a picture keeps some of its name.
+            // Scrolled into sight, it stops clear of the fade.
+            <div
+              key={tab.key}
+              className={clsx(
+                "group relative flex h-full scroll-mx-12 items-center",
+                renaming === tab.key ? "shrink-0" : selected ? "min-w-[132px] shrink" : clsx("shrink-[4]", trailing ? "min-w-[84px]" : tab.thumbnail || tab.folder ? "min-w-[54px]" : "min-w-[72px]"),
+              )}
+            >
               {renaming === tab.key ? (
                 <RenameInput
                   name={tab.label}
@@ -142,7 +149,7 @@ export default function HeaderTabs({ tabs, active, onSelect, onClose, onNewPart,
                   }}
                   className={clsx(
                     "chrome flex h-full min-w-0 flex-1 items-center justify-center gap-2 pl-3.5 transition-colors",
-                    trailing ? "pr-2" : "pr-4",
+                    trailing ? "pr-2" : "pr-3",
                     tab.only ? "max-w-[320px]" : "max-w-[240px]",
                     // The whole tab is one hover target, so reaching for the close button keeps the name lit.
                     selected ? "text-ink" : "text-muted group-hover:text-ink",
@@ -160,20 +167,19 @@ export default function HeaderTabs({ tabs, active, onSelect, onClose, onNewPart,
                       <Icon name="folder" />
                     </span>
                   ) : null}
-                  <span
+                  <Name
+                    text={tab.label}
                     className={clsx(
-                      "text-label truncate decoration-line underline-offset-4",
+                      "decoration-line underline-offset-4",
                       selected && !tab.only ? "font-medium" : "font-normal",
                       selected && tab.only && "text-muted",
                       selected && tab.renamable && "hover:underline",
                     )}
-                  >
-                    {tab.label}
-                  </span>
+                  />
                   {tab.only ? (
                     <>
                       <span aria-hidden="true" className="text-label font-normal text-faint">/</span>
-                      <span className={clsx("text-label truncate", selected ? "font-medium" : "font-normal")}>{tab.only}</span>
+                      <Name text={tab.only} className={selected ? "font-medium" : "font-normal"} />
                     </>
                   ) : null}
                 </button>
@@ -220,6 +226,18 @@ export default function HeaderTabs({ tabs, active, onSelect, onClose, onNewPart,
       </button>
       <HeaderDivider />
     </div>
+  );
+}
+
+/** A name that shortens with its tab, and is gone rather than cut in the middle of its first letter. The hidden one gives the tab its width. */
+function Name({ text, className }: { text: string; className: string }) {
+  return (
+    <span className={clsx("text-label relative min-w-0 overflow-hidden", className)}>
+      <span className="invisible whitespace-nowrap">{text}</span>
+      <span className="@container absolute inset-0">
+        <span className="block truncate @max-[25px]:hidden">{text}</span>
+      </span>
+    </span>
   );
 }
 
