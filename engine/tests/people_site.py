@@ -26,7 +26,7 @@ class Site:
     # --- what a test sets up or lets happen ---
 
     def person(self, name, *sessions):
-        self.people[name] = {"name": name, "state": "fine"}
+        self.people[name] = {"name": name, "state": "fine", "pictures": []}
         self.sessions |= dict.fromkeys(sessions, name)
 
     def link(self, id, token):
@@ -66,6 +66,17 @@ class Site:
             build |= {"state": "public", "shown": waiting, "waiting": None}
         else:
             waiting |= {"state": "refused" if came_to == "refuse" else "held", "reason": reason}
+
+    def look_at_picture(self, name, sent, came_to, reason=None):
+        """The same for the picture beside a name. `sent` counts what that person has sent."""
+        pictures = self.people[name]["pictures"]
+        one = pictures[sent - 1]
+        if one["state"] not in ("checking", "held"):
+            return
+        one |= {"state": {"refuse": "refused", "hold": "held"}.get(came_to, "public" if self.people[name]["state"] == "fine" else "held"), "reason": reason}
+        if one["state"] == "public":
+            for old in pictures[: sent - 1]:
+                old["state"] = "gone"
 
     def desk(self, project, does, reason=None):
         """"hide", "free" or "remove" a project."""
@@ -279,7 +290,15 @@ class Site:
             said = version["read"].said
             out["version"] = wanted
             out["list"] = {**said, "files": [one for one in said["files"] if one["sha256"] not in project["hidden"]]}
+            out["credits"] = [self._credit(one) for one in said["from"]]
         return 200, out
+
+    def _credit(self, source):
+        """Name and address go with the account. The title stays."""
+        project = self.projects[source["id"]]
+        said, name = project["versions"][source["version"]]["read"].said, project["by"]
+        ended = self.people[name]["state"] == "deleted"
+        return {**source, "title": said["title"], "name": None if ended else name, "address": None if ended else f"https://nurb.app/@{name}/{project['id']}", "license": said["license"]}
 
     def file(self, who, body, id, sha256):
         """An address of a file, handed out earlier: it asks each time."""
@@ -370,7 +389,7 @@ class Site:
         if self.people[project["by"]]["state"] != "fine":
             no(404, "hidden")
         fine = [one for one in self.builds.values() if one["project"] == id and one["state"] == "public" and self.people[one["by"]]["state"] == "fine"]
-        return 200, {"builds": [{"id": one["id"], "by": one["by"], "version": one["version"], "how": one["shown"]["how"], "note": one["shown"]["note"], "photo": bool(one["shown"]["photo"])} for one in fine]}
+        return 200, {"builds": [{"id": one["id"], "by": one["by"], "version": one["version"], "how": one["shown"]["how"], "note": one["shown"]["note"], "shown": "", "photo": bool(photo := one["shown"]["photo"]), "address": photo and f"https://files.example.com/b/{one['id']}/{photo['sha256']}", "on": "2027-01-04"} for one in fine], "next": None}
 
     def report(self, who, body, key):
         """From anybody. What it does to a picture is the site's own business, and the answer says whether it can still be seen."""
@@ -408,6 +427,33 @@ class Site:
         self.links[id]["state"] = "down"
         return 200, {}
 
+    def me(self, who, body):
+        return 200, {"name": who or no(401, "signed_out"), **self.picture_of(who)}
+
+    def picture_of(self, who):
+        pictures = self.people[who]["pictures"] if who else []
+        shown = next((one["address"] for one in pictures if one["state"] == "public"), None)
+        waits = pictures and pictures[-1]["state"] in ("checking", "held", "refused")
+        return {"picture": shown, "picture_waiting": {key: pictures[-1][key] for key in ("state", "reason")} if waits else None}
+
+    def put_picture(self, who, body):
+        self._may(who or no(401, "signed_out"))
+        if len(body) > 15 * published.MB:
+            no(422, "big", where="picture")
+        if not re.match(rb"\xff\xd8\xff|\x89PNG|RIFF.{4}WEBP|.{4}ftyp(heic|heix|mif1|msf1)", body, re.DOTALL):
+            no(422, "type", where="picture")
+        pictures = self.people[who]["pictures"]
+        for one in pictures:
+            if one["state"] in ("checking", "held"):
+                one["state"] = "gone"
+        pictures.append({"state": "checking", "reason": None, "address": f"https://files.example.com/f/{who}/{len(pictures) + 1}"})
+        return 200, self.picture_of(who)
+
+    def drop_picture(self, who, body):
+        for one in self.people[who or no(401, "signed_out")]["pictures"]:
+            one["state"] = "gone"
+        return 200, self.picture_of(who)
+
     def leave(self, who, body):
         if not who:
             no(401, "signed_out")
@@ -442,7 +488,10 @@ ROUTES = {
     ("PUT", f"/api/shares/{ID}"): Site.change_link,
     ("DELETE", f"/api/shares/{ID}"): Site.drop_link,
     ("POST", "/reports"): Site.report,
+    ("GET", "/me"): Site.me,
     ("DELETE", "/me"): Site.leave,
+    ("PUT", "/me/picture"): Site.put_picture,
+    ("DELETE", "/me/picture"): Site.drop_picture,
 }
 
 

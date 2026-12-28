@@ -166,6 +166,8 @@ def test_who_wins(race):
             assert status == step["answer"] and within(step.get("has", {}), got), (n, step, status, got)
             if "keep" in step:
                 names[step["keep"]] = got["id"]
+            if "keep_picture" in step:
+                names[step["keep_picture"]] = got["picture"]
             if "without" in step:
                 assert step["without"] not in [one["path"] for one in got["list"]["files"]]
         elif "upload" in step:
@@ -174,6 +176,9 @@ def test_who_wins(race):
         elif "photo" in step:
             entry = next(one for one in json.loads(project(step["of"])[0])["files"] if one["path"] == step["photo"])
             assert site.ask(step["by"], f"PUT /builds/{step['to']}/files/{entry['sha256']}", (FIXTURES / step["of"] / step["photo"]).read_bytes())[0] == 200
+        elif "my_picture" in step:
+            status, got = site.ask(step["by"], "PUT /me/picture", (FIXTURES / step["of"] / step["my_picture"]).read_bytes())
+            assert status == step["answer"] and within(step["has"], got), (n, step, status, got)
         elif "file" in step and "by" in step:
             entry = next(one for one in json.loads(project(step["of"])[0])["files"] if one["path"] == step["file"])
             assert site.ask(step["by"], f"GET /files/{step['from']}/{entry['sha256']}")[0] == step["answer"], (n, step)
@@ -183,6 +188,8 @@ def test_who_wins(race):
             site.look(step["project"], step["version"], step["came_to"], step.get("reason"), step.get("look"))
         elif step["site"] == "look at build":
             site.look_at_build(step["build"], step["edit"], step["came_to"], step.get("reason"), step.get("look"))
+        elif step["site"] == "look at picture":
+            site.look_at_picture(step["person"], step["sent"], step["came_to"], step.get("reason"))
         elif step["site"] == "back":
             site.stop(step["person"], "fine")
         elif step["site"] == "desk":

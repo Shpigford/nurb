@@ -278,7 +278,9 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `DELETE /me/email?change=<id>` | signed in | keeps the old address: calls off that change and no other |
 | `GET /names/{name}?shown=` | signed in | `{"state": "free"}`, `"taken"` or `"held"`. When it's taken, also `free`, up to three names that aren't. When it's held, `write_to`, an address for somebody it belongs to. `shown` is the name as the person typed it, for better ideas, and may be left out |
 | `GET`, `PATCH`, `DELETE /me` | signed in | own profile. The first `PATCH` with a `name` also needs `"agree": true`, the yes to the rules, and `"is_16": true`, the yes to being 16 or older. The site keeps when that was and no date of birth. `DELETE` ends the account |
+| `PUT`, `DELETE /me/picture` | signed in | the picture beside one's name, see Your picture |
 | `GET /me/everything` | signed in | all that is one's own, with the addresses of the files |
+| `GET /me/everything.zip` | signed in | the same as one ZIP with every file in it, also what others can't see. A file that stayed the same is in it once, in the first version that had it. `everything.json` in it says which file belongs where. The two requests share one limit a day |
 | `GET /me/projects` | signed in | own projects with their states |
 | `POST /projects` | signed in | `{"design": "…", "old_link": {"id", "token"}}`. 201 with a new `id`, or 200 with the one there is, and `old_link`, the link that belongs to it |
 | `POST /projects/{id}/versions?after=N` | owner | the body is the list itself. Needs an `Idempotency-Key`. 201 with `version`, `state`, `mark`, `news`, `missing` and `ignored` |
@@ -288,7 +290,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `GET /projects/{id}`, `GET /projects/{id}/versions/{n}` | all | the project, see below |
 | `DELETE /projects/{id}` | owner | takes it down |
 | `GET /projects?tool=&next=` | all | newest first. `next` comes from the answer before |
-| `GET /projects/{id}/builds?next=` | all | what people made from it, each with its `version` |
+| `GET /projects/{id}/builds?next=` | all | what people made from it, see "I made this" |
 | `POST /projects/{id}/builds` | signed in | "I made this", see below. Needs an `Idempotency-Key` |
 | `PUT /builds/{id}?after=N`, `PUT /builds/{id}/files/{sha256}`, `DELETE /builds/{id}` | who made it | changes it, sends its photo, takes it down |
 | `PUT`, `DELETE /people/{name}/follow` | signed in | |
@@ -305,7 +307,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `version` and `latest` | the version this answer is about, and the newest public one. `origins` and `from` take `version` |
 | `list` | that version's list, with only what the site knows |
 | `versions` | every public version with its `news` and the day it became public |
-| `credits` | title, name, address and license of each source, as the site kept them |
+| `credits` | `id`, `version`, `title`, `name`, `address` and `license` of each source, as the site kept them. `name` and `address` are `null` once that person's account has ended. The app then shows the title alone |
 | `addresses` | one for each `sha256` in the list |
 | `yours` | for the owner, who also gets `waiting` (`version`, `state`, `mark`, `news`, `missing`, `ignored`, `reason`), `refused` for a last version that was refused, with its `reason`, and `reason` for a project that was hidden or removed |
 
@@ -313,7 +315,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 
 The site makes `address` from the first title. It never changes with a title, but it does with the person's name. So the app never puts one together or keeps it as the truth.
 
-**What the site may change** between what was sent and what it hands out, and nothing else: photos, `picture` and `social` are made anew, so their `bytes` and `sha256` are different. The pictures of the plan are handed out as they came. Fields it doesn't know are gone. A picture it has hidden is gone. The app checks what it downloads against the list the site hands out. It holds the person's yes against the mark.
+**What the site may change** between what was sent and what it hands out, and nothing else: photos, `picture`, `social` and a picture of the wiring (`wiring` as `.png`) are made anew, so their `bytes` and `sha256` are different. A JPEG stays a JPEG and a PNG a PNG, and one with a side over 2,400 pixels is made smaller to fit. The pictures of the plan are handed out as they came. Fields it doesn't know are gone. A picture it has hidden is gone. The app checks what it downloads against the list the site hands out. It holds the person's yes against the mark.
 
 **Why something was refused or waits** comes in a form that the app has its own words for:
 
@@ -321,7 +323,7 @@ The site makes `address` from the first title. It never changes with a title, bu
 "reason": { "code": "child", "where": "photos/1.jpg", "say": "The photo shows a child’s face." }
 ```
 
-`where` is a path from the list, or `title`, `about`, `news`, `note`, `code` or `design`, and is left out when it is about the whole. `say` is always there. The app uses its own words for a code it knows, with `where` ("The photo shows a child's face", "Try without the photo"), and `say` for every other code. While a version is `held`, nobody has decided yet, so the app says "may".
+`where` is a path from the list, or `title`, `about`, `news`, `note`, `code`, `design` or `picture` (the one beside a name), and is left out when it is about the whole. `say` is always there. The app uses its own words for a code it knows, with `where` ("The photo shows a child's face", "Try without the photo"), and `say` for every other code. While a version is `held`, nobody has decided yet, so the app says "may".
 
 | Code | It shows, says or is |
 | :-- | :-- |
@@ -345,7 +347,8 @@ The site makes `address` from the first title. It never changes with a title, bu
 | 403 `not_yours` | it belongs to somebody else, for example because this computer is signed in as another person |
 | 403 `not_your_link` | the token isn't the link's, or the link is gone |
 | 403 `wrong_code` | the code by email is wrong, used or too old. `tries` says how many are left. At 0 the app offers a new code |
-| 403 `no_name` | publishing and "I made this" need a name first |
+| 403 `not_listed` | only on a site for trying things out: it sends codes to a few addresses, and this isn't one of them. The app shows the sentence and lets the person type another address |
+| 403 `no_name` | publishing, "I made this" and a picture need a name first |
 | 422 `agree`, `is_16`, `name` | a yes is missing, or the name can't be used |
 | 409 `name_taken` | somebody was faster |
 | 409 `email_changed` | too late to keep the old address, or the change that waits is another one by now. `GET /me` says which |
@@ -364,6 +367,7 @@ The site makes `address` from the first title. It never changes with a title, bu
 | 409 `link_taken` | the old link belongs to another project, or the project has another link |
 | 409 `moved` | the old link shows a project now |
 | 429 `too_many` | a limit, with `Retry-After` |
+| 503 `not_sent` | the email with the code couldn't be sent, so there is no code to type. The app stays where the address is typed, and the person can ask again |
 | 503 `paused` | nothing new right now. Showing, downloading, calling off and taking down still work |
 
 The app goes by the code. A code it doesn't know is shown as its sentence, and nothing is tried again by itself.
@@ -414,6 +418,29 @@ A file or page can stay in a browser for up to five minutes after it was taken d
 
 Whoever published the project can report it, and can't change or remove it.
 
+**What others see,** in `GET /projects/{id}/builds`, is `{"builds": […], "next": …}`, newest first. Each one has:
+
+| Field | |
+| :-- | :-- |
+| `id`, `version`, `how`, `note` | as above, in the words that passed last |
+| `by` and `shown` | the name of whoever made it, and the name they show, which can be empty. Both are texts here |
+| `photo` and `address` | whether there is a photo to see, true or false, and the address of that photo, or `null`. When the site has hidden the photo, the words stay |
+| `on` | the day it was first said, like `2027-01-04`. A change doesn't move it |
+
+`next` leads to the ones after these and is `null` at the end.
+
+## Your picture
+
+A person can have a picture beside their name. Without one, a page shows a letter.
+
+- **`PUT /me/picture`** takes a photo as its plain bytes: JPEG, PNG, WebP or HEIC, up to 15 MB. The site makes a square of 512 pixels out of it and keeps only that, so what a camera writes into a photo is gone. The app doesn't have to take it off first. It is refused with `type` or `big`, and `where` is `picture`.
+- **`DELETE /me/picture`** takes it off. That always works, also for a stopped person and while the site is paused.
+- Both answer with the two fields that `GET /me` has too: **`picture`**, the address of what others see, or `null`, and **`picture_waiting`**, `{"state", "reason"}` for a newer one that isn't public, or `null`. `state` is `checking`, `held` or `refused`, and `reason` has the form above or is `null`.
+- **The old one stays public** until the new one has passed, and also when the new one is refused. A newer one takes the place of one that waits.
+- Taking it off beats a look that still runs.
+- It needs no `Idempotency-Key`. After an answer that got lost, the app asks `GET /me`, or sends the picture again. What reaches the site last counts.
+- The site can hide it, for example after a report. Then `picture` is `null`.
+
 ## Reports
 
 Anybody can report something, without an account:
@@ -439,7 +466,7 @@ After a change of the address, and after keeping the old one, every session ends
 - A version made from an NC version has to be NC. What counts is the license of the version in `from`, not the source's newest one.
 - The license of a project may get freer from one version to the next, never stricter. Nobody can take back what they gave, so an older version keeps its own.
 - An update keeps every project in `from` that the public version names. It may name another version of it, and more projects.
-- `from` can name a version that isn't up any more, as long as it was public once. The site keeps title, name, address and license of every such version, so the credit survives.
+- `from` can name a version that isn't up any more, as long as it was public once. The site keeps title, name, address and license of every such version, so the credit survives. When the account behind it ends, its name and address go, in every version that names it, and the title and license stay.
 - `from` proves nothing. A person can leave a source out, and the site can't tell.
 - A copy opened from a link without a license can't be published, unless the link is one's own. Then `from` stays empty. nurb's own starters are no source either.
 
