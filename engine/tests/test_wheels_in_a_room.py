@@ -60,10 +60,10 @@ def test_one_that_gets_stuck_stands_still_within_a_second():
     assert rules(said) == {"room_stopped"} and by["open"]["motors"]["left"]["longest"] <= 1.1, said["say"]
 
 
-def test_the_first_run_is_gentle_and_over_after_20_seconds():
+def test_the_first_run_is_slow_and_over_after_20_seconds():
     goes = "import time\nimport wheels\nwhile True:\n    wheels.awake()\n    wheels.go(1, -1)\n    time.sleep(0.02)\n"  # on the spot, so no wall ends it
     _, by = tried(goes, "open", new="NEW = b'abcd'\n", presses=[10])
-    assert by["open"]["room"]["top"] == pytest.approx(0.75, abs=0.01)
+    assert by["open"]["room"]["top"] == pytest.approx(0.7, abs=0.01)
     runs = by["open"]["motors"]["left"]["runs"]
     assert runs and runs[-1][0] + runs[-1][1] - runs[0][0] <= 20.2
     _, by = tried(goes, "open", new="NEW = b'abcd'\n", presses=[10, 100])
@@ -90,3 +90,4 @@ def test_nurbs_test_turns_one_wheel_after_the_other_at_each_press():
     assert len(left) == len(right) == 2 and all(0.9 < long < 1.2 for _, long in left + right)
     assert all(a + long + 1 < b for (a, long), (b, _) in zip(left, right))
     assert by["cable"]["motors"]["left"]["times"] == 0 and rules(said) == set(), said["say"]
+    assert by["open"]["room"]["top"] == pytest.approx(0.7, abs=0.01), "the least there is, so what turns now always turns"
