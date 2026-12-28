@@ -11,3 +11,16 @@ export const DAY_REPORTS = 200;
 export const REPORT_DAYS = 30;
 /** The newest reports in one answer. A flood of long ones must not make the list too big to read. */
 export const LIST_REPORTS = 200;
+/** Things somebody made: how many a computer has, and how many sentences each can say. */
+export const THINGS = 10;
+export const THING_SAYS = 20;
+/** Sentences sent in a day: for a thing, and alerts for all things of one room and of all rooms together. None of it comes off the alerts above. */
+export const THING_WORDS = 20;
+export const ROOM_THING_PUSHES = 100;
+export const DAY_THING_PUSHES = 50_000;
+/** Alerts about silence, for all rooms. Sentences can't use these up. */
+export const DAY_QUIET_PUSHES = 50_000;
+/** How often a board says it is there, how long it is silent before its phones hear of it, and when it is forgotten. */
+export const THING_EVERY = 36e5;
+export const THING_QUIET = 3 * THING_EVERY;
+export const THING_IDLE = 180 * 864e5;

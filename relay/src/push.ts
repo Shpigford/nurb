@@ -2,7 +2,7 @@
 // for a whole team, so one object signs for every room. It keeps that signature and a
 // count for the day, and no phone's token.
 import { DurableObject } from "cloudflare:workers";
-import { DAY_PUSHES } from "./limits";
+import { DAY_PUSHES, DAY_QUIET_PUSHES, DAY_THING_PUSHES, THING_QUIET } from "./limits";
 
 export interface PushEnv {
   /** The app's bundle id, which Apple calls the topic. */
@@ -36,6 +36,25 @@ export interface Alert {
   ref: string;
 }
 
+/** What a phone gets if it can't put its own sentence there. True, and nothing about the thing. */
+const HOURS = THING_QUIET / 36e5;
+const THING_WORDS = {
+  thing_says: ["Something you made has news", "Open nurb to see what."],
+  thing_quiet: ["Something you made is silent", `It hasn't been heard from for ${HOURS} hours.`],
+  thing_back: ["Something you made is back", "It can be heard from again."],
+};
+
+export interface ThingAlert {
+  token: string;
+  env: Alert["env"];
+  kind: keyof typeof THING_WORDS;
+  thing: string;
+  list: string;
+  say?: number;
+  /** When it is too late to be of use. */
+  until: number;
+}
+
 /** The alert in a control message, or null when it is not one this would send. */
 export function alert(said: Record<string, unknown>): Alert | null {
   const { token, env, kind, ref } = said;
@@ -65,22 +84,45 @@ export class Push extends DurableObject<PushEnv> {
 
   /** Apple's answer, where 410 means that token is no use any more. */
   async send({ token, env, kind, ref }: Alert): Promise<number> {
+    const [title, body] = WORDS[kind];
+    // A later word about the same part takes the place of the one before it.
+    return this.deliver("sent", DAY_PUSHES, token, env, ref, Date.now() + DAY, {
+      aps: { alert: { title, body }, sound: "default" },
+      ref,
+      kind: kind.startsWith("print_") ? kind : undefined,
+    });
+  }
+
+  /** The same for something somebody made. The phone finds its own sentence by the numbers, which Apple allows it to when `mutable-content` is there. */
+  async thing({ token, env, kind, thing, list, say, until }: ThingAlert): Promise<number> {
+    const [title, body] = THING_WORDS[kind];
+    const [count, most] = kind === "thing_says" ? (["things", DAY_THING_PUSHES] as const) : (["quiet", DAY_QUIET_PUSHES] as const);
+    return this.deliver(count, most, token, env, `${thing}-${say ?? 0}`, until, {
+      aps: { alert: { title, body }, sound: "default", "mutable-content": 1 },
+      kind,
+      thing,
+      list,
+      say,
+      hours: kind === "thing_quiet" ? HOURS : undefined,
+    });
+  }
+
+  private async deliver(counted: string, most: number, token: string, env: Alert["env"], id: string, until: number, said: object): Promise<number> {
     if (!reaches(this.env).includes(env)) return 501;
     const day = Math.floor(Date.now() / DAY);
-    const sent = this.ctx.storage.kv.get<{ day: number; count: number }>("sent");
+    const sent = this.ctx.storage.kv.get<{ day: number; count: number }>(counted);
     const count = sent?.day === day ? sent.count : 0;
-    if (count >= DAY_PUSHES) return 429;
-    this.ctx.storage.kv.put("sent", { day, count: count + 1 });
+    if (count >= most) return 429;
+    this.ctx.storage.kv.put(counted, { day, count: count + 1 });
 
-    let status = await this.ask({ token, env, kind, ref });
+    let status = await this.ask(token, env, id, until, said);
     // Apple had a bad moment, or the signature ran out. One more try, with a new one.
-    if (status === 403 || status >= 500) status = await this.ask({ token, env, kind, ref });
+    if (status === 403 || status >= 500) status = await this.ask(token, env, id, until, said);
     return status;
   }
 
-  private async ask({ token, env, kind, ref }: Alert): Promise<number> {
+  private async ask(token: string, env: Alert["env"], id: string, until: number, payload: object): Promise<number> {
     const host = this.env.APNS_URL ?? `https://api.${env === "sandbox" ? "sandbox." : ""}push.apple.com`;
-    const [title, body] = WORDS[kind];
     try {
       const answer = await fetch(`${host}/3/device/${token}`, {
         method: "POST",
@@ -89,11 +131,10 @@ export class Push extends DurableObject<PushEnv> {
           "apns-topic": this.env.APNS_TOPIC,
           "apns-push-type": "alert",
           "apns-priority": "10",
-          "apns-expiration": String(Math.floor((Date.now() + DAY) / 1000)),
-          // A later word about the same part takes the place of the one before it.
-          "apns-collapse-id": ref,
+          "apns-expiration": String(Math.floor(until / 1000)),
+          "apns-collapse-id": id,
         },
-        body: JSON.stringify({ aps: { alert: { title, body }, sound: "default" }, ref, kind: kind.startsWith("print_") ? kind : undefined }),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(10_000),
       });
       const said = await answer.text();
