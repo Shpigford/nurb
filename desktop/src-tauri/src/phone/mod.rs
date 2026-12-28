@@ -23,6 +23,7 @@ use tokio::sync::mpsc;
 
 use crate::supervisor::{ServeInfo, Supervisor};
 use crate::turns::{Activity, News, Project, Turns};
+pub(crate) use book::Vault;
 use host::{now, Desk, Later, Phones, State};
 use ops::{trouble, Trouble};
 use serde_json::{json, Value};

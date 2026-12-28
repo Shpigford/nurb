@@ -612,11 +612,11 @@ CORD = 36.0  # mm of that cable on a page, which has better use for its room
 READ = 6.0  # points to a mm from which the names on a board can be read at arm's length on a workbench
 
 
-def whole(map_, width, height):
+def whole(map_, width, height, dark=False):
     """([the picture of everything with all its wires, and under it the boards where the wires go, larger], what didn't fit
-    in there and wants a page of its own, as `draw(width, height)`, or None): for paper, where nobody can zoom."""
+    in there and wants a page of its own, as `draw(width, height)`, or None): for paper, where nobody can zoom, and for a phone."""
     map_ = usb_free(map_)
-    scene = Scene(map_, len(map_.record["joins"]) + 1, False)
+    scene = Scene(map_, len(map_.record["joins"]) + 1, dark)
     scene.strength, scene.cord_seen = 1.0, CORD
     x0, y0, x1, y1 = map_.bounds()
     for called, _ in map_.cords.values():
@@ -1356,9 +1356,11 @@ def _put(c, scene, place, view, seen=None):
         scene._item(c, view, place, item)
 
 
-def water(record, width, height, dark=False):
+def water(map_, width, height, dark=False):
     """What may get wet, as it lies in the water and stands in the earth, and beside it what stays dry, with its plug pulled."""
-    map_ = Map(record)
+    # Laying the wires anew takes seconds, so its parts are put elsewhere on a copy.
+    record, map_ = map_.record, copy.copy(map_)
+    map_.places = {called: copy.copy(place) for called, place in map_.places.items()}
     scene = Scene(map_, len(record["joins"]), dark)
     c, look = Canvas(width, height), scene.look
     pumps, tips = wiring_words._wet(map_)

@@ -40,6 +40,8 @@ import { setSpaceMouse, SPEEDS, turnSpaceMouse, useSpaceMouse } from "./spaceMou
 import GeminiKeyForm from "./GeminiKeyForm";
 import About from "./About";
 import PhonesSetting from "./PhonesSetting";
+import AccountSetting from "./AccountSetting";
+import { onPerson, readPerson, type Person } from "./people";
 import { onPhones, readPhones, type PhonesState } from "./phones";
 import SyncSetting from "./SyncSetting";
 import MaterialsSetting from "./MaterialsSetting";
@@ -59,7 +61,7 @@ type SettingsAgent = {
   detail: string | null;
 };
 
-export type SettingsSection = "tools" | "materials" | "agents" | "connect" | "phones" | "general" | "about";
+export type SettingsSection = "tools" | "materials" | "agents" | "connect" | "phones" | "account" | "general" | "about";
 /** What opens Settings: a page, or the hardware, which is the second thing on its page. */
 export type SettingsLink = SettingsSection | "hardware";
 
@@ -75,6 +77,7 @@ const SECTIONS: { id: SettingsSection; label: string }[][] = [
     { id: "phones", label: "Devices" },
   ],
   [
+    { id: "account", label: "Your account" },
     { id: "general", label: "General" },
     { id: "about", label: "About" },
   ],
@@ -203,6 +206,8 @@ export default function Settings({
   useLive((event) => { if (event.kind === "workshop" || !event.id) loadWorkshop(); });
   // Null until the shell has read its list, which leaves the section out of the nav.
   const [phones, setPhones] = useState<PhonesState | null>(null);
+  // Null while nurb has no accounts to offer, which leaves the section out too.
+  const [person, setPerson] = useState<Person | null>(null);
   // One object so the rows read from a single non-null value.
   const connect = serve ? { ...connectCommands(serve), token: serve.token } : null;
   // The nav's trailing captions, present only once there is an answer to show.
@@ -226,6 +231,16 @@ export default function Settings({
     let live = true;
     const off = onPhones((state) => live && setPhones(state));
     readPhones().then((state) => live && setPhones(state), () => {});
+    return () => {
+      live = false;
+      void off.then((stop) => stop());
+    };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    const off = onPerson((next) => live && setPerson(next));
+    readPerson().then((next) => live && setPerson(next), () => {});
     return () => {
       live = false;
       void off.then((stop) => stop());
@@ -326,7 +341,7 @@ export default function Settings({
             >
               {SECTIONS.map((group) => (
                 <div key={group[0].id} className="flex flex-col gap-0.5 not-first:mt-3">
-                  {group.filter((entry) => entry.id !== "phones" || phones).map((entry) => {
+                  {group.filter((entry) => (entry.id !== "phones" || phones) && (entry.id !== "account" || person)).map((entry) => {
                     const selected = entry.id === section;
                     return (
                       <button
@@ -557,6 +572,8 @@ export default function Settings({
               ) : null}
 
               {section === "phones" && phones ? <PhonesSetting state={phones} /> : null}
+
+              {section === "account" && person ? <AccountSetting person={person} /> : null}
 
               {section === "about" && about ? <About {...about} onCheckUpdates={onCheckUpdates} /> : null}
 

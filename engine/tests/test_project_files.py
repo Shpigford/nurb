@@ -9,11 +9,12 @@ import zipfile
 
 import pypdfium2
 import pytest
+from PIL import Image
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 from test_make_export import PLATE, same
 
-from nurb import consent, db, engine_run, folder, programs, project_files, project_pages, published, serve, starters, typed, wiring_picture, wiring_steps
+from nurb import consent, cutlist, db, engine_run, folder, programs, progress, project_files, project_pages, published, serve, starters, typed, wiring_picture, wiring_steps
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 MIXED = '''from nurb import *
@@ -49,6 +50,22 @@ def publishable(files):
         published.look(file.kind, file.path, file.data)
 
 
+def drawn(design):
+    """The plan for a page, with every picture it names and no other, each clear round its edge and as the site takes it."""
+    said, pictures = project_files.as_page(design)
+    json.dumps(said)
+    named = [one["picture"] for part in (said.get("steps", ()), said.get("order", ()), said.get("prints", {}).get("rows", ()), *(cut["sheets"] for cut in said.get("cuts", ()))) for one in part]
+    named += [said["wiring"][key] for key in ("picture", "closer") if key in said.get("wiring", {})]
+    assert sorted(named) == sorted(said["pictures"]) and len(set(named)) == len(named)
+    assert set(pictures) == {*named, *(f"{name}-dark" for name, its in said["pictures"].items() if its.get("dark"))}
+    for name, data in pictures.items():
+        published._png(data, f"steps/{name}.png")
+        with Image.open(io.BytesIO(data)) as shot:
+            assert shot.width == 3 * said["pictures"][name.removesuffix("-dark")]["size"][0]
+            assert name.startswith("sheet") or shot.convert("RGBA").getpixel((shot.width - 1, 0))[3] == 0, name
+    return said, sum(map(len, pictures.values()))
+
+
 def built(conn, project, name):
     part = conn.execute("SELECT * FROM parts WHERE project_id = ? AND name = ?", (project, name)).fetchone()
     run_id, result = engine_run.run_build(conn, part["id"])
@@ -71,6 +88,12 @@ def test_a_bench_with_printed_feet_has_everything_for_saw_and_printer(shop):
     assert groups["Material"] == [(1, "3/4 in plywood"), (0, "PLA filament")]
     assert groups["Buy"] == [(20, "#8 × 2 in flat head wood screw"), (4, "1/2 in stick-on rubber bumper"), (0, "Wood glue")]
     assert {name for _, name in groups["Tools"]} == {"Saw", "3D printer", "Tape measure", "Drill", "3/16 in drill bit", "7/64 in drill bit", "Countersink bit", "Screwdriver"}
+    plan, size = drawn(design)
+    assert [(r["letter"], r["size"], r["count"]) for r in plan["cuts"][0]["rows"]] == [(p["letter"], p["size"], p["count"]) for p in cutlist.shown(design.plans["cut"])["panels"]], "the sizes of the cut list and no others"
+    assert [(b["count"], b["name"]) for b in plan["buy"]] == groups["Material"] + groups["Buy"]
+    assert plan["prints"]["rows"][0]["count"] == 4 and "No supports." in plan["prints"]["rows"][0]["say"]
+    assert len(plan["steps"]) == sum(s["heading"].isdigit() or s["heading"] == "Done" for s in design.steps()) and plan["steps"][-1]["careful"]
+    assert size < 200_000
     # The same file as the button in Make gives, for both papers.
     for paper in ("letter", "a4"):
         page = client.post(f"/api/parts/{part['id']}/sheets/pdf", json={"values": {}, "paper": paper})
@@ -91,13 +114,15 @@ def test_no_file_for_a_machine_nobody_named_and_the_buttons_own_one_after(shop, 
     client, conn, project = shop
     part, run = built(conn, project, name)
     files, lost = project_files.collect(conn, part, run)
-    assert "svg" not in {f.kind for f in files} and "Pick it in Make first." in lost[0][1]
+    assert "svg" not in {f.kind for f in files} and lost[0][1].endswith(project_files.NOT_PICKED)
     machine = {"cutter": "Cricut Maker 3", "cnc": "Shapeoko 4 XL", "laser": "xTool S1"}[tool]
     have = {**project_files.owned.read(), "tools": [{"name": machine}]}
     monkeypatch.setattr(project_files.owned, "read", lambda **_: have)
     files, lost = project_files.collect(conn, part, run)
     (svg,) = [f for f in files if f.kind == "svg"]
     publishable(files)
+    (cut,) = drawn(project_files.read(conn, part, run))[0]["cuts"]
+    assert cut["tool"] == tool and len(cut["sheets"]) == 1
     assert lost == [] and svg.data == client.post(f"/api/parts/{part['id']}/{tail}", json={"values": {}, "sheet": 1}).content
 
 
@@ -163,6 +188,9 @@ def test_a_wired_thing_goes_together_without_nurb(shop):
     # Whoever plugs it in for the code unplugs it before the next wire, and nobody unplugs what isn't in.
     plugs = [("in" if step.get("code") else "out") for step in alone if step.get("code") or step.get("check")]
     assert plugs == ["in", "out"]
+    plan, size = drawn(design)
+    assert "nurb" not in json.dumps({**plan, "nurb": 1}).replace('"nurb": 1', "") and size < 3_000_000
+    assert all(its.get("dark") for name, its in plan["pictures"].items() if name.startswith("wiring")) and plan["home"]
     assert any("open this step in nurb" in step.get("on_paper", "") for step in steps), "the ones in nurb stay as they were"
 
 
@@ -173,6 +201,16 @@ def test_a_page_without_one_of_its_lines_is_no_page():
         assert len(pages) == 2
     with pytest.raises(project_files.Refused, match="without “Bolt 7”"):
         project_pages._verify(data, ["Screw 7", "Bolt 7"])
+
+
+def test_work_inside_of_work_leaves_the_outer_one_heard():
+    said = []
+    with progress.heard(lambda what: said.append(("plan", what and what["doing"]))):
+        with progress.heard(lambda what: said.append(("steps", what and what["doing"]))):
+            progress.say("ordering")
+        progress.say("picturing", None, 1, 2)
+    progress.say("picturing", None, 2, 2)
+    assert said == [("steps", "ordering"), ("steps", None), ("plan", "picturing"), ("plan", None)]
 
 
 def test_a_long_note_keeps_whole_sentences():

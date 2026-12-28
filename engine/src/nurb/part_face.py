@@ -217,6 +217,13 @@ class Item:
         self.points = flattened(path, 8)
 
 
+def asked(c, x, y, r, paper, ink):
+    """A round "?" where nurb doesn't know."""
+    c.fill(ring(x, y, r), paper)
+    c.line(ring(x, y, r), ink, r * 0.13, dash=[r * 0.42, r * 0.3], flat=True)
+    c.text(x, y + r * 0.47, "?", r * 1.3, ink)
+
+
 def _wide(text, high):
     return len(text) * high * 0.62
 
@@ -317,6 +324,9 @@ class Face:
             posts = list(spots)
             self._on(strip, 2.5, "#090b0d", lambda c: (c.fill(strip, DARK), [c.fill(box(x - 0.42, y - 0.42, 0.84, 0.84, 0.1), "#e6cf97") for x, y in posts]), "post", names)
         for i, (name, (x, y)) in enumerate(zip(names, spots)):
+            if name == "?":  # nobody could read it, and a guess there would be believed
+                self.top.append(lambda c, x=x, y=y: asked(c, x, y, min(1.6, step * 0.48), "#ffffff", "#15181c"))
+                continue
             self._pin(p, i, name, x, y, "post" if header else "hole", way)
             self._box("pin", x - 0.5, y - 0.5, 1, 1)
             if not header:

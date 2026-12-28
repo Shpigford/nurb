@@ -11,7 +11,7 @@ import zipfile
 import people_site
 import pytest
 
-from nurb import db, published, share
+from nurb import db, published, published_plan, share
 
 DOCS = pathlib.Path(__file__).resolve().parents[2] / "docs" / "people"
 FIXTURES = DOCS / "fixtures"
@@ -54,11 +54,12 @@ def spoiled(case):
             new[path] = out.getvalue()
         else:
             new[path] = body["text"].encode() if "text" in body else base64.b64decode(body["base64"])
-    if "design" in case:
-        design = json.loads(files["design.json"])
-        for path, value in case["design"].items():
-            put(design, path, value)
-        new["design.json"] = json.dumps(design).encode()
+    for part in ("design", "plan"):
+        if part in case:
+            inner = json.loads(files[f"{part}.json"])
+            for path, value in case[part].items():
+                put(inner, path, value)
+            new[f"{part}.json"] = json.dumps(inner).encode()
     for path, data in new.items():
         one = next(one for one in said["files"] if one["path"] == path)
         one |= {"bytes": len(data), "sha256": published.fingerprint(data)}
@@ -118,11 +119,11 @@ def test_every_reason_is_tried_and_written_down():
 def test_a_list_from_a_newer_site_is_still_read():
     """New kinds of files and new ways to make a piece are left out, and a picture the site hid is no fault."""
     said = json.loads(project("hook")[0])
-    said["files"] = [one for one in said["files"] if one["kind"] != "picture"] + [{"path": "files/a.step", "kind": "step", "bytes": 1, "sha256": "0" * 64}]
+    said["files"] = [one for one in said["files"] if one["kind"] != "picture"] + [{"path": "files/a.step", "kind": "cad", "bytes": 1, "sha256": "0" * 64}]
     said["pieces"][0]["how"] = "cast"
     read = published.read(json.dumps(said).encode())
-    assert "step" not in {one["kind"] for one in read.said["files"]} and "how" not in read.said["pieces"][0]
-    assert read.ignored == ("/files/5",)
+    assert "cad" not in {one["kind"] for one in read.said["files"]} and "how" not in read.said["pieces"][0]
+    assert read.ignored == ("/files/7",)
 
 
 def replaced(value, names):
@@ -296,3 +297,31 @@ def test_what_is_shown_as_a_note_is_what_stays_at_home():
     for path in (pathlib.Path(__file__).resolve().parents[1] / "src/nurb/starter_parts").glob("*.py"):
         text = path.read_text(encoding="utf-8")
         assert bool(published._taken(text)) >= (published.quiet(text).count("#") < text.count("#")), path
+
+
+def test_whose_code_it_is_and_its_license_stay():
+    theirs = "# START is from Adafruit's driver: MIT license,\n# Copyright (c) 2019 Scott Shawcroft for Adafruit Industries.\n# https://github.com/adafruit/a\n"
+    bundle = "# SPDX-FileCopyrightText: 2019 Somebody\n#\n# SPDX-License-Identifier: MIT\n"
+    source = f"{bundle}\n# Anna's screen\nimport board  # hers\n\n{theirs}START = b'1'\n\n\ndef a():\n    # Copyright of the license is mine\n    return 1\n"
+    out = published.quiet(source)
+    assert out == f"{bundle}\nimport board\n\n{theirs}START = b'1'\n\n\ndef a():\n    return 1\n" == published.quiet(out)
+    assert published.quiet("# Copyright by Anna\nX = 1\n") == published.quiet("# the license\n\n# (c) Anna\nX = 1\n") == "X = 1\n"
+
+
+def test_a_plan_from_a_newer_site_is_read_past_what_is_new():
+    raw = project("bench")[1]["plan.json"]
+    plan = published_plan.check(raw)
+    later = json.loads(raw) | {"mood": "happy"}
+    later["steps"][0]["memo"] = "new"
+    assert published_plan.read(json.dumps(later).encode()) == plan and "mood" not in plan
+    with pytest.raises(published.Refused, match="newer nurb"):
+        published_plan.read(json.dumps({"nurb": 2}).encode())
+
+
+def test_what_the_engine_makes_as_a_plan_is_taken():
+    """The three with a plan come from `project_files.as_page`: wood, a print and wires, with dark pictures for those."""
+    for name, has in (("bench", {"cuts", "steps"}), ("hook", {"prints"}), ("gadget", {"wiring", "prints", "steps"})):
+        raw, files = project(name)
+        plan = published_plan.check(files["plan.json"])
+        assert has <= set(plan) and "buy" not in plan and published_plan.files(plan) == {path for path in files if path.startswith("steps/")}
+        assert published.read(raw).said["buy"] or name == "hook"
