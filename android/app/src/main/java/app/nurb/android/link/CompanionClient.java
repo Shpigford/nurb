@@ -79,6 +79,13 @@ public final class CompanionClient implements AutoCloseable {
             retry = 0; start(computer, null, null);
         });
     }
+    /** The phone has a network again, so the next try is now and not when the last pause is over. */
+    public void networkBack() {
+        worker.execute(() -> {
+            if (!foreground || connection != null || computer == null) return;
+            retry = 0; start(computer, null, null);
+        });
+    }
     /** Pairs from what the squares say, or from the six letters under them. */
     public CompletableFuture<JSONObject> pair(String text) {
         CompletableFuture<JSONObject> result = new CompletableFuture<>();
@@ -101,7 +108,7 @@ public final class CompanionClient implements AutoCloseable {
     }
     public CompletableFuture<JSONObject> request(String operation, JSONObject args) {
         RelayConnection active = connection;
-        if (!ready || active == null) return failed(new IOException("Connect to your computer before continuing."));
+        if (!ready || active == null) return failed(new RelayConnection.Lost("Connect to your computer before continuing."));
         if (!operations.contains(operation)) return failed(new IOException("Update nurb on your computer to use this feature."));
         return active.ask(operation, args);
     }
@@ -110,32 +117,37 @@ public final class CompanionClient implements AutoCloseable {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) if (cause instanceof RelayConnection.Refusal) return ((RelayConnection.Refusal) cause).code;
         return null;
     }
+    /** True when the connection went, so the same request can go again on the next one. */
+    public static boolean lost(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) if (cause instanceof RelayConnection.Lost) return true;
+        return false;
+    }
     public CompletableFuture<byte[]> blob(String name) {
         RelayConnection active = connection;
-        if (!ready || active == null) return failed(new IOException("Connect to your computer to download this part."));
+        if (!ready || active == null) return failed(new RelayConnection.Lost("Connect to your computer to download this part."));
         return active.blob(name);
     }
-    public CompletableFuture<String> uploadPhoto(byte[] jpeg) {
+    public CompletableFuture<String> uploadPhoto(String photo, byte[] jpeg) {
         CompletableFuture<String> result = new CompletableFuture<>();
         worker.execute(() -> {
             RelayConnection active = connection;
-            if (!ready || active == null) { result.completeExceptionally(new IOException("Connect to your computer before attaching a photo.")); return; }
+            if (!ready || active == null) { result.completeExceptionally(new RelayConnection.Lost("Connect to your computer before attaching a photo.")); return; }
             if (!operations.contains("photo.begin") || !operations.contains("photo.put")) {
                 result.completeExceptionally(new IOException("Update nurb on your computer to attach photos.")); return;
             }
-            active.uploadPhoto(jpeg).whenComplete((id, error) -> { if (error == null) result.complete(id); else result.completeExceptionally(error); });
+            active.uploadPhoto(photo, jpeg).whenComplete((id, error) -> { if (error == null) result.complete(id); else result.completeExceptionally(error); });
         });
         return result;
     }
-    public CompletableFuture<String> uploadFile(String name, byte[] bytes) {
+    public CompletableFuture<String> uploadFile(String file, String name, byte[] bytes) {
         CompletableFuture<String> result = new CompletableFuture<>();
         worker.execute(() -> {
             RelayConnection active = connection;
-            if (!ready || active == null) { result.completeExceptionally(new IOException("Connect to your computer before attaching a file.")); return; }
+            if (!ready || active == null) { result.completeExceptionally(new RelayConnection.Lost("Connect to your computer before attaching a file.")); return; }
             if (!operations.contains("file.begin") || !operations.contains("file.put")) {
                 result.completeExceptionally(new IOException("Update nurb on your computer to attach files.")); return;
             }
-            active.uploadFile(name, bytes).whenComplete((id, error) -> { if (error == null) result.complete(id); else result.completeExceptionally(error); });
+            active.uploadFile(file, name, bytes).whenComplete((id, error) -> { if (error == null) result.complete(id); else result.completeExceptionally(error); });
         });
         return result;
     }

@@ -24,12 +24,19 @@ data class PendingMessage(val id: String, val chat: String, val text: String, va
     }
 }
 
-/** The acknowledged message stays here until its transcript row is confirmed. */
+/**
+ * The acknowledged message stays here until its transcript row is confirmed. A message is `waiting`, then `handing` from the
+ * moment it leaves until the computer answers, then `accepted`. One that came back is `returned`.
+ */
 class Outbox(value: JSONObject? = null) {
     val messages: MutableList<PendingMessage> = value?.optJSONArray("messages")?.objects()?.map(PendingMessage::from)?.toMutableList() ?: mutableListOf()
-    fun saved(): JSONObject = json("messages" to JSONArray(messages.map { it.toJson() }))
+    init {
+        // Up to 0.1.4 a message that did not go out waited for a tap, so an old one doesn't leave by itself now.
+        if (value != null && !value.has("v")) messages.filter { it.state == "waiting" }.forEach { it.state = "returned"; it.why = "This was not sent before the update. Send it again if you still want it." }
+    }
+    fun saved(): JSONObject = json("v" to 1, "messages" to JSONArray(messages.map { it.toJson() }))
     /** What goes out next. In the order it was written, and nothing that came back, which waits for the person. */
-    fun next(): PendingMessage? = messages.firstOrNull { it.state == "waiting" }
+    fun next(): PendingMessage? = messages.firstOrNull { it.state == "waiting" || it.state == "handing" }
     /** Files whose bytes are still needed, to send them again or to put them back in the message box. */
     fun kept(): Set<String> = messages.flatMapTo(mutableSetOf()) { it.photos + it.files }
     fun forChat(chat: String): List<PendingMessage> = messages.filter { it.chat == chat }
