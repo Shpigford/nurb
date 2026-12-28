@@ -11,7 +11,8 @@ Only the ready piece turns wheels: `save_code(name="wheels", source="ready")`. I
 
 - `wheels.go(left, right)` from -1 to 1, again and again in your loop, at least three times a second. `wheels.go(0.5, -0.5, seconds=0.4)` does it for that long. **False** says that it may not drive now, so do something else and ask again: it sleeps, it is on the cable, or it rests, because after 2 seconds of driving it stands still for 1.
 - `wheels.awake()`: whether somebody woke it with the button, `GP20` on the robot board. Ask in every round of the loop, also while nothing moves. `wheels.sleep()` until the next press, `wheels.stop()` for now.
-- **The first run of new code is slow and over after 20 seconds.** Tell the person: that is how it should be, and the next press is for full speed.
+- **The first run of new code starts gently, gets stronger every 2 seconds, and is over after 20.** Tell the person: that is how it should be, and the next press is for full speed.
+- No speed but 0 gets less than 45 % of the power, because the motor only hums below that. `wheels.go(0.2, 0.2)` is slow, and it still turns.
 - **A head** on a servo whose signal is called `head`: `save_code(name="look", source="ready")`, `look.to(90)` straight ahead, 50 and 130 to the sides, `look.rest()` lets go. The wheels stop for it.
 
 nurb tries it for ten minutes in a pretend room. What is left for you: stop when a sensor that it steers by says `None`. `distance.cm()` takes a fifth of a second and a clap is over in half of that, so listen only while it stands. Nothing in the loop may take a second while it drives, or the watchdog restarts the board.

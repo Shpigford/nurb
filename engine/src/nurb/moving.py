@@ -5,7 +5,7 @@ turns the motor one way, and the other way round it turns back. So both wires of
 end ever meets plus, ground or another end: whichever way it is switched, one of the two would be a short circuit.
 
 Its program turns them only through nurb's ready piece `wheels`, exactly as nurb wrote it: that one waits for a press, rests, stands
-still on the cable and does its first run slowly. `check` finds mistakes, and is no wall against somebody who hides something.
+still on the cable and does its first run gently. `check` finds mistakes, and is no wall against somebody who hides something.
 
 OPEN is the one switch for all of it. While it is closed nurb has no such word and knows none of PARTS.
 """
@@ -22,7 +22,7 @@ NOT_YET = "nurb can't help with something that drives yet"
 PIECE, READY = "wheels", frozenset({"wheels", "look"})
 # The piece as nurb has ever written it. A project keeps the one it began with, so a hash is never taken away.
 PIECES = frozenset({
-    "84454dd614ee513a5d606e84af048ec98f0d4e4c7c6791a27d1fea63bf51c096",
+    "ba03a90d3ad72b3a8f3bd968add466822634bc6ef5f89be17f9816b85ee325cb",
 })
 
 

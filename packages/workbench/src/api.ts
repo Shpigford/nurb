@@ -2276,7 +2276,7 @@ export interface BoardState {
   version?: string | null
   /** Whether somebody pressed the button for this project on this board. Until then no agent may load it. */
   pressed?: boolean
-  /** Only for what drives: what the person saw on the stand, and whether that is all. `again` is new code since, whose first drive is slow. */
+  /** Only for what drives: what the person saw on the stand, and whether that is all. `again` is new code since, whose first drive is a gentle one. */
   first?: { turns: FirstTurn[]; head: boolean; passed: boolean; again?: boolean }
   /** The code needs a yes first: to the project, to somebody else's code, or to one that acts as a keyboard. `hash` is what the yes is to. */
   ask?: "project" | "code" | "keyboard"

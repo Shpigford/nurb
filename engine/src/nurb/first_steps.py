@@ -49,8 +49,8 @@ def words(record):
     return [
         {"text": "Put the robot on its stand.", "more": "Both wheels hang in the air. Turn each one by hand. It should touch nothing.", "first": {"is": "stand"}},
         {"text": "Try the wheels.", "more": f"A short test turns the left wheel, then the right one{', and then the head looks to both sides' if head else ''}. You say which way they went, and nobody moves a wire for it.", "on_paper": plug, "first": {"is": "wheels", **said}},
-        {"text": "Give it its own code.", "more": "It goes on with the batteries off. The first drive after that is slow and short.", "code": True, "on_paper": plug, "first": {"is": "code", **said}},
-        {"text": "Let it drive.", "more": "Put it on the floor, never on a table, with plenty of room in front. Press its button. The first drive is slow and ends by itself after 20 seconds. The next press is for full speed. To stop it sooner, switch the batteries off.", "first": {"is": "drive", **said}},
+        {"text": "Give it its own code.", "more": "It goes on with the batteries off. The first drive after that is gentle and short.", "code": True, "on_paper": plug, "first": {"is": "code", **said}},
+        {"text": "Let it drive.", "more": "Put it on the floor, never on a table, with plenty of room in front. Press its button. The first drive starts gently, so it may only hum at first, and it ends by itself after 20 seconds. The next press is for full speed. To stop it sooner, switch the batteries off.", "first": {"is": "drive", **said}},
     ]
 
 

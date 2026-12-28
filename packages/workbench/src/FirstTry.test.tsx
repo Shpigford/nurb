@@ -143,11 +143,11 @@ test("without the test there is no way to its own code", () => {
   expect(screen.queryByRole("button", { name: "They’re off" })).toBeNull()
 })
 
-test("on the floor it is slow first, and something wrong goes to the chat", async () => {
+test("on the floor it is gentle first, and something wrong goes to the chat", async () => {
   render(<Page is="drive" start={board("no_board")} />)
   says("Put it on the floor, never on a table.")
   await press("Next")
-  says("ends by itself after 20 seconds")
+  says("After 20 seconds it stops by itself.")
   await press("Something was wrong")
   expect(ask.mock.calls[0][0]).toContain("something was wrong")
   await press("It drove well")
