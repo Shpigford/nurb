@@ -38,7 +38,8 @@ def thing(map_, called):
     if "inside" in device:
         return f"{device['inside']} {device['own_name']}".replace("_", " ")
     if sum(d["name"] == device["name"] for d in map_.record["devices"].values()) > 1:
-        return called.replace("_", " ")
+        # `wheels` finds the two motors by their side alone, and "put the left into the box" says nothing.
+        return called.replace("_", " ") + " motor" * (bool(device.get("motor")) and called in ("left", "right"))
     return device.get("face", {}).get("name") or short(device["name"])
 
 

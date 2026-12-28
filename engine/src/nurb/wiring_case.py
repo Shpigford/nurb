@@ -314,6 +314,9 @@ class _Case:
         low, high = near
         tucked = [i for i in self.blocks if i not in line and self.bought(i) and (self.span(i)[0] > low - 1).all() and (self.span(i)[1] < high + 1).all()]
         behind = [i for i in self.blocks if i not in (self.boards, *ends, *tucked, *self.turns) and (self.printed(i) or self.bought(i)) and (self.inside(i, hold) > 0.5 and self.blocked(i, hold, -way) or i in line and self.inside(i, None, near) > 0.9)]
+        # What the closed box lets out nowhere is in it too, like a motor with only its shaft outside.
+        ways, shell = [sign * axis for axis in np.eye(3) for sign in (1, -1)], [i for i in line if i != self.boards]
+        behind += [i for i in self.blocks if i not in (self.boards, *ends, *tucked, *behind, *self.turns) and self.bought(i) and self.inside(i, None, near) > 0.3 and all(any(self.blocked(i, j, to) for j in shell) for to in ways)]
         # Each half gets what is screwed to it while it lies open: once the box is closed nobody reaches those screws.
         halves = self.halves(ends, [self.boards, *tucked, *behind])
         side = {half: way if half == hold or half not in shuts else -way for half in ends}  # where each lies open
@@ -800,7 +803,8 @@ class _Case:
             if TAPE.search(item["name"]) and sum(self.sticks(item, i) for i in (*self.things, *(i for i, b in self.blocks.items() if not b["thing"]))) < 2:
                 i = next((i for i in self.blocks if self.holds(item, i)), None)
                 low, high = _span(item.get("meshes") or [item["mesh"]])
-                if i is not None and ((low > self.span(i)[0] + 0.5) & (high < self.span(i)[1] - 0.5)).all():
+                around = None if i is None else _span([m for j in inside for m in self.meshes(j)]) if i in inside else self.span(i)
+                if around is not None and ((low > around[0] + 0.5) & (high < around[1] - 0.5)).all():
                     item["fastens"] = False  # it lies in the box, for something there
                     continue
                 item["nowhere"] = True

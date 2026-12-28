@@ -186,7 +186,7 @@ def test_a_whole_robot_is_an_assembly_with_steps():
     assert fails(record) == ["no_stand"]  # all of it lies in one heap here: test_robot_stand.py has one that stands
     map_ = Map(record)
     said = [wiring_words.title(map_, n) for n in range(1, len(record["joins"]) + 1)]
-    assert said == ["Red left wire: into M1A.", "White left wire: into M1B.", "Red right wire: into M2A.", "White right wire: into M2B.", "Red batteries wire: into the lower hole, marked +.",
+    assert said == ["Red left motor wire: into M1A.", "White left motor wire: into M1B.", "Red right motor wire: into M2A.", "White right motor wire: into M2B.", "Red batteries wire: into the lower hole, marked +.",
                     "Black batteries wire: into the upper hole, marked −.", "Push the servo’s plug onto the pins marked GP0.", said[-1]] and said[-1].startswith("Connect the robot board and the distance sensor")
     # All eight places have the same GND, so a servo's goes by the name that code moves it with.
     assert wiring_words.sentence(map_, 7) == "Orange at the edge of the board, beside that name, and brown on the inside."
