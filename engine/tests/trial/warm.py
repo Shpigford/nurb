@@ -53,10 +53,13 @@ def main():
 
     def worker(name):
         ours, theirs = multiprocessing.Pipe()
-        env = {"SYSTEMROOT": os.environ["SYSTEMROOT"], "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "USERPROFILE": str(top), **extra}
+        home = top / f"home-{name}"
+        home.mkdir()
+        env = {"SYSTEMROOT": os.environ["SYSTEMROOT"], "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "USERPROFILE": str(home), **extra}
         t = time.monotonic()
         sid = walls.Identity()
         print("IDENTITY", round((time.monotonic() - t) * 1000, 1), "ms", flush=True)
+        walls.share(home, sid, change=True)
         t = time.monotonic()
         process = walls.Program([python, "-P", "-c", WORKER, str(theirs.fileno())], sid, env, os.environ["SYSTEMROOT"], handles=[theirs.fileno()])
         theirs.close()
@@ -98,11 +101,6 @@ def main():
         except BaseException as exc:
             print("SHORT", what, forget, mine, "BROKE", repr(exc), flush=True)
 
-    for mine in (False, True):
-        for forget in (False, True):
-            short("prints", "print(1)", forget, mine)
-            short("imports", "import multiprocessing.connection, numpy; print(2)", forget, mine)
-    short("token", "import ctypes,os; print(os.environ.get('LOCALAPPDATA'), os.listdir(os.path.dirname(os.__file__))[:2])", False, False)
     a, a_sid, ask_a = worker("a")
     b, b_sid, ask_b = worker("b")
     one, two = room("one"), room("two")
