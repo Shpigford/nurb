@@ -14,5 +14,5 @@ robocopy %1\engine C:\Users\ordinary\nurb-%2\engine /E /XD .venv .git /NFL /NDL 
 copy %1\README.md C:\Users\ordinary\nurb-%2\ 
 cd /d C:\Users\ordinary\nurb-%2\engine
 whoami
-%3 sync --locked --managed-python --python 3.13 2>&1
-.venv\Scripts\python.exe tests\trial\container.py 2>&1
+%3 sync --locked --managed-python --python cpython-3.13-windows-x86_64 2>&1
+.venv\Scripts\python.exe tests\trial\warm.py 2>&1

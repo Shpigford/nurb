@@ -1,0 +1,217 @@
+"""Windows' own walls, an AppContainer: a process with an identity of its own, which Windows refuses every file that doesn't
+name it, the internet and other programs' things. `sandbox.py` says when they are used. Only whoever starts such a process
+needs this file. What runs inside is there from its first moment and puts nothing up itself.
+
+- Nothing is registered and no administrator is needed. An identity is only a number made from a name, and each process gets
+  a fresh one, so nothing one of them could open is open to the next.
+- nurb's own files name one shared right, `ENGINE`, which every such process carries (`open_engine`). A project's folders name
+  the one process that works on it, from when it settles in until it ends (`share`, `unshare`).
+"""
+
+import ctypes
+import functools
+import os
+import pathlib
+import subprocess
+import sys
+import uuid
+from ctypes import wintypes as w
+
+ENGINE = "nurbEngine"
+READ, CHANGE = 0x1200A9, 0x1301BF
+
+
+class _Startup(ctypes.Structure):
+    _fields_ = [("size", w.DWORD), ("r", w.LPWSTR), ("desktop", w.LPWSTR), ("title", w.LPWSTR), ("places", w.DWORD * 7), ("flags", w.DWORD), ("show", w.WORD), ("more", w.WORD),
+                ("r2", ctypes.c_void_p), ("stdin", w.HANDLE), ("stdout", w.HANDLE), ("stderr", w.HANDLE), ("attributes", ctypes.c_void_p)]
+
+
+class _Started(ctypes.Structure):
+    _fields_ = [("process", w.HANDLE), ("thread", w.HANDLE), ("pid", w.DWORD), ("tid", w.DWORD)]
+
+
+class _Right(ctypes.Structure):
+    _fields_ = [("sid", ctypes.c_void_p), ("on", w.DWORD)]
+
+
+class _Identity(ctypes.Structure):
+    _fields_ = [("sid", ctypes.c_void_p), ("rights", ctypes.c_void_p), ("count", w.DWORD), ("r", w.DWORD)]
+
+
+class _Limits(ctypes.Structure):
+    _fields_ = [("times", ctypes.c_int64 * 2), ("flags", w.DWORD), ("least", ctypes.c_size_t), ("most", ctypes.c_size_t), ("processes", w.DWORD), ("affinity", ctypes.c_size_t), ("priority", w.DWORD), ("scheduling", w.DWORD),
+                ("io", ctypes.c_uint64 * 6), ("process_memory", ctypes.c_size_t), ("job_memory", ctypes.c_size_t), ("peaks", ctypes.c_size_t * 2)]
+
+
+class _Access(ctypes.Structure):
+    _fields_ = [("may", w.DWORD), ("mode", w.DWORD), ("inherit", w.DWORD), ("r", ctypes.c_void_p), ("op", w.DWORD), ("form", w.DWORD), ("kind", w.DWORD), ("who", ctypes.c_void_p)]
+
+
+@functools.cache
+def _windows():
+    kernel, base, advapi, userenv = (ctypes.WinDLL(name, use_last_error=True) for name in ("kernel32", "kernelbase", "advapi32", "userenv"))
+    p, d, z = ctypes.c_void_p, w.DWORD, ctypes.c_size_t
+    kernel.CreateJobObjectW.restype = w.HANDLE
+    kernel.CreateJobObjectW.argtypes = [p, p]
+    kernel.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, p, d]
+    kernel.TerminateJobObject.argtypes = [w.HANDLE, w.UINT]
+    kernel.InitializeProcThreadAttributeList.argtypes = [p, d, d, p]
+    kernel.UpdateProcThreadAttribute.argtypes = [p, d, z, p, z, p, p]
+    kernel.DeleteProcThreadAttributeList.argtypes = [p]
+    kernel.CreateProcessW.argtypes = [w.LPCWSTR, w.LPWSTR, p, p, w.BOOL, d, p, w.LPCWSTR, p, p]
+    kernel.WaitForSingleObject.argtypes = [w.HANDLE, d]
+    kernel.GetExitCodeProcess.argtypes = [w.HANDLE, p]
+    kernel.CloseHandle.argtypes = [w.HANDLE]
+    base.DeriveCapabilitySidsFromName.argtypes = [w.LPCWSTR, p, p, p, p]
+    userenv.DeriveAppContainerSidFromAppContainerName.argtypes = [w.LPCWSTR, p]
+    advapi.GetNamedSecurityInfoW.argtypes = [w.LPCWSTR, d, d, p, p, p, p, p]
+    advapi.SetNamedSecurityInfoW.argtypes = [w.LPCWSTR, d, d, p, p, p, p]
+    advapi.SetEntriesInAclW.argtypes = [w.ULONG, p, p, p]
+    kernel.LocalFree.argtypes = [p]
+    return kernel, base, advapi, userenv
+
+
+def _sure(done):
+    if not done:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return done
+
+
+@functools.cache
+def _engine_right():
+    _, base, _, _ = _windows()
+    groups, rights, a, b = ctypes.POINTER(ctypes.c_void_p)(), ctypes.POINTER(ctypes.c_void_p)(), w.DWORD(), w.DWORD()
+    _sure(base.DeriveCapabilitySidsFromName(ENGINE, ctypes.byref(groups), ctypes.byref(a), ctypes.byref(rights), ctypes.byref(b)))
+    return rights[0]  # kept as long as this process lives
+
+
+def identity():
+    """A new one, that no file names yet."""
+    *_, userenv = _windows()
+    sid = ctypes.c_void_p()
+    if userenv.DeriveAppContainerSidFromAppContainerName(f"nurb.{uuid.uuid4().hex}", ctypes.byref(sid)):
+        raise OSError("Windows made no identity for the build")
+    return sid.value
+
+
+def _name(folder, sid, mode, may=0):
+    kernel, _, advapi, _ = _windows()
+    old, new, whole = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    path = os.path.realpath(folder)  # a rule on a link stays on the link
+    if wrong := advapi.GetNamedSecurityInfoW(path, 1, 4, None, None, ctypes.byref(old), None, ctypes.byref(whole)):
+        raise ctypes.WinError(wrong)
+    try:
+        said = _Access(may=may, mode=mode, inherit=3, who=sid)
+        if wrong := advapi.SetEntriesInAclW(1, ctypes.byref(said), old, ctypes.byref(new)):
+            raise ctypes.WinError(wrong)
+        if wrong := advapi.SetNamedSecurityInfoW(path, 1, 4, None, None, new, None):
+            raise ctypes.WinError(wrong)
+    finally:
+        kernel.LocalFree(new)
+        kernel.LocalFree(whole)
+
+
+def share(folder, sid, change=False):
+    """Let this identity read a folder and all in it, or change it too."""
+    _name(folder, sid, 2, CHANGE if change else READ)
+
+
+def unshare(folder, sid):
+    _name(folder, sid, 4)
+
+
+def open_engine(folders):
+    """Let every such process read nurb, its Python and its packages. Takes seconds, once after each install."""
+    for folder in dict.fromkeys(os.path.realpath(f) for f in folders):
+        share(folder, _engine_right())
+
+
+class Program:
+    """`line` started inside, with what a `subprocess.Popen` answers to. `handles` are the ones it gets, and `most` how many
+    processes it may be. It ends when this process does."""
+
+    def __init__(self, line, sid, env, cwd, handles=(), pipes=False, most=1, memory=0):
+        import msvcrt
+
+        kernel, *_ = _windows()
+        self.returncode, self.stdin, self.stdout, close = None, None, None, []
+        startup = _Startup(size=ctypes.sizeof(_Startup), flags=0x100)
+        nothing = open(os.devnull, "r+b")
+        close.append(nothing.close)
+        startup.stdin = startup.stdout = startup.stderr = msvcrt.get_osfhandle(nothing.fileno())
+        if pipes:
+            theirs, ours = os.pipe()
+            self.stdin = open(ours, "wb", buffering=0)
+            back, said = os.pipe()
+            self.stdout = open(back, "rb", buffering=0)
+            startup.stdin, startup.stdout = msvcrt.get_osfhandle(theirs), msvcrt.get_osfhandle(said)
+            close += [functools.partial(os.close, theirs), functools.partial(os.close, said)]
+        given = [*dict.fromkeys([startup.stdin, startup.stdout, startup.stderr, *map(int, handles)])]
+        self._job = _sure(kernel.CreateJobObjectW(None, None))
+        attributes = None
+        try:
+            limits = _Limits(flags=0x8 | 0x2000 | (0x100 if memory else 0), processes=most, process_memory=memory)
+            _sure(kernel.SetInformationJobObject(self._job, 9, ctypes.byref(limits), ctypes.sizeof(limits)))
+            right = _Right(sid=_engine_right(), on=4)
+            who = _Identity(sid=sid, rights=ctypes.addressof(right), count=1)
+            passed, jobs, size = (w.HANDLE * len(given))(*given), (w.HANDLE * 1)(self._job), ctypes.c_size_t()
+            kernel.InitializeProcThreadAttributeList(None, 3, 0, ctypes.byref(size))
+            room = ctypes.create_string_buffer(size.value)
+            _sure(kernel.InitializeProcThreadAttributeList(room, 3, 0, ctypes.byref(size)))
+            attributes = room
+            for number, value in ((0x20009, who), (0x20002, passed), (0x2000D, jobs)):
+                _sure(kernel.UpdateProcThreadAttribute(room, 0, number, ctypes.byref(value), ctypes.sizeof(value), None, None))
+            startup.attributes = ctypes.addressof(room)
+            block = ctypes.create_unicode_buffer("".join(f"{k}={v}\0" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0")
+            words, started = ctypes.create_unicode_buffer(subprocess.list2cmdline(line)), _Started()
+            for handle in given:
+                os.set_handle_inheritable(handle, True)
+            # No console, and in place of a window about what is missing, an end with its number.
+            before = kernel.SetErrorMode(0x8007)
+            try:
+                _sure(kernel.CreateProcessW(line[0], words, None, None, True, 0x80000 | 0x400 | 0x8, block, str(cwd), ctypes.byref(startup), ctypes.byref(started)))
+            finally:
+                kernel.SetErrorMode(before)
+                for handle in given:
+                    os.set_handle_inheritable(handle, False)
+            kernel.CloseHandle(started.thread)
+            self._process, self.pid = started.process, started.pid
+        except BaseException:
+            kernel.CloseHandle(self._job)
+            raise
+        finally:
+            if attributes is not None:
+                kernel.DeleteProcThreadAttributeList(attributes)
+            for one in close:
+                one()
+
+    def poll(self):
+        if self.returncode is None:
+            with_code = w.DWORD()
+            kernel, *_ = _windows()
+            if kernel.WaitForSingleObject(self._process, 0) == 0:
+                kernel.GetExitCodeProcess(self._process, ctypes.byref(with_code))
+                self.returncode = with_code.value
+                kernel.CloseHandle(self._process)
+                kernel.CloseHandle(self._job)
+        return self.returncode
+
+    def wait(self, timeout=None):
+        if self.returncode is None and _windows()[0].WaitForSingleObject(self._process, 0xFFFFFFFF if timeout is None else int(timeout * 1000)) != 0:
+            raise subprocess.TimeoutExpired("a walled program", timeout)
+        return self.poll()
+
+    def kill(self):
+        if self.poll() is None:
+            _windows()[0].TerminateJobObject(self._job, 1)
+
+    terminate = kill
+
+
+def python():
+    """Python itself, and what tells it which environment it is for: the one in there starts another one, which is one too many."""
+    return os.path.realpath(getattr(sys, "_base_executable", None) or sys.executable), {"__PYVENV_LAUNCHER__": sys.executable}
+
+
+def engine():
+    return [pathlib.Path(__file__).parent, sys.prefix, sys.base_prefix]
