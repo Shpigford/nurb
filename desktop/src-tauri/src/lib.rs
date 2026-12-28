@@ -338,6 +338,9 @@ fn test_hook(app: AppHandle) {
                     // "front:true" has a SpaceMouse heard as if this window were in front.
                     spacemouse::front(&app, front == "true");
                     Ok(())
+                } else if let Some(asked) = text.strip_prefix("thing:") {
+                    phone::thing(&app, asked);
+                    Ok(())
                 } else if text == "send:" {
                     app.emit("test-send", ())
                 } else {
