@@ -39,6 +39,7 @@ it("never promises a copy of what it can't copy, also when it asks something els
   expect(codeScreen(board(pico)).small).toMatch(/will be gone.*really is a Pico/)
   expect(codeScreen(board({ ...pico, ask: "code", hash: "x" })).small).toMatch(/will be gone/)
   for (const over of [pico, { ...pico, ask: "code", hash: "x" } as const]) expect(codeScreen(board(over)).small).not.toMatch(/saves a copy/)
+  expect(codeScreen(board({ state: "other_board", bare: true, says: "The CLUE needs CircuitPython first. Its maker's website says how." })).big).toBe("The CLUE needs CircuitPython first.")
   expect(codeScreen(board({ state: "other_board", why_not: "nurb doesn't use them yet." })).small).toMatch(/^nurb doesn’t use them yet\. The wires/)
 })
 

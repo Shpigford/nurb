@@ -122,7 +122,7 @@ DRIVER = component(
     "Motor driver, Adafruit MOSFET Driver (5648)",
     pins={
         "VIN": need(low=3.0, high=30, end="ph3"), "GND": ground(end="ph3"), "SIG": io(3.3, high=20, reads=2.5, end="ph3"),
-        "OUT+": pad(end="clamp"), "OUT-": switch(1500, by="SIG", peak=3000, end="clamp"),
+        "OUT+": pad(end="clamp"), "OUT-": switch(1500, by="SIG", peak=3000, end="clamp", rests_off=True),
     },
     same=[("VIN", "OUT+")], diode=True,
     face={

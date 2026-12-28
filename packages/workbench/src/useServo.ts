@@ -61,7 +61,7 @@ export function useServo(servo: string | null, turning: boolean, projectId: stri
     }
   }, [asks, servo, projectId])
   if (!asks || !board || board.holds === servo || (board.state === "working" && !busy) || board.state === "busy") return null
-  if (["no_board", "other_board", "two_boards"].includes(board.state))
+  if (["no_board", "other_board", "two_boards", "which"].includes(board.state))
     return { line: ["The servo isn’t held any more.", "Its shaft can turn now. Plug in the USB cable, and nurb can turn it to its place again."] }
   if (busy) return { line: ["Turning the servo…", "Keep your fingers off it."] }
   const again = async () => {

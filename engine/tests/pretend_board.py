@@ -291,7 +291,7 @@ class Board:
             "binascii": dict(crc32=binascii.crc32, a2b_base64=binascii.a2b_base64, b2a_base64=binascii.b2a_base64),
             "sys": dict(path=["", "/", ".frozen", "/lib"]),
             "gc": dict(collect=lambda: None),
-            "os": {n: getattr(disk, n) for n in ("stat", "statvfs", "listdir", "mkdir", "remove", "rename", "rmdir", "sync")},
+            "os": {n: getattr(disk, n) for n in ("stat", "statvfs", "listdir", "mkdir", "remove", "rename", "rmdir", "sync")} | {"uname": lambda: types.SimpleNamespace(release="11.0.1")},
             "time": dict(sleep=nap, monotonic=time.monotonic),
         }
         return {k: types.SimpleNamespace(**v) for k, v in made.items()}, opened

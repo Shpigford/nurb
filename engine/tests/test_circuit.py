@@ -411,7 +411,7 @@ def test_an_agent_is_never_left_at_a_number_it_cannot_find():
     assert "ways_out" not in circuit.brief(circuit.told(plant()))
 
 
-@pytest.mark.parametrize("board, ok", [("raspberry_pi_pico", True), ("clue_nrf52840_express", True), ("raspberry_pi_pico2", True), ("a_board_nobody_knows", False), ("circuitplayground_express", False)])
+@pytest.mark.parametrize("board, ok", [("raspberry_pi_pico", True), ("clue_nrf52840_express", True), ("raspberry_pi_pico2", True), ("circuitplayground_express", True), ("a_board_nobody_knows", False), ("adafruit_feather_esp32_v2", False)])
 def test_a_board_nurb_cannot_load_is_said_before_somebody_buys_it(board, ok):
     record = plant()
     record["devices"]["clue"]["runs"] = board
@@ -475,3 +475,47 @@ def test_a_real_danger_still_stops(wrong):
     said = wrong()
     assert next_steps._on_the_way({"name": "shed", "title": "Shed"}, next_steps.journey(said, False), False)[0]["id"] == "fix"
     assert circuit.brief(said)["not_ready"]
+
+
+# ---------------------------------------------------------------- boards the tests don't cover, by what their chip can take
+
+FEATHER = "adafruit_feather_rp2040"
+MOTOR = component("Small motor", pins={"red": need(5.0, low=3.0, high=6.0, takes=100, peak=300, end="bare"), "black": back(end="bare")}, motor=True, sources=HERE)
+
+
+def turning(runs, code, rests_off=True, gives=300, **more):
+    """A board that turns a motor through a driver, and feeds a sensor from its own 3.3 V."""
+    board = component("Some board", pins={
+        "USB": need(5.0, low=4.0, high=5.5), "GND": ground(count=9), "3V": supply(3.3, gives=gives, fed=["USB"]), "OUT": io(3.3, code=code), "IN": io(3.3, code=more.get("reads", "board.D5"))}, runs=runs, sources=HERE)
+    driver = component("Driver", pins={"VIN": need(low=3.0, high=30), "GND": ground(), "SIG": io(3.3, high=20), "+": pad(), "-": switch(1500, by="SIG", peak=3000, rests_off=rests_off)}, same=[("VIN", "+")], diode=True, sources=HERE)
+    sensor = component("Sensor", pins={"VCC": need(3.3, takes=more.get("takes", 5)), "GND": ground(), "S": out(3.3, pulls_down=more.get("pulls_down"))}, sources=HERE)
+    charger = component("Charger", pins={"5V": supply(5.0, gives=2400), "GND": ground(count=9)}, sources=HERE)
+    return table({"board": board, "driver": driver, "motor": MOTOR, "sensor": sensor, "charger": charger}, [
+        "charger.5V > board.USB", "charger.GND > board.GND", "charger.5V > driver.VIN", "charger.GND > driver.GND", ("board.OUT > driver.SIG", "motor"), "motor.red > driver.+", "motor.black > driver.-",
+        "board.3V > sensor.VCC", "board.GND > sensor.GND", ("sensor.S > board.IN", "seen")], {"board": "turner"})
+
+
+@pytest.mark.parametrize("record, rule", [
+    (turning(FEATHER, "board.D9"), None),
+    (turning(FEATHER, "board.D9", rests_off=False), "not_held_off"),
+    (turning("raspberry_pi_pico", "board.GP9", rests_off=False, reads="board.GP5"), None),  # it is held low by the chip, and people have these
+    (turning(FEATHER, "board.D13"), "motor_pin"),  # the light on the board, which its loader blinks
+    (turning("unexpectedmaker_feathers3", "board.IO3", reads="board.IO5"), "motor_pin"),
+    (turning("lolin_s2_mini", "board.IO0", reads="board.IO5"), "motor_pin"),  # decides how it starts
+    (turning("lolin_s2_mini", "board.IO5", reads="board.IO7"), None),
+    (turning("metro_m4_express", "board.D9"), "motor_pin"),  # nobody has read its data sheet
+    (turning(FEATHER, "board.D99"), "no_such_pin"),
+    (turning(FEATHER, "board.D9", gives=None), None),
+    (turning(FEATHER, "board.D9", gives=None, takes=60), "supply_unknown"),
+    (turning("raspberry_pi_pico2", "board.GP9", reads="board.GP5", pulls_down=10000), "weak_low"),
+    (turning("raspberry_pi_pico2", "board.GP9", reads="board.GP5", pulls_down=4700), None),
+    (turning("raspberry_pi_pico", "board.GP9", reads="board.GP5", pulls_down=10000), None),
+    (turning("adafruit_feather_esp32_v2", "board.D9"), "other_board"),  # it has no drive
+])
+def test_what_a_board_takes_on_its_pins_comes_from_its_chip(record, rule):
+    assert [f["rule"] for f in circuit.check(record)["findings"] if f["severity"] == "fail"] == ([rule] if rule else [])
+
+
+def test_a_board_the_tests_dont_cover_says_so_before_anybody_buys():
+    assert circuit.told(turning(FEATHER, "board.D9"))["check_first"].startswith("The Adafruit Feather RP2040 should work. nurb hasn't tried this one yet.")
+    assert "should work" not in circuit.told(turning("raspberry_pi_pico", "board.GP9", reads="board.GP5"))["check_first"]
