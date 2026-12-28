@@ -87,7 +87,7 @@ def test_no_loose_wire_is_left_for_a_pin_that_sits_in_the_board():
 
 
 @functools.cache
-def night_light(size=(60, 46)):
+def night_light(size=(62, 44)):
     """A motion sensor and lights, soldered in by their wires, on the same two pins of the Pico."""
 
     @assembly
