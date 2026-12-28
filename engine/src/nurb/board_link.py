@@ -260,7 +260,7 @@ class Desk:
         self.news = news  # what the board did that is worth a word in the chat
         self.unsaid = []  # and what of it isn't written yet
         self.stories = {}  # board number -> what it has told lately
-        self.words = {}  # board number -> whether somebody's private words are on it
+        self.private_on = {}  # board number -> whether somebody's private words are on it
         self.theirs = {}  # board number -> whether somebody else's code is on it
         self.differs = {}  # (board number, version on it, version here) -> the numbers that differ
         self.there = 0  # when a board was last plugged in: somebody who just pulled the cable hasn't waited for it
@@ -342,7 +342,7 @@ class Desk:
         if board.read_only:
             return {"state": "locked", "says": f"The {name} has locked its drive. {by_hand(board.board, 'to_safe')}", **out}
         if program["private"]:
-            out["wifi"] = bool(self.words.get(board.uid))
+            out["wifi"] = bool(self.private_on.get(board.uid))
         out["pressed"] = project in _known().get(board.uid, {"projects": []})["projects"]
         has = has.get(board.uid)
         if isinstance(has, Trouble):
@@ -525,7 +525,7 @@ class Desk:
                 has[self.met.uid], theirs[self.met.uid] = self.met_has
         with self.lock:
             self.looks += 1
-            self.found, self.has, self.theirs, self.words = found, has, theirs, {**self.words, **words}
+            self.found, self.has, self.theirs, self.private_on = found, has, theirs, {**self.private_on, **words}
             if found:
                 self.there = time.monotonic()
             kinds = {program["board"] for program, _, _ in self.wanted.values()}
@@ -546,7 +546,7 @@ class Desk:
     def _may(self, uid):
         """What of a board's words may be handed on, or None for all of them."""
         its = _known().get(uid, {})
-        if not self.words.get(uid, "private" in its):
+        if not self.private_on.get(uid, "private" in its):
             return None
         return {**its["private"], "rev": its["rev"]} if "private" in its else {}
 
@@ -709,7 +709,7 @@ class Desk:
         version = tuple(map(int, said.strip().split("-")[0].split("."))) if re.fullmatch(r"\d+\.\d+\.\d+\S*\s*", said) else None
         has = board_copy.running(on)
         theirs = has is None and board_copy.somebodys(on)
-        self.words[it["uid"]] = _words_on(on)
+        self.private_on[it["uid"]] = _words_on(on)
         board_copy.run(wire)
         return Found("python", dataclasses.replace(port, serial=it["uid"]), it["board"], version=version), (has, theirs)
 
@@ -781,7 +781,7 @@ class Desk:
             with self.lock:
                 self.wire, self.on, self.heard = wire, board.uid, heard
                 self.stopped = None
-                self.words[board.uid] = private is not None
+                self.private_on[board.uid] = private is not None
                 if board is self.met:
                     self.met_has = (rev, True), False
             self.tried.pop(project, None)
@@ -830,7 +830,7 @@ class Desk:
 
         def placed():
             # Whatever goes wrong from here on: these are this project's, and not the one's whose were there before.
-            self.words[board.uid] = True
+            self.private_on[board.uid] = True
             known = _known()
             known[board.uid] = {**known.get(board.uid, {"projects": [], "project": None, "rev": None}), "private": typed.told(program)}
             _save(known)
@@ -1062,7 +1062,7 @@ class Desk:
         its = (record or {}).get("devices", {}).get(device)
         return (told or {}).get("part") or "", wifi_words.pictured(its) if its else None
 
-    def plugged(self, kind):
+    def the_one(self, kind):
         """The one board of this kind that is plugged in, as long as nurb isn't at work on one."""
         if self.job:
             raise Trouble("busy_here", "nurb is already working on a board. Wait until it's done.")
@@ -1071,12 +1071,12 @@ class Desk:
 
     def words_of(self, board):
         """What nurb knows of the private words on a board: {} when they aren't from here, and None when there are none."""
-        on = self.words.get(board.uid) if board is self.met else board.drive and _words_on(Drive(board.drive))
+        on = self.private_on.get(board.uid) if board is self.met else board.drive and _words_on(Drive(board.drive))
         return _known().get(board.uid, {}).get("private", {}) if on else None
 
     def keeps(self, it):
         """Whether the words that are on the board are the ones this very thing needs, so nobody types them again."""
-        on = self.words_of(self.plugged(it["program"]["board"])) or {}
+        on = self.words_of(self.the_one(it["program"]["board"])) or {}
         return (on.get("project"), on.get("names"), on.get("thing")) == (it["project"], it["program"]["private"]["names"], it["thing"])
 
     @contextlib.contextmanager
@@ -1135,7 +1135,7 @@ class Desk:
         with self._held(project, "Taking your Wi-Fi off it", kind, uid) as (wire, on):
             board_copy.take_off(wire, on, uid, self._backup(board_finding.called(kind)))
             board_copy.quiet(wire)
-            self.words[uid] = False
+            self.private_on[uid] = False
             if self.met and self.met.uid == uid:
                 self.met_has = None, False
             known = _known()

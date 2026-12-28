@@ -67,7 +67,7 @@ class Online:
         messages = going_online.RELAY in program["talks_to"] and bool(program["tells"])
         if messages and not (thing and listed):
             raise No("Set up its messages to your phone first.")
-        board = self.desk.plugged(program["board"])
+        board = self.desk.the_one(program["board"])
         if board.mode != "python" or not board.version or board.version < OLDEST:
             raise No(f"The {called(program['board'])} needs today’s CircuitPython first. Close this and put that on it.")
         title, picture = self.desk.drawn(project, program["device"])
@@ -153,7 +153,7 @@ class Online:
     def look_off(self, about):
         project, device, thing, _ = _about(about)
         kind = self.desk.kind(project, device)
-        board = self.desk.plugged(kind)
+        board = self.desk.the_one(kind)
         whose = self.desk.words_of(board)
         if whose is None:
             raise No(f"There is no Wi-Fi password on this {called(kind)}.")
