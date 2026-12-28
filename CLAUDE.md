@@ -208,6 +208,7 @@ engine/src/nurb/topics/          one feature's how-to per file, read with read_g
 engine/src/nurb/serve.py         HTTP, websocket and MCP on one port, the one process that owns the database
 engine/src/nurb/mcp_server.py    the tool dispatcher: tools.json is the contract, this is its only implementation
 engine/src/nurb/tools.json       the tool contract an agent sees
+engine/src/nurb/one_project.py   a chat that works in one project and nowhere else (`/mcp?only=<id>`), for one that came from somebody else: its tools, without paths or folders. A new tool stays out until it is put in
 engine/src/nurb/db.py            the SQLite store: projects, parts, revisions, build runs
 engine/src/nurb/sync.py          the library kept the same across a person's computers, through a folder they already sync
 engine/src/nurb/materialize.py   rows written back out as the folder the engine can build

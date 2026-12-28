@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, one_project, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -1224,14 +1224,14 @@ def part_repeats(conn, project_id, name):
     return found[:3]
 
 
-def list_projects(conn, args, base_url):
+def list_projects(conn, args, base_url, only=None):
     rows = conn.execute(
         "SELECT p.id, p.name, p.created_at, p.folder,"
         " (SELECT COUNT(*) FROM parts WHERE project_id = p.id AND kind = 'part' AND archived = 0) AS parts,"
         " (SELECT MAX(b.started_at) FROM build_runs b"
         "  JOIN part_revisions r ON r.id = b.revision_id"
         "  JOIN parts pa ON pa.id = r.part_id WHERE pa.project_id = p.id AND pa.archived = 0) AS last_built_at"
-        " FROM projects p WHERE p.id != ? ORDER BY p.created_at", (db.LIBRARY_CHAT,)
+        " FROM projects p WHERE p.id != ? AND p.id = COALESCE(?, p.id) ORDER BY p.created_at", (db.LIBRARY_CHAT, only)
     ).fetchall()
     return _ok({"projects": [{**dict(row), "folder": bool(row["folder"])} for row in rows]})
 
@@ -3567,10 +3567,12 @@ def look(conn, args, base_url):
     return _ok(payload, [_render_link(project["id"], name)], image=_image(_render_of(conn, run)))
 
 
-def list_render_resources(conn):
+def list_render_resources(conn, only=None):
     """Every view of every part that has something to show."""
     resources = []
-    for project in conn.execute("SELECT id FROM projects WHERE id != ? ORDER BY created_at", (db.LIBRARY_CHAT,)).fetchall():
+    for project in conn.execute(
+        "SELECT id FROM projects WHERE id != ? AND id = COALESCE(?, id) ORDER BY created_at", (db.LIBRARY_CHAT, only)
+    ).fetchall():
         for row in db.parts_of(conn, project["id"]):
             if row["kind"] != "part" or row["archived"] or db.latest_ok_run(conn, row["id"]) is None:
                 continue
@@ -3586,7 +3588,7 @@ def list_render_resources(conn):
     return resources
 
 
-def read_render_resource(conn, uri):
+def read_render_resource(conn, uri, only=None):
     """One full-size view. A raise here is the protocol's own error, which is right.
 
     Only `MCPError` crosses the wire with its sentence; the SDK logs any other
@@ -3596,7 +3598,7 @@ def read_render_resource(conn, uri):
     if match is None:
         raise MCPError(INVALID_PARAMS, f"not a part render URI: {uri}")
     project_id, name, view = match.groups()
-    if db.get_project(conn, project_id) is None:
+    if db.get_project(conn, project_id) is None or only not in (None, project_id):
         raise MCPError(INVALID_PARAMS, f"no project {project_id}")
     row = _part(conn, project_id, name)
     if row is None:
@@ -4093,7 +4095,9 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
                 "A new part needs a different name for now."
             )
         if name in ("write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source"):
-            pages.allow(arguments.get("source") or arguments.get("new_string"))
+            # nurb opens pages for the person's own designs only.
+            if not (project_id and db.from_others(conn, project_id)):
+                pages.allow(arguments.get("source") or arguments.get("new_string"))
         if name in BUILD_TOOLS:
             result = HANDLERS[name](conn, arguments, base_url, deadline=deadline)
         elif name in LENT_TOOLS:
@@ -4198,8 +4202,12 @@ def make_server(conn, base_url, lock=None, lent=None):
         with engine_run.store_released():
             return work()
 
+    def only(ctx):
+        """The one project this chat works in (see `one_project`), or None for a chat that may go anywhere."""
+        return ctx.request.query_params.get("only") if ctx.request is not None else None
+
     async def on_list_tools(ctx, params):
-        return types.ListToolsResult(tools=TOOLS)
+        return types.ListToolsResult(tools=TOOLS if only(ctx) is None else one_project.listed(TOOLS))
 
     async def on_call_tool(ctx, params):
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
@@ -4218,6 +4226,15 @@ def make_server(conn, base_url, lock=None, lent=None):
                     origin = ctx.request.query_params.get("library") if ctx.request is not None else None
                     told = bool(origin) and params.name in library_story.TOOLS
                     sent = params.arguments or {}
+                    if (here := only(ctx)) is not None:
+                        # An id nothing has any more shuts everything, and so does an empty one.
+                        if db.get_project(conn, here) is None:
+                            return _error("This project is gone, so there is nothing left to work on here.")
+                        sent, why = one_project.allowed(params.name, sent, here)
+                        if why:
+                            return _error(why)
+                        if params.name == "list_projects":
+                            return list_projects(conn, sent, base_url, here)
                     if told:
                         # Before the write, so the history has the request ahead of what it changed.
                         library_story.keep(conn, sent.get("project_id"), sent.get("part_name"))
@@ -4226,7 +4243,7 @@ def make_server(conn, base_url, lock=None, lent=None):
                     result = dispatch(
                         conn,
                         params.name,
-                        params.arguments or {},
+                        sent,
                         base_url,
                         deadline=deadline,
                         lent=lent,
@@ -4248,7 +4265,7 @@ def make_server(conn, base_url, lock=None, lent=None):
     async def on_list_resources(ctx, params):
         def work():
             with guard:
-                return types.ListResourcesResult(resources=list_render_resources(conn))
+                return types.ListResourcesResult(resources=list_render_resources(conn, only(ctx)))
 
         return await anyio.to_thread.run_sync(work)
 
@@ -4262,7 +4279,7 @@ def make_server(conn, base_url, lock=None, lent=None):
     async def on_read_resource(ctx, params):
         def work():
             with guard:
-                return types.ReadResourceResult(contents=[read_render_resource(conn, params.uri)])
+                return types.ReadResourceResult(contents=[read_render_resource(conn, params.uri, only(ctx))])
 
         return await anyio.to_thread.run_sync(work)
 
