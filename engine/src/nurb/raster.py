@@ -117,6 +117,13 @@ def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None
     return out
 
 
+def along(shot, view, width, height, points):
+    """Where these points of the world lie on the picture that `frame` makes of the shot at this size."""
+    mesh, ghost = _split(shot)
+    framed = np.vstack([np.asarray(m.vertices, dtype=np.float64) for m in (mesh, ghost, *(clear for clear, _ in mesh.metadata.get("glass", ()))) if m is not None])
+    return _camera(framed, _direction(view), width, height)[0](points)[0]
+
+
 # How far towards white a picture goes behind what it points out.
 FADE = 0.55
 

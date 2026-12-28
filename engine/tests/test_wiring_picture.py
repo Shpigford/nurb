@@ -410,6 +410,20 @@ def water(**parts):
     return circuit.clean(json.loads(json.dumps({**made, "programs": {"pico": "water"}})))
 
 
+@pytest.mark.parametrize("name", ["plant", "pico"])
+def test_the_water_runs_the_way_the_tube_lies(name):
+    root = {"plant": PLANT, "pico": PICO}[name]
+    found = built(root, "thirsty_plant")
+    step = next(s for s in instructions.assembly_plan(found["glb_bytes"], "Plant", str.capitalize, hardware=[], wired=wiring_steps.of(DESIGNS[name]())) if "watch" in s)
+    flow = step["watch"]["flow"]
+    way = [tuple(map(float, p.split())) for p in flow["d"][1:].split("L")]
+    assert all(0 < x < flow["width"] and 0 < y < flow["height"] for x, y in way) and max(math.dist(a, b) for a, b in zip(way, way[1:])) < 40
+    # It is the tube that it runs along: gray, and never the background.
+    seen = instructions.picture(step, 0, flow["width"], flow["height"])
+    assert all(seen[round(y), round(x), 3] == 255 for x, y in way)
+    assert way[0][1] > min(y for _, y in way) + 60, "up from the glass, over, and down into the pot"
+
+
 def test_two_sockets_never_go_onto_one_pin():
     m = Map(water())
     ends = [w.head for ws in m.wires.values() for w in ws if m.places[w.head[0]].kind(w.head[1]) == "post"]
@@ -613,14 +627,14 @@ def test_the_table_comes_before_the_case_and_water_before_the_plug():
         "Stand your pot on your saucer, and the box and a drinking glass next to it.",
         "Hang the pot clip on the rim of your pot.", "Push the soil sensor through the pot clip into the soil.",
         "Push the soft tube onto the pump, then put the pump into the drinking glass.", "Put the jar lid on the drinking glass.", "Push the other end of the soft tube into the pot clip.",
-        "Fill the drinking glass with water.", "Plug in the other end of the USB cable.",  # a pump never runs dry
+        "Fill the drinking glass with water.", "Watch the first drink.", "Plug in the other end of the USB cable.",  # a pump never runs dry
     ]
     assert [s["wire"] for s in steps if "wire" in s] == [1, 2, 3, 4, 5, 6, 7]
     assert "No wire may sit under the rim." in steps[16]["more"]
     assert steps[4]["more"].endswith("Now tighten the other two too.") and steps[9]["more"].startswith("Press the tab of the empty hole")
     assert steps[16]["use"] == "2.5 mm hex key" and steps[2]["use"] == "Small screwdriver"
-    assert steps[-1]["more"] == "Wipe up any drops first. Any USB charger will do."
-    assert steps[-2]["more"] == "Lift the jar lid for that. Pour in at most 190 ml. If all of it ever ran out, the saucer would still catch it. Is yours smaller than the one in the picture? Then pour in less. That is enough for about three drinks, so look at the glass now and then. The pump must always be under water."
+    assert steps[-1]["more"] == "Any USB charger will do." and steps[-2]["more"].startswith("Wipe up any drops first.")
+    assert steps[-3]["more"] == "Lift the jar lid for that. Pour in at most 190 ml. If all of it ever ran out, the saucer would still catch it. Is yours smaller than the one in the picture? Then pour in less. That is enough for about three drinks, so look at the glass now and then. The pump must always be under water."
     # Everything that has to be got is still used by one step, and the CLUE goes in only once.
     assert sum("Adafruit CLUE (4500)" in s["uses"] for s in steps) == 1
 
@@ -712,7 +726,7 @@ def test_the_glass_is_empty_until_somebody_fills_it():
     _, things = instructions._leaves(built(PLANT, "thirsty_plant")["glb_bytes"])
     volume = lambda s: [round(abs(m.volume)) for _, m in s["pictures"][0][0].meshes]  # noqa: E731
     much = next(round(abs(m.volume)) for t in things if t["name"] == "Water" for _, m in t["meshes"])
-    assert [s["text"] for s in steps if isinstance(s["pictures"][0][0], raster.Shot) and much in volume(s)] == ["Fill the drinking glass with water.", "That is the whole thirsty plant."]
+    assert [s["text"] for s in steps if isinstance(s["pictures"][0][0], raster.Shot) and much in volume(s)] == ["Fill the drinking glass with water.", "Watch the first drink.", "That is the whole thirsty plant."]
 
 
 def test_the_free_end_of_a_tube_stands_up_from_the_pump():
@@ -762,7 +776,7 @@ def test_how_full_is_said_on_the_safe_side_or_not_at_all():
     assert say(262, 264) == "Pour in at most 260 ml. If all of it ever ran out, the saucer would still catch it. Is yours smaller than the one in the picture? Then pour in less."  # too close to call it full
     dry = copy.deepcopy(DESIGNS["plant"]())
     del dry["water"]
-    assert [step["more"] for step in wiring_steps.of(dry).after()] == ["The pump must always be under water.", "Wipe up any drops first. Any USB charger will do."]
+    assert [step["more"] for step in wiring_steps.of(dry).after()][::2] == ["The pump must always be under water.", "Any USB charger will do."]
     for wrong in ([{"pump": "nobody", "holds": ["glass", 1], "catches": ["saucer", 2]}], [{"pump": "pump", "holds": ["glass", float("nan")], "catches": ["saucer", 2]}], "water"):
         with pytest.raises(ValueError):
             circuit.clean({**DESIGNS["plant"](), "water": wrong})

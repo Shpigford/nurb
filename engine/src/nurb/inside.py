@@ -635,9 +635,9 @@ def _sampled(triangles, step):
 def _cables(record, frames, placed, case, held, box, first):
     """[{color, edge, r, points}] of every wire with an end on a face in the case, and the names of those that find no way."""
     ends, rows = lambda pair: [(d, p) if (f := frames.get(d)) and f.face and p in f.face.pins and f.piece.place in held else None for d, p in pair], []  # noqa: E731
-    for join in record["joins"]:
-        if join["kind"] == "wire" and any(ends(join["pairs"][0])):
-            rows.append((join, ends(join["pairs"][0]), [d for d, _ in join["pairs"][0]]))
+    for join, pair in _wired(record):
+        if any(ends(pair)):
+            rows.append((join, ends(pair), [d for d, _ in pair]))
     if not rows or not case:
         return [], []
     room = _Room(_triangles(placed[p] for p in case | held), box)
@@ -647,6 +647,12 @@ def _cables(record, frames, placed, case, held, box, first):
             if end:
                 starts[end] = room.off(*_leaves(frames[end[0]], end[1]))
     grid = np.stack(np.meshgrid(*(np.arange(n) for n in room.shape), indexing="ij"), axis=-1) * room.cell + room.low
+    plugs = np.zeros(room.shape, dtype=bool)
+    for called, pin in sockets(record):  # the opening for the USB plug is the plug's, and it is often wider than that
+        if (f := frames.get(called)) and f.face and f.face.ends.get(pin) == "port":
+            ox, oy = f.face.outs[pin]
+            way, across, off = f.right * ox - f.up * oy, f.up if ox else f.right, grid - f.at(*f.face.pins[pin], SOCKET)
+            plugs |= (off @ way > 0) & (np.abs(off @ across) < PLUG[0] / 2 + 5) & (np.abs(off @ f.out) < PLUG[1] / 2 + 5)
     inner = ((grid >= box[0] - 0.01) & (grid <= box[1] + 0.01)).all(axis=-1)
     boards = _joined(frames[d].piece.bounds for d, _ in starts)
     out, lost, ways, taken = [], [], {}, {}
@@ -656,20 +662,21 @@ def _cables(record, frames, placed, case, held, box, first):
         through = join.get("through_piece")
         key = ("to", b) if b else ("out", through if through in case else None)
         # First with air all round it. Between connectors that sit close there is none, and a wire still goes there.
-        for tight in (False, True):
-            if (key, tight) not in ways:
-                free = room.room > 0 if tight else room.room >= THICK + 0.4
+        # And the plug's opening is only for a case that has no other.
+        for shared, tight in ((False, False), (False, True), *(((True, False), (True, True)) if plugs.any() else ())):
+            if (key, shared, tight) not in ways:
+                free = (room.room > 0 if tight else room.room >= THICK + 0.4) & (shared | ~plugs)
                 for *_, one in starts.values():
                     free[tuple(room._cells(one)[0])] = True
                 if b:
                     goal = np.zeros(room.shape, dtype=bool)
                     goal[tuple(room._cells(starts[b][2])[0])] = True
-                    ways[key, tight] = (room.ways(goal, free & inner), None)
+                    ways[key, shared, tight] = (room.ways(goal, free & inner), None)
                 else:
                     wall = placed[through].bounds if through in case else box
                     porch, goal, faces = _outside(grid, inner, wall, boards)
-                    ways[key, tight] = (room.ways(goal, free & (inner | porch)), (wall, faces))
-            found, exits = ways[key, tight]
+                    ways[key, shared, tight] = (room.ways(goal, free & (inner | porch)), (wall, faces))
+            found, exits = ways[key, shared, tight]
             if (way := found and _followed(room, found, clear)) is not None:
                 break
         if way is None:
@@ -689,8 +696,35 @@ def _cables(record, frames, placed, case, held, box, first):
         else:
             points += _away(points[-1], outward, box, first, bundle * 5.0 + nth * 0.4)
         core, edge = part_face.wire_colors(join["color"])
-        out.append({"_key": key, "color": core, "edge": edge, "r": THICK, "points": [[round(float(v), 2) for v in p] for p in points]})
+        out.append({"_key": key, "color": core, "edge": edge, "r": THICK, "points": [[round(float(v), 2) for v in p] for p in points], **({} if b else {"leaves": True})})
     return [{k: v for k, v in row.items() if k != "_key"} for row in out], lost
+
+
+def _wired(record):
+    """[(join, its two ends)] of the wires as they lie: one through a cable that the design doesn't show goes to what the
+    cable is plugged into, and two that end on one name have a pin each."""
+    from .wiring_map import Map
+
+    map_, there = Map(record), {}
+    for join in record["joins"]:
+        for pair in join["pairs"] if join["kind"] == "plug" else ():
+            for (d, p), other in (pair, pair[::-1]):
+                if "piece" not in record["devices"][d]:
+                    there[d, p] = tuple(other)
+    # The wire of a cable hangs on the pin of its plug.
+    plugs = {(d, wire): pin for d, device in record["devices"].items() for pin, wire, _ in part_face.cable(device) or ()}
+    out = []
+    for n, join in enumerate(record["joins"], 1):
+        if join["kind"] == "wire" and n in map_.wires:
+            wire = map_.wires[n][0]
+            out.append((join, [there.get((end[0], plugs[end]), end) if end in plugs else end for end in (wire.tail, wire.head)]))
+    return out
+
+
+def in_the_box(record, glb):
+    """[(color, points)] of every wire as far as it lies in the closed case."""
+    seen = kept(record, glb)
+    return [(row["color"], np.array(row["points"][:-AWAY] if row.get("leaves") else row["points"])) for row in (seen or {}).get("cables", ())]
 
 
 def _shut(frames, placed, near, end, start):
@@ -755,6 +789,9 @@ def _beside(out, nth):
         return np.zeros(3)
     a = (nth - 1) * math.pi / 3
     return (one * math.cos(a) + np.cross(out, one) * math.sin(a)) * 1.7
+
+
+AWAY = 5  # points of a cable that lie outside, the ones `_away` gives
 
 
 def _away(last, out, box, first, over):
