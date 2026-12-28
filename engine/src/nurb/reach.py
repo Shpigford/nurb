@@ -8,12 +8,16 @@ import collections
 import hashlib
 import json
 import threading
+import traceback
 
 from . import db, progress
 
 KEPT = 64
 WAIT = 50.0  # seconds an agent's question waits: some of them give up on a tool after a minute
 _lock, _kept, _waiting, _worker = threading.Condition(), collections.OrderedDict(), collections.OrderedDict(), None
+
+
+BLIND = {"rule": "not_looked", "severity": "warn", "where": [], "plain": "nurb couldn't look whether a screwdriver gets to every screw and something holds each board. That is a fault in nurb, and Assemble may show no steps for this design."}
 
 
 class Outdated(Exception):
@@ -51,6 +55,8 @@ def wait(part_id):
 
 def _work():
     """What changed last comes first, and a design that has changed since is dropped."""
+    from . import instructions
+
     global _worker
     while True:
         with _lock:
@@ -69,9 +75,11 @@ def _work():
                 found = shut(glb, hardware, record)
         except Outdated:
             continue
-        except Exception as exc:  # no steps for it, which Assemble says itself
-            print(f"no look at what holds it: {type(exc).__name__}: {exc}", flush=True)
+        except instructions.Nothing:
             found = [], []
+        except Exception:  # a fault of nurb's. Nobody may take silence for fine
+            traceback.print_exc()
+            found = [BLIND], []
         with _lock:
             _kept[key] = found
             while len(_kept) > KEPT:

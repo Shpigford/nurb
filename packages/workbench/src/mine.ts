@@ -39,6 +39,15 @@ export function markOf(at: Publication | undefined): Mark | undefined {
   return undefined
 }
 
+/** The same for a project in the library: "Public" when all its designs are, or how many. A piece counts with what it is part of. */
+export function projectMark(parts: Pick<LibraryPart, "id" | "assembly">[], marks: Record<string, Mark>): Mark | undefined {
+  const designs = parts.filter(({ id, assembly }) => !assembly || marks[id])
+  const found = designs.flatMap(({ id }) => marks[id] ?? [])
+  const seen = found.filter((one) => one.seen)
+  if (!seen.length) return found[0]
+  return seen.length < designs.length ? { says: `${seen.length} public`, seen: true } : (seen.find((one) => one.says !== "Public") ?? seen[0])
+}
+
 /** What stands under a project on My page. */
 export function lineOf(one: OwnProject): string {
   const mark = markOf(one)
@@ -46,12 +55,9 @@ export function lineOf(one: OwnProject): string {
   return mark.says === "Public" && one.on ? `Public since ${dayOf(one.on)}` : mark.says
 }
 
-/** In the middle of a sentence: "hall bench", and "Raspberry Pi case" as it is. */
-export const within = (title: string) => (/^\p{Lu}\p{Ll}*(?![\p{L}\p{N}])/u.test(title) && !/\p{Lu}/u.test(title.slice(1)) ? title[0].toLowerCase() + title.slice(1) : title)
-
 export function buildSaid({ by, how, note, project }: Build): { title: string; note: string } {
   return {
-    title: `${by.shown || by.name} ${how === "didnt" ? "tried" : "built"} your ${within(project.title)}`,
+    title: `${by.shown || by.name} ${how === "didnt" ? "tried" : "built"} your ${project.title}`,
     note: [how === "didnt" ? "It didn’t work." : "", note].filter(Boolean).join(" "),
   }
 }
@@ -76,7 +82,7 @@ export function madeSaid({ how, note, state, waiting, project }: Made, own: stri
   const mine = own !== null && project.by?.name === own
   const designer = project.by?.shown || project.by?.name
   return {
-    title: mine ? `You ${did} your ${within(project.title)}` : project.title,
+    title: mine ? `You ${did} your ${project.title}` : project.title,
     lines: [mine ? "" : `You ${did} it${designer ? `, ${designer} designed it` : ""}`, stands].filter(Boolean),
     note: words,
     seen,

@@ -188,6 +188,15 @@ def _loads(mesh, name, mark, material, dense):
     return [(middle, volume * dense[0], volume * dense[1])]
 
 
+def middle(pieces):
+    """Where the weight of [(points, faces, name, mark)] sits, with each piece halfway between the least and the most it can weigh."""
+    import trimesh
+
+    loads = [load for points, faces, name, mark in pieces for load in _loads(trimesh.Trimesh(points, faces, process=False), name, mark, None, None)]
+    weighs = np.array([(least + most) / 2 for _, least, most in loads])
+    return weighs @ np.array([at for at, _, _ in loads]) / weighs.sum()
+
+
 def _solid(mesh):
     import manifold3d
     import trimesh

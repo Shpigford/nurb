@@ -27,6 +27,12 @@ export interface PartCardPart {
     /** Some of it is cut, ordered or bought instead of printed. */
     mixed?: boolean;
 }
+/** A card's last line. Whether others can see it is said in full: in a narrow card the day gives way, onto a line that isn't shown. */
+export declare const markedFoot: (marked: boolean) => "h-[33px] flex-row-reverse flex-wrap content-start overflow-hidden [&>*]:h-8 [&>*]:leading-8" | "py-2";
+export declare function SeenMark({ says, seen }: {
+    says: string;
+    seen: boolean;
+}): import("react").JSX.Element;
 export default function PartCard({ part, onOpen, menu, renaming, onRename, }: {
     part: PartCardPart;
     onOpen: () => void;

@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Finished, Part } from "@nurb/workbench/api";
 import AskOnce from "@nurb/workbench/AskOnce";
-import { goesOnPage, justPrinted, printedLately, within } from "@nurb/workbench/mine";
+import { goesOnPage, justPrinted, printedLately } from "@nurb/workbench/mine";
 
 /** After somebody made it for real, once for a project: would they publish it, or tell whoever designed it how it went? */
 export default function AfterMade({ part, title, after, finished, busy, say, ownName, free, onPreview }: {
@@ -59,14 +59,14 @@ export default function AfterMade({ part, title, after, finished, busy, say, own
     </AskOnce>
   ) : (
     <AskOnce title="Publish it?" yes="See how its page would look" onYes={() => { answer(); onPreview(); }} onNo={() => answer()} onNever={() => answer(true)}>
-      {after === "steps" ? `Others could build your ${within(title)} too. ` : ""}It gets a page with your name{goesOnPage(part, after)}. You see all of it before anybody else does.
+      {after === "steps" ? `Others could build your ${title} too. ` : ""}It gets a page with your name{goesOnPage(part, after)}. You see all of it before anybody else does.
     </AskOnce>
   );
   if (after === "steps" || !asks) return asks;
   return (
     <div className="flex flex-col gap-3 border-b border-line-soft p-3">
       <div className="px-1 pt-1">
-        <h2 className="text-[16px] leading-[22px] font-semibold text-pretty text-ink">Your {within(title)} is printed.</h2>
+        <h2 className="text-[16px] leading-[22px] font-semibold text-pretty text-ink">Your {title} is printed.</h2>
         {justPrinted(finished.printed) ? <p className="text-[13px] leading-[18px] text-pretty text-ink-soft">Let the plate cool down before you take it off.</p> : null}
       </div>
       {asks}
