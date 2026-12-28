@@ -235,14 +235,24 @@ def test_only_nurbs_own_piece_turns_wheels():
 def test_a_motor_says_its_side():
     record = robot("spin.red > robot.M3A", "spin.white > robot.M3B", spin=known("gear_motor"))
     assert fails(record) == ["third_motor"] and "Spin is one motor more" in found(record)["third_motor"]
-    record = robot("spin.red > robot.M2A", "spin.white > robot.M2B", motors=("left",), spin=known("gear_motor"))
-    assert fails(record) == ["no_side"] and "Spin turns both ways" in found(record)["no_side"]
+    record = robot("spin.red > robot.M2A", "spin.white > robot.M2B", leave=("right.red > robot.M2A", "right.white > robot.M2B"), spin=known("gear_motor"))
+    assert "Spin turns both ways" in found(record)["no_side"]
+
+
+def test_its_code_isnt_among_the_files_to_save(monkeypatch):
+    """Whoever copies it by hand has never seen which way the wheels turn."""
+    from nurb import project_files
+
+    record, lost = robot(), []
+    monkeypatch.setattr(circuit, "code_of", lambda *_: {"drive": DRIVES, "wheels": WHEELS})
+    assert project_files._boards(None, {"project_id": "p"}, {"_circuit": record}, None, lost) == []
+    assert [what for what, _ in lost] == ["Code"] and "Assemble" in lost[0][1]
 
 
 def test_two_signals_called_a_and_b_are_no_motor():
     pair = {"sensor_a": "board.GP1", "sensor_b": "board.GP2"}
     assert not moving.drives(pair) and moving.drives({**SIGNALS, **pair}) and set(moving.pairs({**SIGNALS, **pair})) == {"left", "right"}
-    record = robot("eyes.A > robot.GP1 (left_eye_a)", "eyes.B > robot.GP2 (left_eye_b)", eyes=component("Two light sensors", pins={"A": out(3.3), "B": out(3.3)}, sources=HERE))
+    record = robot(("eyes.A > robot.GP1", "left_eye_a"), ("eyes.B > robot.GP2", "left_eye_b"), eyes=component("Two light sensors", pins={"A": out(3.3), "B": out(3.3)}, sources=HERE))
     assert "wheels_name" in fails(record)
 
 
