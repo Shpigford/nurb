@@ -301,3 +301,35 @@ def test_only_a_person_turns_a_servo(armed):
     with pytest.raises(Trouble) as wrong:
         desk.test(project, 1, "person")
     assert wrong.value.why == "no_test"
+
+
+# ---------------------------------------------------------------- when a test comes to nothing
+
+
+def only(*names, **more):
+    """RECORD with these parts and their joins, and nothing else."""
+    return {**RECORD, "devices": {d: {**RECORD["devices"][d], **more.get(d, {})} for d in names}, "joins": [j for j in RECORD["joins"] if all(e[0] in names for pair in j["pairs"] for e in pair)]}
+
+
+def test_going_on_without_a_part_is_for_designs_that_can_do_no_harm():
+    assert board_bench.drives(RECORD) and board_bench.drives(SERVO)
+    assert not board_bench.drives(only("clue", "soil", "knob"))
+    assert not board_bench.drives(only("clue", "driver", "knob")), "a driver that switches nothing"
+    load = lambda name: only("clue", "driver", "pump", pump={"motor": False, "name": name})  # noqa: E731
+    assert not board_bench.drives(load("LED strip")) and not board_bench.drives(load("Loud buzzer"))
+    assert board_bench.drives(load("Heating pad")) and board_bench.drives(load("Something else")), "what nurb can't place counts"
+
+
+def test_the_steps_of_a_part_are_its_own_and_its_cables():
+    assert board_bench.joins_of(RECORD, "soil") == [2, 3, 4] and board_bench.joins_of(RECORD, "knob") == [7, 8]
+    assert board_bench.joins_of(SERVO, "servo") == [1, 2, 3], "with the wires of its cable"
+    # A board that only passes pins on takes several plugs, and what hangs on it isn't the screen's.
+    record = {"devices": {"base": {"pins": {"1": {"does": "pad"}}}, "pico": {"pins": {"1": {"does": "io"}}}, "hat": {"pins": {"1": {"does": "out"}}}, "soil": {"pins": {"1": {"does": "out"}}}},
+              "joins": [{"kind": kind, "pairs": [[[a, "1"], ["base", "1"]]]} for kind, a in (("plug", "pico"), ("plug", "hat"), ("wire", "soil"))]}
+    assert board_bench.joins_of(record, "hat") == [2]
+
+
+def test_what_is_pushed_on_has_no_loose_wire():
+    judge = lambda said, wired: board_link.Desk._judge(None, "p", 1, {"test": "pressed", "magnetic": False, "wired": wired}, "pico", said, "first", None)["says"]  # noqa: E731
+    assert "One of its wires is loose" in judge("0", True) and "wire" not in judge("0", False) + judge("2", False)
+    assert board_bench.tests(RECORD)[8]["wired"]

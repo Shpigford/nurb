@@ -756,8 +756,8 @@ class Desk:
                     "1": {"why": "works", "says": "The switch works."},
                 }.get(said.strip(), {"why": "same", "says": "It felt no magnet. Hold it closer, along the long side. If that changes nothing, one of its wires is loose."})
             if said.strip() == "2":
-                return {"why": "down", "says": "It reads as pressed before you touch it. Two of its wires touch, or it needs another pair of its pins."}
-            return {"why": "works", "says": "The button works."} if said.strip() == "1" else {"why": "same", "says": "I saw no press. One of its wires is loose, or it needs another pin."}
+                return {"why": "down", "says": f"It reads as pressed before you touch it. {'Two of its wires touch' if it.get('wired', True) else 'It doesn\'t sit right'}, or it needs another pair of its pins."}
+            return {"why": "works", "says": "The button works."} if said.strip() == "1" else {"why": "same", "says": f"I saw no press. {'One of its wires is loose' if it.get('wired', True) else 'It isn\'t pushed on all the way'}, or it needs another pin."}
         volts = board_bench.volts(said)
         felt = self.felt.setdefault((project, wire), {"first": None, "moving": {}})
         out = {"volts": {"low": min(volts), "middle": sorted(volts)[len(volts) // 2], "high": max(volts)}, "readings": volts[::5]} if volts else {}

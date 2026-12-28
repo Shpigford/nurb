@@ -531,11 +531,14 @@ export function absolute(url: string): string {
  */
 export class ApiError extends Error {
   status: number
+  /** One word for what is wrong, where the server gives one: a board does. */
+  why?: string
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, why?: string) {
     super(message)
     this.name = "ApiError"
     this.status = status
+    this.why = why
   }
 }
 
@@ -544,8 +547,8 @@ export class ApiError extends Error {
 async function refusal(res: Response, fallback: string): Promise<ApiError> {
   const text = (await res.text()).trim()
   try {
-    const said = JSON.parse(text) as { error?: string }
-    if (said.error) return new ApiError(said.error, res.status)
+    const said = JSON.parse(text) as { error?: string; why?: string }
+    if (said.error) return new ApiError(said.error, res.status, said.why)
   } catch {
     // Not every failure gets as far as the json writer.
   }
@@ -1263,6 +1266,10 @@ export interface WireCheck {
   wire?: number
   /** Wires to look at when it fails. */
   wires?: number[]
+  /** The numbers of the steps that put this part in, as `AssemblyStep.wire` has them. */
+  part?: number[]
+  /** Nothing in the design can do harm when this never works, so somebody may go on without it. */
+  harmless?: boolean
   /** What each picture of the step shows: the USB plug out or in, or the sensor in water. */
   looks: ("out" | "in" | "water")[]
   /** A line and a smaller one for each state. */
@@ -2296,6 +2303,8 @@ export const putOnBoard = (projectId: string) => post<{ rev: string; copy: strin
 /** A new board can't be asked anything yet, so this gives it CircuitPython before the first check of a wire. */
 export const updateBoard = (projectId: string) => post<{ copy: string | null }>(projectUrl(projectId, "board/update"), {})
 /** `test` is the one that is meant: a wire can have another number by now, and a motor never runs by mistake. */
+/** nurb is still at the last test, like the one of a page that somebody just left. That is over in a moment and says nothing about a wire. */
+export const stillBusy = (failure: unknown) => failure instanceof ApiError && failure.why === "busy_here"
 export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
 /** Takes back one change to a program, when it is the last one. */
 export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })

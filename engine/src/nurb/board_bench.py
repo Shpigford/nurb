@@ -159,10 +159,40 @@ def _last_of(record, d):
     return max(n for n, join in enumerate(record["joins"], 1) if any(end[0] == d for pair in join["pairs"] for end in pair))
 
 
+MOVES = re.compile(r"\b(pump|motor|fan|servo|relay|solenoid|valve|heat\w*|kettle|stove|iron)\b", re.I)
+SHOWS = re.compile(r"\b(lights?|leds?|lamps?|bulbs?|buzzer|beeper|speaker)\b", re.I)
+
+
+def drives(record):
+    """Whether something in this design can do harm when what it waits for never comes right: a pump, a motor, a heater.
+    Which part its program asks before it runs that thing nobody can read off a program, so it counts for all of them.
+    What a driver switches counts too, unless its name says that it only shines or sounds."""
+    from .circuit import _Wired
+
+    wired, devices = _Wired(record), record["devices"]
+    if any(kind.get("motor") or MOVES.search(kind["name"]) and not {"switch"} & (does := {pin["does"] for pin in kind["pins"].values()}) and does != {"pad"} for kind in devices.values()):
+        return True
+    switched = {d for s, pin in wired.pins.items() if pin["does"] == "switch" for d, _ in wired.net_of.get(s, ()) if d != s[0]}
+    return any(not SHOWS.search(devices[d]["name"]) and not all(pin["does"] == "pad" for pin in devices[d]["pins"].values()) for d in switched)
+
+
+def joins_of(record, d):
+    """The numbers of every wire and plug of a thing, and of the wires of a cable that is plugged into it: the steps that put it in."""
+    ends = [{end[0] for pair in join["pairs"] for end in pair} for join in record["joins"]]
+    return [n for n, both in enumerate(ends, 1) if both & _with_cables(record, d, ends)]
+
+
+def _with_cables(record, d, ends):
+    """This thing and the cables plugged into it. A cable has one plug: a board that only passes pins on takes several."""
+    plugs = [both for join, both in zip(record["joins"], ends) if join["kind"] == "plug"]
+    passes = lambda e: all(it["does"] == "pad" for it in record["devices"][e]["pins"].values())  # noqa: E731
+    return {d, *(e for both in plugs if d in both for e in both if passes(e) and sum(e in one for one in plugs) == 1)}
+
+
 def _wires_of(record, d):
     """The numbers of a thing's wires, also of those at the other end of a cable that only passes them on."""
     ends = [{end[0] for pair in join["pairs"] for end in pair} for join in record["joins"]]
-    mine = {d, *(e for join, both in zip(record["joins"], ends) if join["kind"] == "plug" and d in both for e in both if all(it["does"] == "pad" for it in record["devices"][e]["pins"].values()))}
+    mine = _with_cables(record, d, ends)
     return [n for n, (join, both) in enumerate(zip(record["joins"], ends), 1) if both & mine and join["kind"] == "wire"] or [_last_of(record, d)]
 
 
@@ -203,7 +233,7 @@ def tests(record):
             if pins[y].get("analog") and it.get("analog"):
                 out[last_of(y[0])] = {"device": x[0], "pin": it["code"], "test": "feel", "says": f"nurb reads {name}."}
             elif pins[y].get("volts") == 0 and not drives:  # reading a button puts a little voltage on its pin, enough to turn a motor driver on
-                out[last_of(y[0])] = {"device": x[0], "pin": it["code"], "test": "pressed", "says": f"Hold the magnet beside {name} now." if magnetic(name) else f"Press {name} now.", "magnetic": magnetic(name)}
+                out[last_of(y[0])] = {"device": x[0], "pin": it["code"], "test": "pressed", "says": f"Hold the magnet beside {name} now." if magnetic(name) else f"Press {name} now.", "magnetic": magnetic(name), "wired": any(record["joins"][n - 1]["kind"] == "wire" for n in joins_of(record, y[0]))}
         for s in drives:
             for d in {y[0] for y in wired.on(s, "back") if devices[y[0]].get("motor")}:
                 out[last_of(d)] = {"device": x[0], "pin": it["code"], "test": "nudge", "says": f"{devices[d]['name']} runs for half a second. Listen for it."}
