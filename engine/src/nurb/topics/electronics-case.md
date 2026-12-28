@@ -15,6 +15,7 @@ They look at it before they read a word, and it will stand in their room for yea
 - **Show it where it stands.** Beside a plant, `*potted_plant(...)` and `*glass_of_water(...)`. Anywhere else the desk, the shelf, the door or the hand it is for, in a few plain shapes with a color, `obstacle(add_color(desk, "#c9b79c"), "Your desk")`. Name them as the person would: Assemble says "Stand your pot on your saucer". Everything touches something, and nothing floats.
 - **Rounded, and in one or two colors of its own:** `extrude(RectangleRounded(w, d, 14), h)`, and `add_color(body, "#f2b632")` on each printed piece in its own file.
 - **A board with a screen looks out of a window in the front, at the person.** Never lay it flat on top of something. What the program shows when all is well is on the glass in the model too: two eyes, a big number, `add_color(board, "#ffffff", eyes)`.
+- **What holds it is part of the design:** the tape behind the box, the glue, each screw. `made(Pos(...) * Box(40, 20, 1), "bought", "Double-sided tape")` between the two it joins gives it a step and keeps it on the list.
 - **Every board has a seat,** posts or a ledge, and the case holds it when it closes. No loose boards on tape. A sensor that watches something looks out of a hole of its own.
 - One small thing that makes them smile, when it costs nothing: feet, an ear, a cheek beside the button.
 

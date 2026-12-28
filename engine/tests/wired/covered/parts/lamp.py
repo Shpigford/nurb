@@ -18,6 +18,7 @@ def lamp():
     plug(device(CHARGER, called="charger"), brain, {"USB": "USB", "GND": "GND USB"})
     # Through the holes of the button board, into the floor.
     screws = [made(Pos(19 + x, 7, -13.6) * (Pos(0, 0, 1) * Cylinder(2, 2) + Pos(0, 0, -3) * Cylinder(1, 6)), "bought", "M2 × 6 screw") for x in (-10, 10)]
-    table = obstacle(add_color(Pos(0, 0, -30) * Box(300, 200, 20), "#c9b79c"), "Your table")
+    tape = made(Pos(-20, 0, -20.5) * Box(40, 20, 1), "bought", "Double-sided tape")
+    table = obstacle(add_color(Pos(0, 0, -31) * Box(300, 200, 20), "#c9b79c"), "Your table")
     jar = obstacle(add_color(Pos(0, 53.5, 10) * Box(60, 41, 60), "#9cc3dc"), "A jar")
-    return [tub, lid, brain, button, Pos(19, 0, -20) * use("window"), *screws, jar, table]
+    return [tub, lid, brain, button, Pos(19, 0, -20) * use("window"), *screws, tape, jar, table]

@@ -323,7 +323,11 @@ def _agent_stats(stats):
 def _wiring(conn, part, stats):
     """What a build's wires come to, or None for a design without electronics."""
     wired = circuit.of_part(conn, part, stats)
-    return circuit.brief(wired, pages.waiting(part["project_id"])) if wired else None
+    if not wired:
+        return None
+    first = needed.last_shown(conn, part["project_id"]) if circuit.on() else None
+    differs = needed.changes(first, stats) if first else None
+    return {**circuit.brief(wired, pages.waiting(part["project_id"])), **({"list_changed": differs} if differs else {})}
 
 
 def _controls(conn, project_id, part, params, stats=None):

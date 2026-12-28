@@ -69,6 +69,7 @@ FASTENS = re.compile(
     r"(?<!\bwith )(?<!\bfor )\b(screw|bolt|nut|washer|nail|rivet|dowel|staple|brad|lag|confirmat|cam lock|(zip |cable |twist )tie|strap|clamp|clip|velcro|tape|(cotter|split|spring|locking|clevis) pin)s?"
     r"(?= *$| *[^a-z -]| (in|into|for|to|through|with|and|m\d|set|kit|pack|pin|anchor|plug|eye|hook|cap)\b)"
 )
+TAPE = re.compile(r"\b(tape|velcro)$", re.I)
 # And one that sits in the first it touches, however many are around it. Anything else that touches several,
 # like a circuit board shut in a box, holds nothing together: it is a piece with a step of its own.
 SITS = re.compile(r"\b(caster|castor|wheel|hinge|slide|bearing|magnet|foot|feet|insert|handle|knob|latch|spring)s?\b")
@@ -768,7 +769,8 @@ def _many(items):
     for item in items:
         noun = _noun(item["name"]) if item["kind"] == "bought" else plain(item["name"]) if item["kind"] == "board" else NOUNS.get(item["kind"], item["kind"].replace("_", " "))
         counts[noun] = counts.get(noun, 0) + 1
-    said = [f"{n} {_plural(noun) if n > 1 else noun}" for noun, n in counts.items()]
+    # Nobody counts tape, they cut it.
+    said = [_inside_a_sentence(noun) if TAPE.search(noun) else f"{n} {_plural(noun) if n > 1 else noun}" for noun, n in counts.items()]
     return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
 
 
@@ -1343,6 +1345,16 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         steps = order or _order(blocks, place, _driven(joins))
     home = {p: i for i, b in blocks.items() for p in b["leaves"]}
     step_of = {i: n for n, step in enumerate(steps) for i in step["ids"]}
+    lands = next((n for n, step in enumerate(steps) if step.get("lands")), None)
+
+    def when(item):
+        """The step this goes with. What only sits in a piece goes on with the first one it touches, not the last, and
+        tape on one side of a box when the box gets to its place."""
+        at = [step_of[home[p]] for p in item["through"] if home[p] in step_of]
+        if lands is not None and TAPE.search(item["name"]) and len(set(at)) == 1 and at[0] < lands:
+            return lands
+        return (joined if item.get("fastens", True) else min)(at)
+
     joined, aside = _joined(steps), {}
     size = _size([m for i in step_of for m in blocks[i]["meshes"]])
     later = any("places" in step for step in steps)  # the wall comes with one of the steps, and hides nothing before
@@ -1392,8 +1404,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         kept = [i for i in _keeps(blocks, ids, there, joins) if i not in shut]
         shut.update(kept)
         standing, there = standing + added + step.get("then", []) + walls, there + ids
-        # What only sits in a piece goes on with the first one it touches, not the last.
-        mine = [item for item in joins if (joined if item.get("fastens", True) else min)(step_of[home[p]] for p in item["through"] if home[p] in step_of) == n]
+        mine = [item for item in joins if when(item) == n]
         if mine:
             them = "them" if len(ids) > 1 or ids and blocks[ids[0]].get("wired") else "it"
             screws, pins, wall = ([i for i in mine if i["kind"] == kind] for kind in ("screw", "pin", "wall_screw"))
@@ -1409,7 +1420,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
             text = " ".join(([] if alone else [text]) + said)
             text = re.sub(r"^(Fasten .+ to the box)\. Fasten it with", r"\1 with", text)
             pictures += _labelled(_hardware_views(standing, mine, leaves, _size(standing)))
-            if order and (hidden := [item for item in _driven(mine) if _shut_off(item, standing)]):
+            if order and (hidden := [item for item in _driven(mine) if not TAPE.search(item["name"]) and _shut_off(item, standing)]):
                 step["more"] = " ".join(filter(None, [step.get("more"), f"nurb sees no straight way for a screwdriver to {'this screw' if len(hidden) == 1 else 'these screws' if len(hidden) == len(mine) else f'{len(hidden)} of these screws'}. Ask for a change in the chat before you print."]))
             standing = standing + _of(mine)
         if kept and "said" not in step:
