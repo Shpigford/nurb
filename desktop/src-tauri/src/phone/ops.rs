@@ -148,10 +148,15 @@ pub fn method(method: &str) -> bool {
     matches!(method, "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")
 }
 
-/// Where alerts go, when it is something Apple could have given out.
+/// Where alerts go, when it is something Apple or Google could have given out.
 pub fn alerts(token: String, env: String) -> Option<Alerts> {
-    let plain = (64..=200).contains(&token.len()) && token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    (plain && matches!(env.as_str(), "production" | "sandbox")).then_some(Alerts { token, env })
+    let plain = match env.as_str() {
+        "production" | "sandbox" => (64..=200).contains(&token.len()) && token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+        // Google's id of an installed app has 22 characters, and the token it had before is long.
+        "android" => (16..=1024).contains(&token.len()) && token.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':')),
+        _ => false,
+    };
+    plain.then_some(Alerts { token, env })
 }
 
 /// What an alert calls a part or a conversation. The phone knows their ids and works out
