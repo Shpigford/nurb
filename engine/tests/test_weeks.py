@@ -192,6 +192,21 @@ def test_what_goes_wrong_is_in_the_sentence_and_a_finding():
     assert nothing["state"] == "cant" and nothing["say"] == "I couldn't try this code: it uses wifi."
 
 
+def test_what_it_did_with_an_empty_glass_is_only_said_when_it_did_it():
+    def case(name, runs, **more):
+        one = globals()["case"](name, runs, **more)
+        one["motors"]["pump"]["runs"] = [list(run) for run in runs]
+        return one
+
+    day, dry = 86400, case("empty", [(700 * n, 2.0) for n in range(1, 5)])
+    again = lambda at: case("refilled", [(700, 2.0), (at * day, 2.0)])  # noqa: E731
+    assert weeks.ran_dry([dry], 20) == {"tries": 3, "seconds": 6.0, "first": 700}, "40 ml are gone with the first drink"
+    assert [weeks.ran_dry([dry, again(at)], 20)["then"] for at in (0.7, 1.1, 1.6)] == ["nothing", "power", "button"]
+    assert "then" not in weeks.ran_dry([dry, again(0.2)], 20), "nothing brought it back"
+    assert weeks.ran_dry([case("empty", [(n * day, 2.0) for n in range(7)])], 20) is None, "it never stopped"
+    assert weeks.ran_dry([case("empty", [(700, 2.0)], ended="cant", why="uses wifi")], 20) is None and weeks.ran_dry([], 20) is None
+
+
 @pytest.mark.parametrize("value, said", [(1.0, "1 second"), (2.0005, "2 seconds"), (12.07, "12.1 seconds"), (0.004, "0 seconds"), (150, "2.5 minutes"), (86400, "24 hours")])
 def test_a_time_in_words(value, said):
     assert weeks._seconds(value) == said
@@ -299,7 +314,7 @@ SIGNALS = {"soil": "board.P1", "pump": "board.P2"}
 
 def test_what_is_on_the_plants_pins():
     job, cases = weeks.plan(record(), "clue")
-    assert cases == ["dry", "wire", "fallen", "empty", "power", "buttons"]
+    assert cases == ["dry", "wire", "fallen", "empty", "refilled", "power", "buttons"]
     assert job["pins"]["P1"] == {"held_low": True, "water": {"dry": 2.6, "wet": 1.2}} and job["pins"]["P2"]["switches"] == ["pump"]
     assert job["motors"] == {"pump": 20} and job["buttons"] == ["P11", "P5"] and job["board"] in week_run.BOARDS
 
@@ -357,13 +372,13 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
         return look()
 
     first = look()
-    assert first["state"] == "running" and first["of"] == 6
+    assert first["state"] == "running" and first["of"] == 7
     said = finished()
-    assert said["say"].startswith("I ran the code through a pretend week, also with a loose wire") and [one["case"] for one in said["cases"]] == ["dry", "wire", "fallen", "empty", "power", "buttons"]
+    assert said["say"].startswith("I ran the code through a pretend week, also with a loose wire") and [one["case"] for one in said["cases"]] == ["dry", "wire", "fallen", "empty", "refilled", "power", "buttons"]
     assert "made up" in said["note"] and sorted(c for c, _ in ran) == sorted(weeks.WITH) and ("project", project_id, project_id) in heard
-    assert look()["state"] == "done" and len(ran) == 6  # what is known isn't run again
+    assert look()["state"] == "done" and len(ran) == 7  # what is known isn't run again
     save(conn, project_id, "thirsty", CODE["thirsty"] + "\n# longer\n")
-    assert look()["state"] == "running" and finished() and len(ran) == 12
+    assert look()["state"] == "running" and finished() and len(ran) == 14
     monkeypatch.delenv("NURB_ELECTRONICS")
     assert look() is None
 

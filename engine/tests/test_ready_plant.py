@@ -7,7 +7,7 @@ import re
 import pytest
 from test_weeks import job
 
-from nurb import circuit, db, engine_run, guide, instructions, mcp_server, weeks, wiring_steps
+from nurb import circuit, db, engine_run, guide, instructions, mcp_server, programs, weeks, wiring_steps
 
 READY = pathlib.Path(guide.__file__).parent / "ready"
 EXAMPLES = pathlib.Path(__file__).parents[1] / "examples" / "electronics"
@@ -68,10 +68,54 @@ def test_the_ready_waterer_waters_and_never_floods(case):
         assert pump["times"] <= 4, "it stops and asks"
 
 
+@pytest.mark.parametrize("name, board, then", [("waterer", "raspberry_pi_pico", "power"), ("thirsty", "clue_nrf52840_express", "button")])
+def test_a_plant_goes_on_once_its_empty_glass_is_filled_again(name, board, then):
+    files = {path.stem: path.read_text(encoding="utf-8") for path in (READY / name).glob("*.py")}
+    ran = []
+    for case in ("empty", "refilled"):
+        this = job({name: files[name], **files}, case=case, days=7, board=board)
+        if name == "waterer":
+            del this["pins"]["GP27"]["held_low"]
+        ran.append(weeks.run(this))
+    said = weeks.ran_dry(ran, 20)
+    assert (said["tries"], said["then"]) == (3, then) and 500 < said["first"] < 900
+    assert max(one["motors"]["pump"]["most_times_a_day"] for one in ran) <= 6
+
+
+def test_a_beginner_hears_of_pins_and_water_before_the_first_of_each(built):
+    found, record = built
+    plan = lambda **more: instructions.assembly_plan(found["glb_bytes"], "Waterer", str.capitalize, hardware=[], wired=wiring_steps.of({**record, **more}))  # noqa: E731
+    steps = plan(ran_dry={"tries": 3, "seconds": 6.0, "first": 660, "then": "power"})
+    said = [s["text"] for s in steps]
+    pin, know = said.index("Get to know the pins: the socket goes on like this."), said.index("Good to know before you plug it in.")
+    assert said[pin + 1].startswith("Red wire of the cable for the motor driver: onto the pin") and said[know + 1].startswith("Plug in USB")
+    assert not any("check" in s or "code" in s for s in steps[:know]) and len({*said}) == len(said) - said.count("Unplug USB.") + 1
+    notes = " ".join(n["text"] for n in steps[know]["notes"])
+    for words in ("The pump and the tube belong in the water.", "up to its white line", "The Pico, the motor driver and all plugs stay dry", "up at the wall outlet", "after three short tries that bring no water, 6 seconds in all", "unplug USB and plug it in again", "Pull out the USB cable."):
+        assert words in notes, notes
+    # What nobody saw the code do isn't said of it.
+    unknown = " ".join(n["text"] for s in plan() for n in s.get("notes", ()))
+    assert "by itself" not in unknown
+    assert steps[-2]["more"].endswith("the first drink comes after about 11 minutes.")
+    assert "Hold the Pico as in the picture, its pins and their names towards you and its USB socket at the top." in steps[pin + 1]["more"]
+    # The pump is in its cup, although the driver is in between.
+    cup = steps[said.index("Try the pump in a cup of water.")]
+    assert cup["pictures"][0][0].small.stand == "pump"
+    names = {record["devices"][d]["name"].split(",")[0] for d in ("driver",)} | {record["devices"]["driver"]["face"]["name"]}
+    assert names == {"Motor driver"}
+
+
 def test_the_ready_programs_are_the_plants_own():
     for ready, plant, names in (("waterer", "pico_plant", ("watering", "memory")), ("thirsty", "plant", ("thirsty", "watering", "memory"))):
         for name in names:
             assert (READY / ready / f"{name}.py").read_text(encoding="utf-8") == (EXAMPLES / plant / "code" / f"{name}.py").read_text(encoding="utf-8"), (ready, name)
+
+
+@pytest.mark.parametrize("name, board", [("waterer", "raspberry_pi_pico"), ("thirsty", "clue_nrf52840_express")])
+def test_nurb_refuses_nothing_in_its_own_programs(name, board):
+    files = {path.stem: path.read_text(encoding="utf-8") for path in (READY / name).glob("*.py")}
+    signals = {"soil": "board.GP26" if name == "waterer" else "board.P1", "pump": "board.GP15" if name == "waterer" else "board.P2"}
+    assert [row for row in programs.check(name, files, signals, board) if row["severity"] == "fail"] == []
 
 
 def test_an_agent_takes_a_program_with_all_it_needs(tmp_path, monkeypatch):

@@ -10,7 +10,7 @@ import math
 
 from . import wiring_words
 from .canvas import Canvas, bend, box, flattened, mix, poly, ring, spin, wide
-from .part_face import OWN, Item, wire_colors
+from .part_face import BOARDS, GOLD, OWN, Item, wire_colors
 from .wiring_map import LEAD, Map
 
 LIGHT = {"ground": "#ffffff", "lens": "#eef1f8", "ink": "#121821", "soft": "#38424f", "cone": 0.085, "shade": 0.16, "wire": None}
@@ -667,7 +667,8 @@ def check(map_, whole, step, test, state, width, height, dark=False):
     c = Canvas(width, height)
     scene = Scene(map_, len(map_.record["joins"]), dark)
     scene.done, scene.now, scene.later, scene.cords, scene.strength, scene.several = [*scene.done, *scene.now], [], [], [], 1.0, set()
-    hub = map_._bounds(map_.hub)
+    # The boards, and a driver between them and what is in the water.
+    hub = _bounds([(x, y) for root in map_.clusters if root not in map_.outside and map_.stand not in map_.clusters[root] for box_ in [map_._bounds(root)] for x, y in (box_[:2], box_[2:])]) if map_.stand else map_._bounds(map_.hub)
     others = [w for w in itertools.chain(*whole.wires.values()) if w.n <= step and w.n not in _numbers(map_, whole)]
     out = 13.0 if state == "out" else 0.0
     room = 0.0 if test == "nudge" else 13.0  # the same for both, so nothing moves but the plug
@@ -907,3 +908,124 @@ def _arrow(c, pts, look, R):
     c.line(line, look["ink"], thick)
     c.line(head, look["ink"], thick * 0.4)
     c.fill(head, look["ink"])
+
+
+# ---------------------------------------------------------------- what somebody has to know first
+
+PIN = 6.0, 2.54, 14.0  # mm: how far a pin stands out of its black strip, how far apart two are, how long the socket is
+
+
+def first_pin(colors, board, width, height, dark=False):
+    """A pin and what goes onto it, seen from the side: apart, halfway and all the way on."""
+    c, look = Canvas(width, height), DARK if dark else LIGHT
+    long, pitch, sockets = PIN
+    many = len(colors)
+    wide_ = max(3, many) * pitch + 5
+    k = min((width - 72) / (3 * wide_ + 8), (height - 74) / 44, 15)
+    ground = (height + 35.7 * k - 32) / 2  # the top of the board, with all of it in the middle
+    pcb, black, rim = BOARDS[board][0], *(("#2f3742", "#7a8592") if dark else ("#15181c", "#59626d"))
+    for n, (gap, words) in enumerate(((9.5, "Apart"), (3.4, "Halfway: metal shows"), (0.0, "All the way on"))):
+        middle = width / 2 + (n - 1) * (wide_ + 4) * k
+        at = lambda x, y: (middle + x * k, ground - y * k)  # noqa: E731, B023
+
+        def block(x, y, w, h, color, edge, r=0.0):
+            a, b = at(x, y + h)  # noqa: B023
+            c.fill(box(a, b, w * k, h * k, r * k), color)
+            c.line(box(a, b, w * k, h * k, r * k), edge, 1)
+
+        pins = [(i - (max(3, many) - 1) / 2) * pitch for i in range(max(3, many))]
+        mine = pins[(len(pins) - many) // 2:][:many]
+        for x in pins:
+            block(x - 0.45, pitch, 0.9, long, GOLD, mix(GOLD, "#000000", 0.35), 0.2)
+        block(-wide_ / 2, -1.8, wide_, 1.8, pcb, mix(pcb, "#ffffff" if dark else "#000000", 0.3), 0.3)
+        block(pins[0] - pitch / 2, 0, len(pins) * pitch, pitch, black, rim, 0.2)
+        low = pitch + (long + gap if n == 0 else gap)
+        for x, color in zip(mine, colors):
+            core, edge = wire_colors(color)
+            edge = look["wire"] if dark and color == "black" else edge
+            line = poly([at(x, low + sockets - 1), at(x, low + sockets + 5.5)], False)
+            c.line(line, edge, 1.75 * k, flat=True)
+            c.line(line, core, 1.4 * k, flat=True)
+        block(mine[0] - pitch / 2 + 0.05, low, many * pitch - 0.1, sockets, black, rim, 0.25)
+        for x in mine:
+            block(x - 0.5, low + sockets * 0.55, 1.0, 2.6, rim, rim, 0.1)
+        if n == 0:
+            for x in mine:
+                c.line(poly([at(x, pitch + long + 0.8), at(x, low - 0.6)], False), look["ink"], 1.4, 0.7, dash=(5, 4))
+            side = mine[-1] + pitch * 1.5
+            _arrow(c, [at(side, low + 7), at(side, low - 0.5)], look, 134)
+            # Names beside the two things, so that nobody has to guess which is which.
+            x, y = at(mine[0] - pitch / 2 - 1, low + sockets / 2)
+            c.text(x, y + 4, "Socket" if many == 1 else "Plug", 13, look["ink"], anchor="right")
+            x, y = at(pins[0] - 1.0, pitch + long / 2)
+            c.text(x, y + 4, "Pin", 13, look["ink"], anchor="right")
+        a, b = at(0, -1.8)
+        c.text(a, b + 27, words, 13, look["ink"])
+    return c
+
+
+def _put(c, scene, place, view, seen=None):
+    """One part by itself, as this view has it."""
+    for item in place.face.items:
+        scene._item(c, view, place, item)
+
+
+def water(record, width, height, dark=False):
+    """What may get wet, as it lies in the water and stands in the earth, and beside it what stays dry, with its plug pulled."""
+    map_ = Map(record)
+    scene = Scene(map_, len(record["joins"]), dark)
+    c, look = Canvas(width, height), scene.look
+    pumps, tips = wiring_words._wet(map_)
+    blue = mix(look["ground"], WATER[0], 0.3 if not dark else 0.12)
+    top, bottom, half = 34, height - 16, width / 2
+    for x, color, words in ((16, blue, "May get wet"), (half + 8, look["lens"], "Stays dry")):
+        c.fill(box(x, top, half - 24, bottom - top, 10), color)
+        c.text(x + (half - 24) / 2, 22, words, 15, look["ink"])
+    # The wet side: the pump on the ground of its glass, and the sensor in the earth up to its line.
+    here = [*[(d, "glass") for d in pumps[:1]], *[(d, "earth") for d in tips[:1]]]
+    room, high = (half - 24) / len(here), bottom - top
+    for n, (called, where) in enumerate(here):
+        place, middle = map_.places[called], 16 + room * (n + 0.5)
+        place.turn, place.x, place.y = 0, 0.0, 0.0
+        x0, y0, x1, y1 = _bounds(place.out(*q) for item in place.face.items for q in item.points)
+        if where == "glass":
+            w, h = x1 - x0 + 16, max(72, (y1 - y0) * 2.6)
+            k = min((room - 34) / w, (high - 64) / h)
+            view = View(k, ((x0 + x1) / 2, y1 + 3), (middle, bottom - 14))
+            pin = next(p for p, kind in place.face.ends.items() if kind == "lead") if "lead" in place.face.ends.values() else None
+            if pin:
+                (x, y), (ox, oy) = place.pin(pin), place.leaves(pin)
+                rim = y1 + 3 - h
+                path = _smooth([(x, y), (x + ox * 3, y - 6), (x0 + 4 if ox < 0 else x1 - 4, rim + 12), (x0 - 7 if ox < 0 else x1 + 7, rim - 5), (x0 - 14 if ox < 0 else x1 + 14, rim + 12)])
+                scene._tube(c, view, [(*p, 1) for p in path], "black", 2.7)
+            _put(c, scene, place, view)
+            _glass(c, view, x0 - 8, y1 + 3 - h, w, h, 0.74, dark)
+        else:
+            line = wiring_words.marked(place.face) or (y1 - y0) * 0.35
+            k = min((room - 40) / max(x1 - x0 + 26, 40), (high - 40) / (y1 - y0 + 10))
+            view = View(k, ((x0 + x1) / 2, (y0 + y1) / 2), (middle, (top + bottom) / 2))
+            _put(c, scene, place, view)
+            (a, b), (u, v) = view.at(x0 - 13, line + 1.5), view.at(x1 + 13, y1 + 4)
+            c.fill(box(a, b, u - a, v - b, 6), "#6d5a48" if not dark else "#54463a", 0.62)
+            a, b = view.at((x0 + x1) / 2, y1 + 4)
+            c.text(a, b - 8, "Soil", 13, "#ffffff")
+            a, b = view.at(x0 - 13, line)
+            c.line(poly([(a - 5, b), (u + 5, b)], False), look["ink"], 1.6, dash=(6, 4))
+    # The dry side: the boards, and the plug that stops everything.
+    hub = map_._bounds(map_.hub)
+    near = [root for root in map_.clusters if root != map_.hub and root not in map_.outside and not {*map_.clusters[root]} & {*pumps, *tips} and any("piece" in record["devices"][d] for d in map_.clusters[root])]
+    rows = [map_._bounds(root) for root in (map_.hub, *near[:2])]
+    wide_, tall = sum(r[2] - r[0] for r in rows) + 12 * (len(rows) - 1), max(r[3] - r[1] for r in rows)
+    k = min((half - 72) / wide_, (high - 46) / (max(tall, hub[3] - hub[1] + 32)), 6)
+    x = half + 8 + (half - 24) / 2 - wide_ * k / 2
+    floor = bottom - max(16, (high - (max(rows[0][3] - rows[0][1] + 30, tall)) * k) / 2)
+    with c.inside(box(half + 8, top, half - 24, bottom - top, 10)):
+        for n, (root, (a, b, u, v)) in enumerate(zip((map_.hub, *near[:2]), rows)):
+            view = View(k, (a, v), (x, floor))
+            for called in sorted(map_.clusters[root], key=lambda d: map_.places[d].base):
+                scene._shadow(c, view, map_.places[called])
+                _put(c, scene, map_.places[called], view)
+            if n == 0 and map_.outside:
+                scene.cord(c, view, 10.0)
+            x += (u - a + 12) * k
+    return c

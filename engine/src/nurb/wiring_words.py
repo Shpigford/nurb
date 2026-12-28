@@ -215,7 +215,7 @@ def sentence(map_, n):
     if head == "terminal":
         return f"Loosen the screw, push the bare end in, tighten. {'The same at both ends. ' if tail == 'terminal' else ''}Then tug gently."
     if not how and head == "post" and map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "block":
-        return f"Take a jumper wire of any color. Push its pin into the {wire.colors[0]} wire’s hole, in the block at the end of the cable. Its other end goes onto the board."
+        return f"Take a jumper wire of any color: it has a pin at one end and a socket at the other. Push its pin into the {wire.colors[0]} wire’s hole, in the block at the end of the cable. Its other end goes onto the board."
     if not how and head == "post" and map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "socket":
         return f"The {wire.colors[0]} wire ends in a little black socket. Push it straight onto this metal pin, as far as it goes."
     if tail == "terminal":
@@ -308,6 +308,60 @@ def captions(map_, n):
     return there, here
 
 
+def first_pin(wire):
+    """The step before the first wire that goes onto a pin."""
+    one = len(wire.colors) == 1
+    end = "socket at the end of the wire" if one else "plug at the end of the cable"
+    return {"text": f"Get to know the pins: the {'socket' if one else 'plug'} goes on like this.",
+            "more": f"A pin is a short metal post on a board. Hold the little black {end} and push it straight on, about 6 mm (1/4 inch), until no metal shows. It may feel tight.{' It fits either way round.' if one else ''} The next steps say which pin.",
+            "says": "Apart, halfway on, and all the way on, where no metal shows."}
+
+
+def _wet(map_):
+    """(the pumps that lie in water, the sensors whose tip feels it)"""
+    devices = map_.record["devices"]
+    pumps = [d for d, it in devices.items() if "submersible" in it["name"].lower()]
+    return pumps, [d for d, it in devices.items() if d not in pumps and not it.get("runs") and (it.get("feels", ("",))[0] == "water" or WET.search(it["name"]) and any(p["does"] == "out" for p in it["pins"].values()))]
+
+
+def marked(face):
+    """How far down the line is that a sensor may be put into water to, in mm from its top, or None."""
+    lines = [p for p in face.recipe["pieces"] if p["piece"] == "line" and p["from"][1] == p["to"][1] and abs(p["from"][0] - p["to"][0]) > face.w * 0.8]
+    return lines[0]["from"][1] if lines else None
+
+
+def know(map_, tube=False):
+    """The step before the first plug-in of something that has to do with water, or None: what may get wet, what happens
+    when the glass is empty, and how to stop it all. Nothing in it is a guess: how the code stops is what it did in the
+    pretend week (`weeks.ran_dry`), and without that nothing is said of it."""
+    record, (pumps, tips) = map_.record, _wet(map_)
+    if not pumps and not tips:
+        return None
+    devices = record["devices"]
+    name = lambda called: f"the {spoken(map_, called)}"  # noqa: E731
+    swims = [*map(name, pumps), *(["the tube"] if tube and pumps else [])]
+    dry = [name(d) for d, it in devices.items() if d not in (*pumps, *tips) and d not in map_.outside and "piece" in it and cable(it) is None]
+    wet = [f"{_big(_listed(swims))} belong{'s' if len(swims) == 1 else ''} in the water."] if swims else []
+    wet += [f"{_big(name(tip))} may be wet {'up to its white line' if marked(map_.places[tip].face) else 'at its tip, and never where its cable is'}." for tip in tips]
+    notes = [{"title": "What may get wet?", "text": " ".join([*wet, f"{_big(_listed([*dry, 'all plugs']))} stay dry, because water can break them."])}]
+    if map_.outside:
+        notes[0]["text"] += " The charger stays up at the wall outlet."
+    if did := record.get("ran_dry"):
+        many = did["tries"]
+        board = next(iter(record["programs"]))
+        # The buttons are the board's own, or those of something that is wired to it.
+        pressed = next((d for d, it in devices.items() if any(p["does"] == "out" and p.get("volts") == 0 for p in it["pins"].values())), board)
+        then = {"nothing": "Fill the glass, and it goes on.", "power": "Fill the glass, unplug USB and plug it in again, and it goes on.", "button": f"Fill the glass and press a button on {name(pressed)}, and it goes on."}
+        notes.append({"title": "What if the glass runs dry while you’re away?", "text": " ".join(filter(None, [
+            f"The pump stops by itself after {number(many)} short {'tries that bring' if many > 1 else 'try that brings'} no water, {_seconds(did['seconds'])} in all. Then it waits for you.", then.get(did.get("then"))]))})
+    battery = [name(d) for d, it in devices.items() if re.search(r"\bbatter", it["name"], re.I)]
+    if len(map_.outside) == 1 and not battery:
+        notes.append({"title": "How do I stop it?", "text": f"Pull out the USB cable. {'The pump stops' if pumps else 'It is off'} at once, because nothing else gives it power." if any("usb" in devices[d]["name"].lower() for d in map_.outside) else f"Unplug {name(next(iter(map_.outside)))}. Nothing else gives it power."})
+    elif battery:
+        notes.append({"title": "How do I stop it?", "text": f"Take out {_listed(battery)}{' and pull out the USB cable' if map_.outside else ''}. Then nothing gives it power."})
+    return {"text": "Good to know before you plug it in.", "notes": notes, "says": "What may get wet on the left, and what stays dry on the right."}
+
+
 WET = re.compile(r"soil|moisture|water|rain", re.I)
 
 
@@ -378,7 +432,7 @@ def check(map_, n, test, board, code=None, last=None):
         states |= {"zero": [f"I feel nothing. The {what} may not sit right.", again], "plus": [f"The signal of the {what} touches plus.", again], "jumps": [f"The {what} is almost loose.", again]}
     return {
         "text": "Plug in USB and let the sensor feel." if "sensor" in what else f"Plug in USB and try the {what}.",
-        "more": _big(f"{f'before the {then} comes, ' if then else ''}nurb checks {f'the {number(len(own))} wires' if len(own) > 1 else 'the wire' if own else 'how it sits'}."),
+        "more": f"The cable goes from the {name} to your computer. " + _big(f"{f'before the {then} comes, ' if then else ''}nurb checks {f'the {number(len(own))} wires' if len(own) > 1 else 'the wire' if own else 'how it sits'}."),
         "states": states, "thing": called, "wires": [signal.n if own else n], **({"wet": ["in air", "in water"]} if wet else {}),
     }
 
@@ -398,14 +452,40 @@ def unplug(map_, n):
         "in": ["The board still has power.", "nurb sees when the cable is out."], "out": ["The cable is out. Go on.", then], "waited": ["Is the cable out? Then go on.", then]}}
 
 
-def fill(row):
-    """How full: all of what a pump can move has to fit where it ends up, whatever goes wrong. The two numbers are the
-    design's own, rounded to the safe side."""
-    (glass, holds), (saucer, catches) = row["holds"], row["catches"]
+def _ml(row):
+    """How much goes into the glass: all of what a pump can move has to fit where it ends up, whatever goes wrong. The
+    two numbers are the design's own, rounded to the safe side."""
+    (_, holds), (_, catches) = row["holds"], row["catches"]
     full, room = math.ceil(holds / 10) * 10, math.floor(catches / 10) * 10
-    if holds <= catches and full <= room:
-        room = full
-    return f"Pour in at most {room} ml. If all of it ever ran out, the {_small(saucer)} would still catch it."
+    return full if holds <= catches and full <= room else room
+
+
+def fill(map_, row):
+    """How full, and for how long that does."""
+    drink = max((two[0] for most in map_.record.get("most", {}).values() for motor, two in most.items() if motor == row["pump"]), default=0) * map_.record["devices"][row["pump"]].get("pumps", 0)
+    lasts = int(_ml(row) / drink) if drink else 0
+    return f"Pour in at most {_ml(row)} ml. If all of it ever ran out, the {_small(row['catches'][0])} would still catch it. Is yours smaller than the one in the picture? Then pour in less.{f' That is enough for about {number(lasts)} drinks, so look at the glass now and then.' if lasts > 1 else ''}"
+
+
+def held(map_, n):
+    """How to hold the board, at the first wire that goes onto its pins, or nothing: its names are often on one side only."""
+    first = next((w for m, ws in sorted(map_.wires.items()) for w in ws if map_.places[w.head[0]].kind(w.head[1]) == "post"), None)
+    if first is None or first.n != n:
+        return ""
+    place = map_.places[first.head[0]]
+    side = next((piece.get("side") for piece in place.face.recipe["pieces"] if piece["piece"] == "usb"), None) if not place.turn else None
+    way = {"top": "at the top", "bottom": "at the bottom", "left": "on the left", "right": "on the right"}.get(side)
+    return f"Hold the {spoken(map_, first.head[0])} as in the picture, its pins and their names towards you and its USB socket {way}." if way else ""
+
+
+def _seconds(value):
+    return f"{round(value)} second{'' if round(value) == 1 else 's'}"
+
+
+def begins(record):
+    """What happens after the last plug, as the code did it in the pretend week, or nothing."""
+    first = record.get("ran_dry", {}).get("first")
+    return f"When the soil is dry, the first drink comes after about {max(1, round(first / 60))} minute{'' if first < 90 else 's'}." if first and first < 3600 else ""
 
 
 def good_and_loose(kind):

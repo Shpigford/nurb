@@ -119,14 +119,14 @@ SOIL_CABLE = component(
     sources=[("A plug on one end, four sockets on the other, 200 mm", "https://www.adafruit.com/product/3950", "This cable will let you turn a JST PH 4-pin cable port into 4 individual wires")],
 )
 DRIVER = component(
-    "Pump driver, Adafruit MOSFET Driver (5648)",
+    "Motor driver, Adafruit MOSFET Driver (5648)",
     pins={
         "VIN": need(low=3.0, high=30, end="ph3"), "GND": ground(end="ph3"), "SIG": io(3.3, high=20, reads=2.5, end="ph3"),
         "OUT+": pad(end="clamp"), "OUT-": switch(1500, by="SIG", peak=3000, end="clamp"),
     },
     same=[("VIN", "OUT+")], diode=True,
     face={
-        "name": "Pump driver", "size": [25.4, 17.7], "color": "black", "corner": 2.5, "pieces": [
+        "name": "Motor driver", "size": [25.4, 17.7], "color": "black", "corner": 2.5, "pieces": [
             {"piece": "plug", "at": [-1.2, 4.6], "size": [7, 8.5], "names": ["GND", "V+", "In"], "pins": ["GND", "VIN", "SIG"]},
             {"piece": "terminal", "at": [16.5, 3.6], "size": [8, 10.5], "wires_from": "right", "names": ["+", "-"], "pins": ["OUT+", "OUT-"], "kind": "screw", "color": "black"},
             {"piece": "chip", "at": [10, 7], "size": [3, 3]},

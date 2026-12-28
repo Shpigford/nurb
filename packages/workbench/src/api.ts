@@ -1204,6 +1204,8 @@ export interface AssemblyStep {
   uses: string[]
   /** What to get ready, on the first page of a thing that is not all printed: one for each picture. */
   groups?: { title: string; text: string }[]
+  /** Questions somebody has at this step and their answers, under its picture. */
+  notes?: { title: string; text: string }[]
   /** What to pick up for it: "Drill, 7/64 in bit, screwdriver". */
   use?: string
   /** It says what to try before somebody uses the thing, so it stays a page of its own. */
