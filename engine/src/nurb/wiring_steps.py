@@ -103,6 +103,7 @@ class Table:
         through = [join["through_piece"] for join in record["joins"] if "through_piece" in join and join["kind"] == "wire"]
         self.pours = {}
         self.power = None  # how the power gets into the closed box, from the same place
+        self.lies, self.faces = [], {}  # the wires in the box, and the painted faces, once the case is worked out
         self.rim = 0.0  # how high the glass is that the pump lies in
         self.know = None  # the step before the first plug-in, while nothing has been plugged in
         self.lifts = None  # (what has to come off again for the water, the glass it is on), once the case is worked out
@@ -328,7 +329,8 @@ class Table:
         from . import inside
 
         out = {place: inside.on_shape(called, self.record["devices"][called], leaves[place]["meshes"]) for place, called in self.devices.items() if place in leaves}
-        return {place: [sheet] for place, sheet in out.items() if sheet}
+        self.faces = {place: [sheet] for place, sheet in out.items() if sheet}
+        return self.faces
 
     def whole(self):
         return Whole(self.map)
@@ -340,8 +342,11 @@ class Table:
 
     # ---- the case
 
-    def order(self, blocks, way_of, things=(), joins=()):
+    def order(self, blocks, way_of, things=(), joins=(), glb=None):
         """The steps for the case and what stands round it, or None: `wiring_case.order`."""
+        from . import inside
+
+        self.lies = [_tube(points, 0.75, color) for color, points in inside.in_the_box(self.record, glb)] if glb else []
         steps, self.lifts, self.power, self.pours = wiring_case.order(self, blocks, things, joins, way_of)
         return steps
 
@@ -422,7 +427,7 @@ def _tube(points, r, color):
     last = (len(points) - 1) * n
     for k in range(n):
         faces += [((k + 1) % n, k, len(verts) - 2), (last + k, last + (k + 1) % n, len(verts) - 1)]
-    return f"color-{color.lstrip('#').upper()}-0", trimesh.Trimesh(verts, faces, process=False)
+    return f"color-{color.lstrip('#').upper()}-0", trimesh.Trimesh(verts, faces, process=False, metadata={"how": "bought"})  # its outline is a shade of its own color
 
 
 def _curve(points, steps=14):

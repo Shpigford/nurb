@@ -868,7 +868,7 @@ def drawn(plan, title):
 
 def picture(step, n, width, height, dark=False, bare=False):
     """The nth picture of a step by itself, for the app: its pictures, then its hardware."""
-    shots = [(glb, view, raster.SHADOW_DARK if dark else raster.SHADOW) for glb, view, _ in step["pictures"]] + [(glb, None, None) for glb, *_ in step["hardware"]]
+    shots = [(glb, view, raster.SHADOW_DARK if dark else raster.SHADOW) for glb, view, _ in step["pictures"]] + [(glb, None, None) for glb, *_ in (*step["hardware"], *step.get("things", ()))]
     glb, view, shadow = shots[n]
     if hasattr(glb, "pixels"):  # the wiring, drawn to the page's own size
         return glb.pixels(width / 2, height / 2, dark, **({"bare": True} if bare else {}))
@@ -1013,7 +1013,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         for block in blocks.values():
             if _shop(block):  # the list beside the steps has the shop's name
                 block["label"] = wired.called(block)
-        order = wired.order(blocks, lambda rest: _order(rest, [], _driven(joins)), things, joins)
+        order = wired.order(blocks, lambda rest: _order(rest, [], _driven(joins)), things, joins, glb_bytes)
     if wired and not joins and all(leaf.get("how") == "bought" for b in blocks.values() for leaf in b["leaves"].values()):
         wired_only = True
         standing = [m for meshes in fitted.values() for m in meshes]  # nothing to build: it is wired, and that is all
@@ -1055,6 +1055,12 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     numbers = itertools.count(1)
     plan = [{"hardware": (), "uses": [], **page_, "heading": page_.get("heading") or str(next(numbers))} for page_ in pages]
     plan[0]["needs"] = needs
+    if mixed and wired:
+        # Everything to have on the table, each with its picture: a name alone is no help to somebody who sees these for the first time.
+        from . import needed
+
+        seen = {row["name"]: shot for row, (shot, _, _) in zip(buy, [shot for step in plan if step["heading"] == WAYS["bought"] for shot in step["pictures"]])}
+        plan[0]["things"] = [(seen.get(row["name"]) or needed.Named(row["name"]), row["count"], row["name"]) for row in needs["things"]]
     if wired:
         plan[0]["wires"] = wired.rows()
     if careful:
@@ -1065,6 +1071,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             for group in plan[0]["groups"]:
                 if group["title"] == "Buy these":
                     group["text"] += f" Not in the picture: {_many(more)}."
+                    group["title"], group["each"] = "Have these at hand", True
         for step in plan:
             if step["heading"].isdigit() and (use := step.get("use") or (wired and hex_key(name for *_, name in step["hardware"])) or tools_for(name for *_, name in step["hardware"])):
                 step["use"] = use
@@ -1338,6 +1345,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
             pictures += step["shots"]
         elif not alone:
             pictures.append((_scene(standing + apart + step.get("only", [])), looking, "" if looking is corner else (_turned(looking) or "from the other side").capitalize()))
+        pictures += step.get("beside", [])
         said, glues = _glued(blocks, ids, there)
         if not first and not said and "said" not in step and not step["tilt"] and (on := _rests(blocks, ids, there)):
             text = f"Put {_some(blocks, ids, ids) if len(ids) == 1 else f'{len(ids)} x {blocks[ids[0]]["label"]}'} {on}{', one at a time' if step.get('stack') else ''}."

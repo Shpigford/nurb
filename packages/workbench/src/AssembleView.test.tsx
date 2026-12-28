@@ -205,3 +205,17 @@ it("calls the middle view Make for every part of a project with a piece that is 
   shown([base], "lid")
   expect(offers()).toEqual(["Design", "Print"])
 })
+
+it("shows every bought thing of an electronics project with its picture, name and count", async () => {
+  steps = [
+    { ...step("Parts", "Get these ready."), pictures: [{ url: "/s/print.png", label: "Print 1 part" }, { url: "/s/buy.png", label: "Buy these" }],
+      groups: [{ title: "Print 1 part", text: "1 × Box." }, { title: "Have these at hand", text: "1 Pico. Not in the picture: 3 jumper wires.", each: true }],
+      things: [{ url: "/s/pico.png", count: 1, name: "Raspberry Pi Pico H" }, { url: "/s/jumper.png", count: 3, name: "Jumper wire, pin to socket" }] },
+    step("1", "Start with the Body."),
+  ]
+  render(view())
+  const list = await screen.findByRole("list", { name: "Have these at hand" })
+  expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Raspberry Pi Pico H", "3 × Jumper wire, pin to socket"])
+  expect([...list.querySelectorAll("img")].map((img) => img.getAttribute("src"))).toEqual([expect.stringContaining("/s/pico.png"), expect.stringContaining("/s/jumper.png")])
+  expect(screen.queryByText(/Not in the picture/)).toBeNull()
+})

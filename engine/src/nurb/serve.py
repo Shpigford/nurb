@@ -3649,6 +3649,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     {"url": f"{url}/{n}/{k}.png", "count": count, "name": name}
                     for k, (_, count, name) in enumerate(step["hardware"], len(step["pictures"]))
                 ],
+                **({"things": [{"url": f"{url}/{n}/{k}.png", "count": count, "name": name} for k, (_, count, name) in enumerate(step["things"], len(step["pictures"]) + len(step["hardware"]))]} if step.get("things") else {}),
             }
             for n, step in enumerate(steps) if not step.get("paper")
         ]})
@@ -3667,7 +3668,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         params = request.path_params
         steps = plans.get(params["run_id"], (None, []))[1]
-        if params["step"] >= len(steps) or params["picture"] >= len(steps[params["step"]]["pictures"]) + len(steps[params["step"]]["hardware"]):
+        if params["step"] >= len(steps) or params["picture"] >= sum(len(steps[params["step"]].get(k, ())) for k in ("pictures", "hardware", "things")):
             return JSONResponse({"error": "those steps are out of date"}, status_code=404)
         step = steps[params["step"]]
         big = params["picture"] < len(step["pictures"])

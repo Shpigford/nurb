@@ -150,10 +150,21 @@ class _Case:
         tucked = [i for i in self.blocks if i not in line and self.device(i) and not self.cable(i) and (self.span(i)[0] > low - 1).all() and (self.span(i)[1] < high + 1).all()]
         steps += [self.step([i], f"Put {self.name(i)} into {self.name(hold)}.", way) for i in tucked]
         self.port(hold, shuts, [i for i in line if i != self.boards], way, near)
-        kept = "Its wires stay on, although the pictures leave them out." if not hang and through is None else ""
+        self.table.lies = [tube for tube in self.table.lies if ((at := tube[1].vertices[:24].mean(axis=0)) > near[0] - 2).all() and (at < near[1] + 2).all()]
+        steps[-1]["then"] = [*steps[-1].get("then", []), *self.table.lies]  # from here on the wires are seen, all of them in their places
+        kept = "Its wires stay on." if not hang and through is None else ""
         port = f"The end with its USB socket goes to the opening for the plug." if self.power and self.power["inside"] is None else ""
         if words := " ".join(filter(None, [steps[1].get("more", ""), port if len(self.blocks[self.boards]["leaves"]) == 1 else "", kept])):
             steps[1]["more"] = words
+        # A look straight in, to hold beside the real one, where the wires lie on the open side.
+        front = [float(mesh.vertices.mean(axis=0) @ way) for _, mesh in self.table.lies]
+        look_in = []
+        if front and np.mean(front) > float(self.span(self.boards).mean(axis=0) @ way):
+            from . import instructions
+
+            seen = [m for i in (hold, self.boards, *tucked) for m in [*self.meshes(i), *(face for p in self.blocks[i]["leaves"] for face in self.table.faces.get(p, ()))]]
+            lean = np.array([0, -0.3, 0]) if abs(way[2]) > 0.5 else UP * 0.25  # not quite straight, so that the box still looks like one
+            look_in = [(instructions._scene([*seen, *self.table.lies]), tuple(way + lean), "How the wires lie in it")]
         for n, i in enumerate(shuts):
             if self.power and self.power["inside"] == i:
                 steps.append({"ids": [], "ways": {}, "tilt": False, "said": f"Push the USB cable through {self.name(i)} and plug it into {self.power['board']}.", "more": "Its other end stays unplugged for now.",
@@ -163,6 +174,8 @@ class _Case:
                 how["looks"] = self.hanging(through, way)
             if self.power and self.power["inside"] == i and self.power["cable"]:
                 how["looks"] = {**how.get("looks", {}), "usb": self.power["cable"]}
+            if n == 0 and look_in:
+                how["beside"] = look_in
             steps.append(self.step([i], f"Close it with {self.name(i)}." if n == 0 else f"Put {self.name(i)} on {self.name(shuts[n - 1])}.", way, **how))
         if through and through not in shuts:
             i, how = through, {"more": f"{cables[:1].upper()}{cables[1:]} come{'s' if many < 2 else ''} out through the {'gap' if many < 2 else 'gaps'} at {'its edge' if many < 2 else 'its edges'}. No wire may sit under the rim."}

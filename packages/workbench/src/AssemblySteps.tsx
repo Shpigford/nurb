@@ -112,7 +112,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
     let stop = () => {}
     void (async () => {
       for (const step of steps.slice(at, at + 3)) {
-        for (const { url, fits } of [...step.pictures, ...step.hardware.map(({ url }) => ({ url, fits: false }))]) {
+        for (const { url, fits } of [...step.pictures, ...[...step.hardware, ...(step.things ?? [])].map(({ url }) => ({ url, fits: false }))]) {
           if (!live) return
           if (fits && !room.current) continue
           const ahead = load(fits ? sized(picture(url), room.current!) : picture(url))
@@ -205,7 +205,21 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           </div>
         ) : step.groups ? (
           <ul className="flex min-h-0 flex-1 flex-col divide-y divide-line-soft">
-            {step.groups.map(({ title, text }, i) => (
+            {step.groups.map(({ title, text, each }, i) => each && step.things?.length ? (
+              <li key={title} className="flex flex-col gap-3 py-4">
+                <h3 className="text-[16px] leading-[22px] font-semibold text-ink">{title}</h3>
+                <ul aria-label={title} className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-5">
+                  {step.things.map(({ url, count, name }) => (
+                    <li key={name} className="flex min-w-0 flex-col items-center gap-1.5 text-center">
+                      <div className="relative h-[84px] w-full">
+                        <Picture key={`${version.current.n}:${url}`} src={picture(url)} alt="" failed={failed} onError={onLost} />
+                      </div>
+                      <p className="text-[13px] leading-[18px] text-pretty text-ink">{count > 1 ? `${count} × ` : ""}{name}</p>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ) : (
               <li key={title} className="flex min-h-[150px] flex-1 items-center gap-8 py-4 max-[1100px]:gap-4">
                 <div className="relative h-full min-h-[118px] w-2/5 shrink-0">
                   <Picture key={`${version.current.n}:${step.pictures[i].url}`} src={picture(step.pictures[i].url)} alt={title} failed={failed} onError={onLost} />

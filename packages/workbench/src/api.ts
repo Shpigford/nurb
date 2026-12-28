@@ -1205,7 +1205,8 @@ export interface AssemblyStep {
   /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
   uses: string[]
   /** What to get ready, on the first page of a thing that is not all printed: one for each picture. */
-  groups?: { title: string; text: string }[]
+  groups?: { title: string; text: string; /** The step's `things` stand here, each with its own picture. */ each?: boolean }[]
+  things?: { url: string; count: number; name: string }[]
   /** Questions somebody has at this step and their answers, under its picture. */
   notes?: { title: string; text: string }[]
   /** What to pick up for it: "Drill, 7/64 in bit, screwdriver". */
