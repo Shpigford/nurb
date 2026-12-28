@@ -16,7 +16,7 @@ wire((ears, "blue"), (screws, "GP20 screw"), "blue", signal="mic_data")
 wire((ears, "yellow"), (screws, "GP21 screw"), "yellow", signal="mic_clock")
 ```
 
-`write_code(name="microphone", source="ready")`: `microphone.loud()`, rough decibels over 20 ms, takes 30. A quiet room is about 40, talking beside it 60, a dog in the same room 80 to 100. These are worked out from its data sheet, so let the program show what it hears, or learn the usual noise, before a number decides. None is a loose wire: never show it as silence.
+`save_code(name="microphone", source="ready")`: `microphone.loud()`, rough decibels over 20 ms, takes 30. A quiet room is about 40, talking beside it 60, a dog in the same room 80 to 100. These are worked out from its data sheet, so let the program show what it hears, or learn the usual noise, before a number decides. None is a loose wire: never show it as silence.
 
 **It hears how loud and how long, never what:** a slammed door is as loud as a bark. Count a sound of 0.1 to 1 second as a bark, more than one in a minute as barking, and say what else can slip in. It records nothing, so say that too when others live there.
 

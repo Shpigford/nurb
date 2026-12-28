@@ -34,7 +34,7 @@ function Question({ desk, name, tried }: { desk: Desk; name: string; /** A yes a
           {asks.can.map((line) => <li key={line}>{line}</li>)}
         </ul>
         <p className="mt-2 text-[13px] leading-[18px] text-muted">nurb read the code to tell you this. It can miss what somebody hides on purpose.</p>
-        {tried ? <p className="mt-2 text-[13px] leading-[18px] text-ink-soft">After your yes, nurb also tries this code on this computer, in a pretend week. There it can’t open your files or go online.</p> : null}
+        {tried ? <p className="mt-2 text-[13px] leading-[18px] text-ink-soft">After your yes, nurb also tries this code on this computer, in a pretend week.{asks.walled ? " There it can’t open your files or go online." : ""}</p> : null}
       </div>
       <Button className="self-start" aria-expanded={reading} onClick={() => setReading(!reading)}>{reading ? "Hide the code" : "Read the code"}</Button>
       {reading ? (

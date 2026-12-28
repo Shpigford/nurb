@@ -995,6 +995,8 @@ function App() {
   // nurb://starter/<name>, takes its turn in the same dialog.
   const [shared, setShared] = useState<{ link: string; peek: SharedPeek | null; error: string | null; busy: boolean } | null>(null);
   const sharedQueue = useRef<string[]>([]);
+  // The project whose code the person said yes to in that dialog.
+  const [trusted, setTrusted] = useState<string | null>(null);
   // Set here rather than read off the last render: one link can be announced to two
   // listeners, and the one that finds nothing must not close what the other just opened.
   const sharedOpen = useRef<string | null>(null);
@@ -1042,10 +1044,11 @@ function App() {
 
   const openShared = useCallback(async () => {
     if (!shared?.peek) return;
-    const { link } = shared;
+    const { link, peek } = shared;
     setShared({ ...shared, busy: true });
     try {
-      const opened = await openSharedPart(link);
+      const opened = await openSharedPart(link, peek.mark);
+      if (peek.mark) setTrusted(opened.project_id);
       await loadProjects();
       openPart(opened.project_id, opened.part);
       showNextShared();
@@ -1345,6 +1348,7 @@ function App() {
           } : undefined}
           onChatHiddenChange={setPartChatHidden}
           opening={Boolean(projectId) && !project}
+          trusted={Boolean(projectId) && projectId === trusted}
           partName={partName}
           designer={designer}
           elsewhere={elsewhere}

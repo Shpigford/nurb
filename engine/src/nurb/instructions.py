@@ -1124,7 +1124,7 @@ def _grouped(leaves, cut=None, beam=None, blade=None, bit=None):
     for how in (*WAYS, "loose"):
         rows = {}
         for leaf in leaves.values():
-            if leaf.get("how") == how:
+            if leaf.get("how") == how and not (how == "bought" and making.ALONG.search(leaf["label"])):
                 rows.setdefault(leaf["label"], []).append(leaf)
         if not rows:
             continue

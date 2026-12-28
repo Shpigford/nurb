@@ -7,6 +7,6 @@ covers: moves a little air: a case, a small box, a desk
 
 **It needs 5 V and a driver, so only with a Pico in the screw board:** `known("driver")` with `known("driver_cable")`, see the page `driver`. Its red and black wires end in one block with two sockets, so two jumper wires with a pin at both ends lead to the driver's clamps. nurb puts them on the list.
 
-`device(FAN, ..., called="fan")`, and `runs(pico, "cool", most={"fan": (3600, 24)})` for an hour at a time. `write_code(name="fan", source="ready")`: `fan.on()`, `fan.off()`, `fan.runs()`. It knows no speeds.
+`device(FAN, ..., called="fan")`, and `runs(pico, "cool", most={"fan": (3600, 24)})` for an hour at a time. `save_code(name="fan", source="ready")`: `fan.on()`, `fan.off()`, `fan.runs()`. It knows no speeds.
 
 Four holes of 3 mm, 24 mm apart, and an opening of 28 mm across with a grille, because fingers fit.
