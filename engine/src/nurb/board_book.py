@@ -22,6 +22,7 @@ nurb doesn't know is left out of a record and never guessed. A record is flat, w
     only_in        the chip's pins that can switch nothing and have no resistor inside, so a button there needs one of its own
     motor_ok       the chip's pins a motor's driver may hang on. A list of what is allowed: a pin nobody has read about isn't in it
     watchdog       the mode there is, "RAISE", "RESET" or "both". Without one, `modules` has no watchdog either
+    held_down      its chip holds each pin at 0 V as it starts and CircuitPython doesn't change that, so a driver on the board itself stays off
     held_low       the pins that a resistor on the board holds at 0 V
     also           the boards that a design for this one runs on too
     modules        what its CircuitPython has built in, beside the language's own
@@ -74,6 +75,7 @@ CHIPS = {  # `measures` is from each chip's data sheet
         "watchdog": "RESET",  # it has no other mode, and stopping the program switches it off
         "dog_most": 8,  # seconds
         "pages": 1, "adds": True,  # where nothing was written since the page was erased, it writes without erasing
+        "held_down": True,
         "loses": True,  # its loader gives no copy of the program that is on it
         "motor_ok": _LEGS,  # each is pulled down in a reset, by its data sheet
         **_BOOT,
@@ -87,7 +89,7 @@ CHIPS = {  # `measures` is from each chip's data sheet
         "measures": _FOUR,
         "sketch": ((0x2E8A, 0x0009),),
         "loader": ((0x2E8A, 0x000F),), "loader_id": "RP2350", "label": "RP2350", "by_id": "RPI_RP2350", "bytes": _ROOM,
-        "watchdog": "RESET", "dog_most": 8, "pages": 1, "adds": True, "loses": True, "sticks": True, "motor_ok": _LEGS,
+        "watchdog": "RESET", "dog_most": 8, "pages": 1, "adds": True, "loses": True, "sticks": True, "held_down": True, "motor_ok": _LEGS,
         **_BOOT,
     },
     # The small one of many Feathers, Trinkets and XIAOs. By its data sheet its pins do nothing after a reset. It has no watchdog in CircuitPython.

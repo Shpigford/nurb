@@ -130,6 +130,7 @@ engine/src/nurb/owned.py         the tools and sheet materials a person has, ask
 engine/src/nurb/electronics.py   the words for electronics, an import of their own (`from nurb.electronics import *`): what a bought thing's pins are and can take, and what is wired to what
 engine/src/nurb/known_parts.py   the bought parts nurb knows by name, `known("motion")`: numbers in their makers' words, pictures, true shapes and the one cable most of them share; each has a page in topics/parts and a tried program in ready/ under the same name
 engine/src/nurb/circuit.py       that record read, checked and told, outside the build and without the kernel
+engine/src/nurb/moving.py        things that drive: a motor between the two ends of a bridge, what may not be joined to it, and a supply that holds out when every motor is stuck. OPEN is the one switch for all of it, and it is closed
 engine/src/nurb/programs.py      the programs a project keeps for its boards: their names, a check of their text against the wires, and the wiring.py nurb writes; it never runs one, and `db.parts_of` never returns one
 engine/src/nurb/going_online.py  what a board's program may do on the internet, by its text: only through the ready piece `online`, only to addresses the design names, and never a fetch where something moves. OPEN is the one switch for all of it, and it is closed
 engine/src/nurb/consent.py       the person's yes before somebody else's program goes on a board, by hash, for every file that runs; what loads a board uses only what `consent.bundle` hands out
@@ -196,6 +197,7 @@ engine/src/nurb/board_drivers.py CircuitPython's own drivers, which a program ju
 engine/src/nurb/board_tools.py   what nurb fetches for a board from its maker, files and programs, each by its hash, and how it runs such a program
 engine/src/nurb/board_link.py    the board on the desk: its state for the page, live values, and the one way code gets onto it, from `consent.bundle` alone
 engine/src/nurb/board_story.py   what a board told lately: the curve, the last things that happened, and the two that nurb writes in the chat
+engine/src/nurb/board_versions.py  which versions of its code a board has had, and which really ran there: for the one press back to the one that worked, in History and on the board at once
 engine/src/nurb/own_words.py     a project's own sentences for what its board says, from runs(): what they may be, and their numbers filled in; shown as the project's words and never as nurb's
 engine/src/nurb/board_bench.py   testing one wire on the real board: nurb's own lines, a motor for a second at most, a servo held at its arm's angle while a person puts the arm on, and what a reading means
 engine/src/nurb/private_line.py  the line from the app to the engine it started, for what only a person may do: what a press would do, a ticket for exactly that, and the words somebody typed for it; no route, tool or page has another way to it
@@ -295,6 +297,8 @@ A project is a folder. Someone who knows several parts are coming can make one e
 People only ever see the word "project". "Folder" is the code's name for a project someone named (`folder = true`), and it stays in the code: in a desktop app it reads as a folder in Finder, which is a different thing, the one Import reads and checkout writes.
 
 A folder has one tab. On desktop each part has its own conversation, the pieces of an assembly share the assembly's conversation, and Overview has the project conversation for shared changes. The runner serializes turns across the project and resumes each conversation by stable part id. The folder's tab opens on its overview, and clicking the tab again goes back to it.
+
+The bar on the left (`SideBar.tsx`) is the way to every place in the app that isn't something open: Library and Settings, with room for more. It is in `App.tsx` once, over every screen, and `Stage` leaves room for it through `--side-bar`, which only the app sets, so a page in a browser has none. The header is the same on every screen: what is open, then what the open design can do, in the order Add to project, History, Design/Make/Assemble, and last the place for what gives a design to other people.
 
 The strip at the top of the stage (`ProjectStrip.tsx`) is the one place to move about inside a project, and the header holds only tabs. It starts with All parts, which never moves and lists everything. Then comes the way down to the open part, one step per assembly it is inside, and the parts beside it. What can be done to the open part is behind the ⋯ on its own tile. A part's saved sizes stand right after it, each with its own picture, and a click goes there; the part's own tile is its own sizes. They are what the code calls variants, and the person never sees that word. A part that is alone in its project has no strip, and its tab names it, unless it has saved sizes: then the strip holds only those. Assemble and the overview have none either.
 

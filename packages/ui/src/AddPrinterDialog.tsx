@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom"
 import { useEffect, useMemo, useState } from "react"
 import clsx from "clsx"
 import Button, { IconButton } from "./Button"
@@ -127,7 +128,8 @@ export default function AddPrinterDialog({
 
   const shownError = localError || error
 
-  return (
+  // On the body, so nothing beside the page it was opened from lies over it.
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/30 p-6"
       onClick={(event) => event.target === event.currentTarget && onClose()}
@@ -386,6 +388,7 @@ export default function AddPrinterDialog({
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

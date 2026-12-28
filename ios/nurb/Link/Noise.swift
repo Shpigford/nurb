@@ -16,7 +16,7 @@ enum Noise {
         private let key: SymmetricKey
         private var count: UInt64 = 0
 
-        fileprivate init(key: Data) { self.key = SymmetricKey(data: key) }
+        init(key: Data) { self.key = SymmetricKey(data: key) }
 
         private func nonce() throws -> ChaChaPoly.Nonce {
             try .init(data: Data(count: 4) + withUnsafeBytes(of: count.littleEndian) { Data($0) })
