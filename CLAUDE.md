@@ -212,6 +212,7 @@ engine/src/nurb/project_files.py every file of a design from one build, each say
 engine/src/nurb/project_pages.py the shopping list and the whole wiring as pages to print, and as plain data for a page on a screen
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library
 engine/src/nurb/published.py     a published project as a list and its files: written, read, and refused with a reason; docs/people/PROTOCOL.md is its contract with the site
+engine/src/nurb/packing.py       a design packed as that: every file, what goes along and what stays at home, photos made small and without a place, and the way to the site and back through whoever holds the session
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
 engine/src/nurb/starters.py      the finished parts New part offers, from starter_parts/, each with its picture, and the ones for other tools with what each needs
 engine/src/nurb/pdfium.py        one thread at a time in the library that draws and reads pages, because two at once end the whole process

@@ -488,6 +488,49 @@ def without_notes(design):
     return out
 
 
+def notes(design):
+    """[{"what", "where", "text"}]: what `without_notes` leaves at home, for the person to see. `what` is "comment", "card",
+    "sizes" or "measured", and `where` the part or file it is in."""
+    from . import checks
+
+    out = []
+    for one in (design, *(design.get("modules") or ()), *(design.get("parts") or ()), *(design.get("programs") or ())):
+        out += [{"what": "comment", "where": one["name"], "text": text} for text in _taken(one["source"])]
+        card = one.get("card_md") or ""
+        said = re.sub(r"<!-- AUTO.*?<!-- /AUTO -->|```toml.*?```", "", card, flags=re.S)
+        if any(line.strip() and not line.startswith("#") for line in said.splitlines()):
+            out.append({"what": "card", "where": one["name"], "text": re.sub(r"\n{3,}", "\n\n", said).strip()})
+        try:
+            saved = checks.settings_of(card).get("variants")
+        except ValueError:
+            saved = None
+        if isinstance(saved, dict) and saved:
+            out.append({"what": "sizes", "where": one["name"], "text": ", ".join(name.replace("_", " ") for name in saved)})
+    for one in design.get("files") or ():
+        if one["path"].lower().endswith(".py"):
+            out += [{"what": "comment", "where": one["path"], "text": text} for text in _taken(base64.b64decode(one["content"]).decode())]
+    return out + [{"what": "measured", "where": row["name"], "text": row["how"]} for row in design.get("measurements") or () if row.get("how") not in (None, "", MEASURED)]
+
+
+def _taken(source):
+    """The notes in Python, as they stand there. The lines of one after the other are one note."""
+    source, spans = _marked(source)
+    out, end = [], None
+    for first, last, kept in sorted(spans):
+        if kept not in ("", "pass"):
+            # The lines about sizes go along, so only the others are a note.
+            stays = " ".join(kept.split())
+            lines = inspect.cleandoc(ast.literal_eval(source[first:last])).splitlines()
+            if left := "\n".join(line for line in lines if " ".join(line.split()) not in stays).strip():
+                out.append(left)
+        elif end is not None and source[first] == "#" and out[-1].startswith("#") and not source[end:first].strip() and source[end:first].count("\n") == 1:
+            out[-1] += "\n" + source[first:last]
+        else:
+            out.append(source[first:last])
+        end = last
+    return out
+
+
 def _noted(shared, files):
     rows = [shared, *(shared.get("modules") or ()), *(shared.get("parts") or ()), *(shared.get("programs") or ())]
     if any(one.get("card_md") is not None and _card(one["card_md"]) != one["card_md"] for one in rows):
@@ -499,6 +542,29 @@ def _noted(shared, files):
 
 def quiet(source):
     """Python without its comments and explanations, line by line as it was. Refused when that would change what it does."""
+    source, spans = _marked(source)
+    out = source
+    for first, last, kept in sorted(spans, reverse=True):
+        line, end = out.rfind("\n", 0, first) + 1, out.find("\n", last)
+        end = len(out) if end < 0 else end
+        if kept:
+            out = out[:first] + kept + out[last:]
+        elif not out[line:first].strip() and not out[last:end].strip():
+            out = out[:line] + out[end + 1 :]
+        else:
+            out = out[:first].rstrip(" \t") + out[last:]
+    out = out.lstrip("\n")
+    try:
+        same = _does(ast.parse(out)) == _does(ast.parse(source))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        same = False
+    if not same or out != source and READS_ITSELF.search(source):
+        raise Refused("notes")
+    return out
+
+
+def _marked(source):
+    """(the source with plain line ends, [(where a note starts, where it ends, what stays of it)])."""
     source = source.replace("\r\n", "\n").replace("\r", "\n")
     try:
         tree = ast.parse(source)
@@ -509,20 +575,7 @@ def quiet(source):
         at = lambda row, col: starts[row - 1] + len(source[starts[row - 1] : starts[row] - 1].encode()[:col].decode())
         spans = [(starts[one.start[0] - 1] + one.start[1], starts[one.end[0] - 1] + one.end[1], "") for one in tokenize.generate_tokens(io.StringIO(source).readline) if one.type == tokenize.COMMENT]
         spans += [(at(node.lineno, node.col_offset), at(node.end_lineno, node.end_col_offset), kept) for node, kept in _explained(tree)]
-        out = source
-        for first, last, kept in sorted(spans, reverse=True):
-            line, end = out.rfind("\n", 0, first) + 1, out.find("\n", last)
-            end = len(out) if end < 0 else end
-            if kept:
-                out = out[:first] + kept + out[last:]
-            elif not out[line:first].strip() and not out[last:end].strip():
-                out = out[:line] + out[end + 1 :]
-            else:
-                out = out[:first].rstrip(" \t") + out[last:]
-        out = out.lstrip("\n")
-        if out != source and READS_ITSELF.search(source) or _does(ast.parse(out)) != _does(tree):
-            raise ValueError
-        return out
+        return source, spans
     except (SyntaxError, ValueError, IndexError, tokenize.TokenError, RecursionError, MemoryError):
         raise Refused("notes") from None
 
