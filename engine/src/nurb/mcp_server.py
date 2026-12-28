@@ -2076,6 +2076,9 @@ def show_things_needed(conn, args, base_url):
     })
 
 
+_refused = {}  # (project, name) -> what was sent of a thing that isn't right yet, so nobody writes all of it twice
+
+
 def save_component(conn, args, base_url):
     from .holes import hardware_name
 
@@ -2086,14 +2089,18 @@ def save_component(conn, args, base_url):
     except Refused:  # it is about no design in particular
         row = None
     # What they answered comes with a second call, which only says what is new.
-    given = {**{key: value for key, value in learned.last(conn, project["id"], name).items() if key not in ("open", "unread", "hardware")}, **args, "name": name}
-    if "pins" not in given or "sources" not in given:
-        raise Refused(f"The first time, {name} needs its pins and its sources: read_guide(topic=\"electronics-new\").")
+    before = _refused.get((project["id"], name.lower())) or {key: value for key, value in learned.last(conn, project["id"], name).items() if key not in ("open", "unread", "hardware")}
+    given = {**before, **args, "name": name, "pins": {pin: it for pin, it in {**before.get("pins", {}), **args.get("pins", {})}.items() if it}}
+    if "sources" not in given:
+        raise Refused(f"The first time, {name} needs its sources: read_guide(topic=\"electronics-new\").")
     try:
         with engine_run.store_released():  # it may wait for the pages
             record, closed = learned.checked(given)
     except learned.Refused as refused:
-        raise Refused(str(refused)) from None
+        _refused.clear()  # one at a time is enough
+        _refused[project["id"], name.lower()] = given
+        raise Refused(f"{refused}\nnurb has kept the rest, so send only the name and what changes.") from None
+    _refused.clear()
     record["kind"], record["theirs"] = given.get("kind", "other"), bool(given.get("theirs"))
     known = None
     if not record["open"]:
@@ -2116,7 +2123,7 @@ def save_component(conn, args, base_url):
         db.changed("sketch", row["id"], project["id"])
     if not known:
         return _ok({"saved": False, "asks": [one["what"] for one in record["open"]], **more, "next": "Ask them exactly these things now, in one message and in plain words, and end your turn. Then call save_component again with the same name, only what they told you, and what is still open."})
-    return _ok({"saved": known, "source": learned.source(record), **more, "next": f"nurb knows it from now on, in every project: read_guide(topic=\"electronics-parts/{known}\") has it. Copy `source` into parts_used.py as it is when a design takes it."})
+    return _ok({"saved": known, **({"source": learned.source(record)} if record["pins"] else {"no_pins": learned.NO_PINS}), **more, "next": f"nurb knows it from now on, in every project: read_guide(topic=\"electronics-parts/{known}\") has it." + (" Copy `source` into parts_used.py as it is when a design takes it." if record["pins"] else "") + " It is on the stage, so show_things_needed waits until they say what they want to make."})
 
 
 def _measurement(row):

@@ -1363,7 +1363,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         # The agent's rough shape, on the stage until a build takes its place.
         "sketch": sketch.of(part["id"], shown["revision_id"] if shown else None),
         # What an electronics project takes, on the stage until there is a shape.
-        **({"needed": takes} if shown is None and (takes := needed.of(conn, part)) else {}),
+        **({} if shown is not None else {"looked_up": found} if (found := learned.of(conn, part)) else {"needed": takes} if (takes := needed.of(conn, part)) else {}),
     }
 
 
@@ -5385,6 +5385,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
         thing, dark = await query(read), request.query_params.get("theme") == "dark"
         return Response(await anyio.to_thread.run_sync(lambda: needed.picture(thing, dark)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
+    async def looked_up_picture(request):
+        """A thing nurb had never heard of, drawn for the stage."""
+
+        def read(conn):
+            row = conn.execute("SELECT payload FROM messages WHERE id = ?", (request.path_params["message_id"],)).fetchone()
+            if not (one := json.loads(row["payload"] or "{}").get("learned") if row else None):
+                raise _Refused(404, "that drawing is gone")
+            return one
+
+        one, dark = await query(read), request.query_params.get("theme") == "dark"
+        return Response(await anyio.to_thread.run_sync(lambda: learned.picture(one, dark)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
     async def projects(request):
         return JSONResponse({"projects": await query(_projects)})
 
@@ -5619,6 +5631,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects", endpoint=projects),
         Route("/api/parts/{part_id}/inside", endpoint=answering(part_inside), methods=["POST"]),
         Route("/api/inside/{run_id}/{called}.png", endpoint=answering(inside_picture)),
+        Route("/api/looked-up/{message_id}.png", endpoint=answering(looked_up_picture)),
         Route("/api/needed/{message_id}/{n:int}.png", endpoint=answering(needed_picture)),
         Route("/api/projects", endpoint=answering(project_create), methods=["POST"]),
         Route("/api/import", endpoint=answering(project_import), methods=["POST"]),

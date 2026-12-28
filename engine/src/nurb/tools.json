@@ -592,7 +592,10 @@
      "type": "object",
      "maxProperties": 100,
      "additionalProperties": {
-      "type": "object",
+      "type": [
+       "object",
+       "null"
+      ],
       "required": [
        "does"
       ],
@@ -614,7 +617,7 @@
       },
       "description": "What the pin does, and its numbers under the names electronics.component uses: {\"does\": \"need\", \"low\": 3.0, \"high\": 5.5, \"takes\": 20}."
      },
-     "description": "By the names printed on it. Only the ones whose names you know."
+     "description": "By the names printed on it, only the ones whose names you know, and none when nobody says what they take. In a later call only those that change: null takes one out."
     },
     "sources": {
      "type": "array",
@@ -656,7 +659,7 @@
        "quote": {
         "type": "string",
         "maxLength": 400,
-        "description": "The words with the number, letter by letter as they stand there."
+        "description": "The words with the number, letter by letter as they stand there. A number without one counts as not known."
        },
        "about": {
         "type": "array",
@@ -702,7 +705,7 @@
        },
        "value": {
         "type": "string",
-        "maxLength": 30,
+        "maxLength": 40,
         "description": "\"1.9 inch, color\""
        },
        "from": {
