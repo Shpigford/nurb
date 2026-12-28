@@ -529,13 +529,12 @@ fn extract_email_from_auth_object(value: &serde_json::Value) -> Option<String> {
 /// handling catches that honestly on first use.) Codex alone honors a HOME
 /// override env var.
 fn auth_file(dir: &str) -> PathBuf {
-    let home = if dir == ".codex" {
-        std::env::var("CODEX_HOME").map(PathBuf::from).ok()
-    } else {
-        None
-    };
-    home.unwrap_or_else(|| crate::env::home_dir().unwrap_or_default().join(dir))
-        .join("auth.json")
+    let home = if dir == ".codex" { codex_home() } else { crate::env::home_dir().unwrap_or_default().join(dir) };
+    home.join("auth.json")
+}
+
+pub(crate) fn codex_home() -> PathBuf {
+    std::env::var("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|_| crate::env::home_dir().unwrap_or_default().join(".codex"))
 }
 
 /// One secret from the system credential store (the macOS Keychain, Windows

@@ -2058,6 +2058,29 @@ def test_an_attached_mesh_comes_back_as_a_picture_and_its_size(home, tmp_path):
             assert refused.value.code == 400
 
 
+def test_an_attached_pdf_comes_back_as_its_words_and_its_pages(home, tmp_path):
+    """For an agent that has no way to open a file."""
+    import base64
+
+    from nurb import attached_pdf
+
+    words = b"BT /F1 18 Tf 20 100 Td (The slot is 41.5 mm) Tj ET"
+    target = tmp_path / "drawing.pdf"
+    target.write_bytes(
+        b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n"
+        b"4 0 obj<</Length " + str(len(words)).encode() + b">>stream\n" + words + b"\nendstream endobj\n"
+        b"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Size 6/Root 1 0 R>>\n%%EOF"
+    )
+    with serving(home, free_port()) as url:
+        seen = json.loads(post(f"{url}/api/mesh", {"path": str(target)})[2])
+        assert "drawing.pdf" in seen["text"] and "The slot is 41.5 mm" in seen["text"]
+        assert base64.b64decode(seen["png"]).startswith(b"\x89PNG") and seen["kept"] is None
+    target.write_text("no pdf")
+    with pytest.raises(ValueError, match="isn't a PDF"):
+        attached_pdf.describe(target)
+
+
 def test_an_attached_mesh_can_come_as_bytes_from_another_computer(home, tmp_path):
     """A computer using this one's engine has the file, so it sends what is in it."""
     import base64

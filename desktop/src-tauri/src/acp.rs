@@ -5,6 +5,7 @@
 pub(crate) mod events;
 mod inspection;
 pub(crate) mod mcp;
+mod own_tools;
 mod policy;
 pub(crate) mod sandbox;
 
@@ -119,15 +120,22 @@ fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, cwd: &Path) ->
     configured_agent(launcher, kind, cwd, None)
 }
 
+/// An agent that can't reach nurb's tools works on a copy of the parts, and needs its own file tools for that.
+fn works_on_a_copy(cwd: &Path) -> bool {
+    cwd.ends_with(COPY)
+}
+
 fn configured_agent(
     launcher: &crate::env::Launcher, kind: AgentKind, cwd: &Path, inspection_model: Option<&str>,
 ) -> Result<AcpAgentConfig, String> {
     let (program, mut args) = launcher.adapter(kind);
     if inspection_model.is_some() {
         inspection::restrict_args(kind, &mut args);
+    } else if !works_on_a_copy(cwd) {
+        own_tools::args(kind, cwd, &mut args)?;
     }
     let key = crate::gemini::configure(kind, &mut args)?;
-    let (program, args) = sandbox::wrap(program, args, cwd, &launcher.engine_root());
+    let (program, args) = sandbox::wrap(program, args, cwd, launcher);
     let mut config = AcpAgentConfig::new(program).args(args);
     if let Some(key) = key {
         config = config.env(crate::gemini::KEY_ENV, key);
@@ -149,9 +157,8 @@ fn configured_agent(
         config = config.env("CODEX_PATH", script.to_string_lossy())
             .env("NURB_CODEX_CLI", cli.to_string_lossy());
     }
-    if kind == AgentKind::Codex && inspection_model.is_none() {
-        // Whatever the person's own Codex is set to: a board nobody knows is only on its maker's page.
-        config = config.env("CODEX_CONFIG", r#"{"web_search":"live"}"#);
+    if inspection_model.is_none() && !works_on_a_copy(cwd) {
+        config = own_tools::config(kind, config);
     }
     if kind == AgentKind::Own {
         for (name, value) in crate::own_model::env(launcher) {
@@ -252,6 +259,9 @@ async fn capture_parts(capture: Capture, names: Vec<String>, channel: Sink) {
     }
 }
 
+/// The copy's folder in the project's own.
+const COPY: &str = "checkout";
+
 /// Where this chat's agent works: the project itself when the tools reach it,
 /// a checked-out copy when they do not. The copy is the only way an agent
 /// that cannot call the tools can still change a part.
@@ -286,7 +296,7 @@ async fn working_folder(
     if project_id == crate::turns::LIBRARY {
         return Err(format!("{} could not reach the library tools. Choose another agent or try again.", kind.label()));
     }
-    let root = project.join("checkout");
+    let root = project.join(COPY);
     let _ = std::fs::remove_dir_all(&root);
     mcp::checkout(serve, &project_id, &root).await?;
     note(
@@ -949,7 +959,7 @@ pub(crate) async fn prompt(
         app.state::<crate::sessions::SessionStore>().mark_stored(&session_id);
         // The part and the audience live in the CLI's system prompt, set when
         // the session started, so the turn carries the user's words and files.
-        let meshes = describe_meshes(app, &project_key(&driver.project), &attachments).await?;
+        let meshes = describe_meshes(app, &project_key(&driver.project), &attachments, false).await?;
         let mut content = crate::claude::user_content(text, &attachments, &meshes)?;
         if let Some(note) = updated {
             content = crate::claude::with_note(content, &note);
@@ -989,9 +999,16 @@ pub(crate) async fn prompt(
     if !text.trim().is_empty() {
         blocks.push(ContentBlock::Text(TextContent::new(text)));
     }
-    let meshes = describe_meshes(app, &project_name, &attachments).await?;
+    // ChatGPT has no tool to open a file with, so the message carries what is in it.
+    let carried = kind == AgentKind::Codex && capture.is_none();
+    let meshes = describe_meshes(app, &project_name, &attachments, carried).await?;
     for path in &attachments {
-        blocks.push(attachment_block(std::path::Path::new(path))?);
+        if !(carried && meshes.contains_key(path)) {
+            blocks.push(match carried.then(|| text_block(Path::new(path))).flatten() {
+                Some(text) => text,
+                None => attachment_block(std::path::Path::new(path))?,
+            });
+        }
         // The agent gets the file, and also the view Claude gets, since none of
         // them reads a 3MF on its own.
         if let Some((text, png)) = meshes.get(path) {
@@ -1059,12 +1076,26 @@ fn attachment_block(path: &std::path::Path) -> Result<ContentBlock, String> {
     )))
 }
 
+/// A text file as the message itself, or None for any other file.
+fn text_block(path: &Path) -> Option<ContentBlock> {
+    let name = attachment_name(path).ok()?;
+    if path.is_dir() || photo_type(path).is_some() {
+        return None;
+    }
+    let text = String::from_utf8(read_attachment(path, &name).ok()?).ok().filter(|text| !text.contains('\0'))?;
+    (text.len() <= crate::claude::TEXT_LIMIT).then(|| ContentBlock::Text(TextContent::new(format!("Attached file \"{name}\":\n\n{text}"))))
+}
+
 /// What the serve reads as a mesh: 3MF by its own reader, STEP as the exact model it
 /// is and drawn as triangles, the rest through trimesh.
 const MESHES: [&str; 8] = ["3mf", "stl", "obj", "ply", "glb", "off", "step", "stp"];
 
 pub(crate) fn is_mesh(path: &std::path::Path) -> bool {
     !path.is_dir() && attachment_extension(path).is_some_and(|e| MESHES.contains(&e.as_str()))
+}
+
+fn is_pdf(path: &std::path::Path) -> bool {
+    !path.is_dir() && attachment_extension(path).as_deref() == Some("pdf")
 }
 
 pub(crate) fn is_svg(path: &std::path::Path) -> bool {
@@ -1082,12 +1113,13 @@ async fn describe_meshes(
     app: &tauri::AppHandle,
     project_id: &str,
     attachments: &[String],
+    pdfs: bool,
 ) -> Result<Meshes, String> {
     use tauri::Manager;
     let mut meshes = Meshes::new();
     let wanted: Vec<_> = attachments
         .iter()
-        .filter(|path| is_mesh(Path::new(path)) || is_svg(Path::new(path)))
+        .filter(|path| is_mesh(Path::new(path)) || is_svg(Path::new(path)) || pdfs && is_pdf(Path::new(path)))
         .collect();
     if wanted.is_empty() {
         return Ok(meshes);
@@ -1112,6 +1144,10 @@ async fn describe_meshes(
         let (mut text, png) = mcp::describe_mesh(&serve, path, project_id)
             .await
             .map_err(|error| format!("cannot read {name}: {error}"))?;
+        if is_pdf(Path::new(path)) {
+            meshes.insert(path.clone(), (text, png));
+            continue;
+        }
         // A mesh someone attaches is almost always the thing the part is for, so it
         // is kept as the project's object and the agent is told what to call it. The
         // description still goes when keeping it fails.
@@ -1389,8 +1425,17 @@ fn readable_copy(path: &std::path::Path, name: &str) -> Result<PathBuf, String> 
     Ok(copy)
 }
 
+/// Whether this is a file in one of those copies, by where it really lies.
+fn is_attachment_copy(path: &Path) -> bool {
+    let (Ok(path), Ok(temp)) = (path.canonicalize(), std::env::temp_dir().canonicalize()) else { return false };
+    path.strip_prefix(temp).is_ok_and(|rest| rest.components().next().is_some_and(|first| first.as_os_str().to_string_lossy().starts_with(COPIES)))
+}
+
+/// How the folder of each attachment's copy begins.
+const COPIES: &str = "nurb-attach-";
+
 fn attachment_dir(name: &str) -> Result<PathBuf, String> {
-    let dir = std::env::temp_dir().join(format!("nurb-attach-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("{COPIES}{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot read {name}: {e}"))?;
     Ok(dir)
 }
@@ -2310,6 +2355,7 @@ async fn run_chat(
     let notify_capture = capture.clone();
     let chat_capture = capture.clone();
     let ask_channel = channel.clone();
+    let ask_copies = capture.is_some();
     let ask_pending = pending.clone();
     let live_session = Arc::new(Mutex::new(None));
     let connected_session = Arc::clone(&live_session);
@@ -2348,10 +2394,15 @@ async fn run_chat(
                 // The app answers yes for the user; the OS sandbox the
                 // adapter runs under is the guard (see sandbox.rs). Only a
                 // request offering no allow-once option reaches a dialog.
-                if let Some(option) = policy::auto_allow(&request) {
+                let refused = if ask_copies { None } else { policy::refused(kind, &request) };
+                if refused.is_some() {
+                    // Antigravity ends its turn on a no, so the chat would stop without a word.
+                    note(&ask_channel, "nurb wanted to open a file on this computer that isn't part of this chat, and that stays shut. Say \"Go on\" and it continues without the file.".into());
+                }
+                if let Some(option) = refused.or_else(|| policy::auto_allow(&request)) {
                     let _ = writeln!(
                         std::io::stderr(),
-                        "[acp:{}] auto-allowed: {}",
+                        "[acp:{}] answered: {}",
                         kind.id(),
                         request.tool_call.fields.title.as_deref().unwrap_or("(untitled)")
                     );
