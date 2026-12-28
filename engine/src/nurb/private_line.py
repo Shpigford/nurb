@@ -1,0 +1,123 @@
+"""The line between the nurb app and the engine it started, for what only a person may do.
+
+A request over HTTP doesn't show who sent it: any program on this computer can send one. This line is the engine's
+standard input, so only the app that started the engine has its other end. The app asks here what a press would do, shows
+exactly that in a window of its own, and sends the press, with the words somebody typed there. No route, tool or page has
+another way to it, and an engine that the app only found running has no line at all.
+
+A yes is to one thing as a whole. `look` says what would happen now: the words for the window, and everything it would
+be done with. The answer carries a ticket for exactly that, which works once. When any of it has changed by the time of the
+press, nothing happens, and what is done is done with what was looked at and never with something read anew.
+
+An answer goes back over standard output, behind a word that only this one request knew, because whatever the engine
+starts can write there too. What somebody typed is never in an answer, an error or a log.
+"""
+
+import json
+import os
+import secrets
+import sys
+import threading
+import time
+
+ASKED = "NURB_PRIVATE_LINE"  # set by an app that holds the other end
+MARK = "\x1enurb"  # begins each answer, so the app keeps it out of the log
+LONGEST = 64 * 1024  # characters of one request
+VALID = 600  # seconds from the look to the press
+
+
+FAILED = "That didn't work. Close this and try again."
+
+
+class No(Exception):
+    """Why it can't be done, in a sentence for the person. Never with anything they typed in it."""
+
+
+def take():
+    """The line, as a file of its own, or None without one. Called before the engine starts anything: whatever it starts
+    gets its standard input, and from here on that is empty."""
+    if os.environ.pop(ASKED, None) != "1":
+        return None
+    line, nothing = os.dup(0), os.open(os.devnull, os.O_RDONLY)  # the copy is closed to anything started later
+    os.dup2(nothing, 0)
+    os.close(nothing)
+    return line
+
+
+class Line:
+    """`kinds` is what the app may ask for: {kind: (look, do)}. `look(about)` gives (what the window shows, all that it would be
+    done with), and `do(that, words)` does it, which may take minutes."""
+
+    def __init__(self, kinds, write=None):
+        self.kinds, self.write = kinds, write or _write
+        self.tickets, self.lock = {}, threading.Lock()
+
+    def listen(self, line):
+        """Hear requests until the app is gone. Each is answered on its own, so a long one holds up nothing."""
+
+        def hear():
+            with os.fdopen(line, encoding="utf-8", errors="replace", newline="\n") as heard:
+                while request := heard.readline(LONGEST):
+                    if not request.endswith("\n"):
+                        return  # too long, or cut off as the app went: what follows can't be told apart
+                    threading.Thread(target=self.answer, args=(request,), name="nurb-private", daemon=True).start()
+
+        threading.Thread(target=hear, name="nurb-private-line", daemon=True).start()
+
+    def answer(self, request):
+        try:
+            asked = json.loads(request)
+            back, what = asked["back"], {"look": self._look, "do": self._do}[asked["what"]]
+            if not (isinstance(back, str) and back.isalnum()):
+                return
+        except (ValueError, KeyError, TypeError, RecursionError):
+            return  # nobody to answer
+        try:
+            said = what(asked)
+        except No as why:
+            said = {"no": str(why)}
+            if any(word in said["no"] for word in _typed(asked)):  # whoever wrote that sentence forgot the rule
+                said = {"no": FAILED}
+        except Exception as wrong:  # its words can hold what somebody typed
+            print(f"private line: {asked['what']} failed: {type(wrong).__name__}", file=sys.stderr, flush=True)
+            said = {"no": FAILED}
+        self.write(f"{MARK} {back} {json.dumps(said)}\n")
+
+    def _look(self, asked):
+        kind, about = asked.get("kind"), asked.get("about")
+        if not isinstance(kind, str) or kind not in self.kinds:
+            raise No("This nurb can't do that yet. Restart nurb and try again.")
+        found = shows, _ = self.kinds[kind][0](about)
+        ticket, now = secrets.token_hex(16), time.monotonic()
+        with self.lock:
+            self.tickets = {t: one for t, one in self.tickets.items() if one[3] > now}
+            self.tickets[ticket] = kind, about, found, now + VALID
+        return {"shows": shows, "ticket": ticket}
+
+    def _do(self, asked):
+        with self.lock:
+            kind, about, seen, until = self.tickets.pop(asked.get("ticket"), (None, None, None, 0))
+        if time.monotonic() > until:
+            raise No("This took too long. Start again.")
+        look, do = self.kinds[kind]
+        if look(about) != seen:
+            raise No("Something has changed since you saw this. Close this and start again.")
+        shows, exactly = seen
+        words, wanted = asked.get("words"), {field["name"] for field in shows.get("fields", ())}
+        if not isinstance(words, dict) or set(words) != wanted or not all(isinstance(word, str) and word for word in words.values()):
+            raise No("Something is still empty.")
+        do(exactly, words)
+        return {"done": True}
+
+
+def _typed(asked):
+    words = asked.get("words")
+    return [word for word in words.values() if isinstance(word, str) and word] if isinstance(words, dict) else []
+
+
+def _write(said):
+    """In one piece, and on a line of its own also behind something half written."""
+    sys.stdout.flush()
+    data = f"\n{said}".encode()
+    while data:
+        data = data[os.write(1, data):]
