@@ -83,14 +83,102 @@ def test_a_design_without_solder_has_none_of_it():
         assert circuit.supplies(record) == {} and inside.lengths(record, b"") == {}
 
 
-def test_the_steps_say_what_the_hands_do():
-    record = table({"board": BOARD, "lamp": LAMP}, ["board.3V > lamp.+"])
-    record["joins"][0]["long"] = 120
-    step = Table(record)._join(1)
-    assert "Cut 12 cm of red wire" in step["more"] and "solder it on the other side" in step["more"] and "tube" not in step["more"]
-    assert step["tools"] == ["Soldering iron", "Wire stripper"]
-    splice = table({"one": PUMP, "two": component("Holder", {"red": supply(3.0, gives=500, end="bare"), "black": ground(end="bare")}, HERE, face={"size": [30, 30], "color": "black", "pieces": [{"piece": "lead", "names": ["red", "black"], "at": [15, 0], "side": "top"}]})}, ["one.red > two.red"])
-    splice["joins"][0]["solder"] = True
-    step = Table(splice)._join(1)
-    assert step["more"].index("tube onto the wire first") < step["more"].index("Twist") and step["tools"] == ["Soldering iron"]
-    assert "Holder" in step["text"] or "holder" in step["text"], step["text"]
+def pins(names, x, y):
+    return {"piece": "pins", "names": names, "from": [x, y], "to": [x, y + 2.54 * (len(names) - 1)]}
+
+
+def face(name, size, *pieces, color="navy"):
+    return {"name": name, "size": size, "color": color, "pieces": list(pieces)}
+
+
+def hole(does, *said, **more):
+    return does(*said, end="hole", **more)
+
+
+FEATHER = component("Board", {
+    "USB C": need(5.0, end="usb-c"), "3.3V": hole(supply, 3.3, gives=500, fed=["USB C"]), "GND": hole(ground, count=3), "SCL": hole(io, 3.3, code="board.SCL"), "SDA": hole(io, 3.3, code="board.SDA"), "D5": hole(io, 3.3, code="board.D5"),
+}, HERE, runs="adafruit_feather_rp2040", face=face("board", [23, 51], pins(["RST", "3.3V", "GND", "GND", "A0"], 1.6, 6.2), pins(["GND", "D5", "SCL", "SDA"], 21.4, 30), color="black"))
+SCREEN = component("Screen", {"VCC": hole(need, 3.3, takes=30), "GND": hole(ground), "SCL": hole(io, 3.3), "SDA": hole(io, 3.3)}, HERE, face=face("screen", [27, 27], pins(["VCC", "GND", "SCL", "SDA"], 1.7, 9.7)))
+BUTTON = component("Button", {"A": hole(pad), "B": hole(ground)}, HERE, face=face("button", [14, 14], pins(["A", "B"], 1.7, 5.7), color="green"))
+AMP = component("Amplifier", {"OUT+": pad(end="bare"), "OUT-": pad(end="bare")}, HERE, face=face("amplifier", [20, 18], {"piece": "lead", "names": ["OUT+", "OUT-"], "at": [20, 9], "side": "right", "around": "none"}))
+SPEAKER = component("Speaker", {"red": pad(end="bare"), "black": pad(end="bare")}, HERE, face=face("speaker", [30, 30], {"piece": "lead", "names": ["red", "black"], "at": [0, 15], "side": "left", "around": "none"}))
+
+
+def clock(board=FEATHER):
+    joins = ["b.3.3V > s.VCC", "b.GND > s.GND", "b.SCL > s.SCL", "b.SDA > s.SDA", "b.D5 > k.A", "b.GND > k.B", "l.red > a.OUT+", "l.black > a.OUT-"]
+    record = table({"b": board, "s": SCREEN, "k": BUTTON, "a": AMP, "l": SPEAKER}, joins)
+    for join, color in zip(record["joins"], ("red", "black", "yellow", "blue", "green", "black", "red", "black")):
+        join.update(color=color, **({"solder": True} if join["pairs"][0][0][0] == "l" else {"long": 120}))
+    return record
+
+
+def test_wires_go_in_two_at_a_time_and_the_boards_are_turned_once_for_each_part():
+    steps = Table(clock()).before({})
+    assert [step["text"] for step in steps] == [
+        "Cut six wires.", "Red and black wires: board to screen.", "Yellow and blue wires: board to screen.", "How one joint is made.", "Turn both boards over and solder the 4 wires.",
+        "Green wire: from D5 on the board into A on the button.", "Black wire: from GND on the board into B on the button.", "Turn both boards over and solder the 2 wires.", "Join the speaker’s two wires to the amplifier’s.",
+    ]
+    assert [step.get("wires") for step in steps] == [[], [1, 2], [3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [5], [6], [5, 6], [7, 8]]
+    assert [step["joints"] for step in steps if "joints" in step] == [8, 4]  # both ends of each wire
+    assert "eight times" in steps[3]["more"]
+    # Said once for the wires of each part, before the first of them is in somebody's hand.
+    assert [step["more"].startswith("Pull the USB cable out first.") for step in steps] == [False, True, False, False, False, True, False, False, True]
+    assert steps[0]["tools"] == ["Wire cutter", "Wire stripper"] and steps[3]["use"] == "Soldering iron, solder, wire cutter"
+    assert steps[-1]["more"].index("Red to red, black to black") < steps[-1]["more"].index("tubes")
+
+
+def test_a_wire_keeps_its_hole_on_every_picture():
+    """A board has several GND, and the picture of one part once chose another one than the rest."""
+    made = Table(clock())
+    ends = {n: (wires[0].tail, wires[0].head) for n, wires in made.map.wires.items()}
+    every = [end for both in ends.values() for end in both]
+    assert len(set(every)) == len(every)  # one hole, one wire
+    for steps, holes in made.batches:
+        numbers = [n for some in steps for n in some]
+        if holes:
+            part, here, before, _ = made._part(numbers)
+            assert {n: (part.wires[here[n]][0].tail, part.wires[here[n]][0].head) for n in numbers} == {n: ends[n] for n in numbers}
+            assert not set(before) & {end for n in numbers for end in ends[n]}
+
+
+def test_two_of_one_color_never_go_in_together():
+    record = clock()
+    record["joins"][1]["color"] = "red"
+    assert [step["wires"] for step in Table(record).before({}) if "wire" in step][:3] == [[1], [2], [3, 4]]
+
+
+def test_a_pico_is_read_from_its_back():
+    pico = component("Pico", FEATHER.record["pins"] and {"3.3V": hole(supply, 3.3, gives=300), "GND": hole(ground, count=3), "SCL": hole(io, 3.3), "SDA": hole(io, 3.3), "D5": hole(io, 3.3)}, HERE, runs="raspberry_pi_pico", face={**FEATHER.record["face"], "name": "Pico"})
+    steps = Table(clock(pico)).before({})
+    assert "The Pico’s names are only on its underside, so lay it with its chips down." in steps[1]["more"]
+    assert "On the Pico that is the side with the chips." in steps[4]["more"]
+    assert not any("chips" in step["more"] for step in Table(clock()).before({}))
+
+
+def test_every_picture_is_drawn_in_each_size_and_on_paper_the_comparison_is_there_once():
+    made = Table(clock())
+    steps = made.before({})
+    for size in ((716, 560), (470, 400), (360, 470), (600, 330)):
+        for dark in (False, True):
+            for shot, *_ in (shot for step in steps for shot in step["pictures"]):
+                pixels = shot.pixels(*size, dark, 0.5)
+                assert pixels.shape[:2] == (size[1] // 2, size[0] // 2) and pixels[..., 3].any()
+            assert made.loose_pixels([1], *size, dark, 0.5)[..., 3].any() and made.loose_pixels([7, 8], *size, dark, 0.5)[..., 3].any()
+    assert [len(step["printed"]) for step in steps if "printed" in step] == [2, 1]
+    first = steps[1]["pictures"][0][0]
+    assert len(first.way(716, 560)["lines"]) == 2 and (first.pixels(716, 560, scale=0.5) != first.pixels(716, 560, scale=0.5, bare=True)).any()
+
+
+def test_a_loose_joint_is_looked_for_on_the_back():
+    made = Table(clock())
+    said = made.loose([1])
+    assert said["title"] == "Tug the red wire." and said["more"] == "Pull the USB cable out first. If an end moves, turn the boards over and look at its joint. Both are marked."
+    assert "cut the tube off" in made.loose([7, 8])["more"]
+
+
+def test_a_bare_wire_goes_into_a_hole_of_one_board():
+    record = table({"board": BOARD, "pump": PUMP}, ["pump.red > board.3V", "pump.black > board.GND"])
+    record["joins"][1]["color"] = "black"
+    steps = Table(record).before({})
+    assert [step["text"] for step in steps] == ["Red and black pump wires: into the small board.", "How one joint is made.", "Turn the small board over and solder the 2 wires."]
+    assert steps[-1]["joints"] == 2  # nothing is cut from a roll, and the pump has no holes

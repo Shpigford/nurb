@@ -197,6 +197,8 @@ def _steps(design, draw, names):
         shot, view, _ = step["pictures"][0]
         if isinstance(shot, wiring_steps.Drawn):  # what stands under its close-ups goes with the words, where a phone can wrap it
             say = _once(say, wiring_words.captions(shot.table.map, shot.n)[0])
+        elif isinstance(shot, wiring_steps.Goes):
+            say = f"{say} {shot.under}"
         name = draw(f"step-{len(out) + 1}", functools.partial(_seen, shot, view), both=hasattr(shot, "pixels") or hasattr(shot, "drawn"))
         out.append(_full(
             title=title.rstrip("."), say=say, picture=name, takes=[{"count": count, "name": listed.get(what, what)} for _, count, what in step["hardware"]],
