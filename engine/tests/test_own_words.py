@@ -74,7 +74,6 @@ def test_every_sentence_in_the_guide_is_one_that_works():
 
 def test_only_a_project_without_anybody_elses_program_is_ones_own(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path))
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     conn = db.connect(tmp_path / "x.db")
     try:
         project = db.create_project(conn, "Fox", folder=True)

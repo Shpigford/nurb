@@ -7,6 +7,9 @@ from nurb import guide
 
 REPO = pathlib.Path(__file__).parents[2]
 LIST = json.loads((REPO / "site" / "can-do.json").read_text(encoding="utf-8"))
+NEXT = json.loads((REPO / "desktop" / "src" / "canDoElectronics.json").read_text(encoding="utf-8"))  # see canDoList.ts
+LIST["sections"].append(NEXT["section"])
+LIST["items"] += NEXT["items"]
 
 
 def test_every_guide_has_a_place_on_the_list():

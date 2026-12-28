@@ -206,7 +206,7 @@ def client(conn):  # noqa: F811
     return TestClient(Starlette(routes=[r for r in routes if getattr(r, "path", "").startswith("/api/")]))
 
 
-def test_a_programs_versions_stand_in_the_history_of_the_design_that_runs_it(conn, plant, client, monkeypatch):  # noqa: F811
+def test_a_programs_versions_stand_in_the_history_of_the_design_that_runs_it(conn, plant, client):  # noqa: F811
     part = design(conn, plant)["id"]
     call(conn, "edit_code", plant, name="watering", old_string="2.0", new_string="1.0", note="Waters for 1 second")
     other = db.create_part(conn, plant, "lid", test_code_tools.CUBE.replace("cube", "lid"))
@@ -229,10 +229,6 @@ def test_a_programs_versions_stand_in_the_history_of_the_design_that_runs_it(con
     assert back.status_code == 200 and back.json()["program"] == "watering"
     assert "2.0" in code(conn, plant)["watering"] and design(conn, plant)["current_revision_id"] == before
     assert client.post(f"/api/parts/{part}/revisions/{first}/restore", json={}).status_code == 400  # it says that already
-
-    monkeypatch.delenv("NURB_ELECTRONICS")
-    assert not any(row.get("program") for row in client.get(f"/api/parts/{part}/revisions").json()["revisions"])
-    assert client.get(f"/api/parts/{part}/revisions/{first}").status_code == 404
 
 
 def test_a_new_name_is_one_row_in_history(conn, plant, client):  # noqa: F811

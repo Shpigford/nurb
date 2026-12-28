@@ -341,7 +341,6 @@ def test_a_forged_answer_has_to_add_up():
 def conn(tmp_path, monkeypatch):
     (tmp_path / "home").mkdir()
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     monkeypatch.setattr(pages, "read", lambda url: pytest.fail("a page was opened"))
     conn = db.connect(tmp_path / "x.db")
     yield conn
@@ -433,8 +432,6 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
     assert look()["state"] == "done" and len(ran) == 7  # what is known isn't run again
     save(conn, project_id, "thirsty", CODE["thirsty"] + "\n# longer\n")
     assert look()["state"] == "running" and finished() and len(ran) == 14
-    monkeypatch.delenv("NURB_ELECTRONICS")
-    assert look() is None
 
 
 def test_the_same_words_in_another_program_say_nothing_about_who_wrote_it(conn, monkeypatch):

@@ -525,8 +525,6 @@ def looked(conn, part, record, board, name, signals):
 
 def _judged(conn, part, record, board, name, signals):
     """(what there is to say already, the key of this week, what is to be run for it)."""
-    if not circuit.on():
-        return None, None, None
     try:
         planned = plan(record, board)
     except ValueError as why:

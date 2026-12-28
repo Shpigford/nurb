@@ -1046,7 +1046,7 @@ def _page_stats(conn, part, stats):
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {}),
             **({"making": {**stats["making"], "rows": [*stats["making"]["rows"], *tools], **({"check": check} if check else {})}} if check or tools else {}),
             # Whether there is something to see in its case.
-            **({"inside": True} if wired and circuit.on() and any("front" in d for d in stats["_circuit"]["devices"].values()) else {})}
+            **({"inside": True} if wired and any("front" in d for d in stats["_circuit"]["devices"].values()) else {})}
 
 
 def _drawn(run):
@@ -1083,7 +1083,7 @@ def _part_build(conn, project_id, part, run):
         "undo": undo and {**undo, "bbox": (was := json.loads(shown["stats"])).get("drawn_bbox") or was.get("bbox")},
         # With the face: the viewer glows the guilty triangles from it.
         # A wrong wire is one too: found before anybody buys a part, and it keeps nobody from printing.
-        "findings": [*findings, *requirements.notices(results), *(_wrong_wires(conn, part, stats["_circuit"]) if ok and circuit.on() and stats.get("_circuit") else [])],
+        "findings": [*findings, *requirements.notices(results), *(_wrong_wires(conn, part, stats["_circuit"]) if ok and stats.get("_circuit") else [])],
         **({"requirements": results} if results else {}),
         "stats": _page_stats(conn, part, stats),
         # Measured from the geometry on screen, so it dies with it: a new good build
@@ -1203,8 +1203,6 @@ def _program_view(conn, project_id, part, program, revision):
 
 def _program_of_revision(conn, part, revision_id):
     """The program this design runs whose version this is, or None. A version of another project's is nobody's."""
-    if not circuit.on():
-        return None
     return next((row for row in db.programs_run_by(conn, part) if db.get_revision(conn, row["id"], revision_id)), None)
 
 
@@ -1352,7 +1350,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
                                          inside=bool((build or {}).get("stats", {}).get("inside")),
-                                         wired=next_steps.journey((build or {}).get("stats", {}).get("circuit") if circuit.on() else None, print_compare.printed(conn, part["project_id"])),
+                                         wired=next_steps.journey((build or {}).get("stats", {}).get("circuit"), print_compare.printed(conn, part["project_id"])),
                                          sizes=sum(units.is_size(p) and p.get("name") not in poses for p in params) + sum(map(units.is_size, loose)),
                                          words=[p["name"] for p in params if p.get("kind") == "str" and p.get("default")],
                                          bolder=any(f.get("rule") == "text" and " too " in f.get("message", "") for f in (build or {}).get("findings") or ())
@@ -1366,7 +1364,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         # The agent's rough shape, on the stage until a build takes its place.
         "sketch": sketch.of(part["id"], shown["revision_id"] if shown else None),
         # What an electronics project takes, on the stage until there is a shape.
-        **({"needed": takes} if circuit.on() and shown is None and (takes := needed.of(conn, part)) else {}),
+        **({"needed": takes} if shown is None and (takes := needed.of(conn, part)) else {}),
     }
 
 
@@ -3417,9 +3415,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
-            rows = db.list_revisions(conn, part["id"])
-            if circuit.on():
-                rows = db.with_programs(conn, part, rows)
+            rows = db.with_programs(conn, part, db.list_revisions(conn, part["id"]))
             return {"revisions": [_revision_entry(part["project_id"], part, row) for row in rows]}
 
         return await acted(work)
@@ -3643,7 +3639,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """The electronics of a build for its steps, or None. Refused while a check of the wiring fails: nobody is led
         into connecting something that breaks."""
         stats = json.loads(run["stats"] or "{}")
-        if not circuit.on() or not stats.get("_circuit"):
+        if not stats.get("_circuit"):
             return None
         bad = circuit.problems(stats["_circuit"])
         told = None if bad else circuit.of_part(conn, part, stats)
@@ -3760,7 +3756,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         from . import wiring_steps
 
         record = json.loads(run["stats"] or "{}").get("_circuit")
-        if not circuit.on() or not record:
+        if not record:
             raise _Refused(404, "this design has no wiring")
         return wiring_steps.of(record)
 
@@ -3792,7 +3788,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             part = _part_row(conn, request.path_params["part_id"])
             run = _run_for(conn, part, _values(conn, part, sent.get("values")))
             record = json.loads(run["stats"] or "{}").get("_circuit")
-            if not circuit.on() or not record or run["glb"] is None:
+            if not record or run["glb"] is None:
                 raise _Refused(404, "this design has no electronics to look at")
             return run["id"], record, run["glb"]
 
@@ -3807,7 +3803,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def read(conn):
             run = _run_row(conn, request.path_params["run_id"])
             record = json.loads(run["stats"] or "{}").get("_circuit") if run else None
-            if not record or run["glb"] is None or not circuit.on():
+            if not record or run["glb"] is None:
                 raise _Refused(404, "that build is gone")
             return record, run["glb"]
 
@@ -5587,8 +5583,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def on_desk(work, *args, **more):
         """One thing with the board that is plugged in. It can take a minute, so it never holds the library."""
-        if not circuit.on():
-            raise _Refused(404, "no board here")
         try:
             return JSONResponse(await anyio.to_thread.run_sync(lambda: work(*args, **more)))
         except board_finding.Trouble as wrong:
@@ -5617,7 +5611,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             found = desk.picture(request.path_params["project_id"], request.query_params.get("device") or None)
             return found and raster.encode_png(wiring_desk.pixels(found[0], request.query_params.get("theme") == "dark"))
 
-        body = await anyio.to_thread.run_sync(draw) if circuit.on() else None
+        body = await anyio.to_thread.run_sync(draw)
         if body is None:
             raise _Refused(404, "no board here")
         return Response(body, media_type="image/png", headers={"Cache-Control": "no-cache"})

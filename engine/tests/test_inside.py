@@ -307,10 +307,9 @@ def test_a_port_behind_a_closed_wall_is_found_with_and_without_its_place():
         assert record["ports"][0]["nowhere"] and "no USB plug gets to the Brain" in found["message"]
 
 
-def test_an_agent_hears_what_to_do_or_that_nobody_could_look(monkeypatch):
+def test_an_agent_hears_what_to_do_or_that_nobody_could_look():
     from nurb import checks, guide
 
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     record, [found] = usb(opening=None)
     assert "usb_not_measured" not in circuit.brief(circuit.told(record)) and found["label"] == checks.LABELS[found["rule"]]
     assert "through=back" in guide.topic_text("electronics-case") and found["rule"] in (pathlib.Path(guide.__file__).parent / "topics" / "electronics-case.md").read_text().splitlines()[1]

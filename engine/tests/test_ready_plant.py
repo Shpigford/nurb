@@ -120,7 +120,6 @@ def test_nurb_refuses_nothing_in_its_own_programs(name, board):
 
 def test_an_agent_takes_a_program_with_all_it_needs(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     conn = db.connect()
     project = db.create_project(conn, "Plant", folder=True)
     write = lambda name, source="ready": mcp_server.dispatch(conn, "save_code", {"project_id": project, "name": name, "source": source}, "http://x")  # noqa: E731
