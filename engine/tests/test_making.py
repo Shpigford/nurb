@@ -456,7 +456,7 @@ def test_a_bought_thing_shut_in_a_box_is_put_in_and_never_fastens_it(root, name)
 ''', "assembly")
     plan = steps(build(root, "shut"), "Shut")
     said = [s["text"] for s in plan if s["heading"].isdigit()]
-    assert said == ["Start with the tub.", f"Put the {name} in the tub.", f"Add the cover. Fasten it with 2 screws. That holds the {name} in place."]
+    assert said == ["Start with the tub.", f"Put the {name} in the tub.", f"Screw the cover to the tub with 2 screws. That holds the {name} in place."]
     assert {row["name"]: row["count"] for row in plan[0]["needs"]["things"]} == {name: 1, "M3 × 12 mm screw": 2}
 
 

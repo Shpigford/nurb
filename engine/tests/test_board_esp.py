@@ -3,6 +3,8 @@
 import hashlib
 import pathlib
 import random
+import time
+import types
 
 import pytest
 from pretend_board import Board, fill
@@ -70,7 +72,15 @@ class Tool:
 def new(monkeypatch):
     """Today's CircuitPython for both, and nothing from the internet."""
     monkeypatch.setattr(board_tools, "fetch", lambda it, folder, what: image("esp32c3" if "esp32c3" in it["url"] else "esp32"))
-    monkeypatch.setattr(board_esp.time, "sleep", lambda s: None)
+    # Only for board_esp: `time` is everybody's, and whatever else runs would no longer wait either.
+    monkeypatch.setattr(board_esp, "time", types.SimpleNamespace(monotonic=time.monotonic, sleep=lambda s: None))
+
+
+REALLY = time.sleep
+
+
+def test_nobody_else_stops_waiting():
+    assert time.sleep is REALLY and board_esp.time.sleep(5) is None
 
 
 def go(tool, tmp_path, kind=ESP32, name="kept", **more):

@@ -254,15 +254,19 @@ final class RelayConnection implements AutoCloseable {
     }
     private void emit(Runnable callback) { try { callbacks.execute(callback); } catch (RejectedExecutionException ignored) { } }
     private boolean dispatch(Runnable work) { try { serial.execute(work); return true; } catch (RejectedExecutionException ignored) { return false; } }
+    private static final String NO_CODE = "This code has expired or was used already. Create a new one on your computer in Settings > Devices.";
     private static Ending lost(String message) { return new Ending(Ending.Kind.LOST, message, 0); }
-    private static Ending closeReason(int code) {
-        if (code == 4003 || code == 4002 || code == 1008) return new Ending(Ending.Kind.REFUSED, "This computer no longer allows this phone. Pair again from Settings > Devices.", 0);
+    static Ending closeReason(int code) {
+        if (code == 4003) return new Ending(Ending.Kind.REFUSED, NO_CODE, 0);
+        // The computer also ends a connection over one request it can't take, and the phone is still paired then.
+        if (code == 4002) return lost("The computer ended the connection. Try again.");
         if (code == 4008 || code == 1013) return new Ending(Ending.Kind.WAIT, "The relay is temporarily unavailable. Reconnecting shortly.", 60);
         return lost("The connection was interrupted. Reconnecting shortly.");
     }
     private static Ending httpReason(Response response) {
         if (response != null) {
-            if (response.code() == 403 || response.code() == 401) return new Ending(Ending.Kind.REFUSED, "This pairing code expired or the computer removed this phone. Create a new code in Settings > Devices.", 0);
+            // The relay's own 403 has no page. One with a page is from something on the way, which knows nothing of this phone.
+            if (response.code() == 403 && response.header("Content-Type") == null) return new Ending(Ending.Kind.REFUSED, NO_CODE, 0);
             if (response.code() == 429 || response.code() == 503) {
                 long delay = 60;
                 try { delay = Long.parseLong(response.header("Retry-After", "60")); } catch (NumberFormatException ignored) { }

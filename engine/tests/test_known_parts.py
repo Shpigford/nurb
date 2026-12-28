@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from nurb import Box, Pos, Rot, assembly, board_book, board_finding, circuit, color, guide, known_parts, needed, part_face, quotes, wiring_words
+from nurb import Box, Pos, Rot, assembly, board_book, board_finding, circuit, color, guide, known_parts, moving, needed, part_face, quotes, wiring_words
 from nurb.wiring_map import Map
 from nurb.electronics import back, chain, component, device, ground, known, need, pad, plug, runs, supply, true_shape, wire
 
@@ -133,6 +133,12 @@ def test_too_many_strong_ones_on_a_cable_are_said():
     assert found(together("pico", three)) == []
     assert all("pulls_too_hard" in one for one in found(together("clue", three)))
     assert all("pulls_too_hard" in one for one in found(together("pico", (*three, "lights"))))
+
+
+@pytest.fixture(autouse=True)
+def _with_what_drives(monkeypatch):
+    """What is still closed for people is held to the same."""
+    monkeypatch.setattr(moving, "OPEN", True)
 
 
 @pytest.mark.parametrize("name", sorted(known_parts.KNOWN))

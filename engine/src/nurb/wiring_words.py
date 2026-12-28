@@ -45,7 +45,7 @@ def thing(map_, called):
 def spoken(map_, called):
     """The same in the middle of a sentence. A board keeps its name: the Pico, and so the Pico expander."""
     name, first = thing(map_, called), thing(map_, called).split(" ")[0]
-    own = {word for d, device in map_.record["devices"].items() if device.get("runs") for word in thing(map_, d).split()}
+    own = {word for d, device in map_.record["devices"].items() if device.get("runs") and not thing(map_, d).endswith(" board") for word in thing(map_, d).split()}
     return name if first in own else _small(name)
 
 
@@ -176,6 +176,12 @@ def _plug_of(name):
     return f"the plug of the {name}" if name.startswith("cable ") else f"the {name}’s plug"
 
 
+def _said_by(map_, wire):
+    """The pin that a plug's place goes by: on a board with places for servos the one that code moves, since all of them have the same GND."""
+    device = map_.places[wire.head[0]].device["pins"]
+    return next((end for _, end in wire.pins if "code" in device[map_.named(*end)]), wire.head) if wire.flat else wire.head
+
+
 def title(map_, n):
     join = map_.record["joins"][n - 1]
     if n in map_.cords:
@@ -196,7 +202,7 @@ def title(map_, n):
     wires = _wires(map_, n)
     wire = wires[0]
     tail, head = _kinds(map_, wire)
-    to = printed(map_, wire.head)
+    to = printed(map_, _said_by(map_, wire))
     if wire.flat:
         return f"Push {_plug_of(spoken(map_, wire.tail[0]))} onto the pins marked {to}."
     if len(wires) > 1 and own_end(map_, wire) == "plug":
@@ -274,6 +280,8 @@ def sentence(map_, n):
     tail, head = _kinds(map_, wire)
     if wire.flat and head == "post":
         inner, outer = _edge(map_.places[wire.head[0]], wire)
+        if _said_by(map_, wire) != wire.head:  # the board's own names for them stand at its edge
+            return f"{_big(outer)} at the edge of the board, beside that name, and {inner} on the inside."
         return f"{_big(inner)} next to the number, {outer} at the edge of the board."
     first, end = _in_hand(map_, wire)
     first = first and first + " "
@@ -351,7 +359,7 @@ def captions(map_, n):
     if len(wires) > 1:  # one plug with several wires, and no one of them is meant
         return tuple(f"The {spoken(map_, d)}" for d in (wire.head[0], wire.tail[0]))
     tail, head = _kinds(map_, wire)
-    to, start = printed(map_, wire.head), printed(map_, wire.tail)
+    to, start = printed(map_, end_ := _said_by(map_, wire)), printed(map_, wire.tail)
     color = _big(wire.colors[0])
     place = map_.places[wire.head[0]]
     if head == "screw":
@@ -362,8 +370,8 @@ def captions(map_, n):
         there = _big(_into(map_, wire) or (to if re.search(r"\w", to) else f"the hole marked {to}")) + (f", on the {'blue' if board == 'navy' else board} board" if board not in ("plain", "cream", "sky", "gray", "silver") and colors.count(board) == 1 and place.face.thick < 5 else "")
     elif wire.flat:
         # Plugs stand in groups with a gap between them.
-        row = sorted(place.beside(wire.head[1]), key=lambda p: place.face.pins[p])
-        i = row.index(wire.head[1])
+        row = sorted(place.beside(end_[1]), key=lambda p: place.face.pins[p])
+        i = row.index(end_[1])
         there = f"On {to}" + (f", {ORDER[i] if i < 3 else 'last' if i == len(row) - 1 else f'number {i + 1}'} in its group" if 2 < len(row) < 9 else "") + f", {_edge(place, wire)[1]} at the edge"
     else:
         there = f"{to}{_among(map_, wire.head)}{_which_row(map_, wire.head)}"

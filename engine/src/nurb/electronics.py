@@ -13,11 +13,13 @@ import math
 import re
 from dataclasses import dataclass
 
-from . import circuit, color, going_online, making, own_words, part_face, quotes
+from . import circuit, color, going_online, making, moving, own_words, part_face, quotes
 from .assembly import _recorder
 from .scenery import glass_of_water, potted_plant
 
 __all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "left_out", "servo_arm", "potted_plant", "glass_of_water", "known", "chain", "true_shape"]
+if moving.OPEN:
+    __all__.append("bridge")
 
 SAFE = "nurb doesn't help with mains wiring or anything over 30 V. Use a finished power supply or USB charger that gives a low voltage, and describe only that side"
 LOOSE = re.compile(r"\b(18650|21700|26650|16340)\b|\b(loose|bare|single|raw)\b.*\b(li-?ion|li-?po|lithium)\b|\blithium(-ion)? cells?\b", re.I)
@@ -107,6 +109,15 @@ def switch(limit, by, at=None, *, label=None, end=None, count=None, peak=None, r
     return _pin("switch", limit=limit, by=by, at=at, label=label, end=end, count=count, peak=peak, rests_off=rests_off)
 
 
+def bridge(limit, by, other, fed, at=None, *, label=None, end=None, count=None, peak=None, rests_off=False):
+    """One of the two ends of a driver that turns a motor both ways. The pin `by` of the same thing puts it on plus, and else
+    it is on ground. `other` is the end beside it, and the motor goes between the two. `fed` names the needs of the same thing
+    that its current comes in by. `limit`, `peak` and `rests_off` are those of switch()."""
+    if not moving.OPEN:
+        raise ValueError(moving.NOT_YET)
+    return _pin("bridge", limit=limit, by=by, other=other, fed=fed, at=at, label=label, end=end, count=count, peak=peak, rests_off=rests_off)
+
+
 def pad(at=None, *, label=None, end=None, count=None):
     """Bare metal that only passes a wire on, to the pins `same` names: the plus pins of a servo board, or a cable's ends."""
     return _pin("pad", at=at, label=label, end=end, count=count)
@@ -190,9 +201,11 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs
             has(other, f"{p}'s fed")
             if pins[other]["does"] != "need":
                 raise ValueError(f"{name}: {p} is fed by {other}, so {other} has to be a need()")
-        for k in ("by", "pulls_to"):
+        for k in ("by", "pulls_to", "other"):
             if k in it:
                 has(it[k], f"{p}'s {k}")
+        if it["does"] == "bridge" and (p == it["other"] or pins[it["other"]]["does"] != "bridge" or pins[it["other"]].get("other") != p or pins[it["other"]].get("by") == it["by"]):
+            raise ValueError(f"{name}: {p} and {it['other']} are the two ends of one bridge(), so each names the other one, and each has a pin of its own in by=")
     record = {
         "name": " ".join(name.split()), "pins": {p: dict(it) for p, it in pins.items()}, "sources": [list(one) for one in sources],
         "unsure": [unsure] if isinstance(unsure, str) else list(unsure),

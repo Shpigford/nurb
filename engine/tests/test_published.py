@@ -139,7 +139,7 @@ def within(wanted, got):
         return all(key in got and within(one, got[key]) for key, one in wanted.items())
     if isinstance(wanted, list) and isinstance(got, list):
         return len(wanted) == len(got) and all(map(within, wanted, got))
-    return wanted == got
+    return wanted == got or wanted == "https://" and str(got).startswith(wanted)
 
 
 @pytest.mark.parametrize("race", RACES, ids=[race["race"] for race in RACES])
@@ -166,6 +166,8 @@ def test_who_wins(race):
             assert status == step["answer"] and within(step.get("has", {}), got), (n, step, status, got)
             if "keep" in step:
                 names[step["keep"]] = got["id"]
+            if "keep_picture" in step:
+                names[step["keep_picture"]] = got["picture"]
             if "without" in step:
                 assert step["without"] not in [one["path"] for one in got["list"]["files"]]
         elif "upload" in step:
@@ -174,6 +176,9 @@ def test_who_wins(race):
         elif "photo" in step:
             entry = next(one for one in json.loads(project(step["of"])[0])["files"] if one["path"] == step["photo"])
             assert site.ask(step["by"], f"PUT /builds/{step['to']}/files/{entry['sha256']}", (FIXTURES / step["of"] / step["photo"]).read_bytes())[0] == 200
+        elif "my_picture" in step:
+            status, got = site.ask(step["by"], "PUT /me/picture", (FIXTURES / step["of"] / step["my_picture"]).read_bytes())
+            assert status == step["answer"] and within(step["has"], got), (n, step, status, got)
         elif "file" in step and "by" in step:
             entry = next(one for one in json.loads(project(step["of"])[0])["files"] if one["path"] == step["file"])
             assert site.ask(step["by"], f"GET /files/{step['from']}/{entry['sha256']}")[0] == step["answer"], (n, step)
@@ -183,6 +188,8 @@ def test_who_wins(race):
             site.look(step["project"], step["version"], step["came_to"], step.get("reason"), step.get("look"))
         elif step["site"] == "look at build":
             site.look_at_build(step["build"], step["edit"], step["came_to"], step.get("reason"), step.get("look"))
+        elif step["site"] == "look at picture":
+            site.look_at_picture(step["person"], step["sent"], step["came_to"], step.get("reason"))
         elif step["site"] == "back":
             site.stop(step["person"], "fine")
         elif step["site"] == "desk":
@@ -316,3 +323,12 @@ def test_what_the_engine_makes_as_a_plan_is_taken():
         plan = published_plan.check(files["plan.json"])
         assert has <= set(plan) and "buy" not in plan and published_plan.files(plan) == {path for path in files if path.startswith("steps/")}
         assert published.read(raw).said["buy"] or name == "hook"
+
+
+def test_what_is_shown_as_a_note_is_what_stays_at_home():
+    source = 'from nurb import *\n\n\n@part\ndef a(width=1.0):\n    """width: from side to side"""\n    # one\n    # two\n\n    # three\n    return Box(width, 1, 1)  # four\n'
+    assert published._taken(source) == ["# one\n# two", "# three", "# four"]
+    assert published._taken(source.replace('"""width', '"""For Anna.\n\n    width')) == ["For Anna.", "# one\n# two", "# three", "# four"]
+    for path in (pathlib.Path(__file__).resolve().parents[1] / "src/nurb/starter_parts").glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        assert bool(published._taken(text)) >= (published.quiet(text).count("#") < text.count("#")), path

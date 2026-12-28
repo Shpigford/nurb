@@ -9,6 +9,8 @@ export function identifyPlatform(value: string): DesktopPlatform {
 
 export const desktopPlatform = identifyPlatform(typeof navigator === "undefined" ? "" : navigator.platform);
 export const isMac = desktopPlatform === "macos";
+/** macOS lays its three window buttons over the left end of the header, and puts them away in full screen. */
+export const roomForWindowButtons = (platform: DesktopPlatform, fullScreen: boolean) => platform === "macos" && !fullScreen;
 /** Where release.sh publishes an update feed entry. On Linux only the AppImage
  * uses it; platform_info says which one is running. */
 export const updates = isMac || desktopPlatform === "windows" || desktopPlatform === "linux";

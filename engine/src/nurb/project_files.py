@@ -523,6 +523,8 @@ def _cutter_files(design, add, lose):
 
 def on_the_bed(design):
     """[(its name, the solid, how it prints)] for every different piece, in the words of a page about all of them."""
+    from .project_pages import whole_grams
+
     made, out = design.prints(), []
     pieces, called_ = made["pieces"], prints_called(made["pieces"], {**design.names, design.part["name"]: design.title})
     for solid in made["solids"]:
@@ -530,7 +532,7 @@ def on_the_bed(design):
         piece, pauses = pieces[i], sorted({at for plate in made["plates"] if i in plate["pieces"] for at in plate["pauses"]})
         name = called_[piece["make"], piece["name"]]["label"] if "make" in piece else piece["piece"] or f"Piece {i + 1}"
         out.append((name, solid, " ".join([
-            f"{(piece['material'] or 'pla').upper()}, roughly {max(1, round(piece['grams'])):g} g{' each' if solid['count'] > 1 else ''}.", "Turn on supports." if piece["supports"] else "No supports.",
+            f"{(piece['material'] or 'pla').upper()}, roughly {whole_grams(piece['grams'])} g{' each' if solid['count'] > 1 else ''}.", "Turn on supports." if piece["supports"] else "No supports.",
             *([f"Some plates pause at {_and([f'{at:g} mm' for at in pauses])}, to put in the hardware."] if pauses else []),
         ])))
     return out

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import numpy as np
 import trimesh
 
-from . import making, progress, sdf, text
+from . import making, progress, reading, sdf, text
 
 
 class BuildError(Exception):
@@ -467,6 +467,7 @@ def _build(path, overrides, draft):
     from .inplace import JOINTS
 
     token = text.DRAWN.set([])
+    writing = reading.WRITTEN.set([])
     drafting = DRAFT.set(draft)
     hinged = JOINTS.set([])
     try:
@@ -491,6 +492,8 @@ def _build(path, overrides, draft):
                 found = text.recovered(shape)
                 if found is not None:
                     shape._nurb_text = found
+        if shape is not None and not hasattr(shape, "_nurb_scene"):
+            reading.settle(shape)
     except Exception as exc:
         # A refused or broken build still needs to describe the attempted values: they
         # are the controls the parameter panel offers to get back to a part that builds.
@@ -498,6 +501,7 @@ def _build(path, overrides, draft):
         raise
     finally:
         text.DRAWN.reset(token)
+        reading.WRITTEN.reset(writing)
         DRAFT.reset(drafting)
         JOINTS.reset(hinged)
     steps = STEPPED.get()

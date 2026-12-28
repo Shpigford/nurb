@@ -138,7 +138,7 @@ export default function StageTools({
     measure: () => !measured.text ? say("Click a hole, an edge or a face") : (
       <>
         <span role="status" className="text-label min-w-0 truncate font-normal text-ink">{measured.text}</span>
-        {measured.half ? <span className="text-label font-normal text-ink-soft max-[1360px]:hidden">Click another to get the gap</span> : null}
+        {measured.half ? <span className="text-label font-normal text-ink-soft @max-[940px]:hidden">Click another to get the gap</span> : null}
         <Button size="sm" className="h-8 text-ink" onClick={onMeasureAgain}>Start over</Button>
       </>
     ),
@@ -152,7 +152,8 @@ export default function StageTools({
             options={[{ value: "x", label: "X" }, { value: "y", label: "Y" }, { value: "z", label: "Z" }]}
           />
         </span>
-        <Slider label="Section position" value={section.t} onChange={(t) => setSection({ ...section, t })} />
+        {/* In the smallest window there is no room for it. The number and the handle on the part do the same. */}
+        <span className="contents @max-[800px]:hidden"><Slider label="Section position" value={section.t} onChange={(t) => setSection({ ...section, t })} /></span>
         {size ? <CutPosition section={section} setSection={setSection} size={size["xyz".indexOf(section.axis)]} /> : null}
         <Button size="sm" className="h-8 text-ink" title="Show the other half" onClick={() => setSection({ ...section, flip: !section.flip })}>Flip</Button>
       </>
@@ -164,7 +165,8 @@ export default function StageTools({
   }
 
   return (
-    <div ref={ref} className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex">
+    <div className="@container pointer-events-none absolute inset-x-0 bottom-0 z-10">
+      <div ref={ref} className="flex">
       {/* In the middle, until that would run into the view cube. */}
       <span className="min-w-24 flex-1" />
       <div
@@ -172,7 +174,7 @@ export default function StageTools({
         role="group"
         aria-label={shown ? shown.title : on ? on.label : "Part tools"}
         onKeyDown={onKeyDown}
-        className={`panel pointer-events-auto flex min-h-14 max-w-full min-w-0 items-center ${shown ? "gap-3 pr-[11px] pl-4" : on ? "gap-3.5 pr-[11px] pl-4" : "p-1"} ${tool === "section" && !shown ? "max-[1360px]:gap-2" : ""}`}
+        className={`panel pointer-events-auto flex min-h-14 max-w-full min-w-0 items-center ${shown ? "gap-3 pr-[11px] pl-4" : on ? "gap-3.5 pr-[11px] pl-4" : "p-1"} ${tool === "section" && !shown ? "@max-[940px]:gap-2" : ""}`}
       >
         {shown ? (
           <>
@@ -185,8 +187,8 @@ export default function StageTools({
           </>
         ) : on ? (
           <>
-            <Icon name={on.icon} className="size-4! text-ink" />
-            {on.tool === "move" ? null : <span className={`text-label shrink-0 font-semibold text-ink ${on.tool === "section" ? "max-[1360px]:sr-only" : ""}`}>{on.tool === "section" ? "Section cut" : on.label}</span>}
+            <Icon name={on.icon} className={`size-4! text-ink ${on.tool === "section" ? "@max-[800px]:hidden" : ""}`} />
+            {on.tool === "move" ? null : <span className={`text-label shrink-0 font-semibold text-ink ${on.tool === "section" ? "@max-[940px]:sr-only" : ""}`}>{on.tool === "section" ? "Section cut" : on.label}</span>}
             {controls[on.tool]()}
             {onMeasuring && (on.tool === "section" || on.tool === "apart" || on.tool === "move") ? (
               <button
@@ -201,7 +203,7 @@ export default function StageTools({
                 <Icon name="ruler" />
               </button>
             ) : null}
-            <Button variant="ink" className={`${tool === "section" ? "max-[1360px]:ml-0" : ""} ml-3.5 h-8 shrink-0 px-3.5`} title="Put the part back and show the tools (Esc)" onClick={() => pick(null)}>
+            <Button variant="ink" className={`${tool === "section" ? "@max-[940px]:ml-0" : ""} ml-3.5 h-8 shrink-0 px-3.5`} title="Put the part back and show the tools (Esc)" onClick={() => pick(null)}>
               Done
             </Button>
           </>
@@ -254,6 +256,7 @@ export default function StageTools({
       </div>
       {/* The print card stands in the corner beside the bar. */}
       <span className="min-w-[var(--card,260px)] flex-1" />
+      </div>
     </div>
   )
 }

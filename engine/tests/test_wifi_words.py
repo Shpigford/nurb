@@ -62,7 +62,7 @@ def test_what_is_promised_is_only_for_ones_own_program():
     theirs = said(SCREENS["stranger"])
     assert "Somebody else wrote its program." in theirs and "to nurb.app and api.open-meteo.com" in theirs and "only goes" not in theirs and "stays on" not in theirs
     for screen in ("ask", "stranger"):
-        assert len(SCREENS[screen]["after"]) == (3 if screen == "stranger" else 2) and "programs here could read it" in said(SCREENS[screen])
+        assert len(SCREENS[screen]["after"]) == (3 if screen == "stranger" else 2) and "Unplug the alarm when you’re done, so no other program here can read it." in said(SCREENS[screen])
 
 
 def test_the_board_is_shown_as_it_looks():
