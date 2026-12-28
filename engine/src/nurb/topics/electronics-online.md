@@ -19,14 +19,14 @@ while True:
     if temp is not None:
         online.fine()                                # the sensor gives sensible values
     if state == "too_warm":
-        online.tell(state)                           # as long as it is so. The phone hears it once an hour at most
+        online.tell("too_warm")                      # as long as it is so. The phone hears it once an hour at most
     online.step()                                    # once in each round, and never while something moves
     time.sleep(10)
 ```
 
 - **`online.get("https://api.open-meteo.com/v1/forecast?...", every=1800)`** gives json or text, or None while there is none. Ask in each round: it fetches only every so many seconds and gives the last answer in between. Always say in the program what happens with None.
 - **Name every address** in the design: `runs(board, "lamp", talks_to=("api.open-meteo.com",))`. In the program an address is written out up to the first `/` after it. What changes comes after that.
-- **Where something moves or gets hot,** a pump, a motor, a servo, a heater, the program fetches nothing. It can only send: `talks_to=("relay.nurb.app",)`. Nothing from outside may start a motor.
+- **Where something moves or gets hot,** a pump, a motor, a servo, a heater, the program fetches nothing. It can only send a message, as below. Nothing from outside may start a motor.
 - **The thing does its work without the internet.** A freezer alarm still beeps, a plant still drinks. Never wait for a network.
 - `step()` and `get()` can take half a minute when the internet is bad. Turn every motor off before, and never call them while a button has to answer at once. The piece looks after the watchdog on the way.
 - It keeps four addresses of `get()`. Call `fine()` at least every ten minutes: what was fine longer ago doesn't count.
@@ -34,7 +34,16 @@ while True:
 
 ### A message on the phone
 
-`talks_to=("relay.nurb.app",)`, `online.tell(state)`, and a sentence for that state in `says=`: "The freezer is warm." The phone shows that sentence and nothing else, so it can't carry a number. The first 20 states of `says=` count. The person says yes on their phone, and nurb asks them for it.
+The design says what the thing is called and every sentence it can send, up to 20:
+
+```python
+runs(pico, "freezer", called="the freezer alarm", tells={"too_warm": "The freezer is getting warm."})
+```
+
+- The program sends one with `online.tell("too_warm")`, its state written out. One the design has no sentence for is refused.
+- The phone shows that sentence and nothing else, so it can't carry a number. `says=` is what the page shows, and those sentences go to no phone.
+- `called` begins with "the", because the phone also says "Nothing was heard from the freezer alarm".
+- The person says yes to these sentences on their phone, and nurb asks them for it. When one changes, they are asked again. So write only what they would want to be called for.
 
 When nothing was heard from it for three hours, the phone says that too. So call `online.fine()` only when the sensors are really fine: a thing with a broken sensor must fall silent.
 

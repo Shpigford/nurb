@@ -2076,6 +2076,9 @@ def show_things_needed(conn, args, base_url):
     })
 
 
+_refused = {}  # (project, name) -> what was sent of a thing that isn't right yet, so nobody writes all of it twice
+
+
 def save_component(conn, args, base_url):
     from .holes import hardware_name
 
@@ -2086,17 +2089,24 @@ def save_component(conn, args, base_url):
     except Refused:  # it is about no design in particular
         row = None
     # What they answered comes with a second call, which only says what is new.
-    given = {**{key: value for key, value in learned.last(conn, project["id"], name).items() if key not in ("open", "unread", "hardware")}, **args, "name": name}
-    if "pins" not in given or "sources" not in given:
-        raise Refused(f"The first time, {name} needs its pins and its sources: read_guide(topic=\"electronics-new\").")
+    was = " ".join(args.get("was", name).split())
+    before = _refused.get((project["id"], name.lower())) or {key: value for key, value in learned.last(conn, project["id"], was).items() if key not in ("open", "unread", "hardware")}
+    given = {**before, **args, "name": name, "pins": {pin: it for pin, it in {**before.get("pins", {}), **args.get("pins", {})}.items() if it}}
+    if "sources" not in given:
+        raise Refused(f"The first time, {name} needs its sources: read_guide(topic=\"electronics-new\").")
     try:
         with engine_run.store_released():  # it may wait for the pages
             record, closed = learned.checked(given)
     except learned.Refused as refused:
-        raise Refused(str(refused)) from None
+        _refused.clear()  # one at a time is enough
+        _refused[project["id"], name.lower()] = given
+        raise Refused(f"{refused}\nnurb has kept the rest, so send only the name and what changes.") from None
+    _refused.clear()
     record["kind"], record["theirs"] = given.get("kind", "other"), bool(given.get("theirs"))
     known = None
     if not record["open"]:
+        if was != name:
+            learned.drop(was)
         if record["theirs"]:
             for kind in (record["kind"], "electronics"):  # that list takes a name without a number only for the second
                 item = {"kind": kind, "size": name.replace(",", "")}
@@ -2110,13 +2120,13 @@ def save_component(conn, args, base_url):
         known = learned.keep(record)
     _record(conn, project["id"], learned.TOOL, args.get("note"), f"knows {name} now" if known else f"looked up {name}", {"learned": record, **({"for_part": row["id"]} if row else {})})
     wrong = part_face.of({"name": name, "pins": {}, "face": record["face"]}).wrong if "face" in record else []
-    more = {**({"faces_to_fix": wrong} if wrong else {}), **({"not_opened": closed, "about_these": "nurb couldn't open these pages, so nobody has checked their numbers. When the maker has another page with the same number, like the data sheet, take that one and send it again."} if closed else {})}
+    more = {**({"faces_to_fix": wrong} if wrong else {}), **({} if "face" in record else {"no_face": "The stage has only a block with its name. Send a face too, with what you know of its looks: read_guide(topic=\"part-faces\")."}), **({"not_opened": closed, "about_these": "nurb couldn't open these pages, so nobody has checked their numbers. When the maker has another page with the same number, like the data sheet, take that one and send it again."} if closed else {})}
     if row and row["current_revision_id"] is None:
         sketch.drop(row["id"])
         db.changed("sketch", row["id"], project["id"])
     if not known:
         return _ok({"saved": False, "asks": [one["what"] for one in record["open"]], **more, "next": "Ask them exactly these things now, in one message and in plain words, and end your turn. Then call save_component again with the same name, only what they told you, and what is still open."})
-    return _ok({"saved": known, "source": learned.source(record), **more, "next": f"nurb knows it from now on, in every project: read_guide(topic=\"electronics-parts/{known}\") has it. Copy `source` into parts_used.py as it is when a design takes it."})
+    return _ok({"saved": known, **({"source": learned.source(record)} if record["pins"] else {"no_pins": learned.NO_PINS}), **more, "next": f"nurb knows it from now on, in every project: read_guide(topic=\"electronics-parts/{known}\") has it." + (" Copy `source` into parts_used.py as it is when a design takes it." if record["pins"] else "") + " It is on the stage, so show_things_needed waits until they say what they want to make."})
 
 
 def _measurement(row):
@@ -3274,7 +3284,7 @@ def _code_answer(conn, project_id, name, **said):
         for program in told["programs"]
         if program["code"] in code and name in programs.group(program["code"], code)
     ]
-    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind, program.get("talks_to", ()), program.get("moves", False))] or programs.check(name, code)
+    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind, program.get("talks_to", ()), program.get("moves", False), program.get("tells"))] or programs.check(name, code)
     return _ok({
         **said,
         "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program, _ in boards],

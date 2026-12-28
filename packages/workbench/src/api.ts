@@ -169,6 +169,8 @@ export interface Part {
   sketch?: Sketch | null
   /** What an electronics project takes, until there is a shape. */
   needed?: WhatItTakes
+  /** A thing nurb had never heard of, looked up for them, until there is a shape. Older engines send none. */
+  looked_up?: WhatIsKnown
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
   default_slice?: SliceResult | null
   labels?: PartLabel[]
@@ -519,6 +521,16 @@ export interface WhatItTakes {
   /** What it costs together, and that a computer is needed once. Older engines send none. */
   words?: string[]
   groups: { title: string; things: { name: string; note: string; url: string; width: number; height: number }[] }[]
+}
+
+/** What an agent found out about a board, sensor or motor. What nobody knows yet is in `open`, with a "?" as its value. */
+export interface WhatIsKnown {
+  title: string
+  under?: string
+  rows: { what: string; value: string; note?: string }[]
+  open_title: string
+  open: { what: string; value: string; note?: string }[]
+  picture: { url: string; width: number; height: number; says: string }
 }
 
 export function absolute(url: string): string {

@@ -10,7 +10,7 @@ from test_board_copy import CODE, NEXT, ONE, TWO, go, on, pull
 from test_board_serial import bare
 from test_board_serial import go as over_the_line
 
-from nurb import board_copy, board_wifi, private_line
+from nurb import board_copy, board_wifi, going_online, private_line
 from nurb.board_copy import KEEP, NOTHING, PRIVATE, PRIVATE_PART
 from nurb.board_drive import Drive
 from nurb.board_finding import Trouble
@@ -233,12 +233,15 @@ def test_a_thing_with_messages_is_online_once_nurb_knows_it(held):
     assert words == {"WIFI_NAME": "Home", "WIFI_PASSWORD": "right horse", "THING_KEY": thing.key, "THING_ROOM": thing.room}
 
 
+WARM = going_online.sentences("the freezer alarm", {"too_warm": "The freezer is getting warm."})
+
+
 def test_new_sentences_reach_a_board_whose_password_stays(tmp_path):
     board = Board(fill(tmp_path / "d"))
-    go(board, tmp_path, {**CODE, **board_wifi.sentences("0" * 32)}, private=HOME)
-    go(board, tmp_path, {**CODE, **board_wifi.sentences("f" * 32)}, backup="second", private=KEEP)
+    go(board, tmp_path, {**CODE, **board_wifi.sentences("0" * 32, WARM)}, private=HOME)
+    go(board, tmp_path, {**CODE, **board_wifi.sentences("f" * 32, WARM)}, backup="second", private=KEEP)
     files = on(board)
-    assert files[PRIVATE] == HOME and [files[n] for n in files if n.endswith("nurb_list.py")] == [b'LIST = "' + b"f" * 32 + b'"\n']
+    assert files[PRIVATE] == HOME and [files[n] for n in files if n.endswith("nurb_list.py")] == [going_online.list_py("f" * 32, WARM).encode()]
     for wrong in ("", "x" * 32, "0" * 33, '0" + open("x")'):
         with pytest.raises(ValueError):
-            board_wifi.sentences(wrong)
+            board_wifi.sentences(wrong, WARM)

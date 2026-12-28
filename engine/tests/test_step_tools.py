@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import re
 import time
 
 import pytest
@@ -29,7 +30,7 @@ def test_a_screw_names_its_tool(name, tools):
     spelled = step_tools.spelled(name)
     assert step_tools.of([spelled], printed={spelled}) == tools and step_tools.spelled(spelled) == spelled
     if tools and "nut" not in name and "comes with" not in name:
-        assert ("hex" in spelled) == ("hex key" in tools[0]) and ("Phillips" in spelled) == ("Phillips" in tools[0]), "the screw and its tool say the same"
+        assert (re.search("hex|socket", spelled) is not None) == ("hex key" in tools[0]) and ("Phillips" in spelled) == ("Phillips" in tools[0]), "the screw and its tool say the same"
 
 
 def test_a_screw_into_wood_takes_a_drill_and_the_bit():

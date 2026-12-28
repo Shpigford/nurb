@@ -345,14 +345,14 @@ def _lets_go(tree):
     return min([line for pin, does, line in calls if does == "switch_to_input" and pin in out] + [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "OPEN_DRAIN"], default=None)
 
 
-def check(name, code, signals=None, board=None, talks_to=(), moves=False):
+def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=None):
     """What is wrong with a program, by its text alone: no shape is built and nothing runs. It finds mistakes, and is
     no wall against somebody who hides something: that wall is the person's yes (see consent.py).
 
     `code` is {name: source}, all of the project's. `signals` is {signal: pin} as the wires of the board it
     runs on say it, and None while no design runs it on one: then there is nothing to hold it against. `board` is
     the kind of that board, as `runs` says it: boards differ in what their watchdog can do. `talks_to` are the addresses the
-    design names, and `moves` whether anything in it moves or gets hot (circuit.net)."""
+    design names, `tells` the sentences it has for a phone, and `moves` whether anything in it moves or gets hot (circuit.net)."""
     from . import board_book, board_drivers, going_online
     from .board_finding import called
 
@@ -363,7 +363,7 @@ def check(name, code, signals=None, board=None, talks_to=(), moves=False):
     def say(severity, rule, plain):
         found.append({"rule": rule, "severity": severity, "plain": plain, "where": []})
 
-    whole = True
+    whole, trees = True, []
     for one in group(name, code):
         if others := twins(one, code):
             say("fail", "two_versions", f"Two computers wrote a program called {one}, so it goes on no board until the person says which one counts. The other is called {others[0]} for now.")
@@ -396,8 +396,9 @@ def check(name, code, signals=None, board=None, talks_to=(), moves=False):
             say("fail", "no_wifi", f"{one}.py asks for Wi-Fi. {NO_WIFI}.")
         elif going_online.OPEN and not piece:
             network = brings & (NETWORK | {"ssl", "mdns"}) or ({"os.getenv"} if _asks_for_wifi(tree, set()) else set())
-            for rule, plain in going_online.check(one, tree, brings, network, talks_to, moves):
+            for rule, plain in going_online.check(one, tree, brings, network, talks_to, moves, tells):
                 say("fail", rule, plain)
+            trees.append(tree)
         if piece and "wifi" in absent:
             say("fail", "no_radio", f"A {called(board)} has no Wi-Fi. Take a board that has it, like a Pico W.")
         if brings & {"storage", "supervisor"}:
@@ -417,6 +418,8 @@ def check(name, code, signals=None, board=None, talks_to=(), moves=False):
             n.attr for n in ast.walk(tree)
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "board" and re.fullmatch(r"(P|D|A|GP|IO)\d+", n.attr)
         }
+    for rule, plain in going_online.unsaid(trees, tells) if tells and trees and whole else ():
+        say("warn", rule, plain)
     if signals is None:
         return found
     pins = {signal.upper(): pin for signal, pin in signals.items()}
