@@ -2,7 +2,7 @@
 
 **Describe it. Make it with the tools you have.**
 
-Say what you want to make. nurb and your AI design it for the tools you own, then give you the cut list, the files and the steps. Free, for Mac, Windows and Linux.
+nurb is a free app for Mac, Windows and Linux. Say what you want to make, and nurb designs it with an AI like ChatGPT or Claude, for the tools you own. You get the cut list, the files and the steps. It works with a free ChatGPT account.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/readme/lamp-apart-dark.webp">
@@ -12,6 +12,8 @@ Say what you want to make. nurb and your AI design it for the tools you own, the
 **[Download for Mac](https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg)** ([Intel Mac, 2020 or older](https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg)) · **[Windows](https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe)** (beta) · **[Linux](https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage)** (beta) · [iPhone and iPad](https://apps.apple.com/app/id6842592369)
 
 ## Made with nurb
+
+Each one started with a sentence like these.
 
 <table>
   <tr valign="top">
@@ -33,16 +35,16 @@ Say what you want to make. nurb and your AI design it for the tools you own, the
   </tr>
 </table>
 
-## Things that do something
+## Electronics
 
-Say what it should do. nurb and your AI pick the parts, design the case, draw every wire and write the code. You put it together, and there’s nothing to solder. [See how the basil waters itself](https://nurb.app/electronics).
+nurb designs small gadgets too. It lists the parts to buy, designs the case for your 3D printer, shows you where every wire goes and writes the code. You don’t have to solder or program anything. [See how it works](https://nurb.app/electronics).
 
 <table>
   <tr valign="top">
     <td width="33%">
       <img src=".github/readme/basil.webp" width="260" alt="A basil in a green pot, a glass of water, and a yellow box with a smile"><br>
       <b>“I want my basil to water itself.”</b><br>
-      <sub>3D printer, about $24 in parts</sub>
+      <sub>Waters the plant when the soil is dry</sub>
     </td>
     <td width="33%">
       <img src=".github/readme/desk-buddy.webp" width="260" alt="A small yellow box with a face and a red flag"><br>
@@ -52,7 +54,7 @@ Say what it should do. nurb and your AI pick the parts, design the case, draw ev
     <td width="33%">
       <img src=".github/readme/bark-counter.webp" width="260" alt="A brown box in the shape of a dog, with a small screen"><br>
       <b>“The neighbors say my dog barks all day. I don’t believe them.”</b><br>
-      <sub>Counts, and shows you in the evening</sub>
+      <sub>Counts how often the dog barks</sub>
     </td>
   </tr>
 </table>
@@ -60,7 +62,7 @@ Say what it should do. nurb and your AI pick the parts, design the case, draw ev
 ## How it works
 
 1. **Say it.** Type it, or add a photo, a PDF or a 3D scan. When a size matters and you haven’t given it, your AI asks.
-2. **Change it.** Point at a spot and say what’s wrong, or type the size yourself. Every version is kept.
+2. **Change it.** Point at a spot and say what should be different, or type the size yourself. nurb keeps every version.
 3. **Make it.** nurb checks the design, then lays out the cuts, the sheets and the print beds.
 4. **Put it together.** Follow the steps on screen or as a PDF. Then stand back and look at it.
 
@@ -81,7 +83,7 @@ Tick what you own, and nurb designs for that. One tool is enough.
 
 ## Your AI
 
-nurb works with ChatGPT, Claude, Antigravity, Cursor and Grok, on the account you already have. A free ChatGPT account is enough to start.
+nurb works with ChatGPT, Claude, Antigravity, Cursor and Grok, on the account you already have. A free ChatGPT account works. It has a limit, so if you design a lot, you may want a paid plan.
 
 ## Platforms
 
@@ -96,7 +98,7 @@ nurb works with ChatGPT, Claude, Antigravity, Cursor and Grok, on the account yo
 
 Your parts stay on your computer, and there’s no nurb account. The AI you pick runs in the cloud, so designing needs an internet connection.
 
-Your AI writes each part as a small program, and building the part runs it on your computer. On a Mac, it can open only its own project, nurb itself, and your computer’s fonts and system files. It can’t use the internet, change your files or start other programs. On Windows and Linux nothing is blocked yet, so it can do anything you can, and what it reads can reach your AI. A part someone shares with you asks before it builds the first time. Only open parts from people you trust.
+The AI writes each design as a small program, and nurb runs that program on your computer to draw the design. On a Mac, such a program can open only its own project, nurb itself, and your computer’s fonts and system files. It can’t use the internet, change your files or start other programs. On Windows and Linux nothing is blocked yet, so it can do anything you can on your computer, and what it reads can reach the AI. When somebody shares a design with you, nurb asks you before it runs it for the first time. Only open designs from people you trust.
 
 ## More
 
