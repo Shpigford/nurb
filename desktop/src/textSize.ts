@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 
 // The whole window scales, chat, library and parameter panel alike. The 3D view
@@ -31,6 +32,7 @@ const MIN_HEIGHT = 640;
 async function apply() {
   const size = readTextSize();
   await getCurrentWebview().setZoom(size);
+  await invoke("private_zoom", { zoom: size });
   const monitor = await currentMonitor();
   const screen = monitor?.size.toLogical(monitor.scaleFactor);
   await getCurrentWindow().setMinSize(

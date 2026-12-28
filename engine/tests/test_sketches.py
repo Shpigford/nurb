@@ -280,13 +280,16 @@ def test_it_is_not_published_yet(monkeypatch):
 # ---------------------------------------------------------------- the guide
 
 
-def test_the_guide_says_first_what_it_cannot_do():
+def test_the_guide_says_first_what_it_cannot_do(monkeypatch):
     text = guide.topic_text("electronics-arduino")
     assert text.index("What an Uno and a Nano can't do") < text.index("The program") and len(text) < 9000
     assert "electronics-arduino" in guide.topic_text("electronics-start") and 'known("uno")' in guide.topic_text("electronics-parts/arduino uno")
     from nurb import going_online
 
-    assert not going_online.OPEN, "then a Pico W does get online, and electronics-arduino and electronics-start have to say so"
+    monkeypatch.setattr(going_online, "OPEN", False)
+    assert "nurb can't put that online yet" in guide.topic_text("electronics-arduino")
+    monkeypatch.setattr(going_online, "OPEN", True)
+    assert "A Pico W does." in (text := guide.topic_text("electronics-arduino")) and "online yet" not in text
 
 
 def test_the_guides_program_is_one_arduinos_tools_build(tmp_path):

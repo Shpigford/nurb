@@ -374,14 +374,14 @@ def _lets_go(tree):
 TWO_VERSIONS = "Two computers wrote a program called {}, so it goes on no board until the person says which one counts. The other is called {} for now."
 
 
-def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=None, motors=()):
+def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=None, asks=None, motors=()):
     """What is wrong with a program, by its text alone: no shape is built and nothing runs. It finds mistakes, and is
     no wall against somebody who hides something: that wall is the person's yes (see consent.py).
 
     `code` is {name: source}, all of the project's. `signals` is {signal: pin} as the wires of the board it
     runs on say it, and None while no design runs it on one: then there is nothing to hold it against. `board` is
     the kind of that board, as `runs` says it: boards differ in what their watchdog can do. `talks_to` are the addresses the
-    design names, `tells` the sentences it has for a phone, `moves` whether anything in it moves or gets hot, and `motors` the signals that switch a motor (circuit.net)."""
+    design names, `tells` the sentences it has for a phone, `asks` its questions for private words, `moves` whether anything in it moves or gets hot, and `motors` the signals that switch a motor (circuit.net)."""
     from . import board_book, board_drivers, going_online, sketches
     from .board_finding import called
 
@@ -436,7 +436,7 @@ def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=
             say("fail", "no_wifi", f"{one}.py asks for Wi-Fi. {NO_WIFI}.")
         elif going_online.OPEN and not piece:
             network = brings & (NETWORK | {"ssl", "mdns"}) or ({"os.getenv"} if _asks_for_wifi(tree, set()) else set())
-            for rule, plain in going_online.check(one, tree, brings, network, talks_to, moves, tells):
+            for rule, plain in going_online.check(one, tree, brings, network, talks_to, moves, tells, asks):
                 say("fail", rule, plain)
             trees.append(tree)
         if piece and "wifi" in absent:

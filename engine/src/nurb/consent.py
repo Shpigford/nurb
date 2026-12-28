@@ -67,11 +67,11 @@ def from_here(conn, project_id):
     given = set(_given())
     sources = lambda: {row["name"]: row["source"] for row in db.programs_of(conn, project_id)}  # noqa: E731
     before = {n: source for n, source in sources().items() if _file_mark(project_id, n, source) in given} if given else {}
-    wired = bool(given) and _design_mark(conn, project_id) in given
+    wires = bool(given) and _design_mark(conn, project_id) in given
     yield
     after = sources() if before else {}
     marks = [_file_mark(project_id, n, after[n]) for n, source in before.items() if after.get(n) not in (None, source)]
-    _add([*marks, *([_design_mark(conn, project_id)] if wired else [])])
+    _add([*marks, *([_design_mark(conn, project_id)] if wires else [])])
 
 
 def _made_with():

@@ -121,6 +121,14 @@ def _split_sections(text):
     return sections
 
 
+def _now(text):
+    """A page as nurb is today. A line that begins with [open] counts once boards may go online, and one with [closed] until then."""
+    from . import going_online
+
+    mine, other = ("[open]", "[closed]") if going_online.OPEN else ("[closed]", "[open]")
+    return "".join(line.removeprefix(mine) for line in text.splitlines(keepends=True) if not line.startswith(other))
+
+
 def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
     from . import board_arduino, going_online
@@ -131,7 +139,7 @@ def _heads():
             continue  # what nurb refuses isn't taught
         if path.stem == "electronics-arduino" and not board_arduino.OPEN:
             continue
-        head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
+        head, _, body = _now(path.read_text(encoding="utf-8")).partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (fields, body.strip())
     return found

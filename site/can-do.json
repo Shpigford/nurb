@@ -5,7 +5,7 @@
     { "id": "words", "name": "Words and pictures", "line": "A name, a logo or a code on anything." },
     { "id": "real", "name": "Starting from something real", "line": "A photo, a measurement, a scan or a file you downloaded." },
     { "id": "print", "name": "Getting it printed", "line": "Parts that come off the bed working the first time." },
-    { "id": "act", "name": "Electronics", "line": "Gadgets that notice something and then do something. Nothing to solder." },
+    { "id": "act", "name": "Electronics", "line": "Gadgets that notice something and then do something." },
     { "id": "make", "name": "Made with your other tools", "line": "Plans and files for a saw, a laser, a Cricut or a CNC router, each checked against your design." },
     { "id": "share", "name": "Sets and sharing", "line": "Parts that belong together, and getting them to other people." }
   ],
