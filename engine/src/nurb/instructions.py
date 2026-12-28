@@ -1368,6 +1368,9 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
     standing = [] if later else [m for i in place for m in meshes_of[i]]
     there, shut, loose = [] if later else list(place), set(), {}
     for n, step in enumerate(steps):
+        if "page" in step:  # nothing is put anywhere, only something done to what stands there
+            plan.append({**step["page"], "pictures": step["page"].get("pictures") or [(_scene(standing), corner, "")]})
+            continue
         ids, first = step["ids"], not there or "apart" in step
         if "apart" in step:
             aside[step["apart"]], standing = standing, []

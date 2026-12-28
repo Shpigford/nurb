@@ -1063,3 +1063,45 @@ def test_a_bowl_goes_into_its_cradle_and_the_box_never_hangs_on_it():
     made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     said = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Noon feeder", lambda n: n.replace("_", " "), hardware=[], wired=wiring_steps.of(made))]
     assert "Put your steel bowl into the cradle." in said and not any("Hang" in s for s in said), said
+
+
+def test_what_a_servo_turns_goes_on_its_arm_with_the_servo_in_its_place():
+    found = built(HERE / "wired" / "bowl", "noon_feeder")
+    made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    assert made["devices"]["servo"]["arm"] == {"at": 145, "to": 25, "kind": "two sides", "over": True, "piece": made["devices"]["servo"]["arm"]["piece"]}
+    steps = instructions.assembly_plan(found["glb_bytes"], "Noon feeder", lambda n: n.replace("_", " "), hardware=[], wired=wiring_steps.of(made))
+    said = [s["text"] for s in steps]
+    at = said.index("Turn the servo to its starting position.")
+    assert said[at:at + 5] == [
+        "Turn the servo to its starting position.", "Lay the swing lid over the shaft of the servo.", "Press the arm with two sides onto the shaft.",
+        "Fasten the arm with the smallest screw from the bag of the servo.", "Unplug USB."], said
+    assert steps[at]["turn"] == {"device": "servo", "at": 145} and "points to the front" in steps[at + 1]["more"]
+    # The bowl is under the lid, so it goes in before, and the box is closed by then.
+    assert said.index("Put your steel bowl into the cradle.") < at and next(n for n, words in enumerate(said) if words.startswith("Close it")) < at
+    assert not any(words.startswith("Put the swing lid") for words in said)
+
+
+def test_a_servo_without_a_word_about_its_arm_is_not_finished():
+    made = circuit.clean(json.loads(json.dumps(built(HERE / "wired" / "bowl", "noon_feeder")["stats"]["_circuit"])))
+    looks = {"looks": {"shown": ["Your desk"], "plain": False}}
+    assert not any("servo_arm" in words for words in circuit.unfinished({**made, **looks}))
+    del made["devices"]["servo"]["arm"]
+    assert [words for words in circuit.unfinished({**made, **looks}) if "servo_arm(servo" in words]
+
+
+def test_the_arm_lies_in_the_groove_that_was_cut_for_it():
+    """A lid with a groove across it: the arm turns until it fits, on whichever side it comes from."""
+    import trimesh
+
+    from nurb import wiring_arm
+
+    servo = [("servo", trimesh.creation.box((11.8, 23, 20)).apply_translation((0, 0, -14))), ("shaft", trimesh.creation.cylinder(2.3, 4).apply_translation((0, 0, -2)))]
+    plate, groove = trimesh.creation.box((60, 60, 4)), trimesh.creation.box((5.6, 34, 4))
+    hole = trimesh.creation.cylinder(6.4, 20)
+    for over in (True, False):
+        lid = trimesh.boolean.difference([plate.copy(), groove.copy().apply_translation((0, 0, 2 if over else -2)), hole])
+        lid.apply_translation((0, 0, 0.5 if over else 2.5))
+        arm = wiring_arm.Arm(servo, [("lid", lid)], (0, 0, 1), "two sides", over)
+        low, high = arm.arm()[0][1].bounds
+        assert high[1] - low[1] > 30 > 8 > high[0] - low[0] and abs(arm.high) < 1.5, (over, low, high)
+        assert arm.through and arm.points([("lid", lid)]) is None

@@ -17,7 +17,7 @@ from . import circuit, color, making, own_words, part_face, quotes
 from .assembly import _recorder
 from .scenery import glass_of_water, potted_plant
 
-__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "left_out", "potted_plant", "glass_of_water", "known", "chain", "true_shape"]
+__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "left_out", "servo_arm", "potted_plant", "glass_of_water", "known", "chain", "true_shape"]
 
 SAFE = "nurb doesn't help with mains wiring or anything over 30 V. Use a finished power supply or USB charger that gives a low voltage, and describe only that side"
 LOOSE = re.compile(r"\b(18650|21700|26650|16340)\b|\b(loose|bare|single|raw)\b.*\b(li-?ion|li-?po|lithium)\b|\blithium(-ion)? cells?\b", re.I)
@@ -228,7 +228,7 @@ class Said:
     """What an assembly said about its electronics, while it runs."""
 
     def __init__(self):
-        self.devices, self.joins, self.programs, self.most, self.words, self.waters, self.rooms, self.left_out = {}, [], {}, {}, {}, [], [], []
+        self.devices, self.joins, self.programs, self.most, self.words, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, [], [], [], {}
         self.nests = 0  # smaller assemblies with electronics of their own that use() placed
 
 
@@ -369,6 +369,32 @@ def left_out(name, why):
     if not all(isinstance(words, str) and words.strip() for words in (name, why)):
         raise ValueError('left_out() needs the name and a reason for the person, like left_out("Round magnets", "The box is heavy enough to stay where it is.")')
     said.left_out.append({"name": " ".join(name.split())[:60], "why": " ".join(why.split())[:200]})
+
+
+def servo_arm(servo, piece, at, to, arm="two sides", over=False):
+    """What a servo turns, and where it stands as it is drawn. Assemble makes the steps out of it: the servo turned to `at`
+    first, then the arm from its bag, the piece, and the smallest screw.
+
+    servo: what device() returned, with its `front`, and `top` the way its shaft points.
+    piece: the printed piece it turns, as you return it.
+    at: the angle the program gives servo.turn() for the piece as it is drawn, 0 to 180.
+    to: the angle at the other end of its way.
+    arm: which one of the bag: "two sides", "one side" or "cross". Its groove in the piece is 5.6 mm wide and 34 mm long for "two sides".
+    over: True when the arm lies on the far side of the piece and holds it down, False when it is between servo and piece.
+    """
+    from .wiring_arm import ARMS
+
+    rec, said = _said("servo_arm()")
+    if rec.missing is not None:
+        return
+    called = getattr(servo, "_nurb_called", None)
+    if "front" not in said.devices.get(called, {}):
+        raise ValueError('servo_arm() needs what device() returned for the servo, with the way it looks and the way its shaft points: front="-Y", top="+Z"')
+    if not all(type(v) in (int, float) and 0 <= v <= 180 for v in (at, to)) or at == to:
+        raise ValueError("servo_arm(): at and to are two different angles from 0 to 180, the ones the program gives servo.turn()")
+    if arm not in ARMS:
+        raise ValueError(f"servo_arm(): arm is one of {', '.join(ARMS)}, not {arm!r}")
+    said.arms[called] = {"at": at, "to": to, "kind": arm, **({"over": True} if over else {})}, piece
 
 
 def _end(said, end):
@@ -515,6 +541,7 @@ def settled(rec, returned, at):
             turned = {k: [round(v, 6) for v in (solid.location * _at(record[k])).position - solid.location.position] for k in ("front", "top") if k in record}
             add(before + called, {
                 **record, **turned, **({"piece": f"{place}.{record['piece']}"} if "piece" in record else {}),
+                **({"arm": {**record["arm"], "piece": f"{place}.{record['arm']['piece']}"}} if "arm" in record else {}),
                 "inside": f"{where} {record['inside']}" if "inside" in record else where.replace("_", " "), "own_name": record.get("own_name", called),
             })
         for join in inner["joins"]:
@@ -536,6 +563,11 @@ def settled(rec, returned, at):
             if called not in pieces:
                 raise ValueError(f"device {called!r} was not returned. Return what device() gave, after any Pos() and Rot()")
             record = {**record, "piece": pieces[called]}
+        if called in said.arms:
+            arm, on = said.arms[called]
+            if id(on) not in at:
+                raise ValueError(f"{getattr(on, 'label', '') or 'the piece'!r} in servo_arm() is not one of the pieces returned. Call it last, with the piece exactly as you return it")
+            record = {**record, "arm": {**arm, "piece": str(at[id(on)])}}
         add(called, record)
     for join, pairs, through in said.joins:
         for (nest, _), _ in [end for pair in pairs for end in pair]:

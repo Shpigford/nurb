@@ -123,6 +123,12 @@ def clean(record):
         need(isinstance(value, (list, tuple)) and len(value) == 3 and all(type(v) in (int, float) and math.isfinite(v) for v in value) and 0.99 < math.hypot(*value) < 1.01)
         return list(value)
 
+    def arm(it):
+        from .wiring_arm import ARMS
+
+        need(isinstance(it, dict) and isinstance(it.get("kind"), str) and it["kind"] in ARMS)
+        return {"at": number(it.get("at"), 180), "to": number(it.get("to"), 180), "kind": it["kind"], "piece": text(it.get("piece")), **({"over": True} if it.get("over") is True else {})}
+
     def room(it):
         need(isinstance(it, dict) and it.get("device") in devices and "front" in devices[it["device"]] and it.get("side") in SIDES)
         at = it.get("at", [])
@@ -150,6 +156,7 @@ def clean(record):
             **{k: text(it[k], 60) for k in ("inside", "own_name") if k in it},
             **{k: way(it[k]) for k in ("front", "top") if "front" in it and k in it},
             **({"proven": proven} if proven else {}),
+            **({"arm": arm(it["arm"])} if "arm" in it and "front" in it and "piece" in it else {}),
             **({"comes_with": [[text(what, 60), number(many, 999)] for what, many in map(pair, it["comes_with"])]} if isinstance(it.get("comes_with"), list) and len(it["comes_with"]) <= 20 else {}),
             **({"own": number(it["own"], 1e6)} if "own" in it else {}),
             **({"pumps": number(it["pumps"], 1000)} if "pumps" in it else {}),
@@ -799,6 +806,7 @@ def told(record, code=None, looked=None):
     }
 
 
+SERVO = re.compile(r"\bservo\b(?!.*\b(cable|board|driver|controller)\b)", re.I)
 WET = re.compile(r"\b(plant|soil|water|pump|submersible|moisture|aquarium)\b", re.I)
 
 
@@ -817,6 +825,8 @@ def unfinished(record):
         out.append("The printed pieces have no color. Choose one or two that suit the thing, and add_color() them in their own files.")
     if lost := [called for called, kind in record["devices"].items() if "piece" in kind and "face" in kind and "front" not in kind and not kind.get("motor")]:
         out.append(f"nurb can't show the printed side of {_and(lost)}: say which way it looks, front= in its device().")
+    if still := [called for called, kind in record["devices"].items() if "piece" in kind and "arm" not in kind and SERVO.search(kind["name"])]:
+        out.append(f"Nobody can tell how what {_and(still)} turns goes on: which arm, and at which angle. Say it with servo_arm(servo, lid, at=145, to=25), `at` the angle your program gives for the piece as it is drawn. Topic `electronics-parts/servo`.")
     # A plant that drinks has a last step of its own.
     if record["programs"] and not any("submersible" in kind["name"].lower() for kind in record["devices"].values()) and not any("tries" in row for row in record.get("words", {}).values()):
         out.append('Nobody can tell at the end whether it works. You wrote the program, so say in runs() what somebody does and what happens then: tries=("Cover the small window with your hand and walk past.", "The front glows.", "glowing"). Topic `live-board`.')
