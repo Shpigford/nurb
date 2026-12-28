@@ -809,6 +809,34 @@
   }
  },
  {
+  "name": "read_page",
+  "title": "Read a web page",
+  "description": "The words of one public web page or PDF, for example a link the person sent or a maker's datasheet. Use it only when you have no tool of your own that opens web pages.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "url"
+   ],
+   "properties": {
+    "url": {
+     "type": "string",
+     "description": "The whole address, starting with https://"
+    },
+    "start": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Where to go on in a long page: next_start from the call before."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "openWorldHint": true
+  }
+ },
+ {
   "name": "pin_spec",
   "title": "Pin the build spec",
   "description": "Pin the final build spec once every fit-critical dimension is settled. The spec is the record the part is built and rebuilt from. It must be complete: parameter signature, every dimension with provenance, acceptance criteria mapped to checks, and explicit conventions.",

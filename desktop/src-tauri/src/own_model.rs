@@ -128,17 +128,16 @@ pub fn bin(launcher: &crate::env::Launcher) -> PathBuf {
         .join(if cfg!(windows) { "bin/opencode.exe" } else { "bin/opencode" })
 }
 
-/// Every built-in opencode tool that reaches this computer denied during a nurb session, Code Mode
-/// included, so the model sees nurb's tools directly, and the two that look things up on the web.
-pub(crate) fn denied_permissions() -> Vec<serde_json::Value> {
-    let denied = ["shell", "edit", "glob", "grep", "subagent", "skill", "question", "execute", "generate_image"];
+/// OpenCode may use nurb's tools and look things up on the web, and nothing else of its own or of the
+/// person's other servers. The last rule that fits counts. Without Code Mode the model sees nurb's tools directly.
+pub(crate) fn permissions() -> Vec<serde_json::Value> {
+    let nurbs = format!("{}_*", crate::acp::mcp::ENTRY);
+    let rule = |action: &str, resource: &str, effect: &str| serde_json::json!({ "action": action, "resource": resource, "effect": effect });
     // Its page reader opens what runs on this computer too, like the engine beside the tools.
-    let here = ["localhost", "127.", "0.0.0.0", "[::1]"].map(|host| ("webfetch", format!("*://{host}*")));
-    denied
-        .iter()
-        .map(|action| (*action, "*".to_string()))
+    let here = ["localhost", "127.", "0.0.0.0", "[::1]"].map(|host| rule("webfetch", &format!("*://{host}*"), "deny"));
+    std::iter::once(rule("*", "*", "deny"))
+        .chain([nurbs.as_str(), "websearch", "webfetch"].map(|action| rule(action, "*", "allow")))
         .chain(here)
-        .map(|(action, resource)| serde_json::json!({ "action": action, "resource": resource, "effect": "deny" }))
         .collect()
 }
 
@@ -148,7 +147,7 @@ pub(crate) fn denied_permissions() -> Vec<serde_json::Value> {
 pub(crate) fn opencode_session_env() -> Vec<(String, String)> {
     let overlay = serde_json::json!({
         "autoupdate": false,
-        "permissions": denied_permissions(),
+        "permissions": permissions(),
         "websearch": searches_with(),
     });
     vec![
@@ -170,7 +169,7 @@ fn config(choice: &Choice) -> serde_json::Value {
         "$schema": "https://opencode.ai/config.json",
         "model": choice.reference(),
         "autoupdate": false,
-        "permissions": denied_permissions(),
+        "permissions": permissions(),
         "websearch": searches_with(),
     });
     if choice.source == Source::Server {
@@ -552,23 +551,20 @@ mod tests {
         assert!(found("a".into(), Some(true), Some(8_192)).blocked.is_some());
     }
 
+    fn only_nurb_and_the_web(rules: &serde_json::Value) {
+        let rules: Vec<(&str, &str, &str)> = rules.as_array().unwrap().iter()
+            .map(|rule| (rule["action"].as_str().unwrap(), rule["resource"].as_str().unwrap(), rule["effect"].as_str().unwrap()))
+            .collect();
+        assert_eq!(rules[..4], [("*", "*", "deny"), ("nurb_app_*", "*", "allow"), ("websearch", "*", "allow"), ("webfetch", "*", "allow")]);
+        assert!(rules[4..].iter().all(|(action, resource, effect)| *action == "webfetch" && *resource != "*" && *effect == "deny"));
+    }
+
     #[test]
     fn the_config_denies_what_reaches_the_computer_and_names_the_model() {
         let config = config(&choice(Source::Ollama, "qwen4:35b-a3b"));
         assert_eq!(config["model"], "ollama/qwen4:35b-a3b");
         assert_eq!(config["autoupdate"], false);
-        let denied: Vec<&str> = config["permissions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .inspect(|rule| assert_eq!(rule["effect"], "deny"))
-            .filter(|rule| rule["resource"] == "*")
-            .map(|rule| rule["action"].as_str().unwrap())
-            .collect();
-        for action in ["shell", "edit", "skill", "execute"] {
-            assert!(denied.contains(&action), "{action} is not denied");
-        }
-        assert!(!denied.iter().any(|action| action.starts_with("web")));
+        only_nurb_and_the_web(&config["permissions"]);
         assert!(config.get("providers").is_none());
     }
 
@@ -615,18 +611,7 @@ mod tests {
         assert_eq!(overlay["autoupdate"], false);
         assert!(overlay.get("model").is_none());
         assert!(overlay.get("providers").is_none());
-        let denied: Vec<&str> = overlay["permissions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .inspect(|rule| assert_eq!(rule["effect"], "deny"))
-            .filter(|rule| rule["resource"] == "*")
-            .map(|rule| rule["action"].as_str().unwrap())
-            .collect();
-        for action in ["shell", "edit", "skill", "execute"] {
-            assert!(denied.contains(&action), "{action} is not denied");
-        }
-        assert!(!denied.iter().any(|action| action.starts_with("web")));
+        only_nurb_and_the_web(&overlay["permissions"]);
         assert!(vars.iter().any(|(name, _)| name == "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS"));
     }
 }
