@@ -17,7 +17,7 @@ import os
 import threading
 
 from . import board_drivers, board_tools, db, engine_run, programs, sketches
-from .platform_support import patiently
+from .platform_support import kept_json, patiently
 
 _lock = threading.Lock()
 
@@ -29,17 +29,14 @@ def _file():
 WHICH = "Two computers wrote a program called {}. Say in the chat which one counts first."
 
 
-def _given():
-    try:
-        saved = json.loads(_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []  # a yes that can't be read is no yes
+def _given(changing=False):
+    saved = kept_json(_file(), [], changing)  # a yes that can't be read is no yes
     return [one for one in saved if isinstance(one, str)] if isinstance(saved, list) else []
 
 
 def _add(marks):
     with _lock:
-        given = _given()
+        given = _given(changing=True)
         if new := [one for one in dict.fromkeys(marks) if one not in given]:
             file = _file()
             scratch = file.with_name(file.name + ".tmp")
