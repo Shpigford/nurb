@@ -369,7 +369,7 @@ def check(name, code, signals=None, board=None):
         names, all_of_them = _names_of_wiring(tree)
         used, every = used | names, every or all_of_them
         brings = {name.split(".")[0] for name in imports(code[one])}
-        drivers = board_drivers.needed(brings - set(code), board)
+        drivers = board_drivers.needed(sorted(brings - set(code)), board)
         for lacks in sorted(brings - BUILT_IN - NETWORK - set(code) - set(drivers)):
             say("fail", "not_on_board", f"{one}.py imports {lacks}. That isn't built into a board, CircuitPython has no driver called that, and the project has no program called that.")
         for lacks in sorted(board_drivers.uses(drivers) & absent - set(drivers)):
@@ -442,7 +442,7 @@ def can(code, devices):
         brings |= set(imports(source))
         with contextlib.suppress(ValueError):
             hides = hides or any(isinstance(n, ast.Call) and getattr(n.func, "id", None) in HIDES for n in ast.walk(parse(source)))
-    drivers = board_drivers.needed(brings - set(code))
+    drivers = board_drivers.needed(sorted(brings - set(code)))
     brings |= set(drivers) | board_drivers.uses(drivers) | board_drivers.uses(drivers, at_times=True) & USB
     said = [words for modules, words in CAN if brings & modules]
     name = lambda d: re.split(r"[,(]", d["name"])[0].strip()  # noqa: E731

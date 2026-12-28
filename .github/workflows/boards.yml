@@ -14,10 +14,12 @@ on:
       - "engine/src/nurb/board_listen.py"
       - "engine/src/nurb/board_copy.py"
       - "engine/src/nurb/board_serial.py"
+      - "engine/src/nurb/board_drivers.py"
       - "engine/src/nurb/board_book.py"
       - "engine/src/nurb/board_data/**"
       - "engine/tests/on_a_board.py"
       - "engine/tests/test_board_serial.py"
+      - "engine/tests/test_board_drivers.py"
       - "engine/tests/test_plants_in_circuitpython.py"
       - "engine/tests/parts_on_a_board.py"
       - "engine/tests/test_ready_parts.py"
@@ -75,7 +77,7 @@ jobs:
       - run: uv sync --locked --all-extras --dev
         working-directory: engine
 
-      - run: uv run pytest -q -n 2 --dist loadscope tests/test_plants_in_circuitpython.py tests/test_ready_parts.py tests/test_board_serial.py
+      - run: uv run pytest -q -n 2 --dist loadscope tests/test_plants_in_circuitpython.py tests/test_ready_parts.py tests/test_board_serial.py tests/test_board_drivers.py
         working-directory: engine
         env:
           PYTHONUTF8: "1"

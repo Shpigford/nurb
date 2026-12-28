@@ -432,7 +432,7 @@ def _keep(on, folder, into):
 # ---------------------------------------------------------------- all of it
 
 
-def _copy(on, folder, files, say):
+def _write_all(on, folder, files, say):
     made = {""}
     on.make(folder)
     whole, sent = sum(map(len, files.values())) or 1, 0
@@ -484,9 +484,9 @@ def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, pr
             if new and on.free() < sum(map(len, new)) + SPARE:
                 raise full()
             if not lib_there:
-                _copy(on, lib, drivers, lambda part: say("Copying the drivers", done=0.1 + 0.3 * part))
+                _write_all(on, lib, drivers, lambda part: say("Copying the drivers", done=0.1 + 0.3 * part))
             if not there:
-                _copy(on, folder, files, lambda part: say("Copying the code", done=0.4 + 0.2 * part))
+                _write_all(on, folder, files, lambda part: say("Copying the code", done=0.4 + 0.2 * part))
             on.write(PART, starter)
             on.settle()
         say("Checking that it arrived", done=0.6)
