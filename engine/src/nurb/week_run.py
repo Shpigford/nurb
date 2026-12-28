@@ -39,6 +39,7 @@ CPU = 600  # seconds of the computer's time for one case
 OPERATION = 2e-5  # seconds a board takes to read or set a pin
 STUCK = 4  # seconds of the computer's time in which the program touched nothing
 POT, DRIES = 1500.0, 0.12  # ml from bone dry to wet, and how much of that a plant uses a day
+LEFT = 40.0  # ml in a glass that is nearly empty
 MOST_RUNS = 5000  # of one motor
 PAGE, SAVING, ADDING = 4096, 0.08, 0.002  # what a board erases at once, the seconds in which it does and writes it again, and those to write where nothing is
 THINKS = 0.02, 2e-5  # seconds of the computer's time a program may use while a motor runs, and more for each thing it does
@@ -97,7 +98,7 @@ class World:
         self.invalid, self.hung = "", False
         self.motors = {name: {"on": False, "since": 0.0, "runs": [], "ml": ml, "by": set(), "used": (0.0, 0)} for name, ml in job["motors"].items()}
         self.taken = set()  # pins somebody holds
-        self.soil, self.glass, self.at = 0.30, 40.0 if job["case"] == "empty" else 300.0, 0.0
+        self.soil, self.glass, self.at = 0.30, LEFT if job["case"] in ("empty", "refilled") else 300.0, 0.0
         self.feels = "air"  # what the sensor is in
         self.wire = True
         self.pressed = set()
@@ -139,6 +140,10 @@ class World:
                 yield (day + chance.uniform(0.3, 0.7)) * DAY, self._cut
             for n in range(40):  # an evening on which it flickers
                 yield 3 * DAY + n * 1500, self._cut
+        elif case == "refilled":  # half a day after the glass is full again, whoever stopped is started anew, and then asked
+            yield DAY, self._cut
+            for n, pin in enumerate(buttons):
+                yield from hold(1.5 * DAY + 5 * n, 0.4, pin)
         elif case == "buttons":
             for n, pin in enumerate(buttons):
                 yield from hold(DAY + n * DAY / 4, 5 * 3600, pin)

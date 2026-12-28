@@ -385,7 +385,7 @@ def _servo_cable():
 
 def _driver():
     return component(
-        "Adafruit MOSFET Driver (5648)",
+        "Motor driver, Adafruit MOSFET Driver (5648)",
         pins={"VIN": need(low=3.0, high=30, end="ph3"), "GND": ground(end="ph3"), "SIG": io(3.3, high=20, reads=2.5, end="ph3"), "OUT+": pad(end="clamp"), "OUT-": switch(1500, by="SIG", peak=3000, end="clamp")},
         same=[("VIN", "OUT+")], diode=True,
         sources=[("What it carries", "https://www.adafruit.com/product/5648", "1.5 Amps continuous draw, 3 Amp peak"), ("What it runs on", DRIVER_PINS, "It is rated for 3V to 30V"), ("What it takes as on", DRIVER_PINS, "The signal can be between 2.5V and 20V")],
@@ -399,7 +399,7 @@ def _driver():
 
 def _driver_cable():
     return component(
-        "Cable for the driver, JST PH 3-pin to female sockets (3894)",
+        "Cable for the motor driver, JST PH 3-pin to female sockets (3894)",
         pins={**{f"{c} plug": pad(end="ph3") for c in ("red", "black", "white")}, **{c: pad(end="socket") for c in ("red", "black", "white")}},
         same=[(f"{c} plug", c) for c in ("red", "black", "white")],
         sources=[("A plug on one end, three sockets on the other, 200 mm", "https://www.adafruit.com/product/3894", "This cable will let you turn a JST PH 3-pin cable port into 3 individual wires")],

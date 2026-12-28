@@ -200,7 +200,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
         ) : null}
         {mine ? mine.body : step.pictures[0]?.fits ? (
           // To the edges of the panel, so the map has all the room there is.
-          <div className={clsx("relative -mx-6 min-h-[200px] flex-1 max-[1100px]:-mx-4", !checking && "-mb-6 max-[1100px]:-mb-4")}>
+          <div className={clsx("relative -mx-6 min-h-[200px] flex-1 max-[1100px]:-mx-4", !checking && !step.notes && "-mb-6 max-[1100px]:-mb-4")}>
             <WiringPicture key={version.current.n} src={picture((step.pictures[checking?.look ?? 0] ?? step.pictures[0]).url)} alt={[step.text, step.says, step.more].filter(Boolean).join(" ")} failed={failed} way={onward && step.draws && !drawn.current.has(step.wire!) ? absolute(step.pictures[0].url.replace(/[^/]+$/, "way")) : undefined} onDrawn={() => drawn.current.add(step.wire!)} onSize={(size) => (room.current = size)} onError={onLost} />
           </div>
         ) : step.groups ? (
@@ -230,6 +230,16 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           ))}
         </div>
         )}
+        {step.notes ? (
+          <dl className="flex shrink-0 flex-col gap-3">
+            {step.notes.map(({ title, text }) => (
+              <div key={title}>
+                <dt className="text-[14px] leading-5 font-semibold text-ink">{title}</dt>
+                <dd className="text-[14px] leading-5 text-pretty text-ink-soft">{text}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
         {checking ? (
           <div className="flex shrink-0 flex-col gap-3 pb-2">
             {step.check?.test === "feel" ? <div className="h-[78px]">{checking.readings.length ? <Readings values={checking.readings} words={checking.fault ? undefined : step.check.wet} done={checking.done} /> : null}</div> : null}
