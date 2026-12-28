@@ -858,14 +858,15 @@ def _lettered(said, block):
 PILOTS = {6: "3/32 in", 8: "7/64 in", 10: "1/8 in"}
 
 
-HEX_KEYS = {"2": "1.5", "2.5": "2", "3": "2.5", "4": "3", "5": "4", "6": "5"}  # mm, for socket-head screws, by ISO 4762
+# mm, by ISO 4762 and ISO 10642. The one for a flat head is a size smaller. nurb draws both with a hex socket.
+HEX_KEYS = {"socket": {"2": "1.5", "2.5": "2", "3": "2.5", "4": "3", "5": "4", "6": "5", "8": "6"}, "flat": {"2": "1.3", "2.5": "1.5", "3": "2", "4": "2.5", "5": "3", "6": "4", "8": "5"}}
 
 
 def hex_key(names):
-    """"2.5 mm hex key", or None when any of these is another kind of screw."""
-    sizes = [re.match(r"\s*M(\d+(?:\.\d+)?)\b.*socket-head", name) for name in names]
-    keys = {HEX_KEYS.get(size[1]) if size else None for size in sizes}
-    return f"{keys.pop()} mm hex key" if len(keys) == 1 and None not in keys else None
+    """"2.5 mm hex key", one for each size, or None when any of these is another kind of screw."""
+    sizes = [re.match(r"\s*M(\d+(?:\.\d+)?)\b.*(socket|flat)-head", name) for name in names]
+    keys = {HEX_KEYS[size[2]].get(size[1]) if size else None for size in sizes}
+    return ", ".join(f"{key} mm hex key" for key in sorted(keys, key=float)) if keys and None not in keys else None
 
 
 def tools_for(names, printed):
@@ -1419,6 +1420,9 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
                     seen = seen + apart + step["between"](by)
                 eye = max(corners, key=lambda c: (step["from"] @ c > 0, c is corner)) if "from" in step else corner
                 step["page"] = {**step["page"], "pictures": [(_scene(seen + cable), eye, "")]}
+                if "pulls" in step:  # the same once more with the plug out
+                    step["page"]["pictures"].append((_scene(seen + _moved(cable, step["pulls"])), eye, ""))
+                    step["page"]["printed"] = step["page"]["pictures"][-1:]
             plan.append(step["page"])
             continue
         ids, first = step["ids"], not there or "apart" in step

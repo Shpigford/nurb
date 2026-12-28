@@ -35,6 +35,26 @@ it("has the next steps drawn while this one is read, one at a time, and says whe
   expect(container.querySelector("[class*=animate-spin]")).toBeNull()
 })
 
+it("shows the box with its cable in or out, whichever it is, and never both", async () => {
+  vi.useFakeTimers()
+  let state = "ready"
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ board: { state, says: "" } })))
+  const check = { test: "unplug" as const, looks: ["in", "out"] as ("in" | "out")[], states: { in: ["Still in.", ""], out: ["Out.", ""], waited: ["Out?", ""] } as Record<string, [string, string]> }
+  const boxed = { ...step(1), pictures: ["in", "out"].map((look) => ({ url: `/s/1/${look}.png`, label: "" })), check }
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  const seen = () => screen.getAllByAltText("Step 1").map((img) => img.getAttribute("src")!.match(/(in|out)\.png/)![1])
+  try {
+    render(<AssemblySteps projectId="p1" steps={[boxed, step(2)]} at={0} onStep={() => {}} onRetry={() => {}} />)
+    await wait(100)
+    expect(seen()).toEqual(["in"])
+    state = "no_board"
+    await wait(4000)
+    expect(seen()).toEqual(["out"])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it("turns a servo on a press, and keeps it held through the steps until USB comes out", async () => {
   vi.useFakeTimers()
   const asked: string[] = []

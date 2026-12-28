@@ -152,7 +152,9 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   const numbered = /^\d+$/.test(step.heading)
   const closing = step.closing
   const last = at >= steps.length - 1
-  const several = step.pictures.length > 1
+  // A check has a picture for each state, and shows the one the board is in.
+  const shown = step.check ? step.pictures.slice(checking?.look ?? 0).slice(0, 1) : step.pictures
+  const several = shown.length > 1
   const mine = own?.(step, () => go(1), next, step.pictures[0] && <Picture key={`${version.current.n}:${step.pictures[0].url}`} src={picture(step.pictures[0].url)} alt={step.text} failed={failed} onError={onLost} />)
   return (
     <section
@@ -244,7 +246,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           </ul>
         ) : (
         <div className={clsx("grid min-h-[200px] flex-1 gap-4", several && "grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))]")}>
-          {step.pictures.map(({ url, label }) => (
+          {shown.map(({ url, label }) => (
             // New steps can have new pictures at the same address.
             <figure key={`${version.current.n}:${url}`} className="flex min-h-[150px] min-w-0 flex-col items-center gap-1">
               <div className="relative min-h-0 w-full flex-1">
