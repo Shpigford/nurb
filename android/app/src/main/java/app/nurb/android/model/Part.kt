@@ -13,6 +13,12 @@ val JSONObject.needs: List<Pair<String, List<JSONObject>>> get() {
     val ways = rows.groupBy { when (it.optString("kind")) { "sheet" -> "Cut"; "ordered" -> "Order"; "loose" -> "Other pieces"; else -> "Buy" } }
     return listOf("Cut", "Order", "Buy", "Other pieces").mapNotNull { way -> ways[way]?.let { way to it } }
 }
+/** What to say where the 3D view would be, while there is no shape. */
+val Part?.waiting: String get() = when (this?.state) {
+    "unbuilt" -> "Not built yet. Open it in nurb on your computer. A part somebody shared asks there before it builds the first time."
+    "failed" -> "This part did not build. Ask for a fix in the chat."
+    else -> "The part appears here as it is made."
+}
 /** Some of it is cut, ordered or bought instead of printed. */
 val JSONObject.mixed get() = optJSONArray("hardware")?.objects()?.any { it.optString("kind") in setOf("sheet", "ordered", "bought", "loose") } == true
 /** Nothing in it is printed, so there is no print file. The computer offers the file first whenever there is one, unless something has to be fixed. */

@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -53,7 +54,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -88,12 +91,29 @@ fun PartScreen(ui: Ui) {
     // The whole screen shrinks above the keyboard, so the composer and the newest message stay in view while typing.
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
         val height = maxHeight
+        // Wider than high with room for both, as on a tablet or a phone on its side: the conversation stands beside the part.
+        if (maxWidth >= 700.dp && maxWidth > maxHeight) {
+            val talk = min(maxWidth * .42f, 440.dp)
+            Row(Modifier.fillMaxSize()) {
+                Column(Modifier.width(talk).fillMaxHeight().background(palette.sheet).statusBarsPadding().padding(top = 12.dp)) {
+                    StatusLine(model, part, Modifier)
+                    Conversation(ui, Modifier.weight(1f))
+                    if (model.demo) { HorizontalDivider(color = palette.line); DemoBar(ui) } else Composer(ui)
+                }
+                VerticalDivider(color = palette.edge)
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    Stage(model, part, under = 0.dp, onViewer = { viewer = it })
+                    TopBar(ui, part, viewer, onBack = ::leave)
+                }
+            }
+            return@BoxWithConstraints
+        }
         val total = with(LocalDensity.current) { height.toPx() }
         val sheetShare = if (dragging) share else shown
         // The stage runs 24dp under the sheet, so the sheet's rounded corners sit on the model's own background.
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(height * (1f - sheetShare) + 24.dp)) {
-                Stage(model, part, onViewer = { viewer = it })
+                Stage(model, part, under = 24.dp, onViewer = { viewer = it })
                 TopBar(ui, part, viewer, onBack = ::leave)
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(sheetShare).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
@@ -117,7 +137,7 @@ fun PartScreen(ui: Ui) {
 }
 
 @Composable
-private fun Stage(model: NurbModel, part: Part?, onViewer: (PartViewer) -> Unit) {
+private fun Stage(model: NurbModel, part: Part?, under: Dp, onViewer: (PartViewer) -> Unit) {
     val palette = LocalPalette.current
     val blob = part?.glb
     // With no shape yet, the part's picture is the agent's rough sketch.
@@ -132,7 +152,7 @@ private fun Stage(model: NurbModel, part: Part?, onViewer: (PartViewer) -> Unit)
     // The viewer starts below the top bar so the part's name never sits on the model; its clear color is the stage, so the seam is invisible.
     AndroidView({ context -> PartViewer(context).also { viewer = it; onViewer(it); if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) it.onResume() } },
         // Android 9 makes room for the 3D view by erasing everything it may draw on, the part's name included, unless it is clipped.
-        Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp, bottom = 24.dp).clipToBounds())
+        Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp, bottom = under).clipToBounds())
     DisposableEffect(viewer, lifecycle) {
         val watch = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) viewer?.onResume() else if (event == Lifecycle.Event.ON_PAUSE) viewer?.onPause() }
         lifecycle.addObserver(watch)
@@ -140,9 +160,9 @@ private fun Stage(model: NurbModel, part: Part?, onViewer: (PartViewer) -> Unit)
     }
     var shown by remember(viewer) { mutableStateOf<String?>(null) }
     // Asked again when the computer connects, for a part opened before that.
-    LaunchedEffect(viewer, blob, attempt, model.ready) {
+    LaunchedEffect(viewer, blob, attempt, model.ready, part?.state) {
         val target = viewer ?: return@LaunchedEffect
-        if (blob == null) { note = "The part appears here as it is made."; return@LaunchedEffect }
+        if (blob == null) { note = part.waiting; return@LaunchedEffect }
         if (shown == blob) return@LaunchedEffect
         note = "Opening the part…"
         note = try { val bytes = model.loadBlob(blob).await(); withContext(Dispatchers.Default) { target.load(bytes) }; shown = blob; null }
@@ -150,7 +170,7 @@ private fun Stage(model: NurbModel, part: Part?, onViewer: (PartViewer) -> Unit)
             catch (failure: Throwable) { NurbModel.errorText(failure) + if (model.ready) " Tap to try again." else "" }
     }
     val rough = sketch
-    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = 32.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = under + 8.dp)) {
         // With the sheet all the way up, only the top bar has room.
         if (maxHeight < 80.dp) return@BoxWithConstraints
         if (drawn != null && rough != null) {
@@ -160,7 +180,7 @@ private fun Stage(model: NurbModel, part: Part?, onViewer: (PartViewer) -> Unit)
             }
         } else note?.let {
             Box(Modifier.fillMaxSize().clickable(enabled = it.endsWith("try again.")) { attempt++ }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                Text(it, style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted))
+                Text(it, style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted, textAlign = TextAlign.Center))
             }
         }
     }
@@ -311,7 +331,8 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
         val steps = model.offeredSteps()
         if (steps.isNotEmpty()) add("next" to { NextSteps(model, steps) })
         if (rows.isEmpty() && pending.isEmpty() && now?.stringOrNull("text") == null) add("empty" to {
-            Column(Modifier.padding(top = 8.dp)) {
+            if (model.selectedPart != null && !model.demo) Text("Nothing has been said about this part yet. Ask for a change below.", style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
+            else Column(Modifier.padding(top = 8.dp)) {
                 Text(if (model.demo) "No conversation for this part." else "What should it be?", style = MaterialTheme.typography.titleLarge)
                 if (!model.demo) Text("Describe the part, what it should fit, and any sizes you know. You can add a photo or file too.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
             }
@@ -489,6 +510,7 @@ private fun Composer(ui: Ui) {
     val palette = LocalPalette.current
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var text by remember { mutableStateOf(model.draft) }
     var consent by remember { mutableStateOf<JSONObject?>(null) }
     val focus = remember { FocusRequester() }
@@ -512,7 +534,7 @@ private fun Composer(ui: Ui) {
     fun send() {
         val who = agent ?: return
         if (!model.hasConsent(who)) { consent = who; return }
-        model.send(); text = model.draft; keyboard?.hide()
+        model.send(); text = model.draft; keyboard?.hide(); focusManager.clearFocus()
     }
     val attached = model.photos.size + model.waitingPhotos
     val attachedFiles = model.files.size + model.waitingFiles
