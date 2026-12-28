@@ -138,6 +138,7 @@ engine/src/nurb/board_picture.py that board from the front and the back, drawn f
 engine/src/nurb/board_makers.py  who can make it: side by side and none marked best, a price only where a maker publishes a rule, in board_makers.json with the day somebody read it; nurb never contacts one
 engine/src/nurb/board_orders.py  which of its boards somebody has a file of and which one they ordered, by revision, in the table `own_boards`
 engine/src/nurb/board_page.py    what the step "Order your board" of Assemble says and shows, for `OwnBoard.tsx`: the board, its numbers to compare on a company's page, the file of an older one, and why there is none
+engine/src/nurb/board_offer.py   the one time nurb offers such a board by itself: to somebody who solders and makes several, with its price, its wait and its joints
 engine/src/nurb/board_solder.py  the steps after the mail: the Pico into its sockets, the joints, the pins and the plugs, on pictures of that board in its company's color
 engine/src/nurb/footprints.py    where each pin of a module sits on a circuit board of the person's own, from above, with its source. Never take a place from a picture in known_parts: the Pico is drawn from below there
 engine/src/nurb/moving.py        things that drive: a motor between the two ends of a bridge, what may not be joined to it, and a supply that holds out when every motor is stuck. OPEN is the one switch for all of it, and it is closed

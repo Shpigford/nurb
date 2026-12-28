@@ -68,7 +68,7 @@ def test_a_wrong_wire_is_found_through_the_board():
 
 def test_what_is_on_the_board_is_no_loose_wire_any_more():
     assert circuit.jumpers(record(onto=())) == {"Jumper wire, pin to socket": 3}
-    assert circuit.jumpers(record()) == {}
+    assert set(circuit.jumpers(record())) == {footprints.SOCKETS, footprints.PINS, circuit.SOLDER}
     joins = record()["joins"]
     assert [(join["kind"], join["pairs"][0][0][0], join["pairs"][0][1][0]) for join in joins] == [
         ("plug", "pico", "board"), ("plug", "cable", "driver"), ("wire", "cable", "board"), ("wire", "cable", "board"), ("wire", "cable", "board"),

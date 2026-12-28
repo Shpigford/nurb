@@ -180,11 +180,11 @@ def together(conn, part, run, **plans):
     )
 
 
-def steps_pdf(steps, title, cut):
+def steps_pdf(steps, title, cut, number=1):
     """The steps to print, after the cut list, because the cutting comes first."""
     from . import document, instructions
 
-    body = document.pdf(instructions.drawn(steps, title))
+    body = document.pdf(instructions.drawn(steps, title, number))
     return cutlist.before(cutlist.pdf(cut, title, "letter"), body) if cut else body
 
 

@@ -131,13 +131,13 @@ def _now(text):
 
 def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
-    from . import board_arduino, going_online
+    from . import board_arduino, going_online, own_board
 
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
         if path.stem == "electronics-online" and not going_online.OPEN:
             continue  # what nurb refuses isn't taught
-        if path.stem == "electronics-arduino" and not board_arduino.OPEN:
+        if path.stem == "electronics-arduino" and not board_arduino.OPEN or path.stem == "own-board" and not own_board.OPEN:
             continue
         head, _, body = _now(path.read_text(encoding="utf-8")).partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}

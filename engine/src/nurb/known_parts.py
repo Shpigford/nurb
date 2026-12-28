@@ -738,11 +738,11 @@ def _batteries_4():
     link, cells = "https://www.pololu.com/product/1159", "https://www.kronium.cz/uploads/BK-3MCCE.pdf"
     return component(
         "Holder for 4 AA batteries with a lid and a switch, Pololu 1159",
-        pins={"red": supply(5.2, gives=2000, end="bare"), "black": ground(end="bare")},
+        pins={"red": supply(5.2, gives=1000, end="bare"), "black": ground(end="bare")},
         sources=[("What four rechargeable ones give", "https://www.adafruit.com/product/830", "4.8V DC for rechargeables (5.2V when fully charged, 4.4V when discharged)"), ("Its wires", link, "This battery holder features two 6″, 24-gauge leads"),
                  ("Good rechargeable ones, like Panasonic's eneloop, were measured by their maker with up to 6000 mA", cells, "Dischaerge : 400,1000,2000,4000,6000mA"),
                  ("Even thinner leads, of 26 gauge, carry 4.1 A on a holder, says Takachi, who makes such holders too", "https://www.takachi-el.co.jp/assets/attachments/images/aa_battey_holder_2022-2024.pdf", "26AWGは4.1A、24AWGは")],
-        unsure=["How much its contacts and its switch carry. No maker of such a holder says it, so nurb plans with 2000 mA, less than half of what its cells and its wires do"],
+        unsure=["How much its contacts and its switch carry. Its maker doesn't say it. Another one, Keystone, names 1 A for the contacts of its AA holders, and nurb found no lower number, so it plans with 1000 mA, a quarter of what the cells and the wires do"],
         face={"name": "Batteries", "size": [65, 71], "color": "black", "corner": 3, "thick": 20, "pieces": [
             {"piece": "lead", "names": ["red", "black"], "at": [50, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [32, 38], "says": "4 AA", "high": 6}], "guessed": ["where its wires come out"]},
     )

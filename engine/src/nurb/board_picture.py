@@ -10,8 +10,8 @@ import zipfile
 
 from . import board_read, canvas
 
-# The board, the traces on the side one looks at, those on the other side, and its edge.
-COLORS = {"green": ("#2b8a58", "#54b483", "#237549", "#1b5a39"), "purple": ("#5a2d87", "#8455b4", "#47216c", "#32154f")}
+# The board, the traces on the side one looks at, those on the other side, and its edge. `paper` is for a printer with black ink.
+COLORS = {"green": ("#2b8a58", "#54b483", "#237549", "#1b5a39"), "purple": ("#5a2d87", "#8455b4", "#47216c", "#32154f"), "paper": ("#ffffff", "#c9cfda", "#e3e7ee", "#15181c")}
 GOLD, DARK, PRINT, EDGE = "#d9a441", "#0b0d10", "#ffffff", 0.35
 LEAST = 0.45  # mm: a thinner trace can't be seen
 
@@ -39,6 +39,7 @@ def drawn(data, scale, color="green", back=False, hole=None, marks=(), page=None
     `page` it is drawn where that one is moved to."""
     layers, (w, h) = _read(data), size(data)
     face, near, far, rim = COLORS[color]
+    print_, gold = ("#15181c", "#59616b") if color == "paper" else (PRINT, GOLD)
     page = page or canvas.Canvas(w * scale, h * scale)
     at = lambda x, y: (((w - x) if back else x) * scale, (h - y) * scale)  # noqa: E731
     outline = canvas.poly([at(x, y) for x, y, *_ in layers["GKO"][0]])
@@ -52,17 +53,17 @@ def drawn(data, scale, color="green", back=False, hole=None, marks=(), page=None
     lines("GTL" if back else "GBL", far, LEAST)
     lines("GBL" if back else "GTL", near, LEAST)
     ending = "GBO" if back else "GTO"
-    lines(ending, PRINT)
+    lines(ending, print_)
     for area in layers[ending][1]:
-        page.fill(canvas.poly([at(*point) for point in area]), PRINT)
+        page.fill(canvas.poly([at(*point) for point in area]), print_)
     open_ = {(a, b): wide for a, b, _, _, wide in layers["GBS" if back else "GTS"][0]}
     for x, y, wide in layers["drl"]:
         ring = next((far_ for (a, b), far_ in open_.items() if abs(a - x) < 0.02 and abs(b - y) < 0.02), None)
         if ring is None:
             continue  # a way to the other side, under the solder mask
         screw = wide > 2
-        page.fill(canvas.ring(*at(x, y), ring / 2 * scale), GOLD)
-        page.fill(canvas.ring(*at(x, y), wide / 2 * scale), hole or DARK if screw else DARK)
+        page.fill(canvas.ring(*at(x, y), ring / 2 * scale), gold)
+        page.fill(canvas.ring(*at(x, y), wide / 2 * scale), hole or DARK if screw else "#ffffff" if color == "paper" else DARK)
     page.line(outline, rim, EDGE * scale)
     for x, y, a, b in marks:
         left, top = at(x - 0.6, y + b + 0.6)

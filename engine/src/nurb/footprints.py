@@ -85,15 +85,21 @@ CABLES = ("Cable for the motor driver, JST PH 3-pin to female sockets (3894)",)
 # What to ask for in a shop. The height is on it because a short kind of 5 mm looks alike, and with that the Pico sits
 # too low for the opening of its plug.
 SOCKETS = f"Female header, 1 × 20, 2.54 mm, {SOCKET:g} mm tall"
-PINS = "Pin header, 1 × {}, 2.54 mm"
+STRIP = 40
+PINS = f"Pin header, 1 × {STRIP}, 2.54 mm, to snap apart"
 
 
 def bought(rows):
-    """{what to buy: how many} for a board with rows of so many pins each, beside the Pico's two rows of sockets."""
-    out = {SOCKETS: 2}
-    for many in rows:
-        out[PINS.format(many)] = out.get(PINS.format(many), 0) + 1
-    return out
+    """{what to buy: how many} for a board with rows of so many pins each, beside the Pico's two rows of sockets. The rows are
+    snapped off strips, the longest first, each from the first strip that still has as many."""
+    left = []
+    for many in sorted(rows, reverse=True):
+        n = next((n for n, rest in enumerate(left) if rest >= many), None)
+        if n is None:
+            left.append(STRIP - many)
+        else:
+            left[n] -= many
+    return {SOCKETS: 2, PINS: len(left)}
 
 
 def row(pins, *sources):
