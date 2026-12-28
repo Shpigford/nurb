@@ -276,3 +276,14 @@ def test_every_design_nurb_ships_can_be_published_without_its_notes():
     for path in [*(engine / "examples").rglob("*.py"), *(engine / "src/nurb/starter_parts").glob("*.py"), *(engine / "src/nurb/ready").rglob("*.py")]:
         out = published.quiet(path.read_text(encoding="utf-8"))
         assert published.quiet(out) == out, path
+
+
+def test_a_field_that_comes_later_is_left_out_here_and_no_trouble_to_open(conn):
+    design = json.loads(project("riser")[1]["design.json"])
+    later = {**design, "mood": "happy", "parts": [{**design["parts"][0], "memo": "call Anna"}]}
+    dropped = []
+    assert published.known(later, dropped) == design == published.without_notes(later) and sorted(dropped) == ["/mood", "/parts/0/memo"]
+    assert share.land(conn, later)[1] == "desk_riser"
+    with pytest.raises(published.Refused) as why:
+        published.look("design", "design.json", json.dumps(later).encode())
+    assert why.value.code == "design" and why.value.where in dropped
