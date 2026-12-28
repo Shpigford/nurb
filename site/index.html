@@ -101,6 +101,15 @@
   .cap { font-size: 15px; line-height: 22px; color: var(--muted); }
   .cap b { display: block; font-size: 17px; line-height: 24px; font-weight: 600; }
 
+  /* ---- things that do something ---- */
+  .doing { display: grid; grid-template: 1fr 1fr / minmax(0, 7fr) minmax(0, 5fr); gap: 24px; }
+  .doing figure { display: flex; flex-direction: column; justify-content: space-between; min-height: 330px; padding: 28px; border-radius: 12px; background: var(--stage); }
+  .doing .basil { grid-row: span 2; }
+  .doing .cast { align-self: center; margin: auto; width: calc(210px * var(--r)); max-width: 82%; }
+  .doing .basil .cast { width: min(92%, 600px); max-width: none; }
+  .doing figcaption { padding-top: 18px; font-size: 16px; line-height: 24px; color: var(--ink-soft); } .doing b { display: block; font-size: 18px; line-height: 26px; color: var(--ink); }
+  .does > .go { font-size: 18px; line-height: 28px; }
+
   /* ---- what it caught ---- */
   .found { display: flex; align-items: center; justify-content: space-between; gap: 36px; padding-top: 112px; padding-bottom: 112px; }
   .found > div { flex: 0 1 600px; }
@@ -119,13 +128,14 @@
   .sec.phone { flex-direction: row; align-items: center; justify-content: space-between; }
   .phone .copy { display: flex; flex-direction: column; align-items: flex-start; gap: 20px; }
   .phone .lead { max-width: 500px; }
+  .phone .get { display: flex; flex-wrap: wrap; gap: 8px 28px; }
   .phones { display: flex; justify-content: center; gap: 32px; flex: 0 1 640px; min-width: 0; height: 520px; padding: 56px 16px 0; overflow: hidden; border-radius: 12px; background: var(--stage); }
   .phones img { box-sizing: content-box; width: 256px; min-width: 0; height: auto; align-self: flex-start; border: 6px solid #121821; border-radius: 33px; }
   .phones picture { display: contents; }
   .phones picture + picture img { margin-top: 56px; }
 
   /* ---- one page for each tool ---- */
-  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24.5px; }
+  .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24.5px; }
   .card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; border-radius: 6px; font-size: 16px; line-height: 24px; color: var(--ink-soft); }
   .card .pic { align-self: stretch; height: 280px; padding: 24px; }
   .card .pic img { width: 340px; max-width: 100%; }
@@ -137,11 +147,9 @@
   .stage-flat { background: var(--stage); }
   .sec.start h2 { font-size: 72px; line-height: 76px; letter-spacing: -.035em; }
   .start .lead { padding-top: 14px; }
-  .platforms { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 40px; padding-top: 28px; border-top: 1px solid var(--panel-edge); }
+  .platforms { list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 40px; padding-top: 28px; border-top: 1px solid var(--panel-edge); }
   .platforms .go { font-size: 17px; line-height: 26px; }
   .platforms p { margin-top: 2px; font-size: 15px; line-height: 22px; color: var(--muted); }
-  .platforms p + .go { display: inline-block; margin-top: 14px; }
-  .platforms p + p { margin-top: 14px; }
   .platforms p a { text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 3px; }
   .platforms p a:hover { color: var(--ink); }
 
@@ -251,6 +259,7 @@
     .sec.start h2 { font-size: 60px; line-height: 64px; }
   }
   @media (max-width: 900px) {
+    .doing { grid-template: none / minmax(0, 1fr); gap: 16px; } .doing figure { min-height: 0; padding: 20px; } .doing .basil { grid-row: auto; }
     .app { display: none; }
     .yours { display: grid; gap: 12px; }
     .yours .lamp { display: flex; height: 330px; border-radius: 12px; }
@@ -274,7 +283,7 @@
     .phones img { flex: 0 1 256px; border-radius: 20px; }
     .phones picture + picture img { margin-top: 0; }
     .sec.start h2 { font-size: 34px; line-height: 38px; letter-spacing: -.03em; }
-    .platforms { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+    .platforms { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
   }
   @media (max-width: 700px) { .cards { grid-template-columns: minmax(0, 1fr); gap: 36px; } #tools h2 { max-width: 260px; } }
   @media (max-width: 600px) {
@@ -411,6 +420,19 @@
   </ol>
 </section>
 
+<section class="wrap sec on does" id="electronics">
+  <div class="head">
+    <h2>Some things should do something.</h2>
+    <p class="lead">Water the basil. Count the barks. nurb picks the parts, draws every wire and puts the code on the board. No soldering.</p>
+  </div>
+  <div class="doing">
+    <figure class="basil"><span class="cast" style="--r:1.018"><img class="shade" src="pictures/shade/basil-left.webp" width="475" height="236" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-left-dark.webp"><img src="pictures/basil-left.webp" width="1441" height="1416" loading="lazy" alt="A basil in a pot, a glass of water with a tube in it, and a yellow box with a green lid and a smile"></picture></span><figcaption><b>Basil waterer</b>Feels the soil, brings a drink. About $24 in parts.</figcaption></figure>
+    <figure><span class="cast" style="--r:0.650"><img class="shade" src="pictures/shade/desk-buddy.webp" width="475" height="202" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/desk-buddy-dark.webp"><img src="pictures/desk-buddy.webp" width="516" height="794" loading="lazy" alt="A yellow box with a smile and a red flag that says UP!"></picture></span><figcaption><b>Desk buddy</b>Sat for 45 minutes? It waves.</figcaption></figure>
+    <figure><span class="cast" style="--r:1.367"><img class="shade" src="pictures/shade/bark-counter.webp" width="475" height="182" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/bark-counter-dark.webp"><img src="pictures/bark-counter.webp" width="938" height="686" loading="lazy" alt="A brown box with dog ears and a small screen that says 14 barks in 3 of 9 hours"></picture></span><figcaption><b>Bark counter</b>For a talk with the neighbors.</figcaption></figure>
+  </div>
+  <a class="go" href="/electronics">From the sentence to the first drink</a>
+</section>
+
 <section class="band" id="checks">
   <div class="wrap found">
     <div>
@@ -444,7 +466,7 @@
   <div class="copy">
     <h2>Ask from your phone.</h2>
     <p class="lead">Ideas turn up in the garden. Say yours on your phone, or photograph what it has to fit. nurb on your computer designs it, and your phone tells you when it’s ready.</p>
-    <a class="go" href="/ios">nurb for iPhone and iPad</a>
+    <p class="get"><a class="go" href="/ios">nurb for iPhone and iPad</a></p>
   </div>
   <div class="phones">
     <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/phone-ask-dark.webp"><img src="pictures/phone-ask.webp" width="536" height="1165" loading="lazy" alt="The list of parts in nurb on an iPhone"></picture>
@@ -461,6 +483,7 @@
     <a class="card" href="/3d-printing"><span class="pic"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt=""></picture></span><b class="go">3D printing</b><span>Parts that fit and print, from a clip to a cabinet.</span></a>
     <a class="card" href="/woodworking"><span class="pic wall"><picture><img src="pictures/tool-wall.webp" width="1190" height="1226" loading="lazy" alt=""></picture></span><b class="go">Woodworking</b><span>Cut lists you can follow at the saw.</span></a>
     <a class="card" href="/laser-cutting"><span class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/mountain-light-dark-small.webp 1020w, pictures/mountain-light-dark.webp 2040w" sizes="340px"><img src="pictures/mountain-light.webp" srcset="pictures/mountain-light-small.webp 1020w, pictures/mountain-light.webp 2040w" sizes="340px" width="2040" height="1034" loading="lazy" alt=""></picture></span><b class="go">Laser cutting</b><span>Layers, joints and engraving, one file for each sheet.</span></a>
+    <a class="card" href="/electronics"><span class="pic"><span class="cast" style="--r:1.199"><img class="shade" src="pictures/shade/basil-box.webp" width="475" height="240" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-box-dark.webp"><img src="pictures/basil-box.webp" width="866" height="722" loading="lazy" alt=""></picture></span></span><b class="go">Electronics</b><span>Things that feel, beep and water the basil.</span></a>
   </div>
 </section>
 
@@ -474,11 +497,7 @@
       <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2F">Send the link to my computer</a>
     </div>
     <ul class="platforms">
-      <li>
-        <a class="go" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Mac with Apple chip</a><p>M1 or newer, since late 2020</p>
-        <a class="go" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Mac</a><p>2020 or older</p>
-        <p>Not sure? Open the Apple menu, then About This Mac.</p>
-      </li>
+      <li><a class="go" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Mac</a><p>Apple silicon and <a href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel</a></p></li>
       <li><a class="go" href="/windows">Windows</a><p>Beta. 64-bit Windows 10 and 11</p></li>
       <li><a class="go" href="/linux">Linux</a><p>Beta. Ubuntu 22.04 or newer</p></li>
       <li><a class="go" href="/ios">iPhone and iPad</a><p>Works with nurb on your computer</p></li>
