@@ -539,21 +539,25 @@ def notes(design):
 
 
 def _taken(source):
-    """The notes in Python, as they stand there. The lines of one after the other are one note."""
+    """The notes in Python, as they stand there. Comments on lines right after each other are one note."""
     source, spans = _marked(source)
-    out, end = [], None
+    out, end = [], None  # where the last comment ended
     for first, last, kept in sorted(spans):
+        text = source[first:last]
+        if text.startswith("#"):
+            if end is not None and not source[end:first].strip() and source[end:first].count("\n") == 1:
+                out[-1] += "\n" + text
+            else:
+                out.append(text)
+            end = last
+            continue
+        end = None
         if kept not in ("", "pass"):
             # The lines about sizes go along, so only the others are a note.
             stays = " ".join(kept.split())
-            lines = inspect.cleandoc(ast.literal_eval(source[first:last])).splitlines()
-            if left := "\n".join(line for line in lines if " ".join(line.split()) not in stays).strip():
-                out.append(left)
-        elif end is not None and source[first] == "#" and out[-1].startswith("#") and not source[end:first].strip() and source[end:first].count("\n") == 1:
-            out[-1] += "\n" + source[first:last]
-        else:
-            out.append(source[first:last])
-        end = last
+            text = "\n".join(line for line in inspect.cleandoc(ast.literal_eval(text)).splitlines() if " ".join(line.split()) not in stays).strip()
+        if text:
+            out.append(text)
     return out
 
 
