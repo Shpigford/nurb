@@ -10,6 +10,7 @@ import re
 from . import cnc, cutlist, cutter, instructions, laser, letterhead, ordered, raster, sheets, step_tools, wiring_steps, wiring_words
 from .cutlist import MARGIN, RULE, SOFT
 from .part_face import wire_colors
+from .wiring_picture import whole
 
 Refused = sheets.Refused
 CAME_WITH = " that came with the "
@@ -312,7 +313,8 @@ def wiring_pdf(design, rows, title):
 
     y = heads(True)
     room = x - MARGIN - 24, bottom - y
-    ink.drawing(table.whole().canvas(*room, strong=True), MARGIN, y)
+    canvas, closer = whole(table.map, *room)
+    ink.drawing(canvas, MARGIN, y)
     left = x
     for row in rows:
         text = ink.wrap(_plain(row["text"]), column - 52, 9.2, True)
@@ -339,6 +341,11 @@ def wiring_pdf(design, rows, title):
         y += tall
         ink.path([(left, y), (left + column, y)], line=0.4, ink=RULE)
         said += [str(row["n"]), *text, *where]
+    if closer:
+        ink.page()
+        cutlist._top(ink, name[:1].upper() + name[1:], "")
+        ink.text(MARGIN, MARGIN + 28, "The same picture from closer up: the part in the dashed frame.", 10, ink=SOFT)
+        ink.drawing(closer(wide - 2 * MARGIN, bottom - MARGIN - 48), MARGIN, MARGIN + 48)
     return _finished(ink, "Pull the USB plug out before you touch a wire. The building steps show each one from close up.", said)
 
 

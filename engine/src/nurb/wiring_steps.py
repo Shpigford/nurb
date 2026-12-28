@@ -62,11 +62,8 @@ class Whole:
     def __init__(self, map_):
         self.map = map_
 
-    def canvas(self, width, height, dark=False, strong=False):
-        return picture(self.map, len(self.map.record["joins"]) + 1, width, height, dark, strong=strong)
-
     def pixels(self, width, height, dark=False, scale=2.0):
-        return self.canvas(width, height, dark).pixels(scale)
+        return picture(self.map, len(self.map.record["joins"]) + 1, width, height, dark).pixels(scale)
 
 
 class Checked:

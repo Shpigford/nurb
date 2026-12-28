@@ -17,7 +17,7 @@ from .board_finding import called
 from .lettered import letter
 
 Refused = sheets.Refused
-NOTE = 200  # characters, as docs/people/PROTOCOL.md has it
+NOTE = 400  # characters, as docs/people/PROTOCOL.md has it
 PAPERS = {"letter": "US Letter", "a4": "A4"}
 
 
@@ -250,7 +250,7 @@ class File:
     label: str
     note: str
     data: bytes = field(repr=False)
-    # `more` is what the note has no room for, and `for`, `paper`, `unit`, `number` and `of`, `copies`, where they fit.
+    # `for`, `paper`, `unit`, `number` and `of`, `copies`, where they fit.
     about: dict = field(default_factory=dict)
 
     def told(self):
@@ -384,8 +384,7 @@ def make(design):
         while path in taken:
             path, n = f"files/{slug}-{n + 1}.{end}", n + 1
         taken.add(path)
-        note, more = _short(note)
-        files.append(File(path, kind, label[:100], note, data, {k: v for k, v in {**about, "more": more}.items() if v not in (None, "", [], ())}))
+        files.append(File(path, kind, label[:100], _short(note), data, {k: v for k, v in about.items() if v not in (None, [], ())}))
 
     for what, work in (
         ("Cut list", _cut_lists), ("CNC files", _cnc_files), ("Laser files", _laser_files), ("Cutting files", _cutter_files), ("Print files", _print_files),
@@ -404,10 +403,10 @@ def _slug(text):
 
 
 def _short(note):
-    """(as many whole sentences as a note has room for, the rest): the first ones say the most."""
+    """As many whole sentences as a note has room for. The first ones say the most."""
     said = re.split(r"(?<=[.!?]) (?=[A-Z])", note)
     fits = next((n for n in range(len(said), 1, -1) if len(" ".join(said[:n])) <= NOTE), 1)
-    return " ".join(said[:fits])[:NOTE], " ".join(said[fits:])
+    return " ".join(said[:fits])[:NOTE]
 
 
 def _and(words):

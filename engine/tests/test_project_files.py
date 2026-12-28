@@ -13,7 +13,7 @@ from starlette.applications import Starlette
 from starlette.testclient import TestClient
 from test_make_export import PLATE, same
 
-from nurb import consent, db, engine_run, folder, programs, project_files, project_pages, published, serve, starters, typed
+from nurb import consent, db, engine_run, folder, programs, project_files, project_pages, published, serve, starters, typed, wiring_picture, wiring_steps
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 MIXED = '''from nurb import *
@@ -45,7 +45,7 @@ def publishable(files):
     """Every file as docs/people/PROTOCOL.md wants it, by the check the site has too."""
     for file in files:
         assert re.fullmatch(published.FILES[file.kind][0].replace("{name}", published.NAME), file.path), file.path
-        assert 0 < len(file.note) <= 200 and len(file.label) <= 100, file.note
+        assert 0 < len(file.note) <= 400 and len(file.label) <= 100, file.note
         published.look(file.kind, file.path, file.data)
 
 
@@ -150,6 +150,10 @@ def test_a_wired_thing_goes_together_without_nurb(shop):
     assert len(wires) == len(design.stats["_circuit"]["joins"]) and [row["n"] for row in wires] == list(range(1, len(wires) + 1))
     assert "pump under water" in wires[-1]["where"], "nobody lets it run dry"
     published.look("wiring", "files/wiring.pdf", project_pages.wiring_pdf(design, wires, design.title))
+    # On a page with room the boards are there twice, and one that is too small gets the larger picture on a page of its own.
+    table = wiring_steps.of(design.plans["wires"]).map
+    assert wiring_picture.whole(table, 470, 500)[1] is None
+    assert wiring_picture.whole(table, 200, 180)[1](700, 460).size == (700, 460)
     steps = design.together.steps()
     alone = project_files.without_nurb(steps, design.boards)
     said = " ".join(" ".join(str(step.get(k, "")) for k in ("text", "more", "on_paper")) for step in alone)
@@ -172,9 +176,9 @@ def test_a_page_without_one_of_its_lines_is_no_page():
 
 
 def test_a_long_note_keeps_whole_sentences():
-    note = " ".join(["For 1/8 in birch plywood, 0.118 in thick.", *["Engrave black, cut red first."] * 9])
-    short, more = project_files._short(note)
-    assert len(short) <= 200 and short.endswith("first.") and f"{short} {more}" == note
+    note = " ".join(["For 1/8 in birch plywood, 0.118 in thick.", *["Engrave black, cut red first."] * 19])
+    short = project_files._short(note)
+    assert 370 < len(short) <= 400 and short.endswith("first.") and note.startswith(short)
 
 
 def test_two_boards_have_files_of_their_own():
