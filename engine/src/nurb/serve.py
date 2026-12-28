@@ -3310,6 +3310,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     colors = made["colors"] if slicer["multicolor"] else None
                     try:
                         return slicer["job"](model, gcode, colors, made["tuned"]["settings"], arrange)[0][0], gcode
+                    except slicing.Waiting:
+                        return None, None
                     except slicing.Unavailable:
                         # The same way out as for a price: the time without the changes of filament.
                         return (slicer["job"](model, gcode, None, made["tuned"]["settings"], arrange)[0][0], gcode) if colors and arrange else (None, None)
@@ -4628,8 +4630,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     try:
                         try:
                             (took, used), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"], arrange)
-                        except slicing.Unavailable:
-                            if not colors:
+                        except slicing.Unavailable as exc:
+                            if not colors or isinstance(exc, slicing.Waiting):
                                 raise
                             # A slicer refuses some multi-filament slices from the command
                             # line. One filament still prices the part, without the purge,
