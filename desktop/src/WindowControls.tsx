@@ -11,7 +11,7 @@ export const drawsWindowControls = desktopPlatform === "windows";
 // Windows app draws its caption buttons with.
 const GLYPH = { minimize: "", maximize: "", restore: "", close: "" };
 
-/** The room the traffic lights take at the left end of the header. In full screen macOS puts them away, and the room goes too. */
+/** The room the traffic lights take at the left end of the header. The first one stands over the icons of the bar below. In full screen macOS puts them away, and the room goes too. */
 export function TrafficLights() {
   const [full, setFull] = useState(false);
   useEffect(() => {
@@ -27,7 +27,7 @@ export function TrafficLights() {
   if (!roomForWindowButtons(desktopPlatform, full)) return null;
   return (
     <>
-      <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
+      <div className="h-full w-[84px] shrink-0" data-tauri-drag-region />
       <HeaderDivider />
     </>
   );

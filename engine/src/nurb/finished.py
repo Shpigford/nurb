@@ -1,0 +1,84 @@
+"""What somebody made for real: all steps of putting it together done, or its print finished. And whether nurb has asked
+about it, "Publish it?" or how it went, which it does once for a project.
+
+It stands beside the words for publishing, on this computer alone. A printer says only what a file is called, so a print
+counts for a design only when nurb handed out a file of that name lately, for one design and no other. Where that isn't clear,
+nothing is remembered: "Your fruit bowl is printed" would be believed."""
+
+import datetime
+import pathlib
+import re
+
+from . import db, publish_desk
+
+FILE = "finished.json"
+LATELY = datetime.timedelta(days=14)
+
+
+def _now():
+    return datetime.datetime.now(datetime.UTC)
+
+
+def _folder():
+    return db.home() / "publishing"
+
+
+def _stem(name):
+    """What a file is called, without where it is and what kind it is."""
+    return re.sub(r"(\.gcode|\.3mf)+$", "", pathlib.PurePosixPath(name.replace("\\", "/")).name.casefold())
+
+
+def _calls(names):
+    """What a printer calls a job, also without the number a second download gets and the plate a slicer adds."""
+    stems = {_stem(name) for name in names if name}
+    return stems | {re.sub(r"( \d+|_plate_\d+)$", "", stem) for stem in stems}
+
+
+def _keep(part_id, **more):
+    publish_desk._write(part_id, FILE, publish_desk._read(part_id, FILE) | more)
+
+
+def of(part_id):
+    """{"steps": {"count", "on"}, "printed"}, each only when it happened."""
+    said = publish_desk._read(part_id, FILE)
+    return {key: said[key] for key in ("steps", "printed") if key in said}
+
+
+def every():
+    """The same for each design that has something, by its id."""
+    return {path.parent.name: found for path in _folder().glob(f"*/{FILE}") if (found := of(path.parent.name))}
+
+
+def asked(part_ids):
+    """Has nurb asked about one of these, which are a project, or shall it never ask?"""
+    return (_folder() / "never").exists() or any(publish_desk._read(id, FILE).get("asked") for id in part_ids)
+
+
+def ask_no_more(part_id=None):
+    """Not about this design's project, or with none about any."""
+    if part_id:
+        return _keep(part_id, asked=True)
+    _folder().mkdir(parents=True, exist_ok=True, mode=0o700)
+    (_folder() / "never").touch()
+
+
+def steps_done(part_id, count):
+    _keep(part_id, steps={"count": count, "on": _now().isoformat()})
+
+
+def handed(part_id, project_id, name):
+    """The whole design went out as this one file to print."""
+    _keep(part_id, file={"name": name, "project": project_id, "on": _now().isoformat()})
+
+
+def print_done(names):
+    """(design, project) whose print a printer has just finished, by what it calls the job, or None."""
+    stems, lately, found = _calls(names), (_now() - LATELY).isoformat(), []
+    for path in _folder().glob(f"*/{FILE}"):
+        file = publish_desk._read(path.parent.name, FILE).get("file")
+        if file and file["on"] > lately and _stem(file["name"]) in stems:
+            found.append((path.parent.name, file["project"]))
+    if len(found) != 1:
+        return None
+    _keep(found[0][0], printed=_now().isoformat())
+    return found[0]

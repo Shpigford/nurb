@@ -17,6 +17,7 @@ export default function ApproveBuild({
   onApproved,
   walled,
   bare = false,
+  inCard = false,
 }: {
   projectId: string
   what: string
@@ -24,6 +25,8 @@ export default function ApproveBuild({
   /** The project's own `walled`. */
   walled?: boolean
   bare?: boolean
+  /** At the top of the card beside a part that is there already, like what is wrong with one. */
+  inCard?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -39,7 +42,7 @@ export default function ApproveBuild({
     }
   }
   const button = (
-    <Button size={bare ? "md" : "sm"} variant="accent" disabled={busy} onClick={() => void approve()}>
+    <Button size={bare ? "md" : "sm"} variant={inCard ? undefined : "accent"} disabled={busy} onClick={() => void approve()}>
       {busy ? "Building…" : "Trust and build"}
     </Button>
   )
@@ -50,6 +53,15 @@ export default function ApproveBuild({
         {button}
         {failed}
       </>
+    )
+  if (inCard)
+    return (
+      <section aria-label="Made by someone else" className="chrome flex flex-col items-start gap-2 border-b border-line px-3.5 py-3 text-[13px] leading-[18px]">
+        <p className="font-semibold text-ink">Made by someone else</p>
+        <p className="text-ink-soft">Building it again runs their code on your computer. {reach(walled)} Build it only if you trust where it came from.</p>
+        {button}
+        {failed}
+      </section>
     )
   return (
     <div className="w-full max-w-[440px]">

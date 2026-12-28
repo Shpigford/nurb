@@ -1,4 +1,5 @@
-import type { LibraryPart } from "./api"
+import type { LibraryPart, Part } from "./api"
+import { relativeTime } from "@nurb/ui"
 import { dayOf, standing, type Publication, type SiteProject } from "./publishing"
 import { cardStatus } from "./cards"
 
@@ -46,7 +47,7 @@ export function lineOf(one: OwnProject): string {
 }
 
 /** In the middle of a sentence: "hall bench", and "Raspberry Pi case" as it is. */
-const within = (title: string) => (/^\p{Lu}\p{Ll}*(?![\p{L}\p{N}])/u.test(title) && !/\p{Lu}/u.test(title.slice(1)) ? title[0].toLowerCase() + title.slice(1) : title)
+export const within = (title: string) => (/^\p{Lu}\p{Ll}*(?![\p{L}\p{N}])/u.test(title) && !/\p{Lu}/u.test(title.slice(1)) ? title[0].toLowerCase() + title.slice(1) : title)
 
 export function buildSaid({ by, how, note, project }: Build): { title: string; note: string } {
   return {
@@ -83,11 +84,33 @@ export function madeSaid({ how, note, state, waiting, project }: Made, own: stri
   }
 }
 
-/** Up to three designs of their own to start with, the last built first and one from each project. One that came from somebody else isn't theirs to
+const HOUR = 3_600_000
+const since = (on: string | undefined, now: number) => (on ? now - Date.parse(on) : Infinity)
+/** A print from weeks ago is no news any more. */
+export const printedLately = (on: string | undefined, now = Date.now()) => since(on, now) < 7 * 24 * HOUR
+export const justPrinted = (on: string | undefined, now = Date.now()) => since(on, now) < HOUR
+
+/** The rest of "It gets a page with your name": what else would be on it. */
+export function goesOnPage(part: Pick<Part, "build">, after: "steps" | "print"): string {
+  if (after === "print") return " and the print file"
+  const making = part.build?.stats?.making
+  return making?.rows.some((row) => row.how === "sheet") ? ", the cut list and the steps" : !making || making.printed ? ", the print files and the steps" : " and the steps"
+}
+
+/** What stands under a design that could be published: that it was made for real, or when nurb built it. */
+export function madeLine({ finished, build }: Pick<LibraryPart, "finished" | "build">): string {
+  const { steps, printed } = finished ?? {}
+  if (steps && !(printed && printed > steps.on)) return steps.count > 1 ? `All ${steps.count} steps done` : "Put together"
+  return printed ? `Printed ${relativeTime(printed)}` : `Built ${relativeTime(build?.finished_at)}`
+}
+
+const madeOn = ({ finished }: LibraryPart) => [finished?.steps?.on ?? "", finished?.printed ?? ""].sort()[1]
+
+/** Up to three designs of their own to start with, what they made for real first, then the last built, and one from each project. One that came from somebody else isn't theirs to
  *  show, and one that needs a fix isn't ready to be. */
 export const couldPublish = (parts: LibraryPart[]): LibraryPart[] =>
   parts
     .filter((part) => !part.archived && !part.assembly && !part.opened && cardStatus(part) === "built")
-    .sort((a, b) => (b.build!.finished_at ?? "").localeCompare(a.build!.finished_at ?? ""))
+    .sort((a, b) => madeOn(b).localeCompare(madeOn(a)) || (b.build!.finished_at ?? "").localeCompare(a.build!.finished_at ?? ""))
     .filter((part, n, all) => all.findIndex((one) => one.project_id === part.project_id) === n)
     .slice(0, 3)

@@ -251,6 +251,9 @@ class Table:
             for test in ready:
                 out.append(self._check(test, last))
                 power = True
+        if not every and self.record["programs"]:  # a board that needs no wire: nothing to wait for, and its code has to get on it all the same
+            out += [*([self.know] if self.know else []), self._code()]
+            self.know, power = None, True
         if power:
             out.append(self._unplug(last, None))
         return out
@@ -298,7 +301,7 @@ class Table:
             join, wires = self.record["joins"][n - 1], self.map.wires.get(n, ())
             return {**join, "pairs": [[list(wires[0].tail), list(wires[0].head)]]} if join["kind"] == "wire" and len(wires) == 1 and circuit.soldered(self.record, join) else join
 
-        small = Map({"devices": {d: it for d, it in self.record["devices"].items() if d in keep}, "joins": [fixed(n) for n in joins], "programs": {}})
+        small = Map({"devices": {d: it for d, it in self.record["devices"].items() if d in keep}, "joins": [fixed(n) for n in joins], "programs": {}}, routed=self.is_drawn)
         before = [end for n, wires in self.map.wires.items() if n < numbers[0] for w in wires for end in (w.tail, w.head) if end[0] in small.places and self.map.soldered(end) and end[1] in small.places[end[0]].face.pins]
         others = [w for n, wires in self.map.wires.items() if n < numbers[0] and n not in joins for w in wires]
         return small, {n: k for k, n in enumerate(joins, 1)}, before, others
@@ -306,9 +309,10 @@ class Table:
     def _code(self):
         """The code goes on once every wire is in, and before the motor that it runs is tried."""
         name = board_finding.called(self.record["devices"][next(iter(self.record["programs"]))].get("runs"))
+        wires = " It’s made for exactly these wires." if len(self.map.cords) < len(self.record["joins"]) else ""
         what = "when to water" if any("pump" in device["name"].lower() for device in self.record["devices"].values()) else "what to do"
         clock = " It also sets the clock. From then on it knows the time without power too. When the clocks change in spring or fall, put the code on again." if any(re.match(r"clock\b", device["name"], re.I) for device in self.record["devices"].values()) else ""
-        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}. It’s made for exactly these wires.{self._which()}{clock}", "pictures": [(Boards(self), None, "")], "code": True,
+        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}.{wires}{self._which()}{clock}", "pictures": [(Boards(self), None, "")], "code": True,
                 "on_paper": f"Plug the {name} into your computer and open this step in nurb. It has the button for that."}
 
     def _coin(self):

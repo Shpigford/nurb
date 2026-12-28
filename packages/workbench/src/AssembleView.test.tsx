@@ -230,3 +230,26 @@ it("shows what to check before buying in words alone, since there is no picture 
   expect(await screen.findByText("Look on the package for the current.")).toBeInTheDocument()
   expect(screen.getByText("Round magnets: The box is heavy enough.")).toBeInTheDocument()
 })
+
+it("counts as built only for somebody who stayed on the steps, and asks under the finished thing", async () => {
+  const onBuilt = vi.fn()
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    render(view({ onBuilt, closing: <p>Publish it?</p> }))
+    await screen.findByText("Print these first.")
+    const go = (key: string) => fireEvent.keyDown(window, { key })
+    // Looking ahead goes to the end too.
+    for (let n = 0; n < 3; n++) go("ArrowRight")
+    expect(screen.getByText("Publish it?")).toBeInTheDocument()
+    expect(onBuilt).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Start over" }))
+    expect(screen.queryByText("Publish it?")).toBeNull()
+    go("ArrowRight")
+    vi.advanceTimersByTime(11_000)
+    go("ArrowRight")
+    go("ArrowRight")
+    expect(onBuilt).toHaveBeenCalledExactlyOnceWith(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
