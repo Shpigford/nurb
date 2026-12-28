@@ -3,7 +3,7 @@ import type { Publishable } from "./api"
 import { changes, dayOf, fileRows, openSaid, photoIn, reasonSaid, standing, stillOpen, takeOut, type SiteProject } from "./publishing"
 
 const project: SiteProject = { id: "a", address: "https://nurb.app/@maya/bench", state: "public", shown: true, latest: 1 }
-const ready = { exposed: [], files: [], pieces: [], size_mm: [1372, 380, 460] } as unknown as Publishable
+const ready = { exposed: [], sources: [], files: [], pieces: [], size_mm: [1372, 380, 460] } as unknown as Publishable
 
 describe("where a design stands", () => {
   test("is what the site says, and public only when others see it", () => {
@@ -38,6 +38,9 @@ describe("what is still open", () => {
     expect(openSaid(open)).toBe("Two things are open: the phone number, and what others may do with it.")
     expect(openSaid(stillOpen({ title: " ", license: "CC-BY-4.0", left: ["555-0134"] }, [phone], ready, false))).toBe("Two things are open: its name, and whether you built it.")
     expect(stillOpen({ title: "Bench", license: "CC-BY-4.0" }, [], ready, true)).toEqual([])
+    // What was made from something nobody may sell can't be sold either.
+    const from = [{ id: "a", version: 1, title: null, name: null, license: "CC-BY-NC-4.0" as const }]
+    expect(stillOpen({ title: "Bench", license: "CC-BY-4.0" }, [], { ...ready, sources: from }, true)[0].id).toBe("license")
     expect(stillOpen({ title: "Bench", license: "CC-BY-4.0" }, [], { ...ready, exposed: [phone] }, true)[0].id).toBe("design")
   })
   test("and taken out without leaving a hole", () => expect(takeOut("Questions? 555-0134 or not.", "555-0134")).toBe("Questions? or not."))

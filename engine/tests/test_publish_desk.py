@@ -90,7 +90,8 @@ def test_the_page_and_its_files_can_be_looked_at(conn):  # noqa: F811
     part, run = opened(conn)
     plan = publish_desk.page(part, run)
     assert plan["prints"]["rows"][0]["name"] == "Coat hook"
-    assert publish_desk.picture(part, run, plan["prints"]["rows"][0]["picture"]).startswith(b"\x89PNG")
+    assert publish_desk.picture(part, run, f"steps/{plan['prints']['rows'][0]['picture']}.png").startswith(b"\x89PNG")
+    assert publish_desk.picture(part, run, "picture.png") and publish_desk.picture(part, run, "design.json") is None
     assert publish_desk.look(part, run, "picture.png", 1)[0] == 1 and publish_desk.look(part, run, "files/print.3mf", 1) is None
     with pytest.raises(ValueError, match="changed since"):
         publish_desk.page(part, "another")

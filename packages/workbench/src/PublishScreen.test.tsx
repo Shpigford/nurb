@@ -20,7 +20,7 @@ beforeEach(() => {
       return say({ found: /555/.test(String(kept.about)) ? [{ what: "phone", text: "555-0134", where: "about" }] : [] })
     }
     if (path === "/words") return say({ title: "Hall bench", words: {}, found: [] })
-    if (path === "") return say({ run_id: "r1", kind: "whole", size_mm: [700, 280, 420], pieces: [], files: [], lost: [], design: [], notes: [], exposed: [], fixed: null })
+    if (path === "") return say({ run_id: "r1", kind: "whole", size_mm: [700, 280, 420], pieces: [], files: [], lost: [], design: [], notes: [], exposed: [], fixed: null, buy: [], sources: [] })
     if (path === "/r1/plan") return say({ pictures: {} })
     if (path === "/r1/pack") return say({ mark: `mark of ${kept.title}` })
     return new Response("{}", { status: 404 })

@@ -37,7 +37,7 @@ export default function PublishedPage({ partId, wide, words, by, ready, plan, pi
       <img src={publishPicture(partId, ready.run_id, `steps/${name}${dark && known.dark ? "-dark" : ""}.png`)} width={known.size[0]} height={known.size[1]} alt="" draggable={false} loading="lazy" className={clsx("h-auto max-w-full", className)} />
     ) : null
   }
-  const from = ready?.sources?.map((one) => `“${one.title ?? "a project"}”${one.name ? ` by ${one.name}` : ""}`) ?? []
+  const from = ready?.sources.map((one) => `“${one.title ?? "a project"}”${one.name ? ` by ${one.name}` : ""}`) ?? []
   const rows = ready ? fileRows(ready.files) : []
   const pdfs = ready?.files.filter((file) => file.path.endsWith(".pdf") && file.paper !== "a4").length ?? 0
   const photo = words.photos?.[0]
@@ -85,7 +85,7 @@ export default function PublishedPage({ partId, wide, words, by, ready, plan, pi
               {plan.home?.length ? <Say>{plan.need?.length ? "Also" : "Only"} {and(plan.home.map(lower))}.</Say> : null}
             </Section>
           ) : null}
-          {ready?.buy?.length ? (
+          {ready?.buy.length ? (
             <Section title="Buy">
               <Rows rows={ready.buy.map((one) => [one.count ? String(one.count) : "", <>{one.name}{one.note ? <span className="block text-[14px] leading-5 text-muted">{one.note}</span> : null}</>])} />
             </Section>

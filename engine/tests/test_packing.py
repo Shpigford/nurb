@@ -62,7 +62,7 @@ def test_a_print_is_packed_with_its_notes_left_at_home(conn):
     said = published.read(out.raw).said
     assert (said["kind"], said["built"], said["tools"], told["lost"], told["fixed"]) == ("whole", True, ["3D printer"], [], None)
     assert said["pieces"] == [{"name": "Coat hook", "how": "print", "count": 1}]
-    assert [one["path"] for one in said["files"]] == ["design.json", "view.glb", "picture.png", "social.png", "files/print.3mf", "files/coat-hook.stl"]
+    assert [one["path"] for one in said["files"]] == ["design.json", "view.glb", "picture.png", "social.png", "files/print.3mf", "files/coat-hook.stl", "plan.json", "steps/print-1.png"]
     assert {(one["what"], one["where"]) for one in told["notes"]} == {("comment", "coat_hook"), ("card", "coat_hook"), ("sizes", "coat_hook")}
     assert "# Anna's hall, call 555 010 2030" in [one["text"] for one in told["notes"]]
     # The line about the width goes along, so it isn't called a note.
@@ -197,6 +197,33 @@ def test_a_password_in_the_code_is_pointed_out():
 def test_no_example_of_nurbs_own_is_pointed_at():
     for path in [*(ENGINE / "examples").rglob("*.py"), *(ENGINE / "src/nurb/starter_parts").glob("*.py"), *(ENGINE / "src/nurb/ready").rglob("*.py")]:
         assert packing._exposed_code(published.quiet(path.read_text(encoding="utf-8")), path.name) == [], path
+
+
+TOM = {"host": "people.test", "id": "k3F9xQ2mPa", "version": 2, "title": "Shelf", "name": "Tom", "license": "CC-BY-NC-4.0"}
+
+
+def test_a_changed_copy_never_goes_without_its_credit(conn):
+    project, name = share.land(conn, {"format": 1, "name": "coat_hook", "source": HOOK}, TOM)
+    db.approve_project(conn, project)
+    part, run = built(conn, db.parts_of(conn, project)[0]["id"])
+    gathered = packing.gather(conn, part, run)
+    assert gathered.told()["sources"] == [TOM]
+    # Nobody may sell what it was made from, so nobody may sell this.
+    with pytest.raises(packing.Refused, match="nobody may sell"):
+        packing.pack(gathered, SAID, app="1.49.0")
+    out = packing.pack(gathered, {**SAID, "license": "CC-BY-NC-4.0"}, app="1.49.0")
+    assert published.read(out.raw).said["from"] == [{"id": TOM["id"], "version": 2}]
+
+
+def test_what_came_from_a_link_is_not_published_unless_the_link_is_ones_own(conn):
+    project, _ = share.land(conn, {"format": 1, "name": "coat_hook", "source": HOOK, "title": "Hook"}, {"host": "nurb.app", "id": TOM["id"]})
+    db.approve_project(conn, project)
+    part, run = built(conn, db.parts_of(conn, project)[0]["id"])
+    with pytest.raises(packing.Refused, match="“Hook” came from a link"):
+        packing.gather(conn, part, run)
+    shared, _ = hook(conn)
+    conn.execute("INSERT INTO shares (part_id, share_id, token, run_id, shared_at) VALUES (?, ?, 't', ?, '2026')", (shared["id"], TOM["id"], run["id"]))
+    assert packing.gather(conn, part, run).sources == []
 
 
 # --- the way to the site and back ---

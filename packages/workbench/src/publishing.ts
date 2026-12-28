@@ -98,7 +98,7 @@ export function stillOpen(words: PublishWords, found: Exposed[], ready: Publisha
   if (!words.title?.trim()) open.push({ id: "title", said: "its name" })
   for (const one of found) if (!left.has(one.text)) open.push({ id: "words", said: THE[one.what] })
   if (!update && words.built === undefined) open.push({ id: "built", said: "whether you built it" })
-  const nc = ready?.sources?.some((one) => one.license === "CC-BY-NC-4.0")
+  const nc = ready?.sources.some((one) => one.license === "CC-BY-NC-4.0")
   if (!words.license || (nc && words.license === "CC-BY-4.0")) open.push({ id: "license", said: "what others may do with it" })
   if (ready?.exposed.some((one) => !left.has(one.text))) open.push({ id: "design", said: `${THE[ready.exposed.find((one) => !left.has(one.text))!.what]} in the design` })
   return open

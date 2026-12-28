@@ -189,7 +189,7 @@ def unchanged(conn, gathered):
 def sources_of(conn, part, shared):
     """[{"host", "id", "version", "title", "name", "license"}] of what this design and the parts in it were opened from. Refused
     when somebody has to be asked first: a link says nothing about whether others may publish what it holds."""
-    own = {row["url"].rstrip("/").rsplit("/", 1)[-1] for row in conn.execute("SELECT url FROM shares")}
+    own = {row["share_id"] for row in conn.execute("SELECT share_id FROM shares")}
     ids = [part["id"], *(one["id"] for one in db.parts_of(conn, part["project_id"]) if one["name"] in {used["name"] for used in shared.get("parts") or ()})]
     out = {}
     for origin in filter(None, (db.origin_of(conn, id) for id in ids)):
@@ -208,7 +208,7 @@ def pack(gathered, said, *, photos=(), sources=None, app):
     add_plan(gathered)
     sources = [{"id": one["id"], "version": one["version"]} for one in (gathered.sources if sources is None else sources)]
     if said.get("license") == published.LICENSES[0] and any(one["license"] == published.LICENSES[1] for one in gathered.sources):
-        raise published.Refused("source_license", "license")
+        raise Refused("You made this from a project that nobody may sell, so nobody may sell this either. Choose “Anything but selling it”.")
     entries, view = list(gathered.entries), next(data for entry, data in gathered.entries if entry["kind"] == "view")
     entries[3:3] = [({"path": "social.png", "kind": "social"}, og.card(view, said.get("title") or "", gathered.size)), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1))]
     words = {key: said[key] for key in ("title", "about", "news", "license", "built") if said.get(key) not in (None, "")}
