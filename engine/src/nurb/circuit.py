@@ -730,12 +730,47 @@ def _signals(w, programs, say):
 # ---------------------------------------------------------------- what everybody reads
 
 
+ONLY_A_FACT = {"no_quote", "source_closed"}
+
+
+def _only_facts(record, findings):
+    """Mark what is open only because a maker doesn't publish it. Nobody can fix that, and it breaks nothing by itself, so
+    it doesn't stop somebody: they check it before they buy. How much a thing draws from a board's own pin isn't one of
+    these, because too much there breaks the board."""
+    wired = _Wired(record)
+    board = lambda d: "runs" in record["devices"][d]  # noqa: E731
+    for f in findings:
+        ends = [tuple(end.split(".", 1)) for end in f["where"]]
+        if f["severity"] == WARN and (f["rule"] in ONLY_A_FACT or f["rule"] == "current_unknown" and ends and not any(board(d) for d, _ in ends) and not any(
+                board(d) for x in ends for d, p in wired.net_of.get(x, ()) if record["devices"][d]["pins"][p]["does"] in ("supply", "io", "out"))):
+            f["fact"] = True
+    return findings
+
+
+def check_first(record, findings):
+    """What somebody should look at before they buy, in a sentence or two, or None."""
+    def name(f):
+        said = part_face.short(record["devices"][f["where"][0].split(".", 1)[0]]["name"])
+        return f"the {said[0].lower() + said[1:] if said[1:2].islower() else said}"
+
+    facts = [f for f in findings if f.get("fact") and f["where"]]
+    current = list(dict.fromkeys(name(f) for f in facts if f["rule"] == "current_unknown"))
+    numbers = [name(f) for f in facts if f["rule"] != "current_unknown" and name(f) not in current]
+    out = []
+    if current:
+        out.append(f"Before you buy {_and(current)}, look on the package or the shop's page for the current: what feeds the others has to give at least as much as they take together.")
+    if numbers:
+        out.append(f"Before you buy {_and(list(dict.fromkeys(numbers)))}, compare the numbers on the package with those in the design, because nurb couldn't check them.")
+    return " ".join(out) or None
+
+
 def told(record, code=None, looked=None):
     """What the page, Assemble, the phones and an agent read, and nothing else: plain values. `code` is {program: source},
     and `looked` what the pages say that its numbers are from: see `quotes.check`."""
     result, wired = check(record), _Wired(record)
     said = [row for d, name in record["programs"].items() if name in (code or {}) for row in programs.check(name, code, result["signals"][d], record["devices"][d].get("runs"))]
-    findings = result["findings"] + quotes.check(record, looked) + [row for n, row in enumerate(said) if row not in said[:n]]
+    findings = _only_facts(record, result["findings"] + quotes.check(record, looked)) + [row for n, row in enumerate(said) if row not in said[:n]]
+    first = check_first(record, findings)
     return {
         "version": 1,
         "devices": [
@@ -758,6 +793,7 @@ def told(record, code=None, looked=None):
         **({"rooms": record["rooms"]} if record.get("rooms") else {}),
         **({"ports": record["ports"]} if record.get("ports") else {}),
         "to_do": unfinished(record),
+        **({"check_first": first} if first else {}),
         "budget": result["budget"],
         "findings": sorted(findings, key=lambda row: ORDER[row["severity"]]),
     }
@@ -884,6 +920,12 @@ NOT_READY = (
 )
 
 
+LOOK_FIRST = (
+    "First look for another part that does the same and whose maker says it: the known ones, then another maker's. Only when there is none, keep this one. It doesn't stop the person, "
+    "and the page tells them, so say it in your last message too: \"{}\""
+)
+
+
 def brief(circuit, opening=0):
     """The same for an agent: a line for each join, and what is wrong. `opening` is how many pages nurb is still looking at."""
     lines = []
@@ -897,7 +939,7 @@ def brief(circuit, opening=0):
     unsure = {d["called"]: d["unsure"] for d in circuit["devices"] if d["unsure"]}
     faces = {d["called"]: d["face_trouble"] for d in circuit["devices"] if d.get("face_trouble")}
     # The moment a pump starts is fine as it is: `WAYS_OUT` says why.
-    open_ = [f"{f['severity']}: {f['plain']}" for f in circuit["findings"] if f["rule"] != "peak"]
+    open_ = [f"{f['severity']}: {f['plain']}" for f in circuit["findings"] if f["rule"] != "peak" and not f.get("fact")]
     weeks = [row["week"] for row in circuit["programs"] if "week" in row]
     if any(week["state"] == "running" for week in weeks):
         open_.append("The pretend week is still running. Call read_findings again until it is done, and only then answer.")
@@ -906,6 +948,7 @@ def brief(circuit, opening=0):
     not_ready = [*open_, *circuit.get("to_do", ())]
     return {
         **({"not_ready": not_ready, "before_you_answer": NOT_READY} if not_ready else {}),
+        **({"nobody_publishes": [f["plain"] for f in circuit["findings"] if f.get("fact")], "about_that": LOOK_FIRST.format(circuit["check_first"])} if circuit.get("check_first") else {}),
         "devices": {d["called"]: d["name"] for d in circuit["devices"]},
         "joins": lines,
         "say": SAY,

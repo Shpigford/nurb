@@ -224,6 +224,12 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
                   ))}
                 </ul>
               </li>
+            ) : !step.pictures[i] ? (
+              // Words alone, like what to check before buying: nothing of it can be shown.
+              <li key={title} className="flex flex-col gap-1 py-4">
+                <h3 className="text-[16px] leading-[22px] font-semibold text-ink">{title}</h3>
+                <p className="text-[14px] leading-5 text-pretty text-ink-soft">{text}</p>
+              </li>
             ) : (
               <li key={title} className="flex min-h-[150px] flex-1 items-center gap-8 py-4 max-[1100px]:gap-4">
                 <div className="relative h-full min-h-[118px] w-2/5 shrink-0">

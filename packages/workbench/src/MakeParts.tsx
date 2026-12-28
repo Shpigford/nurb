@@ -383,6 +383,7 @@ export function AlsoNeeded({ making, onCopy, hardware, savedHardware, onManageHa
   return (
     <>
       {buy.length ? <Buy rows={buy} onCopy={onCopy} /> : null}
+      {making.check ? <p className={clsx(section, "text-[13px] leading-[18px] text-ink")}>{making.check}</p> : null}
       <MadeSections making={making} ways={["loose"]} />
       {hardware.length ? (
         <section aria-label="Hardware" className="shrink-0 border-b border-line-soft pt-[13px] pb-2.5 last:border-b-0">

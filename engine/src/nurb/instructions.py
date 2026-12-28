@@ -1103,6 +1103,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
                 if group["title"] == "Buy these":
                     group["text"] += f" Not in the picture: {_many(more)}."
                     group["title"], group["each"] = "Have these at hand", True
+        if wired and wired.record.get("check_first"):
+            plan[0]["groups"].append({"title": "Check before you buy", "text": wired.record["check_first"]})
         if wired and wired.record.get("left_out"):
             plan[0]["groups"].append({"title": "Not needed any more", "text": " ".join(f"{one['name']}: {one['why']}" for one in wired.record["left_out"])})
         for step in plan:

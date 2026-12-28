@@ -581,6 +581,7 @@ export default function PrintView({
           {hardware.length || beside.length ? (
             <div className="border-b border-line-soft pt-3.5 pb-2.5 last:border-b-0">
               <h2 className={`${heading} px-4 pb-1.5`}>You’ll also need</h2>
+              {making?.check ? <p className="px-4 pb-2 text-[13px] leading-[18px] text-ink">{making.check}</p> : null}
               {beside.length ? (
                 <ul className="flex flex-col">
                   {beside.map((thing) => (

@@ -1038,7 +1038,9 @@ def _wrong_wires(conn, part, record):
 def _page_stats(conn, part, stats):
     """A build's stats as the page reads them, with its electronics checked against the project's programs as they are now."""
     wired = circuit.of_part(conn, part, stats)
+    check = (wired or {}).get("check_first") if stats.get("making") else None
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {}),
+            **({"making": {**stats["making"], "check": check}} if check else {}),
             # Whether there is something to see in its case.
             **({"inside": True} if wired and circuit.on() and any("front" in d for d in stats["_circuit"]["devices"].values()) else {})}
 
@@ -3642,7 +3644,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL]
         if bad:
             raise _Miswired(409, bad[0]["message"])  # the words Design has for it
-        return {**weeks.with_dry(told, stats["_circuit"]), "own": all(row["own"] for row in told["programs"])}
+        return {**weeks.with_dry(told, stats["_circuit"]), "own": all(row["own"] for row in told["programs"]), **({"check_first": told["check_first"]} if told.get("check_first") else {})}
 
     def sheets_of(run, *, say=False):
         """The checked cut plan of a build: None when nothing in it is cut from sheet, and False, or
