@@ -69,6 +69,7 @@ FASTENS = re.compile(
     r"(?<!\bwith )(?<!\bfor )\b(screw|bolt|nut|washer|nail|rivet|dowel|staple|brad|lag|confirmat|cam lock|(zip |cable |twist )tie|strap|clamp|clip|velcro|tape|(cotter|split|spring|locking|clevis) pin)s?"
     r"(?= *$| *[^a-z -]| (in|into|for|to|through|with|and|m\d|set|kit|pack|pin|anchor|plug|eye|hook|cap)\b)"
 )
+TAPE = re.compile(r"\b(tape|velcro)$", re.I)
 # And one that sits in the first it touches, however many are around it. Anything else that touches several,
 # like a circuit board shut in a box, holds nothing together: it is a piece with a step of its own.
 SITS = re.compile(r"\b(caster|castor|wheel|hinge|slide|bearing|magnet|foot|feet|insert|handle|knob|latch|spring)s?\b")
@@ -738,7 +739,8 @@ def _many(items):
     for item in items:
         noun = _noun(item["name"]) if item["kind"] == "bought" else plain(item["name"]) if item["kind"] == "board" else NOUNS.get(item["kind"], item["kind"].replace("_", " "))
         counts[noun] = counts.get(noun, 0) + 1
-    said = [f"{n} {_plural(noun) if n > 1 else noun}" for noun, n in counts.items()]
+    # Nobody counts tape, they cut it.
+    said = [_inside_a_sentence(noun) if TAPE.search(noun) else f"{n} {_plural(noun) if n > 1 else noun}" for noun, n in counts.items()]
     return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
 
 
@@ -1312,6 +1314,16 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         steps = order or _order(blocks, place, _driven(joins))
     home = {p: i for i, b in blocks.items() for p in b["leaves"]}
     step_of = {i: n for n, step in enumerate(steps) for i in step["ids"]}
+    lands = next((n for n, step in enumerate(steps) if step.get("lands")), None)
+
+    def when(item):
+        """The step this goes with. What only sits in a piece goes on with the first one it touches, not the last, and
+        tape on one side of a box when the box gets to its place."""
+        at = [step_of[home[p]] for p in item["through"] if home[p] in step_of]
+        if lands is not None and TAPE.search(item["name"]) and len(set(at)) == 1 and at[0] < lands:
+            return lands
+        return (max if item.get("fastens", True) else min)(at)
+
     size = _size([m for i in step_of for m in blocks[i]["meshes"]])
     corners = _corners(blocks)
     corner = corners[0]
@@ -1352,8 +1364,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         kept = [i for i in _keeps(blocks, ids, there, joins) if i not in shut]
         shut.update(kept)
         standing, there = standing + added + step.get("then", []), there + ids
-        # What only sits in a piece goes on with the first one it touches, not the last.
-        mine = [item for item in joins if (max if item.get("fastens", True) else min)(step_of[home[p]] for p in item["through"] if home[p] in step_of) == n]
+        mine = [item for item in joins if when(item) == n]
         if mine:
             them = "them" if len(ids) > 1 else "it"
             screws, pins, wall = ([i for i in mine if i["kind"] == kind] for kind in ("screw", "pin", "wall_screw"))

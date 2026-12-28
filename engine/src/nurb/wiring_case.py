@@ -389,7 +389,7 @@ class _Case:
         else:
             said = f"Put {what} on {name}."
         steps = [self.step([c], f"Fasten {self.name(c)} to the box.", near=True) for c in clips[:1]]
-        return [*steps, {"ids": [], "ways": {}, "tilt": False, "said": said, "also": [m for m in self.things[t]["meshes"]]}]
+        return [*steps, {"ids": [], "ways": {}, "tilt": False, "said": said, "lands": True, "also": [m for m in self.things[t]["meshes"]]}]
 
     def around(self, rest, carried=False):
         """One step for each piece that goes to a pot or into a glass, or None when one of them goes nowhere."""
