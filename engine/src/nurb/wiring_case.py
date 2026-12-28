@@ -540,7 +540,7 @@ class _Case:
             said = f"Put {what} on {name}."
         ways = [UP, *(sign * axis for axis in np.eye(3) for sign in (-1, 1))]
         steps = [self.step([c], f"Fasten {self.name(c)} to the box.", next((way for way in ways if not any(self.blocked(c, j, way) for j in inside)), UP), near=True) for c in clips[:1]]
-        return [*steps, {"ids": [], "ways": {}, "tilt": False, "said": said, "also": [m for m in self.things[t]["meshes"]]}]
+        return [*steps, {"ids": [], "ways": {}, "tilt": False, "said": said, "lands": True, "also": [m for m in self.things[t]["meshes"]]}]
 
     def around(self, rest, carried=False):
         """One step for each piece that goes to a pot or into a glass, or None when one of them goes nowhere."""

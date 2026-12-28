@@ -688,8 +688,8 @@ def test_a_box_on_a_clip_goes_onto_the_desk_and_never_beside_it():
 def test_a_printed_piece_that_only_comes_in_from_the_open_side_is_in_before_the_box_closes():
     found = built(HERE / "wired" / "covered", "lamp")
     steps = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Lamp", str.capitalize, hardware=[], wired=wiring_steps.of(record(HERE / "wired" / "covered", "lamp")))]
-    # The screws go in with what they hold, and the box is put on the table it stands on, not on the jar it touches.
-    order = [steps.index(text) for text in ("Put the window into the tub.", "Put the button board into the tub. Fasten it with 2 screws.", "Put the small board into the tub.", "Close it with the lid.", "Put the box on your table.")]
+    # The screws go in with what they hold, and the box is taped onto the table it stands on, not hung on the jar it touches.
+    order = [steps.index(text) for text in ("Put the window into the tub.", "Put the button board into the tub. Fasten it with 2 screws.", "Put the small board into the tub.", "Close it with the lid.", "Put the box on your table. Fasten it with double-sided tape.")]
     assert order == sorted(order), steps
 
 

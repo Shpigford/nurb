@@ -136,9 +136,9 @@ def _screws():
     )
 
 
-def _cable():
+def _cable(mm=300):
     return component(
-        "Small 4-pin cable, Qwiic or STEMMA QT, 300 mm (Adafruit 5384)",
+        f"Small 4-pin cable, Qwiic or STEMMA QT, {mm} mm ({ {300: 'Adafruit 5384', 500: 'SparkFun PRT-17257'}[mm]})",
         pins={f"{COLORS[p]} {n}": pad(end="qt") for n in (1, 2) for p in CABLE},
         same=[(f"{COLORS[p]} 1", f"{COLORS[p]} 2") for p in CABLE],
         sources=[("The same four wires at both ends", "https://www.sparkfun.com/qwiic", "All cables must follow the same color scheme")],
@@ -546,7 +546,7 @@ def known(name, **size):
     try:
         return _made(name, **size)
     except (KeyError, TypeError):
-        raise ValueError(f"known({name!r}) doesn't come in that size. A load cell has kg=1, 5, 10 or 20, and the others have none") from None
+        raise ValueError(f"known({name!r}) doesn't come in that size. A load cell has kg=1, 5, 10 or 20, the small cable mm=300 or 500, and the others have none") from None
 
 
 @functools.lru_cache(maxsize=None)
@@ -554,7 +554,7 @@ def _made(name, **size):
     return KNOWN[name](**size)
 
 
-def chain(*boards):
+def chain(*boards, far=()):
     if len(boards) < 2:
         raise ValueError("chain() needs the board with the program first, and at least one thing with the small plug: chain(pico, air)")
     first, second = (_pins(piece) for piece in boards[:2])
@@ -574,7 +574,7 @@ def chain(*boards):
             plug(cable, b, {f"{COLORS[p]} plug": p for p in CABLE})
             continue
         # The cable is only bought and plugged in at both ends, so what it joins is the two boards.
-        device(known("cable"), called=called)
+        device(known("cable", mm=500) if any(b is one for one in far) else known("cable"), called=called)
         _join("chain()", "plug", [((a, p), (b, p)) for p in CABLE], None, cable=called, signals={"QT SDA": "sda", "QT SCL": "scl"} if n == 1 else None)
 
 

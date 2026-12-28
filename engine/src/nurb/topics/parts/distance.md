@@ -11,4 +11,6 @@ It works by sound, so its two round eyes, 16 mm across, look out of two holes of
 
 `save_code(name="distance", source="ready")`: `distance.cm()`, the middle one of three readings. 400 means nothing in reach, None a loose plug.
 
+For its states in `runs()`: `says={"check_distance_plug": "The distance sensor doesn't answer. Its plug may be loose."}, numbers={"cm": ("Distance", "cm")}`
+
 Board 44.5 x 21.5 mm, two holes of 3 mm at its lower corners, 39.4 mm apart. Its two plugs are on its back, at the lower edge.

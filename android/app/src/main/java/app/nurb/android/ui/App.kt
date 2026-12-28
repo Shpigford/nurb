@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,9 +18,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.nurb.android.link.PairingCode
 import app.nurb.android.model.NurbModel
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
@@ -77,7 +83,7 @@ fun App(ui: Ui) {
     }
 }
 
-/** Google's scanner runs in Play services, so the app needs no camera permission. On cancel, the link can still be pasted. */
+/** Google's scanner runs in Play services, so the app needs no camera permission. On cancel, or without a camera, the six letters can be typed. */
 fun scanPairing(ui: Ui, activity: Activity) {
     val model = ui.model
     if (model.paired && !model.demo) { ui.computerSheet = true; return }
@@ -95,13 +101,12 @@ private fun PairingSheet(ui: Ui, start: Ui.Pairing) {
     val palette = LocalPalette.current
     val activity = checkNotNull(LocalActivity.current)
     val scope = rememberCoroutineScope()
-    var link by remember(start) { mutableStateOf(start.link) }
+    var link by remember(start) { mutableStateOf(if (start.connectNow) "" else start.link) }
     var error by remember { mutableStateOf<String?>(null) }
     var connecting by remember { mutableStateOf(false) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    fun connect() {
-        val value = link.trim()
-        if (value.isEmpty()) { error = "Paste the pairing link from your computer."; return }
+    fun connect(value: String = link.trim()) {
+        if (value.isEmpty()) return
         if (model.paired && !model.demo) { error = "Disconnect the computer you have first."; return }
         connecting = true; error = null
         scope.launch {
@@ -111,21 +116,29 @@ private fun PairingSheet(ui: Ui, start: Ui.Pairing) {
             connecting = false
         }
     }
-    LaunchedEffect(start) { if (start.connectNow && start.link.isNotEmpty()) connect() }
+    LaunchedEffect(start) { if (start.connectNow && start.link.isNotEmpty()) connect(start.link) }
     ModalBottomSheet(onDismissRequest = { ui.pairing = null }, sheetState = sheet, containerColor = palette.sheet) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
-            Text("Scan the code on your computer", style = MaterialTheme.typography.headlineMedium)
-            Text("In nurb, open Settings, then Devices, and choose Connect a phone or computer.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge.copy(color = palette.inkSoft))
+            // A link that opened the app asks first, because a link can come from anyone.
+            val opened = start.link.isNotEmpty() && !start.connectNow
+            Text(if (opened) "Connect to this computer?" else "Scan the code on your computer", style = MaterialTheme.typography.headlineMedium)
+            Text(if (opened) "Only do this if you just scanned the code on your own computer." else "In nurb, open Settings, then Devices, and choose Connect a phone or computer.",
+                Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge.copy(color = palette.inkSoft))
             if (connecting) Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = palette.accent)
                 Text("Connecting", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelLarge)
+            } else if (opened) {
+                error?.let { Text(it, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.fail)) }
+                MainButton("Connect", Modifier.padding(top = 24.dp)) { connect() }
+                MainButton("Not now", Modifier.padding(top = 10.dp), fill = palette.raised, label = palette.ink) { ui.pairing = null }
             } else {
                 MainButton("Scan the code", Modifier.padding(top = 24.dp), icon = Glyph.scan) { ui.pairing = null; scanPairing(ui, activity) }
-                Text("Or copy the link there and paste it here", Modifier.padding(top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))
-                OutlinedTextField(link, { link = it; error = null }, Modifier.fillMaxWidth(), placeholder = { Text("https://nurb.app/pair#…") },
-                    isError = error != null, supportingText = { Text(error ?: "A link works once, for five minutes.") }, maxLines = 3,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), shape = RoundedCornerShape(12.dp))
-                MainButton("Connect", Modifier.padding(top = 8.dp), fill = palette.raised, label = palette.ink, enabled = link.isNotBlank()) { connect() }
+                Text("Can’t scan? Type the code under the squares.", Modifier.padding(top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
+                OutlinedTextField(link, { link = if (it.length > 8) it else it.uppercase(); error = null }, Modifier.fillMaxWidth().semantics { contentDescription = "Code" }, placeholder = { Text("7RK M4Q", color = palette.muted) },
+                    isError = error != null, supportingText = error?.let { { Text(it, style = MaterialTheme.typography.bodyMedium.copy(color = palette.fail)) } }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { connect() }), shape = RoundedCornerShape(12.dp))
+                MainButton("Connect", Modifier.padding(top = 8.dp), fill = palette.raised, label = palette.ink, enabled = PairingCode.tidy(link) != null || link.startsWith("https://")) { connect() }
             }
         }
     }

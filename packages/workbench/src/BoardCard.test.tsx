@@ -111,6 +111,20 @@ it("says what came of the pretend week, holds nobody up for it, and says before 
   expect(screen.queryByText(/nurb also tries/)).toBeNull()
 })
 
+it("says that something was kept without its path, and has a button where a folder can be opened", () => {
+  const desk = { board: { state: "running" as const, says: "", board: "CLUE", values: { state: "happy" } }, tests: {}, asks: null, picture: null, putting: false, copy: "/somewhere/board-copies/CLUE 1", put: () => {}, refresh: () => {} }
+  const open = vi.fn()
+  const { rerender } = render(<CodeStep desk={desk} circuit={plant} projectId="p1" onShowFolder={open} />)
+  expect(screen.getByText("nurb kept what was on it before.")).toBeInTheDocument()
+  screen.getByRole("button", { name: "Show the code from before" }).click()
+  expect(open).toHaveBeenCalledWith(desk.copy)
+  rerender(<CodeStep desk={desk} circuit={plant} projectId="p1" />)
+  expect(document.body.textContent).toContain("nurb kept what was on it before.")
+  expect(document.body.textContent).not.toContain("board-copies")
+  rerender(<CodeStep desk={{ ...desk, copy: null }} circuit={plant} projectId="p1" />)
+  expect(screen.queryByText(/kept/)).toBeNull()
+})
+
 it("draws no curve before there is one", async () => {
   answer.board = { state: "running", says: "", board: "CLUE", values: { soil: "1.42", state: "happy" }, story: story({ points: [[1000, 1.4], [1100, 1.4]] }) }
   render(<Page />)

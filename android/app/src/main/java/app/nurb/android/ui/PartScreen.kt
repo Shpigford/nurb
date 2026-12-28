@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -144,7 +145,7 @@ private fun Stage(model: NurbModel, part: Part?, onViewer: (PartViewer) -> Unit)
         note = "Opening the part…"
         note = try { val bytes = model.loadBlob(blob).await(); withContext(Dispatchers.Default) { target.load(bytes) }; shown = blob; null }
             catch (stopped: CancellationException) { throw stopped }
-            catch (failure: Throwable) { NurbModel.errorText(failure) + " Tap to try again." }
+            catch (failure: Throwable) { NurbModel.errorText(failure) + if (model.ready) " Tap to try again." else "" }
     }
     val rough = sketch
     BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = 32.dp)) {
@@ -402,10 +403,17 @@ private fun Waiting(model: NurbModel, item: PendingMessage) {
     val palette = LocalPalette.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Message(null, item.text, item.fileNames.map { RowAttachment(it, Glyph.document) })
-        val state = when { model.isSending(item) -> "Sending…"; item.state == "accepted" -> "Received by your computer"; item.state == "returned" -> "Not sent. Send it again when you are ready."; else -> "Waiting for your computer" }
-        Text(state, Modifier.padding(top = 6.dp, end = 4.dp), style = MaterialTheme.typography.bodySmall)
+        val state = when {
+            model.isSending(item) -> "Sending…"
+            item.state == "accepted" -> "Received by your computer"
+            item.state == "returned" -> item.why ?: "Not sent, because the turn before it did not finish."
+            model.ready -> "Goes next"
+            else -> "Waiting for ${model.client.computerName()}. It sends when nurb is open there."
+        }
+        Text(state, Modifier.padding(top = 6.dp, end = 4.dp, start = 48.dp), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
         if (!model.isSending(item) && item.state != "accepted") Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton({ model.retry(item) }, enabled = model.ready) { Text("Send again", color = palette.accentInk, style = MaterialTheme.typography.labelMedium) }
+            if (item.state == "returned") TextButton({ model.retry(item) }, enabled = model.ready) { Text("Send again", color = palette.accentInk, style = MaterialTheme.typography.labelMedium) }
+            TextButton({ model.edit(item) }) { Text("Edit", color = palette.ink, style = MaterialTheme.typography.labelMedium) }
             TextButton({ model.deletePending(item) }) { Text("Delete", color = palette.fail, style = MaterialTheme.typography.labelMedium) }
         }
     }
@@ -496,8 +504,9 @@ private fun Composer(ui: Ui) {
         } }
     }
     val agent = model.agent
-    val hasContent = text.isNotBlank() || model.photos.isNotEmpty() || model.files.isNotEmpty()
-    val canSend = model.supports("chat.send") && agent != null && model.waitingPhotos == 0 && model.waitingFiles == 0 && hasContent
+    val hasContent = text.isNotBlank() || model.photos.isNotEmpty() || model.files.isNotEmpty() || model.waitingPhotos > 0 || model.waitingFiles > 0
+    // Out of reach, photos and files wait together with the message.
+    val canSend = model.writes && hasContent && (!model.ready || (model.waitingPhotos == 0 && model.waitingFiles == 0))
     fun send() {
         val who = agent ?: return
         if (!model.hasConsent(who)) { consent = who; return }
@@ -506,9 +515,10 @@ private fun Composer(ui: Ui) {
     val attached = model.photos.size + model.waitingPhotos
     val attachedFiles = model.files.size + model.waitingFiles
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)) {
+        model.away?.let { Text("$it What you write waits here.", Modifier.padding(horizontal = 8.dp).padding(bottom = 6.dp), style = MaterialTheme.typography.bodySmall) }
         if (attached > 0) Row(Modifier.padding(start = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(when {
-                model.waitingPhotos > 0 && !model.ready -> "Photo waits for your computer"
+                model.waitingPhotos > 0 && !model.ready -> "$attached ${if (attached == 1) "photo" else "photos"} added"
                 model.waitingPhotos > 0 -> "Adding photo…"
                 else -> "$attached ${if (attached == 1) "photo" else "photos"} added"
             }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
@@ -525,17 +535,17 @@ private fun Composer(ui: Ui) {
                 }
                 if (model.waitingFiles > 0) Row(Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(12.dp)).background(palette.raised).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = palette.accent)
-                    Text(if (model.ready) "Adding file…" else "File waits for your computer", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    Text(if (model.ready) "Adding file…" else "$attachedFiles ${if (attachedFiles == 1) "file" else "files"} added", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
                     RoundIcon(Glyph.close, "Cancel file upload", fill = Color.Transparent, tint = palette.muted, size = 32.dp) { model.cancelWaitingFiles() }
                 }
             }
         }
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(palette.sheet).border(BorderStroke(1.dp, palette.edge), RoundedCornerShape(28.dp))
             .padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
-            RoundIcon(Glyph.camera, "Add a photo", fill = Color.Transparent, tint = palette.inkSoft, size = 44.dp, enabled = model.supports("photo.begin") && attached < 3) {
+            RoundIcon(Glyph.camera, "Add a photo", fill = Color.Transparent, tint = palette.inkSoft, size = 44.dp, enabled = (!model.ready || model.supports("photo.begin")) && attached < 3) {
                 pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
-            if (model.supports("file.begin")) {
+            if (!model.ready || model.supports("file.begin")) {
                 RoundIcon(Glyph.paperclip, "Attach a file", fill = Color.Transparent, tint = palette.inkSoft, size = 44.dp, enabled = attachedFiles < 5) {
                     pickFile.launch(arrayOf("*/*"))
                 }
