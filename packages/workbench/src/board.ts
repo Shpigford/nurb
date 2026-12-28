@@ -162,6 +162,7 @@ export function codeScreen(board: BoardState | null, putting = false, circuit?: 
     case "two_boards":
       return { big: "Two boards are plugged in.", small: "Unplug the one you don’t mean.", ...still }
     case "other_board":
+      if (board.bare) return { big: split(board.says)[0], small: split(board.says)[1], ...still }
       return { big: `This isn’t the ${name}.`, small: `${board.why_not ? `${curly(board.why_not)} ` : ""}The wires are made for a ${name}. Plug that one in, or ask in the chat.`, ...still }
     case "busy":
       return { big: board.says, small: "It goes on here as soon as that is done.", ...still }

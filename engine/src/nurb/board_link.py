@@ -269,7 +269,7 @@ class Desk:
             extra |= {"ask": program["ask"], "hash": program["hash"]}
         out = {"board": name, "version": ".".join(map(str, board.version)) if board.version else None, **extra}
         if board.mode != "python" and BOARDS.get(board.board, {}).get("install") != "uf2":
-            return {"state": "other_board", "says": f"The {name} needs CircuitPython first, the software that runs your code, and nurb can't put it on this board yet. Its maker's website says how. After that nurb does the rest.", **out}
+            return {"state": "other_board", "says": f"The {name} needs CircuitPython first, the software that runs your code, and nurb can't put it on this board yet. Its maker's website says how. After that nurb does the rest.", "bare": True, **out}
         if board.mode != "python":
             first = f"The {name} needs CircuitPython first, the software that runs your code. nurb puts it on together with your code"
             if BOARDS[board.board].get("loses"):
@@ -733,16 +733,15 @@ class Desk:
 
     def _put(self, board, program, kind, backup, say, heard):
         name = board_finding.called(kind)
-        on, uid = (Files(self.wire, kind) if board is self.met else None), board.uid
+        if board is self.met:
+            try:
+                wire, rev, _ = board_copy.put(self.wire, Files(self.wire, kind), program["files"], program["name"], kind, board.uid, backup, self._restarted, say, heard.feed)
+                return wire, rev
+            except Trouble as wrong:
+                if wrong.why == "gone":
+                    self._let_go()
+                raise
         for last in (False, True):
-            if on:
-                try:
-                    wire, rev, _ = board_copy.put(self.wire, on, program["files"], program["name"], kind, uid, backup, self._restarted, say, heard.feed)
-                    return wire, rev
-                except Trouble as wrong:
-                    if wrong.why == "gone":
-                        self._let_go()
-                    raise
             if board.drive is None:
                 raise closed() if board.closed else Trouble("no_drive", f"The drive of the {name} isn't there. Unplug the {name}, plug it in again and try once more.")
             if board.read_only:

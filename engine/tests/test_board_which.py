@@ -183,7 +183,7 @@ def test_one_that_doesnt_speak_circuitpython_gets_nothing(desk, monkeypatch):
     monkeypatch.setattr(board_copy, "_until", lambda w, words, s: quick(w, words, min(s, 0.03)))
     desk.bench.board.deaf = True
     show(desk)
-    assert until(desk, lambda now: now["state"] != "working")["state"] == "needs_python"
+    assert until(desk, lambda now: now["state"] != "working").get("bare")
     with pytest.raises(Trouble, match="can't put that on it yet"):
         desk.load(desk.project, "person")
 
