@@ -937,7 +937,7 @@ def _wired(record):
     cable is plugged into, and two that end on one name have a pin each."""
     from .wiring_map import Map
 
-    map_, there = Map(record), {}
+    map_, there = Map(record, routed=False), {}
     for n, join in enumerate(record["joins"], 1):
         for pair in map_.pairs.get(n, join["pairs"]) if join["kind"] == "plug" else ():  # each plug has a socket of its own
             for (d, p), other in (pair, pair[::-1]):

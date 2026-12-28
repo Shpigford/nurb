@@ -120,8 +120,9 @@ class Boards:
 class Table:
     corners = None  # to look from, the one the page looks from first: `instructions.assembly_plan` sets them
 
-    def __init__(self, record):
-        self.record, self.map = record, Map(record)
+    def __init__(self, record, drawn=True):
+        """Without `drawn` its steps say the same, for whoever asks only what they say: no wire has a way on the pictures or in the box."""
+        self.record, self.map, self.is_drawn = record, Map(record, routed=drawn), drawn
         self.tests = board_bench.tests(record)
         self.ready = {}  # {the join after which it can be tried: [the numbers of the tests]}
         for n, it in self.tests.items():
@@ -386,7 +387,7 @@ class Table:
         wet = ("water" in said["text"] or bool(said.get("wet")) and len(self._way(thing)) == 2) and any(thing == w.tail[0] for ws in self.map.wires.values() for w in ws)
         # What is on the table stays in the picture. Only a cup of water needs the room.
         magnet = thing if board_bench.magnetic(self.record["devices"][thing]["name"]) else None
-        small = Map(self._only(thing, n), stand=thing) if wet else Map(self._only(thing, n)) if magnet and not magnets(self.map, thing) else self.map
+        small = Map(self._only(thing, n), stand=thing, routed=self.is_drawn) if wet else Map(self._only(thing, n), routed=self.is_drawn) if magnet and not magnets(self.map, thing) else self.map
         states = ["out", "in", "water"] if said.get("wet") and wet else ["in"] if it["test"] == "nudge" and wet else ["out", "in"]
         pictures = [(Checked(self, n, it["test"] if wet else "plain", state, small, magnet), None, "") for state in states]
         return {"text": said["text"], "more": said["more"] + self._which(), "pictures": pictures, "printed": pictures[-1:],
@@ -398,7 +399,7 @@ class Table:
 
     def _unplug(self, last, n):
         said = wiring_words.unplug(self.map, n)
-        small = Map(self._only(None, last))
+        small = Map(self._only(None, last), routed=self.is_drawn)
         pictures = [(Checked(self, last, "unplug", state, small), None, "") for state in ("in", "out")]
         return {"text": said["text"], "more": said["more"], "pictures": pictures, "printed": pictures[-1:], "check": {"test": "unplug", "states": said["states"], "looks": ["in", "out"]}}
 
@@ -470,7 +471,7 @@ class Table:
         """The steps for the case and what stands round it, or None: `wiring_case.order`."""
         from . import inside
 
-        self.lies = [Lies(_tube(points, 0.75, color), color, points, *rest) for color, points, *rest in inside.in_the_box(self.record, glb)] if glb else []
+        self.lies = [Lies(_tube(points, 0.75, color), color, points, *rest) for color, points, *rest in inside.in_the_box(self.record, glb)] if glb and self.is_drawn else []
         steps, self.lifts, self.power, self.pours = wiring_case.order(self, blocks, things, joins, way_of)
         return steps
 
