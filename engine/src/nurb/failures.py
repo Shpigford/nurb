@@ -33,7 +33,7 @@ _KNOWN = (
         "A wall can't be made this thick here. It needs a thinner wall, or smoother corners.",
     ),
     (r"^2D offset failed|^Unexpected result type", "An outline can't be offset this far. It needs a smaller offset, or a flat outline."),
-    (r"^\[Errno 1\] Operation not permitted|^\[Errno 13\] Permission denied: '/|A part can only read files in its own project", "This part tried to open a file outside its project. Attach the file to the chat, so the part can use it."),
+    (r"^\[Errno 1\] Operation not permitted|^\[Errno 13\] Permission denied: '(?:/|[A-Za-z]:)|^\[WinError 5\]|A part can only read files in its own project", "This part tried to open a file outside its project. Attach the file to the chat, so the part can use it."),
     (r"build exceeded the", "This took too long to build, so it was stopped."),
     (r"CAD engine stopped", "The shape crashed the build."),
 )

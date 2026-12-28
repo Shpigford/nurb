@@ -101,7 +101,8 @@ A release is a version bump merged to main: `uv version X.Y.Z` in `engine/`, plu
 ```
 engine/src/nurb/registry.py      @part, signature introspection
 engine/src/nurb/builder.py       load, build, tessellate, GLB
-engine/src/nurb/sandbox.py       the walls around the build worker on macOS and Linux: closed by default, so a part reads nurb, the system and its own project, and nothing else. `walled()` is the one place that says whether there are any, `walled("program")` for the second kind (`behind`), around programs that build code for an Uno or Nano
+engine/src/nurb/sandbox.py       the walls around the build worker on macOS, Linux and Windows: closed by default, so a part reads nurb, the system and its own project, and nothing else. `walled()` is the one place that says whether there are any, `walled("program")` for the second kind (`behind`), around programs that build code for an Uno or Nano
+engine/src/nurb/appcontainer.py  Windows' walls: starts a process inside them, with an identity of its own that a project's folders name while it works on it, and says once at each start whether they hold
 engine/src/nurb/answers.py       what the serve takes from that worker, which part code may be speaking for: plain values, never objects, programs or paths
 engine/src/nurb/checks.py        printability rules, convexity, Finding/Context, variants
 engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbers
@@ -164,7 +165,7 @@ engine/src/nurb/quotes.py        every number of a bought thing against the word
 engine/src/nurb/pages.py         opens those pages after a build: only links written or approved on this computer, only public https; page_text.py reads what came back in a process of its own
 engine/src/nurb/weeks.py         a pretend week for a board's program: what is on its pins, whose program may run, the cases in the background, and the sentence, which only says what happened. A thing that goes online also gets each kind of network trouble, and has to do its own work just as in the ordinary week
 engine/src/nurb/rooms.py         a pretend room for a program that drives: ten minutes on a floor with a wall, a hand, stuck wheels, a sensor that goes silent, weak batteries and claps, and the sentence, which only says what its motors did. `week_run.Room` is the floor
-engine/src/nurb/week_run.py      one such week, in a process of its own with nothing of nurb's in it: the pretend board, the soil and the power cuts. `sandbox.confine_alone` is its wall on macOS and Linux
+engine/src/nurb/week_run.py      one such week, in a process of its own with nothing of nurb's in it: the pretend board, the soil and the power cuts. `sandbox.confine_alone` is its wall on macOS and Linux, and on Windows it is started inside one
 engine/src/nurb/board_uno.py     a program onto an Uno or Nano over its serial line: the first page last, so a cable that comes out leaves a chip that does nothing, and a note beside it by which nurb knows the board and its version again. One that runs a motor goes on only after a pretend week without a mistake (`board_link._built`)
 engine/src/nurb/week_uno.cjs     the same week for an Arduino: the very bytes that go on its chip, on a pretend chip (`avr8js/`, copied unchanged) under the app's own Node, which gets no files, network or programs. It skips waiting the way the chip counts time; an engine without the app says that nobody tried the code
 engine/src/nurb/week_watch.py    the eye on that process's memory, in a process of its own, for a Mac whose system holds no limit itself; only this computer's own programs run there
