@@ -87,18 +87,36 @@ fun PartScreen(ui: Ui) {
         else model.showLibrary()
     }
     BackHandler { leave() }
+    // Here and not in the message box, which moves when the phone is turned while somebody picks.
+    val context = LocalContext.current
+    val chat = model.chat
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) jpegFrom(context, uri).whenComplete { bytes, failure -> android.os.Handler(context.mainLooper).post {
+            if (failure != null) ui.notice = NurbModel.errorText(failure) else if (model.chat == chat) model.attachPhoto(bytes)
+        } }
+    }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) fileFrom(context, uri).whenComplete { picked, failure -> android.os.Handler(context.mainLooper).post {
+            if (failure != null) ui.notice = NurbModel.errorText(failure) else if (model.chat == chat) model.attachFile(picked.first, picked.second)
+        } }
+    }
+    val addPhoto = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    val addFile = { pickFile.launch(arrayOf("*/*")) }
 
     // The whole screen shrinks above the keyboard, so the composer and the newest message stay in view while typing.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Decided without the keyboard, which would turn an upright tablet into a wide one while somebody types.
+        val wide = maxWidth >= 700.dp && maxWidth > maxHeight
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
         val height = maxHeight
         // Wider than high with room for both, as on a tablet or a phone on its side: the conversation stands beside the part.
-        if (maxWidth >= 700.dp && maxWidth > maxHeight) {
+        if (wide) {
             val talk = min(maxWidth * .42f, 440.dp)
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.width(talk).fillMaxHeight().background(palette.sheet).statusBarsPadding().padding(top = 12.dp)) {
                     StatusLine(model, part, Modifier)
                     Conversation(ui, Modifier.weight(1f))
-                    if (model.demo) { HorizontalDivider(color = palette.line); DemoBar(ui) } else Composer(ui)
+                    if (model.demo) { HorizontalDivider(color = palette.line); DemoBar(ui) } else Composer(ui, addPhoto, addFile)
                 }
                 VerticalDivider(color = palette.edge)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -126,9 +144,10 @@ fun PartScreen(ui: Ui) {
                 }
                 StatusLine(model, part, drag)
                 Conversation(ui, Modifier.weight(1f))
-                if (model.demo) { HorizontalDivider(color = palette.line); DemoBar(ui) } else Composer(ui)
+                if (model.demo) { HorizontalDivider(color = palette.line); DemoBar(ui) } else Composer(ui, addPhoto, addFile)
             }
         }
+    }
     }
     if (leaving) AlertDialog(onDismissRequest = { leaving = false }, containerColor = palette.sheet,
         title = { Text("Leave this message?") }, text = { Text("The text, photos and files you have not sent are cleared.") },
@@ -261,8 +280,11 @@ private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
     Column(drag.fillMaxWidth().clickable(enabled = more) { open = !open }.padding(horizontal = 20.dp).padding(bottom = 10.dp)) {
         Row(Modifier.heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
             Dot(color)
-            Text(if (mixed && part.state == "built" && part.verdict != "fail") "Ready to make" else part.headline, Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (part.size.isNotEmpty()) Text(part.size, Modifier.padding(start = 8.dp), style = numbers(), maxLines = 1)
+            // With large text both don't fit on one line, and the size goes under the words instead of cutting them short.
+            FlowRow(Modifier.padding(start = 10.dp).weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(if (mixed && part.state == "built" && part.verdict != "fail") "Ready to make" else part.headline, Modifier.padding(end = 8.dp).align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium)
+                if (part.size.isNotEmpty()) Text(part.size, Modifier.align(Alignment.CenterVertically), style = numbers())
+            }
             if (more) Icon(Glyph.chevron, (if (open) "Hide" else "Show") + if (findings.isNotEmpty()) " what to fix" else " what you’ll need", Modifier.padding(start = 6.dp).size(20.dp).rotate(if (open) 180f else 0f), tint = palette.muted)
         }
         if (open && more) Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -353,6 +375,9 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
         previousIds = pendingIds
         if (sent) list.scrollToItem(0)
     }
+    // What to do next belongs to the answer above it, so somebody who reads the end sees all of it.
+    val offered = model.offeredSteps().isNotEmpty()
+    LaunchedEffect(offered) { if (offered && list.firstVisibleItemIndex <= 2) list.scrollToItem(0) }
     LazyColumn(modifier.fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom)) {
         // Anchor the bottom to a permanent item. Otherwise Compose keeps the previous last message in place as replies arrive.
         item(key = "bottom") { Spacer(Modifier.height(1.dp)) }
@@ -431,16 +456,17 @@ private fun Waiting(model: NurbModel, item: PendingMessage) {
     observe()
     val palette = LocalPalette.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-        Message(null, item.text, item.fileNames.map { RowAttachment(it, Glyph.document) })
+        Message(null, item.text, item.photos.map { RowAttachment("Photo", Glyph.camera) } + item.fileNames.map { RowAttachment(it, Glyph.document) })
         val state = when {
             model.isSending(item) -> "Sending…"
+            item.state == "handing" && !model.ready -> "The connection went while this was sending. It finishes when ${model.client.computerName()} is in reach."
             item.state == "accepted" -> "Received by your computer"
             item.state == "returned" -> item.why ?: "Not sent, because the turn before it did not finish."
             model.ready -> "Goes next"
             else -> "Waiting for ${model.client.computerName()}. It sends when nurb is open there."
         }
         Text(state, Modifier.padding(top = 6.dp, end = 4.dp, start = 48.dp), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
-        if (!model.isSending(item) && item.state != "accepted") Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (!model.isSending(item) && item.state != "accepted" && (item.state != "handing" || model.ready)) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (item.state == "returned") TextButton({ model.retry(item) }, enabled = model.ready) { Text("Send again", color = palette.accentInk, style = MaterialTheme.typography.labelMedium) }
             TextButton({ model.edit(item) }) { Text("Edit", color = palette.ink, style = MaterialTheme.typography.labelMedium) }
             TextButton({ model.deletePending(item) }) { Text("Delete", color = palette.fail, style = MaterialTheme.typography.labelMedium) }
@@ -510,7 +536,7 @@ private fun DemoBar(ui: Ui) {
 }
 
 @Composable
-private fun Composer(ui: Ui) {
+private fun Composer(ui: Ui, pick: () -> Unit, pickFile: () -> Unit) {
     val model = ui.model
     observe()
     val palette = LocalPalette.current
@@ -523,16 +549,6 @@ private fun Composer(ui: Ui) {
     LaunchedEffect(model.draft) { if (model.draft != text) text = model.draft }
     LaunchedEffect(Unit) { if (model.selectedPart == null && (model.history.optJSONArray("rows")?.length() ?: 0) == 0) runCatching { focus.requestFocus() } }
     val chat = model.chat
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) jpegFrom(context, uri).whenComplete { bytes, failure -> android.os.Handler(context.mainLooper).post {
-            if (failure != null) ui.notice = NurbModel.errorText(failure) else if (model.chat == chat) model.attachPhoto(bytes)
-        } }
-    }
-    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) fileFrom(context, uri).whenComplete { picked, failure -> android.os.Handler(context.mainLooper).post {
-            if (failure != null) ui.notice = NurbModel.errorText(failure) else if (model.chat == chat) model.attachFile(picked.first, picked.second)
-        } }
-    }
     val agent = model.agent
     val hasContent = text.isNotBlank() || model.photos.isNotEmpty() || model.files.isNotEmpty() || model.waitingPhotos > 0 || model.waitingFiles > 0
     // Out of reach, photos and files wait together with the message.
@@ -573,11 +589,11 @@ private fun Composer(ui: Ui) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(palette.sheet).border(BorderStroke(1.dp, palette.edge), RoundedCornerShape(28.dp))
             .padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
             RoundIcon(Glyph.camera, "Add a photo", fill = Color.Transparent, tint = palette.inkSoft, size = 44.dp, enabled = (!model.ready || model.supports("photo.begin")) && attached < 3) {
-                pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                pick()
             }
             if (!model.ready || model.supports("file.begin")) {
                 RoundIcon(Glyph.paperclip, "Attach a file", fill = Color.Transparent, tint = palette.inkSoft, size = 44.dp, enabled = attachedFiles < 5) {
-                    pickFile.launch(arrayOf("*/*"))
+                    pickFile()
                 }
             }
             BasicTextField(text, { if (text.isEmpty() && it.isNotEmpty()) model.dropSteps(); text = it; model.draft = it }, Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 11.dp).focusRequester(focus),

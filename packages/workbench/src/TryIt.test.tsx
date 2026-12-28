@@ -49,10 +49,11 @@ describe("the last step", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show me the wire" }))
     expect(onFault).toHaveBeenCalledWith([4])
   })
-  it("says so when the design doesn't say how, and lets somebody ask", async () => {
+  it("says no more than to try it when the design doesn't say how, and lets somebody ask", async () => {
     const onAsk = vi.fn()
     render(page(null, { tries: [], onAsk }))
-    expect(screen.getByText("This project doesn’t say how to try it.")).toBeInTheDocument()
+    expect(screen.getByText("Do what it’s made for, and see whether it does it.")).toBeInTheDocument()
+    expect(screen.queryByText(/doesn’t say/)).toBeNull()
     await userEvent.click(screen.getByRole("button", { name: "Ask how to try it" }))
     expect(onAsk).toHaveBeenCalled()
   })

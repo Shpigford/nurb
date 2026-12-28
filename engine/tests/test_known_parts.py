@@ -6,12 +6,13 @@ import re
 
 import pytest
 
-from nurb import Box, assembly, board_finding, circuit, color, guide, known_parts, needed, part_face, quotes
+from nurb import Box, assembly, board_finding, circuit, color, guide, known_parts, needed, part_face, quotes, wiring_words
+from nurb.wiring_map import Map
 from nurb.electronics import back, chain, component, device, ground, known, need, pad, plug, runs, supply, true_shape, wire
 
 READY = pathlib.Path(guide.__file__).parent / "ready"
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant" / "parts_used.py"
-ON_CABLE = ("air", "beeper", "button", "daylight", "distance", "knob", "lights", "motion", "scale", "screen", "shaking")
+ON_CABLE = ("air", "beeper", "button", "clock", "co2", "daylight", "distance", "knob", "lights", "motion", "scale", "screen", "shaking")
 OWN_WIRES = ("door", "servo", "fan", "soil", "microphone")
 PICO_ONLY = {"servo", "fan", "microphone"}  # a CLUE has no 5 V, and hears by itself
 FINE = {"peak"}  # what a small motor asks for in the moment it starts
@@ -96,12 +97,38 @@ def test_each_one_and_every_two_go_together_without_a_finding(board, many):
 
 @pytest.mark.parametrize("names", [
     ("motion", "daylight", "lights"), ("shaking", "beeper", "button"), ("air", "screen", "beeper"), ("door", "beeper", "lights"), ("distance", "screen", "button"),
-    ("knob", "screen", "beeper"), ("scale", "screen", "button"), ("servo", "door", "button"), ("air", "fan", "screen"), ("button", "beeper", "lights"), ("soil", "servo", "screen"), ("microphone", "screen", "button"),
+    ("knob", "screen", "beeper"), ("scale", "screen", "button"), ("servo", "door", "button"), ("air", "fan", "screen"), ("button", "beeper", "lights"), ("soil", "servo", "screen"), ("microphone", "screen", "button"), ("clock", "servo", "button"), ("clock", "lights", "beeper"), ("co2", "screen", "button"),
 ])
 @pytest.mark.parametrize("board", ["pico", "clue"])
 def test_three_that_people_wish_for_go_together_without_a_finding(board, names):
     if can(board, names):
         assert found(together(board, names)) == []
+
+
+THREE = [("motion", "daylight", "lights"), ("shaking", "beeper", "button"), ("air", "screen", "beeper"), ("knob", "screen", "servo"), ("servo", "door", "button"), ("microphone", "screen", "button"), ("daylight", "motion", "lights"), ("distance", "scale", "screen", "knob")]
+
+
+@pytest.mark.parametrize("board", ["pico", "clue"])
+def test_no_two_plugs_ever_share_a_socket(board):
+    """The second cable on a sensor goes into the socket that is still free, on the picture and in the words."""
+    for names in [*itertools.combinations(ON_CABLE, 2), *THREE]:
+        if not can(board, names):
+            continue
+        map_, seen = Map(circuit.clean(together(board, names)()._nurb_scene.circuit)), {}
+        for n, pairs in map_.pairs.items():
+            for called, pin in {end for pair in pairs for end in pair}:
+                place = map_.places[called]
+                if place.kind(pin) == "socket" and map_.record["devices"][called]["pins"][map_.named(called, pin)].get("end") == "qt":
+                    x, y = place.pin(pin)
+                    assert seen.setdefault((called, round(x, 1), round(y, 1)), n) == n, (names, called, pin)
+        # And each wire ends at the socket that its cable is in.
+        for n, wires in map_.wires.items():
+            ends = {end for pair in map_.pairs[n] for end in pair}
+            assert all({w.tail, w.head} <= ends and w.colors == [part_face.SMALL_PLUG[map_.named(*w.tail)]] for w in wires if len(wires) > 1), names
+        second = [n for n, join in enumerate(map_.record["joins"], 1) if "cable" in join and any(m < n for (called, _), m in map_.sockets.items() if called == join["pairs"][0][0][0])]
+        assert all("take the socket that’s still free" in wiring_words.sentence(map_, n) for n in second), names
+        boxes = [map_._bounds(root) for root in map_.clusters if root not in map_.outside]
+        assert all(a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1] for a, b in itertools.combinations(boxes, 2)), names
 
 
 def test_too_many_strong_ones_on_a_cable_are_said():
@@ -146,7 +173,7 @@ def test_every_page_is_for_a_part_and_every_part_has_its_program():
     assert all((READY / one / f"{one}.py").is_file() for ones in code.values() for one in ones)
     said = {name for _, body in pages.values() for name in re.findall(r'known\("(\w+)"', body)}
     assert said == set(known_parts.KNOWN)
-    assert len(guide.topic_text("electronics-parts")) < 5000 and all(len(body) < 2500 for _, body in pages.values())
+    assert len(guide.topic_text("electronics-parts")) < 5400 and all(len(body) < 2500 for _, body in pages.values())
 
 
 def test_a_page_is_read_by_itself_or_with_others():
@@ -297,3 +324,29 @@ def test_the_cable_to_a_far_sensor_is_the_longer_one():
 
     names = [it["name"] for it in circuit.clean(freezer()._nurb_scene.circuit)["devices"].values()]
     assert [name for name in names if "Small 4-pin cable" in name] == ["Small 4-pin cable, Qwiic or STEMMA QT, 500 mm (SparkFun PRT-17257)"]
+
+
+def test_a_design_says_what_it_does_not_need_after_all():
+    from nurb.electronics import left_out
+
+    @assembly
+    def thing():
+        left_out("Round magnets", "The box is heavy enough to stay where it is.")
+        pico, air = (device(known(name), Box(21, 2, 51), called=name) for name in ("pico", "air"))
+        chain(pico, air)
+        return [pico, air]
+
+    record = circuit.clean(thing()._nurb_scene.circuit)
+    assert record["left_out"] == [{"name": "Round magnets", "why": "The box is heavy enough to stay where it is."}]
+
+    @assembly
+    def silent():
+        left_out("Round magnets", " ")
+
+    with pytest.raises(ValueError, match="a reason for the person"):
+        silent()
+
+
+def test_every_part_to_buy_has_a_price_and_is_found_by_its_number():
+    assert set(known_parts.KNOWN) - set(known_parts.PRICES) == {"motor", "clue", "charger"}, "no fixed price, sold out, and from the house"
+    assert {number: known_parts.by_number()[number] for number in ("24474", "17261", "3894", "5189", "5190", "0193")} == {"24474": "beeper", "17261": "cable_to_sockets", "3894": "driver_cable", "5189": "clock", "5190": "co2", "0193": "soil"}

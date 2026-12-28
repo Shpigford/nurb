@@ -1,4 +1,4 @@
-place: 12
+place: 14
 covers: a knob to turn and press, for choosing a time or how bright
 
 ## A knob

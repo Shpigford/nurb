@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -325,7 +325,7 @@ def _wiring(conn, part, stats):
     wired = circuit.of_part(conn, part, stats)
     if not wired:
         return None
-    first = needed.last_shown(conn, part["project_id"]) if circuit.on() else None
+    first = needed.list_of(conn, part) if circuit.on() else None
     differs = needed.changes(first, stats) if first else None
     return {**circuit.brief(wired, pages.waiting(part["project_id"])), **({"list_changed": differs} if differs else {})}
 
@@ -420,6 +420,13 @@ def _motion_note(stats, source, params):
     )
 
 
+def _hidden_note(glb):
+    """Word for the agent when what stands around the design hides it from every side nurb could look from."""
+    if glb is None or facing.of(glb, raster.VIEW)[1] >= facing.HIDDEN:
+        return {}
+    return {"hidden_note": "The person can't see the design: what obstacle() shows around it hides it from every side. Make that smaller or lower, leave a side open, or give it clear=True in add_color()."}
+
+
 def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     """Build one part and shape the run into what the model reads back."""
     if saved:
@@ -434,6 +441,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         "passed": status == "ok" and not any(f["severity"] == "fail" for f in findings),
         # Up here because some agents read only the start of a reply.
         "motion_note": _motion_note(result["stats"], part_row["source"], result["params"]),
+        **_hidden_note(result["glb_bytes"]),
         "error": result.get("traceback") or result["error"],
         "findings": findings,
         "guides": guide.for_findings(findings) or None,
@@ -2065,8 +2073,9 @@ def show_things_needed(conn, args, base_url):
     db.changed("sketch", row["id"], project["id"])
     return _ok({
         "shown": [{"title": group["title"], "things": [one["name"] for _, one in group["things"]]} for group in needed.groups(things)],
+        "under_it": needed.words(things),
         **({"faces_to_fix": wrong} if wrong else {}),
-        "next": "It is on the person's screen, so don't list it in the chat. Now answer: what it will be, in two or three sentences, and at most one question. "
+        "next": "It is on the person's screen, so don't list it in the chat. Say the total in your answer too, with what isn't counted, and that a computer is needed once. Now answer: what it will be, in two or three sentences, and at most one question. "
                 "With a question, end your turn. Without one, go on with sketch_part.",
     })
 

@@ -1,11 +1,13 @@
-When your AI finishes a reply, buttons under it offer what to do next, like getting the print file or fixing a problem.
+Large parts open now, and all parts open faster.
 
-While a new part is being planned, you see a rough sketch of it.
+Can't scan? Connect with the code under the squares on your computer.
 
-A hole or rounded edge you add by hand on your computer now shows as a small note in the chat.
+No connection? Write anyway, with photos and files. It goes out when your computer is back, and the app says what's wrong.
 
-What you said in the library chat shows with the part it made.
+Parts show their real colors, and screws look like metal.
 
-The demo has three new parts, and replies are signed nurb, whichever AI you use.
+On tablets, the chat stands beside the part.
 
-The rest needs nurb 1.43 or later on your computer.
+A part somebody shared says that it waits for your yes on the computer.
+
+On Android 9, a black bar no longer hides the part's name.

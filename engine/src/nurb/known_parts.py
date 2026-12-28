@@ -9,6 +9,7 @@ A design keeps the name, so a name that was here once stays, with the same pins.
 """
 
 import functools
+import re
 
 from . import circuit, part_face
 from .electronics import Component, _join, back, component, device, ground, io, need, out, pad, plug, supply, switch, wire
@@ -196,14 +197,14 @@ def _batteries_with_wires():
 # ---------------------------------------------------------------- parts on the cable
 
 
-def _on_cable(name, size, holes, pieces, *, draws, ohms, address, sources, unsure=(), color="red", corner=1.0, called=None, plugs=None):
+def _on_cable(name, size, holes, pieces, *, draws, ohms, address, sources, unsure=(), color="red", corner=1.0, called=None, plugs=None, peak=None):
     """A board with the small plug at both sides, so the next one goes on it."""
     w, h = size
     plugs = plugs or [([w - 4.8, h / 2 - 3], [4.8, 6]), ([0, h / 2 - 3], [4.8, 6])]
     return component(
         name,
         pins={
-            "QT 3V": need(3.3, takes=draws, end="qt", count=2), "QT GND": ground(end="qt", count=2),
+            "QT 3V": need(3.3, takes=draws, end="qt", count=2, **({"peak": peak} if peak else {})), "QT GND": ground(end="qt", count=2),
             "QT SDA": io(3.3, bus="i2c.sda", pulls_up=ohms, pulls_to="QT 3V", end="qt", count=2), "QT SCL": io(3.3, bus="i2c.scl", pulls_up=ohms, pulls_to="QT 3V", end="qt", count=2),
         },
         address=address, sources=[*sources, (f"{ohms} ohms on QT SDA and QT SCL", BOARD_FILE)], unsure=unsure,
@@ -233,6 +234,25 @@ def _air():
         draws=5, ohms=10000, address=0x38, color="black", corner=2.5, called="Temperature sensor",
         sources=[("What it runs on, and where it still works", link, "Use with 3.3V or 5V power/logic I2C address 0x38 Operational Temperature range: -40 to 85 °C")],
         unsure=["How much it draws on QT 3V. nurb plans with 5 mA"],
+    )
+
+
+def _clock():
+    guide = "https://learn.adafruit.com/adafruit-pcf8523-real-time-clock/overview"
+    return _on_cable(
+        "Clock, Adafruit PCF8523 (5189), and its coin battery, CR1220", (25.4, 17.8), _corners(25.4, 17.8, 2.5), [{"piece": "chip", "at": [11.6, 7.8], "size": [3.9, 5]}],
+        draws=5, ohms=10000, address=0x68, color="black", corner=2.5, called="Clock",
+        sources=[("What it runs on", guide, "it can run from 3.3V or 5V power & logic"), ("How well it keeps the time", guide, "It may lose or gain up to 2 seconds a day")],
+        unsure=["How much it draws on QT 3V. nurb plans with 5 mA"],
+    )
+
+
+def _co2():
+    return _on_cable(
+        "CO2 sensor, Adafruit SCD-41 (5190)", (25.5, 22.8), _corners(25.5, 22.8, 2.5), [{"piece": "box", "at": [7.7, 5.5], "size": [10.1, 10.1], "color": "silver", "high": 6.1}],
+        draws=17, peak=200, ohms=10000, address=0x62, color="black", corner=2.5, called="CO2 sensor",
+        sources=[("What it runs on", "https://learn.adafruit.com/adafruit-scd-40-and-scd-41/overview", "This sensor can run from 3.3 to 5V"),
+                 ("What it draws for a moment, which its supply has to give", "https://learn.adafruit.com/adafruit-scd-40-and-scd-41/pinouts", "can also supply ~200mA peak"), ("What it draws", "https://www.adafruit.com/product/5190", "17 mA (meas. rate = 5 s)")],
     )
 
 
@@ -538,6 +558,24 @@ def _soil():
 
 
 KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.startswith("_") and getattr(make, "__module__", None) == __name__ and name not in ("_on_cable", "_corners", "_order")}
+
+
+# What each costs, in US dollars without shipping, read in the shops on the day below. nurb never asks a shop.
+READ = "December 27, 2026"
+PRICES = {
+    "pico": 5.00, "pico_on_batteries": 5.00, "screws": 12.50, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
+    "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
+    "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
+}
+
+
+NUMBER = r"(?:\b|(?<=SEN)|(?<=FIT))\d{3,}\b(?! ?mm)"
+
+
+@functools.lru_cache(maxsize=1)
+def by_number():
+    """{the number a shop has it under: its name here}: 24474 is the beeper."""
+    return {number: name for name in KNOWN for number in re.findall(NUMBER, _made(name).record["name"])}
 
 
 def known(name, **size):

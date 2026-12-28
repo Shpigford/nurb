@@ -53,6 +53,22 @@ class CompanionModelTest {
         restored.next()?.state = "accepted"
         assertNull(restored.next())
     }
+    @Test fun aMessageThatLeftWithoutAnAnswerGoesFirstAndKeepsItsId() {
+        val box = Outbox().apply { messages.add(pending("handing")); messages.add(pending().copy(id = "later")) }
+        val restored = Outbox(JSONObject(box.saved().toString()))
+        assertEquals("1".repeat(32), restored.next()?.id)
+        assertEquals("handing", restored.next()?.state)
+    }
+    @Test fun whatAnOlderVersionLeftUnsentWaitsForATap() {
+        val old = JSONObject().put("messages", JSONArray().put(pending().toJson()).put(pending("accepted").toJson()))
+        val box = Outbox(old)
+        assertEquals(listOf("returned", "accepted"), box.messages.map { it.state })
+        assertNotNull(box.messages.first().why); assertNull(box.next())
+    }
+    @Test fun aFailureShowsTheSentenceForAPerson() {
+        val failure = java.util.concurrent.CompletionException(java.io.IOException("There is no internet connection here.", java.net.UnknownHostException("getaddrinfo failed")))
+        assertEquals("There is no internet connection here.", NurbModel.errorText(failure))
+    }
     @Test fun anotherConversationCannotRemovePendingMessage() {
         val box = Outbox().apply { messages.add(pending("accepted")) }
         box.reconcile("9".repeat(32), json("rows" to JSONArray().put(json("id" to "1".repeat(32)))))

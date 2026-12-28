@@ -41,3 +41,9 @@ it("gives the stage to the first outline and the first shape", () => {
   rerender(view({ ...part("clip", "/clip.glb"), id: "a", needed }))
   expect(screen.queryByText("You have these")).toBeNull()
 })
+
+it("says under the list what it costs and that a computer is needed", () => {
+  render(view({ needed: { ...needed, words: ["About $39 to buy, without shipping.", "You also need a computer with a USB port, once, to put the code on."] } }))
+  expect(screen.getByText(/About \$39 to buy/)).toBeInTheDocument()
+  expect(screen.getByText(/You also need a computer/)).toBeInTheDocument()
+})

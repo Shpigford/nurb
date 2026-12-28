@@ -17,7 +17,7 @@ from . import circuit, color, making, own_words, part_face, quotes
 from .assembly import _recorder
 from .scenery import glass_of_water, potted_plant
 
-__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "potted_plant", "glass_of_water", "known", "chain", "true_shape"]
+__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "left_out", "servo_arm", "potted_plant", "glass_of_water", "known", "chain", "true_shape"]
 
 SAFE = "nurb doesn't help with mains wiring or anything over 30 V. Use a finished power supply or USB charger that gives a low voltage, and describe only that side"
 LOOSE = re.compile(r"\b(18650|21700|26650|16340)\b|\b(loose|bare|single|raw)\b.*\b(li-?ion|li-?po|lithium)\b|\blithium(-ion)? cells?\b", re.I)
@@ -228,7 +228,7 @@ class Said:
     """What an assembly said about its electronics, while it runs."""
 
     def __init__(self):
-        self.devices, self.joins, self.programs, self.most, self.words, self.waters, self.rooms = {}, [], {}, {}, {}, [], []
+        self.devices, self.joins, self.programs, self.most, self.words, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, [], [], [], {}
         self.nests = 0  # smaller assemblies with electronics of their own that use() placed
 
 
@@ -358,6 +358,45 @@ def room(board, side, needs, why, *, at=None, wide=12.0):
     said.rooms.append({"device": called, "side": side, "needs": needs, "why": " ".join(why.split()), "wide": wide, **({"at": numbers[2:]} if at is not None else {})})
 
 
+def left_out(name, why):
+    """Something of the list the person saw first that the design doesn't need after all. nurb tells them, with the reason.
+
+    name: what it is called on that list: "Round magnets, 10 x 3 mm".
+    why: the reason, in a sentence for them: "The box is heavy enough to stay where it is."
+    Only for what really isn't needed. What holds, joins or feeds something belongs in the design.
+    """
+    _, said = _said("left_out()")
+    if not all(isinstance(words, str) and words.strip() for words in (name, why)):
+        raise ValueError('left_out() needs the name and a reason for the person, like left_out("Round magnets", "The box is heavy enough to stay where it is.")')
+    said.left_out.append({"name": " ".join(name.split())[:60], "why": " ".join(why.split())[:200]})
+
+
+def servo_arm(servo, piece, at, to, arm="two sides", over=False):
+    """What a servo turns, and where it stands as it is drawn. Assemble makes the steps out of it: the servo turned to `at`
+    first, then the arm from its bag, the piece, and the smallest screw.
+
+    servo: what device() returned, with its `front`, and `top` the way its shaft points.
+    piece: the printed piece it turns, as you return it.
+    at: the angle the program gives servo.turn() for the piece as it is drawn, 0 to 180.
+    to: the angle at the other end of its way.
+    arm: which one of the bag: "two sides", "one side" or "cross". Its groove in the piece is 5.6 mm wide and 34 mm long for "two sides".
+    over: True when the arm lies on the far side of the piece and holds it down, False when it is between servo and piece.
+    """
+    from .wiring_arm import ARMS
+
+    rec, said = _said("servo_arm()")
+    if rec.missing is not None:
+        return
+    called = getattr(servo, "_nurb_called", None)
+    if "front" not in said.devices.get(called, {}):
+        raise ValueError('servo_arm() needs what device() returned for the servo, with the way it looks and the way its shaft points: front="-Y", top="+Z"')
+    if not all(type(v) in (int, float) and 0 <= v <= 180 for v in (at, to)) or at == to:
+        raise ValueError("servo_arm(): at and to are two different angles from 0 to 180, the ones the program gives servo.turn()")
+    if arm not in ARMS:
+        raise ValueError(f"servo_arm(): arm is one of {', '.join(ARMS)}, not {arm!r}")
+    said.arms[called] = {"at": at, "to": to, "kind": arm, **({"over": True} if over else {})}, piece
+
+
 def _end(said, end):
     """((nest or None, called), pin) of one end of a wire."""
     if not isinstance(end, (tuple, list)) or len(end) != 2 or not isinstance(end[1], str):
@@ -481,7 +520,7 @@ def settled(rec, returned, at):
             if called in pieces:
                 raise ValueError(f"{called!r} is returned twice. Call device() once for each, with a name of its own")
             pieces[called] = str(at[id(solid)])
-    devices, joins, programs, prefix, most, words, waters, rooms = {}, [], {}, {}, dict(said.most), dict(said.words), [], []
+    devices, joins, programs, prefix, most, words, waters, rooms, left = {}, [], {}, {}, dict(said.most), dict(said.words), [], [], []
 
     def add(called, record):
         if called in devices:
@@ -502,6 +541,7 @@ def settled(rec, returned, at):
             turned = {k: [round(v, 6) for v in (solid.location * _at(record[k])).position - solid.location.position] for k in ("front", "top") if k in record}
             add(before + called, {
                 **record, **turned, **({"piece": f"{place}.{record['piece']}"} if "piece" in record else {}),
+                **({"arm": {**record["arm"], "piece": f"{place}.{record['arm']['piece']}"}} if "arm" in record else {}),
                 "inside": f"{where} {record['inside']}" if "inside" in record else where.replace("_", " "), "own_name": record.get("own_name", called),
             })
         for join in inner["joins"]:
@@ -517,11 +557,17 @@ def settled(rec, returned, at):
         words.update({before + board: row for board, row in inner.get("words", {}).items()})
         waters += [{**row, "pump": before + row["pump"]} for row in inner.get("water", ())]
         rooms += [{**one, "device": before + one["device"]} for one in inner.get("rooms", ())]
+        left += inner.get("left_out", ())
     for called, record in said.devices.items():
         if "piece" in record:
             if called not in pieces:
                 raise ValueError(f"device {called!r} was not returned. Return what device() gave, after any Pos() and Rot()")
             record = {**record, "piece": pieces[called]}
+        if called in said.arms:
+            arm, on = said.arms[called]
+            if id(on) not in at:
+                raise ValueError(f"{getattr(on, 'label', '') or 'the piece'!r} in servo_arm() is not one of the pieces returned. Call it last, with the piece exactly as you return it")
+            record = {**record, "arm": {**arm, "piece": str(at[id(on)])}}
         add(called, record)
     for join, pairs, through in said.joins:
         for (nest, _), _ in [end for pair in pairs for end in pair]:
@@ -539,7 +585,8 @@ def settled(rec, returned, at):
         raise ValueError(f"nurb checks up to {circuit.MOST_DEVICES} devices and {circuit.MOST_JOINS} wires in one design")
     waters += said.waters
     rooms += said.rooms
-    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {})}
+    left += said.left_out
+    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {})}
 
 
 def _at(point):

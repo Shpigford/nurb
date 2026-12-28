@@ -5,6 +5,7 @@ else is drawn. The map is seen from straight above. A close-up is the same scene
 how the wire is held. Everything comes from the record of the circuit, so the app, the PDF and a phone show the same.
 """
 
+import copy
 import itertools
 import math
 
@@ -389,9 +390,16 @@ class Scene:
         """The USB cable of the board, `out` mm out of its port."""
         self._cord(c, view, max((self.map.places[d] for d in self.map.clusters[self.map.hub]), key=lambda p: "runs" in p.device), out)
 
+    def port(self, c, view, place):
+        """Its USB port once more, over the socket of a board below, which the wires need to be seen and a USB cable doesn't."""
+        for item in place.face.items:
+            if item.kind == "port":
+                self._item(c, view, place, item)
+
     def _cord(self, c, view, place, out=0.0):
         """The plug of a cable that comes from outside, in the port, or over the top edge of a board that shows none."""
         port = next((p for p, kind in place.face.ends.items() if kind == "port"), None)
+        self.port(c, view, place)
         (x, y), (ox, oy) = (place.pin(port), place.leaves(port)) if port else (place.out(place.face.w / 2, 0), place.away(0, -1))
         turn = math.degrees(math.atan2(ox, -oy))
         a, b = view.at(x + ox * (out - 0.6), y + oy * (out - 0.6))
@@ -463,6 +471,7 @@ def picture(map_, step, width, height, dark=False, words=True, bare=False):
     """The picture of one step on a clear ground, `width` by `height` points. `words` are the ones under the close-ups.
     `bare` is the map as it was before this step's wire, for the page to draw the wire onto."""
     captions = wiring_words.captions(map_, step) if words else ("", "")
+    map_ = usb_free(map_) if step in map_.cords or step > len(map_.record["joins"]) else map_
     c = Canvas(width, height)
     scene = Scene(map_, step, dark)
     look = scene.look
@@ -639,6 +648,16 @@ def _glass(c, view, x, y, wide_, high, level, dark):
 def _faint_ends(c, view, scene, wires):
     """Wires that go somewhere this picture doesn't show: their first bit, fading away."""
     for wire in wires:
+        if (place := scene.map.places.get(wire.tail[0])) and wire.tail[0] in scene.map.clusters[scene.map.hub] and place.face.ends.get(wire.tail[1]) == "socket" and wire.points:
+            # A small cable goes its own way, or it would stand beside the USB plug.
+            dx, dy = (a - b for a, b in zip(place.pin(wire.tail[1]), wire.points[0]))
+            line, long = [(x + dx, y + dy) for x, y, *_ in wire.points], 0.0
+            for (ax, ay), (bx, by) in zip(line, line[1:]):
+                long += math.dist((ax, ay), (bx, by))
+                if long > 34:
+                    break
+                c.line(poly([view.at(ax, ay), view.at(bx + (bx - ax) * 0.1, by + (by - ay) * 0.1)], False), wire_colors(wire.colors[0])[0], 1.4 * view.scale, 0.95 * min(1, (34 - long) / 14), flat=True)
+            continue
         if wire.head[0] not in scene.map.places:
             continue
         place, pin = scene.map.places[wire.head[0]], wire.head[1]
@@ -661,12 +680,75 @@ def _faint_ends(c, view, scene, wires):
             scene._item(c, view, place, _screw(*place.face.pins[pin], place.face.thick, 20 + 31 * list(place.face.pins).index(pin)))
 
 
-def check(map_, whole, step, test, state, width, height, dark=False):
+PEEK = 5.6  # mm
+
+
+def under_usb(map_):
+    """[(the board on top, the board below, the item)] for each small socket that lies right under a USB port. On the screw
+    board for a Pico it does: seen from above the metal hides it, and its cable seems to come out of the USB port."""
+    out = []
+    for over, low in map_.stacked.values():
+        top, below = map_.places[over], map_.places[low]
+        for port in (item for item in top.face.items if item.kind == "port"):
+            a, _, b, _ = _bounds(top.out(*q) for q in port.points)
+            out += [(top, below, item) for item in below.face.items if item.kind == "socket" and (box_ := _bounds(below.out(*q) for q in item.points)) and a < (box_[0] + box_[2]) / 2 < b]
+    return out
+
+
+def usb_free(map_):
+    """The map for a picture with a USB cable in it: a small socket under the USB port peeks out on the side its cable goes
+    to, so that nobody takes the one for the other."""
+    found = under_usb(map_)
+    if not found:
+        return map_
+    out = copy.copy(map_)
+    out.places, out.wires = dict(map_.places), dict(map_.wires)
+    for _, below, item in found:
+        mine = {(below.called, p) for p, spot in below.face.pins.items() if below.face.ends[p] == "socket" and _inside(spot, item.points)}
+        ends = [(n, wire, wire.tail in mine) for n, wires in map_.wires.items() for wire in wires if wire.tail in mine or wire.head in mine]
+        far = [(wire.points[-1] if first else wire.points[0])[0] - (wire.points[0] if first else wire.points[-1])[0] for _, wire, first in ends if len(wire.points) > 1]
+        by = PEEK if sum(far) >= 0 else -PEEK
+        dx, dy = {0: (by, 0), 90: (0, -by), 180: (-by, 0), 270: (0, by)}[below.turn]  # in the board's own mm
+        place = copy.copy(below)
+        place.face = face = copy.copy(below.face)
+        face.pins = {p: (x + dx, y + dy) if (below.called, p) in mine else (x, y) for p, (x, y) in face.pins.items()}
+        moved = copy.copy(item)
+        moved.points = [(x + dx, y + dy) for x, y in item.points]
+
+        def paint(c, own=item.paint, dx=dx, dy=dy):
+            with c.moved(1, 0, 0, 1, dx, dy):
+                own(c)
+
+        moved.paint = paint
+        face.items = [moved if one is item else one for one in face.items]
+        out.places[below.called] = place
+        for n, wire, first in ends:
+            new = copy.copy(wire)
+            points = list(wire.points) if first else list(wire.points)[::-1]
+            x0, much, way = points[0][0], 1.0, []
+            for x, *rest in points:  # it comes back to its own way over the next bit
+                much = min(much, max(0.0, 1 - abs(x - x0) / 26))
+                way.append((x + by * much, *rest))
+            new.points = way if first else way[::-1]
+            out.wires[n] = [new if one is wire else one for one in out.wires[n]]
+    return out
+
+
+def _inside(spot, points):
+    a, b, u, v = _bounds(points)
+    return a - 0.1 <= spot[0] <= u + 0.1 and b - 0.1 <= spot[1] <= v + 0.1
+
+
+def check(map_, whole, step, test, state, width, height, dark=False, magnet=None):
     """The picture of a check. `map_` has the board and the one thing that is checked, `whole` everything. `test` is feel,
-    nudge or unplug, and `state` is out, in or water: where the USB plug is, and what the sensor is in."""
+    nudge or unplug, and `state` is out, in or water: where the USB plug is, and what the sensor is in. `magnet` is the switch
+    that somebody holds a magnet to."""
+    map_, whole = (usb_free(map_),) * 2 if map_ is whole else (usb_free(map_), whole)
     c = Canvas(width, height)
-    scene = Scene(map_, len(map_.record["joins"]), dark)
-    scene.done, scene.now, scene.later, scene.cords, scene.strength, scene.several = [*scene.done, *scene.now], [], [], [], 1.0, set()
+    scene = Scene(map_, step if map_ is whole else len(map_.record["joins"]), dark)
+    scene.done, scene.now, scene.cords, scene.strength = [*scene.done, *scene.now], [], [], 1.0
+    if map_ is not whole:
+        scene.later, scene.several = [], set()
     # The boards, and a driver between them and what is in the water.
     hub = _bounds([(x, y) for root in map_.clusters if root not in map_.outside and map_.stand not in map_.clusters[root] for box_ in [map_._bounds(root)] for x, y in (box_[:2], box_[2:])]) if map_.stand else map_._bounds(map_.hub)
     others = [w for w in itertools.chain(*whole.wires.values()) if w.n <= step and w.n not in _numbers(map_, whole)]
@@ -685,16 +767,47 @@ def check(map_, whole, step, test, state, width, height, dark=False):
             x1 = u + 16
             scene.done, scene.bare = [w for w in scene.done if w.tail[0] != map_.stand], {map_.stand}
         y0, y1 = min(y0, glass[1] - (4 if test == "feel" else 19)), max(y1, glass[1] + glass[3] + 3)
+    if magnet:
+        near, far = magnets(map_, magnet)
+        y0, y1 = min(y0, far[1] - 3), max(y1, far[3] + 3)
     k = min((width - 48) / (x1 - x0), (height - 12) / (y1 - y0), 6.2)
     view = View(k, ((x0 + x1) / 2, (y0 + y1) / 2), (width / 2, height / 2))
     scene.draw(c, view)
     _faint_ends(c, view, scene, others)
     scene.cord(c, view, out)
+    if magnet:
+        _magnet(c, view, near if state == "in" else far, dark)
     if map_.stand and test == "nudge":
         _in_the_cup(c, view, scene, glass)
     if glass:
         _glass(c, view, *glass, 0.6 if test == "feel" else 0.72, dark)
     return c
+
+
+def magnets(map_, switch):
+    """Where the magnet is, close to its switch and a hand away, on the side with more room: two boxes. None when other
+    things lie on both sides."""
+    x0, y0, x1, y1 = _bounds(map_.places[switch].out(*q) for q in map_.places[switch].face.items[0].points)
+    high = y1 - y0
+    others = [p.bounds() for c, p in map_.places.items() if c != switch and c not in map_.outside]
+    others = [(a, b, u, v) for a, b, u, v in others if a < x1 and u > x0]
+    above, below = y0 - max((v for _, _, _, v in others if v <= y0 + 1), default=-1e9), min((b for _, b, _, _ in others if b >= y1 - 1), default=1e9) - y1
+    if max(above, below) < high + 6:
+        return None
+    down = below >= min(above, high + 28)
+    far = min(24.0, (below if down else above) - high - 3) if min(below, above) < 1e8 else 24.0
+    at = lambda gap: (x0, y1 + gap, x1, y1 + gap + high) if down else (x0, y0 - gap - high, x1, y0 - gap)  # noqa: E731
+    return at(3.0), at(max(far, 8.0))
+
+
+def _magnet(c, view, where, dark):
+    """The other half of a door switch: the same block, without a cable."""
+    (a, b), (u, v) = view.at(*where[:2]), view.at(*where[2:])
+    r = 1.5 * view.scale
+    c.fill(box(a + 1, b + 0.8 * view.scale, u - a, v - b, r), "#0b1526", 0.18)
+    c.fill(box(a, b, u - a, v - b, r), "#f3f3ef")
+    c.line(box(a, b, u - a, v - b, r), "#56616f" if dark else "#c4c8c6", 0.4 * view.scale)
+    c.text((a + u) / 2, (b + v) / 2 + 0.95 * view.scale, "Magnet", 2.6 * view.scale, "#20262d")
 
 
 def _numbers(map_, whole):
@@ -733,7 +846,7 @@ def _docking(c, map_, scene, plug, into):
     """The plug of a cable in front of where it goes in, seen from above and turned the right way round."""
     a, b, look = map_.places[plug], map_.places[into], scene.look
     n = next(n for n, two in map_.docked.items() if two == (plug, into))
-    pairs = [dict(map(tuple, pair)) for pair in map_.record["joins"][n - 1]["pairs"]]
+    pairs = [dict(pair) for pair in map_.pairs[n]]
     there = [b.tip(pair[into]) for pair in pairs]
     ox, oy = b.leaves(pairs[0][into])
     middle = tuple(sum(v) / len(there) for v in zip(*there))
@@ -770,8 +883,7 @@ def _stacking(c, map_, scene, over, under):
     a, b = map_.places[over], map_.places[under]
     width, height = c.size
     rest, lift = a.base, 34.0
-    pairs = next(j["pairs"] for n, j in enumerate(map_.record["joins"], 1) if map_.stacked.get(n) == (over, under))
-    pins = [dict(map(tuple, pair)) for pair in pairs]
+    pins = [dict(pair) for pair in next(map_.pairs[n] for n, two in map_.stacked.items() if two == (over, under))]
     x0, y0, x1, y1 = _bounds([p.out(*q) for p in (a, b) for item in p.face.items for q in item.points])
     k = min((width - 60) / (x1 - x0), (height - 60) / ((y1 - y0) * 0.64 + lift + 6), 7.5)
     view = View(k, ((x0 + x1) / 2, (y0 + y1) / 2, (rest + lift) / 2), (width / 2, height / 2), 40)
@@ -803,15 +915,21 @@ def _tags(c, map_, view, place, pin, look, to, R):
     item = next(i for i in place.face.items if i.mouths and pin in i.pins)
     (ox, oy), xs, ys = place.leaves(pin), *zip(*item.points)
     deep = (max(ys) - min(ys)) if place.face.outs[pin][1] else (max(xs) - min(xs))
-    for p, name in names.items():
+    lying = []  # the names that are there, from the hole outwards: one that would lie on another, or on the edge, is left out
+    for p, name in sorted(names.items(), key=lambda it: math.dist(place.pin(it[0]), place.pin(pin))):
         x, y = place.pin(p)
         a, b = view.at(x - ox * deep * 0.86, y - oy * deep * 0.86, place.base + item.high)
         half, tall = wide(name, 15) / 2 + 6, 11
+        mine = p == pin
         far = math.hypot(a - to[0], b - to[1])
         keep = R - half - 4  # inside the circle, whatever the terminal's size
         if far > keep > 0:
+            if far > keep + 8 and lying and len(names) > 3:
+                continue
             a, b = to[0] + (a - to[0]) * keep / far, to[1] + (b - to[1]) * keep / far
-        mine = p == pin
+        if any(abs(a - u) < half + wide_ - 1 and abs(b - v) < 2 * tall - 1 for u, v, wide_ in lying):
+            continue
+        lying.append((a, b, half))
         c.fill(box(a - half, b - tall, 2 * half, 2 * tall, 3), look["ink"] if mine else look["ground"])
         c.line(box(a - half, b - tall, 2 * half, 2 * tall, 3), look["ink"], 1.2)
         c.text(a, b + 5.4, name, 15, look["ground"] if mine else look["ink"])
@@ -890,7 +1008,9 @@ def _hand(c, view, place, pin, kind, look, R):
         others = [place.pin(p) for p in place.beside(pin) if p != pin]
         near = sum((v - y) * ox - (u - x) * oy for u, v in others)
         side = -1 if near >= 0 else 1
-        pts = [view.at(x + ox * t - oy * o * side, y + oy * t + ox * o * side, place.height(pin)) for t, o in ((10, 5.6), (8, 4.7), (6, 3.8), (4.2, 3.0))]
+        # Its tip right at the mouth of the hole, or it seems to mean the one beside it or the board's own hole before it.
+        end = min([1.9, *(math.dist((x, y), other) * 0.4 for other in others)])
+        pts = [view.at(x + ox * t - oy * o * side, y + oy * t + ox * o * side, place.height(pin)) for t, o in ((9.4, end + 3.3), (7, end + 2.3), (4.6, end + 1.2), (2.4, end))]
     else:
         return
     _arrow(c, pts, look, R)
