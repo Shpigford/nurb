@@ -183,8 +183,11 @@ def test_it_is_offered_once_to_somebody_who_makes_several(page, monkeypatch):
     five = lambda count: mcp_server._text_of(mcp_server.set_plate(conn, {"project_id": part["project_id"], "parts": [{"part_name": "waterer", "count": count}]}, ""))  # noqa: E731
     steps = lambda: [step["id"] for one in client.get(f"/api/projects/{part['project_id']}").json()["parts"] if one["name"] == "waterer" for step in one["next_steps"]]  # noqa: E731
     assert "offer_a_board" not in five(1)
+    db.add_message(conn, part["project_id"], "user", "No soldering, please.", {}, part="waterer")
+    assert "offer_a_board" not in five(5)
+    db.add_message(conn, part["project_id"], "user", "Soldering is fine after all.", {}, part="waterer")
     said = five(5)
-    assert "about $43 for the boards" in said and "46 joints" in said and "2 plugs instead of 6 loose wires" in said
+    assert "about $43 for the boards" in said and "46 joints" in said and "2 plugs instead of 6 wires" in said
     assert steps() == ["own_board", "keep_wires"]
     db.add_message(conn, part["project_id"], "user", board_offer.KEEP, {}, part="waterer")
     assert "own_board" not in steps() and "offer_a_board" not in five(6), "after an answer it never comes again"

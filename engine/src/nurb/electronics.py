@@ -527,6 +527,8 @@ def own_board(pico, *parts, size):
     here = said.devices[hub]
     if here.get("runs") not in boards_own.footprints.MODULES or "front" not in here:
         raise ValueError(f"own_board() is for a Raspberry Pi Pico so far, with its shape, front= and top=. {here['name']} is none")
+    if bare := next((one for one in (hub, *names) if said.devices[one].get("cut") or any(pin.get("end") == "hole" for pin in said.devices[one]["pins"].values())), None):
+        raise ValueError(f"{bare!r} has no pins or no plug, because it is known(..., soldered=True). On a board of its own the Pico sits in sockets and each thing plugs in: take them without soldered=True, true_shape() too")
     moved = {name: _onto_board(said, hub, name) for name in names}
     if left := next((other for (one, pin), (other, _) in _joined(said) if one == (None, hub) and pin in USED and other[1] not in names), None):
         raise ValueError(f"{left[1]!r} is wired to the Pico and not in own_board(). The Pico's pins sit in the board, so no loose wire gets to them: put it on the board too, if its plug is known(), or take own_board() out and this design keeps its wires")

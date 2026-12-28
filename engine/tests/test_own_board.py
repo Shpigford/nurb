@@ -14,7 +14,7 @@ def _open(monkeypatch):
     monkeypatch.setattr(boards, "OPEN", True)
 
 
-def plant(size=(60, 45), turn=Rot(), wrong=False, onto=("soil", "cable"), pico_kind="pico"):
+def plant(size=(60, 45), turn=Rot(), wrong=False, onto=("soil", "cable"), pico_kind="pico", soldered=False):
     """The plant that waters itself, its loose wires on a board, or with `onto` empty as it is without one."""
 
     @assembly
@@ -22,7 +22,7 @@ def plant(size=(60, 45), turn=Rot(), wrong=False, onto=("soil", "cable"), pico_k
         front, up = (tuple(round(v) for v in (turn * Pos(*way)).position) for way in ((0, 0, 1), (0, 1, 0)))
         said = lambda way: "+-"[sum(way) < 0] + "XYZ"[[abs(v) for v in way].index(1)]  # noqa: E731
         pico = device(known(pico_kind), turn * (Pos(-14, 0, 20) * Box(21, 51, 1)), called="pico", front=said(front), top=said(up))
-        soil = device(known("soil"), Pos(0, 200, 0) * Box(23, 1.6, 98), called="soil")
+        soil = device(known("soil", **({"soldered": True} if soldered else {})), Pos(0, 200, 0) * Box(23, 1.6, 98), called="soil")
         driver = device(known("driver"), Pos(200, 0, 8) * Box(25.4, 17.7, 1.6), called="driver", front="+Z", top="+Y")
         cable, charger = device(known("driver_cable"), called="cable"), device(known("charger"), called="charger")
         pump = device(known("pump"), Pos(200, 100, 0) * Box(44, 23, 23), called="pump")
@@ -83,6 +83,8 @@ def test_no_loose_wire_is_left_for_a_pin_that_sits_in_the_board():
 
     with pytest.raises(ValueError, match="'cable' is wired to the Pico and not in own_board"):
         plant(onto=("soil",))
+    with pytest.raises(ValueError, match="without soldered=True"):
+        plant(soldered=True)
     loose = record(onto=())
     assert _plugs(loose) == ("pico", [3, 3])
     known_no_more = {**loose, "devices": {**loose["devices"], "soil": {**loose["devices"]["soil"], "name": "A copy"}}}
