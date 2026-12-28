@@ -5,6 +5,7 @@ import pathlib
 
 import manifold3d
 import numpy as np
+import once
 import pytest
 import trimesh
 
@@ -125,7 +126,7 @@ def test_lights_that_look_to_the_side_shine_on_the_picture():
 
 
 def built(name, folder):
-    found = engine_run._build_in_process(WIRED / folder, name, {}, defer_render=True)
+    found = once.build(WIRED / folder, name)
     assert found["error"] is None, found["error"]
     return found, circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
 
@@ -151,7 +152,7 @@ def test_the_agent_hears_of_a_board_that_nothing_holds():
 
 
 def jar(folder="jar", name="cookie_jar_alarm", **values):
-    found = engine_run._build_in_process(WIRED / folder, name, values, defer_render=True)
+    found = once.build(WIRED / folder, name, values)
     assert found["error"] is None, found["error"]
     record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     plan = instructions.assembly_plan(found["glb_bytes"], "Cookie jar alarm", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))

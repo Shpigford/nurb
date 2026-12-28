@@ -15,6 +15,7 @@ import threading
 import types
 
 import numpy as np
+import once
 import pytest
 from PIL import Image
 
@@ -32,7 +33,7 @@ SAID = [("made up", "from the test")]
 
 @functools.cache
 def built(folder, name):
-    found = engine_run._build_in_process(folder, name, {}, defer_render=True)
+    found = once.build(folder, name)
     assert found["error"] is None, found["error"]
     return found
 
@@ -837,7 +838,7 @@ def test_a_printed_piece_that_only_comes_in_from_the_open_side_is_in_before_the_
 
 def backed(**sizes):
     """The steps of a box whose board hangs under its lid."""
-    found = engine_run._build_in_process(HERE / "wired" / "backed", "counter", sizes, defer_render=True)
+    found = once.build(HERE / "wired" / "backed", "counter", sizes)
     assert found["error"] is None, found["error"]
     made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     return [s for s in instructions.assembly_plan(found["glb_bytes"], "Counter", str.capitalize, hardware=[], wired=wiring_steps.of(made)) if s["heading"].isdigit()]
@@ -870,7 +871,7 @@ def test_the_agent_hears_of_it_with_what_is_in_the_way():
     from nurb import reach
 
     def shut(**sizes):
-        found = engine_run._build_in_process(HERE / "wired" / "backed", "counter", sizes, defer_render=True)
+        found = once.build(HERE / "wired" / "backed", "counter", sizes)
         return reach.shut(found["glb_bytes"], [], circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))[0]
 
     [said] = shut(shelf=True)

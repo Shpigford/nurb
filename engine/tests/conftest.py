@@ -1,6 +1,8 @@
 import json
 import os
+import shutil
 import sys
+import tempfile
 import zlib
 
 import pytest
@@ -24,6 +26,13 @@ def pytest_collection_modifyitems(config, items):
         (keep if zlib.crc32(item.nodeid.encode()) % n == i else drop).append(item)
     config.hook.pytest_deselected(items=drop)
     items[:] = keep
+
+
+def pytest_configure(config):
+    """A folder for the builds that all test processes share (tests/once.py)."""
+    if "NURB_TEST_ONCE" not in os.environ:  # the processes of xdist have it from the first one
+        os.environ["NURB_TEST_ONCE"] = tempfile.mkdtemp(prefix="nurb-once-")
+        config.add_cleanup(lambda: shutil.rmtree(os.environ.pop("NURB_TEST_ONCE"), ignore_errors=True))
 
 
 def pytest_runtest_logreport(report):

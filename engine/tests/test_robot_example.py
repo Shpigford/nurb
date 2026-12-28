@@ -3,6 +3,7 @@
 import json
 import pathlib
 
+import once
 import pytest
 from test_rooms import _open, rules  # noqa: F401
 
@@ -14,7 +15,7 @@ PIECES = {path.stem: path.read_text(encoding="utf-8") for path in (*(READY / nam
 
 
 def built(look):
-    found = engine_run._build_in_process(ROOT, "floor_robot", {"look": look}, defer_render=True)
+    found = once.build(ROOT, "floor_robot", {"look": look})
     assert found["error"] is None, found["error"]
     return found, circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
 

@@ -10,6 +10,7 @@ import types
 
 import manifold3d
 import numpy as np
+import once
 import pytest
 import trimesh
 
@@ -152,7 +153,7 @@ def test_what_an_agent_hears_meanwhile_promises_no_seconds():
 
 @functools.cache
 def built(folder, name):
-    found = engine_run._build_in_process(ENGINE / folder, name, {}, defer_render=True)
+    found = once.build(ENGINE / folder, name)
     assert found["error"] is None, found["error"]
     return found["glb_bytes"], found["stats"].get("hardware") or [], circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
 
@@ -183,7 +184,7 @@ def test_only_a_piece_that_changed_is_measured_again(monkeypatch):
 @pytest.mark.parametrize("over", [True, False])
 def test_a_case_that_a_servo_turns_is_closed_on_the_table_and_then_goes_onto_the_shaft(over):
     """A robot's head with its eyes in it. Assemble answered with an error, and the check said nothing."""
-    found = engine_run._build_in_process(ENGINE / "tests" / "wired" / "turned", "lookout", {"over": over}, defer_render=True)
+    found = once.build(ENGINE / "tests" / "wired" / "turned", "lookout", {"over": over})
     assert found["error"] is None, found["error"]
     record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     plan = instructions.assembly_plan(found["glb_bytes"], "Lookout", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))
