@@ -1,9 +1,14 @@
 """A password on its way to a board: no other program ever runs beside it, it is in no copy and no line, and what a board
 says about its Wi-Fi is what it knows."""
 
+import contextlib
+import shutil
+
 import pytest
 from pretend_board import Board, fill
 from test_board_copy import CODE, NEXT, ONE, TWO, go, on, pull
+from test_board_serial import bare
+from test_board_serial import go as over_the_line
 
 from nurb import board_copy, board_wifi, private_line
 from nurb.board_copy import KEEP, NOTHING, PRIVATE, PRIVATE_PART
@@ -72,7 +77,7 @@ def test_nobodys_password_is_in_a_copy(tmp_path):
     assert {p.name for p in (tmp_path / "kept").iterdir()} == {"code.py"} and not {PRIVATE, PRIVATE_PART} & set(on(board))
 
 
-@pytest.mark.parametrize("before, new", [(None, HOME), (HOME, board_wifi.private("Home", "other horse")), (HOME, None)])
+@pytest.mark.parametrize("before, new", [(None, HOME), (HOME, board_wifi.private("Home", "other horse")), (HOME, None)], ids=["first", "other", "gone"])
 def test_a_cable_pulled_at_any_moment_never_starts_a_program_beside_a_password_that_isnt_its_own(tmp_path, monkeypatch, before, new):
     for after in range(1, 90):
         board = Board(fill(tmp_path / f"d{after}"))
@@ -98,15 +103,70 @@ def test_a_cable_pulled_at_any_moment_never_starts_a_program_beside_a_password_t
     assert 6 < after < 89
 
 
+@pytest.mark.parametrize("part", range(4))
+@pytest.mark.parametrize("before, new", [(None, HOME), (HOME, KEEP), (HOME, None)], ids=["first", "keeps", "gone"])
+def test_the_power_gone_at_any_change_never_starts_somebodys_other_program_beside_a_password(tmp_path, before, new, part):
+    """Without a code.py a board starts main.py, and while it gets a new code.py over the line there is none for a moment."""
+    over_the_line(bare(fill(tmp_path / "first")), tmp_path, private=before)
+    (tmp_path / "first" / "main.py").write_text("print('theirs')")
+    ended = False
+    for cut in range(1 + part, 140, 4):
+        board = bare(shutil.copytree(tmp_path / "first", tmp_path / f"d{cut}"))
+        board.cut = cut
+        with contextlib.suppress(Trouble):
+            over_the_line(board, tmp_path, NEXT, backup=f"k{cut}", private=new)
+            ended = True
+        board, words = bare(board.folder), on(board).get(PRIVATE)
+        ran, after = board.ran[-1] if board.ran else None, HOME if new is KEEP else new
+        if ran == "print('theirs')":
+            assert words is None, cut
+        elif ran and ran != NOTHING.decode():
+            assert (ran, words) in ((ONE, before), (TWO, after)), cut
+        if "main.py" not in on(board):
+            assert (tmp_path / f"k{cut}" / "main.py").read_text() == "print('theirs')"
+        if ended:
+            break
+    assert ended and cut > 15
+
+
+def test_a_program_may_ask_for_the_password_before_it_is_there(tmp_path):
+    wants = {**CODE, "watering.py": b"import nurb_private\n"}
+    board = Board(fill(tmp_path / "d"))
+    with pytest.raises(Trouble, match="needs nurb_private"):
+        go(board, tmp_path, wants)
+    go(board, tmp_path, wants, private=HOME)
+    assert on(board)[PRIVATE] == HOME and board_copy.running(Drive(board.folder))[1]
+
+
+def test_nothing_is_said_of_a_board_that_nurb_didnt_see(tmp_path, monkeypatch):
+    board = Board(fill(tmp_path / "d"))
+    go(board, tmp_path)
+    write = Drive.write
+
+    def full(self, name, data):
+        if data == NOTHING:
+            raise OSError(28, "full")
+        write(self, name, data)
+
+    monkeypatch.setattr(Drive, "write", full)
+    with pytest.raises(Trouble) as wrong:
+        go(board, tmp_path, NEXT, private=HOME)
+    assert "does nothing" not in wrong.value.plain and board.ran[-1] == ONE and PRIVATE not in on(board)
+
+
 def test_taking_it_off_leaves_a_board_that_does_nothing(tmp_path):
     board = Board(fill(tmp_path / "d"))
     go(board, tmp_path, private=HOME)
-    with pytest.raises(Trouble) as wrong:
-        board_copy.take_off(board.wire(), Drive(board.folder), "ANOTHER")
-    assert wrong.value.why == "swapped" and PRIVATE in on(board)
-    board_copy.take_off(board.wire(), Drive(board.folder), board.uid)
+    (board.folder / "main.py").write_text("print('mine')")
+    other = Board(fill(tmp_path / "e", uid="0011223344556677", code="print('theirs')"), uid="0011223344556677")
+    for wire, drive, uid, why in ((board, board, "ANOTHER", "swapped"), (board, other, board.uid, "two_boards")):
+        had = on(drive)
+        with pytest.raises(Trouble) as wrong:
+            board_copy.take_off(wire.wire(), Drive(drive.folder), uid, tmp_path / "no")
+        assert wrong.value.why == why and on(drive) == had and PRIVATE in on(board) and not (tmp_path / "no").exists()
+    board_copy.take_off(board.wire(), Drive(board.folder), board.uid, tmp_path / "off")
     assert PRIVATE not in on(board) and on(board)["code.py"] == NOTHING and board_copy.running(Drive(board.folder)) is None
-    assert not board_copy.somebodys(Drive(board.folder))
+    assert not board_copy.somebodys(Drive(board.folder)) and (tmp_path / "off" / "main.py").read_text() == "print('mine')" and not (tmp_path / "off" / PRIVATE).exists()
 
 
 # ---------------------------------------------------------------- what it hears, and whether it gets online

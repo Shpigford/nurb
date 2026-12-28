@@ -66,9 +66,17 @@ if said == 'joined':
    fed()
    s.connect(('{host}', 443))
    fed()
-   s.send({asks})
-   b = bytearray(12)
-   if s.recv_into(b) and {good}:
+   a = {asks}
+   while a:
+    a = a[s.send(a):]
+   b, n = bytearray(12), 0
+   while n < 12:
+    fed()
+    got = s.recv_into(memoryview(b)[n:])
+    if not got:
+     break
+    n += got
+   if {good}:
     said = 'online'
     break
   except Exception:

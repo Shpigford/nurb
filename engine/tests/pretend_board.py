@@ -319,16 +319,24 @@ class Board:
                 if not board.answers:
                     raise OSError(116)
 
-            def send(self, said):
-                asked = said.decode()
-                self.said = b"200" if asked.startswith("POST /v1/thing ") and board.knows and f"Bearer {board.knows[0]}\r\n" in asked and f"X-Nurb-Room: {board.knows[1]}\r\n" in asked and asked.endswith("\r\n\r\n{}") else b"404" if asked.startswith("HEAD") else b"401"
+            said = b""
+
+            def send(self, part):  # it takes what it has room for
+                self.asked = getattr(self, "asked", b"") + part[:50]
+                return len(part[:50])
+
+            def answer(self):
+                asked = self.asked.decode()
+                return b"HTTP/1.1 " + (b"200" if asked.startswith("POST /v1/thing ") and board.knows and f"Bearer {board.knows[0]}\r\n" in asked and f"X-Nurb-Room: {board.knows[1]}\r\n" in asked and asked.endswith("\r\n\r\n{}") else b"404" if asked.startswith("HEAD") else b"401")
 
             def close(self):
                 pass
 
             def recv_into(self, into):
-                into[:] = b"HTTP/1.1 " + self.said
-                return 12
+                self.said = self.said or self.answer()
+                n = min(9, len(into))  # and gives what has come so far
+                into[:n], self.said = self.said[:n], self.said[n:]
+                return n
 
         class Clock:
             def __setattr__(self, name, value):
