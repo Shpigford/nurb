@@ -116,6 +116,7 @@ export default function MakeView({ ref, part, making, values, building, floorGri
             </p>
           ) : null}
           <MadeSections making={making} ways={["bought", "loose"]} />
+          {making.check ? <p className="border-b border-line-soft px-4 py-3 text-[13px] leading-[18px] text-ink last:border-b-0">{making.check}</p> : null}
           {hardware.length ? (
             <div className="border-b border-line-soft pt-3.5 pb-2.5 last:border-b-0">
               <h2 className={`${heading} px-4 pb-1.5`}>{toBuy ? "Hardware" : "You’ll also need"}</h2>

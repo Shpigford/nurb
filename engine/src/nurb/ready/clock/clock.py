@@ -4,6 +4,7 @@ import microcontroller
 from chain import talk
 
 CLOCK = 0x68
+PLACE = "/nurb_time.txt"        # nurb writes the time of the person's computer there, as it puts the code on
 _memory = microcontroller.nvm
 _AT = len(_memory) - 14         # the last bytes: when nurb set it, and the day each thing was done last
 _BEFORE = (0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
@@ -12,7 +13,7 @@ _BEFORE = (0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
 def _told():
     """The time that nurb left on the board with the code, or None."""
     try:
-        with open("/nurb_time.txt") as file:
+        with open(PLACE) as file:
             year, month, day, hour, minute, second = [int(word) for word in file.read().split()]
     except (OSError, ValueError):
         return None
@@ -41,7 +42,7 @@ def now():
     told = _told()
     if told and bytes(_memory[_AT:_AT + 6]) != told:            # the code is new on the board, and so is this time
         year, month, day, hour, minute, second = told
-        if talk(CLOCK, bytes((0, said[0] & 0x80))) is None or talk(CLOCK, bytes((3, _bcd(second), _bcd(minute), _bcd(hour), _bcd(day), 0, _bcd(month), _bcd(year)))) is None:
+        if talk(CLOCK, bytes((0, said[0] & 0x80))) is None or talk(CLOCK, bytes((3, _bcd(second), _bcd(minute), _bcd(hour), _bcd(day), (_day(2000 + year, month, day) + 5) % 7, _bcd(month), _bcd(year)))) is None:
             return None
         _memory[_AT:_AT + 14] = told + b"\xff" * 8
         said = talk(CLOCK, b"\x00", 10)
@@ -53,6 +54,12 @@ def now():
         return None
     second, minute, hour, day, _, month, year = [_number(byte & mask) for byte, mask in zip(said[3:10], (0x7F, 0x7F, 0x3F, 0x3F, 7, 0x1F, 0xFF))]
     return (2000 + year, month, day, hour, minute, second) if month and day else None
+
+
+def weekday():
+    """0 on Monday to 6 on Sunday, or None when it doesn't know the time."""
+    time = now()
+    return None if time is None else (_day(*time[:3]) + 5) % 7
 
 
 def battery():

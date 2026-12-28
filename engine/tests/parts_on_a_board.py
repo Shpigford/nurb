@@ -423,7 +423,10 @@ class Clock(Registers):
             return 0x80 if where == 3 else self.held.get(where, 0)
         seconds = number(3, 0x7F) + number(4, 0x7F) * 60 + number(5, 0x3F) * 3600 + int(clock[0] - self.started)
         days, rest = seconds // 86400, seconds % 86400
-        said = {3: rest % 60, 4: rest // 60 % 60, 5: rest // 3600, 6: number(6, 0x3F) + days, 7: 0, 8: number(8, 0x1F), 9: number(9, 0xFF)}[where]
+        day, month, year = number(6, 0x3F) + days, number(8, 0x1F), number(9, 0xFF)
+        while day > (long := 29 if month == 2 and year % 4 == 0 else (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[month - 1]):
+            day, month, year = day - long, month % 12 + 1, year + month // 12
+        said = {3: rest % 60, 4: rest // 60 % 60, 5: rest // 3600, 6: day, 7: (number(7, 7) + days) % 7, 8: month, 9: year}[where]
         return said // 10 << 4 | said % 10 | (0x80 if where == 3 and self.stood else 0)
 
 
@@ -435,6 +438,7 @@ def try_clock():
     assert piece.now() is None and piece.due(0) is False    # nobody told it the time
     piece._told = lambda: bytes((26, 12, 27, 15, 30, 0))
     assert piece.now() == (2026, 12, 27, 15, 30, 0) and piece.battery() is True
+    assert piece.weekday() == 6 == it.held[7]                # a Sunday
     assert it.held[2] == 0
     assert piece.due(12) is False                            # noon was past when it was set
     assert piece.due(15, 30) is True and piece.due(15, 30) is False

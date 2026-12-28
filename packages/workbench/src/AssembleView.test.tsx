@@ -219,3 +219,14 @@ it("shows every bought thing of an electronics project with its picture, name an
   expect([...list.querySelectorAll("img")].map((img) => img.getAttribute("src"))).toEqual([expect.stringContaining("/s/pico.png"), expect.stringContaining("/s/jumper.png")])
   expect(screen.queryByText(/Not in the picture/)).toBeNull()
 })
+
+it("shows what to check before buying in words alone, since there is no picture of it", async () => {
+  steps = [
+    { ...step("Parts", "Get these ready."), pictures: [{ url: "/s/print.png", label: "Print 1 part" }],
+      groups: [{ title: "Print 1 part", text: "1 × Box." }, { title: "Check before you buy", text: "Look on the package for the current." }, { title: "Not needed any more", text: "Round magnets: The box is heavy enough." }] },
+    step("1", "Start with the Body."),
+  ]
+  render(view())
+  expect(await screen.findByText("Look on the package for the current.")).toBeInTheDocument()
+  expect(screen.getByText("Round magnets: The box is heavy enough.")).toBeInTheDocument()
+})
