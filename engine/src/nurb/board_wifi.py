@@ -66,9 +66,9 @@ if said == 'joined':
    fed()
    s.connect(('{host}', 443))
    fed()
-   s.send(b'HEAD / HTTP/1.1\\r\\nHost: {host}\\r\\nConnection: close\\r\\n\\r\\n')
+   s.send({asks})
    b = bytearray(12)
-   if s.recv_into(b) and bytes(b[:7]) == b'HTTP/1.':
+   if s.recv_into(b) and {good}:
     said = 'online'
     break
   except Exception:
@@ -80,15 +80,15 @@ print('{word}', said)
 """
 
 
-def private(name, password):
-    """What `nurb_private.py` holds for a Wi-Fi. Raises ValueError with a sentence for words that no Wi-Fi has."""
+def private(name, password, thing=None):
+    """What `nurb_private.py` holds for a Wi-Fi, and for a thing that sends messages (a `private_line.Thing`). Raises ValueError with a sentence for words that no Wi-Fi has."""
     if not 0 < len(name.encode()) <= LONGEST[0]:
         raise ValueError("A Wi-Fi name has up to 32 letters.")
     if password and not (8 <= len(password.encode()) <= LONGEST[1] or re.fullmatch(r"[0-9a-fA-F]{64}", password)):
         raise ValueError("A Wi-Fi password has 8 to 63 letters.")
     if any(ord(c) < 32 for c in name + password):
         raise ValueError("There is a character in it that can't be typed.")
-    return "".join(f"{key} = {json.dumps(word, ensure_ascii=False)}\n" for key, word in (("WIFI_NAME", name), ("WIFI_PASSWORD", password))).encode()
+    return "".join(f"{key} = {json.dumps(word, ensure_ascii=False)}\n" for key, word in (("WIFI_NAME", name), ("WIFI_PASSWORD", password), *((("THING_KEY", thing.key), ("THING_ROOM", thing.room)) if thing else ()))).encode()
 
 
 def hear(wire):
@@ -106,10 +106,23 @@ def hear(wire):
     return [name for _, name in sorted(found) if name.isprintable()]
 
 
-def join(wire, tries=2):
+def sentences(which):
+    """{name: content} of the file that comes with a program and says which list of sentences it speaks from. It is no secret, and
+    it is with the program and not with the password, so that new sentences reach a board whose password stays."""
+    if not re.fullmatch("[0-9a-f]{32}", which):
+        raise ValueError("not the number of a list")
+    return {"nurb_list.py": f'LIST = "{which}"\n'.encode()}
+
+
+# Any answer of nurb.app's will do for a thing without messages. One with messages has to be known there.
+HELLO = "b'HEAD / HTTP/1.1\\r\\nHost: " + HOST + "\\r\\nConnection: close\\r\\n\\r\\n'", "bytes(b[:7]) == b'HTTP/1.'"
+HERE = "('POST /v1/thing HTTP/1.1\\r\\nHost: " + HOST + "\\r\\nAuthorization: Bearer ' + p.THING_KEY + '\\r\\nX-Nurb-Room: ' + p.THING_ROOM + '\\r\\nContent-Type: application/json\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\n{}').encode()", "bytes(b[:7]) == b'HTTP/1.' and bytes(b[9:12]) == b'200'"
+
+
+def join(wire, messages=False, tries=2):
     """Try the words that are on the board: "online", "joined" for a Wi-Fi where nurb.app doesn't answer, "refused", "missing",
     or "other" when the board gives no reason."""
-    now = ", ".join(map(str, time.gmtime()[:7]))
-    said, wrong = board_copy.ask(wire, JOIN.format(now=now, tries=int(tries), host=HOST, word=SAID), 30 * tries)
+    now, (asks, good) = ", ".join(map(str, time.gmtime()[:7])), HERE if messages else HELLO
+    said, wrong = board_copy.ask(wire, JOIN.format(now=now, tries=int(tries), host=HOST, word=SAID, asks=asks, good=good), 30 * tries)
     found = re.search(rf"^{SAID} (online|joined|refused|missing|other)$", said, re.M)
     return found[1] if found and not wrong else "other"

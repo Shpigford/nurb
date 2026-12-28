@@ -5,7 +5,7 @@ import pytest
 from pretend_board import Board, fill
 from test_board_copy import CODE, NEXT, ONE, TWO, go, on, pull
 
-from nurb import board_copy, board_wifi
+from nurb import board_copy, board_wifi, private_line
 from nurb.board_copy import KEEP, NOTHING, PRIVATE, PRIVATE_PART
 from nurb.board_drive import Drive
 from nurb.board_finding import Trouble
@@ -159,3 +159,26 @@ def test_what_no_wifi_has_is_said_without_repeating_it(name, password):
     with pytest.raises(ValueError) as wrong:
         board_wifi.private(name, password)
     assert not password or password not in str(wrong.value)
+
+
+def test_a_thing_with_messages_is_online_once_nurb_knows_it(held):
+    board, wire = held
+    thing = private_line.Thing("k" * 43, "ab" * 32)
+    (board.folder / PRIVATE).write_bytes(board_wifi.private("Home", "right horse", thing))
+    assert board_wifi.join(wire, messages=True) == "joined", "an answer that says no is none"
+    board.knows = thing.key, thing.room
+    assert board_wifi.join(wire, messages=True) == "online"
+    words = {}
+    exec((board.folder / PRIVATE).read_text(), {}, words)
+    assert words == {"WIFI_NAME": "Home", "WIFI_PASSWORD": "right horse", "THING_KEY": thing.key, "THING_ROOM": thing.room}
+
+
+def test_new_sentences_reach_a_board_whose_password_stays(tmp_path):
+    board = Board(fill(tmp_path / "d"))
+    go(board, tmp_path, {**CODE, **board_wifi.sentences("0" * 32)}, private=HOME)
+    go(board, tmp_path, {**CODE, **board_wifi.sentences("f" * 32)}, backup="second", private=KEEP)
+    files = on(board)
+    assert files[PRIVATE] == HOME and [files[n] for n in files if n.endswith("nurb_list.py")] == [b'LIST = "' + b"f" * 32 + b'"\n']
+    for wrong in ("", "x" * 32, "0" * 33, '0" + open("x")'):
+        with pytest.raises(ValueError):
+            board_wifi.sentences(wrong)

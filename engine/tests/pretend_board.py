@@ -63,6 +63,7 @@ class Board:
         self.volts, self.motor, self.motor_ran = lambda: 1.42, 0, 0.0  # what its pins read, and the motor on one
         # Networks and their passwords, the one it is on, whether nurb.app answers, what a router says to everybody, and the day.
         self.air, self.joined, self.answers, self.router, self.day = {"Home": "right horse", "Next door": "theirs"}, None, True, None, None
+        self.knows = None  # the key and the room of a thing that nurb.app knows
         self.turned = []  # every pulse a servo on one of them got, in millionths of a second, and 0 when it was let go
         self.serial, self.lost, self.came = serial, set(lost), 0  # which bytes of all that are sent to it get lost
         self.card = card  # somebody's own, in /sd
@@ -318,10 +319,15 @@ class Board:
                 if not board.answers:
                     raise OSError(116)
 
-            send = close = lambda self, *_: None
+            def send(self, said):
+                asked = said.decode()
+                self.said = b"200" if asked.startswith("POST /v1/thing ") and board.knows and f"Bearer {board.knows[0]}\r\n" in asked and f"X-Nurb-Room: {board.knows[1]}\r\n" in asked and asked.endswith("\r\n\r\n{}") else b"404" if asked.startswith("HEAD") else b"401"
+
+            def close(self):
+                pass
 
             def recv_into(self, into):
-                into[:] = b"HTTP/1.1 404"
+                into[:] = b"HTTP/1.1 " + self.said
                 return 12
 
         class Clock:
