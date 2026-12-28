@@ -15,7 +15,7 @@ import re
 
 import numpy as np
 
-from . import facing, making, ordered, progress, raster, seat
+from . import facing, making, ordered, progress, raster, seat, step_tools
 from .document import page
 from .lettered import letter
 
@@ -881,17 +881,6 @@ def _lettered(said, block):
 PILOTS = {6: "3/32 in", 8: "7/64 in", 10: "1/8 in"}
 
 
-# mm, by ISO 4762 and ISO 10642. The one for a flat head is a size smaller. nurb draws both with a hex socket.
-HEX_KEYS = {"socket": {"2": "1.5", "2.5": "2", "3": "2.5", "4": "3", "5": "4", "6": "5", "8": "6"}, "flat": {"2": "1.3", "2.5": "1.5", "3": "2", "4": "2.5", "5": "3", "6": "4", "8": "5"}}
-
-
-def hex_key(names):
-    """"2.5 mm hex key", one for each size, or None when any of these is another kind of screw."""
-    sizes = [re.match(r"\s*M(\d+(?:\.\d+)?)\b.*(socket|flat)-head", name) for name in names]
-    keys = {HEX_KEYS[size[2]].get(size[1]) if size else None for size in sizes}
-    return ", ".join(f"{key} mm hex key" for key in sorted(keys, key=float)) if keys and None not in keys else None
-
-
 def tools_for(names, printed):
     """What a person picks up to put these in: "Drill, 7/64 in bit, screwdriver". None for nothing bought that fastens.
     The ones in `printed` have their hole already."""
@@ -950,7 +939,7 @@ def picture(step, n, width, height, dark=False, bare=False):
     if hasattr(glb, "drawn"):  # a look into a box
         return glb.drawn(width, height, dark)
     if not isinstance(glb, tuple):
-        return raster.frame(glb, view, width, height, shadow=shadow)
+        return raster.frame(glb, view, width, height, shadow=shadow, page=raster.PAGE[dark])
     return raster.pointed_out(*glb, view, width, height, dark=dark)
 
 
@@ -1051,7 +1040,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
              "things": [{"name": _spoken(label), "count": beside.count(label)} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
     if mixed:
         overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed, routed, painted)
-        needs["things"] = buy + [{"name": name, "count": many} for name, many in (wired.unseen() if wired else ())] + needs["things"] + [{"name": name, "count": many} for name, many, _ in (wired.brought() if wired else ())] + [{"name": name, "count": 1} for name in (wired.tools() if wired else ())]
+        needs["things"] = buy + [{"name": name, "count": many} for name, many in (wired.unseen() if wired else ())] + needs["things"] + [{"name": name, "count": many} for name, many, _ in (wired.brought() if wired else ())]
         first, *more = _with_hardware((plan[0][0], " ".join(["Get these ready.", *said[1:]]), overview, (), ()), hardware, items, inside, shown, bring)
         plan = [first, *pages, *more]
     else:
@@ -1132,18 +1121,34 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             pages.append(page_)
             continue
         heading, text, pictures, boxed, uses = page_
-        text, more, shut, loose = (*text, None, None)[:4] if isinstance(text, tuple) else (text, None, None, None)
-        pages += [{"heading": heading, "text": text, "pictures": pictures[at:at + 12], "hardware": boxed, "uses": list(uses), **({"more": more} if more else {}), **({"shut": shut} if shut else {}), **({"loose": loose} if loose else {})} for at in range(0, len(pictures), 12)]
+        text, more, shut, loose, tools = (*text, None, None, None)[:5] if isinstance(text, tuple) else (text, None, None, None, None)
+        pages += [{"heading": heading, "text": text, "pictures": pictures[at:at + 12], "hardware": boxed, "uses": list(uses), **({"more": more} if more else {}), **({"shut": shut} if shut else {}), **({"loose": loose} if loose else {}), **({"tools": tools} if tools else {})} for at in range(0, len(pictures), 12)]
     numbers = itertools.count(1)
     plan = [{"hardware": (), "uses": [], **page_, "heading": page_.get("heading") or str(next(numbers))} for page_ in pages]
     plan[0]["needs"] = needs
+    if wired:  # each step says its tools, and the first page has every one of them
+        for step in plan:
+            if step["heading"].isdigit():
+                step["tools"] = [*dict.fromkeys([*step.get("tools", ()), *step_tools.of([name for *_, name in step["hardware"]], printed if mixed else ())])]
+                if step["tools"]:
+                    step["use"] = step_tools.said(step["tools"])
+        needs["things"] += [{"name": name, "count": 1} for name in step_tools.among(plan)]
     if mixed and wired:
         # Everything to have on the table, each with its picture: a name alone is no help to somebody who sees these for the first time.
         from . import needed
 
         seen = {row["name"]: shot for row, (shot, _, _) in zip(buy, [shot for step in plan if step["heading"] == WAYS["bought"] for shot in step["pictures"]])}
         plan[0]["things"] = [(seen.get(row["name"]) or needed.Named(row["name"]), row["count"], row["name"]) for row in needs["things"]]
-    if wired:
+    if wired:  # the screw in somebody's hand and the tool beside it say the same
+        spelled = step_tools.spelled
+        for row in needs["things"]:
+            row["name"] = spelled(row["name"])
+        plan[0].update({"things": [(shot, many, spelled(name)) for shot, many, name in plan[0]["things"]]} if "things" in plan[0] else {})
+        label = lambda one: re.sub(r"^(\d+\s?[x×] )?(.+)$", lambda found: (found[1] or "") + spelled(found[2]), one)  # noqa: E731, "4x M3 x 8 mm screw"
+        for step in plan:
+            if not step["heading"].isdigit():
+                step["pictures"] = [(shot, view, label(said)) for shot, view, said in step["pictures"]]
+            step["hardware"], step["uses"] = [(shot, many, spelled(name)) for shot, many, name in step["hardware"]], [spelled(name) for name in step["uses"]]
         plan[0]["wires"] = wired.rows()
     if careful:
         plan[-1]["careful"] = True
@@ -1159,7 +1164,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         if wired and wired.record.get("left_out"):
             plan[0]["groups"].append({"title": "Not needed any more", "text": " ".join(f"{one['name']}: {one['why']}" for one in wired.record["left_out"])})
         for step in plan:
-            if step["heading"].isdigit() and (use := step.get("use") or (wired and hex_key(name for *_, name in step["hardware"])) or tools_for((name for *_, name in step["hardware"]), printed)):
+            if step["heading"].isdigit() and not wired and (use := step.get("use") or tools_for((name for *_, name in step["hardware"]), printed)):
                 step["use"] = use
             # These names come with a multiplication sign, and the counts beside them are written 2x.
             step["text"] = plain(step["text"])
@@ -1536,7 +1541,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             text = f"{text} That holds {_some(blocks, kept, there)} in place."
         uses = [_spoken(leaf["name"]) if blocks[i]["thing"] else leaf["label"] for i in step.get("names", ids) for leaf in blocks[i]["leaves"].values()]
         glue = {"pins": ["1.75 mm filament", "Glue"], None: []}.get(step.get("joint"), ["Glue"])
-        plan.append((None, (text, step["more"], shut_off, step.get("loose")) if "more" in step else text, pictures, _boxed(mine), [*dict.fromkeys([*uses, *step.get("uses", ())]), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
+        plan.append((None, (text, step["more"], shut_off, step.get("loose"), step.get("tools")) if "more" in step else text, pictures, _boxed(mine), [*dict.fromkeys([*uses, *step.get("uses", ())]), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
     return plan, standing
 
 

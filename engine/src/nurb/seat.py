@@ -206,7 +206,7 @@ class Spot:
         near = _corners(np.maximum(box_low, low - room), np.minimum(box_high, high + room))
         framed = np.vstack([near, _corners(low, high), _corners(low, high) + away])
         shadow = raster.SHADOW_DARK if dark else raster.SHADOW
-        layer = lambda meshes, shadow=None: raster._frame(raster._split(raster.Shot(meshes))[0], None, None, width, height, view, shadow=shadow, bounds=framed)  # noqa: E731
+        layer = lambda meshes, shadow=None: raster._frame(raster._split(raster.Shot(meshes))[0], None, None, width, height, view, shadow=shadow, bounds=framed, page=raster.PAGE[dark])  # noqa: E731
         project = raster._camera(framed, view, width, height)[0]
         if self.lifted is not None:
             out = layer(self.there, shadow)

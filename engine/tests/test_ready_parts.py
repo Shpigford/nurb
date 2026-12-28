@@ -27,7 +27,8 @@ def test_it_does_what_its_page_says(piece, board, interpreter):
         pytest.skip("NURB_CIRCUITPYTHON doesn't name CircuitPython's interpreter")
     command = [CIRCUITPYTHON] if interpreter == "circuitpython" else [sys.executable, "-B"]
     ran = subprocess.run([*command, RUNNER, READY / piece, piece, board], capture_output=True, text=True, timeout=60)
-    assert ran.stdout.strip() == "good", ran.stdout[-2000:] + ran.stderr[-2000:]
+    said = [line for line in ran.stdout.splitlines() if not line.startswith("nurb clock ")]  # its time, for the last step
+    assert said == ["good"], ran.stdout[-2000:] + ran.stderr[-2000:]
 
 
 @pytest.mark.parametrize("piece", PIECES)

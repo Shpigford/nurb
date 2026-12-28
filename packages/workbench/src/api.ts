@@ -2231,6 +2231,9 @@ export interface BoardState {
   blocked?: string
   /** What the program printed last, by name. */
   values?: Record<string, string>
+  /** What time its clock says, "14:32", and how many minutes that is away from this computer's. */
+  clock?: string
+  clock_off?: number
   ended?: boolean
   trouble?: { is: "error" | "safe_mode"; kind?: string; said: string; why?: string; at?: { file: string; line: number; in: string | null } | null }
   /** With "working": how much is done, from 0 to 1. It never goes back. */

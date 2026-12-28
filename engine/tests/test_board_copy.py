@@ -101,7 +101,7 @@ def test_the_program_reads_the_time_that_nurb_wrote(tmp_path, monkeypatch, zone,
     script = tmp_path / "reads.py"
     script.write_text(READS_IT.format(runner=str(here / "parts_on_a_board.py"), place=str(board.folder / board_copy.TIME), starts=0))
     ran = subprocess.run([python, script, here.parent / "src" / "nurb" / "ready" / "clock", "clock", "raspberry_pi_pico"], capture_output=True, text=True, timeout=60)
-    read = [tuple(map(int, line.split())) for line in ran.stdout.splitlines()]
+    read = [tuple(map(int, line.split())) for line in [line for line in ran.stdout.splitlines() if not line.startswith("nurb clock ")]]
     assert read == [(*want[:6], want.tm_wday) for want in wants], ran.stderr
 
 

@@ -887,10 +887,11 @@ def of_part(conn, part, stats):
     lost = needed.lost(conn, part, stats, record)
     if (lost or any(f["rule"] in FROM_THE_WHOLE for f in said["findings"])) and is_piece(conn, part):
         lost, said["findings"] = [], [f for f in said["findings"] if f["rule"] not in FROM_THE_WHOLE]
-    shut = reach.looked(conn, part, stats, record) if not any(f["severity"] == FAIL for f in said["findings"]) else []  # Assemble has no steps yet
-    if shut is None:
+    seen = reach.looked(conn, part, stats, record) if not any(f["severity"] == FAIL for f in said["findings"]) else ([], [])  # Assemble has no steps yet
+    if seen is None:
         said["looking"] = True
-    said["findings"] = sorted([*said["findings"], *(shut or ()), *lost], key=lambda one: ORDER[one["severity"]])
+    shut, said["tools"] = seen or ([], [])
+    said["findings"] = sorted([*said["findings"], *shut, *lost], key=lambda one: ORDER[one["severity"]])
     return said
 
 

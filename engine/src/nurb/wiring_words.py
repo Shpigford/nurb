@@ -589,7 +589,8 @@ def tried(record):
     if tries is None and any("submersible" in device["name"].lower() for device in record["devices"].values()):
         return None
     how = (f"{tries[0]} {tries[1]}" if record.get("own") else f"“{tries[0]} {tries[1]}”") if tries else "Do what it’s made for, and see whether it does it. If it doesn’t, ask in the chat."
-    return {"text": "Try it.", **({"on_paper": how, "try": tries or []} if record["programs"] else {"more": how})}
+    clock = {"more": "Is its clock right? Plug it into the computer with nurb for a moment, and this step tells you."} if any(circuit.CLOCK.search(device["name"]) for device in record["devices"].values()) and record["programs"] else {}
+    return {"text": "Try it.", **clock, **({"on_paper": how, "try": tries or []} if record["programs"] else {"more": how})}
 
 
 def early(map_):

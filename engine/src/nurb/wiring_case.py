@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from . import board_bench, seat, wiring_arm, wiring_words
+from . import board_bench, seat, step_tools, wiring_arm, wiring_words
 from .circuit import SERVO
 
 WET_PLACE = re.compile(r"glass|jar|cup|bowl|water|bucket|tank", re.I)
@@ -216,7 +216,7 @@ class _Case:
             return {"ids": [], "ways": {}, "tilt": False, "said": said, "more": more, "names": [it["servo"]], "then": arm.arm(), "shots": close(blocks, [*arm.arm(14 * side), *arm.arrow(3.2 if side > 0 else -3.2, side)], arm.out * side)}
 
         def fasten(blocks):
-            return {"ids": [], "ways": {}, "tilt": False, "said": f"Fasten the arm with the smallest screw from the bag of {servo}.", "more": "It goes into the middle of the shaft. Stop as soon as it is tight.", "names": [it["servo"]],
+            return {"ids": [], "ways": {}, "tilt": False, "said": f"Fasten the arm with the smallest screw from the bag of {servo}.", "more": "It goes into the middle of the shaft. Stop as soon as it is tight.", "tools": [step_tools.PHILLIPS], "names": [it["servo"]],
                     "then": arm.screw(), "shots": close(blocks, [*arm.arm(), *arm.screw(15), *arm.arrow(4.5)], arm.out)}
 
         if it["mates"]:
