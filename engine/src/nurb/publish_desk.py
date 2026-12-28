@@ -1,11 +1,11 @@
 """What the app's publish screen works with: what of a design would go along, the page as others would see it, the words the
-person types, and the last question in the app's own window.
+person types, and the last question in nurb's modal.
 
 `packing` makes the files and talks to the site. Here they are kept while somebody types, because they take up to half a
 minute. The words and photos are on disk, so they are still there after "Not now", without internet and after a restart.
 
 Everything over HTTP here only reads what is on this computer or keeps a draft. What reaches the site goes over the private
-line: `KINDS` are the questions of the window, `NOW` is what the app asks without one. The yes is to the list the person had
+line: `KINDS` are the questions of the modal, `NOW` is what the app asks without it. The yes is to the list the person had
 on the screen, by its fingerprint: when anything in it is another one by then, nothing is sent.
 """
 
@@ -20,7 +20,7 @@ import urllib.parse
 import zipfile
 from dataclasses import dataclass
 
-from . import __version__, db, packing, private_line, project_files, published, requirements
+from . import __version__, db, engine_run, failures, packing, private_line, project_files, published, requirements, typed
 
 FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list}
 
@@ -41,10 +41,14 @@ _held, _lock, _gathering = {}, threading.Lock(), threading.Lock()
 def ready(conn, part, run):
     """What of this build would go along. Made once for a build, and only for the design looked at last."""
     while not _gathering.acquire(blocking=False):  # a second page asking for the same waits, and not with the library
-        with _let_go():
+        with engine_run.store_released():
             _gathering.acquire()
             _gathering.release()
     try:
+        if not typed.not_saved(conn, part, run):
+            run, broke = engine_run.as_now(conn, part["id"], run)
+            if run is None:
+                raise project_files.Refused(failures.said(broke))
         held = _held.get(part["id"])
         if not held or held.run != run["id"] or not packing.unchanged(conn, held.gathered):
             gathered = packing.gather(conn, part, run)
@@ -54,12 +58,6 @@ def ready(conn, part, run):
     finally:
         _gathering.release()
     return {"run_id": held.run, **held.gathered.told()}
-
-
-def _let_go():
-    from . import engine_run
-
-    return engine_run.store_released()
 
 
 def held(part_id, run_id):
@@ -180,7 +178,7 @@ def pack(conn, part_id, run_id, keeps=()):
     if words.get("license") is None:
         raise published.Refused("license", "license")
     photos = [shot for name in words.get("photos", ()) if (shot := photo(part_id, name))]
-    with _let_go():
+    with engine_run.store_released():
         page(part_id, run_id)
     sources = {(source["id"], source["version"]): source for source in one.gathered.sources}
     sources |= {(kept["id"], kept["version"]): kept for kept in keeps if kept["id"] not in {id for id, _ in sources}}
@@ -197,7 +195,7 @@ UNKNOWN = "No answer came back, so nurb doesn’t know yet whether it arrived. T
 
 @contextlib.contextmanager
 def _said(silence=OFFLINE):
-    """The site's no, and no answer at all, as what the window or the page says."""
+    """The site's no, and no answer at all, as what the modal or the page says."""
     try:
         yield
     except packing.No as why:
@@ -210,10 +208,10 @@ def _said(silence=OFFLINE):
 
 
 def _card(title, address, png):
-    """The thing the question is about, small enough to look at in the window."""
+    """The thing the question is about, small enough to look at in the modal."""
     from PIL import Image
 
-    shot = Image.open(io.BytesIO(png))  # clear where nothing is, so it stands on the window's own color
+    shot = Image.open(io.BytesIO(png))  # clear where nothing is, so it stands on the modal's own color
     shot.thumbnail((360, 360))
     out = io.BytesIO()
     shot.save(out, "PNG")
@@ -311,7 +309,7 @@ def _plain(address):
 
 
 def answers(library):
-    """What the app asks without a window. The page draws its button and the cards from these."""
+    """What the app asks without the modal. The page draws its button and the cards from these."""
 
     def state(about):
         part_id, host = about["part"], about["host"]

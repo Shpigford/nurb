@@ -10,7 +10,7 @@ import people_site
 import pytest
 from test_packing import HOOK, built, conn, hook, shot  # noqa: F401
 
-from nurb import db, private_line, publish_desk, published
+from nurb import checks, db, engine_run, private_line, project_files, publish_desk, published
 
 HOST = "https://people.test"
 WORDS = {"title": "Coat hook", "about": "Holds a coat.", "license": "CC-BY-4.0", "built": True}
@@ -26,7 +26,7 @@ class App:
         def library():
             yield conn
 
-        self.line = private_line.Line(publish_desk.questions(library), publish_desk.answers(library), write=self.hears)
+        self.line = private_line.Line(publish_desk.questions(library), self.hears, publish_desk.answers(library))
 
     def hears(self, line):
         _, back, said = line.split(" ", 2)
@@ -104,7 +104,7 @@ def test_nothing_is_public_before_the_press_and_the_yes_is_to_that_list(conn, ap
     assert seen["shows"]["title"] == "Publish “Coat hook”?" and seen["shows"]["about"]["address"] == "people.test/@ann"
     project = app.site.projects[db.publication_of(conn, part, HOST)]
     assert (project["state"], project["versions"][1]["state"]) == ("new", "draft")
-    # The words change behind the window's back: the list that is asked about is another one now.
+    # The words change behind the modal's back: the list that is asked about is another one now.
     publish_desk.keep(part, {**WORDS, "title": "Another"})
     publish_desk.pack(conn, part, run)
     assert "changed" in app.press(seen)["no"] and project["versions"][1]["state"] == "draft"
@@ -161,3 +161,71 @@ def test_nothing_goes_without_a_license(conn):  # noqa: F811
     with pytest.raises(published.Refused) as why:
         publish_desk.pack(conn, part, run)
     assert why.value.code == "license"
+
+
+PAIR = "from nurb import *\n\n@assembly\ndef pair():\n    return [use('coat_hook'), Pos(60, 0, 0) * use('coat_hook')]\n"
+
+
+@pytest.mark.parametrize("whole", [False, True], ids=["a single part", "an assembly"])
+@pytest.mark.parametrize("knew", ["the same", "less"])
+def test_what_an_older_nurb_built_is_built_again_and_goes_on(conn, monkeypatch, whole, knew):  # noqa: F811
+    part, run = hook(conn)
+    if whole:
+        part, run = built(conn, db.create_part(conn, part["project_id"], "pair", PAIR))
+    if knew == "less":
+        conn.execute("UPDATE build_runs SET stats=json_set(stats, '$.only_the_older_one', 1), slice='{\"grams\": 4}' WHERE id=?", (run["id"],))
+    run = conn.execute("SELECT * FROM build_runs WHERE id=?", (run["id"],)).fetchone()
+    monkeypatch.setattr(engine_run, "_engine", lambda: "a newer nurb")
+    with pytest.raises(project_files.Refused, match="changed since it was built"):
+        project_files.read(conn, part, run)
+    told = publish_desk.ready(conn, part, run)
+    assert (told["run_id"] == run["id"]) == (knew == "the same") and told["files"]
+    # It is the design as it was, to the page too, and its price is kept.
+    now = db.latest_run(conn, part["id"])
+    assert (now["id"], now["revision_id"], now["finished_at"], now["slice"]) == (told["run_id"], run["revision_id"], run["finished_at"], run["slice"])
+    publish_desk.keep(part["id"], WORDS)
+    assert publish_desk.pack(conn, part["id"], told["run_id"])
+    # Once is enough, also for a page that still asks about the old one.
+    monkeypatch.setattr(engine_run, "_build_as_now", lambda *_: pytest.fail("built twice"))
+    publish_desk._held.clear()
+    assert publish_desk.ready(conn, part, run)["run_id"] == told["run_id"]
+
+
+def test_what_is_only_beside_a_design_does_not_stop_it(conn, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "settings"))
+    monkeypatch.setattr(checks, "global_file", lambda: tmp_path / "settings" / "config.toml")
+    part, run = hook(conn)
+    db.create_part(conn, part["project_id"], "shelf", HOOK.replace("coat_hook", "shelf"))
+    assert publish_desk.ready(conn, part, run)["files"]
+    checks.global_file().parent.mkdir()
+    checks.global_file().write_text("min_wall = 0.9\n")
+    assert publish_desk.ready(conn, part, run)["files"]
+
+
+def test_a_design_that_changed_is_not_taken_for_an_old_build(conn, monkeypatch):  # noqa: F811
+    part, run = hook(conn)
+    monkeypatch.setattr(engine_run, "_engine", lambda: "a newer nurb")
+    real = engine_run._on_worker
+
+    def edited(*asked):
+        done = real(*asked)
+        db.add_revision(conn, part["id"], HOOK.replace("70.0", "80.0"))
+        return done
+
+    monkeypatch.setattr(engine_run, "_on_worker", edited)
+    with pytest.raises(project_files.Refused, match="changed since it was built"):
+        publish_desk.ready(conn, part, run)
+    # Asked with what it says now, the old build isn't built again: it is of another design.
+    monkeypatch.setattr(engine_run, "_build_as_now", lambda *_: pytest.fail("built the old one"))
+    now = conn.execute("SELECT * FROM parts WHERE id=?", (part["id"],)).fetchone()
+    with pytest.raises(project_files.Refused, match="changed since it was built"):
+        publish_desk.ready(conn, now, run)
+
+
+def test_a_design_the_newer_nurb_can_not_build_says_why_and_keeps_its_build(conn, monkeypatch):  # noqa: F811
+    part, run = hook(conn)
+    monkeypatch.setattr(engine_run, "_engine", lambda: "a newer nurb")
+    monkeypatch.setattr(engine_run, "_on_worker", lambda *_: {"glb_bytes": None, "error": "ValueError: too thin"})
+    with pytest.raises(project_files.Refused) as why:
+        publish_desk.ready(conn, part, run)
+    assert "changed" not in str(why.value) and db.latest_run(conn, part["id"])["id"] == run["id"]

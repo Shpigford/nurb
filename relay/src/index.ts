@@ -103,6 +103,8 @@ export class Room extends DurableObject<Env> {
       return new Response(null, { status: 101, webSocket: client });
     }
 
+    // A computer that was away for long is forgotten here. Its phones were not removed, and a 403 has them delete their parts.
+    if (!this.ctx.storage.kv.get("phones")) return refuse(404);
     const until = this.allowed()[hash];
     if (until === undefined || (until !== 0 && until < Date.now())) return refuse(403);
     const [client, server] = Object.values(new WebSocketPair());

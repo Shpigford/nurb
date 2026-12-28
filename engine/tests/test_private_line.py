@@ -78,7 +78,7 @@ def test_nonsense_is_not_answered(line, request_):
 
 def test_a_kind_nobody_offers_is_refused(line):
     assert "can't do that yet" in line(what="look", kind="other", about=1)["no"] and "can't" in line(what="look", kind=["load"], about=1)["no"]
-    assert set(serve.PRIVATE) <= {"wifi", "wifi_off"}
+    assert set(serve.PRIVATE) <= {"wifi", "wifi_off", "wifi_online", "publish", "take-down"}
 
 
 def test_what_takes_a_while_to_find_out_is_found_out_once(line):

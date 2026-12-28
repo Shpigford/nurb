@@ -2,7 +2,7 @@
 //! docs/people/PROTOCOL.md is the contract with the site.
 //!
 //! The session is here, in the system's keychain, and nowhere else: neither the page nor
-//! the engine, a log or an agent ever has it. Everything is typed in the app's own window
+//! the engine, a log or an agent ever has it. Everything is typed in nurb's modal
 //! (`private_window.rs`), and `press` says which of its screens comes next.
 
 use std::path::Path;
@@ -88,7 +88,7 @@ pub enum Step {
     Young,
 }
 
-/// A screen of the window and what its buttons are about. None closes the window.
+/// A screen of the modal and what its buttons are about. None closes it.
 pub type Next = Option<(Value, Step)>;
 
 impl People {
@@ -249,7 +249,7 @@ impl People {
 
     /// What a press on one of these screens leads to. A wrong word or a missing answer is
     /// said on the screen it is about, with everything typed still there. `wanted` is false
-    /// once the window was closed.
+    /// once the modal was closed.
     pub async fn press(&self, step: Step, act: &str, words: &Value, wanted: impl Fn() -> bool) -> Result<Next, String> {
         let typed = |field: &str| words[field].as_str().unwrap_or_default().trim().to_string();
         match (step, act) {
@@ -562,7 +562,7 @@ pub async fn people_state(app: AppHandle, door: State<'_, Door>) -> Result<Optio
     Ok(told)
 }
 
-/// Opens the app's own window, where a person types who they are.
+/// Opens nurb's modal, where a person types who they are.
 #[tauri::command]
 pub async fn people_sign_in(app: AppHandle, door: State<'_, Door>) -> Result<(), String> {
     match door.open()?.start(false)? {
@@ -610,7 +610,7 @@ pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, abo
     .map_err(|_| json!({ "code": "other", "says": "That didn’t work. Try again." }))?
 }
 
-/// The last question about a design, "publish" or "take-down", in the app's own window. For
+/// The last question about a design, "publish" or "take-down", in nurb's modal. For
 /// somebody new it comes after the steps to a name.
 #[tauri::command]
 pub async fn people_ask(app: AppHandle, door: State<'_, Door>, kind: String, about: Value) -> Result<(), Value> {

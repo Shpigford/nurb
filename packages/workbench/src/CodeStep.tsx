@@ -64,7 +64,7 @@ export default function CodeStep({ desk, circuit, projectId, onShowFolder }: { d
   const seen = desk?.board ?? null
   const board = seen && !late ? { ...seen, waited: false } : seen
   const name = board?.board ?? "board"
-  const { big, small, cable, progress, question } = codeScreen(board, desk?.putting, circuit)
+  const { big, small, cable, progress, question, goOn, again } = codeScreen(board, desk?.putting, circuit, desk?.wifi)
   const week = circuit.programs[0]?.week
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center">
@@ -78,6 +78,8 @@ export default function CodeStep({ desk, circuit, projectId, onShowFolder }: { d
           <p className="max-w-[520px] text-[13px] leading-[18px] text-pretty whitespace-pre-line text-ink-soft">{small}</p>
         </div>
         {progress !== undefined ? <Bar value={progress} /> : null}
+        {goOn ? <Button className="mt-3" onClick={desk!.wifi.goOn}>Go on without my phone</Button> : null}
+        {again && desk?.wifi.door ? <Button className="mt-3" disabled={desk.wifi.at !== null} onClick={() => desk.wifi.show("wifi")}>Connect it again</Button> : null}
         {desk?.copy && board?.state === "running" ? (
           <div className="mt-2 flex flex-col items-center gap-2">
             <p className="text-center text-[13px] leading-[18px] text-muted">nurb kept what was on it before.</p>
@@ -91,10 +93,11 @@ export default function CodeStep({ desk, circuit, projectId, onShowFolder }: { d
 }
 
 /** The button at the right of that step's foot. */
-export function CodeButton({ ref, desk, onNext, onFix }: { ref?: Ref<HTMLButtonElement>; desk: Desk | null; onNext: () => void; onFix?: (why: string) => void }) {
-  const { offer } = codeScreen(desk?.board ?? null, desk?.putting)
+export function CodeButton({ ref, desk, circuit, onNext, onFix }: { ref?: Ref<HTMLButtonElement>; desk: Desk | null; circuit?: Circuit; onNext: () => void; onFix?: (why: string) => void }) {
+  const { offer } = codeScreen(desk?.board ?? null, desk?.putting, circuit, desk?.wifi)
   const unread = !!desk?.board.ask && desk.board.ask !== "project" && desk.asks?.hash !== desk.board.hash
   if (offer.do === "put") return <Button ref={ref} variant="accent" size="md" disabled={unread} onClick={desk?.put}>{offer.label}</Button>
+  if (offer.do === "phone") return <Button ref={ref} variant="accent" size="md" onClick={desk!.wifi.door!.connectPhone}>{offer.label}</Button>
   if (offer.do === "fix" && onFix) return <Button ref={ref} size="md" icon="chat" title="Writes the request in the chat for you to send" onClick={() => onFix(whatFailed(desk!.board))}>Ask for a fix</Button>
   if (offer.do === "wait" && offer.label) return <Button ref={ref} variant="accent" size="md" disabled>{offer.label}</Button>
   return <Button ref={ref} variant="ink" size="md" className="min-w-20" disabled={offer.do !== "next"} onClick={onNext}>Next</Button>

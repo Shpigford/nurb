@@ -247,7 +247,7 @@ actor Connection {
     /// Why the socket stopped, from how it stopped.
     private func ending() -> Ending {
         if socket.closeCode.rawValue == 4003 { return .refused }
-        guard let answer = socket.response as? HTTPURLResponse else { return .lost }
+        guard let answer = socket.response as? HTTPURLResponse, answer.isFromRelay else { return .lost }
         switch answer.statusCode {
         case 403: return .refused
         case 429, 503:
@@ -394,4 +394,10 @@ extension JSONEncoder {
         encoder.keyEncodingStrategy = .convertToSnakeCase
         return encoder
     }
+}
+
+extension HTTPURLResponse {
+    /// The relay answers with a status and no page. One with a page is from something on the way,
+    /// like a hotel's or a school's firewall, which knows nothing of this phone.
+    var isFromRelay: Bool { value(forHTTPHeaderField: "Content-Type") == nil }
 }

@@ -11,7 +11,7 @@ import { onPerson, readPerson, type Person } from "./people";
 import { saveToDownloads } from "./downloads";
 
 const now = <T,>(kind: "state" | "call-off", about: object) => invoke<T>("people_now", { kind, about });
-/** The last question, in the app's own window. It comes back once the window stands there. */
+/** The last question, in nurb's modal. It comes back once that stands there. */
 const question = (kind: "publish" | "take-down", about: object) => invoke<void>("people_ask", { kind, about });
 
 /** Everything public about the open design, for the header and the stage. Undefined while there is no site to publish on,
@@ -56,7 +56,7 @@ export function usePublishing(): PublishView | undefined {
       void off.then((stop) => stop());
     };
   }, []);
-  // The app's own window says when it closes, and a yes there changes where the design stands.
+  // The modal says when it closes, and a yes there changes where the design stands.
   const latest = useRef(look);
   latest.current = look;
   useEffect(look, [look]);
@@ -107,6 +107,7 @@ export function usePublishing(): PublishView | undefined {
             visit: (address) => void openUrl(address).catch(() => {}),
             write: (about) => void openUrl(`mailto:hello@nurb.app?subject=${encodeURIComponent(about)}`).catch(() => {}),
             sendLink: design.sendLink,
+            shared: design.shared,
             saveFiles: async () => {
               const { blob, filename } = await exportPublishable(design.partId);
               await saveToDownloads(filename, blob);

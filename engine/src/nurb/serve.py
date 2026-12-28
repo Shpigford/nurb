@@ -34,7 +34,7 @@ from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lo
 
 STATE = "serve.json"
 PRIVATE = {}  # what the app may ask for over `private_line`: {kind: (look, do)}
-PRIVATE_NOW = {}  # and what it may have told or called off without a window: {kind: do}
+PRIVATE_NOW = {}  # and what it may have told or called off without the modal: {kind: do}
 LOCK = "serve.lock"
 CONNECT = "connect.json"
 
@@ -4257,7 +4257,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
     async def publishing_pack(request):
-        """The fingerprint of the list as it is now, which the last question in the app's own window is about."""
+        """The fingerprint of the list as it is now, which the last question in nurb's modal is about."""
         sent = await body_of(request)
         keeps = [one for one in sent.get("keeps") or () if isinstance(one, dict) and isinstance(one.get("id"), str) and type(one.get("version")) is int]
         return JSONResponse({"mark": await on_publish_desk(lambda conn: publish_desk.pack(conn, *at_desk(request), keeps))})
@@ -5587,6 +5587,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         except board_finding.Trouble as wrong:
             return JSONResponse({"error": wrong.plain, "why": wrong.why}, status_code=409)
 
+    async def project_board_messages(request):
+        """What a design's thing can say on a phone, for the app to ask the phone about: things.rs, `Offer`. Null for one that says nothing there."""
+        return await on_desk(lambda: {"offer": desk.offers(request.path_params["project_id"], request.query_params.get("device") or None)})
+
     async def project_board(request):
         """The board of a project's design as it is now. Asking keeps nurb looking for it, so a page asks again within half a minute."""
         project_id, device = request.path_params["project_id"], request.query_params.get("device") or None
@@ -5629,6 +5633,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def project_board_load(request):
         sent = await body_of(request)
         return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None)
+
+    async def project_board_back(request):
+        sent = await body_of(request)
+        return await on_desk(desk.go_back, request.path_params["project_id"], word(sent, "rev", "Say which version."), word(sent, "device", "device is a word") or None)
 
     async def project_board_leave(request):
         """The person went back from the step where they press the buttons on the board."""
@@ -5777,10 +5785,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/plate/{index:int}.glb", endpoint=project_plate_glb),
         Route("/api/projects/{project_id}/board", endpoint=answering(project_board)),
         Route("/api/projects/{project_id}/board/picture.png", endpoint=answering(project_board_picture)),
+        Route("/api/projects/{project_id}/board/messages", endpoint=answering(project_board_messages)),
         Route("/api/projects/{project_id}/board/yes", endpoint=answering(project_board_yes), methods=["POST"]),
         Route("/api/projects/{project_id}/board/which", endpoint=answering(project_board_which), methods=["POST"]),
         Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
         Route("/api/projects/{project_id}/board/leave", endpoint=answering(project_board_leave), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/back", endpoint=answering(project_board_back), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),
@@ -6125,7 +6135,7 @@ def run(port=None):
     _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url, "app": app_pid})
     print(f"  serving {url}", flush=True)
     if line is not None:
-        private_line.Line(PRIVATE, PRIVATE_NOW).listen(line)
+        private_line.Line(PRIVATE, now=PRIVATE_NOW).listen(line)
     try:
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit

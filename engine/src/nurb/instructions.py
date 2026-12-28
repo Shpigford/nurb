@@ -152,7 +152,7 @@ def _in_reach(leaves, own=()):
         fastens = fastener[place]
         # A nut comes off the end of its bolt, whatever else is around it.
         bolt = next((out[p] for p in held[place] if p in out and out[p]["fastens"]), None)
-        way, mouth = _way_in(leaf, [m for p in held[place] for m in leaves[p]["meshes"]], bolt and bolt["way"], fastens, bool(own))
+        way, mouth = _way_in(leaf, [m for p in held[place] for m in leaves[p]["meshes"]], bolt and bolt["way"], fastens)
         # The piece its head is in, which it comes out of and which comes off the same way.
         just = mouth + way * 2
         head = min(on, key=lambda p: min(np.linalg.norm(np.maximum(0, np.maximum(m.bounds[0] - just, just - m.bounds[1]))) for _, m in leaves[p]["meshes"]))
@@ -218,15 +218,15 @@ def _head(verts, axis):
     return 0 if max(top, bottom) < min(top, bottom) * 1.2 else 1 if top > bottom else -1
 
 
-def _way_in(leaf, around, out=None, headed=False, sure=False):
+def _way_in(leaf, around, out=None, headed=False):
     """(way, mouth): which way a bought thing goes in, and where. It came from the side it has
     the least far to go to be clear of what it sits in: a screw along itself, a caster from below.
-    One with a head comes out on the side of its head, and when `sure`, never across itself."""
+    One with a head comes out on the side of its head, and never across itself."""
     low, high = _span(around)
     verts = np.concatenate([m.vertices for _, m in leaf["meshes"]])
     best = None if out is None else (0, out)
     axes = [np.array(a, dtype=float) for a in ((0, 0, 1), (1, 0, 0), (0, 1, 0), *leaf.get("axes", ()))] if out is None else []
-    if sure and headed:
+    if headed:
         axes = [axis for axis in axes if _head(verts - verts.mean(axis=0), axis)] or axes
     for axis in axes:
         along = verts @ axis
@@ -838,11 +838,17 @@ def _noun(name):
     return " ".join(out) or plain(name)
 
 
+ODD = {"foot": "feet", "shelf": "shelves", "half": "halves", "leaf": "leaves", "knife": "knives"}
+
+
 def _plural(noun):
     if part := re.search(r" (with|of) ", noun):  # "casters with brake"
         return _plural(noun[: part.start()]) + noun[part.start() :]
     if noun.endswith("s"):
         return noun
+    *before, last = noun.rsplit(" ", 1)
+    if odd := ODD.get(last.lower()):
+        return " ".join([*before, last[0] + odd[1:]])
     return noun[:-1] + "ies" if re.search(r"[^aeiou]y$", noun) else noun + "es" if re.search(r"(x|ch|sh)$", noun) else noun + "s"
 
 
@@ -871,9 +877,20 @@ def _mid(block):
 
 
 def _lettered(said, block):
-    """A panel with the letter somebody wrote on it: "the left end, B"."""
+    """A panel with the letter somebody wrote on it: "the left end (B)"."""
     letter = next(iter(block["leaves"].values())).get("letter") if len(block["leaves"]) == 1 else None
-    return f"{said}, {letter}" if letter and not block["label"].endswith(f" {letter}") else said
+    return f"{said} ({letter})" if letter and not block["label"].endswith(f" {letter}") else said
+
+
+COUNTS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+
+
+def _several(block, many):
+    """Pieces that are alike, as somebody would say them: "the two rails (B)"."""
+    name = _mid(block)
+    if many > 1 and re.search(r" ([A-Z]|\d+)$", name):
+        return f"{many} x {name}"  # nobody says "the two Row As"
+    return _lettered(_the(name, block["thing"]) if many == 1 else f"the {COUNTS[many] if many < len(COUNTS) else many} {_plural(name)}", block)
 
 
 # The hole to drill first for a wood screw into plywood, by its gauge. As finepowertools.com lists them
@@ -1046,8 +1063,12 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     else:
         plan = _with_hardware(plan[0], hardware, items, inside, shown, bring)
     plan += _readied(leaves, inside)
+    chapters = {}  # {where one begins: its name}
     if wired:
+        chapters[len(plan)] = "The wires"
         plan += wired.before(leaves)
+        chapters.update({n: "The code" for n, step in enumerate(plan) if isinstance(step, dict) and step.get("code")})
+        chapters[len(plan)] = "Putting it together"
     fitted = {place: leaf["meshes"] + painted.get(place, []) + [item["mesh"] for item in inside.get(place, ())] for place, leaf in leaves.items()}
 
     # A smaller assembly is built by itself first, once however many of it there are.
@@ -1071,7 +1092,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             same = sum(b["label"] == block["label"] for b in blocks.values())
             pages, _ = _built({p: {"leaves": {p: leaf}, "label": leaf["label"], "thing": False, "meshes": leaf["meshes"]} for p, leaf in block["leaves"].items()},
                               mine, leaves, fitted, cut)
-            first = f"Build {_the(block['label'])} first." if same == 1 else f"Build {same} x {block['label']} first, all the same way."
+            first = f"Build {_the(block['label'])} first." if same == 1 else f"Build {_several(block, same)} first, {'both' if same == 2 else 'all'} the same way."
             plan += [(heading, f"{first} {text}" if n == 0 else text, pictures, boxed if same == 1 else [(p, c * same, t) for p, c, t in boxed], uses)
                      for n, (heading, text, pictures, boxed, uses) in enumerate(pages)]
         for place in block["leaves"]:
@@ -1103,6 +1124,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if hung:
         plan.append((None, f"Hold the {title} in its place and fasten it there with {_many(hung)}.", _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
         standing = standing + _of(hung)
+    if wired:
+        chapters[len(plan)] = "Water and power" if any("submersible" in device["name"].lower() for device in wired.record["devices"].values()) else "Power"
     for step in wired.after() if wired else ():
         standing = standing + step.pop("with", [])
         up = {id(mesh) for place in step.pop("raises", ()) for _, mesh in fitted[place]}
@@ -1112,17 +1135,18 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             step["watch"] = {**step["watch"], "flow": flow}
         plan.append(step)
     careful = _try_it(title, every) if mixed else ""
-    plan.append(("Done", (f"That is all the wiring of the {title[:1].lower() + title[1:]}." if wired_only else f"That is the whole {title[:1].lower() + title[1:] if wired else title}.") + careful, [(wired.whole(), None, "")] if wired_only else [(_scene(standing), _corners(blocks, eyes)[0], "")], (), ()))
+    plan.append(("Done", ("Compare your wires with this picture." if wired_only else "Compare yours with this picture.") + careful, [(wired.whole(), None, "")] if wired_only else [(_scene(standing), _corners(blocks, eyes)[0], "")], (), ()))
 
     # A crowded page is one nobody can tell the parts on.
     pages = []
-    for page_ in plan:
+    for n, page_ in enumerate(plan):
+        begins = {"chapter": chapters[n]} if n in chapters else {}
         if isinstance(page_, dict):
-            pages.append(page_)
+            pages.append({**page_, **begins})
             continue
         heading, text, pictures, boxed, uses = page_
         text, more, shut, loose, tools = (*text, None, None, None)[:5] if isinstance(text, tuple) else (text, None, None, None, None)
-        pages += [{"heading": heading, "text": text, "pictures": pictures[at:at + 12], "hardware": boxed, "uses": list(uses), **({"more": more} if more else {}), **({"shut": shut} if shut else {}), **({"loose": loose} if loose else {}), **({"tools": tools} if tools else {})} for at in range(0, len(pictures), 12)]
+        pages += [{"heading": heading, "text": text, "pictures": pictures[at:at + 12], "hardware": boxed, "uses": list(uses), **({"more": more} if more else {}), **({"shut": shut} if shut else {}), **({"loose": loose} if loose else {}), **({"tools": tools} if tools else {}), **(begins if at == 0 else {})} for at in range(0, len(pictures), 12)]
     numbers = itertools.count(1)
     plan = [{"hardware": (), "uses": [], **page_, "heading": page_.get("heading") or str(next(numbers))} for page_ in pages]
     plan[0]["needs"] = needs
@@ -1202,10 +1226,9 @@ def _try_it(title, leaves):
     for leaf in leaves.values():
         bottom, top = _span(leaf["meshes"])
         if leaf.get("how") != "bought" and top[2] - bottom[2] > (high[2] - low[2]) * 0.5 and bottom[2] < low[2] + (high[2] - low[2]) * 0.25:
-            legs[leaf["label"]] = leaf.get("letter")
-    named = _listed([f"{label}{f' ({letter})' if letter and not label.endswith(f' {letter}') else ''}" for label, letter in legs.items()])
-    carry = f"{named} and the joints to {'it' if len(legs) == 1 else 'them'} carry the weight. " if legs else ""
-    return f" {carry}Before anyone uses it, hold on to something steady and put your weight on it a little at a time. Stop if it bends, creaks or rocks."
+            legs.setdefault(leaf["label"], []).append({"label": leaf["label"], "leaves": {0: leaf}, "thing": False})
+    carry = f"{_listed([_several(same[0], len(same)) for same in legs.values()])} and {'its' if sum(map(len, legs.values())) == 1 else 'their'} joints carry the weight. " if legs else ""
+    return f" {carry[:1].upper() + carry[1:]}Before anyone uses it, hold on to something steady and put your weight on it a little at a time. Stop if it bends, creaks or rocks."
 
 
 def _grouped(leaves, cut=None, beam=None, blade=None, bit=None):
@@ -1498,14 +1521,14 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             between = step["between"](_span(apart)[0] - _span(added)[0]) if "between" in step and not first else []
             pictures.append((_scene(standing + apart + between + step.get("only", [])), looking, "" if looking is corner else (_turned(looking, eyes[0]) or "from the other side").capitalize()))
         pictures += step.get("beside", [])
+        mine = [item for item in joins if when(item) == n]
         said, glues = _glued(blocks, ids, there)
-        if not first and not said and "said" not in step and not step["tilt"] and (on := _rests(blocks, ids, there)):
-            text = f"Put {_some(blocks, ids, ids) if len(ids) == 1 else f'{len(ids)} x {blocks[ids[0]]["label"]}'} {on}{', one at a time' if step.get('stack') else ''}."
-        text = " ".join([text, *said])
+        plainly = not first and "said" not in step and not step.get("joint") and not (place and there == place)
+        one, held = _in_one(blocks, step, there, mine, home, said) if plainly else (None, False)
+        text = one or " ".join([text, *said])
         kept = [i for i in _keeps(blocks, ids, there, joins) if i not in shut]
         shut.update(kept)
         before, standing, there = standing, standing + added + step.get("then", []) + walls, there + ids
-        mine = [item for item in joins if when(item) == n]
         if into:
             # Screws that go in from the side somebody looks in from are in the second picture, and any other has one of its own.
             front = [item for item in _driven(mine) if not TAPE.search(item["name"]) and -item["way"] @ step["eye"].way > 0.5]
@@ -1517,6 +1540,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             it = _the(alone) if alone else them
             sits, holds = ([i for i in mine if i["kind"] == "bought" and i["fastens"] == fastens] for fastens in (False, True))
             said = [f"{'Put' if alone or first else 'Then add'} {_many(sits)}{f' on {it}' if alone or first else ''}."] * bool(sits)
+            holds, screws = ([], []) if held else (holds, screws)
             said += [f"Fasten {it if alone or not sits else 'everything' if not first else 'them'} with {_many(holds, bool(order))}."] * bool(holds)
             said += [f"Fasten {it} with {_many(screws, bool(order))}."] * bool(screws) + [f"Push in {_many(pins)}."] * bool(pins) + [f"Screw {it} to the wall with {_many(wall)}."] * bool(wall)
             for name, them in _by_glue((row, item) for item in mine for row in item.get("glued") or ()).items():
@@ -1595,6 +1619,112 @@ def _glued(blocks, ids, there):
     return said, list(dict.fromkeys(row["glue"] for row, _ in rows))
 
 
+def _in_one(blocks, step, there, mine, home, glued):
+    """(a step as somebody would say it, whether its screws are in there), "Glue and screw the two rails (B) between the
+    sides with 8 wood screws. They go through the sides into the rails.", or (None, False) for one that says it better
+    by itself. Every word of it is measured: what touches, on which side, and what each screw goes through."""
+    ids = step["ids"]
+    if step["tilt"] or any(q in there for i in ids for how in CATCHES for q in blocks[i].get(how, ())):
+        return None, False
+    what, many, everyone = _several(blocks[ids[0]], len(ids)), len(ids) > 1, [*there, *ids]
+    turned = [item for item in mine if item["kind"] == "screw" or item["kind"] == "bought" and item.get("fastens")]
+    # Nails, dowels and bolts are no screws.
+    if not all(item["kind"] == "screw" or re.search(r"\bscrews?$", _noun(item["name"])) for item in turned):
+        turned = []
+    between = _between(blocks, ids, there)
+    into = {q for item in turned for p in item["through"] if (q := home.get(p)) in there}
+    pairs = [(i, home[p]) for i in ids for leaf in blocks[i]["leaves"].values() for row in leaf.get("glued", ()) for p in row["to"] if home.get(p) in there]
+    stands = {q for _, q in pairs}
+    # One glue for all of them, and none that goes anywhere else, is said along with the rest.
+    alike = len(glued) == 1 and re.fullmatch(r"Glue (it|them) to .+", glued[0]) and " each other" not in glued[0]
+    if glued and not alike or turned and not into:
+        return None, False
+    among = lambda some: _some(blocks, [q for q in there if q in some], there)  # noqa: E731
+    if between and between <= (into if turned else stands or between):
+        where, on = f"between {among(between)}", between
+    elif turned or stands:
+        on = into or stands
+        where = f"to {among(on)}"
+    else:
+        where, on = _rests(blocks, ids, there), set()
+    if not where:
+        return None, False
+    comes = _from(step)
+    if where.startswith("under") or comes == " from the side" and (glued or turned):  # those say it, and the picture does
+        comes = ""
+    verb = " and ".join(["glue"] * bool(glued) + ["screw"] * bool(turned)) or "put"
+    using = " and ".join(filter(None, [*re.findall(r" with (.+)\.$", glued[0] if glued else ""), turned and _many(turned)]))
+    comma = "," if "," in what else ""  # "the closet rod, cut 18 in long, between the ends"
+    text = [f"{verb.capitalize()} {what}{comma} {where}{comes}{f' with {using}' if using else ''}{', one at a time' if step.get('stack') else ''}."]
+    if turned and (path := _path(blocks, turned, home, everyone)):
+        text.append(f"{'They go' if len(turned) > 1 else 'It goes'} {path}.")
+    if sides := _on_each(turned):
+        text[0] = f"{text[0][:-1]}, {sides}."
+    if glued and stands != on:
+        text.append(f"Glue goes everywhere {'they touch' if many else 'it touches'} {among(stands)}.")
+    return " ".join(text), bool(turned)
+
+
+def _from(step):
+    ways = list(step["ways"].values())
+    return " from below" if all(w[2] < -0.7 for w in ways) else " from the side" if all(abs(w[2]) <= 0.7 for w in ways) else ""
+
+
+def _on_each(screws):
+    """"4 on each side" or "10 from below and 4 on each side", or None for screws that all come from one side or from
+    sides nobody can say in a few words. A picture shows only the ones that face it, and nobody should stop at those."""
+    ways = {}
+    for item in screws:
+        way = tuple(int(n) for n in item["way"].round())
+        ways[way] = ways.get(way, 0) + 1
+    said = [f"{many} from {where}" for way, where in (((0, 0, 1), "below"), ((0, 0, -1), "above")) if (many := ways.pop(way, 0))]
+    if len(ways) == 2 and tuple(-n for n in min(ways)) == max(ways) and len({*ways.values()}) == 1:
+        said.append(f"{ways.popitem()[1]} on each side")
+        ways = {}
+    return None if ways or len(said) == 1 and "each" not in said[0] else _listed(said) or None
+
+
+def _path(blocks, screws, home, everyone):
+    """The way screws go, "through the sides into the rails", or None when they don't all go the same one."""
+    first, last = set(), set()
+    for item in screws:
+        through = {home[p] for p in item["through"] if p in home}
+        ends = {i for i in through if _through(item, blocks[i]["meshes"], end=True)}
+        if len(ends) != 1 or through == ends:
+            return None
+        first |= through - ends
+        last |= ends
+    if {blocks[i]["label"] for i in first} & {blocks[i]["label"] for i in last}:
+        return None
+    return " ".join(f"{word} {_some(blocks, [i for i in everyone if i in some], everyone)}" for word, some in (("through", first), ("into", last)))
+
+
+def _between(blocks, ids, there):
+    """The pieces that all of these stand between, one on either side of each, or an empty set."""
+    found = []
+    for i in ids:
+        (low, high), near = _span(blocks[i]["meshes"]), _touching(blocks, i, there)
+        sides = []
+        for axis in range(3):
+            pair = ([], [])
+            for q in near:
+                its_low, its_high = _span(blocks[q]["meshes"])
+                other = [a for a in range(3) if a != axis]
+                # A rail on the outside of two legs is at their ends too, and not between them.
+                if (np.minimum(high, its_high) - np.maximum(low, its_low))[other].min() < TOUCH:
+                    continue
+                if its_low[axis] > high[axis] - TOUCH:
+                    pair[1].append(q)
+                elif its_high[axis] < low[axis] + TOUCH:
+                    pair[0].append(q)
+            if len(pair[0]) == len(pair[1]) == 1:
+                sides.append({*pair[0], *pair[1]})
+        if len(sides) != 1:
+            return set()
+        found.append(sides[0])
+    return set().union(*found) if len({frozenset(blocks[q]["label"] for q in pair) for pair in found}) == 1 else set()
+
+
 def _shop(block):
     """Is this one bought thing, with a step of its own?"""
     return len(block["leaves"]) == 1 and next(iter(block["leaves"].values())).get("how") == "bought"
@@ -1611,12 +1741,17 @@ def _share_inside(one, meshes):
 
 
 def _rests(blocks, ids, there):
-    """Where a bought thing goes, "in the front" or "on the legs", or None when it touches nothing yet."""
-    on = [q for q in there if any(_touching(blocks, i, [q]) for i in ids)] if all(_shop(blocks[i]) for i in ids) else []
+    """Where pieces go, "in the front", "on the legs", "under the seat" or "against the back", or None when they touch nothing yet."""
+    on = [q for q in there if any(_touching(blocks, i, [q]) for i in ids)]
     if not on:
         return None
     around = [m for q in on for m in blocks[q]["meshes"]]
-    return f"{'in' if all(_share_inside(blocks[i], around) > 0.5 for i in ids) else 'on'} {_some(blocks, on, there)}"
+    (low, high), (its_low, its_high) = _span([m for i in ids for m in blocks[i]["meshes"]]), _span(around)
+    how = ("in" if all(_share_inside(blocks[i], around) > 0.5 for i in ids) else "on" if low[2] > its_high[2] - TOUCH or all(_shop(blocks[i]) for i in ids)
+           else "under" if high[2] < its_low[2] + TOUCH else "against")
+    if how == "against" and all(_share_inside(blocks[i], [m for q in there for m in blocks[q]["meshes"]]) > 0.9 for i in ids):
+        return None  # a drawer goes into its case, whichever side of it is the one it touches
+    return f"{how} {_some(blocks, on, there)}"
 
 
 def _keeps(blocks, ids, there, joins):
@@ -1638,7 +1773,8 @@ def _some(blocks, some, among):
         out.setdefault(blocks[i]["label"], []).append(i)
     said = []
     for label, same in out.items():
-        every, name = sum(blocks[i]["label"] == label for i in among), _mid(blocks[same[0]])
+        # "the closet rod" for "Closet rod, cut 18 in long", which was said in full when it was picked up.
+        every, name = sum(blocks[i]["label"] == label for i in among), _mid(blocks[same[0]]).split(", ")[0]
         said.append(_the(name) if every == 1 else f"{'the' if len(same) == every else 'one of the' if len(same) == 1 else f'{len(same)} of the'} {_plural(name)}")
     return _listed(said)
 
@@ -1665,7 +1801,7 @@ def _said(blocks, step, place, there, first):
     """One step in words: what to pick up, where it comes from, and what holds it."""
     ids, block = step["ids"], blocks[step["ids"][0]]
     one = len(ids) == 1
-    said = _lettered(_the(_mid(block), block["thing"]) if one else f"{len(ids)} x {block['label']}", block)
+    said = _several(block, len(ids))
     if step.get("joint"):
         said = " and ".join(blocks[i]["label"] for i in ids)
         return f"Start with {said}." if first else f"Add {said}. {JOINTS[step['joint']].format(it='it' if one else 'them')}"
@@ -1673,8 +1809,7 @@ def _said(blocks, step, place, there, first):
         return f"Start with {said}." if one else f"Lay out {said}."
     if place and there == place:
         return f"Put {said} on {_the(blocks[place[0]]['label'], True)}."
-    ways = list(step["ways"].values())
-    where = " from below" if all(w[2] < -0.7 for w in ways) else " from the side" if all(abs(w[2]) <= 0.7 for w in ways) else ""
+    ways, where = list(step["ways"].values()), _from(step)
     held = {how: any(q in there for i in ids for q in blocks[i].get(how, ())) for how in CATCHES}
     if held["thread"]:
         return f"Screw {said} into place{where}."
@@ -1682,5 +1817,5 @@ def _said(blocks, step, place, there, first):
         return f"Push {said} {'down' if all(w[2] > 0.7 for w in ways) else 'in'}{where} until {'it clicks' if one else 'they click'}."
     if held["teeth"] and not where:
         return f"Add {said}. Turn {'it' if one else 'them'} until the teeth mesh."
-    return (f"Add {said}{',' if where and _lettered('', block) else ''}{where}" + (", one at a time." if step.get("stack") else ".")
+    return (f"Add {said}{',' if where and ',' in said else ''}{where}" + (", one at a time." if step.get("stack") else ".")
             + (f" You may need to turn or tilt {'it' if one else 'them'} to get past the other parts." if step["tilt"] else ""))

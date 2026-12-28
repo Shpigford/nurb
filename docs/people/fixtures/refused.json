@@ -12,6 +12,7 @@
 {"about": "A DXF with a comment in it", "of": "plate", "put": {"files/shelf-plate.dxf": {"text": "0\nSECTION\n999\nhello\n2\nENTITIES\n0\nLINE\n0\nENDSEC\n0\nEOF\n"}}, "code": null},
 {"about": "Some glue to buy", "of": "bench", "set": {"buy[0].count": 0}, "code": null},
 {"about": "A picture of the plan that is off by a pixel", "of": "hook", "put": {"steps/print-1.png": {"base64": "iVBORw0KGgoAAAANSUhEUgAABDkAAALzCAAAAAA+RoMgAAADLklEQVR42u3BMQEAAADCoPVPbQlPoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4G13wgABNsg6SAAAAABJRU5ErkJggg=="}}, "code": null},
+{"about": "One chapter, and one that starts at the last step", "of": "gadget", "plan": {"chapters": [{"title": "Chapter 0", "from": 1}, {"title": "Chapter 1", "from": 14}]}, "code": null},
 {"about": "Not JSON", "raw": "{\"nurb\": 1,", "code": "json"},
 {"about": "NaN is not JSON", "raw": "{\"nurb\": NaN}", "code": "json"},
 {"about": "A list in a newer format", "of": "hook", "set": {"nurb": 2}, "code": "newer"},
@@ -140,5 +141,16 @@
 {"about": "A tool in the list that the plan doesn't need", "of": "hook", "set": {"tools": ["Spaceship"]}, "code": "plan"},
 {"about": "A file of a picture that the plan doesn't name", "of": "hook", "plan": {"pictures": {}, "prints": null, "steps": null}, "code": "plan"},
 {"about": "License texts without any code", "of": "hook", "set": {"files[4].path": "code/LICENSES.txt", "files[4].kind": "licenses"}, "code": "missing"},
-{"about": "License texts under another name", "of": "gadget", "set": {"files[4].path": "code/licenses.txt", "files[4].kind": "licenses"}, "code": "path"}
+{"about": "License texts under another name", "of": "gadget", "set": {"files[4].path": "code/licenses.txt", "files[4].kind": "licenses"}, "code": "path"},
+{"about": "The first chapter starts at the second step", "of": "gadget", "plan": {"chapters": [{"title": "Chapter 0", "from": 2}, {"title": "Chapter 1", "from": 7}]}, "code": "plan"},
+{"about": "Two chapters that start at the same step", "of": "gadget", "plan": {"chapters": [{"title": "Chapter 0", "from": 1}, {"title": "Chapter 1", "from": 7}, {"title": "Chapter 2", "from": 7}]}, "code": "plan"},
+{"about": "Chapters that go back", "of": "gadget", "plan": {"chapters": [{"title": "Chapter 0", "from": 1}, {"title": "Chapter 1", "from": 8}, {"title": "Chapter 2", "from": 7}]}, "code": "plan"},
+{"about": "A chapter after the last step", "of": "gadget", "plan": {"chapters": [{"title": "Chapter 0", "from": 1}, {"title": "Chapter 1", "from": 15}]}, "code": "plan"},
+{"about": "A chapter without a title", "of": "gadget", "plan": {"chapters[0].title": null}, "code": "plan"},
+{"about": "A chapter with a title of 61 characters", "of": "gadget", "plan": {"chapters[0].title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "code": "plan"},
+{"about": "A chapter that starts at half a step", "of": "gadget", "plan": {"chapters[1].from": 7.5}, "code": "plan"},
+{"about": "A note without its text", "of": "gadget", "plan": {"steps[6].notes[0].text": null}, "code": "plan"},
+{"about": "A note with a field nobody knows", "of": "gadget", "plan": {"steps[6].notes[0].by": "Anna"}, "code": "plan"},
+{"about": "11 notes in a step", "of": "gadget", "plan": {"steps[6].notes": [{"title": "a", "text": "b"}, {"title": "a", "text": "b"}, {"title": "a", "text": "b"}, {"title": "a", "text": "b"}, {"title": "a", "text": "b"}, {"title": "a", "text": "b"}, {"title": "a", "text": "b"}, {"title": "a", "text": "b"}, {"title": "a", "text": "b"}, {"title": "a", "text": "b"}, {"title": "a", "text": "b"}]}, "code": "many"},
+{"about": "Chapters without any steps", "of": "hook", "plan": {"chapters": [{"title": "Chapter 0", "from": 1}]}, "code": "plan"}
 ]

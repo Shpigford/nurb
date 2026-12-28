@@ -487,6 +487,13 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
         use tauri_plugin_opener::OpenerExt;
         let id = event.id().as_ref();
         if let Some(action) = id.strip_prefix("shortcut:") {
+            // Behind a modal nothing happens, and the key that closes a tab closes the modal.
+            if !action.starts_with("text-") && app.get_webview_window(private_window::LABEL).is_some() {
+                if action == "close-tab" {
+                    private_window::leave(app);
+                }
+                return;
+            }
             let _ = app.emit(&format!("menu:{action}"), ());
             return;
         }
@@ -544,8 +551,25 @@ fn press_with_windows_key(letter: u8) {
     unsafe { SendInput(inputs.len() as u32, inputs.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32) };
 }
 
+/// The page's storage lies under the identifier, wherever the data home is. A debug build
+/// with the installed app's would write over the tabs and the last project of whoever runs it.
+#[cfg(debug_assertions)]
+fn own_identity(identifier: &str) -> Result<(), String> {
+    const INSTALLED: &str = "dev.nurb.desktop";
+    if identifier != INSTALLED {
+        return Ok(());
+    }
+    Err("This debug build has the identifier of the installed nurb and would write over its open tabs. Build it with \"npm run tauri -- build --debug\" or \"npm run tauri dev\" in desktop/, which gives it one of its own.".into())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    #[cfg(debug_assertions)]
+    if let Err(why) = own_identity(&context.config().identifier) {
+        eprintln!("{why}");
+        std::process::exit(1);
+    }
     // Before any thread starts, so no reader races the change.
     #[cfg(target_os = "linux")]
     linux::use_system_look();
@@ -650,9 +674,27 @@ pub fn run() {
             // Only the main window has a place to remember.
             if let Some(window) = window.app_handle().get_webview_window(window.label()).filter(|window| window.label() == "main") {
                 match event {
-                    WindowEvent::Moved(_) | WindowEvent::Resized(_) => window_place::changed(&window),
-                    WindowEvent::CloseRequested { .. } => window_place::closing(&window),
-                    WindowEvent::Focused(focused) => spacemouse::front(window.app_handle(), *focused),
+                    WindowEvent::Moved(_) => {
+                        window_place::changed(&window);
+                        // On a Mac what belongs to a window moves with it, in the same frame.
+                        #[cfg(not(target_os = "macos"))]
+                        private_window::place(window.app_handle());
+                    }
+                    WindowEvent::Resized(_) => {
+                        window_place::changed(&window);
+                        private_window::place(window.app_handle());
+                    }
+                    WindowEvent::ScaleFactorChanged { .. } => private_window::place(window.app_handle()),
+                    WindowEvent::CloseRequested { .. } => {
+                        window_place::closing(&window);
+                        private_window::shut(window.app_handle());
+                    }
+                    WindowEvent::Focused(focused) => {
+                        spacemouse::front(window.app_handle(), *focused);
+                        if *focused {
+                            private_window::front(window.app_handle());
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -682,6 +724,9 @@ pub fn run() {
             private_window::private_check,
             private_window::private_link,
             private_window::private_leave,
+            private_window::private_zoom,
+            private_window::wifi_messages,
+            private_window::wifi_window,
             people::people_state,
             people::people_sign_in,
             people::people_sign_out,
@@ -744,7 +789,7 @@ pub fn run() {
             provision::provision,
             provision::about_info
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app, event| {
             #[cfg(target_os = "macos")]
@@ -816,6 +861,12 @@ pub(crate) fn relaunch(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::{log_tail, write_pasted_image};
+
+    #[test]
+    fn a_debug_build_never_runs_as_the_installed_app() {
+        assert!(super::own_identity("dev.nurb.desktop").is_err());
+        assert!(super::own_identity("dev.nurb.desktop.debug.moab").is_ok());
+    }
 
     #[test]
     fn log_tail_never_splits_utf8() {

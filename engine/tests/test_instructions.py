@@ -361,8 +361,8 @@ def test_every_screw_and_insert_is_on_the_step_that_uses_it(told):
 @pytest.mark.parametrize("name, last", [
     ("screw_jar", "Screw the Cap into place."),
     ("snap_pot", "Push the Lid down until it clicks."),
-    ("stack", "Add 2 x Puck."),
-    ("gearing", "Add 2 x Wheel."),
+    ("stack", "Put the two Pucks on the Post."),
+    ("gearing", "Put the two Wheels on the Plate."),
 ])
 def test_a_step_says_what_holds_the_part(told, name, last):
     assert steps(told(name))[-1] == last
@@ -384,10 +384,10 @@ def test_an_assembly_inside_one_is_built_first_and_once(told):
     pages = told("rack")
     assert pages[0][2] == ["1 x Board", "2 x Post", "4 x Puck"]
     assert steps(pages)[1:] == [
-        "Build 2 x Stack first, all the same way. Start with the Post.",
-        "Add 2 x Puck.",
+        "Build the two Stacks first, both the same way. Start with the Post.",
+        "Put the two Pucks on the Post.",
         "Start with the Board. Screw it to the wall with 2 wall screws.",
-        "Add 2 x Stack.",
+        "Put the two Stacks on the Board.",
     ]
 
 
@@ -414,7 +414,7 @@ def test_a_part_cut_both_ways_is_built_in_rows(told):
 
 def test_nothing_is_moved_through_plastic(told):
     """The wall round a long rod is a small share of it, and the rod still cannot cross it."""
-    assert steps(told("axle")) == ["Lay out 2 x Cheek.", "Add the Rod from the side."]
+    assert steps(told("axle")) == ["Lay out the two Cheeks.", "Put the Rod in the Cheeks from the side."]
 
 
 def test_a_rod_goes_in_along_its_own_length(folder):
@@ -425,7 +425,7 @@ def test_a_rod_goes_in_along_its_own_length(folder):
 
 
 def test_a_cap_over_a_screw_waits_for_the_screw(told):
-    assert steps(told("capped"))[-2:] == ["Add the Top. Fasten it with 1 screw.", "Add the Plug."]
+    assert steps(told("capped"))[-2:] == ["Screw the Top to the Base with 1 screw. It goes through the Top into the Base.", "Put the Plug on the Top."]
 
 
 def test_a_screw_passes_through_a_slot_however_long(folder):
@@ -461,7 +461,7 @@ def test_what_a_later_part_shuts_in_is_still_a_step(folder, told):
 
 def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):
     pages = told("hung")
-    assert [text.split(".")[0] for text in steps(pages)] == ["Start with the Holder", "Add the Puck", "Drive 2 wall screws into the wall"]
+    assert [text.split(".")[0] for text in steps(pages)] == ["Start with the Holder", "Put the Puck in the Holder", "Drive 2 wall screws into the wall"]
     assert not any("The wall" in labels for _, _, labels, _ in pages)
 
 
@@ -479,7 +479,7 @@ def test_two_parts_with_one_title_are_told_apart(folder, monkeypatch):
 
 def test_smaller_assemblies_that_differ_are_each_built(told):
     said = [text.split(" Screw")[0] for text in steps(told("rows"))]
-    assert said[:4] == ["Build 2 x Row A first, all the same way. Start with the Board.", "Add 2 x Puck.", "Build Row B first. Start with the Board.", "Add 4 x Puck."]
+    assert said[:4] == ["Build 2 x Row A first, both the same way. Start with the Board.", "Put the two Pucks on the Board.", "Build Row B first. Start with the Board.", "Put the four Pucks on the Board."]
 
 
 def test_one_part_keeps_its_name_inside_an_assembly_or_a_row(told):
