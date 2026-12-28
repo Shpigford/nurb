@@ -2016,7 +2016,9 @@ class _EngineWorker:
                 _own_folder(folder)
             _make_room(room.parent)
             if isinstance(self.process, _Walled):
-                self.process.settle(read=[room, pathlib.Path(f"{room}.trials"), pathlib.Path(f"{room}.settings")], change=[pathlib.Path(f"{room}.work"), fonts])
+                # A folder outside nurb's own, like the copy that a shared part is made from, has a room of its own beside it.
+                own = [] if pathlib.Path(os.path.realpath(root)).is_relative_to(room.parent) else [pathlib.Path(root)]
+                self.process.settle(read=[*own, room, pathlib.Path(f"{room}.trials"), pathlib.Path(f"{room}.settings")], change=[pathlib.Path(f"{room}.work"), fonts])
             self.connection.send({"room": {"root": str(root), "room": str(room), "fonts": str(fonts)}})
             self.room = room
 
