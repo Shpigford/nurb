@@ -43,6 +43,7 @@ STARTER = "# Put here by nurb. The program is in the folder {0}.\nimport supervi
 IS_STARTER = re.compile(re.escape(STARTER).replace(r"\{0\}", "(nurb_[0-9a-f]{8}[b-z]?)", 1).replace(r"\{0\}", "nurb_[0-9a-f]{8}[b-z]?").replace(r"\{1\}", "[0-9a-f]{8}").replace(r"\{2\}", "[a-z][a-z0-9_]{0,59}"))
 PART = "nurb.new"
 # What a board runs by itself besides code.py. They go when nurb's code comes, after a copy is kept.
+HELLO = re.compile(rb"""print\((["'])Hello World!\1\)""")  # the program a new CircuitPython brings
 STARTS = ("code.txt", "boot.py", "boot.txt", "safemode.py", "safemode.txt")
 MOST = 65536  # bytes of an answer, so a board can't fill the memory
 SPARE = 16 * 1024
@@ -321,8 +322,18 @@ def somebodys(drive):
             text = (_read(pathlib.Path(drive) / name) or b"").strip()
         except OSError:
             continue
-        if text and re.fullmatch(rb"""print\((["'])Hello World!\1\)""", text) is None:
+        if text and HELLO.fullmatch(text) is None:
             return True
+    return False
+
+
+def worth_a_word(kept):
+    """Whether there is something of the person's in this copy, and not only what a new CircuitPython brings or nurb wrote itself."""
+    for path in pathlib.Path(kept).rglob("*"):
+        if path.is_file() and path.parts[-2:] != ("sd", "placeholder.txt"):
+            text = path.read_bytes().strip()
+            if text and HELLO.fullmatch(text) is None and not _is_starter(path.read_bytes()):
+                return True
     return False
 
 

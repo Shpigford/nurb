@@ -45,6 +45,8 @@ def checked(things, said, photos, saved):
             raise Refused(f"{name}: nurb doesn't help with loose lithium cells or homemade battery packs. Use a USB power bank, or a finished holder for AA or AAA batteries.")
         if MAINS.search(name) and not FINISHED.search(name):
             raise Refused(f"{name}: nurb doesn't help with mains wiring. Use a finished USB charger or power supply, or a smart plug, and say so to the person.")
+        if wrong_length := _wrong_length(thing):
+            raise Refused(wrong_length)
         if where == HAVE:
             _known(name, _plain(f"{name} {thing['note']}"), _plain(thing.get("known_from", "")), heard, known, photos)
         if "known" in thing and "face" not in thing:
@@ -119,6 +121,72 @@ def last_shown(conn, project_id):
     return json.loads(row["payload"])["things"] if row else None
 
 
+# ---------------------------------------------------------------- the first list against the design
+
+LONG = re.compile(r"(\d+(?:\.\d+)?)\s*(mm|cm|m)\b|[x×]\s*(\d+(?:\.\d+)?)\b", re.I)
+SMALL_CABLE = re.compile(r"\b(qwiic|stemma|small)\b.*\bcables?\b", re.I)
+OTHER_ENDS = re.compile(r"\b(sockets?|pins?|headers?|jumpers?|usb)\b", re.I)
+MANY = re.compile(r"^(\d+)\s+(?!mm|cm|m\b)")
+DRAW_IT = (
+    "The person has seen that list and may order from it. Make the design match it where that does the job. What holds or feeds something belongs in the design, so that it has a step and stays on the list: "
+    'made(Pos(...) * Box(40, 20, 1), "bought", "Double-sided tape") between the two it joins, a screw or a battery the same way. '
+    'What still differs, say in your last message, plainly and with the reason: "The cable is longer now: 300 mm instead of 100, because the sensor sits outside." Never drop a thing silently.'
+)
+
+
+def _lengths(text):
+    """The lengths a text names, in mm: 300 for "300 mm", 10 for "M3 × 10"."""
+    return {float(a or c) * {"cm": 10, "m": 1000}.get((unit or "").lower(), 1) for a, unit, c in LONG.findall(text)}
+
+
+def _alike(one, name):
+    """How surely this thing of the first list is the one the design calls `name`: 0 is not at all."""
+    text, into = f"{one['name']} {one['note']}", _words(_plain(name))
+    numbers = {n for n in re.findall(r"\d{3,}", LONG.sub(" ", text))}
+    if numbers & set(re.findall(r"\d{3,}", LONG.sub(" ", name))):
+        return 2.0
+    mine = {w for w in _words(_plain(MANY.sub("", one["name"]).split(",")[0])) if not w[0].isdigit()}
+    share = len(mine & into) / len(mine) if mine else 0.0
+    return share + 0.1 * bool(_lengths(text) & _lengths(name)) if share >= 0.5 else 0.0
+
+
+def changes(first, stats):
+    """What differs between the list somebody saw first and what the design takes now, in words, or None. A build
+    without its own list of what to buy says nothing."""
+    rows = [(row["name"], row["count"]) for row in (stats.get("making") or {}).get("rows", ()) if row["how"] == "bought"]
+    if not rows:
+        return None
+    shown = (((stats.get("_circuit") or {}).get("looks")) or {}).get("shown", ())
+    gone, met = [], {}
+    for one in first:
+        name, _ = max(((name, _alike(one, name)) for name in (*(name for name, _ in rows), *shown)), key=lambda it: it[1])
+        if _alike(one, name):
+            met.setdefault(name, []).append(one)
+        else:
+            gone.append(one["name"])
+    other = []
+    for name, count in rows:
+        for one in (ones := met.get(name, [])):
+            was, now = _lengths(f"{one['name']} {one['note']}"), _lengths(name)
+            if was and now and not was & now:
+                other.append(f"{one['name']}: the design has {name}")
+        said = [MANY.match(one["name"]) for one in ones]
+        if said and all(said) and (was := sum(int(it[1]) for it in said)) != count:
+            other.append(f"{ones[0]['name']}: the design takes {count}, not {was}")
+    new = [name for name, _ in rows if name not in met]
+    found = {key: value for key, value in (("only_on_the_first_list", gone), ("only_in_the_design", new), ("different", other)) if value}
+    return {**found, "note": DRAW_IT} if found else None
+
+
+def _wrong_length(thing):
+    """The small cable comes in the lengths nurb knows, and an agent knows another from habit."""
+    text = f"{thing['name']} {thing['note']}"
+    if thing["where"] == HAVE or not (thing.get("known") == "cable" or SMALL_CABLE.search(thing["name"]) and not OTHER_ENDS.search(thing["name"])):
+        return None
+    sold = {length: electronics.known("cable", mm=length).record["name"] for length in (300, 500)}
+    return None if not _lengths(text) or _lengths(text) & set(sold) else f"{thing['name']}: nurb's small cable is {' or '.join(sold.values())}, and the design will take one of these. Name that one, or no length."
+
+
 def of(conn, part):
     """What the page draws for this part, or None."""
     found = latest(conn, part)
@@ -143,10 +211,18 @@ def _face(thing):
     return part_face.of({"name": word, "pins": {}, "face": part_face.clean({"size": [44, 28], "color": "gray", "corner": 3, "thick": 8, "pieces": [{"piece": "word", "says": word, "at": [22, 15.2], "high": min(3.4, 38 / len(word) / 0.56)}]})})
 
 
+def _drawing(thing):
+    """nurb's own drawing of a thing, (its extent, how it is drawn), or None for one with a face: the one the agent
+    named, or by its name, the same as in the list of Assemble."""
+    if "face" in thing:
+        return None
+    return DRAWINGS.get(thing.get("drawing")) or _by_name(thing["name"])
+
+
 def _extent(thing):
     """(x, y, w, h of what is drawn, whether it lies on its side), in mm."""
-    if thing.get("drawing") in DRAWINGS:
-        return (*DRAWINGS[thing["drawing"]][0], False)
+    if drawing := _drawing(thing):
+        return (*drawing[0], False)
     pts = [p for item in _face(thing).items for p in item.points]
     x, y = min(p[0] for p in pts), min(p[1] for p in pts)
     w, h = max(p[0] for p in pts) - x, max(p[1] for p in pts) - y
@@ -154,7 +230,7 @@ def _extent(thing):
 
 
 def _scale(thing, w, h):
-    high = BESIDE if thing.get("drawing") in DRAWINGS else TALLEST
+    high = BESIDE if _drawing(thing) else TALLEST
     return min(max(min(SCALE, WIDEST / w, high / h), LEAST / max(w, h)), WIDEST / w, high / h)
 
 
@@ -172,8 +248,8 @@ def picture(thing, dark=False, scale=2.0):
     k = _scale(thing, *((h, w) if side else (w, h)))
     canvas = Canvas(*size(thing))
     with canvas.moved(*((0, -k, k, 0, 2 - y * k, 2 + (w + x) * k) if side else (k, 0, 0, k, 2 - x * k, 2 - y * k))):
-        if thing.get("drawing") in DRAWINGS:
-            DRAWINGS[thing["drawing"]][1](canvas, dark)
+        if drawing := _drawing(thing):
+            drawing[1](canvas, dark)
         else:
             face = _face(thing)
             for item in face.items:
@@ -391,18 +467,24 @@ def _screwdriver(c, dark):
         c.line(poly([(5, y), (21, y)], False), "#a8311a", 0.9)
 
 
-# What a thing on the list of an assembly looks like, by its name, where the design shows none: the first that fits.
+# What a thing on either list looks like by its name, when nothing else says it: the first that fits.
 BY_NAME = [
     (r"\bscrewdriver", ((0, 3, 62, 14), _screwdriver)), (r"\bjumper", DRAWINGS["jumper_wires"]), (r"\bcharger|power supply|adapter", DRAWINGS["charger"]), (r"\bscrews?\b", DRAWINGS["screws"]),
-    (r"\busb\b.*\bcable", DRAWINGS["usb_cable"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),
+    (r"\busb\b.*\bcable", DRAWINGS["usb_cable"]),
+    (r"^(?!.*(socket|pin\b|pins\b(?! at))).*\b(qwiic|stemma)\b.*\bcable|^small 4-pin cable", DRAWINGS["plug_to_plug"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),
+    (r"\btape\b", DRAWINGS["tape"]),
 ]
+
+
+def _by_name(name):
+    return next((what for pattern, what in BY_NAME if re.search(pattern, name, re.I)), None)
 
 
 class Named:
     """nurb's own drawing of a thing by its name, at whatever size it is asked for."""
 
     def __init__(self, name):
-        self.what = next((what for pattern, what in BY_NAME if re.search(pattern, name, re.I)), None)
+        self.what = _by_name(name)
 
     def pixels(self, width, height, dark=False, scale=2.0):
         canvas = Canvas(width, height)

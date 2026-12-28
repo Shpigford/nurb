@@ -57,6 +57,11 @@ finally:
 """
 
 
+def magnetic(name):
+    """Is it a switch that a magnet closes? Nobody can press one."""
+    return bool(re.search(r"\bmagnet(ic)?\b|\breed\b", name, re.I))
+
+
 def pressed(pin, seconds=5.0):
     """Lines that print 1 as soon as a button to ground is pressed, 0 when none was, and 2 when it was down already."""
     return f"""{FEED}import board, digitalio, time
@@ -136,7 +141,7 @@ def tests(record):
             if pins[y].get("analog") and it.get("analog"):
                 out[last_of(y[0])] = {"device": x[0], "pin": it["code"], "test": "feel", "says": f"nurb reads {name}."}
             elif pins[y].get("volts") == 0 and not drives:  # reading a button puts a little voltage on its pin, enough to turn a motor driver on
-                out[last_of(y[0])] = {"device": x[0], "pin": it["code"], "test": "pressed", "says": f"Press {name} now."}
+                out[last_of(y[0])] = {"device": x[0], "pin": it["code"], "test": "pressed", "says": f"Hold the magnet beside {name} now." if magnetic(name) else f"Press {name} now.", "magnetic": magnetic(name)}
         for s in drives:
             for d in {y[0] for y in wired.on(s, "back") if devices[y[0]].get("motor")}:
                 out[last_of(d)] = {"device": x[0], "pin": it["code"], "test": "nudge", "says": f"{devices[d]['name']} runs for half a second. Listen for it."}

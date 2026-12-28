@@ -426,6 +426,13 @@ def tell(ran, most):
     return {"state": "done", "say": " ".join(said), "short": [*broke, *dried, fine][0], "cases": ran, "findings": found}
 
 
+def with_dry(told, record):
+    """The record of a design's wires with what the pretend week showed at an empty glass, when it has one pump."""
+    pumps = [device["pumps"] for device in record["devices"].values() if device.get("pumps")]
+    dry = next((said for row in told["programs"] if (said := ran_dry(row.get("week", {}).get("cases", ()), pumps[0]))), None) if len(pumps) == 1 else None
+    return {**record, **({"ran_dry": dry} if dry else {})}
+
+
 def ran_dry(ran, pumps):
     """What the code did once the glass was empty, for the step that tells the person before they plug it in: {"tries": the
     drinks that gave nothing before it stopped by itself, "seconds": how long those took together, "first": when

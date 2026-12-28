@@ -141,8 +141,8 @@ def checked(result, kits):
         if result.get("glb_bytes"):
             from . import inside
 
-            if stats["_circuit"].get("rooms"):
-                stats["_circuit"]["rooms"] = inside.measured(stats["_circuit"], result["glb_bytes"])
+            if rooms := inside.measured(stats["_circuit"], result["glb_bytes"]):
+                stats["_circuit"]["rooms"] = rooms
             if ports := inside.ports(stats["_circuit"], result["glb_bytes"]):
                 stats["_circuit"]["ports"] = ports
                 if isinstance(result.get("findings"), list):

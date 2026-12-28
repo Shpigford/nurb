@@ -89,19 +89,25 @@ class Frame:
         level = {}
         for d, a in zip(np.round(far[normal @ self.out > 0.999], 1), area[normal @ self.out > 0.999]):
             level[d] = level.get(d, 0) + a
-        self.face, plane = part_face.of(device), max(level, key=level.get) if level else None
-        on = (normal @ self.out > 0.999) & (np.abs(far - plane) < 0.15) if level else np.ones(len(t), bool)
-        points = t[on].reshape(-1, 3)
-        (x0, x1), (y0, y1) = (((points @ way).min(), (points @ way).max()) for way in (self.right, self.up))
+        self.face = part_face.of(device)
+        off = lambda w, h: abs(w - self.face.w) > max(1.5, 0.06 * w) or abs(h - self.face.h) > max(1.5, 0.06 * h)  # noqa: E731
+        # Usually the largest, but the glass of a screen can be larger than what is left of its board.
+        planes = [self._flat(t, (normal @ self.out > 0.999) & (np.abs(far - plane) < 0.15)) for plane in sorted(level, key=level.get, reverse=True)[:3]] or [self._flat(t, np.ones(len(t), bool))]
+        points, (x0, x1), (y0, y1) = next((one for one in planes if not off(np.ptp(one[1]), np.ptp(one[2]))), planes[0])
         self.depth = float((points @ self.out).mean())
         w, h = x1 - x0, y1 - y0
-        if abs(w - self.face.w) > max(1.5, 0.06 * w) or abs(h - self.face.h) > max(1.5, 0.06 * h):
+        if off(w, h):
             self.trouble = f"its shape is {w:.1f} x {h:.1f} mm from the front, and its face says {self.face.w:g} x {self.face.h:g}"
             self.face = None
             self.w, self.h = w, h
         else:
             self.w, self.h = self.face.w, self.face.h
         self.corner = self.right * ((x0 + x1) / 2 - self.w / 2) + self.up * ((y0 + y1) / 2 + self.h / 2) + self.out * self.depth
+
+    def _flat(self, t, on):
+        """The corners of these triangles, and how far they reach to the right and up."""
+        points = t[on].reshape(-1, 3)
+        return points, *(((points @ way).min(), (points @ way).max()) for way in (self.right, self.up))
 
     def at(self, x, y, z=0.0):
         """A place on the face, in the recipe's mm, `z` in front of the board."""
@@ -214,11 +220,33 @@ def _frames(record, placed):
     }
 
 
+SOCKETS = 25.0  # mm over a board's pins: the pin, the socket on it and the bend of its wire
+
+
+def _pushed_on(record, frames):
+    """The rooms for the sockets on a board's pins, whether the design asks for them or not: a box where they hit the
+    wall looks right on the screen, and nobody gets the board into it."""
+    asked, out = {(one["device"], one["side"]) for one in record.get("rooms", ())}, []
+    for join in record["joins"]:
+        for called, pin in (end for pair in join["pairs"] for end in pair if join["kind"] == "wire"):
+            f = frames.get(called)
+            if f is None or not f.face or "runs" not in f.device or (called, "in front") in asked or f.face.ends.get(pin) != "post":
+                continue
+            out.append({"device": called, "side": "in front", "needs": SOCKETS, "why": "For the sockets on its pins", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
+    return out
+
+
 def measured(record, glb):
-    """The rooms the design asks for, each with the `mm` there really are, or `open` when nothing stands there at all."""
+    """The rooms the design asks for, and the one its pins need, each with the `mm` there really are, or `open` when nothing stands there at all."""
     placed, _ = _pieces(glb)
     frames, out = _frames(record, placed), []
-    for one in record["rooms"]:
+    pins = {}
+    for one in _pushed_on(record, frames):
+        others = _triangles(p for place, p in placed.items() if place != frames[one["device"]].piece.place)
+        found = _free(frames[one["device"]], one["side"], others, one["wide"], one["at"])
+        if found and (one["device"] not in pins or found[0] < pins[one["device"]][0]):
+            pins[one["device"]] = found[0], one
+    for one in [*record.get("rooms", ()), *(one for _, one in pins.values())]:
         one = {k: v for k, v in one.items() if k not in ("mm", "open")}
         frame = frames.get(one["device"])
         others = _triangles(p for place, p in placed.items() if frame and place != frame.piece.place)

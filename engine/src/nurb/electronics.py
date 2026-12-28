@@ -13,7 +13,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from . import circuit, color, making, part_face, quotes
+from . import circuit, color, making, own_words, part_face, quotes
 from .assembly import _recorder
 from .scenery import glass_of_water, potted_plant
 
@@ -228,7 +228,7 @@ class Said:
     """What an assembly said about its electronics, while it runs."""
 
     def __init__(self):
-        self.devices, self.joins, self.programs, self.most, self.waters, self.rooms = {}, [], {}, {}, [], []
+        self.devices, self.joins, self.programs, self.most, self.words, self.waters, self.rooms = {}, [], {}, {}, {}, [], []
         self.nests = 0  # smaller assemblies with electronics of their own that use() placed
 
 
@@ -265,16 +265,17 @@ def known(name, **size):
     return known_parts.known(name, **size)
 
 
-def chain(*boards):
+def chain(*boards, far=()):
     """Everything with the small 4-pin plug on one line, a cable from each to the next: chain(pico, air, screen).
 
     boards: what device() returned, in the order they lie in the case. The board with the program first: a CLUE, a Pico, which
         takes the cable that ends in four single sockets, or a Pico and the screw board it sits in: chain(pico, screws, air).
+    far: a list of those whose cable has to be 500 mm and not 300, like a sensor in a freezer: chain(pico, button, air, far=[air])
     The program finds the line by itself, and so do the ready pieces in it.
     """
     from . import known_parts
 
-    return known_parts.chain(*boards)
+    return known_parts.chain(*boards, far=far)
 
 
 def true_shape(kind):
@@ -417,11 +418,15 @@ def plug(a, b, pins, how=None, through=None, signals=None):
     _join("plug()", "plug", [((a, x), (b, y)) for x, y in pins.items()], through, how=how, signals={p: _word(name, "a signal") for p, name in signals.items()} if signals else None)
 
 
-def runs(board, program, most=None):
+def runs(board, program, most=None, says=None, numbers=None, tries=None):
     """Say which program of the project runs on this board, by its name.
 
     most: how long what it switches may run: {"pump": (3, 7)} is 3 seconds at a time and 7 times in any 24 hours. nurb holds the
         program to it in a pretend week.
+    says: a sentence for people for each state the program prints, like {"guarding": "The fox is watching the cookies."}.
+        A number in it is one of the program's line: "It heard {barks} barks."
+    numbers: what a number in that line is called, and its unit: {"temp_c": ("Freezer", "°C")}.
+    tries: how somebody sees it work: ("Walk past in the dark.", "It glows.", "glowing").
     """
     rec, said = _said("runs()")
     if rec.missing is not None:
@@ -438,6 +443,11 @@ def runs(board, program, most=None):
         if lost := [motor for motor in most if motor not in said.devices]:
             raise ValueError(f"runs(): most names {lost[0]!r}, and no device() is called that")
         said.most[called] = {motor: list(two) for motor, two in most.items()}
+    if says is not None or numbers is not None or tries is not None:
+        try:
+            said.words[called] = own_words.kept(says or {}, numbers or {}, tries)
+        except ValueError as why:
+            raise ValueError(f"runs(): {why}") from None
 
 
 def water(pump, holds, catches):
@@ -471,7 +481,7 @@ def settled(rec, returned, at):
             if called in pieces:
                 raise ValueError(f"{called!r} is returned twice. Call device() once for each, with a name of its own")
             pieces[called] = str(at[id(solid)])
-    devices, joins, programs, prefix, most, waters, rooms = {}, [], {}, {}, dict(said.most), [], []
+    devices, joins, programs, prefix, most, words, waters, rooms = {}, [], {}, {}, dict(said.most), dict(said.words), [], []
 
     def add(called, record):
         if called in devices:
@@ -504,6 +514,7 @@ def settled(rec, returned, at):
             })
         programs.update({before + called: program for called, program in inner["programs"].items()})
         most.update({before + board: {before + motor: two for motor, two in row.items()} for board, row in inner.get("most", {}).items()})
+        words.update({before + board: row for board, row in inner.get("words", {}).items()})
         waters += [{**row, "pump": before + row["pump"]} for row in inner.get("water", ())]
         rooms += [{**one, "device": before + one["device"]} for one in inner.get("rooms", ())]
     for called, record in said.devices.items():
@@ -528,7 +539,7 @@ def settled(rec, returned, at):
         raise ValueError(f"nurb checks up to {circuit.MOST_DEVICES} devices and {circuit.MOST_JOINS} wires in one design")
     waters += said.waters
     rooms += said.rooms
-    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {})}
 
 
 def _at(point):
