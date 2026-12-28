@@ -172,6 +172,7 @@ def test_what_never_arrives_is_never_run(tmp_path, monkeypatch):
 
 
 def test_a_cable_pulled_at_any_moment_never_leaves_a_mix(tmp_path, monkeypatch):
+    monkeypatch.setattr(board_copy, "HEARS", 0.05)  # dozens of times
     for after in range(1, 60):
         board = Board(fill(tmp_path / f"d{after}"))
         go(board, tmp_path)
