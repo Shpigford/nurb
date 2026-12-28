@@ -1010,6 +1010,13 @@ def test_a_plug_never_goes_through_the_closed_end_of_a_wide_box():
     assert table.power["out"].tolist() == [0, 0, 1]
 
 
+def test_a_box_stands_on_a_floor_however_thin_it_is_drawn():
+    found = engine_run._build_in_process(HERE / "wired" / "wide", "hallway_light", {"floor_thick": 2.0}, defer_render=True)
+    table = wiring_steps.of(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
+    said = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Hallway light", str, hardware=[], wired=table)]
+    assert "Put the box on the hallway floor." in said and not any(s.startswith("Add") for s in said), said
+
+
 def test_a_magnetic_switch_is_never_pressed_and_nobody_puts_down_a_freezer():
     found = built(HERE / "wired" / "magnet", "freezer_alarm")
     made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
