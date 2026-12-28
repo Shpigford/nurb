@@ -333,7 +333,7 @@ def device(kind, solid=None, *, called, front=None, top=None):
             raise ValueError(f"device(): {called!r} has no shape, so nothing of it looks to the front")
         said.devices[called] = kind.record
         return _Undrawn(called)
-    if (face := kind.record.get("face")) and color.coloring(solid) is None:
+    if (face := kind.record.get("face")) and color.coloring(color.settled(solid)) is None:
         # Somebody recognizes a green board and a cream pump, and nobody a gray block.
         solid = color.add_color(solid, part_face.BOARDS[face["color"]][0])
     out = making.made(solid, "bought", kind.name)

@@ -268,7 +268,7 @@ WITH = {
     "net_night": "a router that restarts at night",
 }
 NETS = tuple(case for case in WITH if case.startswith("net_"))
-KNOWN = {"AHT20": "air", "Qwiic Buzzer": "beeper", "Qwiic Button": "press"}  # what the pretend board can be, by what its maker calls it
+KNOWN = {"AHT20": "air", "OLED": "shows", "Qwiic Buzzer": "beeper", "Qwiic Button": "press"}  # what the pretend board can be, by what its maker calls it
 
 
 def plan(record, board):

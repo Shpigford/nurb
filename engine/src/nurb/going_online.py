@@ -27,7 +27,7 @@ SAYS = 20  # sentences, as many as the relay takes
 ASKS, QUESTION = 4, 60  # words of a design's own that a person types, and the letters of the question for one
 # The piece as nurb has ever written it. A project keeps the one it began with, so a hash is never taken away.
 PIECES = frozenset({
-    "8518ee114fe4127c1f5f1eac95565fa42b51564c4038775398c7b56e4cb931b4",
+    "4dc8ccc5e7ff419363e6c35fa6aae85bd4d054f8b51f0ea7e91fc7b1967cf913",
 })
 WIFI, THING = ("WIFI_NAME", "WIFI_PASSWORD"), ("THING_KEY", "THING_ROOM")
 NAME = re.compile(r"[A-Z][A-Z0-9_]{1,39}")
@@ -49,8 +49,8 @@ def hosts(given):
 
 
 def said(given):
-    """The addresses as somebody reads them."""
-    return [re.sub(r"^(?:api|www|relay)\.(?=[^.]+\.)", "", one) for one in given]
+    """The addresses as somebody reads them, each house once: geocoding-api.open-meteo.com is open-meteo.com too."""
+    return list(dict.fromkeys(re.sub(r"^(?:(?:[a-z0-9-]+-)?api|www|relay)\.(?=[^.]+\.)", "", one) for one in given))
 
 
 def _starts(node, names, deep=5):

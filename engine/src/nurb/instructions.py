@@ -227,7 +227,10 @@ def _way_in(leaf, around, out=None, headed=False):
     best = None if out is None else (0, out)
     axes = [np.array(a, dtype=float) for a in ((0, 0, 1), (1, 0, 0), (0, 1, 0), *leaf.get("axes", ()))] if out is None else []
     if headed:
-        axes = [axis for axis in axes if _head(verts - verts.mean(axis=0), axis)] or axes
+        # One that leans a little has its head at the end of a straight line beside it too. Its own is the one it is slimmest along.
+        about = verts - verts.mean(axis=0)
+        slim = lambda axis: np.linalg.norm(about - np.outer(about @ axis, axis), axis=1).max()  # noqa: E731
+        axes = sorted((axis for axis in axes if _head(about, axis)), key=slim)[:1] or axes
     for axis in axes:
         along = verts @ axis
         corners = np.array([[x, y, z] for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]) @ axis
