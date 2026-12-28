@@ -602,7 +602,7 @@ def _judged(conn, part, record, board, name, signals):
     job = {"days": DAYS, **job, "files": files, "main": name}
     key = hashlib.sha256(json.dumps([VERSION, job, cases], sort_keys=True).encode()).hexdigest()[:32]
     most = record.get("most", {}).get(board, {})
-    jobs = [{**job, "case": case, **({"presses": rooms.PRESSES[case]} if "room" in job and case in rooms.PRESSES else {})} for case in cases]
+    jobs = rooms.jobs(job, cases) if "room" in job else [{**job, "case": case} for case in cases]
     if ran := _kept(key, jobs):
         if "room" in job:
             return {**rooms.tell(ran, most), "note": rooms.NOTE}, key, jobs
