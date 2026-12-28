@@ -9,4 +9,4 @@ Two of its six wires turn it: `wire((left, "red"), (robot, "M1A"), "red")` and `
 
 `true_shape()` stands on its back with the shaft up. The motor is 12.2 x 10 x 31 mm and the shaft 3 mm thick and 10 mm long, flat on one side, in the middle of the 12.2 x 10. At its back a small board reaches 7.5 mm further, on the side its wires come out, so a seat for it is open there. Hold it round its body between two printed halves, with the shaft through a hole of 5 mm. The two holes in its front are for M1.6 screws, 9 mm apart, and hardly anybody has those.
 
-Held still with the power on it burns out within a minute, so a program that drives stops by itself after some seconds. Two motors that stand face to face turn against each other when both go "forward". The program settles that once and remembers it.
+Held still with the power on it burns out within a minute, so `wheels` lets it rest every 2 seconds. Two motors that stand face to face turn against each other when both go "forward". That is settled after the first try on the stand, and nobody changes a wire for it.

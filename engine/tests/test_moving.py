@@ -1,8 +1,10 @@
 """Things that drive: a motor between the two ends of a bridge, what may not be joined to it, and batteries that hold out when it is stuck."""
 
+import pathlib
+
 import pytest
 
-from nurb import Box, assembly, circuit, going_online, guide, known_parts, moving, needed
+from nurb import Box, assembly, circuit, consent, db, going_online, guide, known_parts, mcp_server, moving, needed, programs
 from nurb.electronics import back, bridge, chain, component, device, ground, io, known, need, out, plug, runs, supply, switch, wire
 from test_circuit import HERE, table
 
@@ -116,6 +118,9 @@ def test_two_motors_on_one_bridge_count_together_and_need_a_name():
     assert "name_it" not in fails(named) and circuit.check(named)["signals"]["robot"]["left_b"] == "board.GP9"
 
 
+PUSH = component("Push button", pins={"1": out(0), "2": ground()}, sources=HERE)
+
+
 def driver(**more):
     return component(
         "Motor driver, both ways", diode=True, sources=HERE,
@@ -123,16 +128,17 @@ def driver(**more):
     )
 
 
-def on_a_pico(pins, kind="pico", **more):
-    return table({"pico": known(kind), "driver": driver(**more), "left": known("gear_motor"), "cells": known("batteries_4"), "charger": known("charger")}, [
+def on_a_pico(pins, kind="pico", button=True, **more):
+    return table({"pico": known(kind), "driver": driver(**more), "left": known("gear_motor"), "cells": known("batteries_4"), "charger": known("charger"), "go": PUSH}, [
         "charger.USB > pico.USB, charger.GND > pico.USB GND", "cells.red > driver.VM", "cells.black > driver.GND", "driver.GND > pico.GND",
-        f"driver.IN1 > pico.{pins[0]}", f"driver.IN2 > pico.{pins[1]}", "left.red > driver.OUT1", "left.white > driver.OUT2"], {"pico": "drive"})
+        *([("go.1 > pico.GP16", "button"), "go.2 > pico.GND"] if button else []), f"driver.IN1 > pico.{pins[0]}", f"driver.IN2 > pico.{pins[1]}", "left.red > driver.OUT1", "left.white > driver.OUT2"], {"pico": "drive"})
 
 
 def test_a_driver_with_wires_to_a_pico_works_the_same():
     record = on_a_pico(("GP14", "GP15"))
-    assert fails(record) == []
-    assert circuit.check(record)["signals"]["pico"] == {"left_a": "board.GP14", "left_b": "board.GP15"}
+    assert fails(record) == ["two_wheels"]  # and nothing else: one wheel alone goes round in circles
+    assert circuit.check(record)["signals"]["pico"] == {"left_a": "board.GP14", "left_b": "board.GP15", "button": "board.GP16"}
+    assert fails(on_a_pico(("GP14", "GP15"), button=False)) == ["no_button", "two_wheels"]
 
 
 def test_the_board_with_its_own_driver_needs_no_resistor_and_another_one_does():
@@ -141,7 +147,7 @@ def test_the_board_with_its_own_driver_needs_no_resistor_and_another_one_does():
     joins = ["cells.red > robot.VIN", "cells.black > robot.VIN GND", "driver.VM > robot.VIN", "driver.GND > robot.VIN GND", "driver.IN1 > robot.GP18", "driver.IN2 > robot.GP19", "left.red > driver.OUT1", "left.white > driver.OUT2"]
     things = {"robot": known("robot_board"), "cells": known("batteries_4"), "left": known("gear_motor")}
     assert "not_held_off" in fails(table({**things, "driver": driver()}, joins, {"robot": "drive"}))
-    assert fails(table({**things, "driver": driver(rests_off=True)}, joins, {"robot": "drive"})) == []
+    assert fails(table({**things, "driver": driver(rests_off=True)}, joins, {"robot": "drive"})) == ["two_wheels"]
 
 
 def test_the_two_ends_of_a_bridge_name_each_other():
@@ -177,7 +183,7 @@ def test_a_whole_robot_is_an_assembly_with_steps():
         return [board, cells, left, right, head, eyes, wheel]
 
     record = circuit.clean(little_robot()._nurb_scene.circuit)
-    assert fails(record) == []
+    assert fails(record) == ["no_stand"]  # all of it lies in one heap here: test_robot_stand.py has one that stands
     map_ = Map(record)
     said = [wiring_words.title(map_, n) for n in range(1, len(record["joins"]) + 1)]
     assert said == ["Red left wire: into M1A.", "White left wire: into M1B.", "Red right wire: into M2A.", "White right wire: into M2B.", "Red batteries wire: into the lower hole, marked +.",
@@ -199,3 +205,58 @@ def test_it_is_closed_for_everybody_else(monkeypatch):
     [thing], _ = needed.checked([{"name": "Small motor (4639)", "note": "For a wheel", "where": "get"}], [], False, [])
     assert "known" not in thing
     assert "bridge" not in __import__("nurb.electronics").electronics.__all__
+
+
+READY = pathlib.Path(moving.__file__).parent / "ready"
+WHEELS = (READY / "wheels" / "wheels.py").read_text(encoding="utf-8")
+SIGNALS = {"left_a": "board.GP8", "left_b": "board.GP9", "right_a": "board.GP10", "right_b": "board.GP11"}
+DRIVES = "import wheels\n\nwhile True:\n    wheels.go(1, 1)\n"
+
+
+def said_of(code, signals=SIGNALS):
+    return [(f["severity"], f["rule"]) for f in programs.check("drive", code, signals, "cytron_motion_2350_pro")]
+
+
+def test_the_shipped_wheels_are_the_ones_nurb_knows():
+    assert moving.is_piece("wheels", WHEELS)
+
+
+def test_only_nurbs_own_piece_turns_wheels():
+    assert said_of({"drive": DRIVES, "wheels": WHEELS}) == []
+    # A button that is wired is the one it takes.
+    assert said_of({"drive": DRIVES, "wheels": WHEELS}, {**SIGNALS, "button": "board.GP18"}) == []
+    refused = ("fail", "not_through_wheels")
+    assert refused in said_of({"drive": "print(1)\n"})
+    assert refused in said_of({"drive": DRIVES, "wheels": WHEELS.replace("LONGEST, REST = 1.9, 1.1", "LONGEST, REST = 60, 0")})
+    for line in ("import wiring\nx = wiring.LEFT_A\n", "import wiring\nx = getattr(wiring, 'LEFT_A')\n", "from wiring import LEFT_A\n", "wheels.LONGEST = 60\n", "wheels._step(1, 1)\n", "import microcontroller\nmicrocontroller.watchdog.feed()\n", "import watchdog\n"):
+        assert refused in said_of({"drive": DRIVES.replace("\n\n", "\n" + line, 1), "wheels": WHEELS}), line
+
+
+def test_a_motor_says_its_side():
+    record = robot("spin.red > robot.M3A", "spin.white > robot.M3B", spin=known("gear_motor"))
+    assert fails(record) == ["no_side"] and "Spin turns both ways" in found(record)["no_side"]
+
+
+def test_new_code_is_new_to_the_wheels_and_the_same_code_isnt(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    conn = db.connect()
+    project = db.create_project(conn, "Robot", folder=True)
+    save = lambda name, source: mcp_server.dispatch(conn, "save_code", {"project_id": project, "name": name, "source": source}, "http://x")  # noqa: E731
+    save("wheels", "ready"), save("look", "ready"), save("drive", DRIVES)
+    assert {row["name"] for row in db.programs_of(conn, project)} == {"wheels", "look", "drive"}
+    line = lambda signals=SIGNALS: consent.bundle(conn, project, "drive", signals)["files"]["wiring.py"].splitlines()[-1]  # noqa: E731
+    first = line()
+    assert first.startswith("NEW = b") and len(eval(first.removeprefix("NEW = "))) == 4 and line() == first
+    assert line({**SIGNALS, "left_a": "board.GP9", "left_b": "board.GP8"}) != first
+    assert not line({"pump": "board.GP15"}).startswith("NEW")
+    save("drive", DRIVES.replace("1, 1", "1, 0.5"))
+    assert line() != first
+    # Another text under its name is replaced, and stays in its history.
+    save("wheels", "x = 1\n"), save("wheels", "ready")
+    assert next(row["source"] for row in db.programs_of(conn, project) if row["name"] == "wheels") == WHEELS
+    monkeypatch.setattr(moving, "OPEN", False)
+    assert not line().startswith("NEW")
+    with pytest.raises(mcp_server.Refused, match="no ready program wheels") as wrong:
+        mcp_server._ready(conn, None, "wheels")
+    assert "look" not in str(wrong.value).partition("It has")[2]
+    conn.close()

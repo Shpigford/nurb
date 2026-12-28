@@ -16,7 +16,7 @@ import json
 import os
 import threading
 
-from . import board_drivers, db, engine_run, programs
+from . import board_drivers, db, engine_run, moving, programs
 from .platform_support import patiently
 
 _lock = threading.Lock()
@@ -86,6 +86,8 @@ def bundle(conn, project_id, name, signals):
         raise ValueError(f"this project has no program called {name}")
     group = programs.group(name, code)
     files = {f"{one}.py": code[one] for one in group} | {f"{programs.WIRING}.py": programs.wiring_py(signals)}
+    if moving.drives(signals):
+        files[f"{programs.WIRING}.py"] += moving.new(files)
     # A name can only mean the one driver that nurb knows by hash, so the yes to the names is one to what goes on.
     brings = [one for source in (code[n] for n in group) for one in programs.imports(source) if one not in code]
     drivers = [one for one in dict.fromkeys(brings) if one in board_drivers.all_of_them()]

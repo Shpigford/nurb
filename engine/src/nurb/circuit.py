@@ -13,7 +13,7 @@ import json
 import math
 import re
 
-from . import board_book, going_online, moving, own_words, part_face, programs, quotes
+from . import board_book, going_online, moving, own_words, part_face, programs, quotes, robot_stand
 from .board_book import CODE
 
 FAIL, WARN = "fail", "warn"
@@ -210,7 +210,7 @@ def clean(record):
     looks = record.get("looks", {})
     need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
     looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
-    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {}), **({"stand": robot_stand.clean(record["stand"], need, number)} if "stand" in record else {})}
 
 
 def link_ok(link):
@@ -389,6 +389,9 @@ def check(record, names=_Wired):
     _powered(w, say)
     budget = _current(w, say)
     signals = _signals(w, record["programs"], say)
+    moving.named(w, signals, say)
+    if moving.moves(w) and "stand" not in record and any("piece" in device for device in w.devices.values() if device.get("motor")):
+        say(FAIL, "no_stand", robot_stand.NONE if robot_stand.wheels(record) else "The design doesn't show a wheel on each side, so nurb can't make the stand for its first try. Put each wheel in with device() and called=\"left_wheel\" and \"right_wheel\".")
     for d in record["programs"]:
         _on_board(w, d, budget, say)
     for one in record.get("rooms", ()):
