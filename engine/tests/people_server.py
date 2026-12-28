@@ -66,6 +66,8 @@ class Accounts(Site):
             if not user["name"] and method == "PUT":
                 no(403, "no_name", error="Please pick a name first.")
             return self.ask(token, f"{method} {path}", body) if user["name"] else (200, self.picture_of(None))
+        if path == "/me/builds":
+            return self.ask(token, f"{method} {path}") if user["name"] else (200, {"builds": [], "next": None})
         if path == "/me" and method == "PATCH":
             self._change(user, email, body)
         if path == "/me" and method == "DELETE":

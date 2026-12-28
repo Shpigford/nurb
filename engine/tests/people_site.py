@@ -388,8 +388,23 @@ class Site:
             no(410 if project["state"] in ("down", "removed") else 404, "gone" if project["state"] in ("down", "removed") else "hidden")
         if self.people[project["by"]]["state"] != "fine":
             no(404, "hidden")
-        fine = [one for one in self.builds.values() if one["project"] == id and one["state"] == "public" and self.people[one["by"]]["state"] == "fine"]
-        return 200, {"builds": [{"id": one["id"], "by": {"name": one["by"], "shown": ""}, "version": one["version"], "how": one["shown"]["how"], "note": one["shown"]["note"], "photo": (photo := one["shown"]["photo"]) and f"https://files.example.com/b/{one['id']}/{photo['sha256']}", "on": "2027-01-04"} for one in fine], "next": None}
+        return 200, {"builds": [self._shown(one) for one in self._public() if one["project"] == id], "next": None}
+
+    def my_builds(self, who, body):
+        """What others made from all projects of one person."""
+        if not who:
+            no(401, "signed_out")
+        own = {id: one for id, one in self.projects.items() if one["by"] == who and one["state"] == "public" and self.people[who]["state"] == "fine"}
+        about = {id: {"id": id, "title": one["versions"][one["public"]]["read"].said["title"], "address": f"https://nurb.app/@{who}/{id}"} for id, one in own.items()}
+        return 200, {"builds": [{**self._shown(one), "project": about[one["project"]]} for one in self._public() if one["project"] in own and one["by"] != who], "next": None}
+
+    def _public(self):
+        """What others can see of it, newest first."""
+        return [one for one in reversed(self.builds.values()) if one["state"] == "public" and self.people[one["by"]]["state"] == "fine"]
+
+    def _shown(self, one):
+        said = one["shown"]
+        return {"id": one["id"], "by": {"name": one["by"], "shown": ""}, "version": one["version"], "how": said["how"], "note": said["note"], "photo": said["photo"] and f"https://files.example.com/b/{one['id']}/{said['photo']['sha256']}", "on": "2027-01-04"}
 
     def report(self, who, body, key):
         """From anybody. What it does to a picture is the site's own business, and the answer says whether it can still be seen."""
@@ -490,6 +505,7 @@ ROUTES = {
     ("POST", "/reports"): Site.report,
     ("GET", "/me"): Site.me,
     ("DELETE", "/me"): Site.leave,
+    ("GET", "/me/builds"): Site.my_builds,
     ("PUT", "/me/picture"): Site.put_picture,
     ("DELETE", "/me/picture"): Site.drop_picture,
 }
