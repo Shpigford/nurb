@@ -3308,6 +3308,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     colors = made["colors"] if slicer["multicolor"] else None
                     try:
                         return slicer["job"](model, gcode, colors, made["tuned"]["settings"], arrange)[0][0], gcode
+                    except slicing.Waiting:
+                        return None, None
                     except slicing.Unavailable:
                         # The same way out as for a price: the time without the changes of filament.
                         return (slicer["job"](model, gcode, None, made["tuned"]["settings"], arrange)[0][0], gcode) if colors and arrange else (None, None)
@@ -3712,7 +3714,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return JSONResponse(steps[params["step"]]["pictures"][0][0].way(width / 2, height / 2))
 
     async def part_step_picture(request):
-        from . import instructions, raster
+        from . import instructions, raster, seat
 
         params = request.path_params
         steps = plans.get(params["run_id"], (None, []))[1]
@@ -3723,6 +3725,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         # Twice what the page shows it at. Several share the page, so they are drawn smaller.
         width, height = (instructions.STEP_PICTURE if len(step["pictures"]) == 1 else (720, 600)) if big else (240, 180)
         dark = request.query_params.get("theme") == "dark"
+        if big and hasattr(step["pictures"][params["picture"]][0], "drawn"):
+            width, height = seat.SIZE
         if big and hasattr(step["pictures"][params["picture"]][0], "pixels"):
             # One of the wiring lays itself out for the room it gets, and its words stay readable in it.
             width, height = _asked_size(request)
@@ -4624,8 +4628,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     try:
                         try:
                             (took, used), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"], arrange)
-                        except slicing.Unavailable:
-                            if not colors:
+                        except slicing.Unavailable as exc:
+                            if not colors or isinstance(exc, slicing.Waiting):
                                 raise
                             # A slicer refuses some multi-filament slices from the command
                             # line. One filament still prices the part, without the purge,

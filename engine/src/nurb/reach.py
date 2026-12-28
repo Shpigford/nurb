@@ -1,4 +1,4 @@
-"""Whether a screwdriver gets to every screw of a design with electronics, asked of the same steps that Assemble shows.
+"""Whether a screwdriver gets to every screw of a design with electronics, and whether something holds each board, asked of the same steps that Assemble shows.
 
 Working those out takes a few seconds, so it happens beside the build and not in it: the first question starts it, and
 the answer says that nurb is still looking.
@@ -44,7 +44,7 @@ def _work():
         try:
             found = shut(glb, hardware, record)
         except Exception as exc:  # no steps for it, which Assemble says itself
-            print(f"no look at the screws: {type(exc).__name__}: {exc}", flush=True)
+            print(f"no look at what holds it: {type(exc).__name__}: {exc}", flush=True)
             found = []
         with _lock:
             _kept[key] = found
@@ -62,4 +62,7 @@ def shut(glb, hardware, record):
     return [
         {"rule": "screw_shut", "severity": "warn", "where": [], "plain": f"No screwdriver gets to {'the screw' if one['many'] == 1 else f'''{one['many']} screws'''} at the {one['holds']}: {one['by']} in the way when {'it goes' if one['many'] == 1 else 'they go'} in."}
         for step in steps if (one := step.get("shut"))
+    ] + [
+        {"rule": "board_loose", "severity": "warn", "where": [], "plain": f"Nothing holds {one['what']} in {one['in']}: {'they' if one['what'].endswith('s') else 'it'} can slide about or fall out."}
+        for step in steps if (one := step.get("loose"))
     ]

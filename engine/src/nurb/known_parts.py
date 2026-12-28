@@ -178,7 +178,7 @@ def _batteries():
         sources=[("What three batteries give", link, "the output will range from 4.5V with new batteries to 3.3V at the end of life")],
         unsure=["How much red may give. Three good AA batteries give 1000 mA, and nurb plans with that"],
         face={"name": "Batteries", "size": [48.3, 77.6], "color": "black", "corner": 3, "thick": 18, "pieces": [
-            {"piece": "lead", "names": ["red", "black"], "at": [30, 0], "side": "top"}, {"piece": "word", "at": [24, 42], "says": "3 AA", "high": 6}]},
+            {"piece": "lead", "names": ["red", "black"], "at": [30, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [24, 42], "says": "3 AA", "high": 6}]},
     )
 
 
@@ -190,7 +190,7 @@ def _batteries_with_wires():
         sources=[("What three batteries give", link, "Use with any alkaline or rechargeable batteries for about 4.5V output")],
         unsure=["How much red may give. Three good AA batteries give 1000 mA, and nurb plans with that"],
         face={"name": "Batteries", "size": [63, 77], "color": "black", "corner": 4, "thick": 20, "pieces": [
-            {"piece": "lead", "names": ["red", "black"], "at": [44, 0], "side": "top"}, {"piece": "word", "at": [31, 42], "says": "3 AA", "high": 6}]},
+            {"piece": "lead", "names": ["red", "black"], "at": [44, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [31, 42], "says": "3 AA", "high": 6}]},
     )
 
 
@@ -369,11 +369,16 @@ def _load_cell(kg=5):
         pins={c: pad(end="bare") for c in ("red", "black", "white", "green")},
         sources=[("Four wires, for a board like the scale's", f"https://www.adafruit.com/product/{number}", "A strain gauge is a type of electronic sensor used to measure force or strain")],
         face={"name": "Load cell", "size": [75, 12.7], "color": "silver", "corner": 0.5, "thick": 12.7, "pieces": [
-            {"piece": "lead", "names": ["red", "black", "white", "green"], "at": [0, 6.3], "side": "left"}, {"piece": "word", "at": [37, 8], "says": f"{kg} kg", "high": 4}]},
+            {"piece": "lead", "names": ["red", "black", "white", "green"], "at": [0, 6.3], "side": "left", "around": "none"}, {"piece": "word", "at": [37, 8], "says": f"{kg} kg", "high": 4}]},
     )
 
 
 # ---------------------------------------------------------------- parts with wires of their own
+
+
+def _once(names, kind):
+    """A part whose pins had other names in an older nurb: {the old one: the one on the part}. A design keeps the old one."""
+    return Component(kind.name, {**kind.record, "once": names})
 
 
 def _door():
@@ -384,7 +389,7 @@ def _door():
         either=[("A", "B")], comes_with=[("magnet", 1), ("screw", 4)],
         sources=[("When it closes", link, "When the magnet pieces come within 20mm of each other, they complete the circuit")],
         face={"name": "Door switch", "size": [34, 14], "color": "white", "corner": 1.5, "thick": 6.5, "pieces": [
-            {"piece": "lead", "names": ["A", "B"], "at": [0, 7], "side": "left"}, {"piece": "word", "at": [18, 8.4], "says": "Door switch", "high": 2.6}], "guessed": ["how wide each half is"]},
+            {"piece": "lead", "names": ["A", "B"], "at": [0, 7], "side": "left", "around": "white"}, {"piece": "word", "at": [18, 8.4], "says": "Door switch", "high": 2.6}], "guessed": ["how wide each half is"]},
     )
 
 
@@ -403,23 +408,24 @@ def _microphone():
 
 
 def _servo():
+    """It has a cable of its own, 19 cm long, with a black plug at its end, and no socket anywhere."""
     link = "https://www.adafruit.com/product/169"
-    return component(
+    return _once({"yellow": "orange"}, component(
         "Micro servo, TowerPro SG92R (169)",
-        pins={"brown": ground(end="servo"), "red": need(4.8, low=3.0, high=6.0, takes=220, peak=700, end="servo"), "yellow": io(3.3, high=6.0, end="servo")},
+        pins={"brown": ground(end="servo"), "red": need(4.8, low=3.0, high=6.0, takes=220, peak=700, end="servo"), "orange": io(3.3, high=6.0, end="servo")},
         comes_with=[("servo arm", 3), ("small screw", 3)],
-        sources=[("What it runs on", link, "Voltage : 4.8V nominal (3V to 6V DC)")],
-        unsure=["How much it draws on red. nurb plans with 220 mA, and 700 mA for the moment it starts", "What yellow needs. Its makers and many projects drive it with 3.3 V"],
+        sources=[("What it runs on", link, "Voltage : 4.8V nominal (3V to 6V DC)"), ("Which wire is the signal", link, "we suggest connecting the orange control wire to pin 9 or 10")],
+        unsure=["How much it draws on red. nurb plans with 220 mA, and 700 mA for the moment it starts", "What orange needs. Its makers and many projects drive it with 3.3 V"],
         # Its maker gives the body. Its ears and where its shaft sits are what every servo of this size has.
         face={"name": "Servo", "size": [32.3, 29], "color": "blue", "thick": 11.8, "guessed": ["its ears and its shaft"], "outline": [
             [4.7, 6.3], [4.7, 4], [8.2, 4], [8.2, 0], [13, 0], [13, 4], [16.5, 4], [16.5, 6.3], [27.6, 6.3], [27.6, 10.6], [32.3, 10.6], [32.3, 13.1], [27.6, 13.1], [27.6, 29], [4.7, 29], [4.7, 13.1], [0, 13.1], [0, 10.6], [4.7, 10.6]], "pieces": [
-            {"piece": "cable", "names": ["brown", "red", "yellow"], "colors": ["brown", "red", "yellow"], "at": [4.7, 25], "side": "left"}, {"piece": "word", "at": [16.2, 20], "says": "Servo", "high": 3.4}]},
-    )
+            {"piece": "cable", "names": ["brown", "red", "orange"], "colors": ["brown", "red", "orange"], "at": [4.7, 25], "side": "left"}, {"piece": "word", "at": [16.2, 20], "says": "Servo", "high": 3.4}]},
+    ))
 
 
 def _servo_cable():
     return component(
-        "Servo cable, to three single pins, Adafruit 5515",
+        "Servo adapter cable, to three single pins, Adafruit 5515",
         pins={**{f"{c} plug": pad(end="servo") for c in ("black", "red", "white")}, **{c: pad(end="pin") for c in ("black", "red", "white")}},
         same=[(f"{c} plug", c) for c in ("black", "red", "white")],
         sources=[("The servo goes into one end, and the other has three single pins, 170 mm", "https://www.adafruit.com/product/5515", "three separated jumper wire ends that plug into a breadboard")],
@@ -434,10 +440,10 @@ def _driver():
         sources=[("What it carries", "https://www.adafruit.com/product/5648", "1.5 Amps continuous draw, 3 Amp peak"), ("What it runs on", DRIVER_PINS, "It is rated for 3V to 30V"), ("What it takes as on", DRIVER_PINS, "The signal can be between 2.5V and 20V")],
         unsure=["SIG takes what the board gives, here 3.3 V"],
         face={"name": "Motor driver", "size": [25.4, 17.7], "color": "black", "corner": 2.5, "pieces": [
-            {"piece": "plug", "at": [-1.2, 4.6], "size": [7, 8.5], "names": ["GND", "V+", "In"], "pins": ["GND", "VIN", "SIG"]},
-            {"piece": "terminal", "at": [16.5, 3.6], "size": [8, 10.5], "wires_from": "right", "names": ["+", "-"], "pins": ["OUT+", "OUT-"], "kind": "screw", "color": "black"},
-            {"piece": "chip", "at": [10, 7], "size": [3, 3]},
-        ], "guessed": ["which clamp is + and where the plug sits"]},
+            {"piece": "plug", "at": [-0.2, 3.9], "size": [6.5, 10.2], "names": ["In", "V+", "GND"], "pins": ["SIG", "VIN", "GND"], "printed": False},
+            {"piece": "terminal", "at": [12.2, 4.9], "size": [12.6, 8.3], "wires_from": "right", "names": ["-", "+"], "pins": ["OUT-", "OUT+"], "kind": "spring", "color": "white"},
+            {"piece": "chip", "at": [8.6, 1.4], "size": [2.8, 1.6]},
+        ]},
     )
 
 def _driver_cable():
@@ -457,19 +463,19 @@ def _fan():
         sources=[("What it runs on and draws", link, "Operating voltage: 5V Current: 0.2 A")],
         unsure=["How far red may be from 5 V. nurb plans with 4.5 to 5.5 V", "How much it draws as it starts. The driver carries far more"],
         face={"name": "Fan", "size": [30, 30], "color": "black", "corner": 2, "thick": 8, "pieces": [
-            {"piece": "lead", "names": ["red", "black"], "at": [0, 26], "side": "left"}, {"piece": "round", "at": [15, 15], "across": 26, "kind": "plain", "color": "gray"}]},
+            {"piece": "lead", "names": ["red", "black"], "at": [0, 26], "side": "left", "around": "none", "housing": "red"}, {"piece": "round", "at": [15, 15], "across": 26, "kind": "plain", "color": "gray"}]},
     )
 
 
 def _motor():
-    return component(
+    return _once({"black": "blue"}, component(
         "Small DC motor, 130 size (711)",
-        pins={"red": need(low=4.5, high=9.0, takes=250, peak=500, end="bare"), "black": back(end="bare")},
-        motor=True, either=[("red", "black")],
+        pins={"red": need(low=4.5, high=9.0, takes=250, peak=500, end="bare"), "blue": back(end="bare")},
+        motor=True, either=[("red", "blue")],
         sources=[("What it runs on", "https://www.adafruit.com/product/711", "from 4.5 to 9VDC instead of 1.5-4.5V"), ("What it draws, turning and blocked", "https://www.adafruit.com/product/711", "Loaded Current: 250 mA max"), ("Blocked", "https://www.adafruit.com/product/711", "Stall Current: 500mA max")],
         face={"name": "Motor", "size": [27.5, 20], "color": "silver", "corner": 2, "thick": 15, "pieces": [
-            {"piece": "lead", "names": ["red", "black"], "at": [0, 10], "side": "left"}, {"piece": "word", "at": [15, 11.2], "says": "Motor", "high": 3.2}]},
-    )
+            {"piece": "lead", "names": ["red", "blue"], "at": [0, 10], "side": "left", "around": "none"}, {"piece": "word", "at": [15, 11.2], "says": "Motor", "high": 3.2}]},
+    ))
 
 def _pump():
     return component(
@@ -557,7 +563,7 @@ def _soil():
     )
 
 
-KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.startswith("_") and getattr(make, "__module__", None) == __name__ and name not in ("_on_cable", "_corners", "_order")}
+KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.startswith("_") and getattr(make, "__module__", None) == __name__ and name not in ("_on_cable", "_corners", "_order", "_once")}
 
 
 # What each costs, in US dollars without shipping, read in the shops on the day below. nurb never asks a shop.

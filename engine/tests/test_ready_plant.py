@@ -149,8 +149,10 @@ def test_the_wires_in_the_box_are_shown_and_leave_by_their_own_opening(built):
     # Those through the driver's cable end at the driver, although the design doesn't show that cable.
     assert sum(points[-1][0] > 0 and points[-1][1] < 15 or points[0][0] > 0 and points[0][1] < 15 and points[-1][1] < 30 for _, points, *_ in lies) == 3
     steps = instructions.assembly_plan(found["glb_bytes"], "Waterer", str.capitalize, hardware=[], wired=wiring_steps.of(record))
-    close = next(s for s in steps if s["text"] == "Close it with the lid.")
-    assert [label for *_, label in close["pictures"]] == ["", "How the wires lie in it"]
+    at = {s["text"]: n for n, s in enumerate(steps)}
+    lie = steps[at["Lay the wires as in the picture."]]
+    assert len(lie["pictures"]) == 1 and at["Lay the wires as in the picture."] < at["Close it with the lid."], "large, and while the box is still open"
     # And everything on the first page has its picture, also what the design doesn't show.
-    assert {name.split(",")[0] for _, _, name in steps[0]["things"]} >= {"Raspberry Pi Pico H", "Motor driver", "Cable for the motor driver", "USB charger", "Jumper wire", "Small screwdriver"}
+    assert {name.split(",")[0] for _, _, name in steps[0]["things"]} >= {"Raspberry Pi Pico H", "Motor driver", "Cable for the motor driver", "USB charger", "Jumper wire"}
+    assert not any("screwdriver" in name.lower() for _, _, name in steps[0]["things"]), "the driver has tabs"
     assert all(np.ptp(np.asarray(instructions.picture(steps[0], n, 240, 180))) > 100 for n in range(len(steps[0]["pictures"]), len(steps[0]["pictures"]) + len(steps[0]["things"])))
