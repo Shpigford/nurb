@@ -15,6 +15,8 @@ export interface Desk extends BoardAnswer {
   put: () => void
   /** Whether what was just plugged in is the board. */
   that: (yes: boolean) => void
+  /** The question as it was when somebody said yes, while nurb connects. */
+  connecting?: BoardState | null
   refresh: () => void
 }
 
@@ -26,6 +28,7 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
   const [answer, setAnswer] = useState<{ of: string; it: BoardAnswer } | null>(null)
   const [putting, setPutting] = useState(false)
   const [copy, setCopy] = useState<string | null>(null)
+  const [connecting, setConnecting] = useState<BoardState | null>(null)
   const live = useRef(0)
   const of = wired ? projectId : null
 
@@ -45,6 +48,7 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     if (!of) return
     const mine = ++live.current
     setPutting(false)
+    setConnecting(null)
     setCopy(null)
     void refresh()
     const timer = setInterval(() => mine === live.current && void refresh(), ASK_AGAIN)
@@ -89,13 +93,15 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
 
   const which = board?.which
   const that = useCallback(async (yes: boolean) => {
-    if (!of || which === undefined) return
+    if (!of || !board || which === undefined) return
+    setConnecting(yes ? board : null)
     // Why it didn't work comes with the state.
     await thatOne(of, which, yes).catch(() => {})
     await refresh()
-  }, [of, which, refresh])
+    setConnecting(null)
+  }, [of, board, which, refresh])
 
-  return it && board ? { ...it, board, putting, copy, that: (yes) => void that(yes), put: () => void put(), refresh: () => void refresh() } : null
+  return it && board ? { ...it, board, putting, copy, connecting, that: (yes) => void that(yes), put: () => void put(), refresh: () => void refresh() } : null
 }
 
 /** The engine writes plain apostrophes. */

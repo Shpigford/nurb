@@ -80,7 +80,7 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
     }
   }, [key, projectId])
 
-  const waiting = check?.test === "unplug" ? here : !plugged && !fresh
+  const waiting = check?.test === "unplug" ? here : !plugged && !fresh && board?.state !== "which"
   useEffect(() => {
     setLate(false)
     if (!key || !waiting) return

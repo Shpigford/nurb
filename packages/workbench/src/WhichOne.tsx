@@ -121,9 +121,9 @@ function Cables({ board }: { board: BoardState }) {
 
 /** In place of a step that needs the board, while nurb doesn't know which cable goes to it. */
 export function whichOne(desk: Desk, button: Ref<HTMLButtonElement>): { first: { title: string; more: string; back?: ReactNode }; body: ReactNode; button: ReactNode } {
-  const { board } = desk
-  const { more, big, small } = whichWords(board)
-  const asks = board.step === "yes"
+  const board = desk.connecting ?? desk.board
+  const { more, big, small } = desk.connecting ? { ...whichWords(board), big: `Connecting to the ${board.board ?? "board"}.`, small: "Please leave the cable in. This takes a few seconds." } : whichWords(board)
+  const asks = board.step === "yes" && !desk.connecting
   return {
     first: { title: "Which one is it?", more, back: asks ? <Button size="md" onClick={() => desk.that(false)}>No, let me try again</Button> : undefined },
     body: (
@@ -132,12 +132,12 @@ export function whichOne(desk: Desk, button: Ref<HTMLButtonElement>): { first: {
         <div role="status" className="flex min-h-[152px] w-full shrink-0 flex-col items-center gap-1 pt-4 text-center [@media(max-height:760px)]:min-h-[104px]">
           <p className="text-[20px] leading-7 font-semibold text-balance text-ink">{big}</p>
           <p className="max-w-[520px] text-[13px] leading-[18px] text-pretty text-ink-soft">{small}</p>
-          {board.last && !asks ? <p className="mt-2 max-w-[520px] text-[13px] leading-[18px] text-pretty text-ink">Last time: {curly(board.last.says)}</p> : null}
+          {board.last && !asks && !desk.connecting ? <p className="mt-2 max-w-[520px] text-[13px] leading-[18px] text-pretty text-ink">Last time: {curly(board.last.says)}</p> : null}
         </div>
       </div>
     ),
     button: asks
       ? <Button ref={button} variant="accent" size="md" onClick={() => desk.that(true)}>Yes, connect to it</Button>
-      : <Button ref={button} variant="ink" size="md" disabled>Waiting for the cable…</Button>,
+      : <Button ref={button} variant="ink" size="md" disabled>{desk.connecting ? "Connecting…" : "Waiting for the cable…"}</Button>,
   }
 }
