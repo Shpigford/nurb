@@ -1088,6 +1088,36 @@ def test_the_wires_stay_in_the_picture_while_the_box_fills():
     assert sum("Loop the spare cable beside the board." in (s.get("more") or "") for s in steps) == len(cables)
 
 
+def test_usb_and_the_small_cable_have_a_socket_each_in_every_picture_with_a_usb_cable():
+    """On the screw board the small white socket lies right under the Pico's USB port."""
+    from nurb.wiring_picture import _bounds, under_usb, usb_free
+
+    for folder, name in (("magnet", "freezer_alarm"), ("bowl", "noon_feeder")):
+        _, made = small_cables(name, folder)
+        table_ = wiring_steps.of(made)
+        assert under_usb(table_.map), name
+        seen = usb_free(table_.map)
+        top = next(p for p in seen.places.values() if any(item.kind == "port" for item in p.face.items))
+        x0, _, x1, _ = _bounds(top.out(*q) for item in top.face.items if item.kind == "port" for q in item.points)
+        below = next(p for p in seen.places.values() if "QT SDA" in p.face.pins and p.called in seen.clusters[seen.hub])
+        mine = [w for ws in seen.wires.values() for w in ws for d, p in (w.tail, w.head) if d == below.called and p.startswith("QT")]
+        assert len(mine) == 4, name
+        ends = []
+        for wire in mine:
+            first = wire.tail[0] == below.called
+            end = wire.points[0 if first else -1]
+            assert math.dist(end[:2], below.tip((wire.tail if first else wire.head)[1])) < 0.5, name
+            ends.append(end[0])
+        assert not x0 < sum(ends) / 4 < x1, (name, ends, x0, x1)
+        told = [s for s in table_.before({}) if "code" in s or s.get("check", {}).get("test") == "pressed"]
+        assert told and all("metal socket on top" in s["more"] for s in told)
+        # The step that joins the small cable has no USB in it, and shows the socket where it is.
+        assert under_usb(table_.map) and not under_usb(seen)
+    # A Pico by itself has nothing under its port.
+    plain = wiring_steps.of(small_cables()[1])
+    assert usb_free(plain.map) is plain.map and not any("metal socket" in (s.get("more") or "") for s in plain.before({}))
+
+
 def test_a_loose_wire_is_no_wall_for_a_screwdriver():
     """It hangs from its board while the screws go in, and somebody bends it aside."""
     screw = {"way": np.array([0, 0, -1.0]), "mouth": np.zeros(3)}

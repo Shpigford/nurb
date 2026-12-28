@@ -15,7 +15,7 @@ from .circuit import _jumper
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
-from .wiring_picture import check, first_pin, loose, magnets, picture, water, way
+from .wiring_picture import check, first_pin, loose, magnets, picture, under_usb, water, way
 
 _kept = {}
 
@@ -214,8 +214,12 @@ class Table:
         name = board_finding.called(self.record["devices"][next(iter(self.record["programs"]))].get("runs"))
         what = "when to water" if any("pump" in device["name"].lower() for device in self.record["devices"].values()) else "what to do"
         clock = " It also sets the clock, so put the coin battery in first, its + side up. From then on it knows the time without power too. When the clocks change in spring or fall, put the code on again." if any(re.match(r"clock\b", device["name"], re.I) for device in self.record["devices"].values()) else ""
-        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}. It’s made for exactly these wires.{clock}", "pictures": [(Boards(self), None, "")], "code": True,
+        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}. It’s made for exactly these wires.{self._which()}{clock}", "pictures": [(Boards(self), None, "")], "code": True,
                 "on_paper": f"Plug the {name} into your computer and open this step in nurb. It has the button for that."}
+
+    def _which(self):
+        """Which of two sockets that lie over each other is the one for USB."""
+        return " USB goes into the metal socket on top, not into the small white one below it." if under_usb(self.map) else ""
 
     def _first_pin(self):
         """(the first wire that goes onto a pin, the step before it): nobody who never had one in hand knows what a pin is."""
@@ -285,7 +289,7 @@ class Table:
         small = Map(self._only(thing, n), stand=thing) if wet else Map(self._only(thing, n)) if magnet and not magnets(self.map, thing) else self.map
         states = ["out", "in", "water"] if said.get("wet") and wet else ["in"] if it["test"] == "nudge" and wet else ["out", "in"]
         pictures = [(Checked(self, n, it["test"] if wet else "plain", state, small, magnet), None, "") for state in states]
-        return {"text": said["text"], "more": said["more"], "pictures": pictures, "printed": pictures[-1:],
+        return {"text": said["text"], "more": said["more"] + self._which(), "pictures": pictures, "printed": pictures[-1:],
                 "on_paper": f"Plug the {wiring_words.thing(self.map, it['device'])} into your computer and open this step in nurb: it tells you what to do, and when it is right.",
                 "check": {"test": it["test"], "wire": test, "states": said["states"], "looks": states, **{k: said[k] for k in ("wet", "run", "wires") if said.get(k)}}}
 
