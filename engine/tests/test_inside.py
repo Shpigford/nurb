@@ -109,8 +109,9 @@ def test_a_shape_that_is_not_the_size_of_its_face_gets_none():
 
 
 def test_every_part_nurb_knows_is_found_by_its_face_when_it_is_drawn_as_it_says(monkeypatch):
-    from nurb import known_parts, moving
+    from nurb import board_arduino, known_parts, moving
 
+    monkeypatch.setattr(board_arduino, "OPEN", True)
     monkeypatch.setattr(moving, "OPEN", True)  # what is still closed too
     names = [name for name in known_parts.KNOWN if known_parts.known(name).record.get("face")]
 

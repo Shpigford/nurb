@@ -3290,7 +3290,7 @@ def _code_answer(conn, project_id, name, **said):
         for program in told["programs"]
         if program["code"] in code and name in programs.group(program["code"], code)
     ]
-    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind, program.get("talks_to", ()), program.get("moves", False), program.get("tells"), program.get("asks"))]
+    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind, program.get("talks_to", ()), program.get("moves", False), program.get("tells"), program.get("asks"), program.get("motors", ()))]
     if not boards:
         found = [{**row, "severity": "warn"} if row["rule"] in going_online.WAITS else row for row in programs.check(name, code)]
     return _ok({
@@ -3306,10 +3306,8 @@ def _code_answer(conn, project_id, name, **said):
 def _save_code(conn, project, name, source, note, tool, was=None):
     if problem := programs.name_problem(name):
         raise Refused(f"{problem}.")
-    try:
-        programs.parse(source)
-    except ValueError as exc:
-        raise Refused(f"Not saved. {name} does not parse: {exc}") from None
+    if why := programs.broken(source):
+        raise Refused(f"Not saved. {name} does not parse: {why}")
     if line := programs.password_in(source):
         # Once it is saved, it is in the history and on every computer that syncs.
         raise Refused(f"Not saved. Line {line} has a password in it. {programs.no_password()}. Leave it out, and tell the person that plainly.")
@@ -3317,8 +3315,8 @@ def _save_code(conn, project, name, source, note, tool, was=None):
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):
             raise Refused(f"{name} is a part or a shared file in this project; pick another name for the program")
-        if any(path["path"].lower() == f"{programs.FOLDER}/{name}.py" for path in db.project_files_of(conn, project["id"])):
-            raise Refused(f"this project already keeps a file code/{name}.py; pick another name for the program")
+        if any(path["path"].lower() == f"{programs.FOLDER}/{programs.file_name(name, source)}" for path in db.project_files_of(conn, project["id"])):
+            raise Refused(f"this project already keeps a file code/{programs.file_name(name, source)}; pick another name for the program")
         weeks.wrote(db.create_part(conn, project["id"], name, source, kind=db.CODE_KIND), source)
     elif row["source"] == source:
         return _code_answer(conn, project["id"], name, changed=False)

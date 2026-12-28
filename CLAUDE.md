@@ -193,6 +193,7 @@ engine/src/nurb/board_wifi.py    nurb's own lines for a board's Wi-Fi: which net
 engine/src/nurb/board_which.py   which port is a board's that has only a USB chip, by the cable a person pulls and pushes in again. Printers use the same chips, and opening the port of one can restart it, so none is ever opened before a yes, and the yes ends with the cable
 engine/src/nurb/board_wire.py    the serial line to a board
 engine/src/nurb/board_arduino.py  programs for the Uno and Nano, from their text to the chip's bytes, built by nurb itself with Arduino's kit and inside walls of their own; closed (`OPEN`) until they can be tried and put on a board
+engine/src/nurb/sketches.py      those programs by their text: which language one is in, what is wrong with it, a password, a wait while a motor is on, and what it can do; closed with the same switch
 engine/src/nurb/board_copy.py    a program onto a board: a folder for each version, checked by the board itself, and `code.py` switched over last, so a failed copy leaves the version before running
 engine/src/nurb/board_drive.py   how those files get onto a board's drive
 engine/src/nurb/board_serial.py  the same over the serial line, for a board without a drive: small pieces with a checksum, because any byte can get lost there

@@ -50,7 +50,7 @@ KITS = {
     # What makes a program for an Arduino out of its text. Arduino's own, GPL 3 or later. For Macs with an Apple chip Arduino has
     # none that runs without Rosetta. nurb builds the same one (scripts/avr-kit), and it isn't out yet, so it's missing here.
     "avr-gcc": {
-        "called": "what it needs for this board",
+        "called": "what it needs for this board", "version": "avr-gcc 7.3.0",
         "for": {
             ("darwin", "x86_64"): (_GCC + "x86_64-apple-darwin14.tar.bz2", 36684546, "f6ed2346953fcf88df223469088633eb86de997fa27ece117fd1ef170d69c1f8"),
             ("linux", "arm64"): (_GCC + "aarch64-pc-linux-gnu.tar.bz2", 38045723, "03d322b9df6da17289e9e7c6233c34a8535d9c645c19efc772ba19e56914f339"),
@@ -67,7 +67,7 @@ KITS = {
     },
     # Arduino's own part of each program, and its small libraries. LGPL 2.1 or later, and the same file for every computer.
     "arduino-core": {
-        "called": "Arduino's part of the program",
+        "called": "Arduino's part of the program", "version": "arduino-core 1.8.8",
         "for": {None: (_ARDUINO + "cores/staging/avr-1.8.8.tar.bz2", 7162150, "a234c2a43dcd01ce54be665806f183b8e6ec4e966d2e3e0c3358b63023d6390c")},
         "takes": re.compile(r"cores/arduino/.+|variants/(standard|eightanaloginputs)/.+|libraries/(EEPROM|SPI|SoftwareSerial|Wire)/src/.+"),
     },
