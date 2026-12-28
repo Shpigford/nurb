@@ -199,3 +199,15 @@ def test_the_guide_for_it_is_closed_with_it(monkeypatch):
     assert "own-board" not in guide.topics()
     monkeypatch.setattr(own_board, "OPEN", True)
     assert "own-board" in guide.topics() and "own_board(pico, soil, cable, size=BOARD)" in guide.topic_text("own-board")
+
+
+def test_on_paper_it_is_drawn_for_black_ink(monkeypatch):
+    from nurb import instructions, wiring_steps
+
+    monkeypatch.setattr(own_board, "OPEN", True)
+    steps = [step for step in wiring_steps.Table(record(size=(60, 46))).before({}) if hasattr(step["pictures"][0][0], "painted")]
+    assert len(steps) == 5 and "60 × 46 mm, 2 layers, 51 holes and 1.6 mm thick" in steps[0]["on_paper"]
+    assert steps[-1]["on_paper"] == "Soil: black on GND, red on 3V3 and blue on AOUT. Pump: black on GND, red on 5V and white on SIG."
+    [first, *_] = instructions.drawn([{**step, "heading": str(n), "hardware": []} for n, step in enumerate(steps, 1)], "Thirsty plant", 2)
+    page = np.asarray(first.convert("RGB") if hasattr(first, "convert") else Image.fromarray(first).convert("RGB")).reshape(-1, 3).astype(int)
+    assert (page.max(axis=1) - page.min(axis=1)).max() < 40, "no green board that eats the ink"

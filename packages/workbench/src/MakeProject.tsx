@@ -260,10 +260,10 @@ function Buy({ rows, onCopy, onManage }: { rows: ToBuy[]; onCopy?: (text: string
 }
 
 /** What Export saves, in a line. */
-function filesSaid(ways: Way[], several: (way: Way) => boolean, prints: boolean, steps: boolean) {
+function filesSaid(ways: Way[], several: (way: Way) => boolean, prints: boolean, steps: boolean, board: boolean) {
   const cut = ways.map((way) => ({ sheet: several(way) ? "cut lists" : "cut list", cnc: "CNC files", laser: "laser files", cutter: "cutting files", ordered: "order files" })[way])
   if (cut.length + Number(prints) > 2) return `Every file above${steps ? ", and steps" : ""}`
-  const all = [...(prints ? ["print files"] : []), ...cut, ...(steps && cut.length ? ["steps"] : []), "3D files"].slice(0, 3)
+  const all = [...(prints ? ["print files"] : []), ...cut, ...(board ? ["board files"] : []), ...(steps && cut.length ? ["steps"] : []), "3D files"].slice(0, 3)
   return (all.length < 3 ? all.join(" and ") : all.join(", ")).replace(/^[a-z](?![A-Z])/, (c) => c.toUpperCase())
 }
 
@@ -345,7 +345,7 @@ export default function MakeProject({ projectId, parts, plateKey, counts, printe
             <section aria-label="Files" className="flex items-center gap-3 border-t border-line-soft px-4 py-[13px]">
               <div className="flex min-w-0 flex-1 flex-col gap-px">
                 <h3 className={heading}>Files</h3>
-                <p className={soft}>{filesSaid(ways, (way) => plans.filter((plan) => plan.way === way).length > 1, prints.length > 0, built.some(assembles))}</p>
+                <p className={soft}>{filesSaid(ways, (way) => plans.filter((plan) => plan.way === way).length > 1, prints.length > 0, built.some(assembles), boards.length > 0)}</p>
               </div>
               <Button className={wide} onClick={onExport}>Export</Button>
             </section>

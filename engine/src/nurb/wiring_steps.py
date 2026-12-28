@@ -4,7 +4,6 @@
 thing from then on, which goes into the piece that holds it before the piece its cables run through closes it.
 """
 
-import functools
 import json
 import re
 from dataclasses import dataclass
@@ -263,9 +262,9 @@ class Table:
         """A circuit board of their own comes by mail, so somebody orders it before anything else."""
         if "own_board" not in self.record:
             return []
-        from . import board_page
+        from . import board_page, board_solder
 
-        return [{"text": "Order your board.", "more": "A company makes it from one file. It comes by mail in one to three weeks.", "board": True, "pictures": [(Alone(functools.partial(board_page.draw, self.record)), None, "")]}]
+        return [{"text": "Order your board.", "more": "A company makes it from one file. It comes by mail in one to three weeks.", "board": True, "on_paper": board_page.on_paper(self.record), "pictures": [(board_solder.Picture(board_page.draw, self.record), None, "")]}]
 
     def _onto_board(self):
         """{join: (the joins that are made together, their steps)} for what goes onto a board of their own: first the Pico with

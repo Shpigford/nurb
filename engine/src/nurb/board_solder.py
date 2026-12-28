@@ -42,7 +42,8 @@ class Picture:
 
 class Board:
     def __init__(self, record, color, title, number, dark):
-        self.record, self.dark, self.look, self.color = record, dark, DARK if dark else LIGHT, color
+        self.record, self.dark, self.look, self.color, self.paper = record, dark, DARK if dark else LIGHT, color, color == "paper"
+        self.ink = "#15181c" if self.paper else "#ffffff"  # of what is printed on it
         made = own_board.made(record)
         self.laid, self.hub, self.rows = made.laid, made.module, record["own_board"]["rows"]
         self.w, self.h = self.laid.size
@@ -62,8 +63,8 @@ class Board:
         left, low, long, deep = self.across
         top = self.h - low - deep
         with c.moved(s, 0, 0, s, x, y):
-            c.fill(box(left, top, long, deep, 0.6), PICO)
-            c.line(box(left, top, long, deep, 0.6), PICO_EDGE, 0.3)
+            c.fill(box(left, top, long, deep, 0.6), "#eceff4" if self.paper else PICO)
+            c.line(box(left, top, long, deep, 0.6), "#59616b" if self.paper else PICO_EDGE, 0.3)
             for a, b in self.long:
                 c.fill(ring(a, b, 0.8), "#e3c27a")
                 c.fill(ring(a, b, 0.42), "#8a6a22")
@@ -73,7 +74,7 @@ class Board:
 
     def lens(self, c, at, R, draw, color=None):
         with c.inside(ring(*at, R)):
-            c.fill(ring(*at, R), color or self.paint[0])
+            c.fill(ring(*at, R), color or (self.look["lens"] if self.paper else self.paint[0]))
             with c.moved(1, 0, 0, 1, *at):
                 draw()
         c.line(ring(*at, R), "#7c8798" if self.dark else self.look["ink"], 2)
@@ -86,9 +87,9 @@ class Board:
         c.text(x, y, words, size, self.look["ink"])
 
 
-def _tape(c, x, y, w, h):
-    c.fill(box(x, y, w, h, 0.3), TAPE, 0.93)
-    c.line(box(x, y, w, h, 0.3), TAPE_EDGE, 0.25)
+def _tape(c, x, y, w, h, paper=False):
+    c.fill(box(x, y, w, h, 0.3), "#ffffff" if paper else TAPE, 1 if paper else 0.93)
+    c.line(box(x, y, w, h, 0.3), "#15181c" if paper else TAPE_EDGE, 0.3 if paper else 0.25, dash=(1, 0.8) if paper else None)
 
 
 # ---------------------------------------------------------------- the Pico, its sockets and the board, one over the other
@@ -138,7 +139,7 @@ def _apart(c, board, width, height):
                 c.line(poly([(px, py), (px, py + n)], False), "#c39a3a", 0.6)
 
     with c.moved(s, 0, 0, s, ox, oy):
-        _block(c, 0, board.w, 0, board.h, -1.6, 0, board.paint[0])
+        _block(c, 0, board.w, 0, board.h, -1.6, 0, "#dfe3ea" if board.paper else board.paint[0])
         for x, y in [(hole.at[0], board.h - hole.at[1]) for hole in board.laid.holes]:
             _flat(c, x, y, 0, 0.95, GOLD)
             _flat(c, x, y, 0, 0.5, CHIP)
@@ -148,10 +149,10 @@ def _apart(c, board, width, height):
         for word in (*board.laid.words, board.name):
             if not word.turned and word.says != own_board._short(board.record["devices"][board.hub]["runs"]):  # that one lies under the Pico
                 with c.moved(0.866, 0.5, -0.866, 0.5, *_at(word.at[0], board.h - word.at[1])):
-                    c.text(0, 0.36 * word.size, word.says, word.size, "#ffffff")
+                    c.text(0, 0.36 * word.size, word.says, word.size, board.ink)
         a, b, y = *own_board.ARROW, board.h - low - deep / 2
-        c.line(poly([_at(b, y), _at(a, y)], False), "#ffffff", 0.5)
-        c.line(poly([_at(a + 1.3, y - 1.2), _at(a, y), _at(a + 1.3, y + 1.2)], False), "#ffffff", 0.5)
+        c.line(poly([_at(b, y), _at(a, y)], False), board.ink, 0.5)
+        c.line(poly([_at(a + 1.3, y - 1.2), _at(a, y), _at(a + 1.3, y + 1.2)], False), board.ink, 0.5)
         for y in rows:
             for x in ends:
                 down(x, y, lift - 3, 0.4)
@@ -163,7 +164,7 @@ def _apart(c, board, width, height):
             for x in ends:
                 down(x, y, high - 6, lift + tall + 0.2)
             tails(y, high, 6)
-        _block(c, left, left + long, top, top + deep, high, high + 1, PICO)
+        _block(c, left, left + long, top, top + deep, high, high + 1, "#c3cad4" if board.paper else PICO)
         for x, y in board.long:
             _flat(c, x, y, high + 1, 0.8, "#e3c27a")
         middle = top + deep / 2
@@ -259,7 +260,7 @@ def _long_rows(c, board, width, height):
         board.pico(c, x, y, s)
         with c.moved(s, 0, 0, s, x, y):
             for at in (left + 12.5, left + 38.5):
-                _tape(c, at, top - 2.5, 4.6, deep + 5.5)
+                _tape(c, at, top - 2.5, 4.6, deep + 5.5, board.paper)
 
     rows = [sorted(at for at in board.long if at[1] == y) for y in sorted({y for _, y in board.long})]
     _over(c, board, width, height, front, [(row[0], row[-1]) for row in rows], [], rows[1][8], lambda R: _joint(c, R / 4.6, 3), lambda r: _hills(c, r / 5.1),
@@ -273,13 +274,13 @@ def _short_rows(c, board, width, height):
     def front(x, y, s):
         board.pico(c, x, y, s)
         with c.moved(s, 0, 0, s, x, y):
-            _tape(c, min(at[0] for at in every) - 5, every[0][1] - 2.1, max(at[0] for at in every) - min(at[0] for at in every) + 10, 4.2)
+            _tape(c, min(at[0] for at in every) - 5, every[0][1] - 2.1, max(at[0] for at in every) - min(at[0] for at in every) + 10, 4.2, board.paper)
 
     def side(r):
         """From the side: the short ends through the board, the long ones up, tape over them."""
         k = r / 7.2
         with c.moved(k, 0, 0, k, 0, 0):
-            c.fill(box(-9, 1.5, 18, 1.6), board.paint[0])
+            c.fill(box(-9, 1.5, 18, 1.6), "#aab2bd" if board.paper else board.paint[0])
             for i in (-1, 0, 1):
                 c.fill(box(i * APART - 0.32, -5.2, 0.64, 10.2), PIN)
                 c.line(box(i * APART - 0.32, -5.2, 0.64, 10.2), PIN_EDGE, 0.12)
@@ -361,7 +362,7 @@ def _plugged(rows):
                         if not whole(board.record, row):
                             plastic(box(at - 1.4 * z, -1.9 * z, 2.8 * z, 3.4 * z, 0.3 * z), 1)
                         with c.moved(*spin(-90), at + 0.55 * z, 2.1 * z):
-                            c.text(0, 0, label, 1.35 * z, "#ffffff", anchor="right")
+                            c.text(0, 0, label, 1.35 * z, board.ink, anchor="right")
 
             board.lens(c, to, R, close)
             plugs = "one plug" if whole(board.record, row) else f"{many} plugs"
@@ -404,8 +405,9 @@ class _Compare:
 
 def plug_in(record, rows, names, first):
     """The step in which these go onto their pins. `names` are what somebody calls them in a sentence."""
+    each = " ".join(f"{row['title']}: {_listed([f'{tint} on {label}' for tint, (_, label, _) in zip(colors(record, row), row['pins'])])}." for row in rows)
     blocks = [f"the {name}" for name, row in zip(names, rows) if whole(record, row)]
     turned = f" Is red not in the middle of the plug of {_listed(blocks)}? Stop, and don’t plug it in." if blocks else ""
     return _step(record, _plugged(rows), text=f"Plug in {_listed([f'the {name}' for name in names])}.",
                  more=f"{'Take the tape off first. ' if first else ''}{'Each cable goes to its own word' if len(rows) > 1 else 'Its cable goes to its word'}, and each color to the name in the picture.{turned}",
-                 says=" ".join(f"{row['title']}: {_listed([f'{tint} on {label}' for tint, (_, label, _) in zip(colors(record, row), row['pins'])])}." for row in rows))
+                 says=each, on_paper=each)  # a printer with black ink says no colors

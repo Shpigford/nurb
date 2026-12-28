@@ -118,19 +118,19 @@ def picture(conn, part, record, title, which, wide, color="green", hole=None):
     return board_picture.drawn(data, wide / board_picture.size(data)[0], color, which == "back", hole, marks).pixels(1.0)
 
 
-def draw(record, width, height, dark=False):
-    """The board in the middle of a page's picture, for the steps on paper. Nothing when it can't be made."""
-    from . import canvas
+def draw(page, board, width, height):
+    """The board in the middle of a picture, for the step on paper: see `board_solder.Picture`."""
+    scale = min((width - 24) / board.w, (height - 24) / board.h)
+    board.draw(page, (width - board.w * scale) / 2, (height - board.h * scale) / 2, scale)
 
-    page = canvas.Canvas(width, height)
+
+def on_paper(record):
+    """What somebody checks on the company's page, for the page they print."""
     if _refused(record):
-        return page
-    data = _file(record, "", 1)
-    w, h = board_picture.size(data)
-    scale = min((width - 24) / w, (height - 24) / h)
-    with page.moved(1, 0, 0, 1, (width - w * scale) / 2, (height - h * scale) / 2):
-        board_picture.drawn(data, scale, hole="#161b22" if dark else "#ffffff", page=page)
-    return page
+        return "This board can't be made as it is. nurb says why in this step."
+    size, many = record["own_board"]["size"], sum(len(row["pins"]) for row in record["own_board"]["rows"])
+    return (f"Open this step in nurb. It saves the ZIP and leads you through the order. On the company's page, compare the picture with this one and check {size[0]:g} × {size[1]:g} mm, 2 layers, "
+            f"{len(board_picture.holes(_file(record, '', 1)))} holes and {own_board.THICK:g} mm thick. The board comes bare: you also need 2 rows of 20 sockets and {many} pins.")
 
 
 def said(conn, part, number):

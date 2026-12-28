@@ -3927,8 +3927,17 @@ def _routes(conn, lock, server, token, pid, lent=None):
         from . import raster
 
         try:
-            cut = await query(lambda conn: project_files.sheets_of(_run_row(conn, run_id)))
-            body = await anyio.to_thread.run_sync(lambda: project_files.steps_pdf(steps, title, cut))
+            def read(conn):
+                run = _run_row(conn, run_id)
+                record = json.loads(run["stats"] or "{}").get("_circuit") or {}
+                try:
+                    number = board_orders.state(conn, request.path_params["part_id"], record)["number"] if "own_board" in record else 1
+                except own_board.Refused as no:
+                    raise _Refused(409, no.people) from None
+                return project_files.sheets_of(run), number
+
+            cut, number = await query(read)
+            body = await anyio.to_thread.run_sync(lambda: project_files.steps_pdf(steps, title, cut, number))
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
         headers = {"Content-Disposition": _named(f"{title} instructions.pdf"), "Cache-Control": "no-store"}
