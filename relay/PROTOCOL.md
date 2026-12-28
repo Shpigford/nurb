@@ -49,7 +49,7 @@ Text frames are between one side and the relay. They never carry anything betwee
 ```
 computer -> relay   {"t":"phones","allow":[{"join":"<hex H(joinToken)>","ttl":300,"find":"<find>","key":"<b64 hostKey.public>"}]}
                     {"t":"drop","conn":N}
-                    {"t":"push","id":N,"token":"<hex>","env":"production|sandbox","kind":"…","ref":"<32 hex>"}
+                    {"t":"push","id":N,"token":"<hex>","env":"production|sandbox|android","kind":"…","ref":"<32 hex>"}
                     {"t":"senders","id":N,"things":[…]}      only when `phones` said `things`, see below
                     {"t":"test","id":N,"thing":"<32 hex>"}
 relay -> computer   {"t":"phones","push":["production"]}   the list is in force
@@ -61,7 +61,7 @@ relay -> phone      {"t":"host","up":true}
 
 `phones` replaces the whole list and closes sockets that are no longer on it, so a phone removed while the computer was offline is gone on the next connect. `ttl` is seconds, at most 600, and `null` for a paired phone. `find` and `key` come only with a code, and let `GET /v1/code` answer until `ttl` runs out. A code is shown only after the relay has answered the list that carries it.
 
-`push` in the answer says which kinds of app this relay can send an alert to, and is empty when it has no key from Apple. Alerts have a section of their own below.
+`push` in the answer says which kinds of app this relay can send an alert to, and is empty when it has no key from Apple. `android: true` beside it says the same for Android and Google's key. It is not in the list, because an older computer hands the list on to a phone and then refuses an Android token. Only then may a `push` have `env` `android`. Alerts have a section of their own below.
 
 Binary frames are encrypted, and the relay only adds or removes the number it gave the phone's connection.
 
@@ -106,7 +106,7 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | Operation | Arguments | Answer |
 |---|---|---|
 | `pair` | `proof`, `name`, and `kind` set to `computer` when another computer pairs | `name` of the computer, and `computer: true` when accepted as a computer. Uses up the code |
-| `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops`, `agent`, `working`, and in `alerts` the kinds of app an alert can reach |
+| `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops`, `agent`, `working`, and in `alerts` the kinds of app an alert can reach, `production`, `sandbox` and `android` |
 | `printers.list` | none | `printers`, each with `id`, `name` and nullable `status` containing `state`, `percent` and `minutes_left`. Read again on library changes. Never cached offline. |
 | `library.list` | none | `parts`, each with `id`, `name`, `slug`, `project`, `assembly`, `state`, `verdict`, `checks`, `size_mm`, `built_at`, `revision`, `mixed`, true when some of it is cut, ordered or bought instead of printed, so it is ready to make and not ready to print, the blobs `glb`, `picture`, `picture_dark`, and `link` with the `url` of its public page and whether that is `current`, or null |
 | `part.get` | `part` | the same fields, `findings` with `severity`, `label`, `message`, `hardware` with `kind`, `name`, `count` and, for an embedded magnet, a `note` saying where to pause the print, for the hardware to buy, and in the same list each piece that isn't printed, with `kind` `sheet`, `ordered`, `bought` or `loose` and a `note` saying what it is cut from or ordered in and its size (a panel to cut has one only when nurb has a checked cut plan), `print_settings`, the lines saying what the part asks of the slicer, `next_steps`, up to three things to do next with an `id`, a `label` and, for a request to send to the chat, the words in `say` (a part with pieces that aren't printed has no print file when neither `print_file` nor `fix` is among them), and `slicer`, the app it opens in on the computer, or null |

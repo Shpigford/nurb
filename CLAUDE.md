@@ -21,6 +21,10 @@ An iPhone and iPad companion is being built in phases. The plan, the decisions a
 
 nurb is growing from 3D printing to making things with every tool a person owns, in six phases. The plan and where it stands are in `docs/makers/`; start with `PROGRESS.md`. It was announced with 1.44.0.
 
+## Work in progress: published projects
+
+Soon a person can publish a project on purpose. `docs/people/PROTOCOL.md` says what a published project is, what is refused, and who wins when two things happen at once. The site is another repository and follows the same page and the same `docs/people/fixtures/`, so a change to one of them is a change to `published.py`, the page and the fixtures together. Nothing is reachable for people yet.
+
 ## The part contract
 
 One convention carries the whole system:
@@ -199,6 +203,7 @@ engine/src/nurb/nest_search.py   the nesting solver in a process of its own, bec
 engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpacked into scratch as the JSON tree slicing reads
 engine/src/nurb/project_files.py every file of a design from one build, each saying what it is for and what it assumes, and what has none with its reason; Make, Assemble and Export save theirs through the same functions
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library
+engine/src/nurb/published.py     a published project as a list and its files: written, read, and refused with a reason; docs/people/PROTOCOL.md is its contract with the site
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
 engine/src/nurb/starters.py      the finished parts New part offers, from starter_parts/, each with its picture, and the ones for other tools with what each needs
 engine/src/nurb/pdfium.py        one thread at a time in the library that draws and reads pages, because two at once end the whole process

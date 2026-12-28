@@ -30,8 +30,8 @@ pub struct Phone {
     pub computer: bool,
 }
 
-/// Apple's name for one app on one phone, and which of Apple's servers knows it. Kept
-/// here and not at the relay, which is handed it with each alert.
+/// Apple's or Google's name for one app on one phone. `env` is `android` for Google, and
+/// otherwise which of Apple's servers knows it. Kept here and not at the relay, which is handed it with each alert.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Alerts {
     pub token: String,

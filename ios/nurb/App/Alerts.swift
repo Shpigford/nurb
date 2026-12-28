@@ -25,10 +25,13 @@ final class Alerts: NSObject {
     enum Destination: Equatable {
         case library
         case part(String)
+        /// Something somebody made, by its number.
+        case thing(String)
 
         init?(_ info: [AnyHashable: Any]) {
             switch info["kind"] as? String {
             case "print_finished", "print_stopped": self = .library
+            case _ where ThingMessage(info) != nil: self = .thing(info["thing"] as! String)
             default:
                 guard let ref = info["ref"] as? String else { return nil }
                 self = .part(ref)
@@ -39,6 +42,8 @@ final class Alerts: NSObject {
     var tapped: Destination?
 
     @ObservationIgnored var changed: () -> Void = {}
+    /// A message from something somebody made is here.
+    @ObservationIgnored var came: ([(info: [AnyHashable: Any], came: Date)]) -> Void = { _ in }
     /// Whether the screen shows what an alert is about.
     @ObservationIgnored var shows: (String) -> Bool = { _ in false }
 
@@ -83,11 +88,20 @@ final class Alerts: NSObject {
         self.token = token.map { String(format: "%02x", $0) }.joined()
     }
 
+    /// The alerts from things somebody made that iOS still shows.
+    func delivered() async -> [(info: [AnyHashable: Any], came: Date)] {
+        await UNUserNotificationCenter.current().deliveredNotifications()
+            .map { ($0.request.content.userInfo, $0.date) }.filter { ThingMessage($0.0) != nil }
+    }
+
     /// Takes away the alerts about something that is on the screen now.
-    func clear(_ refs: Set<String>) {
+    func clear(_ refs: Set<String> = [], thing: String? = nil) {
         Task {
             let center = UNUserNotificationCenter.current()
-            let old = await center.deliveredNotifications().filter { refs.contains($0.request.content.userInfo["ref"] as? String ?? "") }
+            let old = await center.deliveredNotifications().filter {
+                let info = $0.request.content.userInfo
+                return refs.contains(info["ref"] as? String ?? "") || (thing != nil && info["thing"] as? String == thing)
+            }
             center.removeDeliveredNotifications(withIdentifiers: old.map(\.request.identifier))
         }
     }
@@ -98,10 +112,12 @@ extension Alerts: @preconcurrency UNUserNotificationCenterDelegate {
     func userNotificationCenter(
         _: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        came([(notification.request.content.userInfo, notification.date)])
         done(shows(notification.request.content.userInfo["ref"] as? String ?? "") ? [] : [.banner, .sound])
     }
 
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        came([(response.notification.request.content.userInfo, response.notification.date)])
         tapped = Destination(response.notification.request.content.userInfo)
         done()
     }
