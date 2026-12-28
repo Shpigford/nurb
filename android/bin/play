@@ -1,0 +1,158 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["google-auth>=2.40", "requests>=2.32"]
+# ///
+"""nurb on Google Play, through the Play Developer API.
+
+    android/bin/play status                       what is where, and what differs from this repo. Changes nothing
+    android/bin/play upload [--send]              the built bundle and android/Play/whats_new.txt, for the testers
+    android/bin/play listing [--send]             the texts and pictures of the store page, from android/Play
+    android/bin/play promote [--send]             the version testers have, for everybody
+
+Without --send the last three check everything with Google and then throw it away. The key is
+~/.google-play/nurb.json, or the file GOOGLE_PLAY_KEY names. It is never in the repo.
+"""
+import hashlib, os, pathlib, re, subprocess, sys, tomllib
+
+from google.auth.transport.requests import AuthorizedSession
+from google.oauth2 import service_account
+
+here = pathlib.Path(__file__).resolve().parents[1]
+play = here / "Play"
+PACKAGE, TESTERS, EVERYBODY = "app.nurb.android", "alpha", "production"
+API = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PACKAGE}"
+UPLOAD = API.replace("/androidpublisher/v3", "/upload/androidpublisher/v3")
+BUNDLE = here / "app/build/outputs/bundle/release/app-release.aab"
+PICTURES = {"phoneScreenshots": "[1-9]-*.jpg", "sevenInchScreenshots": "tablet/[1-9]-*.jpg", "tenInchScreenshots": "tablet/[1-9]-*.jpg", "featureGraphic": "feature.png"}
+LIMITS = {"title": 30, "shortDescription": 80, "fullDescription": 4000}
+
+
+def wanted():
+    """What this repo says: the version, its notes and the store page. Stops at anything Google would refuse."""
+    gradle = (here / "app/build.gradle.kts").read_text()
+    code, name = int(re.search(r"versionCode = (\d+)", gradle)[1]), re.search(r'versionName = "([^"]+)"', gradle)[1]
+    notes = (play / "whats_new.txt").read_text().strip()
+    said = tomllib.loads((play / "listing.toml").read_text())
+    text = {"title": said["title"], "shortDescription": said["short_description"], "fullDescription": said["full_description"].strip()}
+    if len(notes) > 500:
+        sys.exit(f"whats_new.txt has {len(notes)} characters, and Google takes 500")
+    for key, most in LIMITS.items():
+        if len(text[key]) > most:
+            sys.exit(f"{key} has {len(text[key])} characters, and Google takes {most}")
+    return code, name, notes, text
+
+
+def pictures(kind):
+    return sorted(play.glob(PICTURES[kind]))
+
+
+class Edit:
+    """Google's draft of a change. Leaving it without `send` throws it away."""
+
+    def __init__(self):
+        key = os.environ.get("GOOGLE_PLAY_KEY", os.path.expanduser("~/.google-play/nurb.json"))
+        self.http = AuthorizedSession(service_account.Credentials.from_service_account_file(key, scopes=["https://www.googleapis.com/auth/androidpublisher"]))
+
+    def ask(self, method, url, **more):
+        answer = self.http.request(method, url, timeout=300, **more)
+        if not answer.ok:
+            raise SystemExit(f"Google said no ({answer.status_code}): {answer.json().get('error', {}).get('message', '') if answer.content else ''}")
+        return answer.json() if answer.content else {}
+
+    def __enter__(self):
+        self.id = self.ask("POST", f"{API}/edits", json={})["id"]
+        self.sent = False
+        return self
+
+    def __exit__(self, *_):
+        if not self.sent:
+            self.http.delete(f"{API}/edits/{self.id}", timeout=60)
+
+    def at(self, path):
+        return f"{API}/edits/{self.id}/{path}"
+
+    def finish(self, send):
+        self.ask("POST", self.at("").rstrip("/") + ":validate")
+        if not send:
+            print("Google accepts this. Nothing was sent: add --send for that.")
+            return
+        # A release that is in review stays there. The default would call it back.
+        self.ask("POST", self.at("").rstrip("/") + ":commit", params={"changesInReviewBehavior": "ERROR_IF_IN_REVIEW"})
+        self.sent = True
+        print("Sent. Google reviews it before anybody gets it.")
+
+    def releases(self, track):
+        answer = self.http.get(f"{API}/tracks/{track}/releases", timeout=60)
+        return answer.json().get("releases", []) if answer.status_code == 200 else []
+
+
+def status(edit):
+    code, name, _, text = wanted()
+    print(f"In this repo: {name} ({code})")
+    for track, who in ((TESTERS, "Testers"), (EVERYBODY, "Everybody")):
+        found = [f"{r['releaseName']}, {r['releaseLifecycleState'].removeprefix('RELEASE_LIFECYCLE_STATE_').lower().replace('_', ' ')}" for r in edit.releases(track)]
+        print(f"{who}: {'; '.join(found) or 'nothing'}")
+    live = edit.ask("GET", edit.at("listings/en-US"))
+    differ = [key for key in text if (live.get(key) or "").strip() != text[key]]
+    for kind in PICTURES:
+        there = [i["sha256"] for i in edit.ask("GET", edit.at(f"listings/en-US/{kind}")).get("images", [])]
+        if there != [hashlib.sha256(p.read_bytes()).hexdigest() for p in pictures(kind)]:
+            differ.append(kind)
+    print("Store page: " + ("the same as android/Play" if not differ else "differs from android/Play in " + ", ".join(differ)))
+
+
+def upload(edit, send):
+    code, name, notes, _ = wanted()
+    if not BUNDLE.is_file():
+        sys.exit("There is no bundle. Build it with android/bin/release.")
+    manifest = subprocess.run(["unzip", "-p", BUNDLE, "base/manifest/AndroidManifest.xml"], capture_output=True, check=True).stdout
+    if b"app.nurb.android.fresh" in manifest:
+        sys.exit("This is the -Pfresh copy for trying. Run android/bin/release without it.")
+    if name.encode() not in manifest:
+        sys.exit(f"The bundle is not {name}. Run android/bin/release.")
+    known = [b["versionCode"] for b in edit.ask("GET", edit.at("bundles")).get("bundles", [])]
+    if code in known:
+        sys.exit(f"Google already has a version with code {code}. Raise versionCode in android/app/build.gradle.kts.")
+    got = edit.ask("POST", f"{UPLOAD}/edits/{edit.id}/bundles", params={"uploadType": "media"}, data=BUNDLE.read_bytes(), headers={"Content-Type": "application/octet-stream"})
+    if got["versionCode"] != code:
+        sys.exit(f"The bundle has code {got['versionCode']}, and this repo says {code}. Run android/bin/release.")
+    release = {"name": f"{name} ({code})", "versionCodes": [str(code)], "status": "completed", "releaseNotes": [{"language": "en-US", "text": notes}]}
+    edit.ask("PUT", edit.at(f"tracks/{TESTERS}"), json={"track": TESTERS, "releases": [release]})
+    print(f"{name} ({code}) for the testers")
+    edit.finish(send)
+
+
+def listing(edit, send):
+    *_, text = wanted()
+    edit.ask("PATCH", edit.at("listings/en-US"), json=text)
+    for kind in PICTURES:
+        found = pictures(kind)
+        if not found:
+            print(f"{kind}: none in android/Play, so Google's stay")
+            continue
+        edit.ask("DELETE", edit.at(f"listings/en-US/{kind}"))
+        for picture in found:
+            edit.ask("POST", f"{UPLOAD}/edits/{edit.id}/listings/en-US/{kind}", params={"uploadType": "media"}, data=picture.read_bytes(),
+                     headers={"Content-Type": "image/png" if picture.suffix == ".png" else "image/jpeg"})
+        print(f"{kind}: {len(found)}")
+    edit.finish(send)
+
+
+def promote(edit, send):
+    published = [r for r in edit.releases(TESTERS) if r["releaseLifecycleState"].endswith("_PUBLISHED")]
+    if not published:
+        sys.exit("Testers have no version that passed Google's review.")
+    track = edit.ask("GET", edit.at(f"tracks/{TESTERS}"))
+    release = next(r for r in track["releases"] if r["name"] == published[0]["releaseName"])
+    edit.ask("PUT", edit.at(f"tracks/{EVERYBODY}"), json={"track": EVERYBODY, "releases": [{k: release[k] for k in ("name", "versionCodes", "releaseNotes") if k in release} | {"status": "completed"}]})
+    print(f"{release['name']} for everybody")
+    edit.finish(send)
+
+
+if __name__ == "__main__":
+    what, more = (sys.argv + [""])[1], sys.argv[2:]
+    if what not in ("status", "upload", "listing", "promote") or more not in ([], ["--send"]) or (what == "status" and more):
+        sys.exit(__doc__)
+    with Edit() as edit:
+        status(edit) if what == "status" else globals()[what](edit, more == ["--send"])
