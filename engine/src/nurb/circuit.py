@@ -392,6 +392,7 @@ def check(record, names=_Wired):
     _powered(w, say)
     budget = _current(w, say)
     signals = _signals(w, record["programs"], say)
+    moving.named(w, signals, say)
     for d in record["programs"]:
         _on_board(w, d, budget, say)
     for one in record.get("rooms", ()):

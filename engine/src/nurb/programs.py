@@ -361,7 +361,7 @@ def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=
     runs on say it, and None while no design runs it on one: then there is nothing to hold it against. `board` is
     the kind of that board, as `runs` says it: boards differ in what their watchdog can do. `talks_to` are the addresses the
     design names, `tells` the sentences it has for a phone, `asks` its questions for private words, and `moves` whether anything in it moves or gets hot (circuit.net)."""
-    from . import board_book, board_drivers, going_online
+    from . import board_book, board_drivers, going_online, moving
     from .board_finding import called
 
     kind, absent = board_book.BOARDS.get(board, {}), board_book.lacks(board)
@@ -424,13 +424,14 @@ def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=
             say("fail", "lets_go", f"Line {line} of {one}.py lets go of a pin that was an output. On some {called(board)}s it can stay on then, and a motor with it. Set it to False and leave it an output.")
         own |= {
             n.attr for n in ast.walk(tree)
-            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "board" and re.fullmatch(r"(P|D|A|GP|IO)\d+", n.attr)
+            if not moving.is_piece(one, code[one]) and isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "board" and re.fullmatch(r"(P|D|A|GP|IO)\d+", n.attr)
         }
     for rule, plain in going_online.unsaid(trees, tells) if tells and trees and whole else ():
         say("warn", rule, plain)
     if signals is None:
         return found
     pins = {signal.upper(): pin for signal, pin in signals.items()}
+    used |= moving.check({one: code[one] for one in group(name, code)}, signals, say) if whole else set()
     # A button on the board itself has no wire, so nothing else can name it.
     for pin in sorted(own - {*kind.get("presses", ()), *kind.get("on_it", ())}):
         say("warn", "pin_in_code", f"The program names {pin} itself. Take it from wiring, so the wires and the program can't differ.")
