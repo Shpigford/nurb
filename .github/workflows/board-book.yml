@@ -31,7 +31,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      # Usually takes seconds, 21 at most. When GitHub's server goes silent or slow, git may wait for hours, so it gets three tries of a minute.
+      - id: checkout
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - id: checkout2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.checkout2.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
       - name: The sources
         run: |
           mkdir sources
@@ -41,6 +53,7 @@ jobs:
           git clone -q --depth 1 https://github.com/adafruit/uf2-samdx1 sources/uf2-samdx1
       - run: python3 scripts/gather_boards.py sources --fetch
       - uses: actions/upload-artifact@v4
+        timeout-minutes: 3
         with:
           name: boards
           path: engine/src/nurb/board_data/boards.json

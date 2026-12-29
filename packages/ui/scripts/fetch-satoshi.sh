@@ -18,7 +18,7 @@ fail() {
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-curl -fsSL "https://api.fontshare.com/v2/fonts/download/satoshi" -o "$tmp/satoshi.zip" || fail "download failed"
+curl -fsSL --max-time 30 --retry 3 --retry-all-errors "https://api.fontshare.com/v2/fonts/download/satoshi" -o "$tmp/satoshi.zip" || fail "download failed"
 unzip -q -j "$tmp/satoshi.zip" "*/Fonts/TTF/Satoshi-Variable.ttf" -d "$tmp" 2>/dev/null || fail "Satoshi-Variable.ttf not in the zip"
 mv "$tmp/Satoshi-Variable.ttf" "$out"
 echo "fonts: fetched Satoshi into packages/ui/fonts"

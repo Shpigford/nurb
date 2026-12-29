@@ -46,6 +46,36 @@ def test_nothing_waits_for_hours(workflow):
     assert "actions/checkout" not in text or "\n  GIT_HTTP_LOW_SPEED_TIME:" in text
 
 
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda w: w.stem)
+def test_nothing_that_only_loads_holds_a_release(workflow):
+    """A server of GitHub's or somebody else's goes silent or slow now and then. Every step that loads has a limit of its own."""
+    text = workflow.read_text("utf-8")
+    steps = re.split(r"\n      - ", text)[1:]
+    for step in steps:
+        if "uses: " in step:
+            assert "timeout-minutes: " in step, step
+        for line in step.splitlines():
+            if re.search(r"(run: |^ +)(npm ci|uv sync|cargo install|gh release download|sdkmanager)", line):
+                raise AssertionError(f"without .github/scripts/again.py: {line}")
+    checkouts = [step for step in steps if "uses: actions/checkout@" in step]
+    assert len(checkouts) in (0, 3), "a checkout has three tries, and the other jobs take them by their names"
+
+
+def test_a_command_that_hangs_or_fails_runs_again(tmp_path):
+    again, log = ROOT / ".github/scripts/again.py", tmp_path / "log"
+    program = f"import pathlib, sys, time; p = pathlib.Path({str(log)!r}); n = len(p.read_text()) if p.exists() else 0; p.write_text('x' * (n + 1)); "
+
+    def run(seconds, then):
+        log.unlink(missing_ok=True)
+        done = subprocess.run([sys.executable, again, str(seconds), sys.executable, "-c", program + then], capture_output=True, text=True, timeout=60)
+        return done.returncode, len(log.read_text())
+
+    assert run(30, "sys.exit(0)") == (0, 1)
+    assert run(30, "sys.exit(0 if n else 7)") == (0, 2)
+    assert run(30, "sys.exit(7)") == (7, 3)
+    assert run(3, "time.sleep(0 if n else 50)") == (0, 2)
+
+
 def test_quick_tests_follow_the_change():
     changed = "engine/src/nurb/typed.py\nengine/tests/test_gears.py\nengine/src/nurb/topics/electronics.md\nengine/src/nurb/gone.py\nREADME.md\n"
     picked = subprocess.run([sys.executable, ".github/scripts/quick_tests.py"], cwd=ROOT, input=changed, capture_output=True, text=True, check=True).stdout.split()
