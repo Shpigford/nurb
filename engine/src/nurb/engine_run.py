@@ -2406,12 +2406,19 @@ def _check_approved(request):
         conn.close()
 
 
-def warm():
+def warm(project_id=None):
     """Start importing the kernel as the viewer opens a stored part. Never run
-    part code or wait behind an active build just to show existing geometry."""
+    part code or wait behind an active build just to show existing geometry.
+    With `project_id`, a project that has no worker yet gets one to take even while the one in hand is another's."""
+    global _WORKER
     if not _WORKER_LOCK.acquire(blocking=False):
         return
     try:
+        here = getattr(_WORKER, "room", None) or getattr(_WORKER, "wanted", None)
+        room = project_id and str(_room(db.home() / "scratch" / project_id))
+        if room and here is not None and room not in (str(here), *_PARKED) and crew.memory()[1] >= crew.TIGHT:
+            _PARKED[str(here)], _USED[str(here)] = _WORKER, time.monotonic()
+            _WORKER = _EngineWorker()
         if _WORKER.process is None and not _busy(_WORKER):  # a busy one is about to start by itself
             _WORKER._start()
     except (OSError, RuntimeError) as exc:
