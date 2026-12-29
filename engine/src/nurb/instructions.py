@@ -1187,8 +1187,10 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         over = bool(on) and hung[0]["way"][2] > 0.7
         # What is built from boards is heavy before anything stands in it, and drywall alone doesn't hold that.
         studs = _studs(hung, far) if not over and hung[0].get("into") != "wall" and any(leaf.get("how") == "sheet" for leaf in leaves.values()) else ""
-        hold = f"Hold the {title} {where}" + ("" if over else ", level and as high as you want it,")
-        plan.append((None, f"{studs}{(holes := _holes_for(hung, hold, over))}{f'Then fasten it there with' if holes else f'{hold} and fasten it there with'} {_many(hung)}.{_apart_by(blocks, on)}", placed + _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
+        many = len(_loose(blocks))  # each is held and marked by itself
+        what, them = (f"each {_mid(next(b for b in blocks.values() if not b['thing']))}", "them") if many else (f"the {title}", "it")
+        hold = f"Hold {what} {where}" + ("" if over else ", level and as high as you want it,")
+        plan.append((None, f"{studs}{_apart_by(blocks)}{(holes := _holes_for(hung, hold, over, many))}{f'Then fasten {them} there with' if holes else f'{hold} and fasten it there with'} {_many(hung)}.", placed + _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
         standing = standing + _of(hung)
     if wired:
         chapters[len(plan)] = "Water and power" if any("submersible" in device["name"].lower() for device in wired.record["devices"].values()) else "Power"
@@ -1337,14 +1339,15 @@ def _along(far, blocks, ids, there):
     return out
 
 
-def _holes_for(screws, hold="Hold it against the wall", over=False):
+def _holes_for(screws, hold="Hold it against the wall", over=False, pieces=0):
     """What to do before screws go into a wall or into wood, once somebody has held the thing there: "Mark the 3 holes. Drill
-    them...", or nothing for a screw that doesn't say what it goes into. With `over` it goes up into something."""
+    them...", or nothing for a screw that doesn't say what it goes into. With `over` it goes up into something,
+    and with `pieces` the screws are for so many loose ones that are alike."""
     screws = [item for item in screws if "into" in item]
     if not screws:
         return ""
     many, first = len(screws), screws[0]
-    marks = f"{hold} and mark {f'the {many} holes' if many > 1 else 'the hole'}. "
+    marks = f"{hold} and mark {'its' if pieces else 'the'} {f'{many // (pieces or 1)} holes' if many > (pieces or 1) else 'hole'}. "
     if first["seat"] == "keyhole":
         apart = f"{_far(np.linalg.norm(screws[1]['mouth'] - first['mouth']))} apart and " if many == 2 else ""
         marks = f"Mark the {many} spots, {apart}level with each other. " if many > 1 else "Mark the spot. "
@@ -1364,14 +1367,24 @@ def _tab(strip):
     return off / max(np.linalg.norm(off), 1e-6)
 
 
-def _apart_by(blocks, on):
-    """How far apart two alike pieces go that nothing joins but what they are fastened to, or nothing."""
-    ones = [_span(b["meshes"]) for b in blocks.values()]
-    if not on or len(ones) != 2 or len({b["label"] for b in blocks.values()}) > 1 or _gap_between(*(b["meshes"] for b in blocks.values())) < TOUCH:
+def _loose(blocks):
+    """The alike pieces that nothing joins but what they are fastened to, from one end to the other, or nothing."""
+    ones = [b for b in blocks.values() if not b["thing"]]
+    if len(ones) < 2 or len({b["label"] for b in ones}) > 1 or any(_gap_between(a["meshes"], b["meshes"]) < TOUCH for a, b in itertools.combinations(ones, 2)):
+        return []
+    middle = np.array([np.mean(_span(b["meshes"]), axis=0) for b in ones])
+    along = middle[np.argmax(np.linalg.norm(middle - middle[0], axis=1))] - middle[0]
+    return [middle[k] for k in np.argsort(middle @ along)]
+
+
+def _apart_by(blocks):
+    """How far apart they go, before somebody marks the first hole."""
+    at = _loose(blocks)
+    off = [float(np.linalg.norm(b - a)) for a, b in itertools.pairwise(at)]
+    if not off or max(off) - min(off) > 1:
         return ""
-    off = float(np.linalg.norm(np.mean(ones[1], axis=0) - np.mean(ones[0], axis=0)))
-    said = _several(next(iter(blocks.values())), 2)
-    return f" {said[0].upper()}{said[1:]} go {off:.0f} mm ({off / 25.4:.1f} in) apart, from middle to middle."
+    said = _several(next(b for b in blocks.values() if not b["thing"]), len(at))
+    return f"{said[0].upper()}{said[1:]} go {_far(off[0])} apart, from middle to middle. "
 
 
 def _try_it(title, leaves):
