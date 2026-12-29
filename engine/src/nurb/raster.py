@@ -58,8 +58,15 @@ FRONT = (0xF0, 0x42, 0x1F)
 SIDE = (0xC4, 0x2D, 0x12)
 UNDER = (0x9E, 0x24, 0x10)
 EDGE = (0xA3, 0x24, 0x09)
-# What is cut or bought has its own color, so its edges are a darker shade of that, not the print's red.
-EDGE_SHADE = 0.55
+# Everything in a color of its own has edges in a darker shade of it, and what is nearly black in a lighter one, this far towards white.
+EDGE_SHADE = 0.5
+EDGE_LIFT = 0.27
+TEXT_EDGE = (0x8B, 0x95, 0xA6)
+# Where lines crowd they fade towards the face under them, so a grille reads as a grille: from this share of a spot being
+# lines to that one, down to CROWDED_LEAST of the line.
+CROWDED = (0.30, 0.62)
+CROWDED_LEAST = 0.3
+CROWD_CELL, CROWD_REACH = 4, 3  # the spot: cells of so many supersampled pixels, and how many of them to each side
 # Text in its own color, the second filament: the same five tones, light, so letters
 # read against the part the way white on orange prints.
 TEXT_TONES = ((0xE4, 0xE6, 0xEA), (0xC9, 0xCC, 0xD3), (0xFA, 0xFA, 0xFB), (0xEE, 0xEF, 0xF2), (0xA9, 0xAE, 0xB8))
@@ -377,8 +384,7 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
         painted = face_px >= 0
         depth_px, painted = _cap(color, pts, depth, faces, visible, depth_px, painted, cap_normal)
     stroke_width = max(1, int(round(1.2 * ss)))
-    for edges, stroke in strokes:
-        color[_stroke_mask(pts, depth, edges, depth_px, stroke_width, scale)] = (*stroke, 255)
+    _draw_lines(color, _stroke_lines(pts, depth, *strokes[:2], depth_px, stroke_width, scale), strokes[2], depth_px)
     _lay(color, sheets, project, view, depth_px, scale)
     for clear, tint in glass:
         color = _ghost_over(color, clear, project, view, depth_px, stroke_width, scale, tuple(tint * EDGE_SHADE), tint)
@@ -448,7 +454,7 @@ def _coarsened(mesh, cell):
     faces = cluster[np.asarray(mesh.faces)]
     keep = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 2] != faces[:, 0])
     out = trimesh.Trimesh(merged, faces[keep], process=False)
-    for key in ("paint", "sculpted", "cut"):
+    for key in ("paint", "sculpted"):
         per_face = mesh.metadata.get(key)
         if per_face is not None and len(per_face) == len(mesh.faces):
             out.metadata[key] = per_face[keep]
@@ -685,12 +691,65 @@ def _rasterize_batch(pts, depth, faces, fis, x0, y0, x1, y1, size, zbuf, fbuf):
     fflat[pixel[wins]] = face[wins]
 
 
+def _draw_lines(color, lines, tones, depth_px):
+    """The strokes in their colors, quieter where many of them crowd. What borders the page stays as it is.
+
+    How crowded a spot is gets counted in cells and not in pixels: this is drawn for every build, and a fade needs no more."""
+    h, w = lines.shape
+    at = np.flatnonzero(lines >= 0)
+    if not len(at):
+        return
+    y, x = np.divmod(at, w)
+    cell = CROWD_CELL
+    down, across = -(-h // cell), -(-w // cell)
+    spot = (y // cell) * across + x // cell
+    solid = depth_px > -np.inf
+    lined = _around(np.bincount(spot, minlength=down * across).reshape(down, across) / cell**2)
+    filled = _around(solid[cell // 2 :: cell, cell // 2 :: cell], (down, across))
+    calm, busy = CROWDED
+    much = (1 - (1 - CROWDED_LEAST) * np.clip((lined / np.maximum(filled, 0.15) - calm) / (busy - calm), 0, 1)).reshape(-1)[spot]
+    stroke = np.array(tones, dtype=np.uint8)[lines.reshape(-1)[at]]
+    flat = color.reshape(-1, 4)
+    faint = np.flatnonzero(much < 1)
+    # Beside the page, and not beside a small hole that the page shows through.
+    faint = faint[(filled.reshape(-1)[spot[faint]] > 0.75) | _inside(solid, y[faint], x[faint])]
+    pixel, share = at[faint], much[faint][:, None]
+    stroke[faint] = np.rint(flat[pixel, :3] * (1 - share) + stroke[faint] * share)
+    flat[at, :3] = stroke
+    flat[at, 3] = 255
+
+
+def _inside(solid, y, x, reach=3):
+    """Which of these pixels have the part all round them."""
+    h, w = solid.shape
+    out = solid[y, x]
+    for dy in (-reach, 0, reach):
+        for dx in (-reach, 0, reach):
+            out = out & solid[np.clip(y + dy, 0, h - 1), np.clip(x + dx, 0, w - 1)]
+    return out
+
+
+def _around(cells, shape=None):
+    """The mean of each cell's surroundings, CROWD_REACH to each side. Outside the picture is nothing."""
+    size, n = shape or cells.shape, 2 * CROWD_REACH + 1
+    total = np.zeros((size[0] + n, size[1] + n))
+    total[CROWD_REACH + 1 : CROWD_REACH + 1 + cells.shape[0], CROWD_REACH + 1 : CROWD_REACH + 1 + cells.shape[1]] = cells
+    total = total.cumsum(axis=0).cumsum(axis=1)
+    return (total[n:, n:] - total[:-n, n:] - total[n:, :-n] + total[:-n, :-n]) / n**2
+
+
 def _stroke_mask(pts, depth, edges, zbuf, width, scale):
     """Boolean (h, w) of the edge stroke: crease and silhouette samples the z-buffer has in front."""
+    return _stroke_lines(pts, depth, edges, np.zeros(len(edges), dtype=np.int16), zbuf, width, scale) >= 0
+
+
+def _stroke_lines(pts, depth, edges, kind, zbuf, width, scale):
+    """(h, w) of the `kind` each stroked pixel has, the highest where some meet, and -1 beside the strokes. All kinds at once,
+    because a picture of many things has dozens."""
     h, w = zbuf.shape
-    mask = np.zeros((h, w), dtype=bool)
+    lines = np.full((h, w), -1, dtype=np.int16)
     if not len(edges):
-        return mask
+        return lines
     slack = 3.0 / scale
     a, b = edges[:, 0], edges[:, 1]
     pa, pb = pts[a], pts[b]
@@ -705,14 +764,19 @@ def _stroke_mask(pts, depth, edges, zbuf, width, scale):
     iy = np.clip((pa[edge, 1] + (pb[edge, 1] - pa[edge, 1]) * t).astype(np.int64), 0, h - 1)
     z = depth[a][edge] + (depth[b][edge] - depth[a][edge]) * t
     keep = z >= zbuf[iy, ix] - slack
-    xs, ys = ix[keep], iy[keep]
+    pixel, on = iy[keep] * w + ix[keep], kind[edge[keep]]
+    flat = lines.reshape(-1)
+    for one in np.unique(on):  # upwards, so the highest stays
+        flat[pixel[on == one]] = one
+    thin = lines.copy()
     r = int(np.ceil(width / 2))
     for dx in range(-r, r + 1):
         for dy in range(-r, r + 1):
-            if dx * dx + dy * dy > (width / 2) ** 2 + 0.25:
+            if dx * dx + dy * dy > (width / 2) ** 2 + 0.25 or not (dx or dy):
                 continue
-            mask[np.clip(ys + dy, 0, h - 1), np.clip(xs + dx, 0, w - 1)] = True
-    return mask
+            to = lines[max(dy, 0) : h + min(dy, 0), max(dx, 0) : w + min(dx, 0)]
+            np.maximum(to, thin[max(-dy, 0) : h + min(-dy, 0), max(-dx, 0) : w + min(-dx, 0)], out=to)
+    return lines
 
 
 class Shot:
@@ -777,7 +841,7 @@ def _split(glb_bytes, scene=False):
     design gives is drawn like the part (or only what `scene` says yes to, by its name), and what it calls clear is in the part's `glass` as [(mesh, color)]."""
     import trimesh
 
-    parts, context, paint, sculpted, cut, glass, sheets, around = [], [], [], [], [], [], [], []
+    parts, context, paint, sculpted, glass, sheets, around = [], [], [], [], [], [], []
     loaded = None if isinstance(glb_bytes, Shot) else trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
     if loaded is None:
         for name, mesh in glb_bytes.meshes:
@@ -790,7 +854,6 @@ def _split(glb_bytes, scene=False):
             parts.append(trimesh.Trimesh(np.asarray(mesh.vertices, dtype=np.float32), mesh.faces, process=False))
             paint.append(np.tile(_paint_of(name), (len(mesh.faces), 1)))
             sculpted.append(np.full(len(mesh.faces), bool(mesh.metadata.get("sculpted"))))
-            cut.append(_not_printed(mesh))
     elif isinstance(loaded, trimesh.Scene):
         for node in loaded.graph.nodes_geometry:
             transform, geom_name = loaded.graph[node]
@@ -809,7 +872,6 @@ def _split(glb_bytes, scene=False):
                 paint.append(np.tile(_hex(look["color"]), (len(geom.faces), 1)))
                 around.append((sum(len(p.faces) for p in parts[:-1]), len(geom.faces)))
                 sculpted.append(np.zeros(len(geom.faces), dtype=bool))
-                cut.append(np.ones(len(geom.faces), dtype=bool))
                 continue
             if geom_name.split("@")[0] == "context":
                 context.append(geom.copy().apply_transform(transform))
@@ -817,7 +879,6 @@ def _split(glb_bytes, scene=False):
             parts.append(geom.copy().apply_transform(transform))
             paint.append(np.tile(_paint_of(geom_name), (len(geom.faces), 1)))
             sculpted.append(np.full(len(geom.faces), bool(geom.metadata.get("sculpted"))))
-            cut.append(_not_printed(geom))
     elif isinstance(loaded, trimesh.Trimesh):
         parts.append(loaded)
     if not parts and glass:
@@ -837,8 +898,6 @@ def _split(glb_bytes, scene=False):
         mesh.metadata["paint"] = np.concatenate(paint)
     if any(s.any() for s in sculpted):
         mesh.metadata["sculpted"] = np.concatenate(sculpted)
-    if any(c.any() for c in cut):
-        mesh.metadata["cut"] = np.concatenate(cut)
     if ghost is not None:
         ghost.merge_vertices()
     for clear, _ in glass:
@@ -852,14 +911,6 @@ def _split(glb_bytes, scene=False):
     if sheets:
         mesh.metadata["sheets"] = sheets
     return mesh, ghost
-
-
-def _not_printed(mesh):
-    """Which triangles of a node belong to a piece that is cut, ordered or bought: `how` in what the build wrote on it."""
-    rows = mesh.metadata.get("placed") or [{"faces": len(mesh.faces), "how": mesh.metadata.get("how")}]
-    # "loose" is a piece nobody said anything about, which may well be a print.
-    out = np.repeat([row.get("how") not in (None, "loose") for row in rows], [row["faces"] for row in rows])
-    return out if len(out) == len(mesh.faces) else np.zeros(len(mesh.faces), dtype=bool)
 
 
 def _spent(*meshes):
@@ -938,26 +989,30 @@ def _lifted(paint, page):
     return out
 
 
+def _line_of(tone, page):
+    """The color of the edges of a piece in this paint."""
+    if tone[0] == OWN:
+        return EDGE
+    if tone[0] == TEXT:
+        return TEXT_EDGE
+    dark = (int(max(tone)) + int(min(tone))) / 510 < 0.2  # as the 3D view decides it, see `nearBlack` in scene.ts
+    return _seen_on(page, tone, tuple(int(v) for v in (tone + (255 - tone) * EDGE_LIFT if dark else tone * EDGE_SHADE)))
+
+
 def _strokes(mesh, visible, paint, page=None):
-    """[(edges, color)] to stroke, the print's last: red for a print, and for each other piece a darker shade of its own."""
-    cut = mesh.metadata.get("cut")
-    if page is not None and paint is not None and cut is None:
-        cut = np.zeros(len(mesh.faces), dtype=bool)  # all of it is printed
-    if paint is None or cut is None or len(cut) != len(mesh.faces):
-        return [(_stroked_edges(mesh, visible), EDGE)]
+    """(edges, the line each is drawn in, the lines' colors): each piece's in its own, and the darkest line last, which wins
+    where two pieces meet. A lighter one would put a halo round a black panel in a white case."""
+    if paint is None:
+        edges = _stroked_edges(mesh, visible)
+        return edges, np.zeros(len(edges), dtype=np.int16), [EDGE]
     edges, owner = _edges_and_faces(mesh, visible)
-    ours = cut[owner] & (paint[owner, 0] >= 0)
-    out = []
-    for tone in np.unique(paint[owner[ours]], axis=0):
-        same = ours & (paint[owner] == tone).all(axis=1)
-        out.append((np.unique(edges[same], axis=0), _seen_on(page, tone, tuple(int(v) for v in tone * EDGE_SHADE))))
-    if page is not None:  # a print in the page's color, like a black case
-        for tone in np.unique(paint[owner[~ours & (paint[owner, 0] >= 0)]], axis=0):
-            if (line := _seen_on(page, tone, EDGE)) != EDGE:
-                same = ~ours & (paint[owner] == tone).all(axis=1)
-                out.append((np.unique(edges[same], axis=0), line))
-                ours |= same
-    return [*out, (np.unique(edges[~ours], axis=0), EDGE)]
+    tones, kind = np.unique((paint[owner].astype(np.int64) + 2) @ (1 << 18, 1 << 9, 1), return_inverse=True)
+    rows = [np.array([tone >> 18, tone >> 9 & 511, tone & 511]) - 2 for tone in tones]
+    lines = [_line_of(row, page) for row in rows]
+    order = sorted(range(len(lines)), key=lambda i: -_light(lines[i]))
+    place = np.empty(len(order), dtype=np.int16)
+    place[order] = np.arange(len(order))
+    return edges, place[kind.reshape(-1)], [lines[i] for i in order]
 
 
 def _stroked_edges(mesh, visible):
