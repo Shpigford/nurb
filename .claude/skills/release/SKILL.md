@@ -37,20 +37,11 @@ Versions are PEP 440 in `engine/pyproject.toml` and SemVer everywhere else: `1.0
 
 ## Step 2: The release PR
 
-Three shipped versions and the two exact workspace pins move together; tests enforce the whole set:
-
 ```bash
-cd engine && uv version X.Y.Z
+python3 scripts/release_version.py X.Y.Z
 ```
 
-then, using the SemVer spelling:
-
-- `version` in `desktop/src-tauri/tauri.conf.json`
-- `version` in `packages/ui/package.json`
-- `@nurb/ui` in `desktop/package.json`
-- `@nurb/ui` in `packages/workbench/package.json`
-
-Run `npm install --package-lock-only` at the repository root after those edits, so `package-lock.json` records the new package version and both pins. A stale exact pin makes a clean `npm ci` look for the unpublished package on npm instead of linking the workspace.
+It writes the version into the engine, the app and `packages/ui`, moves both exact `@nurb/ui` pins, and brings `engine/uv.lock` and `package-lock.json` along: seven files. Tests hold them together, because a stale pin makes a clean `npm ci` look for the unpublished package on npm.
 
 Then write the changelog on a second branch from main and open it as a draft PR: run /changelog for the pending version, and commit the entry there, not in the release PR. Pre-merge there is no tag yet, so it draws from the PRs merged since the last tag, dated today. Start its commit messages with `[CF-Pages-Skip]`, and leave that out of the merge commit, because the site has to update then. It merges in Step 4.
 
@@ -77,20 +68,15 @@ It can take more than an hour, most of it waiting in Apple's notarization queue,
 
 ## Step 4: Verify, then report
 
-Six probes. The five downloads must return a redirect, and the feed must say X.Y.Z:
-
 ```bash
-curl -sI https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg | head -1
-curl -sI https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg | head -1
-curl -sI https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe | head -1
-curl -sI https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage | head -1
-curl -sI https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-amd64.deb | head -1
-curl -sL https://github.com/Shpigford/nurb/releases/download/desktop-latest/latest.json | python3 -c "import json,sys; print(json.load(sys.stdin)['version'])"
+python3 scripts/release_version.py --probe X.Y.Z
 ```
+
+It asks for the five downloads behind the site's links, the update feed and the changelog. All but the changelog have to say "live" now.
 
 Then check the pin for Windows' signed files. In the release commit's `windows` run, the "Assemble the portable CAD runtime" step says how many files it had to sign. If that is not 0, run `node desktop/scripts/signed-runtime.mjs pin X.Y.Z` and open a small PR with the changed JSON file, so the next release ships the same signed files. `desktop/WINDOWS.md` says why.
 
-Once the script said "Done" and all six probes pass, mark the changelog PR ready and merge it, then merge the website changes for the release. Check that the entry is live on nurb.app/changelog.
+Once the script said "Done" and those six are live, mark the changelog PR ready and merge it, then merge the website changes for the release. Then probe again: the changelog has to be live too.
 
 Report with the release URL and what is now true: desktop users see the one-click update at next launch, new downloads from the site carry the new version, and the site's changelog names what changed. If any probe disagrees, say which channel is not live yet instead of calling the release done.
 
