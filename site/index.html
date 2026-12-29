@@ -40,6 +40,9 @@
   .scene h1 { font-size: calc(72 * var(--u)); line-height: calc(74 * var(--u)); white-space: nowrap; }
   .scene .lead { width: calc(490 * var(--u)); min-width: 380px; padding-top: 26px; font-size: 20px; line-height: 30px; }
   .scene .big-btn { margin-top: 32px; }
+  .scene .too { padding-top: 16px; font-size: 17px; line-height: 25px; color: var(--ink); text-wrap: pretty; }
+  .scene .too a { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .scene .too a:hover { text-decoration-color: var(--accent); }
   .apart { position: absolute; left: calc(706 * var(--u)); top: calc(78 * var(--u)); width: calc(560 * var(--u)); aspect-ratio: 1340 / 1658; }
   .apart img, .apart canvas { display: block; width: 100%; height: 100%; }
   .lines { position: absolute; left: 0; top: 0; width: 100%; height: calc(828 * var(--u)); pointer-events: none; }
@@ -146,6 +149,24 @@
 
   /* ---- get it ---- */
   .stage-flat { background: var(--stage); }
+  /* Tiles like the ones on the page they lead to. */
+  .others { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 32px; list-style: none; }
+  .others li { position: relative; }
+  .others .pic { aspect-ratio: 4 / 3; border: 1px solid var(--panel-edge); background: var(--ground); overflow: hidden; }
+  .others .pic img { width: 74%; height: 76%; object-fit: contain; }
+  .others .photo { border: 0; }
+  .others .photo img { width: 100%; height: 100%; object-fit: cover; }
+  .others h3 { margin-top: 14px; overflow-wrap: anywhere; }
+  .others a::after { content: ""; position: absolute; inset: 0; }
+  .others li:hover .pic { border-color: var(--ink); }
+  .others li:hover a { text-decoration: underline; text-underline-offset: 4px; }
+  .others a:focus-visible { outline: 0; }
+  .others li:has(a:focus-visible) .pic { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .others p { font-size: 15px; line-height: 22px; color: var(--muted); overflow-wrap: anywhere; }
+  #others h2 { text-wrap: balance; }
+  #others .btn { align-self: flex-start; }
+  /* On its own ground, so what follows starts a little lower than after a white section. */
+  #others:not([hidden]) + .sec.on { padding-top: 120px; }
   .sec.start h2 { font-size: 72px; line-height: 76px; letter-spacing: -.035em; }
   .start .lead { padding-top: 14px; }
   .platforms { list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 40px; padding-top: 28px; border-top: 1px solid var(--panel-edge); }
@@ -260,6 +281,12 @@
     .sec.start h2 { font-size: 60px; line-height: 64px; }
   }
   @media (max-width: 900px) {
+    .others { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 16px; }
+    .others h3 { margin-top: 10px; font-size: 16px; line-height: 22px; }
+    .others p { font-size: 14px; line-height: 20px; }
+    /* Three stay side by side, and stand below each other on a phone, so there's never a place left over. */
+    .others:not(:has(li:nth-child(4))) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #others:not([hidden]) + .sec.on { padding-top: 72px; }
     .doing { grid-template: none / minmax(0, 1fr); gap: 16px; } .doing figure { min-height: 0; padding: 20px; } .doing .basil { grid-row: auto; }
     .app { display: none; }
     .yours { display: grid; gap: 12px; }
@@ -288,6 +315,7 @@
   }
   @media (max-width: 700px) { .cards { grid-template-columns: minmax(0, 1fr); gap: 36px; } #tools h2 { max-width: 260px; } }
   @media (max-width: 600px) {
+    .others:not(:has(li:nth-child(4))) { grid-template-columns: minmax(0, 1fr); }
     .steps { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 0; border-top: 0; }
     .steps li { flex-direction: row; align-items: center; gap: 16px; }
     .steps li > div { flex: none; width: 120px; height: 120px; }
@@ -333,6 +361,7 @@
       <p class="also on-desk on-win">Also for <a href="#start">Mac</a> and <a href="/linux">Linux</a>.</p>
       <p class="also on-desk on-linux">Also for <a href="#start">Mac</a> and <a href="/windows">Windows</a>.</p>
       <p class="also on-hand"><span>For <a href="#start">Mac</a>, <a href="/windows">Windows</a> and <a href="/linux">Linux</a>. Your <a href="/ios">iPhone</a> can connect to it.</span></p>
+      <p class="too">You can also <a href="/projects">make what others have designed</a>, and share your own.</p>
     </div>
     <div class="apart" id="lamp">
       <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-apart-dark.webp"><img src="pictures/lamp-apart.webp" width="1340" height="1658" fetchpriority="high" alt="A desk lamp pulled apart: birch arms and a round birch base, an orange cone for a shade, black knobs and bolts, and a steel disc"></picture>
@@ -424,6 +453,17 @@
   </ol>
 </section>
 
+<section class="stage-flat" id="others" hidden>
+  <div class="wrap sec">
+    <div class="head">
+      <h2>Make something others have designed.</h2>
+      <p class="lead">People share what they designed in nurb, and the plans to make it. Build it as it is, or open it in nurb and change it. It’s free, and you don’t need an account.</p>
+    </div>
+    <ul class="others"></ul>
+    <a class="btn ink big-btn" href="/projects">Find something to make</a>
+  </div>
+</section>
+
 <section class="wrap sec on does" id="electronics">
   <div class="head">
     <h2>nurb designs electronics too.</h2>
@@ -461,7 +501,7 @@
   </div>
   <div>
     <h2>Your designs stay on your computer.</h2>
-    <p>nurb saves them there, and you don’t need a nurb account. The AI you picked sees what you write and the design you’re working on.</p>
+    <p>nurb saves them there, and you don’t need a nurb account. Nothing is public until you publish it. The AI you picked sees what you write and the design you’re working on.</p>
     <p>You can save every design as a file for other programs and machines: PDF, SVG, DXF, 3MF, STL or STEP.</p>
   </div>
 </section>
@@ -526,6 +566,10 @@
 </footer>
 
 <script type="module">
+  // Other people's projects, once the page itself is there.
+  const others = () => import('/others.js').then(({ fill }) => fill(document.getElementById('others'))).catch(() => {});
+  if (document.readyState === 'complete') others(); else addEventListener('load', others);
+
   // The two drawings that move wait until the page is done and they come into view. Without them,
   // with reduced motion or to save data, the pictures stay as they are and nothing is missing.
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData) {
