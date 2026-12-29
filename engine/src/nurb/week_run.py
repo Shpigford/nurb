@@ -48,6 +48,30 @@ WARMS = (1.3, 4.125)  # the days on which somebody leaves the door of the freeze
 THINKS = 0.02, 2e-5  # seconds of the computer's time a program may use while a motor runs, and more for each thing it does
 
 
+def _fine():
+    """A clock of the seconds that this thread computed, and never of those it waited. Windows counts Python's own in steps of
+    16 ms, two of which are over THINKS already, so there it is the thread's processor cycles, by how many go into a second."""
+    if sys.platform != "win32":
+        return time.thread_time
+    kernel, count = ctypes.WinDLL("kernel32"), ctypes.c_uint64()
+    kernel.GetCurrentThread.restype = ctypes.c_void_p
+    ask, me, there = kernel.QueryThreadCycleTime, ctypes.c_void_p(kernel.GetCurrentThread()), ctypes.byref(count)
+
+    def cycles():
+        if not ask(me, there):
+            raise OSError("Windows doesn't say how long this thread computed")
+        return count.value
+
+    def pace():
+        began, at = cycles(), time.perf_counter()
+        while (long := time.perf_counter() - at) < 0.002:
+            pass
+        return (cycles() - began) / long
+
+    fast = max(pace() for _ in range(5))  # another program can only take from it
+    return lambda: cycles() / fast
+
+
 class _End(BaseException):
     """What the program can't catch for good: once it is there, everything it touches raises it again."""
 
@@ -154,6 +178,7 @@ class World:
         self.end = job["days"] * DAY
         self.nvm = bytearray(b"\xff" * PAGE * job["pages"])
         self.invalid, self.hung = "", False
+        self.thought = _fine()
         self.motors = {name: {"on": False, "since": 0.0, "runs": [], "ml": ml, "by": set(), "used": (0.0, 0)} for name, ml in job["motors"].items()}
         self.taken = set()  # pins somebody holds
         self.soil, self.glass, self.at = 0.30, LEFT if job["case"] in ("empty", "refilled") else 300.0, 0.0
@@ -274,10 +299,10 @@ class World:
             if self.cut_when_running is not None:
                 soon, self.cut_when_running = self.cut_when_running, None
                 self.cut_in(soon)
-            motor["used"] = time.thread_time(), self.ops
+            motor["used"] = self.thought(), self.ops
         else:
             motor["runs"].append((motor["since"], self.t - motor["since"]))
-            thought, did = time.thread_time() - motor["used"][0], self.ops - motor["used"][1]
+            thought, did = self.thought() - motor["used"][0], self.ops - motor["used"][1]
             if thought > THINKS[0] + did * THINKS[1] and not self.hung:
                 self.invalid = self.invalid or "calculates while a motor runs, and nurb can't say how long that takes on the board"
             if len(motor["runs"]) > MOST_RUNS:
