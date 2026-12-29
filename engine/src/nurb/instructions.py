@@ -1158,7 +1158,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         if mine:
             one = len(mine) == 1
             text = words.format(what=_many(mine), whole=title, lip=f"{mine[0].get('lip', 2) + 0.5:g}", they="it" if one else "they", them="it" if one else "them", s="" if one else "s",
-                                 holes=_holes_for(mine), it="the plugs" if mine[0].get("into") == "wall" and not one else "the plug" if mine[0].get("into") == "wall" else "the wood" if mine[0].get("into") == "wood" else "the wall",
+                                 holes=_holes_for(mine), it="the wall" if "into" not in mine[0] else "the wood" if mine[0]["into"] == "wood" else "the plug" if one else "the plugs",
                                  # Side by side the tabs all hang down. Strips that lie across have theirs at both ends.
                                  tabs=f" with the pull tab{'' if one else 's'} at the bottom" if kind == "strip" and all(_tab(item) @ _tab(mine[0]) > 0.9 for item in mine) else "")
             plan.append((None, text, _labelled(_hardware_views(standing, mine, leaves, _size(standing), eyes), eyes[0]), _boxed(mine), _names(mine)))
@@ -1272,12 +1272,14 @@ def _flowing(picture_, wired, leaves):
 def _holes_for(screws, hold="Hold it against the wall"):
     """What to do before screws go into a wall or into wood, once somebody has held the thing there: "Mark the 3 holes. Drill
     them...", or nothing for a screw that doesn't say what it goes into."""
-    screws = [item for item in screws if item.get("into")]
+    screws = [item for item in screws if "into" in item]
     if not screws:
         return ""
     many, first = len(screws), screws[0]
     marks = f"Mark {f'the {many} spots' if many > 1 else 'the spot'}, level with each other. " if first["seat"] == "keyhole" and many > 1 else "Mark the spot. " if first["seat"] == "keyhole" else f"{hold} and mark {f'the {many} holes' if many > 1 else 'the hole'}. "
-    if first["into"] == "wall":
+    if first["into"] is None and first["way"][2] > 0.7:  # a cabinet, a desk or a ceiling, and the design doesn't say which
+        return f"{marks}In wood, drill {'each one' if many > 1 else 'it'} with a {PILOTS[int(first['name'][1:].split(' ')[0])]} bit, and take shorter screws if these would come through. In drywall or concrete, push a plug in first, the way its package says. "
+    if first["into"] != "wood":
         return f"{marks}Drill {'each one' if many > 1 else 'it'} as wide and as deep as the package of the plugs says, and push a plug in. "
     deep = first["length"] - (first["lip"] + 0.5 if first["seat"] == "keyhole" else first["depth"])
     return f"{marks}Drill {'each one' if many > 1 else 'it'} with a {PILOTS[int(first['name'][1:].split(' ')[0])]} bit, less than {deep:.0f} mm deep. "

@@ -69,6 +69,7 @@ def wall_screw_name(size, length):
 def _long(through, into, length):
     """How long the screw is that goes `through` mm of the part and what stands in front of the wall, then into it: the one
     somebody asked for, or the shortest a shop has that holds."""
+    into = into or "wall"
     if into not in INTO:
         raise ValueError(f'into is "wall" or "wood", not {into!r}')
     if length is None:
@@ -80,7 +81,7 @@ def _long(through, into, length):
 
 def plugs(placed):
     """[the row for the list] of the wall plugs that the screws in `placed` take, one for each size. In wood they take none."""
-    sizes = [spec["size"] for spec, _ in placed if spec["kind"] == "wall_screw" and spec["into"] == "wall"]
+    sizes = [spec["size"] for spec, _ in placed if spec["kind"] == "wall_screw" and spec["into"] != "wood"]
     return [{"kind": "wall_plug", "size": size, "name": f"Wall plug for a {size} ({WALL_SCREWS[size]['mm']} mm) screw", "count": sizes.count(size),
              "note": "For drywall, brick or concrete: buy the kind for your wall. Its package says which drill bit. Where the screw meets solid wood you need none."} for size in dict.fromkeys(sizes)]
 
@@ -95,7 +96,7 @@ def _place(at):
     return at if isinstance(at, Location) else Pos(*at)
 
 
-def keyhole(at, screw="#8", lip=2.0, head=None, into="wall", length=None):
+def keyhole(at, screw="#8", lip=2.0, head=None, into=None, length=None):
     """Cut a keyhole the part hangs on a screw by, and record the screw.
 
     `at` is the keyhole's round entry on the back face, the face against the wall, and
@@ -130,7 +131,7 @@ def keyhole(at, screw="#8", lip=2.0, head=None, into="wall", length=None):
     return at * (entry + neck + run)
 
 
-def wall_screw_hole(at, screw="#8", depth=10.0, into="wall", length=None):
+def wall_screw_hole(at, screw="#8", depth=10.0, into=None, length=None):
     """Cut a countersunk hole for a wall screw, and record the screw.
 
     The mounting tab's version of fasten(kind="countersink"), for the wood screw that
@@ -138,8 +139,8 @@ def wall_screw_hole(at, screw="#8", depth=10.0, into="wall", length=None):
     in, and which way the hole runs, `Pos(x, y, top) * Rot(180, 0, 0)` for a top face.
     `depth` reaches through the tab. A hole that runs sideways past 16mm gets a low roof.
 
-    `into` is what the screw holds in. "wall" puts a wall plug for each screw on the list and
-    into the steps. Say "wood" for a wooden wall, a stud, a desk or a cabinet, which take none.
+    `into` is what the screw holds in. "wall", which it is without a word, puts a wall plug for
+    each screw on the list and into the steps. Say "wood" for a wooden wall, a stud, a desk or a cabinet, which take none.
     nurb picks a length that shops have. Give `length` in mm where it may not come through,
     like 20 for a 10mm tab under a cabinet bottom of 18mm.
     """
@@ -159,7 +160,7 @@ def wall_screw_hole(at, screw="#8", depth=10.0, into="wall", length=None):
     return at * cutter
 
 
-def french_cleat(length, side="part", depth=8.0, height=None, screws=2, screw="#8", into="wall"):
+def french_cleat(length, side="part", depth=8.0, height=None, screws=2, screw="#8", into=None):
     """One half of a French cleat, the 45 degree pair a heavy part hangs on.
 
     The wall side screws to the wall with its bevel facing up and in; the part side is

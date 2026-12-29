@@ -1,5 +1,6 @@
 """Wall mounts: keyholes, wall screw holes, French cleats and adhesive strips, with their rules."""
 
+import numpy as np
 import pathlib
 
 from build123d import Align, Box, Pos, Rot, Vector
@@ -159,3 +160,15 @@ def test_a_screw_left_behind_by_its_moved_hole_is_said():
     assert run(recorded(lambda: plate() - [wall_screw_hole(at) for at in spots]), only=["hole_moved"]) == []
     off = recorded(lambda: plate() - Pos(0, 20, 0) * wall_screw_hole(Pos(90, 0, 8) * Rot(180, 0, 0)))
     assert [f.rule for f in run(off, only=["hole_moved"])] == ["hole_moved"]
+
+
+def test_a_cabinet_gets_no_plugs_by_a_guess():
+    """Four screws up into a wooden cabinet were told to take wall plugs, by a design that never said what they go into."""
+    from nurb import instructions
+
+    screw = {"kind": "wall_screw", "seat": "countersink", "name": "#8 × 1-1/2 in (4 × 40 mm) wall screw", "length": 40.0, "depth": 10.0, "into": None}
+    up, across = ({**screw, "way": np.array(way)} for way in ([0.0, 0.0, 1.0], [0.0, 1.0, 0.0]))
+    said = instructions._holes_for([up, up])
+    assert "In wood, drill each one with a" in said and "In drywall or concrete, push a plug in first" in said
+    assert "push a plug in" in instructions._holes_for([across]) and "In wood" not in instructions._holes_for([across])
+    assert "plug" not in instructions._holes_for([{**up, "into": "wood"}])
