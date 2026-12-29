@@ -221,6 +221,12 @@ def test_a_page_without_one_of_its_lines_is_no_page():
         project_pages._verify(data, ["Screw 7", "Bolt 7"])
 
 
+def test_a_fraction_in_a_name_is_on_the_page_as_nurb_writes_it():
+    groups = [{"title": "Buy", "rows": [{"count": 58, "name": "#8 × 2½ in flat head wood screw", "note": "", "link": None, "shot": None}]}]
+    with pypdfium2.PdfDocument(project_pages.shopping_pdf(groups, "Bench")) as doc:
+        assert "2-1/2 in" in doc[0].get_textpage().get_text_range()
+
+
 def test_work_inside_of_work_leaves_the_outer_one_heard():
     said = []
     with progress.heard(lambda what: said.append(("plan", what and what["doing"]))):
