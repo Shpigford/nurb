@@ -1,6 +1,7 @@
 """The engine tests that a change touches, the likeliest first.
 
-`touched.json.gz` says for each test which functions of nurb ran in it and which files it read (touched.py writes that down). A changed
+`touched.json.gz` says for each test which functions of nurb ran in it and which files it read. To bring it up to date for a few test
+files: `NURB_TEST_TOUCHED=/tmp/touched uv run pytest <files>`, then `python tests/picked.py /tmp/touched`. A changed
 function brings the tests that ran it. Anything else that changed in a module brings the tests that ran a function which speaks of it.
 A changed file brings the tests that read it, or that looked into its folder when it is new. What nobody has written down yet is found
 by names: a new test file, and the tests named after a module."""
@@ -125,13 +126,8 @@ def picked(files, since, now, known):
                 for function, words in spoken[name].items():
                     if words & names:
                         bring(known.users.get(f"{name}::{function}", ()))
-    if any(file.startswith(("engine/", "site/")) for file in files):
-        bring_all = ALWAYS
-    else:
-        bring_all = ()
-    if any(file.startswith(".github/") for file in files):
-        bring_all += ("test_workflows.py",)
-    for name in bring_all:
+    always = ALWAYS if any(file.startswith(("engine/", "site/")) for file in files) else ()
+    for name in (*always, *(["test_workflows.py"] if any(file.startswith(".github/") for file in files) else [])):
         score[f"{TESTS}/{name}"] += ALWAYS_RUNS
     return score
 

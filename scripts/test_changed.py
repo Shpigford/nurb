@@ -7,7 +7,7 @@ import changed
 
 class PageSteps(unittest.TestCase):
     def names(self, *files):
-        return [name for name, *_ in changed.pages(list(files), False)]
+        return [name for name, *_ in changed.pages(list(files))]
 
     def test_a_change_brings_whoever_uses_it(self):
         self.assertEqual(self.names("engine/src/nurb/db.py"), [])
@@ -17,7 +17,7 @@ class PageSteps(unittest.TestCase):
         self.assertEqual(self.names("packages/ui/src/Icon.tsx"), ["packages/ui types", "packages/ui tests", *workbench])
 
     def command(self, *files):
-        return next(command for name, command, _ in changed.pages(list(files), False) if name == "packages/workbench tests")
+        return next(command for name, command, _ in changed.pages(list(files)) if name == "packages/workbench tests")
 
     def test_what_nobody_imports_brings_all_tests(self):
         self.assertIn("related", self.command("packages/workbench/src/api.ts"))
