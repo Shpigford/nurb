@@ -339,7 +339,7 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
               ) : null}
             </>
           ) : null}
-          <AlsoNeeded making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} about={about} />
+          <AlsoNeeded part={part} making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} about={about} />
       </MakeAside>
     </>
   )

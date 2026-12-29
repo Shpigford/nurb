@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react"
+import { useContext, useEffect, useRef, useState, type ReactNode, type Ref } from "react"
 import { Button, EmptyProject, ExportMenu, HardwareList, Icon, StageBuilding, StageColumn, StageWaiting, ViewerIsland, type ExportFormat, type ExportStatus, type HardwareItem, type Params } from "@nurb/ui"
 import { activity } from "./activity"
 import { absolute, exportCopies, exportPrintFile, fetchPartFiner, fetchPrintBed, circuitOf, makingOf, setPrintInPlace, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type Purging, type SliceResult } from "./api"
@@ -9,7 +9,9 @@ import { FinerNozzleOffer, TwoNozzles, useFinerOffer } from "./FinerNozzle"
 import MakeTabs from "./MakeTabs"
 import { MadeSections } from "./Making"
 import { Named } from "./MakeParts"
+import { isConnected, ListOffer, OnHandContext, TheirParts } from "./onHand"
 import { progressLine, progressWords, type Progress } from "./progress"
+import type { ToBuy } from "./shopping"
 import ToolPicture from "./ToolPicture"
 
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
@@ -417,6 +419,9 @@ export default function PrintView({
   // The first tab has the list of what to buy.
   const beside = beforePlates ? [] : bed?.beside ?? []
   // What they said they have already, by the names the design has for it.
+  const connected = isConnected(useContext(OnHandContext)?.list)
+  // The bed names what is bought, so before it is there half of the list would be asked about.
+  const all: ToBuy[] = !beforePlates && !bed ? [] : [...beside.map((thing) => ({ name: thing.name, count: thing.count * count, have: false })), ...hardware.map((item) => ({ name: item.name, count: item.count * count, have: false, note: item.note, item }))]
   const theirs = new Set(making?.rows.filter((row) => row.have).map((row) => row.name.toLowerCase()))
   const beforeTabs = beforePlates ? [...beforePlates.sheets, ...(plates.length ? plates : [{ label: "Plate 1" }])] : []
   const beforeShown = (beforePlates?.sheets.length ?? 0) + Math.max(0, at)
@@ -601,7 +606,8 @@ export default function PrintView({
           </div>
           <div className="border-b border-line-soft last:border-b-0">{slice}</div>
 
-          {hardware.length || beside.length ? (
+          {connected && all.length ? <TheirParts of={`${part.id} make`} rows={all} /> : null}
+          {(hardware.length || beside.length) && !connected ? (
             <div className="border-b border-line-soft pt-3.5 pb-2.5 last:border-b-0">
               <h2 className={`${heading} px-4 pb-1.5`}>You’ll also need</h2>
               {making?.check ? <p className="px-4 pb-2 text-[13px] leading-[18px] text-ink">{making.check}</p> : null}
@@ -618,6 +624,7 @@ export default function PrintView({
               {hardware.length ? <HardwareList plain items={count > 1 ? hardware.map((item) => ({ ...item, count: item.count * count })) : hardware} saved={savedHardware} onManage={onManageHardware} /> : null}
             </div>
           ) : null}
+          <ListOffer rows={all} className="pt-3" />
           {about}
         </div>
 

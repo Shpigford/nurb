@@ -9,6 +9,8 @@ export interface ToBuy {
   note?: string
   /** They said so in the chat, or it is in the hardware saved in Settings. */
   have: boolean
+  /** The hardware it is, when the design placed it as such. */
+  item?: HardwareItem
 }
 
 /** The same thing however a design writes it: "#8 x 2 in" and "#8 × 2 in", "socket-head" and "socket head". */
@@ -33,10 +35,10 @@ const snapped = (rows: number[]) => `Snap off ${[...new Set(rows)].map((many) =>
  * assembly's build already counts every copy of every part in it. */
 export function shopping(designs: Part[], saved: HardwareItem[] | null, many = 1): ToBuy[] {
   const rows = new Map<string, ToBuy>()
-  const add = (name: string, count: number, more: Pick<ToBuy, "have" | "note">) => {
+  const add = (name: string, count: number, more: Pick<ToBuy, "have" | "note" | "item">) => {
     const key = same(name)
     const row = rows.get(key)
-    if (row) rows.set(key, { ...row, count: row.count + count, have: row.have || more.have, note: row.note ?? more.note })
+    if (row) rows.set(key, { ...row, count: row.count + count, have: row.have || more.have, note: row.note ?? more.note, item: row.item ?? more.item })
     else rows.set(key, { name, count, ...more })
   }
   // A bottle drawn in the design is still "some": nobody can say how many it takes.
@@ -48,7 +50,7 @@ export function shopping(designs: Part[], saved: HardwareItem[] | null, many = 1
     const snap = row.snap && Array.from({ length: many }, () => row.snap!).flat()
     add(row.name, some.test(row.name) ? 0 : snap ? strips(snap) : row.count * (once.test(row.name) ? 1 : many), { have: !!row.have || mine.has(same(row.name)), note: snap && snapped(snap) })
   }
-  for (const item of totalHardware(designs.map((design) => design.build?.stats?.hardware))) add(item.name, item.count * many, { have: !!saved && owned(item, saved), note: item.note })
+  for (const item of totalHardware(designs.map((design) => design.build?.stats?.hardware))) add(item.name, item.count * many, { have: !!saved && owned(item, saved), note: item.note, item })
   // What is still to buy comes first, and glue, which has no number, after what does.
   return [...rows.values()].sort((a, b) => Number(a.have) - Number(b.have) || Number(!a.count) - Number(!b.count))
 }
