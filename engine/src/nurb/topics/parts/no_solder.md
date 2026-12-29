@@ -20,4 +20,4 @@ Pins go in, and jumper wires with a pin at that end. The thin stranded wires of 
 
 **Just a Pico H and parts on the small plug:** `chain(pico, air, screen)` takes `known("cable_to_sockets")` to the first. It lies on its chips, with 25 mm over it for the sockets.
 
-**With an Uno:** `known("breadboard_alone")` ($4.95). Its half rows are `"1 left"` to `"30 left"` (holes a to e) and `"1 right"` to `"30 right"` (f to j), and the parts come without `soldered=True`. An LED and its resistor stand in it with their own legs, and only jumper wires go to the Uno.
+**With an Uno:** `known("breadboard_alone")` ($4.95). Its half rows are `"1 left"` to `"30 left"` (holes a to e) and `"1 right"` to `"30 right"` (f to j), and the parts come without `soldered=True`. An LED and its resistor stand in it with their own legs, each a `component` of its own with `"long leg"` and `"short leg"`, `"one leg"` and `"other leg"`, `end="pin"`. Wire each leg to the very row it stands in, and never move it to another one in `how`: the steps and pictures go by the wire.

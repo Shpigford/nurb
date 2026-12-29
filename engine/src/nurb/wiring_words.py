@@ -224,6 +224,8 @@ def title(map_, n):
     name = spoken(map_, wire.tail[0])
     if tail == head == "lead":
         where = f"to the {to} wire of the {spoken(map_, wire.head[0])}"
+    if tail in OWN and wire.tail[1].endswith(" leg"):  # an LED or a resistor has no wires
+        return f"{_big(wire.tail[1])} of the {name}: {where}."
     if tail in OWN and (not _whose(map_, wire) and _alike(map_, wire) or name.startswith(wire.colors[0])):  # never "Red red LED wire"
         return f"{_big(join.get('color') or wire.colors[0])} wire of the {name}: {where}."
     start = f"{_big(join.get('color') or wire.colors[0])} {_whose(map_, wire)}wire{f' of the {name}' if name.endswith('cable') else ''}: "
@@ -310,6 +312,8 @@ def sentence(map_, n):
         if circuit.pinned(map_.record, join):  # what `how` says belongs to the step where it got its pin
             return f"Push the metal pin at the end of the {wire.colors[0]} wire straight in, until no metal shows."
         return " ".join(filter(None, [f"{first}Push the {end if end != 'bare end' else 'pin'} straight into the board, until no metal shows.", how]))
+    if not how and head == "post" and map_.places[wire.head[0]].sunk(wire.head[1]):
+        return f"Take a jumper wire with a pin at both ends. Push one pin into {printed(map_, wire.tail)} on the {spoken(map_, wire.tail[0])} and the other into this hole, until no metal shows."
     if not how and head == "post" and map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "block":
         return f"Take a jumper wire of any color: it has a pin at one end and a socket at the other. Push its pin into the {wire.colors[0]} wire’s hole, in the block at the end of the cable. Its other end goes onto the board."
     if not how and head == "post" and map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "socket":

@@ -380,3 +380,14 @@ def test_an_agent_hears_that_loose_jumper_wires_are_not_what_was_asked_for():
     loose = table({"uno": known("uno"), "probe": known("soil")}, wires)
     assert circuit.SOLDER_IT in circuit.brief(circuit.told(loose))["not_ready"] and circuit.SOLDER_IT not in circuit.told(loose, solders=False)["to_do"]
     assert circuit.SOLDER_IT not in circuit.told(table({"uno": known("uno"), "probe": known("soil", soldered=True)}, wires))["to_do"]
+
+
+def test_an_uno_with_a_breadboard_has_holes_at_both_ends():
+    """Its steps said "a little black socket, push it onto this metal pin", and called the leg of an LED a wire."""
+    lamp = component("Red LED", {"long leg": need(5.0, takes=10, end="pin"), "short leg": back(end="pin")}, [("x", "y")],
+                     face={"name": "LED", "size": [6, 6], "color": "red", "pieces": [{"piece": "lead", "names": ["long leg", "short leg"], "at": [0, 3], "side": "left", "around": "none"}]})
+    record = table({"uno": known("uno"), "bread": known("breadboard_alone"), "lamp": lamp},
+                   ["lamp.long leg > bread.21 left", "lamp.short leg > bread.26 left", "bread.21 left > uno.D7", "bread.26 left > uno.GND"])
+    steps = [f"{s['text']} {s.get('more', '')}" for s in Table(record).before({}) if s.get("wire")]
+    assert steps[0].startswith("Long leg of the LED: into the hole marked ") and "metal pin, as far" not in " ".join(steps)
+    assert sum("a pin at both ends. Push one pin into" in one for one in steps) == 2
