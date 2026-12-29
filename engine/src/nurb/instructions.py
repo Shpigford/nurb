@@ -507,18 +507,25 @@ def _order(blocks, place, screws):
         if len(axes) < 8 and all(abs(a @ slant) < 0.999 for a in axes):
             axes.append(slant)
     ways = [sign * axis for axis in axes for sign in (1, -1)]
-    caught = _in_the_way(blocks, axes)
-    allowed = {}
-    for p, q in itertools.combinations(ids, 2):
-        how = _meet(blocks[p], blocks[q])
-        allowed[p, q] = allowed[q, p] = CATCHES.get(how, 0)
-        if how:
-            blocks[p].setdefault(how, set()).add(q)
-            blocks[q].setdefault(how, set()).add(p)
+    many, spot = len(ids), {i: n for n, i in enumerate(ids)}
+    caught = np.zeros((len(ways), many, many))  # [way, piece, what it would meet]
+    for d, found in enumerate(_in_the_way(blocks, axes)):
+        for (p, q), share in found.items():
+            caught[d, spot[p], spot[q]] = share
     spans = {i: _span(blocks[i]["meshes"]) for i in ids}
+    lows, highs = (np.array(ends).reshape(-1, 3) for ends in zip(*spans.values())) if ids else (np.zeros((0, 3)),) * 2
+    allowed = np.zeros((many, many))
+    for n, p in enumerate(ids):
+        for m in np.flatnonzero(((lows[n] < highs) & (lows < highs[n])).all(axis=1)):  # `_meet` says None of any other
+            if m > n and (how := _meet(blocks[p], blocks[q := ids[m]])):
+                allowed[n, m] = allowed[m, n] = CATCHES.get(how, 0)
+                blocks[p].setdefault(how, set()).add(q)
+                blocks[q].setdefault(how, set()).add(p)
     sizes = {i: _size(blocks[i]["meshes"]) for i in ids}
     # The screws a part holds the heads of come off it outwards, and so does the part.
     pulled = {i: {tuple(np.round(-s["way"], 2)) for s in screws if s["piece"] in blocks[i]["leaves"]} for i in ids}
+    stopped = caught > allowed
+    down = np.array([way[2] < -0.7 for way in ways])
 
     def forced(d, i, q):
         """Across the way these two click together. Rails a millimeter deep are too little to be seen in the way,
@@ -529,16 +536,17 @@ def _order(blocks, place, screws):
     def best(i, left):
         """Every way out of `left` for this one, easiest first, as (how hard, whether it forces a snap, ...,
         which way): 0 is clear above or beside, 1 clear below, 2 and up catches on something."""
-        low, high = np.min([spans[j][0] for j in left], axis=0), np.max([spans[j][1] for j in left], axis=0)
+        here = [spot[j] for j in left]
+        low, high = lows[here].min(axis=0), highs[here].max(axis=0)
+        others, me = np.array([n for n in here if n != spot[i]], dtype=int), spot[i]
+        snaps = [ids[n] for n in others if ids[n] in blocks[i].get("snap", ())]
         found = []
         for d, way in enumerate(ways):
-            others = [q for q in left if q != i]
-            clear = all(caught[d][i, q] <= allowed[i, q] for q in others)
-            down = way[2] < -0.7
-            rank = (1 if down else 0) if clear else 2 + sum(caught[d][i, q] for q in others)
-            outward = not (clear and not down and tuple(np.round(way, 2)) in pulled[i])
+            clear = not stopped[d, me, others].any()
+            rank = (1 if down[d] else 0) if clear else 2 + sum(share for share in caught[d, me, others].tolist() if share)
+            outward = not (clear and not down[d] and tuple(np.round(way, 2)) in pulled[i])
             far = np.where(way > 0, high - spans[i][0], spans[i][1] - low) @ np.abs(way)
-            found.append((rank, any(forced(d, i, q) for q in others), outward, way[2] < 0.7, round(float(far), 1), d))
+            found.append((rank, any(forced(d, i, q) for q in snaps), outward, bool(way[2] < 0.7), round(float(far), 1), d))
         return sorted(found)
 
     def together(same, found, left):
@@ -554,32 +562,42 @@ def _order(blocks, place, screws):
         return {i: ways[found[i][0][-1]] for i in same}
 
     left, steps = [i for i in ids if i not in place], []
+    # How many of what is still there stop each piece on each way. A piece that comes off is taken out of the count, so nobody
+    # asks every pair again for each step: five hundred pieces took more than ten minutes that way.
+    stops = stopped.sum(axis=2)
     while left:
-        found = {i: best(i, place + left) for i in left}
-        easiest = min(ways_out[0][0] for ways_out in found.values())
+        here = [spot[i] for i in left]
+        free = stops[:, here] == 0
+        ranks = np.where(free[~down].any(axis=0), 0, np.where(free[down].any(axis=0), 1, 2))
+        found = {}
+        if (easiest := int(ranks.min())) > 1:
+            found = {i: best(i, place + left) for i in left}
+            easiest = min(ways_out[0][0] for ways_out in found.values())
         kinds = {}
-        for i in left:
-            if found[i][0][0] == easiest:
+        for i, rank in zip(left, ranks.tolist()):
+            if (found[i][0][0] if found else rank) == easiest:
                 kinds.setdefault(blocks[i]["label"], []).append(i)
         alone = len({blocks[i]["label"] for i in left}) == 1
+        ways_of = lambda some: found or {i: best(i, place + left) for i in some}  # noqa: B023, E731
         if len(left) == 1 or (alone and easiest < 1 and len(kinds[blocks[left[0]]["label"]]) == len(left)):
-            steps.append({"ids": left, "ways": together(left, found, place + left), "tilt": False})
+            steps.append({"ids": left, "ways": together(left, ways_of(left), place + left), "tilt": False})
             break
         if easiest < 1:
-            off = max(kinds.values(), key=lambda same: (blocks[same[0]]["thing"], round(min(spans[i][0][2] for i in same), 2), ids.index(same[0])))
+            off = max(kinds.values(), key=lambda same: (blocks[same[0]]["thing"], round(min(spans[i][0][2] for i in same), 2), spot[same[0]]))
         elif easiest < 2:
             off = [min((i for same in kinds.values() for i in same), key=lambda i: sizes[i])]
         else:
             off = [max((i for same in kinds.values() for i in same), key=lambda i: spans[i][0][2])]
-        last = steps[-1] if steps else None
+        last, ways_out = steps[-1] if steps else None, together(off, ways_of(off), place + left)
         if last and easiest < 2 and not last["tilt"] and blocks[last["ids"][0]]["label"] == blocks[off[0]]["label"]:
             # One of the same came off just before: a stack is one step, not one a piece.
             last["ids"] = off + last["ids"]
-            last["ways"].update(together(off, found, place + left))
+            last["ways"].update(ways_out)
             last["stack"] = True
         else:
-            steps.append({"ids": off, "ways": together(off, found, place + left), "tilt": easiest >= 2})
+            steps.append({"ids": off, "ways": ways_out, "tilt": easiest >= 2})
         left = [i for i in left if i not in off]
+        stops -= stopped[:, :, [spot[i] for i in off]].sum(axis=2)
     steps = steps[::-1]
     if any(leaf.get("mixed") for b in blocks.values() for leaf in b["leaves"].values()):
         steps = _held(steps, blocks, place, lambda i, there: next(((ways[d], rank) for rank, *_, d in best(i, [i, *there]) if rank < 1), None))
@@ -592,7 +610,7 @@ def _held(steps, blocks, place, way_to):
     can still get in there."""
     touch = {}
     for a, b in itertools.combinations(blocks, 2):
-        touch[a, b] = touch[b, a] = _gap_between(blocks[a]["meshes"], blocks[b]["meshes"]) < TOUCH
+        touch[a, b] = touch[b, a] = _near(blocks[a], blocks[b]) and _gap_between(blocks[a]["meshes"], blocks[b]["meshes"]) < TOUCH
     out, there, waiting = [], list(place), []
     for step in steps:
         later = [i for other in steps[steps.index(step) + 1 :] for i in other["ids"]]
@@ -1790,7 +1808,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             holds, screws = ([], []) if held else (holds, screws)
             said += [f"Fasten {it if alone or not sits else 'everything' if not first else 'them'} with {_many(holds, bool(order))}{alike.each(step, holds)}."] * bool(holds)
             said += [f"Fasten {it} with {_many(screws, bool(order))}{alike.each(step, screws)}."] * bool(screws) + [f"Push in {_many(pins)}."] * bool(pins) + [f"{_holes_for(wall, f'Hold {it} against the wall, level and as high as you want it,')}{'Then screw' if _holes_for(wall) else 'Screw'} {'it' if _holes_for(wall) and it != 'them' else it} to the wall with {_many(wall)}."] * bool(wall)
-            said += ["Do one after the other."] * bool(len(step.get("was", ())) > 1 and (holds or screws))
+            said = ["Do one after the other."] * bool(len(step.get("was", ())) > 1 and (holds or screws)) + said
             for name, them in _by_glue((row, item) for item in mine for row in item.get("glued") or ()).items():
                 nouns = [_noun(item["name"]) for item in them]
                 said.append(f"Glue the {_listed([_plural(noun) if nouns.count(noun) > 1 else noun for noun in dict.fromkeys(nouns)])} in place{name}.")
@@ -2000,7 +2018,23 @@ def _shop(block):
 
 
 def _touching(blocks, i, others):
-    return [q for q in others if not blocks[q]["thing"] and _gap_between(blocks[i]["meshes"], blocks[q]["meshes"]) < TOUCH]
+    """The ones among `others` that this piece touches. Boxes that lie apart need no measuring, and nearly all do."""
+    return [q for q in others if not blocks[q]["thing"] and _near(blocks[i], blocks[q]) and _gap_between(blocks[i]["meshes"], blocks[q]["meshes"]) < TOUCH]
+
+
+def _near(one, other):
+    (a, b, c), (d, e, f) = _box(one)
+    (g, h, i), (j, k, l) = _box(other)
+    return a <= j + TOUCH and g <= d + TOUCH and b <= k + TOUCH and h <= e + TOUCH and c <= l + TOUCH and i <= f + TOUCH
+
+
+def _box(block):
+    """The box round a block as plain numbers, kept for as long as it is drawn with the same meshes."""
+    kept = block.get("box")
+    if kept is None or kept[0] is not block["meshes"]:
+        low, high = _span(block["meshes"])
+        kept = block["box"] = block["meshes"], (low.tolist(), high.tolist())
+    return kept[1]
 
 
 def _share_inside(one, meshes):
@@ -2029,7 +2063,8 @@ def _keeps(blocks, ids, there, joins):
     for i in there:
         if not _shop(blocks[i]) or any(leaf.get("glued") for leaf in blocks[i]["leaves"].values()) or any(set(blocks[i]["leaves"]) & set(item["through"]) for item in joins if item.get("fastens", True)):
             continue
-        before, now = _touching(blocks, i, [q for q in there if q != i]), _touching(blocks, i, ids)
+        now = _touching(blocks, i, ids)
+        before = _touching(blocks, i, [q for q in there if q != i]) if now else ()
         if before and now and _share_inside(blocks[i], [m for q in (*before, *now) for m in blocks[q]["meshes"]]) > 0.9:
             out.append(i)
     return out

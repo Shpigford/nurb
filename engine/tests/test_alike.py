@@ -131,3 +131,21 @@ def test_a_picture_has_the_name_of_each_piece():
     plain = alike.Tagged(raster.Shot(pieces), (0.7, -0.75, 0.6), []).drawn(400, 300)
     named = alike.Tagged(raster.Shot(pieces), (0.7, -0.75, 0.6), [("Esc", [pieces[0]]), ("Tab", [pieces[1]]), ("Lock", [pieces[2]])]).drawn(400, 300)
     assert plain.shape == named.shape == (300, 400, 4) and (plain != named).any(axis=2).sum() > 1000
+
+
+def test_hundreds_of_pieces_are_put_in_order_in_seconds():
+    """Each step used to ask every pair again, and 500 pieces took more than ten minutes."""
+    import time
+
+    import trimesh
+
+    blocks = {}
+    for n in range(300):
+        mesh = trimesh.creation.box((60 + n % 8, 40 + n % 7, 4))
+        mesh.apply_translation((n % 3 * 9, n % 4 * 5, n * 4))
+        leaf = {"label": f"Slab {n}", "meshes": [("x", mesh)], "how": "sheet", "mixed": True}
+        blocks[str(n)] = {"leaves": {str(n): leaf}, "label": leaf["label"], "thing": False, "meshes": leaf["meshes"]}
+    start = time.process_time()
+    steps = alike.joined(blocks, instructions._order(blocks, [], []), [], [])
+    assert [i for step in steps for i in step["ids"]] == [str(n) for n in range(300)]
+    assert time.process_time() - start < 30  # it takes about 3, and took 67
