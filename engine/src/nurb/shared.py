@@ -201,7 +201,13 @@ def _carried(modules, file, name):
 def _readers(parts, modules):
     """[(part, what it uses from shared files, whether it places others)], read once for a project as it is now. A page
     asks about every setting for every part, and reading them all again each time took minutes at 275 parts."""
-    return [(part, _reads(_tree(source), *_brought(source, modules)), bool(placed(source))) for part, source in parts]
+    return [(part, _read_by(source, modules), bool(placed(source))) for part, source in parts]
+
+
+@functools.lru_cache(maxsize=1024)
+def _read_by(source, modules):
+    """What one design uses from shared files. Kept by itself, so a changed design is the only one that is read again."""
+    return _reads(_tree(source), *_brought(source, modules))
 
 
 def changed_by(parts, modules, file, name):
@@ -216,16 +222,26 @@ def _drawn_with(readers, modules, file, name):
     return [part for part, places in using if not places] or [part for part, _ in using]
 
 
+class Changes(dict):
+    """`changed_by` as {(file, setting): parts}, each worked out when it is asked for the first time."""
+
+    def __init__(self, readers, modules):
+        self.readers, self.modules = readers, modules
+
+    def __missing__(self, key):
+        self[key] = _drawn_with(self.readers, self.modules, *key)
+        return self[key]
+
+
 def changes(parts, modules):
-    """`changed_by` for every setting there is, as {(file, setting): parts}. Kept for a project as it is now, because its
-    page asks for all of them for each of its parts. Not to be changed."""
+    """`Changes`, kept for a project as it is now, because its page asks about every setting for each of its parts. What it
+    answers is not to be changed."""
     return _changes(tuple(parts.items()), modules)
 
 
 @functools.lru_cache(maxsize=16)
 def _changes(parts, modules):
-    readers = _readers(parts, modules)
-    return {(file, s["name"]): _drawn_with(readers, modules, file, s["name"]) for file, text in modules.items for s in settings(text)}
+    return Changes(_readers(parts, modules), modules)
 
 
 def pieces(source):
