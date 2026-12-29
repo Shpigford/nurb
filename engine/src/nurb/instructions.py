@@ -38,8 +38,8 @@ READY = {
 FINISH = {
     "bulb": "Screw in {what} before you plug the lamp in.",
     "zip_tie": "Thread {what} through, and pull tight around what {they} hold.",
-    "strip": "Stick {what} on, then press the {whole} against the wall.",
-    "wall_screw": "Drive {what} into the wall. Leave the heads {lip} mm out, and hang the {whole} on {them}.",
+    "strip": "Stick {what} on, then press the {whole} against the wall with the pull tab{s} at the bottom. The package says how long to press, and how long to wait before you hang anything on it.",
+    "wall_screw": "Drive {what} into the wall. Leave the heads {lip} mm out, and hang the {whole} on {them}, with the narrow end of the slot{s} up.",
 }
 NOUNS = {"insert": "heat-set insert", "nfc_tag": "NFC tag", "oring": "O-ring", "bumper": "rubber bumper",
          "lamp_puck": "LED puck", "strip": "adhesive strip", "bulb": "LED bulb"}
@@ -642,9 +642,10 @@ def _gap(one, other):
     return 0.0 if made[0].is_empty() or made[1].is_empty() else made[0].min_gap(made[1], TOUCH * 2)
 
 
-def _place(blocks):
+def _place(blocks, driven=()):
     """The wall, desk or pegboard the thing is put on, never something put on it: called
-    one or bigger than any printed part, and under them all or a flat thing beside them."""
+    one or bigger than any printed part, and under them all or a flat thing beside them. A cabinet or a desk over
+    them is one when a screw among `driven` goes up into it: anything else up there only stands on the thing."""
     printed = [b["meshes"] for b in blocks.values() if not b["thing"]]
     # A design that is all prints reads as it always did.
     places = PLACES if any("how" in leaf for b in blocks.values() for leaf in b["leaves"].values()) else PRINTED_PLACES
@@ -657,7 +658,8 @@ def _place(blocks):
         ends = _span(block["meshes"])
         middle, across = np.mean(ends, axis=0), ends[1] - ends[0]
         beside = ((middle < low) | (middle > high))[:2].any() and (called or across.min() < across.max() / 4)
-        if beside or middle[2] < low[2]:
+        over = middle[2] > high[2] and any(item["way"][2] > 0.7 and _reaches(item, block["meshes"]) for item in driven)
+        if beside or middle[2] < low[2] or over:
             out.append(i)
     return out
 
@@ -1032,7 +1034,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if wired:
         wired.corners = eyes
         blocks = _on_the_table(blocks, wired.boards)
-    wall = _place(blocks)
+    wall = _place(blocks, [item for item in bought.values() if item["fastens"]])
+    onto = {i: blocks[i] for i in wall}
     if mixed:
         # What somebody has to get for it went through made(), so the rest is only there to look at.
         blocks = {i: b for i, b in blocks.items() if not b["thing"] or i in wall}
@@ -1149,11 +1152,18 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         mine = [item for item in last if item["kind"] == kind]
         if mine:
             one = len(mine) == 1
-            text = words.format(what=_many(mine), whole=title, lip=f"{mine[0].get('lip', 2) + 0.5:g}", they="it" if one else "they", them="it" if one else "them")
+            text = words.format(what=_many(mine), whole=title, lip=f"{mine[0].get('lip', 2) + 0.5:g}", they="it" if one else "they", them="it" if one else "them", s="" if one else "s")
             plan.append((None, text, _labelled(_hardware_views(standing, mine, leaves, _size(standing), eyes), eyes[0]), _boxed(mine), _names(mine)))
             standing = standing + _of(mine)
     if hung:
-        plan.append((None, f"Hold the {title} in its place and fasten it there with {_many(hung)}.", _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
+        on = [i for i in wall if any(_reaches(item, onto[i]["meshes"]) for item in hung)]
+        where = f"{'under' if hung[0]['way'][2] > 0.7 else 'against'} the {_inside_a_sentence(onto[on[0]]['label'])}" if on else "in its place"
+        behind = [m for i in on for m in onto[i]["meshes"]]
+        # Seen from the side the thing is on, and from below for one that hangs under something.
+        ways = [item["way"] for item in hung]
+        eye = max(eyes, key=lambda c: sum(-way @ c > 0 for way in ways)) if on else None
+        placed = [(_scene(standing + behind), eye, "Where it goes")] if on else []
+        plan.append((None, f"Hold the {title} {where} and fasten it there with {_many(hung)}.{_apart_by(blocks, on)}", placed + _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
         standing = standing + _of(hung)
     if wired:
         chapters[len(plan)] = "Water and power" if any("submersible" in device["name"].lower() for device in wired.record["devices"].values()) else "Power"
@@ -1249,6 +1259,15 @@ def _flowing(picture_, wired, leaves):
     (width, height), (shot, view, _) = STEP_PICTURE, picture_
     line = raster.along(shot, view, width, height, points)
     return {"d": "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in line), "width": width, "height": height}
+
+
+def _apart_by(blocks, on):
+    """How far apart two alike pieces go that nothing joins but what they are fastened to, or nothing."""
+    ones = [_span(b["meshes"]) for b in blocks.values()]
+    if not on or len(ones) != 2 or len({b["label"] for b in blocks.values()}) > 1 or _gap_between(*(b["meshes"] for b in blocks.values())) < TOUCH:
+        return ""
+    off = float(np.linalg.norm(np.mean(ones[1], axis=0) - np.mean(ones[0], axis=0)))
+    return f" Their middles are {off:.0f} mm ({off / 25.4:.1f} in) apart."
 
 
 def _try_it(title, leaves):

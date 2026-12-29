@@ -77,6 +77,18 @@ def case():
 def drawer(deep=70.0):
     return Pos(0, 0, 5) * Box(50, deep, 10)
 """,
+    "bracket": """
+@part
+def bracket():
+    return Box(30, 60, 6, align=(Align.CENTER, Align.CENTER, Align.MAX)) + Pos(0, 25, -60) * Box(30, 6, 114)
+""",
+    # The cup only stands on the desk: nothing goes up into it.
+    "under": """
+@assembly
+def under():
+    screws = [made(Pos(x, y, -6) * Cylinder(2, 16, align=(Align.CENTER, Align.CENTER, Align.MIN)), "bought", "4 × 16 mm wood screw") for x in (-80, 80) for y in (-20, 0)]
+    return [Pos(-80, 0, 0) * use("bracket"), Pos(80, 0, 0) * use("bracket"), *screws, obstacle(Pos(0, 0, 9) * Box(300, 200, 18), "Desk top"), obstacle(Pos(0, 0, 60) * Cylinder(30, 80), "Cup")]
+""",
     # The player can only sit in the case once the drawer under it is in.
     "cabinet": """
 @assembly
@@ -463,6 +475,10 @@ def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):
     pages = told("hung")
     assert [text.split(".")[0] for text in steps(pages)] == ["Start with the Holder", "Put the Puck in the Holder", "Drive 2 wall screws into the wall"]
     assert not any("The wall" in labels for _, _, labels, _ in pages)
+
+
+def test_what_hangs_under_something_says_so_and_how_far_apart_it_goes(told):
+    assert steps(told("under"))[-1] == "Hold the under under the desk top and fasten it there with 4 wood screws. Their middles are 160 mm (6.3 in) apart."
 
 
 def test_prints_that_differ_at_all_are_told_apart(told):
