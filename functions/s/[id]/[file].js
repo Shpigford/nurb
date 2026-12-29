@@ -21,3 +21,6 @@ export async function onRequestGet({ params, env }) {
   }
   return new Response(object.body, { headers });
 }
+
+// _middleware.js leaves the body out.
+export { onRequestGet as onRequestHead };
