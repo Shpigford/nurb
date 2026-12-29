@@ -333,8 +333,8 @@ def _printed_in_place(leaves):
             out[place] = leaf
             continue
         at, name = leaf["in_place"]
-        whole = out.setdefault(at, {"name": name or None, "piece": at, "meshes": [], "snaps": [], "threads": [], "axes": [], "made": []})
-        for key in ("meshes", "snaps", "threads", "made"):
+        whole = out.setdefault(at, {"name": name or None, "piece": at, "meshes": [], "snaps": [], "clicks": [], "threads": [], "axes": [], "made": []})
+        for key in ("meshes", "snaps", "clicks", "threads", "made"):
             whole[key] = whole[key] + (leaf.get(key) or [])
         if "." in at:
             whole["within"] = leaf["within"]
@@ -498,7 +498,8 @@ def _order(blocks, place, screws):
     # Straight up and across, then the way a leaning part leans and a slanted screw points.
     axes = [np.array(a, dtype=float) for a in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
     slants = [np.array(a) for b in blocks.values() for leaf in b["leaves"].values() for a in leaf.get("axes") or ()]
-    for slant in slants + [item["way"] for item in screws]:
+    clicks = {i: [np.array(a) for leaf in b["leaves"].values() for a in leaf.get("clicks") or ()] for i, b in blocks.items()}
+    for slant in [*slants, *itertools.chain(*clicks.values()), *(item["way"] for item in screws)]:
         if len(axes) < 8 and all(abs(a @ slant) < 0.999 for a in axes):
             axes.append(slant)
     ways = [sign * axis for axis in axes for sign in (1, -1)]
@@ -515,9 +516,15 @@ def _order(blocks, place, screws):
     # The screws a part holds the heads of come off it outwards, and so does the part.
     pulled = {i: {tuple(np.round(-s["way"], 2)) for s in screws if s["piece"] in blocks[i]["leaves"]} for i in ids}
 
+    def forced(d, i, q):
+        """Across the way these two click together. Rails a millimeter deep are too little to be seen in the way,
+        so a sliding lid would seem to lift straight off."""
+        ins = clicks[i] + clicks[q]
+        return bool(ins) and q in blocks[i].get("snap", ()) and all(abs(ways[d] @ a) < 0.9 for a in ins)
+
     def best(i, left):
-        """Every way out of `left` for this one, easiest first, as (how hard, ..., which way):
-        0 is clear above or beside, 1 clear below, 2 and up catches on something."""
+        """Every way out of `left` for this one, easiest first, as (how hard, whether it forces a snap, ...,
+        which way): 0 is clear above or beside, 1 clear below, 2 and up catches on something."""
         low, high = np.min([spans[j][0] for j in left], axis=0), np.max([spans[j][1] for j in left], axis=0)
         found = []
         for d, way in enumerate(ways):
@@ -527,13 +534,13 @@ def _order(blocks, place, screws):
             rank = (1 if down else 0) if clear else 2 + sum(caught[d][i, q] for q in others)
             outward = not (clear and not down and tuple(np.round(way, 2)) in pulled[i])
             far = np.where(way > 0, high - spans[i][0], spans[i][1] - low) @ np.abs(way)
-            found.append((rank, outward, way[2] < 0.7, round(float(far), 1), d))
+            found.append((rank, any(forced(d, i, q) for q in others), outward, way[2] < 0.7, round(float(far), 1), d))
         return sorted(found)
 
     def together(same, found, left):
         """{id: way} for parts that come off in one step: one way for all of them when the
         rest leaves one clear, since a stack lifted whole never meets itself."""
-        if len(same) > 1 and all(found[i][0][1] for i in same):
+        if len(same) > 1 and all(found[i][0][2] for i in same):
             rest = [i for i in left if i not in same]
             ranked = [best(i, [i, *rest]) for i in same]
             shared = set.intersection(*({d for rank, *_, d in ways_out if rank < 1} for ways_out in ranked))
@@ -1849,6 +1856,8 @@ def _said(blocks, step, place, there, first):
     held = {how: any(q in there for i in ids for q in blocks[i].get(how, ())) for how in CATCHES}
     if held["thread"]:
         return f"Screw {said} into place{where}."
+    if held["snap"] and where == " from the side":
+        return f"Slide {said} in{where} until {'it clicks' if one else 'they click'}."
     if held["snap"]:
         return f"Push {said} {'down' if all(w[2] > 0.7 for w in ways) else 'in'}{where} until {'it clicks' if one else 'they click'}."
     if held["teeth"] and not where:

@@ -67,6 +67,22 @@ def lid():
 def snap_pot():
     return [use("pot"), use("lid")]
 """,
+    # The catch is on an arm beside the lid, so both rails and the arm say that it slides.
+    "slide_box": """
+@part
+def slide_box(lid=False):
+    blank = Pos(0, 0, 35) * Box(80, 80, 70) - Pos(0, 0, 37.4) * Box(64, 64, 70)
+    base, slid = sliding_lid(blank, 8, 5)
+    seat = Plane(origin=(42.9, -40.6, 65), x_dir=(0, 1, 0), z_dir=(0, 0, 1))
+    arm, catch = snap_arm(36, 2.4, 5, depth=1.4, at=seat, often=True, release=True, taper=False, on_this_part=lid)
+    grip = Pos(2.3, -44.6, 67.5) * Box(84.6, 8, 5) + Pos(0, -37.6, 67.5) * Box(48, 8, 5)
+    return slid + grip + arm if lid else base - catch - Pos(0, -40, 65) * Rot(90, 0, 0) * Cylinder(14, 20)
+""",
+    "snap_slide": """
+@assembly
+def snap_slide():
+    return [use("slide_box"), use("slide_box", lid=True)]
+""",
     "case": """
 @part
 def case():
@@ -361,6 +377,7 @@ def test_every_screw_and_insert_is_on_the_step_that_uses_it(told):
 @pytest.mark.parametrize("name, last", [
     ("screw_jar", "Screw the Cap into place."),
     ("snap_pot", "Push the Lid down until it clicks."),
+    ("snap_slide", "Slide the Slide box B in from the side until it clicks."),
     ("stack", "Put the two Pucks on the Post."),
     ("gearing", "Put the two Wheels on the Plate."),
 ])
