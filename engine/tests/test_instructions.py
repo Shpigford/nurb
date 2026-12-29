@@ -408,7 +408,7 @@ def test_an_assembly_inside_one_is_built_first_and_once(told):
     assert steps(pages)[1:] == [
         "Build the two Stacks first, both the same way. Start with the Post.",
         "Put the two Pucks on the Post.",
-        "Start with the Board. Hold it against the wall and mark the 2 holes. Drill each one as wide and as deep as the package of the plugs says, and push a plug in. Then screw it to the wall with 2 wall screws.",
+        "Start with the Board. Hold it against the wall and mark the 2 holes. In wood, drill each one with a 7/64 in bit. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in. Then screw it to the wall with 2 wall screws.",
         "Put the two Stacks on the Board.",
     ]
 
@@ -529,7 +529,7 @@ def test_each_kind_of_hardware_has_its_own_words(told):
     assert "These go in while the part prints: 6 x 2 mm round magnet." in pages[1][1]
     ready, hang = steps(pages)
     assert "Press 1 bearing into the Hook until it stops." in ready and "Press 1 O-ring into the groove in the Hook." in ready
-    assert hang == "Mark the spot. Drill it as wide and as deep as the package of the plugs says, and push a plug in. Drive 1 wall screw into the plug. Leave the heads 2.5 mm out, and hang the Hook on it, with the narrow end of the slot up."
+    assert hang == "Mark the spot. In wood, drill it with a 7/64 in bit. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in. Drive 1 wall screw into the wall. Leave the heads 2.5 mm out, and hang the Hook on it, with the narrow end of the slot up."
 
 
 def test_every_kind_of_hardware_has_a_place():

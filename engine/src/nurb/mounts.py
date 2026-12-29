@@ -139,8 +139,9 @@ def wall_screw_hole(at, screw="#8", depth=10.0, into=None, length=None):
     in, and which way the hole runs, `Pos(x, y, top) * Rot(180, 0, 0)` for a top face.
     `depth` reaches through the tab. A hole that runs sideways past 16mm gets a low roof.
 
-    `into` is what the screw holds in. "wall", which it is without a word, puts a wall plug for
-    each screw on the list and into the steps. Say "wood" for a wooden wall, a stud, a desk or a cabinet, which take none.
+    `into` is what the screw holds in. "wall" is drywall, brick or concrete and puts a wall
+    plug for each screw on the list and into the steps. Say "wood" for a wooden wall, a stud, a
+    desk or a cabinet, which take none. Without a word the steps say what to do in either.
     nurb picks a length that shops have. Give `length` in mm where it may not come through,
     like 20 for a 10mm tab under a cabinet bottom of 18mm.
     """

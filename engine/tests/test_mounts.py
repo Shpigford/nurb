@@ -166,7 +166,7 @@ def test_a_cabinet_gets_no_plugs_by_a_guess():
     from nurb import instructions
 
     screw = {"kind": "wall_screw", "seat": "countersink", "name": "#8 × 1-1/2 in (4 × 40 mm) wall screw", "length": 40.0, "depth": 10.0, "into": None}
-    said = instructions._holes_for([screw, screw], over=True)
-    assert "In wood, drill each one with a" in said and "In drywall or concrete, push a plug in first" in said
-    assert "push a plug in" in instructions._holes_for([screw]) and "In wood" not in instructions._holes_for([screw])
-    assert "plug" not in instructions._holes_for([{**screw, "into": "wood"}], over=True)
+    for over in (True, False):
+        said = instructions._holes_for([screw, screw], over=over)
+        assert "In wood, drill each one with a" in said and "In drywall, brick or concrete, drill for a wall plug" in said and ("shorter" in said) == over
+    assert "In wood" not in instructions._holes_for([{**screw, "into": "wall"}]) and "plug" not in instructions._holes_for([{**screw, "into": "wood"}])

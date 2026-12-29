@@ -1158,7 +1158,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         if mine:
             one = len(mine) == 1
             text = words.format(what=_many(mine), whole=title, lip=f"{mine[0].get('lip', 2) + 0.5:g}", they="it" if one else "they", them="it" if one else "them", s="" if one else "s",
-                                 holes=_holes_for(mine), it="the wall" if "into" not in mine[0] else "the wood" if mine[0]["into"] == "wood" else "the plug" if one else "the plugs",
+                                 holes=_holes_for(mine), it="the wall" if mine[0].get("into") is None else "the wood" if mine[0]["into"] == "wood" else "the plug" if one else "the plugs",
                                  # Side by side the tabs all hang down. Strips that lie across have theirs at both ends.
                                  tabs=f" with the pull tab{'' if one else 's'} at the bottom" if kind == "strip" and all(_tab(item) @ _tab(mine[0]) > 0.9 for item in mine) else "")
             plan.append((None, text, _labelled(_hardware_views(standing, mine, leaves, _size(standing), eyes), eyes[0]), _boxed(mine), _names(mine)))
@@ -1277,8 +1277,9 @@ def _holes_for(screws, hold="Hold it against the wall", over=False):
         return ""
     many, first = len(screws), screws[0]
     marks = f"Mark {f'the {many} spots' if many > 1 else 'the spot'}, level with each other. " if first["seat"] == "keyhole" and many > 1 else "Mark the spot. " if first["seat"] == "keyhole" else f"{hold} and mark {f'the {many} holes' if many > 1 else 'the hole'}. "
-    if first["into"] is None and over:  # a cabinet, a desk or a ceiling, and the design doesn't say which
-        return f"{marks}In wood, drill {'each one' if many > 1 else 'it'} with a {PILOTS[int(first['name'][1:].split(' ')[0])]} bit, and take shorter screws if these would come through. In drywall or concrete, push a plug in first, the way its package says. "
+    if first["into"] is None:  # the design doesn't say, so neither does nurb
+        shorter = ", and take shorter screws if these would come through" if over else ""
+        return f"{marks}In wood, drill {'each one' if many > 1 else 'it'} with a {PILOTS[int(first['name'][1:].split(' ')[0])]} bit{shorter}. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in. "
     if first["into"] != "wood":
         return f"{marks}Drill {'each one' if many > 1 else 'it'} as wide and as deep as the package of the plugs says, and push a plug in. "
     deep = first["length"] - (first["lip"] + 0.5 if first["seat"] == "keyhole" else first["depth"])
