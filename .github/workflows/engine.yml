@@ -136,7 +136,8 @@ jobs:
 
   # The build sandbox is macOS's own, and what a rule means can differ by version. So parts
   # are built inside it on every version there is a runner for. An Intel Mac has the same rules and is three times as slow,
-  # so it only runs the tests of the walls themselves. Of the starters only those run that a worker builds behind them.
+  # so it only runs the tests of the walls themselves. The other two share the rest. Of the starters
+  # only those run that a worker builds behind the walls.
   sandbox:
     name: sandbox (${{ matrix.os }})
     if: *full
@@ -145,9 +146,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
-        tests: [tests/test_sandbox.py tests/test_weeks.py tests/test_engine_run.py tests/test_print_view.py tests/test_project_export.py tests/test_installed_fonts.py tests/test_starters.py tests/test_objects.py -k 'not test_starters or fills or step_stool']
         include:
+          - os: macos-26
+            tests: tests/test_sandbox.py tests/test_weeks.py tests/test_print_view.py tests/test_project_export.py tests/test_installed_fonts.py
+          - os: macos-15
+            tests: tests/test_sandbox.py tests/test_weeks.py tests/test_engine_run.py tests/test_starters.py tests/test_objects.py -k 'not test_starters or fills or step_stool'
           - os: macos-15-intel
             tests: tests/test_sandbox.py
     steps:

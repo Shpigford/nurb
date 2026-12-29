@@ -24,6 +24,7 @@ jobs:
   relay:
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: relay

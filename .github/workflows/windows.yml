@@ -101,6 +101,8 @@ jobs:
         if: matrix.part != 'ui'
         with:
           workspaces: desktop/src-tauri
+          # A release build leaves a gigabyte, which takes the tests half a minute to unpack.
+          key: ${{ matrix.part == 'all' && 'release' || 'tests' }}
           cache-on-failure: true
       # Nobody debugs these builds, and without its debug information nurb compiles faster. Set after the cache, which has a name for each setting.
       - run: echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
