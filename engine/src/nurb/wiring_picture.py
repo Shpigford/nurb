@@ -101,6 +101,7 @@ class Scene:
         for p in map_.places.values():
             count[p.device["name"]] = count.get(p.device["name"], 0) + 1
         self.bare = set()  # parts whose cable is drawn another way
+        self.cord_seen = 260.0  # mm of a cable from outside that are seen
         self.strength, self.slack = DONE, 0.0  # how strong the other wires are, and how far this one has slipped out, in mm
         self.several = {c for c, p in map_.places.items() if count[p.device["name"]] > 1}
         self.levels = [(p, *_bounds(p.out(*q) for q in p.face.items[0].points)) for c, p in map_.places.items() if c not in map_.outside]
@@ -344,9 +345,12 @@ class Scene:
                 c.line(line, COPPER[0], k * 0.6 * view.scale)
             way = _cut(way, out + (1.2 if place.kind(pin) == "screw" else 0))
         self._tube(c, view, way, wire.colors[0], k, halo)
-        if self.socketed(wire) and place.kind(pin) == "post":
+        if (self.socketed(wire) or place.sunk(pin)) and place.kind(pin) == "post":
             (x, y), (ox, oy) = place.pin(pin), place.leaves(pin)
             self._socket(c, view, (x + ox * out, y + oy * out), (ox, oy), place.height(pin), halo, 3.0)
+        start, pin = self.map.places[wire.tail[0]], wire.tail[1]
+        if start.sunk(pin):
+            self._socket(c, view, start.pin(pin), start.leaves(pin), start.height(pin), halo, 3.0)
 
     def socketed(self, wire):
         """Does this wire end in a little socket of its own, for one pin?"""
@@ -462,7 +466,7 @@ class Scene:
             c.fill(box(-3.4, -5, 6.8, 5, 0.4), "#b8c0c8")
             c.fill(box(-5.4, -19, 10.8, 14.4, 1.6), "#16191d" if not self.dark else "#2b323b")
             c.fill(box(-2, -24, 4, 6, 0.8), "#16191d" if not self.dark else "#2b323b")
-            c.line(poly([(0, -23), (0, -260)], False), "#16191d" if not self.dark else "#4b5563", 3, flat=True)
+            c.line(poly([(0, -23), (0, -self.cord_seen)], False), "#16191d" if not self.dark else "#4b5563", 3, flat=True)
 
 
 def _cut(points, much):
@@ -607,6 +611,72 @@ def picture(map_, step, width, height, dark=False, words=True, bare=False):
     return c
 
 
+CORD = 36.0  # mm of that cable on a page, which has better use for its room
+READ = 6.0  # points to a mm from which the names on a board can be read at arm's length on a workbench
+
+
+def whole(map_, width, height, dark=False):
+    """([the picture of everything with all its wires, and under it the boards where the wires go, larger], what didn't fit
+    in there and wants a page of its own, as `draw(width, height)`, or None): for paper, where nobody can zoom, and for a phone."""
+    map_ = usb_free(map_)
+    scene = Scene(map_, len(map_.record["joins"]) + 1, dark)
+    scene.strength, scene.cord_seen = 1.0, CORD
+    x0, y0, x1, y1 = map_.bounds()
+    for called, _ in map_.cords.values():
+        place = map_.places[called]
+        port = next((p for p, kind in place.face.ends.items() if kind == "port"), None)
+        (x, y), (ox, oy) = (place.pin(port), place.leaves(port)) if port else (place.out(place.face.w / 2, 0), place.away(0, -1))
+        x, y = x + ox * CORD, y + oy * CORD
+        x0, y0, x1, y1 = min(x0, x - 6), min(y0, y), max(x1, x + 6), max(y1, y)
+    pins = [map_.places[d].pin(p) for wires in map_.wires.values() for w in wires for d, p in (w.tail, w.head) if d in map_.clusters[map_.hub]]
+    near = _bounds(pins) if pins else None
+    if near:  # with the names beside the pins, and two and a half rows more, so no name is cut through
+        near = near[0] - 11, near[1] - 6.35, near[2] + 11, near[3] + 6.35
+
+    def fits(area, w, h, most):
+        return min(w / (area[2] - area[0]), h / (area[3] - area[1]), most)
+
+    def draw(c, area, k, top, w, h, framed):
+        middle = (area[0] + area[2]) / 2, (area[1] + area[3]) / 2
+        view = View(k, middle, (w / 2, top + h / 2))
+        if framed:
+            half = (area[2] - area[0]) * k / 2, (area[3] - area[1]) * k / 2
+            frame = box(w / 2 - half[0], top + h / 2 - half[1], 2 * half[0], 2 * half[1], 8)
+            with c.inside(frame):
+                scene.draw(c, view)
+            c.line(frame, scene.look["ink"], 1.4)
+        else:
+            scene.draw(c, view)
+            _groups(c, map_, scene.look, k, view.at)
+        return view
+
+    everything, gap = (x0 - 1, y0, x1 + 1, y1 + 3), 16
+    k = fits(everything, width - 4, height, 8.0)
+    c = Canvas(width, height)
+    if near is None or k >= READ:
+        draw(c, everything, k, 0, width, (y1 - y0 + 3) * k, False)
+        return c, None
+    k = min(k, fits(everything, width - 4, height * 0.55, 8.0))
+    tall = (everything[3] - everything[1]) * k
+    view = draw(c, everything, k, 0, width, tall, False)
+    (a, b), (e, f) = view.at(near[0], near[1]), view.at(near[2], near[3])
+    c.line(box(a, b, e - a, f - b, 4), scene.look["ground"], 2.6)  # or it is lost on a black board
+    c.line(box(a, b, e - a, f - b, 4), scene.look["ink"], 1.2, dash=(3, 2.5))
+    left = height - tall - gap
+    closer = fits(near, width - 4, left - 2, 11.0)
+    if closer >= READ:
+        draw(c, near, closer, tall + gap, width, (near[3] - near[1]) * closer + 2, True)
+        return c, None
+
+    def alone(w, h):
+        page = Canvas(w, h)
+        closer = fits(near, w - 4, h - 4, 14.0)
+        draw(page, near, closer, 0, w, (near[3] - near[1]) * closer + 4, True)
+        return page
+
+    return c, alone
+
+
 def _caption(c, look, words, to, R, width, left=0):
     """The words under a close-up, on two lines where one would run into what stands `left` of it."""
     if words and wide(words, 13) + 24 > width - left and ", " in words:
@@ -724,7 +794,7 @@ def loose(map_, steps, width, height, dark=False):
     c.line(ring(*at, r), look["ink"], 2.2)
     kind = place.kind(pin)
     high, turn = _seen(place, pin)
-    for spot, slack, words in zip(spots, (0.0, 3.4), wiring_words.good_and_loose(kind)):
+    for spot, slack, words in zip(spots, (0.0, 3.4), wiring_words.good_and_loose("sunk" if place.sunk(pin) else kind)):
         scene.slack = slack
         near = View(R / (ACROSS[kind] + 1), (*_spot(map_, wire, True), place.height(pin) if high < 90 else 0), spot, high, turn - place.turn)
         with c.inside(ring(*spot, R)):
@@ -1055,7 +1125,7 @@ def _stacking(c, map_, scene, over, under):
             for item in place.face.items:
                 scene._item(c, view, place, item)
         a.base = rest + lift
-        for pin in pins:
+        for pin in pins if map_.fits(step) else ():
             (u, v), (x, y) = a.pin(pin[over]), b.pin(pin[under])
             c.line(poly([view.at(x, y, b.base + b.face.thick + 4), view.at(u, v, a.base)], False), scene.look["ink"], 1.4, 0.7, dash=(5, 4))
         for item in a.face.items:
@@ -1192,10 +1262,12 @@ def _arrow(c, pts, look, R):
 # ---------------------------------------------------------------- what somebody has to know first
 
 PIN = 6.0, 2.54, 14.0  # mm: how far a pin stands out of its black strip, how far apart two are, how long the socket is
+HOLES = 8.5  # mm: how high the row of sockets of an Uno stands on its board
 
 
-def first_pin(colors, board, width, height, dark=False):
-    """A pin and what goes onto it, seen from the side: apart, halfway and all the way on."""
+def first_pin(colors, board, width, height, dark=False, sunk=False):
+    """A pin and what goes onto it, seen from the side: apart, halfway and all the way on. With `sunk` the board has the
+    holes, and the wire has the pin."""
     c, look = Canvas(width, height), DARK if dark else LIGHT
     long, pitch, sockets = PIN
     many = len(colors)
@@ -1203,7 +1275,7 @@ def first_pin(colors, board, width, height, dark=False):
     k = min((width - 72) / (3 * wide_ + 8), (height - 74) / 44, 15)
     ground = (height + 35.7 * k - 32) / 2  # the top of the board, with all of it in the middle
     pcb, black, rim = BOARDS[board][0], *(("#2f3742", "#7a8592") if dark else ("#15181c", "#59626d"))
-    for n, (gap, words) in enumerate(((9.5, "Apart"), (3.4, "Halfway: metal shows"), (0.0, "All the way on"))):
+    for n, (gap, words) in enumerate(((9.5, "Apart"), (3.4, "Halfway: metal shows"), (0.0, "All the way in" if sunk else "All the way on"))):
         middle = width / 2 + (n - 1) * (wide_ + 4) * k
         at = lambda x, y: (middle + x * k, ground - y * k)  # noqa: E731, B023
 
@@ -1214,11 +1286,16 @@ def first_pin(colors, board, width, height, dark=False):
 
         pins = [(i - (max(3, many) - 1) / 2) * pitch for i in range(max(3, many))]
         mine = pins[(len(pins) - many) // 2:][:many]
-        for x in pins:
+        for x in () if sunk else pins:
             block(x - 0.45, pitch, 0.9, long, GOLD, mix(GOLD, "#000000", 0.35), 0.2)
         block(-wide_ / 2, -1.8, wide_, 1.8, pcb, mix(pcb, "#ffffff" if dark else "#000000", 0.3), 0.3)
-        block(pins[0] - pitch / 2, 0, len(pins) * pitch, pitch, black, rim, 0.2)
-        low = pitch + (long + gap if n == 0 else gap)
+        tall = HOLES if sunk else pitch
+        low = tall + (long + gap if n == 0 else gap)
+        for x in mine if sunk else ():
+            block(x - 0.45, low - long, 0.9, long, GOLD, mix(GOLD, "#000000", 0.35), 0.2)
+        block(pins[0] - pitch / 2, 0, len(pins) * pitch, tall, black, rim, 0.2)
+        for x in pins if sunk else ():
+            block(x - 0.75, tall - 1.1, 1.5, 1.1, "#000000", rim, 0.1)
         for x, color in zip(mine, colors):
             core, edge = wire_colors(color)
             edge = look["wire"] if dark and color == "black" else edge
@@ -1230,16 +1307,21 @@ def first_pin(colors, board, width, height, dark=False):
             block(x - 0.5, low + sockets * 0.55, 1.0, 2.6, rim, rim, 0.1)
         if n == 0:
             for x in mine:
-                c.line(poly([at(x, pitch + long + 0.8), at(x, low - 0.6)], False), look["ink"], 1.4, 0.7, dash=(5, 4))
+                c.line(poly([at(x, tall + (0.8 if sunk else long + 0.8)), at(x, low - (long + 0.6 if sunk else 0.6))], False), look["ink"], 1.4, 0.7, dash=(5, 4))
             side = mine[-1] + pitch * 1.5
             _arrow(c, [at(side, low + 7), at(side, low - 0.5)], look, 134)
             # Names beside the two things, so that nobody has to guess which is which.
             x, y = at(mine[0] - pitch / 2 - 1, low + sockets / 2)
-            c.text(x, y + 4, "Socket" if many == 1 else "Plug", 13, look["ink"], anchor="right")
-            x, y = at(pins[0] - 1.0, pitch + long / 2)
+            c.text(x, y + 4, "Black end" if sunk else "Socket" if many == 1 else "Plug", 13, look["ink"], anchor="right")
+            x, y = at(mine[0] - 1.0, low - long / 2) if sunk else at(pins[0] - 1.0, pitch + long / 2)
             c.text(x, y + 4, "Pin", 13, look["ink"], anchor="right")
+            if sunk:
+                x, y = at(pins[0] - pitch / 2 - 1, tall / 2)
+                c.text(x, y + 4, "Holes", 13, look["ink"], anchor="right")
         a, b = at(0, -1.8)
-        c.text(a, b + 27, words, 13, look["ink"])
+        # Two of these side by side run into each other in a narrow picture, so a long one takes two lines there.
+        for line, said in enumerate(words.replace(": ", ":\n").split("\n") if wide(words, 13) > (wide_ + 4) * k - 10 else [words]):
+            c.text(a, b + 27 + 16 * line, said, 13, look["ink"])
     return c
 
 
@@ -1289,9 +1371,11 @@ def _put(c, scene, place, view, seen=None):
         scene._item(c, view, place, item)
 
 
-def water(record, width, height, dark=False):
+def water(map_, width, height, dark=False):
     """What may get wet, as it lies in the water and stands in the earth, and beside it what stays dry, with its plug pulled."""
-    map_ = Map(record)
+    # Laying the wires anew takes seconds, so its parts are put elsewhere on a copy.
+    record, map_ = map_.record, copy.copy(map_)
+    map_.places = {called: copy.copy(place) for called, place in map_.places.items()}
     scene = Scene(map_, len(record["joins"]), dark)
     c, look = Canvas(width, height), scene.look
     pumps, tips = wiring_words._wet(map_)

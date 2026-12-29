@@ -239,7 +239,7 @@ def held(a, b, wire=True):
 @pytest.mark.parametrize("a, b, found, wire", [
     ("pin", "socket", [], {}), ("bare", "clamp", [], {}), ("screw", "bare", [], {}), ("pin", "pin", [], {"Jumper wire, socket to socket": 1}),
     ("clamp", "pin", [], {"Jumper wire, socket to pin": 1}), ("socket", "screw", [], {"Jumper wire, pin to pin": 1}),
-    ("hole", "socket", ["needs_soldering"], {}), ("bare", "pin", ["wont_fit"], {}), ("bare", "bare", ["wont_fit"], {}), ("qt", "pin", ["wont_fit"], {}), ("usb-c", "usb-c", ["wont_fit"], {}),
+    ("hole", "socket", [], {"Jumper wire, pin to pin": 1, circuit.SOLDER: 1}), ("bare", "pin", ["wont_fit"], {}), ("bare", "bare", ["wont_fit"], {}), ("qt", "pin", ["wont_fit"], {}), ("usb-c", "usb-c", ["wont_fit"], {}),
 ])
 def test_what_joins_two_pins(a, b, found, wire):
     assert held(a, b) == held(b, a) == (found, wire)
@@ -411,7 +411,7 @@ def test_an_agent_is_never_left_at_a_number_it_cannot_find():
     assert "ways_out" not in circuit.brief(circuit.told(plant()))
 
 
-@pytest.mark.parametrize("board, ok", [("raspberry_pi_pico", True), ("clue_nrf52840_express", True), ("raspberry_pi_pico2", True), ("circuitplayground_express", True), ("a_board_nobody_knows", False), ("adafruit_feather_esp32_v2", False)])
+@pytest.mark.parametrize("board, ok", [("raspberry_pi_pico", True), ("clue_nrf52840_express", True), ("raspberry_pi_pico2", True), ("circuitplayground_express", True), ("a_board_nobody_knows", False), ("microbit_v2", False)])
 def test_a_board_nurb_cannot_load_is_said_before_somebody_buys_it(board, ok):
     record = plant()
     record["devices"]["clue"]["runs"] = board
@@ -510,7 +510,7 @@ def turning(runs, code, rests_off=True, gives=300, **more):
     (turning("raspberry_pi_pico2", "board.GP9", reads="board.GP5", pulls_down=10000), "weak_low"),
     (turning("raspberry_pi_pico2", "board.GP9", reads="board.GP5", pulls_down=4700), None),
     (turning("raspberry_pi_pico", "board.GP9", reads="board.GP5", pulls_down=10000), None),
-    (turning("adafruit_feather_esp32_v2", "board.D9"), "other_board"),  # it has no drive
+    (turning("microbit_v2", "board.D9"), "other_board"),  # nothing says what its pins survive
 ])
 def test_what_a_board_takes_on_its_pins_comes_from_its_chip(record, rule):
     assert [f["rule"] for f in circuit.check(record)["findings"] if f["severity"] == "fail"] == ([rule] if rule else [])

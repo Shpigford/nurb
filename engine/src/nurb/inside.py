@@ -12,7 +12,7 @@ import re
 
 import numpy as np
 
-from . import known_parts, part_face
+from . import circuit, known_parts, part_face
 from .canvas import Canvas, poly
 
 FAR = 1000.0
@@ -112,6 +112,10 @@ class Frame:
             self.w, self.h = w, h
         else:
             self.w, self.h = self.face.w, self.face.h
+        behind = {}
+        for d, a in zip(np.round(far[normal @ self.out < -0.999], 1), area[normal @ self.out < -0.999]):
+            behind[d] = behind.get(d, 0) + a
+        self.thick = max(0.0, self.depth - float(max(behind, key=behind.get))) if behind else 0.0  # from the face to the board's other side
         self.corner = self.right * ((x0 + x1) / 2 - self.w / 2) + self.up * ((y0 + y1) / 2 + self.h / 2) + self.out * self.depth
 
     def _flat(self, t, on):
@@ -230,17 +234,33 @@ def _frames(record, placed):
     }
 
 
+BENDS = 5.0  # mm over a hole with a soldered wire in it
+JOINT = 8.0  # mm where several wires meet under a tube, which lies on the bent ones
 SOCKETS = 25.0  # mm over a board's pins: the pin, the socket on it and the bend of its wire
+SPARE_ROUND = 1.0  # mm that a case leaves round what goes into a board of the person's own: a print is never exact, and that board is paid for by then
+ON_ROWS = 14.0 + 6.0 - 5.84 + SPARE_ROUND  # mm over its pins, which stand 5.84 high: the block on them, the bend of its wires, and that
 
 
 def _pushed_on(record, frames):
     """The rooms for the sockets on a board's pins, whether the design asks for them or not: a box where they hit the
     wall looks right on the screen, and nobody gets the board into it."""
     asked, out = {(one["device"], one["side"]) for one in record.get("rooms", ())}, []
+    if "own_board" in record and (f := frames.get("board")) and f.face and ("board", "in front") not in asked:
+        for pin in (f"{row['called']} {pin}" for row in record["own_board"]["rows"] if "solder" not in row for pin, _, _ in row["pins"]):
+            out.append({"device": "board", "side": "in front", "needs": round(ON_ROWS, 1), "why": "For the plugs on its pins and the bend of their wires", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
+    joints = {end for end, _ in circuit.shared(record)}
     for join in record["joins"]:
         for called, pin in (end for pair in join["pairs"] for end in pair if join["kind"] == "wire"):
             f = frames.get(called)
-            if f is None or not f.face or "runs" not in f.device or (called, "in front") in asked or f.face.ends.get(pin) != "post":
+            if f is None or not f.face or (called, "in front") in asked:
+                continue
+            if f.device["pins"].get(pin, {}).get("end") == "hole" and pin in f.face.pins:
+                out.append({"device": called, "side": "in front", "needs": JOINT if (called, pin) in joints else BENDS, "why": "For the joint of several wires under its tube" if (called, pin) in joints else "For its soldered wires, which stand up before they bend", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
+                continue
+            if f.device["pins"].get(pin, {}).get("end") == "socket" and f.face.ends.get(pin) == "hole":  # a breadboard
+                out.append({"device": called, "side": "in front", "needs": SOCKETS, "why": "For the wires in its holes", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
+                continue
+            if "runs" not in f.device or f.face.ends.get(pin) != "post":
                 continue
             out.append({"device": called, "side": "in front", "needs": SOCKETS, "why": "For the sockets on its pins", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
     return out
@@ -284,7 +304,8 @@ def sockets(record):
 
 def ports(record, glb):
     """For each of those sockets whether a common plug has a straight way to it: {"device", and "open", or what is in the
-    way: "by" with how many "mm" ("shut" when it is all of it), or "nowhere" when nobody said where the socket is and no
+    way: "by" with how many "mm" ("shut" when it is all of it), how many mm are free round the plug when that is "tight" at a
+    board of the person's own, or "nowhere" when nobody said where the socket is and no
     edge has a way}. Only "device" when that can't be told."""
     if not (wanted := sockets(record)):
         return []
@@ -301,6 +322,10 @@ def ports(record, glb):
             seen = [(p, np.inf if p.place in case else STRAIGHT) for p in near]
             if "face" in f.device and f.face and pin in f.face.pins and f.face.ends[pin] == "port":
                 row.update(_at_socket(f, pin, seen))
+                if row.get("open") and called == record.get("own_board", {}).get("module"):
+                    roomy = _at_socket(f, pin, seen, SPARE_ROUND)
+                    if "mm" in roomy:
+                        row = {"device": called, "at": roomy["at"], "by": roomy["by"], "tight": round(max(0.0, SPARE_ROUND - roomy["mm"]), 1)}
             else:
                 row.update({"open": True} if not case or _any_way(f, seen) else {"nowhere": True, "at": f.middle.round(2).tolist()})
         out.append(row)
@@ -315,6 +340,8 @@ def blocked(record):
         name = part_face.short(device["face"].get("name", device["name"]) if "face" in device else device["name"])
         if "mm" in one:
             said = f"The {one['by']} is {one['mm']:g} mm in the way of the USB plug. A common one is {PLUG[0]:g} x {PLUG[1]:g} mm, and it can't go all the way into the {name}."
+        elif "tight" in one:
+            said = f"The {one['by']} leaves {one['tight']:g} mm round the USB plug of the {name}, and a print is never that exact. Make its opening {PLUG[0] + 2 * SPARE_ROUND:g} x {PLUG[1] + 2 * SPARE_ROUND:g} mm or more, right in front of the port."
         elif "shut" in one:
             said = f"The {one['by']} is right in front of the {name}'s USB port, so no plug gets in."
         elif "nowhere" in one:
@@ -322,24 +349,30 @@ def blocked(record):
         else:
             continue
         # The words of `checks`, which loads the kernel, and the serve never does.
-        out.append({"rule": "plug_blocked", "label": "plug blocked", "severity": "fail", "message": said, "where": one["at"], "face": None})
+        out.append({"rule": "plug_blocked", "label": "plug blocked", "severity": "warn" if "tight" in one else "fail", "message": said, "where": one["at"], "face": None})
     return out
 
 
-def _at_socket(f, pin, near):
+def _port_high(f, pin):
+    """How far the middle of a USB port is in front of the face: as its maker has it, or SOCKET. Behind the board where the face is the side without the port."""
+    return -f.thick - SOCKET if part_face.from_below(f.device, f.face) else f.face.ports.get(f.face.pins[pin]) or SOCKET
+
+
+def _at_socket(f, pin, near, spare=0.0):
+    plug = tuple(side + 2 * spare for side in PLUG)
     ox, oy = f.face.outs[pin]
-    way, across, middle = f.right * ox - f.up * oy, f.up if ox else f.right, f.at(*f.face.pins[pin], SOCKET)
+    way, across, middle = f.right * ox - f.up * oy, f.up if ox else f.right, f.at(*f.face.pins[pin], _port_high(f, pin))
     at = {"at": middle.round(2).tolist()}
     start, worst = float(middle @ way), (0.0, None)
 
     def hit(piece, far, less):
         for cut in ((ROUND, 0.0), (0.0, ROUND)):
-            wide, thick = (((v := side / 2 - less - c) and (float(middle @ to) - v, float(middle @ to) + v)) for side, c, to in zip(PLUG, cut, (across, f.out)))
+            wide, thick = (((v := side / 2 - less - c) and (float(middle @ to) - v, float(middle @ to) + v)) for side, c, to in zip(plug, cut, (across, f.out)))
             if (at := _reach(piece.triangles, way, across, f.out, wide, thick, start)) is not None and at < start + far:
                 return True
         return False
 
-    most = PLUG[1] / 2 - ROUND - 0.1
+    most = plug[1] / 2 - ROUND - 0.1
     for piece, far in near:
         if not hit(piece, far, worst[0] + 0.05):
             continue
@@ -484,7 +517,7 @@ def _lines(record, frames, placed, near, first):
             mm, short = _said(found[0]), found[0] < one["needs"] - 0.05
             name = part_face.short(frame.device["face"].get("name", frame.device["name"]) if "face" in frame.device else frame.device["name"])
             side = {"left": "left of", "right": "right of", "in front": "in front of"}.get(one["side"], one["side"])
-            out.append({"from": found[1].round(2).tolist(), "to": found[2].round(2).tolist(), "says": f"{mm:g} mm {side} the {name}", "why": f"It needs {one['needs']:g}. {one['why']}" if short else one["why"], **({"short": True} if short else {})})
+            out.append({"from": found[1].round(2).tolist(), "to": found[2].round(2).tolist(), "says": f"{mm:g} mm {side} the {name}", "why": f"It needs {one['needs']:g} mm. {one['why']}" if short else one["why"], **({"short": True} if short else {})})
     out = sorted(out, key=lambda row: not row.get("short"))[:MOST_LINES]
     if len(out) < MOST_LINES and first.piece.place in near:
         others = _triangles(p for place, p in placed.items() if place in near and p.how != "bought")
@@ -737,35 +770,63 @@ def _laid(record, frames, placed, case, held, box, first, rows):
     for called, pin in sockets(record):  # the opening for the USB plug is the plug's, and it is often wider than that
         if (f := frames.get(called)) and f.face and f.face.ends.get(pin) == "port":
             ox, oy = f.face.outs[pin]
-            way, across, off = f.right * ox - f.up * oy, f.up if ox else f.right, grid - f.at(*f.face.pins[pin], SOCKET)
+            way, across, off = f.right * ox - f.up * oy, f.up if ox else f.right, grid - f.at(*f.face.pins[pin], _port_high(f, pin))
             plugs |= (off @ way > 0) & (np.abs(off @ across) < PLUG[0] / 2 + 5) & (np.abs(off @ f.out) < PLUG[1] / 2 + 5)
     inner = ((grid >= box[0] - 0.01) & (grid <= box[1] + 0.01)).all(axis=-1)
     boards = _joined(frames[d].piece.bounds for d, _ in starts)
     out, lost, ways, taken, laid = [], [], {}, {}, {}
-    for join, (a, b), names in rows:
-        a, b, other = (a, b, None) if a and b else (a or b, None, names[1] if a else names[0])
-        start, leaving, clear = starts[a]
-        through = join.get("through_piece")
-        cable = b and join.get("cable")  # its wires lie side by side all the way
-        key = ("cable", cable) if cable else ("to", b) if b else ("out", through if through in case else None)
+
+    def find(key, b, through, clear, near=None):
+        """(the way of one wire or None, where it may go out). With `near` it goes out there and nowhere else."""
         # First with air all round it. Between connectors that sit close there is none, and a wire still goes there.
         # And the plug's opening is only for a case that has no other.
         for shared, tight in ((False, False), (False, True), *(((True, False), (True, True)) if plugs.any() else ())):
-            if (key, shared, tight) not in ways:
+            this = key, near, shared, tight
+            if this not in ways:
                 free = (room.room > 0 if tight else room.room >= THICK + 0.4) & (shared | ~plugs)
                 for *_, one in starts.values():
                     free[tuple(room._cells(one)[0])] = True
                 if b:
                     goal = np.zeros(room.shape, dtype=bool)
                     goal[tuple(room._cells(starts[b][2])[0])] = True
-                    ways[key, shared, tight] = (room.ways(goal, free & inner), None)
+                    ways[this] = (room.ways(goal, free & inner), None)
                 else:
                     wall = placed[through].bounds if through in case else box
                     porch, goal, faces = _outside(grid, inner, wall, boards)
-                    ways[key, shared, tight] = (room.ways(goal, free & (inner | porch)), (wall, faces))
-            found, exits = ways[key, shared, tight]
+                    if near:
+                        goal &= np.linalg.norm(grid - near, axis=-1) < BUNDLE
+                    ways[this] = (room.ways(goal, free & (inner | porch)), (wall, faces))
+            found, exits = ways[this]
             if (way := found and _followed(room, found, clear)) is not None:
-                break
+                return way, exits
+        return None, exits
+
+    # The wires of one thing outside are one cable: each by itself would take the hole that is next to it, and the black
+    # one of a sensor once left beside the USB plug. They all take the one that is the shortest for them together.
+    together, holes = {}, {}
+    for join, (a, b), names in rows:
+        if not (a and b):
+            through = join.get("through_piece")
+            together.setdefault((through if through in case else None, names[1] if a else names[0]), []).append(starts[a or b][2])
+    for (through, other), clears in together.items():
+        ends = [way[-1] for clear in clears if (way := find(("out", through), None, through, clear)[0]) is not None] if len(clears) > 1 else []
+        if len(ends) < 2 or max(np.linalg.norm(one - ends[0]) for one in ends) < BUNDLE:
+            continue
+        long = lambda way: float(np.linalg.norm(np.diff(way, axis=0), axis=1).sum())  # noqa: E731
+        tried = {}
+        for near in (tuple(map(float, one)) for one in ends):
+            found = [find(("out", through), None, through, clear, near)[0] for clear in clears]
+            if not any(way is None for way in found):
+                tried[near] = sum(map(long, found))
+        if tried:
+            holes[through, other] = min(tried, key=tried.get)
+    for join, (a, b), names in rows:
+        a, b, other = (a, b, None) if a and b else (a or b, None, names[1] if a else names[0])
+        start, leaving, clear = starts[a]
+        through = join.get("through_piece")
+        cable = b and join.get("cable")  # its wires lie side by side all the way
+        key = ("cable", cable) if cable else ("to", b) if b else ("out", through if through in case else None)
+        way, exits = find(key, b, through, clear, holes.get((key[1], other)) if not b else None)
         way = laid.setdefault(cable, way) if cable else way
         if way is None:
             if cable or join.get("quiet"):
@@ -787,7 +848,7 @@ def _laid(record, frames, placed, case, held, box, first, rows):
             points += _away(points[-1], outward, box, first, bundle * 5.0 + nth * 0.4)
         long, group = _length(record, join, (a[0], b[0])) if b else (None, None)
         core, edge = part_face.wire_colors(join["color"])
-        out.append({"_key": key, "_long": long, "_group": group, "color": core, "edge": edge, "r": THICK, "ends": [a[0], b[0] if b else other], "points": [[round(float(v), 2) for v in p] for p in points], **({} if b else {"leaves": True})})
+        out.append({"_key": key, "_long": long, "_group": group, "color": core, "edge": edge, "r": THICK, "ends": [a[0], b[0] if b else other], "points": [[round(float(v), 2) for v in p] for p in points], **({} if b else {"leaves": True}), **({"n": join["n"]} if "n" in join else {})})
     over, fronts = np.zeros(room.shape, dtype=bool), np.zeros(3)  # in front of a board, where a loop would hide it
     for f in frames.values():
         if f.face and f.piece.place in held:
@@ -921,7 +982,7 @@ def _wired(record):
     cable is plugged into, and two that end on one name have a pin each."""
     from .wiring_map import Map
 
-    map_, there = Map(record), {}
+    map_, there = Map(record, routed=False), {}
     for n, join in enumerate(record["joins"], 1):
         for pair in map_.pairs.get(n, join["pairs"]) if join["kind"] == "plug" else ():  # each plug has a socket of its own
             for (d, p), other in (pair, pair[::-1]):
@@ -941,6 +1002,7 @@ def _wired(record):
             out += [({"kind": "plug", "cable": join["cable"], "color": wire.colors[0], "pairs": [[list(wire.tail), list(wire.head)]]}, [wire.tail, wire.head]) for wire in map_.wires.get(n, ())]
         if join["kind"] == "wire" and n in map_.wires:
             wire = map_.wires[n][0]
+            join = {**join, "n": n} if circuit.cut_from_roll(record, join) else join  # so `lengths` finds it again
             out.append((join, [there.get((end[0], plugs[end]), end) if end in plugs else end for end in (wire.tail, wire.head)]))
     return out
 
@@ -950,6 +1012,29 @@ def in_the_box(record, glb):
     of every wire as far as it lies in the closed case."""
     seen = kept(record, glb)
     return [(row["color"], np.array(row["points"][:-AWAY] if row.get("leaves") else row["points"]), row["ends"], bool(row.get("leaves")), row.get("spare", 0), bool(row.get("loop"))) for row in (seen or {}).get("cables", ())]
+
+
+SLACK, STRIPPED = 40.0, 8.0  # mm a soldered wire is longer than its way, so its board still turns over in the hand, and what goes into the two joints
+
+
+def lengths(record, glb):
+    """{the number of a join: how long to cut its wire, in mm} for each wire from the roll. One that lies in the box is as
+    long as its way there. For any other it is the straight line and half of it again, and nothing where an end isn't drawn."""
+    wires = {n: join for n, join in enumerate(record["joins"], 1) if circuit.cut_from_roll(record, join)}
+    if not wires:
+        return {}
+    way = lambda row: float(np.linalg.norm(np.diff(np.array(row["points"]), axis=0), axis=1).sum())  # noqa: E731
+    lies = {row["n"]: way(row) for row in (kept(record, glb) or {}).get("cables", ()) if "n" in row and not row.get("leaves")}
+    placed, _ = _pieces(glb)
+    out = {}
+    for n, join in wires.items():
+        ends = [placed.get(record["devices"][d].get("piece")) for d, _ in join["pairs"][0]]
+        if n not in lies and all(ends):
+            a, b = (sum(piece.bounds) / 2 for piece in ends)
+            lies[n] = float(np.linalg.norm(a - b)) * 1.5
+        if n in lies:
+            out[n] = math.ceil((lies[n] + SLACK + STRIPPED) / 10) * 10
+    return out
 
 
 def _shut(frames, placed, near, end, start):
@@ -1016,6 +1101,7 @@ def _beside(out, nth):
     return (one * math.cos(a) + np.cross(out, one) * math.sin(a)) * 1.7
 
 
+BUNDLE = 9.0  # mm: how close together the wires of one thing leave the case
 AWAY = 5  # points of a cable that lie outside, the ones `_away` gives
 
 

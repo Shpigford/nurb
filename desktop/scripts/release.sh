@@ -23,7 +23,8 @@ set -euo pipefail
 # /releases/latest/download links never point at a release without its DMGs.
 #
 # A Mac cannot build the Windows installer, so CI builds it (and signs it for
-# SmartScreen, see .github/workflows/windows.yml) on the push of this commit.
+# SmartScreen, see .github/workflows/windows.yml) on the push of this commit, as long as
+# its version isn't released, or by hand.
 # This script waits for that run, downloads the installer and signs it with the
 # updater key, which stays on this Mac: the installer is also the update.
 # Linux is the same: .github/workflows/linux.yml builds the AppImage and .deb on
@@ -74,6 +75,10 @@ if ! shlock -p "$$" -f "$RELEASE_LOCK"; then
 fi
 ARTIFACTS=""
 cleanup() {
+  # Only what still runs: the number of one that ended long ago may be somebody else's process by now.
+  local running
+  running=$(jobs -pr)
+  [ -z "$running" ] || kill $running 2>/dev/null || true
   [ -z "$ARTIFACTS" ] || rm -rf "$ARTIFACTS"
   rm -f "$RELEASE_LOCK"
 }
@@ -152,6 +157,33 @@ release_state() {
   esac
   echo "❌ Cannot read the $TAG release." >&2
   return 1
+}
+
+# Waits for a run on GitHub and says whether it passed. GitHub's machines hang now and then, and then nobody has to look: a run
+# with a step that takes over 15 minutes (the slowest needs 11) is cancelled, and a cancelled one starts again, twice at most.
+finished() {
+  local run=$1 again=0 waited=0 state
+  while true; do
+    state=$(gh run view "$run" --repo "$REPO" --json status,conclusion,jobs -q 'if .status == "completed" then .conclusion
+      elif any(.jobs[].steps[]?; .status == "in_progress" and now - (.startedAt | fromdate) > 900) then "stuck"
+      elif any(.jobs[]; .status == "in_progress") then "going" else "waiting" end' 2>/dev/null) || state=going
+    [ "$state" = waiting ] && waited=$((waited + 1)) || waited=0
+    [ "$waited" != 30 ] || echo "⏳ Waiting for one of GitHub's machines for 15 minutes: https://github.com/$REPO/actions/runs/$run"
+    case "$state" in
+      success) return 0 ;;
+      going | waiting) ;;
+      stuck)
+        echo "⏱  A step stands still, so this run is cancelled: https://github.com/$REPO/actions/runs/$run"
+        gh run cancel "$run" --repo "$REPO" >/dev/null 2>&1 || true ;;
+      cancelled)
+        [ "$again" -lt 2 ] || return 1
+        again=$((again + 1))
+        echo "↻ Starting it again: https://github.com/$REPO/actions/runs/$run"
+        gh run rerun "$run" --repo "$REPO" >/dev/null 2>&1 || true ;;
+      *) return 1 ;;
+    esac
+    sleep 30
+  done
 }
 
 artifacts_complete() {
@@ -278,18 +310,22 @@ fi
 
 COMMIT="$(git rev-parse HEAD)"
 # Found now, so a missing Windows or Linux build stops the release before the long Mac one.
-WINDOWS_RUN=$(gh run list --repo "$REPO" --workflow windows.yml --commit "$COMMIT" --event push \
-  --json databaseId -q '.[0].databaseId')
+WINDOWS_RUN=$(gh run list --repo "$REPO" --workflow windows.yml --commit "$COMMIT" \
+  --json databaseId,event -q '[.[] | select(.event != "pull_request")][0].databaseId // empty')
 if [ -z "$WINDOWS_RUN" ]; then
-  echo "❌ No Windows build ran for $COMMIT. Push it to main and let the windows workflow run."
+  echo "❌ No Windows build ran for $COMMIT. Start one with: gh workflow run windows.yml --ref main"
   exit 1
 fi
-LINUX_RUN=$(gh run list --repo "$REPO" --workflow linux.yml --commit "$COMMIT" --event push \
-  --json databaseId -q '.[0].databaseId')
+LINUX_RUN=$(gh run list --repo "$REPO" --workflow linux.yml --commit "$COMMIT" \
+  --json databaseId,event -q '[.[] | select(.event != "pull_request")][0].databaseId // empty')
 if [ -z "$LINUX_RUN" ]; then
-  echo "❌ No Linux build ran for $COMMIT. Push it to main and let the linux workflow run."
+  echo "❌ No Linux build ran for $COMMIT. Start one with: gh workflow run linux.yml --ref main"
   exit 1
 fi
+# Watched from here on, so one that hangs has started again long before the Mac build is done.
+finished "$WINDOWS_RUN" & WINDOWS_DONE=$!
+finished "$LINUX_RUN" & LINUX_DONE=$!
+echo "👀 Watching the Windows and Linux builds. To stop a release, stop this script first, because it starts a cancelled run again."
 
 echo "🔨 Building nurb desktop v$VERSION for Apple silicon and Intel (signed + notarized)..."
 ARTIFACTS="$(mktemp -d)"
@@ -401,7 +437,7 @@ if [ -z "$INTEL_RUN" ]; then
 fi
 
 echo "🪟 Fetching the Windows installer from its build..."
-if ! gh run watch "$WINDOWS_RUN" --repo "$REPO" --exit-status >/dev/null; then
+if ! wait "$WINDOWS_DONE"; then
   echo "❌ The Windows build failed: https://github.com/$REPO/actions/runs/$WINDOWS_RUN"
   exit 1
 fi
@@ -418,7 +454,7 @@ mv "${INSTALLERS[0]}" "$ARTIFACTS/$WINDOWS"
 env -u TAURI_SIGNING_PRIVATE_KEY npm run tauri signer sign -- -f "$TAURI_SIGNING_PRIVATE_KEY" "$ARTIFACTS/$WINDOWS"
 
 echo "🐧 Fetching the Linux AppImage and .deb from their build..."
-if ! gh run watch "$LINUX_RUN" --repo "$REPO" --exit-status >/dev/null; then
+if ! wait "$LINUX_DONE"; then
   echo "❌ The Linux build failed: https://github.com/$REPO/actions/runs/$LINUX_RUN"
   exit 1
 fi
@@ -435,7 +471,7 @@ mv "${DEBS[0]}" "$ARTIFACTS/$DEB"
 env -u TAURI_SIGNING_PRIVATE_KEY npm run tauri signer sign -- -f "$TAURI_SIGNING_PRIVATE_KEY" "$ARTIFACTS/$APPIMAGE"
 
 echo "🧩 Waiting for the first part from the Intel app..."
-if ! gh run watch "$INTEL_RUN" --repo "$REPO" --exit-status >/dev/null; then
+if ! finished "$INTEL_RUN"; then
   echo "❌ The Intel app could not make a first part: https://github.com/$REPO/actions/runs/$INTEL_RUN"
   exit 1
 fi

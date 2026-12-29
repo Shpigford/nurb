@@ -5,6 +5,8 @@ programs that some boards need to get it.
 - nurb takes no file but the one whose hash it knows. A program is compared again each time before it runs.
 - A program gets no window, no terminal and nothing to ask. It gets the port it is for by name, and never looks for one.
 - It sees no settings of the person's: they could name another port.
+- A kit is many files. Only the ones nurb needs are unpacked, and each is held against the packed ones once whenever nurb
+  starts, its programs again before each use.
 """
 
 import contextlib
@@ -13,8 +15,11 @@ import io
 import os
 import pathlib
 import platform
+import re
 import subprocess
 import sys
+import tarfile
+import threading
 import urllib.error
 import urllib.request
 import zipfile
@@ -39,10 +44,42 @@ TOOLS = {
 }
 
 
+_ARDUINO = "https://downloads.arduino.cc/"
+_GCC = _ARDUINO + "tools/avr-gcc-7.3.0-atmel3.6.1-arduino7-"
+KITS = {
+    # What makes a program for an Arduino out of its text. Arduino's own, GPL 3 or later. For Macs with an Apple chip Arduino has
+    # none that runs without Rosetta, so nurb builds the same one (scripts/avr-kit). Its sources have to stay beside it for as long as it is there.
+    "avr-gcc": {
+        "called": "what it needs for this board", "version": "avr-gcc 7.3.0",
+        "for": {
+            ("darwin", "arm64"): ("https://github.com/Shpigford/nurb/releases/download/avr-kit-7.3.0-nurb1/avr-kit-7.3.0-nurb1-macos-arm64.tar.xz", 10887264, "453ca3e20205357aa16c3b2a7861d2edcaf9a299e89f4979874705952c01e3f6"),
+            ("darwin", "x86_64"): (_GCC + "x86_64-apple-darwin14.tar.bz2", 36684546, "f6ed2346953fcf88df223469088633eb86de997fa27ece117fd1ef170d69c1f8"),
+            ("linux", "arm64"): (_GCC + "aarch64-pc-linux-gnu.tar.bz2", 38045723, "03d322b9df6da17289e9e7c6233c34a8535d9c645c19efc772ba19e56914f339"),
+            ("linux", "x86_64"): (_GCC + "x86_64-pc-linux-gnu.tar.bz2", 37630618, "bd8c37f6952a2130ac9ee32c53f6a660feb79bee8353c8e289eb60fdcefed91e"),
+            ("win32", "x86_64"): (_GCC + "i686-w64-mingw32.zip", 52519412, "a54f64755fff4cb792a1495e5defdd789902a2a3503982e81b898299cf39800e"),
+        },
+        # The other chips' libraries are two thirds of it.
+        "takes": re.compile(
+            r"(bin/avr-(gcc|g\+\+|gcc-ar|ar|as|ld|objcopy|size)(\.exe)?|avr/bin/(as|ld|ar)(\.exe)?|(bin|avr/bin|libexec/gcc/avr/7\.3\.0)/[\w.+-]+\.dll"
+            r"|libexec/gcc/avr/7\.3\.0/(cc1|cc1plus|collect2|lto1|lto-wrapper|liblto_plugin[\w.-]*)(\.exe)?|avr/include/.+|avr/lib/ldscripts/avr5\..+"
+            r"|avr/lib/avr5/(crtatmega328p\.o|lib(c|m|atmega328p|printf_flt|printf_min|scanf_flt|scanf_min)\.a)"
+            r"|lib/gcc/avr/7\.3\.0/(include|include-fixed)/.+|lib/gcc/avr/7\.3\.0/avr5/libgcc\.a|lib/gcc/avr/7\.3\.0/device-specs/specs-(atmega328p|avr5)|licenses/.+|NOTICE\.txt)"
+        ),
+    },
+    # Arduino's own part of each program, and its small libraries. LGPL 2.1 or later, and the same file for every computer.
+    "arduino-core": {
+        "called": "Arduino's part of the program", "version": "arduino-core 1.8.8",
+        "for": {None: (_ARDUINO + "cores/staging/avr-1.8.8.tar.bz2", 7162150, "a234c2a43dcd01ce54be665806f183b8e6ec4e966d2e3e0c3358b63023d6390c")},
+        "takes": re.compile(r"cores/arduino/.+|variants/(standard|eightanaloginputs)/.+|libraries/(EEPROM|SPI|SoftwareSerial|Wire)/src/.+"),
+    },
+}
+_whole, _unpacking = {}, threading.Lock()  # {folder: {program: its hash}} of the kits held against their packed files since nurb started
+
+
 def fetch(it, folder, what):
     """One file, {url, size, sha256}, from this computer or from its maker. Never one that isn't exactly the known one.
     `what` is its name in a sentence."""
-    path = pathlib.Path(folder) / f"{it['sha256'][:16]}{pathlib.PurePosixPath(it['url']).suffix}"
+    path = _packed(it["url"], it["sha256"], folder)
     with contextlib.suppress(OSError):
         if hashlib.sha256(data := path.read_bytes()).hexdigest() == it["sha256"]:
             return data
@@ -57,9 +94,13 @@ def fetch(it, folder, what):
     return data
 
 
+def _packed(url, sha256, folder):
+    return pathlib.Path(folder) / f"{sha256[:16]}{pathlib.PurePosixPath(url).suffix}"
+
+
 def _put(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_suffix(".part")
+    part = path.with_name(path.name + ".part")
     part.write_bytes(data)
     os.replace(part, path)
 
@@ -103,3 +144,64 @@ def run(name, words, folder, seconds):
     except OSError:
         raise Trouble("no_tool", f"This computer didn't let nurb run {name}, which this board needs.") from None
     return ran.returncode == 0, ran.stdout
+
+
+def _files(packed, takes):
+    """(path below the kit's one folder, what is in it, whether it is a program) of each file nurb needs out of a packed kit."""
+    if packed[:2] == b"PK":
+        whole = zipfile.ZipFile(io.BytesIO(packed))
+        every = {name: (lambda name=name: whole.read(name), True) for name in whole.namelist() if not name.endswith("/")}
+    else:
+        tar, every = tarfile.open(fileobj=io.BytesIO(packed)), {}
+        for it in tar:  # in its order, because reading back and forth in a packed file unpacks it again and again
+            path = it.name.removeprefix("./").partition("/")[2]
+            if (it.isfile() or it.islnk() or it.issym()) and takes.fullmatch(path):
+                every[it.name] = (tar.extractfile(it).read, bool(it.mode & 0o100))
+    for name, (read, runs) in every.items():
+        path = name.removeprefix("./").partition("/")[2]
+        if takes.fullmatch(path) and not {"", ".", ".."} & set(path.split("/")) and "\\" not in path and ":" not in path:
+            yield path, read(), runs
+
+
+def have(name, folder):
+    """Whether a kit is on this computer already, so that using it fetches nothing."""
+    its = KITS[name]["for"].get(None) or KITS[name]["for"].get(_here())
+    with contextlib.suppress(OSError):
+        return its is not None and _packed(its[0], its[2], folder).stat().st_size == its[1]
+    return False
+
+
+def missing(folder):
+    """How many MB still have to be fetched for an Arduino, or 0."""
+    sizes = [its[1] for name, it in KITS.items() if (its := it["for"].get(None) or it["for"].get(_here())) and not have(name, folder)]
+    return round(sum(sizes) / 1e6)
+
+
+def kit(name, folder):
+    """The folder of the kit `name`, whole. It is fetched when it isn't there."""
+    known = KITS[name]
+    if (its := known["for"].get(None) or known["for"].get(_here())) is None:
+        raise Trouble("no_tool", "nurb can't write programs for this board on this computer yet.")
+    url, size, sha256 = its
+    into = pathlib.Path(folder) / f"{name}-{sha256[:16]}"
+    with _unpacking:
+        programs = _whole.get(into)
+        if programs is not None and all(_is(into / path, sha) for path, sha in programs.items()):
+            return into
+        packed, programs = fetch({"url": url, "size": size, "sha256": sha256}, folder, known["called"]), {}
+        for path, data, runs in _files(packed, known["takes"]):
+            sha, at = hashlib.sha256(data).hexdigest(), into / path
+            if at.is_symlink() or not _is(at, sha):
+                _put(at, data)
+            if runs and re.match(r"(avr/)?bin/|libexec/", path):
+                at.chmod(0o755)
+                programs[path] = sha
+        _whole[into] = programs
+    return into
+
+
+def _is(path, sha256):
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest() == sha256
+    except OSError:
+        return False

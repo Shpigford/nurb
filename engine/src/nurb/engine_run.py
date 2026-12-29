@@ -29,8 +29,8 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox, wood
-from .polish import stats as polish_stats
+from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, wood
+from .platform_support import PRIVATE
 
 BUILD_TIMEOUT_SECONDS = 240
 # Where the build worker leaves its stack when the kernel crashes it, inside its work folder.
@@ -70,7 +70,7 @@ def _import_hint(exc):
         "nurb (build123d), numpy, PIL (Pillow), trimesh, the Python standard library, "
         "and this project's own shared modules"
     )
-    isolation = "sandboxed" if sandbox.capabilities()["kind"] == "seatbelt" else "separate"
+    isolation = "sandboxed" if sandbox.walled() else "separate"
     if isinstance(exc, ModuleNotFoundError):
         return (
             f"nurb builds parts in its own {isolation} Python {version} with no package installer; "
@@ -130,6 +130,9 @@ def _build_in_process(
     Exactly one of `glb_bytes` and `error` comes back set, so a caller never has to
     guess whether there is geometry to show.
     """
+    from . import orient, probe
+    from .polish import stats as polish_stats
+
     if not str(part_name).isidentifier() or str(part_name).startswith("_"):
         raise ValueError(f"not a part name: {part_name!r}")
     from .assembly import Interrupted
@@ -423,6 +426,13 @@ def _build_in_process(
 
             if making.of(shape) is None:
                 found.extend(near_findings(shape, part_name, root))
+            if not any(f.rule in ("solids", "tipping") for f in found):
+                from . import standing
+
+                try:
+                    found.extend(standing.findings(shape, part_name, root, ctx.material))
+                except Exception as exc:  # an estimate keeps nobody from the rest
+                    reports.report("helper_failed", helper="nurb.standing", error=type(exc).__name__)
             rows = probe.finding_faces(shape, ctx, found) if found else []
             if any(row is not None for row in rows):
                 shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
@@ -618,7 +628,9 @@ def _solid(scratch_root, part_name, overrides, profile, database_path, project_i
         if measurements.OUTSIDE not in used:
             _keep(root, path, overrides, held)
     shape, params, _ = held
-    shape = copy.copy(shape)  # what is set on it below is about this use of it
+    whole, shape = shape, copy.copy(shape)  # what is set on it below is about this use of it
+    if hasattr(whole, "wrapped"):
+        shape.wrapped = whole.wrapped  # a copy of several bodies is made of new ones, and its colors would no longer be about them
     ctx = _context(root, path, profile, params)[0]
     inplace.settle(shape, ctx, path)
     shape = pieces.apply(shape, plate_bed or ctx.bed)
@@ -646,6 +658,8 @@ def _export_in_process(
     embedded, or what a bare file is missing, because a download that quietly lost its
     print settings teaches nobody. A slice gets raw geometry and any filament presets.
     """
+    from . import orient
+
     import tempfile
 
     from build123d import Compound, export_step
@@ -987,6 +1001,8 @@ def _plate_in_process(
     `nozzle` with `plate="all"` is the whole set of that one. "slice" and "closeup" are those small
     pieces alone, as in `_print_in_process`, for the offer to print them that way.
     """
+    from . import orient
+
     import tempfile
 
     from . import fine, slicing
@@ -1143,6 +1159,8 @@ def _copies_in_process(
     same with what an estimate slices it with. Positions come in from the bed's middle
     and go out in the slicer's coordinates, because nothing may move them after this.
     """
+    from . import orient
+
     import tempfile
 
     import trimesh
@@ -1290,6 +1308,8 @@ def _print_in_process(
     way come out here: the whole part has its own export. As "files", every plate and every
     different piece at once, for somebody with another printer: see `_print_files`.
     """
+    from . import orient
+
     import tempfile
 
     from . import fine, slicing
@@ -1448,7 +1468,7 @@ def _print_files(rows, laid, ctx, palette, materials, finer):
             middle = box.center()
             target = scratch / f"{i}.stl"
             builder.write_stl(moved(solid, Pos(-middle.X, -middle.Y, -box.min.Z)), target)
-            seen[alike] = {"piece": i, "count": 1, "stl": target.read_bytes()}
+            seen[alike] = {"piece": i, "count": 1, "stl": target.read_bytes(), "glb": _bed_glb([(i, solid)], rows, 0.1)}
         out["solids"] = list(seen.values())
     return out
 
@@ -1571,12 +1591,13 @@ GRACE = 3
 def _worker_main(connection):
     """Keep OCCT warm while containing user exits, hangs and kernel crashes.
 
-    The first message names the project this worker is for, and on macOS the walls go up
-    around it before any part runs. Other platforms report their process-only isolation
-    through the serve's health response.
+    The first message names the project this worker is for, and on macOS and Linux the walls
+    go up around it before any part runs. Where there are none, the serve's health response
+    says so.
     """
     global _say_early, _unwanted, _ask
-    from . import answers, built_parts
+    # All of it, before any part is known and before the walls go up.
+    from . import answers, built_parts, vocabulary  # noqa: F401
     from .assembly import Interrupted, _built
 
     building = False  # only a build has an answer for being called off
@@ -1604,6 +1625,8 @@ def _worker_main(connection):
             raise Interrupted  # between two parts, so what is built by now is kept
 
     progress.listener = _heard
+    if sandbox.INSIDE in os.environ:
+        connection.send_bytes(b"here")
     refused = None
     reports.held = []
     while True:
@@ -1688,6 +1711,7 @@ def _share_out(root, rec):
 
 def _piece(root, path, overrides, draft, hinged):
     """One part of an assembly, with everything about it that the assembly will ask for and that nothing around it changes."""
+    from . import probe
     from . import features
 
     assemblies = sys.modules["nurb.assembly"]
@@ -1768,7 +1792,7 @@ def _own_folder(path):
     """A folder nurb made, and never a link that something put in its place."""
     if path.is_symlink() or path.exists() and not path.is_dir():
         path.unlink()
-    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.mkdir(parents=True, exist_ok=True, mode=PRIVATE)
 
 
 def _settings_for(room):
@@ -1815,7 +1839,10 @@ def _make_room(scratch):
 KEPT_PARTS = 600_000_000  # bytes in all; the biggest assembly measured takes about 80 MB
 
 # What a worker's environment may say. The rest can hold keys that are not a part's to read.
-ENVIRONMENT = re.compile(r"HOME|USER|LOGNAME|PATH|LANG|LC_\w+|TZ|TMPDIR|VIRTUAL_ENV|PYTHON(?:UTF8|UNBUFFERED|HASHSEED|IOENCODING)|\w+_NUM_THREADS|NURB_SLICER_APPLICATIONS|__CF_USER_TEXT_ENCODING")
+ENVIRONMENT = re.compile(r"HOME|USER|LOGNAME|PATH|LD_LIBRARY_PATH|LANG|LC_\w+|TZ|TMPDIR|VIRTUAL_ENV|PYTHON(?:UTF8|UNBUFFERED|HASHSEED|IOENCODING)|\w+_NUM_THREADS|NURB_SLICER_APPLICATIONS|__CF_USER_TEXT_ENCODING")
+
+# On Linux walls hold no thread that was there before them. numpy starts some as it loads, which is all that a warm worker has.
+ONE_THREAD = {"OPENBLAS_NUM_THREADS": "1"} if sys.platform == "linux" else {}
 
 
 class _Alone:
@@ -1826,7 +1853,7 @@ class _Alone:
         code = "import sys; from multiprocessing.connection import Connection; from nurb import engine_run; engine_run._worker_main(Connection(int(sys.argv[1])))"
         self.ran = subprocess.Popen(
             [sys.executable, "-P", "-c", code, str(child.fileno())], pass_fds=(child.fileno(),), stdin=subprocess.DEVNULL, cwd="/",
-            env={k: v for k, v in os.environ.items() if ENVIRONMENT.fullmatch(k)},
+            env={**{k: v for k, v in os.environ.items() if ENVIRONMENT.fullmatch(k)}, **ONE_THREAD},
         )
         self.pid, self.terminate, self.kill = self.ran.pid, self.ran.terminate, self.ran.kill
 
@@ -1838,6 +1865,74 @@ class _Alone:
     def join(self, timeout=None):
         with contextlib.suppress(subprocess.TimeoutExpired):
             self.ran.wait(timeout)
+
+
+class _Walled(_Alone):
+    """The same inside Windows' walls, which it is in from its first moment (see `appcontainer`)."""
+
+    def __init__(self, child):
+        from . import appcontainer
+
+        scratch = pathlib.Path(os.path.realpath(db.home() / "scratch"))
+        # Libraries want a home folder that they can look into, and it has no project yet.
+        self.home = scratch / HOMES / f"{os.getpid()}-{secrets.token_hex(6)}"
+        self.home.mkdir(parents=True)
+        self.identity, self.shared = appcontainer.Identity(), []
+        try:
+            self._begin(child, scratch)
+        except OSError:
+            self.identity.forget()
+            self.gone()
+            raise
+
+    def _begin(self, child, scratch):
+        from . import appcontainer, installed_fonts
+
+        appcontainer.share(self.home, self.identity, change=True)
+        python, extra = appcontainer.python()
+        code = "import sys; from multiprocessing.connection import PipeConnection; from nurb import engine_run; engine_run._worker_main(PipeConnection(int(sys.argv[1])))"
+        self.ran = appcontainer.Program(
+            [python, "-P", "-c", code, str(child.fileno())], self.identity,
+            {**{k: v for k, v in os.environ.items() if ENVIRONMENT.fullmatch(k)}, **extra, "SYSTEMROOT": os.environ["SYSTEMROOT"], "USERPROFILE": str(self.home), sandbox.INSIDE: "1", installed_fonts.BROUGHT: str(scratch / BROUGHT)},
+            os.environ["SYSTEMROOT"], handles=[child.fileno()], errors=2,
+        )
+        self.pid, self.terminate, self.kill = self.ran.pid, self.ran.terminate, self.ran.kill
+
+    def settle(self, read, change):
+        from . import appcontainer
+
+        self.shared = [*read, *change]
+        for folder in self.shared:
+            appcontainer.share(folder, self.identity, change=folder in change)
+
+    def gone(self):
+        from . import appcontainer
+
+        for folder in self.shared:
+            with contextlib.suppress(OSError):
+                appcontainer.unshare(folder, self.identity)
+        shutil.rmtree(self.home, ignore_errors=True)
+
+
+HOMES, BROUGHT = ".homes", ".brought-fonts"
+WAKES = 60  # seconds a walled worker has to say that it is there, before nurb goes on without walls
+
+
+def ready_walls():
+    """On Windows, as the serve starts: whether there are walls, and what a worker inside them can't fetch itself."""
+    if sys.platform != "win32" or not sandbox.walled(wait=True):
+        return
+    from . import appcontainer, installed_fonts
+
+    scratch = pathlib.Path(os.path.realpath(db.home() / "scratch"))
+    for home in (scratch / HOMES).glob("*"):
+        if not home.name.startswith(f"{os.getpid()}-"):
+            shutil.rmtree(home, ignore_errors=True)
+    try:
+        installed_fonts.bring(scratch / BROUGHT)
+        appcontainer.open_engine([scratch / BROUGHT])
+    except OSError as exc:
+        print(f"walls: the person's own fonts stay out: {exc}", file=sys.stderr, flush=True)
 
 
 class _EngineWorker:
@@ -1874,9 +1969,17 @@ class _EngineWorker:
     def _start(self):
         context = multiprocessing.get_context("spawn")
         parent, child = context.Pipe()
-        if sys.platform == "darwin":
+        process = None
+        if sys.platform != "win32":
             process = _Alone(child)
-        else:
+        elif sandbox.walled(wait=True):
+            from . import appcontainer
+
+            try:
+                process = _Walled(child)
+            except OSError as exc:
+                appcontainer.give_up(exc)
+        if process is None:
             process = context.Process(target=_worker_main, args=(child,), daemon=True)
             process.start()
         child.close()
@@ -1903,6 +2006,8 @@ class _EngineWorker:
         if process.is_alive():
             process.kill()
         process.join()
+        if isinstance(process, _Walled):
+            process.gone()
         if room is not None:
             shutil.rmtree(pathlib.Path(f"{room}.work") / ".tmp" / str(process.pid), ignore_errors=True)
 
@@ -1912,14 +2017,41 @@ class _EngineWorker:
         if self.process is None or not self.process.is_alive() or self.room not in (None, room):
             self._stop()
             self._start()
+        if self.room is None and not self._awake():
+            self._stop()
+            self._start()
+        if self.room is None and sys.platform == "win32" and not isinstance(self.process, _Walled):
+            _ask_again(room.name)
         _settings_for(room)
         if self.room is None:
             fonts = room.parent / ".fonts"
-            for folder in (fonts, pathlib.Path(f"{room}.work"), pathlib.Path(f"{room}.trials")):
+            # All of them, because Linux opens a folder that is there and not a name.
+            for folder in (room, fonts, pathlib.Path(f"{room}.work"), pathlib.Path(f"{room}.trials")):
                 _own_folder(folder)
             _make_room(room.parent)
+            if isinstance(self.process, _Walled):
+                # A folder outside nurb's own, like the copy that a shared part is made from, has a room of its own beside it.
+                own = [] if pathlib.Path(os.path.realpath(root)).is_relative_to(room.parent) else [pathlib.Path(root)]
+                self.process.settle(read=[*own, room, pathlib.Path(f"{room}.trials"), pathlib.Path(f"{room}.settings")], change=[pathlib.Path(f"{room}.work"), fonts])
             self.connection.send({"room": {"root": str(root), "room": str(room), "fonts": str(fonts)}})
             self.room = room
+
+    def _awake(self):
+        """Whether a worker inside Windows' walls says that it is there, before it hears of any design. One that doesn't is the last."""
+        if not isinstance(self.process, _Walled):
+            return True
+        from . import appcontainer
+
+        try:
+            if self.connection.poll(WAKES):
+                self.connection.recv_bytes(100)
+                return True
+            why = "it never answered"
+        except (EOFError, OSError) as exc:
+            why = f"it ended: {type(exc).__name__}"
+        if not self.ending:
+            appcontainer.give_up(why)
+        return False
 
     def _faults(self):
         """The stack a crashed worker left, if it left one."""
@@ -2250,19 +2382,29 @@ class NeedsApproval(ValueError):
     """A build of someone else's code that the person has not said yes to yet."""
 
 
-NEEDS_APPROVAL = (
-    "this part came from someone else, and building it runs their code on this computer, "
-    + ("where nurb keeps it away from the person's files and the internet" if sandbox.walled() else "with the person's access to their files")
-    + ". The person has to press Trust and build in the app first."
-)
+def ask_first():
+    """The refusal, in words for an agent. Said anew each time, because walls can come and go."""
+    reach = "where nurb keeps it away from the person's files and the internet" if sandbox.walled() else "with the person's access to their files"
+    return NeedsApproval(f"this part came from someone else, and building it runs their code on this computer, {reach}. The person has to press Trust and build in the app first.")
 
 
 def needs_approval(conn, project_id):
     """True while a project that arrived with someone else's code waits for the person
     to say yes. A part the person made, and anything their own agent writes, never waits:
-    the flag is set only where someone else's code comes in (a shared link, an import)."""
+    the flag is set only where someone else's code comes in (a shared link, an import, a
+    published project). One opened with a click waits only where no walls stand around it."""
     row = conn.execute("SELECT needs_approval FROM projects WHERE id = ?", (project_id,)).fetchone()
-    return bool(row and row[0])
+    return bool(row and row[0]) and not (row[0] == db.ONLY_BEHIND_WALLS and sandbox.walled("part"))
+
+
+def _ask_again(project_id):
+    """On Windows the walls can go while a worker starts, under a build that was let through because of them."""
+    conn = db.connect()
+    try:
+        if needs_approval(conn, project_id):
+            raise ask_first()
+    finally:
+        conn.close()
 
 
 def _check_approved(request):
@@ -2273,17 +2415,24 @@ def _check_approved(request):
     conn = sqlite3.connect(request["database_path"])
     try:
         if needs_approval(conn, request["project_id"]):
-            raise NeedsApproval(NEEDS_APPROVAL)
+            raise ask_first()
     finally:
         conn.close()
 
 
-def warm():
+def warm(project_id=None):
     """Start importing the kernel as the viewer opens a stored part. Never run
-    part code or wait behind an active build just to show existing geometry."""
+    part code or wait behind an active build just to show existing geometry.
+    With `project_id`, a project that has no worker yet gets one to take even while the one in hand is another's."""
+    global _WORKER
     if not _WORKER_LOCK.acquire(blocking=False):
         return
     try:
+        here = getattr(_WORKER, "room", None) or getattr(_WORKER, "wanted", None)
+        room = project_id and str(_room(db.home() / "scratch" / project_id))
+        if room and here is not None and room not in (str(here), *_PARKED) and crew.memory()[1] >= crew.TIGHT:
+            _PARKED[str(here)], _USED[str(here)] = _WORKER, time.monotonic()
+            _WORKER = _EngineWorker()
         if _WORKER.process is None and not _busy(_WORKER):  # a busy one is about to start by itself
             _WORKER._start()
     except (OSError, RuntimeError) as exc:
@@ -2479,7 +2628,7 @@ _REBUILD_LOCK = threading.Lock()
 def by_hand(conn, part, step, seconds=HAND_SECONDS, attempt=None, **asked):
     """One step of a change made by hand on a part: see `hand_plan`. Its answer, or `refused` with why not."""
     if needs_approval(conn, part["project_id"]):
-        raise NeedsApproval(NEEDS_APPROVAL)
+        raise ask_first()
     with materialize.trial_folder(part["project_id"]) as folder:
         root = materialize.materialize(conn, part["project_id"], into=folder)
         with _worker_for(dict(op="hand", scratch_root=str(root), step=step, seconds=seconds, attempt=attempt, **asked)) as run:
@@ -2593,7 +2742,6 @@ def warm_open(conn):
     run = db.latest_run(conn, part_id, summary=True)
     if run is None or run["status"] != "ok":
         return False
-    database = conn.execute("PRAGMA database_list").fetchone()["file"]
     room = str(_room(db.home() / "scratch" / row["project_id"]))
 
     def there():
@@ -2608,29 +2756,61 @@ def warm_open(conn):
         if json.loads(run["stats"]).get("_build_key") != key:
             _open_part = _open_part or part_id
         return False
-    plan = requirements.snapshot(conn, row, overrides)
     with own_work():
-        result = _on_worker(dict(op="build", scratch_root=None, database_path=database, project_id=row["project_id"], part_name=row["name"],
-                                 revision_id=row["current_revision_id"], overrides=overrides, defer_render=True,
-                                 measure=bool(plan and "revision" in plan), quiet=True, attempt=db.new_id()), BUILD_TIMEOUT_SECONDS)
+        result, _ = _build_as_now(conn, row, run, overrides, key, quiet=True)
     if result.get("unwanted"):
         _open_part = _open_part or part_id  # again, once nobody waits
         return True
     _warmed = there()
+    return True
+
+
+def as_now(conn, part_id, run):
+    """(the build that stands for this one now, the error when there is none). An update of nurb, the printer's settings
+    and another part in the project all make a build of the very same design count no more. So it is built again here, for
+    somebody who waits for it. A design that changed itself is left as it is."""
+    row = _part_row(conn, part_id)
+    newest = db.latest_ok_run(conn, part_id)
+    if newest is not None and (newest["revision_id"], newest["overrides"]) == (run["revision_id"], run["overrides"]):
+        run = newest  # somebody else may have seen to it meanwhile
+    overrides = json.loads(run["overrides"]) or None
+    key = _key_now(conn, row, overrides)
+    if run["revision_id"] != row["current_revision_id"] or json.loads(run["stats"]).get("_build_key", key) == key:
+        return run, None
+    result, stands = _build_as_now(conn, row, run, overrides, key)
+    if result["glb_bytes"] is None:
+        return None, result["error"]
+    return conn.execute("SELECT * FROM build_runs WHERE id = ?", (stands or run["id"],)).fetchone(), None
+
+
+def _build_as_now(conn, row, run, overrides, key, quiet=False):
+    """Build what a stored run is of once more: (the result, the id of the run that stands for it now). No id when it
+    doesn't build, or when something changed meanwhile."""
+    plan = requirements.snapshot(conn, row, overrides)
+    result = _on_worker(dict(op="build", scratch_root=None, database_path=conn.execute("PRAGMA database_list").fetchone()["file"],
+                             project_id=row["project_id"], part_name=row["name"], revision_id=row["current_revision_id"], overrides=overrides,
+                             defer_render=True, measure=bool(plan and "revision" in plan), quiet=quiet, attempt=db.new_id()), BUILD_TIMEOUT_SECONDS)
+    if result.get("unwanted") or result["glb_bytes"] is None:
+        return result, None
     stored = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run["id"],)).fetchone()
-    now = db.latest_run(conn, part_id, summary=True)
-    if (stored is None or now["id"] != stored["id"] or stored["revision_id"] != _part_row(conn, part_id)["current_revision_id"]
-            or not _reusable(conn, row, result) or _key_now(conn, row, overrides) != key):
-        return True
+    # What somebody waits for can be the last one that built, with a failure after it.
+    now = db.latest_run(conn, row["id"], summary=True) if quiet else db.latest_ok_run(conn, row["id"])
+    if (stored is None or now["id"] != stored["id"] or stored["revision_id"] != _part_row(conn, row["id"])["current_revision_id"]
+            or _key_now(conn, row, overrides) != key):
+        return result, None
+    if not _reusable(conn, row, result):
+        # Nothing may stand in for it later, so it is only stored for somebody who waits.
+        return result, None if quiet else _say_again(conn, row, stored, result, overrides, plan)
     if _same(_result_of(stored), result):
         # Another nurb stored it, and this one comes to the same. So it stands for a build of this one from now on.
         _name_build(conn, row, result, overrides, key)
         with db.transaction(conn):
             conn.execute("UPDATE build_runs SET stats=json_set(stats, '$._build_key', ?, '$._shape', ?) WHERE id=?", (key, result["stats"]["_shape"], stored["id"]))
-    elif json.loads(stored["stats"]).get("_build_key") != key:
+        return result, stored["id"]
+    if json.loads(stored["stats"]).get("_build_key") != key:
         _name_build(conn, row, result, overrides, key)
-        _say_again(conn, row, stored, result, overrides, plan)
-    return True
+        return result, _say_again(conn, row, stored, result, overrides, plan)
+    return result, stored["id"]
 
 
 def _say_again(conn, row, stored, result, overrides, plan):
@@ -2654,7 +2834,7 @@ def _say_again(conn, row, stored, result, overrides, plan):
     else:
         began = (datetime.datetime.fromisoformat(began) + datetime.timedelta(microseconds=1)).isoformat(timespec="microseconds")
     tracked = [] if overrides else [r for r in db.labels_of(conn, row["id"]) if r["role"]]
-    record_build(conn, row, result, began, overrides, tracked, plan, _tracked_inputs(conn, row), finished=ended)
+    return record_build(conn, row, result, began, overrides, tracked, plan, _tracked_inputs(conn, row), finished=ended)
 
 
 def _triangles(glb):

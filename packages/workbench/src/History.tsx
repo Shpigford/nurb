@@ -205,6 +205,7 @@ function HistoryGroup({
               <span className="text-caption truncate text-ink-soft">
                 {[
                   shown.program ? paramWords({ name: shown.program } as Param) : rev(shown.revision),
+                  steps.find((step) => step.board)?.board,
                   steps.length > 1 ? `${steps.length} edits` : null,
                   steps[0].message ? `Message ${steps[0].message}` : null,
                   shown.status === "ok" ? null : STATUS_WORD[shown.status],

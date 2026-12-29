@@ -23,6 +23,8 @@ def test_a_board_the_tests_cover_is_whole(kind):
 def test_every_record_holds_together():
     assert len(BOARDS) > 600 and tuple(itertools.islice(BOARDS, 5)) == ("clue_nrf52840_express", "raspberry_pi_pico", "raspberry_pi_pico2", "raspberry_pi_pico2_w", "raspberry_pi_pico_w")
     for kind, known in BOARDS.items():
+        if known.get("language") == "arduino":
+            continue  # test_board_arduino.py
         names = board_book.names(kind)
         assert len(names) == sum(len(pin) for pin in known["pins"].values()), f"{kind}: one name is one pin"
         assert all(board_book.CODE.fullmatch(f"board.{name}") for name in names), kind
@@ -30,7 +32,7 @@ def test_every_record_holds_together():
         assert bool(known["runs"]) == (known["carry"] == "drive") and {"board", "digitalio", "microcontroller"} <= known["modules"], kind
         assert known["install"] != "uf2" or known["loader"] and known["loader_id"], f"{kind}: nurb has to know the loader's drive"
         assert not known["chip"].startswith("esp32") or known["install"] != "uf2" or known["flash"] >= 8, f"{kind}: an older loader there leaves no room for it"
-        assert "why_not" in known or known["carry"] == "drive" and known["chip"] in board_book.CHIPS, f"{kind}: nothing says yet what its pins survive"
+        assert "why_not" in known or (known["carry"] == "drive" or known["install"] == "esp") and known["chip"] in board_book.CHIPS, f"{kind}: nothing says yet what its pins survive"
         assert all(0 < number < 0x10000 for what in ("runs", "sketch", "loader") for pair in known[what] for number in pair), kind
 
 

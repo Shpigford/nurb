@@ -2,8 +2,10 @@
 
 import json
 import pathlib
+import re
 import time
 
+import once
 import pytest
 
 from nurb import board_link, circuit, engine_run, instructions, needed, reach, step_tools, wiring_steps
@@ -29,7 +31,7 @@ def test_a_screw_names_its_tool(name, tools):
     spelled = step_tools.spelled(name)
     assert step_tools.of([spelled], printed={spelled}) == tools and step_tools.spelled(spelled) == spelled
     if tools and "nut" not in name and "comes with" not in name:
-        assert ("hex" in spelled) == ("hex key" in tools[0]) and ("Phillips" in spelled) == ("Phillips" in tools[0]), "the screw and its tool say the same"
+        assert (re.search("hex|socket", spelled) is not None) == ("hex key" in tools[0]) and ("Phillips" in spelled) == ("Phillips" in tools[0]), "the screw and its tool say the same"
 
 
 def test_a_screw_into_wood_takes_a_drill_and_the_bit():
@@ -48,7 +50,7 @@ def test_which_tool_on_a_list_will_do():
 
 @pytest.mark.parametrize("folder, name", [("street", "street_light"), ("magnet", "freezer_alarm"), ("bowl", "noon_feeder"), ("covered", "lamp"), ("clipped", "nudger"), ("front", "planter")])
 def test_every_tool_of_a_step_is_on_the_first_page(folder, name):
-    found = engine_run._build_in_process(WIRED / folder, name, {}, defer_render=True)
+    found = once.build(WIRED / folder, name)
     assert found["error"] is None, found["error"]
     record, hardware = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))), found["stats"].get("hardware") or []
     plan = instructions.assembly_plan(found["glb_bytes"], name, str, hardware=hardware, wired=wiring_steps.of(record))

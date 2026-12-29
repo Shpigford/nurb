@@ -11,7 +11,7 @@ import zipfile
 import people_site
 import pytest
 
-from nurb import db, published, share
+from nurb import db, published, published_plan, share
 
 DOCS = pathlib.Path(__file__).resolve().parents[2] / "docs" / "people"
 FIXTURES = DOCS / "fixtures"
@@ -47,18 +47,21 @@ def spoiled(case):
         said["files"].append({**said["files"][4], "path": f"files/more-{len(said['files'])}.stl"})
     new = {}
     for path, body in case.get("put", {}).items():
-        if "unpacks_to" in body:
+        if "unpacks_to" in body and path.endswith(".gz"):
+            new[path] = published.packed(b" " * body["unpacks_to"])
+        elif "unpacks_to" in body:
             out = io.BytesIO()
             with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr("3D/3dmodel.model", b" " * body["unpacks_to"])
             new[path] = out.getvalue()
         else:
             new[path] = body["text"].encode() if "text" in body else base64.b64decode(body["base64"])
-    if "design" in case:
-        design = json.loads(files["design.json"])
-        for path, value in case["design"].items():
-            put(design, path, value)
-        new["design.json"] = json.dumps(design).encode()
+    for part in ("design", "plan"):
+        if part in case:
+            inner = json.loads(files[f"{part}.json"])
+            for path, value in case[part].items():
+                put(inner, path, value)
+            new[f"{part}.json"] = json.dumps(inner).encode()
     for path, data in new.items():
         one = next(one for one in said["files"] if one["path"] == path)
         one |= {"bytes": len(data), "sha256": published.fingerprint(data)}
@@ -83,7 +86,7 @@ def test_a_test_project_is_taken_and_opens(name, conn):
     said = {key: value for key, value in read.said.items() if key not in ("nurb", "files")}
     again = published.write(said, [({key: value for key, value in one.items() if key not in ("bytes", "sha256")}, files[one["path"]]) for one in read.said["files"]])
     assert published.read(again).said == read.said
-    project_id, part = share.land(conn, json.loads(files["design.json"]))
+    project_id, part = share.land(conn, published.whole(files))
     assert part in {row["name"] for row in db.parts_of(conn, project_id)}
 
 
@@ -118,11 +121,11 @@ def test_every_reason_is_tried_and_written_down():
 def test_a_list_from_a_newer_site_is_still_read():
     """New kinds of files and new ways to make a piece are left out, and a picture the site hid is no fault."""
     said = json.loads(project("hook")[0])
-    said["files"] = [one for one in said["files"] if one["kind"] != "picture"] + [{"path": "files/a.step", "kind": "step", "bytes": 1, "sha256": "0" * 64}]
+    said["files"] = [one for one in said["files"] if one["kind"] != "picture"] + [{"path": "files/a.step", "kind": "cad", "bytes": 1, "sha256": "0" * 64}]
     said["pieces"][0]["how"] = "cast"
     read = published.read(json.dumps(said).encode())
-    assert "step" not in {one["kind"] for one in read.said["files"]} and "how" not in read.said["pieces"][0]
-    assert read.ignored == ("/files/5",)
+    assert "cad" not in {one["kind"] for one in read.said["files"]} and "how" not in read.said["pieces"][0]
+    assert read.ignored == ("/files/7",)
 
 
 def replaced(value, names):
@@ -138,7 +141,7 @@ def within(wanted, got):
         return all(key in got and within(one, got[key]) for key, one in wanted.items())
     if isinstance(wanted, list) and isinstance(got, list):
         return len(wanted) == len(got) and all(map(within, wanted, got))
-    return wanted == got
+    return wanted == got or wanted == "https://" and str(got).startswith(wanted)
 
 
 @pytest.mark.parametrize("race", RACES, ids=[race["race"] for race in RACES])
@@ -165,6 +168,8 @@ def test_who_wins(race):
             assert status == step["answer"] and within(step.get("has", {}), got), (n, step, status, got)
             if "keep" in step:
                 names[step["keep"]] = got["id"]
+            if "keep_picture" in step:
+                names[step["keep_picture"]] = got["picture"]
             if "without" in step:
                 assert step["without"] not in [one["path"] for one in got["list"]["files"]]
         elif "upload" in step:
@@ -173,6 +178,9 @@ def test_who_wins(race):
         elif "photo" in step:
             entry = next(one for one in json.loads(project(step["of"])[0])["files"] if one["path"] == step["photo"])
             assert site.ask(step["by"], f"PUT /builds/{step['to']}/files/{entry['sha256']}", (FIXTURES / step["of"] / step["photo"]).read_bytes())[0] == 200
+        elif "my_picture" in step:
+            status, got = site.ask(step["by"], "PUT /me/picture", (FIXTURES / step["of"] / step["my_picture"]).read_bytes())
+            assert status == step["answer"] and within(step["has"], got), (n, step, status, got)
         elif "file" in step and "by" in step:
             entry = next(one for one in json.loads(project(step["of"])[0])["files"] if one["path"] == step["file"])
             assert site.ask(step["by"], f"GET /files/{step['from']}/{entry['sha256']}")[0] == step["answer"], (n, step)
@@ -182,6 +190,8 @@ def test_who_wins(race):
             site.look(step["project"], step["version"], step["came_to"], step.get("reason"), step.get("look"))
         elif step["site"] == "look at build":
             site.look_at_build(step["build"], step["edit"], step["came_to"], step.get("reason"), step.get("look"))
+        elif step["site"] == "look at picture":
+            site.look_at_picture(step["person"], step["sent"], step["came_to"], step.get("reason"))
         elif step["site"] == "back":
             site.stop(step["person"], "fine")
         elif step["site"] == "desk":
@@ -276,3 +286,60 @@ def test_every_design_nurb_ships_can_be_published_without_its_notes():
     for path in [*(engine / "examples").rglob("*.py"), *(engine / "src/nurb/starter_parts").glob("*.py"), *(engine / "src/nurb/ready").rglob("*.py")]:
         out = published.quiet(path.read_text(encoding="utf-8"))
         assert published.quiet(out) == out, path
+
+
+def test_a_field_that_comes_later_is_left_out_here_and_no_trouble_to_open(conn):
+    design = json.loads(project("riser")[1]["design.json"])
+    later = {**design, "mood": "happy", "parts": [{**design["parts"][0], "memo": "call Anna"}]}
+    dropped = []
+    assert published.known(later, dropped) == design == published.without_notes(later) and sorted(dropped) == ["/mood", "/parts/0/memo"]
+    assert share.land(conn, later)[1] == "desk_riser"
+    with pytest.raises(published.Refused) as why:
+        published.look("design", "design.json", json.dumps(later).encode())
+    assert why.value.code == "design" and why.value.where in dropped
+
+
+def test_what_is_shown_as_a_note_is_what_stays_at_home():
+    source = 'from nurb import *\n\n\n@part\ndef a(width=1.0):\n    """width: from side to side"""\n    # one\n    # two\n\n    # three\n    return Box(width, 1, 1)  # four\n'
+    assert published._taken(source) == ["# one\n# two", "# three", "# four"]
+    assert published._taken(source.replace('"""width', '"""For Anna.\n\n    width')) == ["For Anna.", "# one\n# two", "# three", "# four"]
+    for path in (pathlib.Path(__file__).resolve().parents[1] / "src/nurb/starter_parts").glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        assert bool(published._taken(text)) >= (published.quiet(text).count("#") < text.count("#")), path
+
+
+def test_whose_code_it_is_and_its_license_stay():
+    theirs = "# START is from Adafruit's driver: MIT license,\n# Copyright (c) 2019 Scott Shawcroft for Adafruit Industries.\n# https://github.com/adafruit/a\n"
+    bundle = "# SPDX-FileCopyrightText: 2019 Somebody\n#\n# SPDX-License-Identifier: MIT\n"
+    source = f"{bundle}\n# Anna's screen\nimport board  # hers\n\n{theirs}START = b'1'\n\n\ndef a():\n    # Copyright of the license is mine\n    return 1\n"
+    out = published.quiet(source)
+    assert out == f"{bundle}\nimport board\n\n{theirs}START = b'1'\n\n\ndef a():\n    return 1\n" == published.quiet(out)
+    assert published.quiet("# Copyright by Anna\nX = 1\n") == published.quiet("# the license\n\n# (c) Anna\nX = 1\n") == "X = 1\n"
+
+
+def test_a_plan_from_a_newer_site_is_read_past_what_is_new():
+    raw = project("bench")[1]["plan.json"]
+    plan = published_plan.check(raw)
+    later = json.loads(raw) | {"mood": "happy"}
+    later["steps"][0]["memo"] = "new"
+    assert published_plan.read(json.dumps(later).encode()) == plan and "mood" not in plan
+    with pytest.raises(published.Refused, match="newer nurb"):
+        published_plan.read(json.dumps({"nurb": 2}).encode())
+
+
+def test_what_the_engine_makes_as_a_plan_is_taken():
+    """The three with a plan come from `project_files.as_page`: wood, a print and wires, with dark pictures for those."""
+    for name, has in (("bench", {"cuts", "steps"}), ("hook", {"prints"}), ("gadget", {"wiring", "prints", "steps"})):
+        raw, files = project(name)
+        plan = published_plan.check(files["plan.json"])
+        assert has <= set(plan) and "buy" not in plan and published_plan.files(plan) == {path for path in files if path.startswith("steps/")}
+        assert published.read(raw).said["buy"] or name == "hook"
+
+
+def test_what_is_shown_as_a_note_is_what_stays_at_home():
+    source = 'from nurb import *\n\n\n@part\ndef a(width=1.0):\n    """width: from side to side"""\n    # one\n    # two\n\n    # three\n    return Box(width, 1, 1)  # four\n'
+    assert published._taken(source) == ["# one\n# two", "# three", "# four"]
+    assert published._taken(source.replace('"""width', '"""For Anna.\n\n    width')) == ["For Anna.", "# one\n# two", "# three", "# four"]
+    for path in (pathlib.Path(__file__).resolve().parents[1] / "src/nurb/starter_parts").glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        assert bool(published._taken(text)) >= (published.quiet(text).count("#") < text.count("#")), path

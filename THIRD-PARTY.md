@@ -12,6 +12,12 @@ The drawing reader renders PDFs with [pypdfium2](https://github.com/pypdfium2-te
 
 What nurb knows of each board is in `engine/src/nurb/board_data/boards.json`. Its names, USB numbers, pins and built-in modules are read from the sources of [CircuitPython](https://github.com/adafruit/circuitpython), [TinyUF2](https://github.com/adafruit/tinyuf2), the [Adafruit nRF52 Bootloader](https://github.com/adafruit/Adafruit_nRF52_Bootloader) and [uf2-samdx1](https://github.com/adafruit/uf2-samdx1), all MIT, by `scripts/gather_boards.py`. No file of theirs is copied, and CircuitPython itself comes from its maker when somebody puts it on a board.
 
+What nurb knows of CircuitPython's drivers is in `engine/src/nurb/board_data/drivers.json`: names, one sentence each and what they import, read from the [Adafruit CircuitPython Bundle](https://github.com/adafruit/Adafruit_CircuitPython_Bundle) by `scripts/gather_drivers.py`. The bundle's own license is MIT, and each driver names its license in its own repository. No driver is copied here or shipped with nurb: the bundle comes from its maker when a program that needs one goes on a board.
+
+The ready program for the small screen, `engine/src/nurb/ready/screen/screen.py`, sets the screen up the way [Adafruit's driver](https://github.com/adafruit/Adafruit_CircuitPython_DisplayIO_SSD1306) does: the start bytes and the call that uses them are from there, under the MIT license, which stands beside it in `engine/src/nurb/ready/screen/LICENSE`.
+
+The pretend chip on which nurb tries an Arduino's program, `engine/src/nurb/avr8js/`, is eight files of [avr8js](https://github.com/wokwi/avr8js) 0.21.2 by Uri Shaked and contributors, copied unchanged from its npm package, under the MIT license, which stands beside them.
+
 nurb talks to boards on USB with [pyserial](https://github.com/pyserial/pyserial) (BSD-3-Clause).
 
 Fill the plate nests copies with [spyrrow](https://github.com/PaulDL-RS/spyrrow) (MIT), which wraps the [sparrow](https://github.com/JeroenGar/sparrow) solver (MIT) and its collision engine [jagua-rs](https://github.com/JeroenGar/jagua-rs) (MPL-2.0). The Windows runtime archive includes the published wheel unmodified, and other platforms install it. The links above have the source.

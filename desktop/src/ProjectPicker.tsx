@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Button } from "@nurb/ui";
+import { useState } from "react";
+import { Button, useModal } from "@nurb/ui";
 import type { MoveTarget } from "./parts";
 
 // Where a part goes. The folders the library already has, and the way to make
@@ -21,12 +21,8 @@ export default function ProjectPicker({
   onCreate: (name: string) => void;
   onCancel: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModal();
   const [name, setName] = useState("");
-
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
 
   return (
     <dialog
@@ -39,7 +35,7 @@ export default function ProjectPicker({
       onClick={(e) => {
         if (e.target === e.currentTarget) onCancel();
       }}
-      className="panel m-auto w-[340px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-scrim/30"
+      className="modal panel m-auto w-[340px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-scrim/30"
     >
       <div className="flex flex-col gap-1.5 px-4 pt-4 pb-3">
         <h2

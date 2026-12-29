@@ -431,7 +431,7 @@ def test_a_nut_comes_off_the_end_of_its_bolt(root):
     ("3 V submersible pump", "submersible pump"), ("12 V fan", "fan"), ("12V fan", "fan"), ("608 bearing", "bearing"), ("608 ball bearing", "ball bearing"),
     ("3 x AAA battery box", "battery box"), ("3 AAA battery box", "battery box"), ("Battery box for 3 AAA, with a plug", "Battery box"),
     ("2020 extrusion", "extrusion"), ("20 tooth pulley", "pulley"), ("8 pin connector", "connector"), ("4 AAA batteries", "set of 4 AAA batteries"),
-    ("#8 × 2 in wood screw", "wood screw"), ("M3 × 12 mm screw", "screw"), ("1/4 × 3 in lag screw", "lag screw"), ("3 in swivel caster", "swivel caster"),
+    ("#8 × 2 in wood screw", "wood screw"), ("#10 × 2½ in flat head wood screw", "flat head wood screw"), ("#8 × 1-1/4 in wood screw", "wood screw"), ("M3 × 12 mm screw", "screw"), ("1/4 × 3 in lag screw", "lag screw"), ("3 in swivel caster", "swivel caster"),
 ])
 def test_a_number_in_a_name_is_never_read_as_a_count(name, one):
     said = instructions._many([{"kind": "bought", "name": name}])
@@ -456,7 +456,7 @@ def test_a_bought_thing_shut_in_a_box_is_put_in_and_never_fastens_it(root, name)
 ''', "assembly")
     plan = steps(build(root, "shut"), "Shut")
     said = [s["text"] for s in plan if s["heading"].isdigit()]
-    assert said == ["Start with the tub.", f"Put the {name} in the tub.", f"Add the cover. Fasten it with 2 screws. That holds the {name} in place."]
+    assert said == ["Start with the tub.", f"Put the {name} in the tub.", f"Screw the cover to the tub with 2 screws. That holds the {name} in place."]
     assert {row["name"]: row["count"] for row in plan[0]["needs"]["things"]} == {name: 1, "M3 × 12 mm screw": 2}
 
 
@@ -465,7 +465,7 @@ def test_the_pdf_has_every_piece_with_its_size(root):
     paper = [s for s in plan if s.get("paper")]
     assert [s["heading"] for s in paper] == ["Cut", "Print", "Buy"]
     assert "2 x Side, 250 x 200 mm" in [label for *_, label in paper[0]["pictures"]]
-    assert len(instructions.drawn(plan[:4], "Stool")) == 4
+    assert len(list(instructions.drawn(plan[:4], "Stool"))) == 4
 
 
 def test_something_all_printed_says_what_it_always_did(root):

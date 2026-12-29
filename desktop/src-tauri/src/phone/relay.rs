@@ -50,7 +50,11 @@ pub async fn run(phones: Arc<Phones>, url: String) {
         let began = Instant::now();
         let mut asked = None;
         let end = match connect(&phones, &url).await {
-            Ok((socket, identity)) => serve(&phones, socket, identity).await,
+            Ok((socket, identity)) => {
+                let end = serve(&phones, socket, identity).await;
+                phones.things.lost();
+                end
+            }
             Err((error, after)) => {
                 let _ = writeln!(std::io::stderr(), "[phones] could not reach the relay: {error}");
                 asked = after;
@@ -128,7 +132,7 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
         return End::Lost;
     }
     loop {
-        let out = tokio::select! {
+        let mut out = tokio::select! {
             message = socket.next() => {
                 heard = Instant::now();
                 match message {
@@ -144,6 +148,7 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                                 line.print_alerts = Some(said["printAlerts"] == true);
                                 line.android = Some(said["android"] == true);
                                 phones.reaches(&said);
+                                phones.things.greeted(said["things"] == true);
                                 phones.set_link(Link::Online);
                                 if let Some(offer) = unheard.pop_front().flatten() {
                                     phones.ready(&offer);
@@ -157,6 +162,13 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                                         let _ = tokio::time::timeout(PONG, socket.close(None)).await;
                                         return End::Unwanted;
                                     }
+                                }
+                            }
+                            (Some("senders" | "tested"), _) => {
+                                phones.answered(&said, now());
+                                if unheard.is_empty() && !phones.wanted() {
+                                    let _ = tokio::time::timeout(PONG, socket.close(None)).await;
+                                    return End::Unwanted;
                                 }
                             }
                             (Some("open"), Some(conn)) => {
@@ -187,7 +199,9 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
             }
             Some(out) = answered.recv() => line.out(out),
             () = phones.stirred() => line.changed(),
+            () = phones.placed() => line.places(),
             () = phones.alerted() => line.alerts(now()),
+            () = phones.things.moved() => Vec::new(),
             _ = lists.changed() => {
                 let (list, offer) = phones.allowed(now());
                 unheard.push_back(offer);
@@ -217,6 +231,7 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                 out
             }
         };
+        out.extend(phones.things.outgoing(now()).into_iter().map(Put::Push));
         if !send(&mut socket, out).await {
             return End::Lost;
         }

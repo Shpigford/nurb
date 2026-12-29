@@ -17,7 +17,8 @@ use tokio::sync::{mpsc, watch, Notify};
 use super::book::{b64, code_find, code_secret, hex, new_code, unb64, Book, Identity, Phone, Vault};
 use super::channel::{Channel, Greeting, Heard, Key, Say, CHUNK};
 use super::chat::{self, Watching, Who};
-use super::ops::{self, reply, trouble, Id, Op, Sent, Size, Trouble};
+use super::ops::{self, reply, trouble, Id, Op, Sent, Size, Trouble, Went};
+use super::things::{self, Things};
 use crate::turns::{Activity, Message, News, Project};
 
 pub type Later<T> = Pin<Box<dyn Future<Output = T> + Send>>;
@@ -169,6 +170,8 @@ pub struct State {
     pub code: Option<Code>,
     /// The code was used by this phone, so the screen can say so.
     pub joined: Option<String>,
+    /// What somebody made that sends messages, and which phones said yes to it.
+    pub things: Vec<things::Shown>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -227,6 +230,8 @@ struct Inner {
     /// it while it ran.
     waiting: HashSet<(String, String)>,
     alerts: VecDeque<Alert>,
+    /// Where somebody is in the steps of a part now, for the phones to hear.
+    places: VecDeque<Value>,
     /// The kinds of app the relay can alert, as it last said.
     reaches: Vec<String>,
     uploads: VecDeque<Upload>,
@@ -243,6 +248,7 @@ struct Inner {
 
 pub struct Phones {
     desk: Arc<dyn Desk>,
+    pub things: Things,
     vault: Vault,
     /// New every launch, so a phone knows when the count of events began again.
     epoch: String,
@@ -253,6 +259,8 @@ pub struct Phones {
     stirred: Notify,
     /// Rings when there is an alert to send.
     alerted: Notify,
+    /// Rings when somebody went to another step.
+    placed: Notify,
 }
 
 fn label(label: &str, secret: &Key) -> Key {
@@ -275,6 +283,7 @@ impl Phones {
     pub fn new(desk: Arc<dyn Desk>, vault: Vault, dir: &Path) -> Arc<Self> {
         Arc::new(Self {
             desk,
+            things: Things::load(dir),
             vault,
             epoch: uuid::Uuid::new_v4().simple().to_string(),
             inner: Mutex::new(Inner {
@@ -288,12 +297,14 @@ impl Phones {
                 blobs: VecDeque::new(),
                 waiting: HashSet::new(),
                 alerts: VecDeque::new(),
+                places: VecDeque::new(),
                 reaches: Vec::new(),
                 seq: 0,
             }),
             lists: watch::channel(0).0,
             stirred: Notify::new(),
             alerted: Notify::new(),
+            placed: Notify::new(),
         })
     }
 
@@ -307,6 +318,20 @@ impl Phones {
 
     pub async fn alerted(&self) {
         self.alerted.notified().await;
+    }
+
+    /// Somebody went to another step of putting a part together, here or on a phone.
+    pub fn place(&self, part: &Value, place: &Value) {
+        let mut inner = self.inner();
+        // Only the last word about a part counts, also when the relay was out of reach for a while.
+        inner.places.retain(|said| said["part"] != *part);
+        inner.places.push_back(json!({ "ev": "place", "part": part, "place": place }));
+        drop(inner);
+        self.placed.notify_one();
+    }
+
+    pub async fn placed(&self) {
+        self.placed.notified().await;
     }
 
     /// What the relay said it can alert. Android has a field of its own there, because an
@@ -430,7 +455,9 @@ impl Phones {
 
     pub fn state(&self) -> State {
         let inner = self.inner();
+        let named = |id: &str| inner.book.phones.iter().find(|phone| phone.id == id).map(|phone| phone.name.clone());
         State {
+            things: self.things.shown(named),
             computer: self.desk.name(),
             link: inner.link,
             joined: inner.joined.clone(),
@@ -486,7 +513,7 @@ impl Phones {
     /// Whether there is anyone to be connected for.
     pub fn wanted(&self) -> bool {
         let inner = self.inner();
-        !inner.book.phones.is_empty() || inner.offer.is_some() || inner.book.owed
+        !inner.book.phones.is_empty() || inner.offer.is_some() || inner.book.owed || self.things.owed()
     }
 
     /// The relay has the list as it is now, so it knows of every removal.
@@ -547,6 +574,39 @@ impl Phones {
         }
     }
 
+    /// Puts something up for the phones to be asked about. Its id, and the list its board's program needs.
+    pub fn thing_offer(&self, offer: things::Offer) -> Result<(String, String), String> {
+        let made = self.things.offer(offer)?;
+        self.show();
+        Ok(made)
+    }
+
+    /// A new key for a thing's board. Worth trying the relay again for at once.
+    pub async fn thing_key(&self, id: &str) -> Result<things::Given, String> {
+        let room = hex(&self.identity()?.room());
+        let offline = self.inner().link != Link::Online;
+        if offline {
+            self.relist();
+        }
+        self.things.key(id, room, things::PATIENCE).await
+    }
+
+    /// Takes a thing off. The relay hears it now, or as soon as it can, also with no phone left.
+    pub fn thing_off(&self, id: &str) -> Result<(), String> {
+        let saved = self.things.off(id);
+        self.relist();
+        self.stir();
+        saved
+    }
+
+    /// The relay answered about the things.
+    pub fn answered(&self, said: &Value, at: u64) {
+        if self.things.answered(said, at) {
+            self.stir();
+            self.show();
+        }
+    }
+
     /// Forgets a phone. Its next frame is already refused when this returns; the relay
     /// then closes its connection and turns it away.
     pub fn remove(&self, id: &str) -> Result<(), String> {
@@ -560,6 +620,7 @@ impl Phones {
             inner.uploads.retain(|upload| upload.phone != id);
             inner.waiting.retain(|(phone, _)| phone != id);
             inner.alerts.retain(|alert| alert.phone != id);
+            self.things.forget(id);
             inner.book.save()
         };
         self.relist();
@@ -937,6 +998,21 @@ impl Phones {
         Ok(json!({ "url": said["share"]["url"] }))
     }
 
+    async fn steps(&self, part: &Id) -> Result<Value, Trouble> {
+        let library = self.library().await?;
+        let values = ops::kept(ops::row(&library, part.as_str())?)?;
+        let read = self.desk.post(format!("/api/parts/{}/steps/phone", part.as_str()), json!({ "values": values })).await?;
+        Ok(ops::steps(read, part.as_str()))
+    }
+
+    async fn place_of(&self, part: &Id, to: Went) -> Result<Value, Trouble> {
+        let path = format!("/api/parts/{}/place", part.as_str());
+        if to.step.is_empty() {
+            return self.json(path).await;
+        }
+        self.desk.post(path, json!(to)).await
+    }
+
     async fn detail(&self, part: &str) -> Result<Value, Trouble> {
         let mut library = self.library().await?;
         if let Some((path, values)) = ops::cut_plan(&library, part) {
@@ -965,7 +1041,12 @@ impl Phones {
                 "seq": seq,
                 // Nothing is kept to replay yet, so a phone that missed any event reads again.
                 "reset": epoch != self.epoch || after != seq,
-                "ops": ops::OPS.iter().filter(|op| self.computer(phone) || !matches!(**op, "http" | "ws.open")).collect::<Vec<_>>(),
+                "ops": ops::OPS.iter().filter(|op| match **op {
+                    "http" | "ws.open" => self.computer(phone),
+                    // Only where the relay passes such messages on.
+                    "things.list" | "things.answer" => self.things.on(),
+                    _ => true,
+                }).collect::<Vec<_>>(),
                 // The ways a size can be measured that this engine takes, so a newer phone
                 // offers only those.
                 "how": ["calipers", "ruler", "camera", "lookup"],
@@ -1013,10 +1094,18 @@ impl Phones {
             Op::ScanBegin { scan, size, sha256 } => self.begin(phone, scan, size, sha256, UploadKind::Scan, None),
             Op::FileBegin { file, name, size, sha256 } => self.begin(phone, file, size, sha256, UploadKind::File, Some(name)),
             Op::Alerts { token, env } => self.set_alerts(phone, token, env),
+            Op::Things {} => Ok(self.things.list()),
+            Op::AnswerThing { thing, list, yes } => {
+                self.things.answer(phone, &thing, &list, yes);
+                self.show();
+                Ok(json!({}))
+            }
             Op::OpenPart { part } => self.open_part(&part).await,
             Op::File { part } => self.file(&part).await,
             Op::Review { part } => self.review(&part).await,
             Op::Link { part, digest } => self.link(&part, digest).await,
+            Op::Steps { part } => self.steps(&part).await,
+            Op::Place { part, to } => self.place_of(&part, to).await,
             Op::Unlink { part } => self.desk.unlink(part.as_str()).await.map(|()| json!({})),
             // Answered where they arrive, in order.
             Op::Open { .. } | Op::Close {} | Op::Put { .. } | Op::ScanPut { .. } | Op::FilePut { .. } => {
@@ -1078,7 +1167,7 @@ pub struct Out {
 pub enum Put {
     Frame(u32, Vec<u8>),
     Drop(u32),
-    /// An alert, for the relay to hand to Apple.
+    /// Something for the relay itself, like an alert to hand to Apple.
     Push(String),
 }
 
@@ -1434,6 +1523,12 @@ impl Line {
         }
     }
 
+    /// Tells the phones that are listening where somebody went. One from before this reads past it.
+    pub fn places(&mut self) -> Vec<Put> {
+        let moved = std::mem::take(&mut self.phones.inner().places);
+        moved.into_iter().flat_map(|said| self.tell(&Say::Json(said))).collect()
+    }
+
     /// The library changed, or a turn started or ended. Phones that said hello read it again.
     pub fn changed(&mut self) -> Vec<Put> {
         let seq = {
@@ -1441,14 +1536,17 @@ impl Line {
             inner.seq += 1;
             inner.seq
         };
-        let said = Say::Json(json!({ "ev": "library", "seq": seq, "working": self.phones.working() }));
+        self.tell(&Say::Json(json!({ "ev": "library", "seq": seq, "working": self.phones.working() })))
+    }
+
+    fn tell(&mut self, said: &Say) -> Vec<Put> {
         let listening: Vec<u32> = self
             .conns
             .iter()
             .filter(|(_, conn)| matches!(conn, Conn::Open(open) if open.listening && open.phone.is_some()))
             .map(|(id, _)| *id)
             .collect();
-        listening.into_iter().flat_map(|conn| self.say(conn, &said)).collect()
+        listening.into_iter().flat_map(|conn| self.say(conn, said)).collect()
     }
 
     /// Ends what has no place here any more: a greeting that stalled, a session a day

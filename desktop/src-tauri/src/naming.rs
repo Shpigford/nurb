@@ -83,7 +83,7 @@ pub(crate) async fn single_answer(launcher: &crate::env::Launcher, kind: AgentKi
     // A scratch folder to stand in, under the same sandbox every agent runs in.
     let cwd = std::env::temp_dir().join("nurb-naming");
     std::fs::create_dir_all(&cwd).ok()?;
-    let (program, args) = sandbox::wrap(program, args, &cwd, &launcher.engine_root());
+    let (program, args) = sandbox::wrap(program, args, &cwd, launcher);
     let mut command = crate::process::async_command(program);
     if let Some(key) = key {
         command.env(crate::gemini::KEY_ENV, key);

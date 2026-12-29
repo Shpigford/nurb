@@ -69,6 +69,8 @@ class Made:
 
 
 # A screw that holds the thing to the wall, by its own name.
+# "M8 x 150 DIN 931": a size and a standard, and no word for what it is. 975 and 976 are threaded rods.
+NAMELESS = re.compile(r"M\d+(\.\d)?\s*[x×]\s*\d+( ?mm)?,?( (DIN|ISO|EN)( (EN|ISO))* ?(?!97[56])\d+)?", re.I)
 WALL_SCREW = re.compile(r"\bwall (screw|anchor|plug)s?\b|\binto (the |a )?(wall|studs?|joists?)\b", re.I)
 GRAINS = ("long", "short", "any")
 # Sheets that look the same every way round.
@@ -119,6 +121,8 @@ def made(solid, how, name, material=None, grain=None):
         raise ValueError(f"{name!r} is an obstacle(), which is already there. Use made() for what the person has to get, and only one of the two")
     # A mark on the caller's own solid would also be on the printed piece they go on to make from it.
     out = solid if rec is not None and id(solid) in rec.hinges else copy.copy(solid)
+    if how == "bought" and NAMELESS.fullmatch(name.strip()):
+        name = f"{name.strip()} bolt"  # the steps said "Put 6 DINs on the rack", and no screwdriver or wrench came with it
     out._nurb_made = Made(how, " ".join(name.split()), " ".join(material.split()) if material else None, grain)
     out.label = out._nurb_made.name
     marks = MARKS.get()
@@ -266,8 +270,6 @@ def _touch(a, b, held):
         return False
     if not (hasattr(a, "wrapped") and hasattr(b, "wrapped")):
         return True
-    if a.distance_to(b) > wood.MEET:
-        return False
     for one in (a, b):
         if id(one) not in held:
             faces = one.faces()
@@ -280,7 +282,10 @@ def _touch(a, b, held):
                 continue
             shared = face.translate(way * gap) & other
             if shared is not None and sum(one.area for one in shared.faces()) > 1.0:
-                return True
+                # That settles how far apart they are, which takes the kernel far longer to say of two boards full of fingers.
+                return abs(gap) < wood.MEET - 1e-6 or a.distance_to(b) <= wood.MEET
+    if a.distance_to(b) > wood.MEET:
+        return False
     # A dowel in its hole: a good part of one round side lies against the other piece.
     for faces, other in ((round_, b), (its_round, a)):
         for face in faces:

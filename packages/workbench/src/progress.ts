@@ -3,7 +3,7 @@ import { subscribe } from "./live"
 
 /** What the engine is busy with for one part: see `progress.py`. */
 export interface Progress {
-  doing: "waiting" | "starting" | "updating" | "building" | "drawing" | "turning" | "checking" | "checking wood" | "laying" | "ordering"
+  doing: "waiting" | "starting" | "updating" | "building" | "drawing" | "turning" | "checking" | "checking wood" | "laying" | "ordering" | "picturing"
   name: string | null
   /** This one of how many, only when both are known. */
   done: number | null
@@ -52,8 +52,20 @@ export function progressWords({ doing, name, done, total }: Progress, named: (na
       return "Laying out the pieces"
     case "ordering":
       return "Working out the order"
+    case "picturing":
+      return "Drawing the pictures"
   }
 }
+
+/** What it is on and how far, apart from each other, for where they stand in two places. */
+export interface Doing {
+  what: string
+  count: string | null
+}
+export const doingOf = (progress: Progress, named: (name: string) => string): Doing => ({
+  what: progress.doing === "updating" ? "Putting the parts together" : progressWords(progress, named),
+  count: progress.done && progress.total ? `${progress.done} of ${progress.total}` : null,
+})
 
 /** The same with its count, for where there is no bar beside it. */
 export const progressLine = (progress: Progress, named: (name: string) => string): string =>

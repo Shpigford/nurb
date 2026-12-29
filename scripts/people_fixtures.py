@@ -1,6 +1,6 @@
 """Write docs/people/fixtures/ anew: the test projects that the app's tests and the site's tests both read.
 
-    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate gadget]
+    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate gadget large]
 
 Every design is made up here or one of engine/examples. Everything happens in a scratch library: no person's
 settings, tools or parts are read. The refused ones and the races are written by hand and stay as they are.
@@ -197,7 +197,7 @@ def build(name, source, *, helpers=(), programs=(), kind="part"):
     return conn, next(row for row in db.parts_of(conn, project) if row["id"] == part), run, json.loads(run["stats"]), json.loads(run["findings"])
 
 
-def save(name, title, built, said, files, design=None):
+def save(name, title, built, said, files, design=None, plan=False):
     from nurb import og, published, share
 
     conn, part, run, _, _ = built
@@ -211,6 +211,17 @@ def save(name, title, built, said, files, design=None):
         ({"path": "social.png", "kind": "social"}, og.card(run["glb"], title, size)),
         *files,
     ]
+    if plan:
+        from nurb import project_files
+
+        page, pictures = project_files.as_page(project_files.read(conn, part, run))
+        if name == "gadget":  # what a longer plan has
+            page["chapters"] = [{"title": "The wires", "from": 1}, {"title": "The code", "from": 7}, {"title": "Put it together", "from": 8}]
+            page["steps"][6]["notes"] = [{"title": "What if no drive shows up?", "text": "Then the board has no CircuitPython yet. Put it on first, and try again."}]
+        # What to buy stands in the list, once.
+        said["buy"] = [{"note": "", **row} for row in page.pop("buy", [])]
+        files.append(({"path": "plan.json", "kind": "plan"}, json.dumps(page, ensure_ascii=False, separators=(",", ":")).encode()))
+        files += [({"path": f"steps/{one}.png", "kind": "step"}, data) for one, data in pictures.items()]
     said = {"title": title, "license": "CC-BY-4.0", "from": [], "kind": "whole", "built": False, "size_mm": size, "app": "1.49.0", **said}
     raw = published.write(said, files)
     to = OUT / name
@@ -237,7 +248,7 @@ def bench():
     photo.save(shot, "JPEG", quality=80)
     piece = lambda name, count, size: {"name": name, "how": "sheet", "count": count, "material": "3/4 in plywood", "size": size, "thick": 18}
     said = {
-        "about": "Two people can sit on it and pull their shoes on.\nI had half a sheet of plywood left.", "built": True, "license": "CC-BY-NC-4.0", "tools": ["Circular saw", "Drill"],
+        "about": "Two people can sit on it and pull their shoes on.\nI had half a sheet of plywood left.", "built": True, "license": "CC-BY-NC-4.0", "tools": ["Saw", "Drill"],
         "pieces": [piece("Seat", 1, [700, 280]), piece("Leg", 2, [402, 280]), piece("Rail", 1, [562, 120])],
         "buy": [{"name": "#8 × 2 in flat head wood screw", "count": 8, "note": ""}],
     }
@@ -245,7 +256,7 @@ def bench():
     save("bench", "Hall bench", built, said, [
         ({"path": "photos/1.jpg", "kind": "photo"}, shot.getvalue()), cut("letter", "US Letter"), cut("a4", "A4"),
         ({"path": "files/shopping.txt", "kind": "shopping", "label": "Shopping list"}, "1 sheet of 3/4 in plywood, 4 × 8 ft\n8 #8 × 2 in flat head wood screws\n".encode()),
-    ])
+    ], plan=True)
 
 
 HOOK_SAID = {"tools": ["3D printer"], "pieces": [{"name": "Coat hook", "how": "print", "count": 1, "size": [24, 45, 70]}], "buy": [{"name": "#8 × 1-1/4 in wood screw", "count": 2, "note": "Into a stud"}]}
@@ -258,7 +269,7 @@ def hook():
     identity = engine_run.part_identity(built[0], built[1]["id"])
     save("hook", "Coat hook 🧥", built, {**HOOK_SAID, "about": "Prints on its side, so it doesn’t snap."}, [
         ({"path": f"files/coat-hook.{kind}", "kind": kind, "for": ["Coat hook"], "copies": 1}, engine_run.export_geometry(identity, kind)[0]) for kind in ("stl", "3mf")
-    ])
+    ], plan=True)
 
 
 def fixed():
@@ -313,23 +324,53 @@ def plate():
 
 
 def gadget():
-    from nurb import circuit, programs, published
+    from nurb import board_files, circuit, programs, project_files, published
+
+    sys.path.insert(0, str(ROOT / "engine" / "tests"))
+    from test_own_board import record
 
     ready = ROOT / "engine/src/nurb/ready"
     code = [("room_air", ROOM_AIR), ("air", (ready / "air/air.py").read_text(encoding="utf-8")), ("chain", (ready / "shared/chain.py").read_text(encoding="utf-8")), ("words", (ready / "shared/words.py").read_text(encoding="utf-8"))]
     built = build("freshness", GADGET, helpers=[("stand", STAND)], programs=code)
     told = circuit.of_part(built[0], built[1], built[3])
     files = [(name, text) for name, text in code if name in programs.needed(GADGET, dict(code))]
+    files.append(("code", project_files.STARTER.format("room_air")))
     files.append((programs.WIRING, programs.wiring_py(told["programs"][0]["signals"])))
     said = {
         "about": "Tells you when to open a window.", "tools": ["3D printer"], "pieces": [{"name": "Stand", "how": "print", "count": 1, "size": [60, 70, 3]}],
         "buy": [{"name": "Raspberry Pi Pico H, with its pins already on", "count": 1, "note": ""}, {"name": "Temperature and humidity sensor, Adafruit AHT20", "count": 1, "note": "4566"}],
     }
     # The programs as they are in the design, without their comments. The wiring says itself who wrote it.
-    save("gadget", "Room air", built, said, [({"path": f"code/{name}.py", "kind": "code"}, (text if name == programs.WIRING else published.quiet(text)).encode()) for name, text in files])
+    save("gadget", "Room air", built, said, [({"path": f"code/{name}.py", "kind": "code"}, (text if name in (programs.WIRING, "code") else published.quiet(text)).encode()) for name, text in files] + [
+        ({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses"}, b"room_air.py\n\nMIT No Attribution\n\nCopyright 2026 Ordinary Systems LLC\n"),
+        ({"path": "files/circuit-board.zip", "kind": "board", "label": "Circuit board", "note": "60 × 46 mm, 2 layers, 1.6 mm thick.", "unit": "mm"}, board_files.saved(record(size=(60, 46)), "Room air", 1)),
+    ], plan=True)
 
 
-PROJECTS = {"bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "gadget": gadget}
+def large():
+    """The hook with two meshes beside its design, as a design too large to have them inside is sent. One has two names."""
+    import json
+
+    from nurb import published, share
+
+    hook = OUT / "hook"
+    listed, mesh = json.loads((hook / "list.json").read_text(encoding="utf-8")), (hook / "files/coat-hook.stl").read_bytes()
+    step = b"ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;\n"
+    beside = {"design/1.stl.gz": mesh, "design/2.step.gz": step}
+    names = {"objects/coat_hook.stl": "design/1.stl.gz", "objects/the_same.stl": "design/1.stl.gz", "objects/coat_hook.step": "design/2.step.gz"}
+    design = json.loads((hook / "design.json").read_text(encoding="utf-8")) | {"format": share.LARGE}
+    design["files"] = [{"path": path, "executable": False, "file": file, "bytes": len(beside[file])} for path, file in names.items()]
+    files = [({"path": "design.json", "kind": "design"}, json.dumps(design, ensure_ascii=False).encode())]
+    files += [({"path": path, "kind": kind}, (hook / path).read_bytes()) for path, kind in (("view.glb", "view"), ("picture.png", "picture"), ("social.png", "social"))]
+    files += [({"path": path, "kind": "mesh"}, published.packed(data)) for path, data in beside.items()]
+    raw = published.write({key: listed[key] for key in ("license", "from", "kind", "built", "size_mm", "app", "tools", "pieces", "buy")} | {"title": "Coat hook with its meshes"}, files)
+    for path, data in [("list.json", raw), *((entry["path"], data) for entry, data in files)]:
+        out = OUT / "large" / path
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(data)
+
+
+PROJECTS = {"large": large, "bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "gadget": gadget}
 
 
 if __name__ == "__main__":

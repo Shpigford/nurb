@@ -94,8 +94,11 @@ enum PartModel {
         if name == "hardware-rubber" { return (UIColor(hex: 0x1c1d21), .clear, whole) }
         if name == "hardware-bulb" { return (UIColor(hex: 0xf0bd55, alpha: 0.45), .clear, whole) }
         if name.hasPrefix("color-"), let hex = UInt32(name.dropFirst(6).prefix(6), radix: 16) {
+            let rgb = [hex >> 16, hex >> 8 & 255, hex & 255]
+            // On what is nearly black only a lighter line is seen, as on the desktop.
+            let dark = rgb.max()! + rgb.min()! < 102
             // Dimmed, so the lit faces land near the swatch the person picked.
-            return (UIColor(hex: hex), UIColor(hex: hex).mixed(with: .black, 0.5), whole * 0.4)
+            return (UIColor(hex: hex), UIColor(hex: hex).mixed(with: dark ? .white : .black, dark ? 0.27 : 0.5), whole * 0.4)
         }
         return (part, partEdge, whole)
     }

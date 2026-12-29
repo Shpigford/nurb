@@ -12,10 +12,12 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
+
+use crate::kept::KeptFile;
 
 /// The option categories the picker draws, in the order they are applied: the
 /// model leads, because the effort list an agent offers depends on it.
@@ -82,7 +84,7 @@ fn narrowed(agent: &str, rows: &[ConfigRow]) -> bool {
 }
 
 pub struct PrefStore {
-    file: PathBuf,
+    file: KeptFile,
     agents: Mutex<HashMap<String, AgentPrefs>>,
     /// Who answers a new part. The window decides and says so here.
     default_agent: Mutex<String>,
@@ -99,17 +101,8 @@ pub fn set_default_agent(prefs: tauri::State<PrefStore>, agent: String) -> Resul
 
 impl PrefStore {
     pub fn load(dir: &Path) -> Self {
-        let file = dir.join("agent-config.json");
-        let mut agents: HashMap<String, AgentPrefs> = fs::read_to_string(&file)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
-        // Older versions saved these; dropping one makes the picker ask again.
-        if let Some(prefs) = agents.get_mut("antigravity") {
-            if narrowed("antigravity", &prefs.rows) {
-                prefs.rows.clear();
-            }
-        }
+        let (file, mut agents) = KeptFile::open::<HashMap<String, AgentPrefs>>(dir.join("agent-config.json"));
+        drop_narrowed(&mut agents);
         let default_agent = fs::read_to_string(dir.join(DEFAULT_AGENT))
             .ok()
             .filter(|agent| crate::agents::AgentKind::parse(agent).is_ok())
@@ -129,14 +122,14 @@ impl PrefStore {
         let mut now = self.default_agent.lock().unwrap();
         if *now != agent {
             *now = agent.into();
-            let _ = fs::write(self.file.with_file_name(DEFAULT_AGENT), agent);
+            let _ = fs::write(self.file.beside(DEFAULT_AGENT), agent);
         }
     }
 
     /// The user's picks as (category, value), in [`SHOWN`] order, to apply to a
     /// new session.
     pub fn chosen(&self, agent: &str) -> Vec<(String, String)> {
-        let agents = self.agents.lock().unwrap();
+        let agents = self.agents();
         let Some(prefs) = agents.get(agent) else {
             return Vec::new();
         };
@@ -154,7 +147,7 @@ impl PrefStore {
     /// What the picker draws with no session running: the cached lists, showing
     /// the user's picks rather than whatever the last session happened to end on.
     pub fn rows(&self, agent: &str) -> Vec<ConfigRow> {
-        let agents = self.agents.lock().unwrap();
+        let agents = self.agents();
         let Some(prefs) = agents.get(agent) else {
             return Vec::new();
         };
@@ -180,13 +173,13 @@ impl PrefStore {
         if !SHOWN.contains(&category) {
             return;
         }
-        let mut agents = self.agents.lock().unwrap();
+        let mut agents = self.agents();
         let prefs = agents.entry(agent.to_string()).or_default();
         prefs
             .chosen
             .insert(category.to_string(), value.to_string());
         normalize_effort(prefs);
-        self.save(&agents);
+        self.file.save(&*agents);
     }
 
     /// Keep the lists a live session reported, for the next picker to draw.
@@ -194,9 +187,9 @@ impl PrefStore {
         if rows.is_empty() || narrowed(agent, &rows) {
             return;
         }
-        let mut agents = self.agents.lock().unwrap();
+        let mut agents = self.agents();
         agents.entry(agent.to_string()).or_default().rows = rows;
-        self.save(&agents);
+        self.file.save(&*agents);
     }
 
     /// A failed probe must leave the last usable picker intact.
@@ -213,22 +206,41 @@ impl PrefStore {
     /// Cache Grok's complete per-model menus so model changes can update the
     /// effort picker even before a chat session starts.
     pub fn cache_model_rows(&self, agent: &str, rows: HashMap<String, Vec<ConfigRow>>) {
-        let mut agents = self.agents.lock().unwrap();
+        let mut agents = self.agents();
         let prefs = agents.entry(agent.to_string()).or_default();
         prefs.model_rows = rows;
         normalize_effort(prefs);
-        self.save(&agents);
+        self.file.save(&*agents);
     }
 
-    /// Write-then-rename so a crash mid-write never eats the store.
-    fn save(&self, agents: &HashMap<String, AgentPrefs>) {
-        let tmp = self.file.with_extension("json.tmp");
-        let text = serde_json::to_string_pretty(agents).expect("agent config serializes");
-        if fs::write(&tmp, text)
-            .and_then(|_| fs::rename(&tmp, &self.file))
-            .is_err()
-        {
-            let _ = fs::remove_file(&tmp);
+    fn agents(&self) -> MutexGuard<'_, HashMap<String, AgentPrefs>> {
+        let mut agents = self.agents.lock().unwrap();
+        self.file.catch_up(&mut *agents, |now, mut before| {
+            drop_narrowed(&mut before);
+            for (agent, was) in before {
+                let prefs = now.entry(agent).or_default();
+                // What the person picked since counts, and the lists are the newest ones the agent gave.
+                for (category, value) in was.chosen {
+                    prefs.chosen.entry(category).or_insert(value);
+                }
+                if prefs.rows.is_empty() {
+                    prefs.rows = was.rows;
+                }
+                if prefs.model_rows.is_empty() {
+                    prefs.model_rows = was.model_rows;
+                }
+                normalize_effort(prefs);
+            }
+        });
+        agents
+    }
+}
+
+/// Older versions saved these; dropping one makes the picker ask again.
+fn drop_narrowed(agents: &mut HashMap<String, AgentPrefs>) {
+    if let Some(prefs) = agents.get_mut("antigravity") {
+        if narrowed("antigravity", &prefs.rows) {
+            prefs.rows.clear();
         }
     }
 }
@@ -330,6 +342,26 @@ mod tests {
         assert_eq!(PrefStore::load(&dir).default_agent(), "claude");
         std::fs::write(dir.join(super::DEFAULT_AGENT), "nobody").unwrap();
         assert_eq!(PrefStore::load(&dir).default_agent(), "codex");
+    }
+
+    #[test]
+    fn picks_of_a_file_that_couldnt_be_read_at_the_start_come_back() {
+        let dir = scratch("held");
+        let first = PrefStore::load(&dir);
+        first.remember("claude", "model", "opus");
+        first.remember("codex", "model", "sol");
+        let file = dir.join("agent-config.json");
+        let before = std::fs::read(&file).unwrap();
+        let held = crate::kept::held::hold(&file);
+        let store = PrefStore::load(&dir);
+        store.remember("codex", "model", "luna");
+        drop(held);
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        store.remember("codex", "thought_level", "low");
+        for store in [store, PrefStore::load(&dir)] {
+            assert_eq!(store.chosen("claude"), [("model".to_string(), "opus".to_string())]);
+            assert!(store.chosen("codex").contains(&("model".into(), "luna".into())));
+        }
     }
 
     /// The two agents name the same option differently; the category is what

@@ -46,13 +46,15 @@ export async function digest(token) {
   return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
 }
 
-/** True when the request carries the token this share was made with. */
-export async function owns(env, id, request) {
+/** True when this is the token the share was made with, null when there's no such share. */
+export async function holds(env, id, token) {
   const head = await env.SHARES.head(`s/${id}/part.json`);
   if (!head) return null;
-  const sent = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-  return sent !== "" && head.customMetadata?.token === (await digest(sent));
+  return token !== "" && head.customMetadata?.token === (await digest(token));
 }
+
+/** The same for the token that a request carries. */
+export const owns = (env, id, request) => holds(env, id, (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""));
 
 const starts = (bytes, ...prefix) => prefix.every((b, i) => bytes[i] === b);
 

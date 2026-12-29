@@ -26,7 +26,7 @@ from nurb.board_finding import Port, Trouble
 
 UID = "4C5E1A2B3D4F6071"
 # What a CLUE has besides the modules below, as far as the programs here use it.
-BUILT_IN = {"struct", "displayio", "neopixel_write", "terminalio", "vectorio", "watchdog"}
+BUILT_IN = {"busio", "math", "struct", "displayio", "neopixel_write", "terminalio", "vectorio", "watchdog"}
 PRESS = b"\r\nPress any key to enter the REPL. Use CTRL-D to reload.\r\n"
 OUT = "Adafruit CircuitPython {} on 2026-11-30; Adafruit CLUE nRF52840 Express with nRF52840\r\nBoard ID:{}\r\nUID:{}\r\n"
 
@@ -38,6 +38,20 @@ def fill(folder, version="11.0.1", board="clue_nrf52840_express", uid=UID, **fil
     for name, said in files.items():
         (folder / f"{name}.py").write_text(said)
     return folder
+
+
+RUNNING = []  # every thread that a pretend board has started since the last `end`, with its board
+
+
+def end():
+    """Take the power from every pretend board, and wait for what ran on it. Returns the threads that run on all the same."""
+    for board, _ in RUNNING:
+        board.over = True
+    for _, thread in RUNNING:
+        thread.join(5)
+    left = [thread for _, thread in RUNNING if thread.is_alive()]
+    RUNNING.clear()
+    return left
 
 
 class Reset(BaseException):
@@ -61,10 +75,14 @@ class Board:
         self.restarts, self.ran, self.plugged, self.life = 0, [], True, 0
         self.size = None  # of its storage: the same as the drive's, when not set
         self.volts, self.motor, self.motor_ran = lambda: 1.42, 0, 0.0  # what its pins read, and the motor on one
+        # Networks and their passwords, the one it is on, whether nurb.app answers, what a router says to everybody, and the day.
+        self.air, self.joined, self.answers, self.router, self.day = {"Home": "right horse", "Next door": "theirs"}, None, True, None, None
+        self.knows = None  # the key and the room of a thing that nurb.app knows
         self.turned = []  # every pulse a servo on one of them got, in millionths of a second, and 0 when it was let go
         self.serial, self.lost, self.came = serial, set(lost), 0  # which bytes of all that are sent to it get lost
         self.card = card  # somebody's own, in /sd
         self.steps, self.cut, self.locked, self.room = 0, None, False, None  # its power goes at change number `cut` of its storage
+        self.over = False  # its test is over
         self.lock = threading.RLock()
         self.seen = [(0.0, self._disk())]
         self.first = self._program()[1]
@@ -173,7 +191,8 @@ class Board:
                 code, self.line = self.line, b""
                 self.out += b"OK"
                 self.stop = False
-                self.job = threading.Thread(target=self._run, args=(code.decode(), self.life), daemon=True)
+                self.job = threading.Thread(target=self._run, args=(code.decode(), self.life), name="pretend-board", daemon=True)
+                RUNNING.append((self, self.job))
                 self.job.start()
                 if b"while True:\n try:" not in code and b"nurb-there" not in code:  # those go on until somebody stops them
                     job = self.job
@@ -216,7 +235,7 @@ class Board:
             end = time.monotonic() + seconds
             self.motor_ran += seconds if self.motor else 0
             while time.monotonic() < end:
-                if self.stop or self.life != life:
+                if self.stop or self.over or not self.plugged or self.life != life:
                     raise KeyboardInterrupt
                 time.sleep(0.002)
 
@@ -281,7 +300,65 @@ class Board:
                     raise RuntimeError("WatchDogTimer cannot be deinitialized once mode is set to RESET")
                 board.dog = None
 
-        dog = Dog()
+        class Radio:
+            enabled = True
+
+            def start_scanning_networks(self):
+                return [types.SimpleNamespace(ssid=name, rssi=-40 - 10 * n) for n, name in enumerate(["", *board.air])]
+
+            def stop_scanning_networks(self):
+                pass
+
+            start_station = stop_scanning_networks
+
+            def stop_station(self):
+                board.joined = None
+
+            def connect(self, ssid, password=b"", *, timeout=0):
+                assert 0 < timeout <= 5, "longer than a watchdog waits"
+                if board.joined == ssid:
+                    return  # as a real one: the password isn't looked at
+                if board.router:
+                    raise ConnectionError(board.router)
+                if ssid not in board.air:
+                    raise ConnectionError("No network with that ssid")
+                if board.air[ssid] != password:
+                    raise ConnectionError("Authentication failure")
+                board.joined = ssid
+
+        class Socket:
+            def settimeout(self, seconds):
+                assert seconds <= 5
+
+            def connect(self, where):
+                assert board.joined and board.day, "a certificate can't be judged without the day"
+                if not board.answers:
+                    raise OSError(116)
+
+            said = b""
+
+            def send(self, part):  # it takes what it has room for
+                self.asked = getattr(self, "asked", b"") + part[:50]
+                return len(part[:50])
+
+            def answer(self):
+                asked = self.asked.decode()
+                return b"HTTP/1.1 " + (b"200" if asked.startswith("POST /v1/thing ") and board.knows and f"Bearer {board.knows[0]}\r\n" in asked and f"X-Nurb-Room: {board.knows[1]}\r\n" in asked and asked.endswith("\r\n\r\n{}") else b"404" if asked.startswith("HEAD") else b"401")
+
+            def close(self):
+                pass
+
+            def recv_into(self, into):
+                self.said = self.said or self.answer()
+                n = min(9, len(into))  # and gives what has come so far
+                into[:n], self.said = self.said[:n], self.said[n:]
+                return n
+
+        class Clock:
+            def __setattr__(self, name, value):
+                board.day = value
+
+        radio, dog = Radio(), Dog()
         reason = "supervisor.SafeModeReason." + ("USER" if self.safe else "NONE")
         made = {
             "microcontroller": dict(watchdog=dog, reset=reset, cpu=types.SimpleNamespace(uid=bytes.fromhex(self.uid))),
@@ -289,10 +366,12 @@ class Board:
             "pwmio": dict(PWMOut=PWM), "analogio": dict(AnalogIn=Analog), "digitalio": dict(DigitalInOut=Digital, Pull=types.SimpleNamespace(UP=1)),
             "supervisor": dict(runtime=types.SimpleNamespace(safe_mode_reason=reason)),
             "binascii": dict(crc32=binascii.crc32, a2b_base64=binascii.a2b_base64, b2a_base64=binascii.b2a_base64),
-            "sys": dict(path=["", "/", ".frozen", "/lib"]),
+            "sys": dict(path=["", "/", ".frozen", "/lib"], modules={}),
+            "wifi": dict(radio=radio), "rtc": dict(RTC=Clock), "socketpool": dict(SocketPool=lambda radio: types.SimpleNamespace(socket=Socket)),
+            "ssl": dict(create_default_context=lambda: types.SimpleNamespace(wrap_socket=lambda socket, server_hostname: socket)),
             "gc": dict(collect=lambda: None),
             "os": {n: getattr(disk, n) for n in ("stat", "statvfs", "listdir", "mkdir", "remove", "rename", "rmdir", "sync")} | {"uname": lambda: types.SimpleNamespace(release="11.0.1")},
-            "time": dict(sleep=nap, monotonic=time.monotonic),
+            "time": dict(sleep=nap, monotonic=time.monotonic, struct_time=tuple),
         }
         return {k: types.SimpleNamespace(**v) for k, v in made.items()}, opened
 
@@ -308,6 +387,10 @@ class Board:
         def bring(name, *_, **__):
             if name in BUILT_IN and name not in have:
                 return types.SimpleNamespace()
+            if name == "nurb_private" and "nurb_private.py" in self.has():
+                words = {}
+                exec(self.has()["nurb_private.py"].decode(), {}, words)
+                return types.SimpleNamespace(**words)
             if name not in have:
                 raise ImportError(name)
             return have[name]

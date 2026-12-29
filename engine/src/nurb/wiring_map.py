@@ -12,7 +12,7 @@ import math
 
 import numpy as np
 
-from . import part_face
+from . import footprints, part_face
 from .canvas import bend, flattened
 from .part_face import OWN
 
@@ -33,6 +33,7 @@ class Place:
         self.called, self.device, self.wired, self.face = called, device, wired, part_face.of(device, wired)
         self.turn, self.x, self.y, self.base = 0, 0.0, 0.0, 0.0
         self.reach = 0.0  # how long its own cable is drawn, with the plug at its end, for a cable that goes on from there
+        self.around = None, None  # its size, as `bounds` keeps it
         self.screwed = False  # its gold edge is screwed onto posts, so a wire goes under a screw there
 
     def out(self, x, y):
@@ -48,13 +49,21 @@ class Place:
         return a, b, c, d, self.x, self.y
 
     def bounds(self):
+        lies = self.turn, self.reach
+        if self.around[:2] != (self.face, lies):  # asked for thousands of times while the parts find their places
+            self.around = self.face, lies, self._size()
+        x0, y0, x1, y1 = self.around[2]
+        return x0 + self.x, y0 + self.y, x1 + self.x, y1 + self.y
+
+    def _size(self):
+        """The same as if it lay at 0, 0."""
         pts = [p for item in self.face.items for p in item.points]
         for p, kind in self.face.ends.items():
             if kind in OWN:
                 (x, y), (ox, oy) = self.face.pins[p], self.face.outs[p]
                 far = {"lead": LEAD + 11, "cable": max(14, self.reach), "socket": 13}[kind]
                 pts.append((x + ox * far, y + oy * far))
-        xs, ys = zip(*(self.out(*p) for p in pts))
+        xs, ys = zip(*(self.away(*p) for p in pts))
         return min(xs), min(ys), max(xs), max(ys)
 
     def put(self, x, y):
@@ -66,6 +75,10 @@ class Place:
     def kind(self, pin):
         kind = self.face.ends[pin]
         return ("screw" if self.screwed else "hole") if kind == "edge" else kind
+
+    def sunk(self, pin):
+        """Whether this is a hole in a row of black sockets, like an Uno has, where other boards have a pin."""
+        return self.kind(pin) == "post" and self.device["pins"].get(self.face.stands_for.get(pin, pin), {}).get("end") == "socket"
 
     def leaves(self, pin):
         return self.away(*self.face.outs[pin])
@@ -97,6 +110,9 @@ class Place:
     def height(self, pin):
         top = self.base + self.face.thick
         return {"screw": top + 0.9, "clamp": top + 2.2, "terminal": top + 3.5, "socket": top + 2.4, "lead": 1.5, "post": top + 8, "cable": 6}.get(self.kind(pin), top + 1)
+
+
+BOARDS = 6  # this many pins that plug in at once are a board pushed onto another, and never so many wires
 
 
 def _left(way):
@@ -171,8 +187,9 @@ class Cable:
 
 
 class Map:
-    def __init__(self, record, stand=None):
-        """`stand` is a part that stands beside the middle with its wires on top, like a sensor over a glass."""
+    def __init__(self, record, stand=None, routed=True):
+        """`stand` is a part that stands beside the middle with its wires on top, like a sensor over a glass. Finding the way
+        of each wire on the picture is most of the work, so whoever draws nothing asks for a map that isn't `routed`."""
         self.record, self.stand = record, stand
         self.cords = {n: way for n, join in enumerate(record["joins"], 1) if (way := cord(record, join))}
         wired = {}
@@ -192,7 +209,8 @@ class Map:
                 self._sort(n, join)
         self.groups = []  # (name, x, y) under a row
         self._lay()
-        self._route()
+        if routed:
+            self._route()
 
     def _sort(self, n, join):
         """What this join is on the picture: a board on a board, a cable or single wires."""
@@ -206,7 +224,8 @@ class Map:
                 self.stacked[n] = self.docked[n] = plug, into  # the plug of a cable: it lies where it belongs, and its wires come out there
                 return
         if join["kind"] == "plug":
-            if len(ends) > 1 and a != b and not {k for pair in kinds for k in pair} & {*OWN, "port"} and self._fits(ends):
+            rows = {k for pair in kinds for k in pair} <= {"post", "hole"} and len(ends) >= BOARDS
+            if len(ends) > 1 and a != b and not {k for pair in kinds for k in pair} & {*OWN, "port"} and (self._fits(ends) or rows):
                 under = self._under(b)
                 if a not in under:
                     self.stacked[n] = a, b
@@ -226,16 +245,28 @@ class Map:
         spare = itertools.cycle([c for c in ("yellow", "blue", "green", "white", "orange", "purple", "brown") if c not in named] or ["gray"])
         for pair, kind, own in zip(ends, kinds, named):
             tail, head = pair if kind[0] in OWN or kind[1] not in OWN else pair[::-1]
-            head = self._free(head)
+            if self.soldered(tail) and self.soldered(head) and "runs" in self.places[tail[0]].device and "runs" not in self.places[head[0]].device:
+                tail, head = head, tail  # a wire belongs to the part, and goes to the board
+            tail, head = self._free(tail) if self.soldered(tail) else tail, self._free(head)
             does = {self.places[d].device["pins"][self.named(d, p)]["does"] for d, p in pair}
-            color = join.get("color") or own or ("black" if "ground" in does else "red" if does & {"supply", "need"} else next(spare))
+            color = join.get("color") or own or self._of_plug(pair) or ("black" if "ground" in does else "red" if does & {"supply", "need"} else next(spare))
             out.append(Wire(n, tail, head, [color], [(tail, head)]))
         self.wires[n] = out
+
+    def _of_plug(self, pair):
+        """The color of a wire in the plug that goes onto a circuit board of their own: it is known, and theirs has no other."""
+        if "own_board" not in self.record or "board" not in {d for d, _ in pair}:
+            return None
+        return next((footprints.COLORS[name][p] for d, p in pair if (name := self.record["devices"][d]["name"]) in footprints.COLORS), None)
 
     def color(self, called, pin):
         """The color of the wire that comes out of a part there."""
         found = next((w.colors[0] for ws in self.wires.values() for w in ws if not w.flat and (called, pin) in (w.tail, w.head)), None)
         return found or part_face.color_in(self.named(called, pin)) or "gray"
+
+    def soldered(self, end):
+        """Whether this end of a wire goes through a bare hole of a board."""
+        return self.places[end[0]].device["pins"].get(self.named(*end), {}).get("end") == "hole"
 
     def named(self, called, pin):
         """The design's name of a pin: a second socket has the same names as the first."""
@@ -285,9 +316,9 @@ class Map:
         """The nearest pin of the same name that has no wire yet: two sockets never go onto one pin."""
         called, pin = end
         face, taken = self.places[called].face, {p for ws in self.wires.values() for w in ws for d, p in (w.tail, w.head) if d == called}
-        if pin not in taken or face.ends.get(pin) != "post":
+        if pin not in taken or face.ends.get(pin) not in ("post", "hole"):
             return end
-        free = [p for p, of in face.stands_for.items() if of == pin and p not in taken and face.ends[p] == "post"]
+        free = [p for p, of in face.stands_for.items() if of == pin and p not in taken and face.ends[p] == face.ends[pin]]
         return (called, min(free, key=lambda p: math.dist(face.pins[p], face.pins[pin]))) if free else end
 
     def _under(self, called):
@@ -297,6 +328,10 @@ class Map:
         while out[-1] in on:
             out.append(on[out[-1]])
         return out
+
+    def fits(self, n):
+        """Whether each pin lies over its hole on the picture. One of two boards may be drawn from its other side."""
+        return self._fits(self.pairs[n])
 
     def _fits(self, ends):
         """Do the pins of the one lie as the pins of the other, so that it sits on it?"""
@@ -628,44 +663,54 @@ class _Grid:
         """(its price, the way as points) from a to b, leaving and arriving straight."""
         # A wire leaves its pin and comes to the other one in a straight line for a bit.
         start, goal = (self.col(a[0] + out_a[0] * STRAIGHT[0]), self.row(a[1] + out_a[1] * STRAIGHT[0])), (self.col(b[0] + out_b[0] * STRAIGHT[1]), self.row(b[1] + out_b[1] * STRAIGHT[1]))
-        cost, (along, down) = self.cost, self.taken
         ways = [(1, 0), (0, 1), (-1, 0), (0, -1)]
         first, last = ways.index(tuple(round(v) for v in out_a)), ways.index(tuple(round(-v) for v in out_b))
-        near = lambda i, j: max(abs(i - start[0]), abs(j - start[1])) * self.step < 3.2 or max(abs(i - goal[0]), abs(j - goal[1])) * self.step < 3.2  # noqa: E731
+        # What each square costs is worked out for the whole table first, and a square with the way into it is one number:
+        # a wire looks at tens of thousands of them, and a picture waits for every wire.
+        w, h, (gi, gj) = self.w, self.h, goal
+        far_i, far_j = np.arange(w), np.arange(h)[:, None]
+        near = np.minimum(*(np.maximum(abs(far_i - i), abs(far_j - j)) * self.step for i, j in (start, goal))) < 3.2
+        cost = np.where(near, 1.0, self.cost)
         # The names round the pin it goes to are in its close-up, and somebody finds the pin by them.
-        hides = lambda i, j: self.names[j, i] and math.dist((self.x + i * self.step, self.y + j * self.step), b) < CLOSE  # noqa: E731
-        seen, back = {(start, first): 0}, {}
-        heap = [(0, 0, start, first)]
+        for j, i in np.argwhere(self.names):
+            if math.dist((self.x + i * self.step, self.y + j * self.step), b) < CLOSE:
+                cost[j, i] = HIDES
+        along, down = self.taken
+        flat, steep = (((cost + NEAR * mine) + CROSS / 3 * other).T.ravel().tolist() for mine, other in ((along, down), (down, along)))
+        prices = flat, steep, flat, steep
+        turns = (TURN + NEAR * (along | down)).T.ravel().tolist()
+        left = (abs(far_i - gi)).tolist(), (abs(far_j - gj)).ravel().tolist()
+        begin, end = (start[0] * h + start[1]) * 4 + first, (gi * h + gj) * 4 + last
+        seen, back = [math.inf] * (w * h * 4), {}
+        seen[begin] = 0
+        heap = [(0, 0, begin)]
         while heap:
-            _, paid, at, way = heapq.heappop(heap)
-            if at == goal and way == last:
+            _, paid, state = heapq.heappop(heap)
+            if state == end:
                 break
-            if paid > seen.get((at, way), math.inf):
+            if paid > seen[state]:
                 continue
-            for k in (way, (way + 1) % 4, (way + 3) % 4):
+            here, way = state >> 2, state & 3
+            i0, j0 = divmod(here, h)
+            for k in (way, (way + 1) & 3, (way + 3) & 3):
                 di, dj = ways[k]
-                i, j = at[0] + di, at[1] + dj
-                if not (0 <= i < self.w and 0 <= j < self.h) or (at == start and k == (first + 2) % 4):
+                i, j = i0 + di, j0 + dj
+                if not (0 <= i < w and 0 <= j < h) or (here == begin >> 2 and k == (first + 2) & 3):
                     continue
-                price = HIDES if hides(i, j) else 1.0 if near(i, j) else float(cost[j, i])
-                flat = k % 2 == 0
-                if (along if flat else down)[j, i]:
-                    price += NEAR
-                if (down if flat else along)[j, i]:
-                    price += CROSS / 3
+                there = i * h + j
+                price = prices[k][there]
                 if k != way:
-                    price += TURN + (NEAR if along[at[1], at[0]] or down[at[1], at[0]] else 0)
-                total = paid + price
-                key = (i, j), k
-                if total < seen.get(key, math.inf):
+                    price += turns[here]
+                total, key = paid + price, there << 2 | k
+                if total < seen[key]:
                     seen[key] = total
-                    back[key] = at, way
-                    heapq.heappush(heap, (total + abs(i - goal[0]) + abs(j - goal[1]), total, (i, j), k))
+                    back[key] = state
+                    heapq.heappush(heap, (total + left[0][i] + left[1][j], total, key))
         else:
             return 1e6, [a, b]
-        price, state, cells = paid, (goal, last), []
-        while state:
-            cells.append(state)
+        price, state, cells = paid, end, []
+        while state is not None:
+            cells.append((divmod(state >> 2, h), state & 3))
             state = back.get(state)
         cells.reverse()
         for (i, j), k in cells:

@@ -4,7 +4,8 @@
 (see board_finding.py), or `board_serial.Files` for a board that has none. The steps are the same, and are here. On the board:
 
     /nurb_1a2b3c4d/thirsty.py, watering.py, wiring.py    a folder for each version, named by its content
-    /code.py                                             five lines that start that folder, the last to come
+    /nurb_lib_5e6f7a8b/adafruit_bme280/...               the drivers it needs, when it needs any, also named by content
+    /code.py                                             a few lines that start that folder, the last to come
 
 - So a copy that fails leaves the version before whole, and it runs on. nurb writes into no file that
   is there already, and believes no list on the board: a folder is nurb's when its name fits its content.
@@ -16,6 +17,9 @@
 - A computer says "written" long before a small drive has it, and reads its own memory back. So the
   board is asked what it has, before the switch and after it. It moves its own memory to the flash first.
 - It counts as running when the board says which version it runs.
+- What a person typed for a program, like the password of their Wi-Fi, is in a file of its own, `nurb_private.py`. No
+  other program ever starts beside it: before it is written, replaced or removed, `code.py` starts nothing, and it stays so
+  until the whole new version is there. A copy that is cut off then leaves a board that does nothing.
 """
 
 import ast
@@ -29,21 +33,28 @@ import re
 import time
 import zlib
 
-from . import board_kept, programs
+from . import board_drivers, board_kept, programs
 from .board_drive import full, on_drive
 from .board_finding import Trouble, by_hand, fits
 
 OURS = re.compile(r"[a-z][a-z0-9_]{0,59}\.(?:py|mpy|bmp)")
-FOLDER = re.compile(r"nurb_[0-9a-f]{8}[b-z]?")  # with a letter when somebody changed the first one
+FOLDER = re.compile(r"nurb_(?:lib_)?([0-9a-f]{8})[b-z]?")  # with a letter when somebody changed the first one
 # After a reset it waits a moment, in which nurb can stop it: nurb restarts a board at the end of a copy, and a program
 # that waters or feeds at its start would do that twice.
-STARTER = "# Put here by nurb. The program is in the folder {0}.\nimport supervisor\nimport sys\nimport time\nif supervisor.runtime.run_reason is supervisor.RunReason.STARTUP:\n    time.sleep(3)\nprint('nurb rev={1}')\nsys.path.insert(0, '/{0}')\nimport {2}\n"
-IS_STARTER = re.compile(re.escape(STARTER).replace(r"\{0\}", "(nurb_[0-9a-f]{8}[b-z]?)", 1).replace(r"\{0\}", "nurb_[0-9a-f]{8}[b-z]?").replace(r"\{1\}", "[0-9a-f]{8}").replace(r"\{2\}", "[a-z][a-z0-9_]{0,59}"))
+STARTER = "# Put here by nurb. The program is in the folder {0}.\nimport supervisor\nimport sys\nimport time\nif supervisor.runtime.run_reason is supervisor.RunReason.STARTUP:\n    time.sleep(3)\nprint('nurb rev={1}')\nsys.path.insert(0, '/{0}')\n{3}import {2}\n"
+LIB = "sys.path.insert(1, '/{}')\n"
+IS_STARTER = re.compile(re.escape(STARTER).replace(r"\{0\}", "(nurb_[0-9a-f]{8}[b-z]?)", 1).replace(r"\{0\}", "nurb_[0-9a-f]{8}[b-z]?").replace(r"\{1\}", "[0-9a-f]{8}").replace(r"\{2\}", "[a-z][a-z0-9_]{0,59}").replace(r"\{3\}", f"(?:{re.escape(LIB).replace(r'\{\}', 'nurb_lib_[0-9a-f]{8}[b-z]?')})?"))
 PART = "nurb.new"
+PRIVATE, PRIVATE_PART = "nurb_private.py", "nurb_private.new"
+KEEP = object()  # for `put`: the private words that are on the board belong to this very program, so they stay
+NOTHING = b"# Put here by nurb, which wasn't done. This starts nothing.\n"
 TIME, STARTS_IN = "nurb_time.txt", 6  # seconds until the program reads it: the last check, the restart and its pause
 # What a board runs by itself besides code.py. They go when nurb's code comes, after a copy is kept.
 HELLO = re.compile(rb"""print\((["'])Hello World!\1\)""")  # the program a new CircuitPython brings
 STARTS = ("code.txt", "boot.py", "boot.txt", "safemode.py", "safemode.txt")
+# And what it falls back to when code.py is missing (main.c in CircuitPython), which it is for a moment while it gets replaced. Beside
+# private words they go first of all.
+FALLS_BACK = ("main.txt", "main.py", *(f"{name}.{a}.{b}" for name in ("code", "main") for a in ("txt", "py") for b in ("txt", "py")))
 MOST = 65536  # bytes of an answer, so a board can't fill the memory
 SPARE = 16 * 1024
 PATIENCE = 30  # seconds for a slow computer to hand over what it said it wrote
@@ -207,12 +218,13 @@ for n in %s:
 """
 
 
-def importable(wire, files):
-    """Whether the board has what the programs import. Only what is built into it is loaded to find out: a library
+def importable(wire, files, drivers=()):
+    """Whether the board has what the programs import, besides what comes with them. Only what is built into it is loaded to find out: a library
     somebody put on it counts by its name, and none of its lines run."""
-    own = {n.rpartition(".")[0] for n in files}
+    own = {n.rpartition(".")[0] for n in files} | {*drivers}
     for name in sorted(n for n in files if n.endswith(".py")):
         names = [n for n in programs.imports(files[name].decode("utf-8", "replace")) if n not in own and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n)]
+        names += sorted(board_drivers.uses([one for one in drivers if one in board_drivers.all_of_them()]) - own - {*names})
         said, wrong = ask(wire, LACKS % json.dumps(names), 10)
         if wrong:
             raise Trouble("busy", STOPPED)
@@ -320,7 +332,7 @@ def somebodys(on):
             text = (on.read(name) or b"").strip()
         except OSError:
             continue
-        if text and HELLO.fullmatch(text) is None:
+        if text and text != NOTHING.strip() and HELLO.fullmatch(text) is None:
             return True
     return False
 
@@ -358,25 +370,32 @@ def numbers_changed(on, rev, files):
     return out
 
 
-def _inside(on, folder):
-    """{name: content} of a folder, or None when there is more in it than files a program could be."""
-    sizes = on.list(folder)
-    if any(size is None or size > 2_000_000 for size in sizes.values()):
-        return None
-    return {name: on.read(f"{folder}/{name}") for name in sizes}
+def _inside(on, folder, deep=3):
+    """{path: content} of a folder and the ones in it, or None when there is more in it than a program and its drivers could be."""
+    out = {}
+    for name, size in on.list(folder).items():
+        if size is None:
+            if not deep or (more := _inside(on, f"{folder}/{name}", deep - 1)) is None:
+                return None
+            out |= {f"{name}/{path}": data for path, data in more.items()}
+        elif size > 2_000_000:
+            return None
+        else:
+            out[name] = on.read(f"{folder}/{name}")
+    return out
 
 
 def _whole(on, folder):
     """Whether a folder of nurb's holds exactly what its name says."""
-    return (inside := _inside(on, folder)) is not None and f"nurb_{revision(inside)}" == folder[:13]
+    return (inside := _inside(on, folder)) is not None and revision(inside) == FOLDER.fullmatch(folder)[1]
 
 
-def _place(on, rev, files):
-    """(the folder this version goes into, whether it is there already): the one that has it, or a new one. One that somebody
+def _place(on, called, files):
+    """(the folder these go into, which is `called` or has a letter more, whether it is there already): the one that has it, or a new one. One that somebody
     changed is left alone, and so nothing is ever written over a program that runs."""
     there = on.list()
     for letter in ("", *"bcdefghijklmnopqrstuvwxyz"):
-        folder = f"nurb_{rev}{letter}"
+        folder = f"{called}{letter}"
         if folder not in there:
             return folder, False
         if there[folder] is not None:
@@ -408,7 +427,7 @@ def _keep(on, folder, into):
         if size is None:
             if not (name.startswith(".") or name == "System Volume Information" or FOLDER.fullmatch(path) and _whole(on, path)):
                 n += _keep(on, path, into)
-        elif path != "boot_out.txt":
+        elif path not in ("boot_out.txt", PRIVATE, PRIVATE_PART):  # nurb keeps nobody's password
             to = into / path
             to.parent.mkdir(parents=True, exist_ok=True)
             data = on.read(path) or b""
@@ -422,56 +441,93 @@ def _keep(on, folder, into):
 # ---------------------------------------------------------------- all of it
 
 
-def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, press=None, done=None: None, hear=lambda data: None):
-    """Put {name: bytes} on the board and start `entry`.
+def _write_all(on, folder, files, say):
+    made = {""}
+    on.make(folder)
+    whole, sent = sum(map(len, files.values())) or 1, 0
+    for path in sorted(files):
+        for up in reversed(pathlib.PurePosixPath(path).parents[:-1]):
+            if str(up) not in made:
+                on.make(f"{folder}/{up}")
+                made.add(str(up))
+        say(sent / whole)
+        on.write(f"{folder}/{path}", files[path])
+        sent += len(files[path])
+    on.settle(folder)
+
+
+def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, press=None, done=None: None, hear=lambda data: None, drivers=None, private=None, last=lambda: None, placed=lambda: None):
+    """Put {name: bytes} on the board and start `entry`. `drivers` is the same for the drivers it needs, with their folders.
 
     `board` is the kind the design is for, `uid` the number of the very board that is meant, `backup` a folder that doesn't exist yet, `reopen(wire, seconds)` waits
-    until the board has restarted and gives its new wire, and `hear` gets what the new program says. Returns
+    until the board has restarted and gives its new wire, and `hear` gets what the new program says. `private` is what `nurb_private.py` holds, KEEP for the one that is there, or None for a program
+    without one, and then one that is there goes. `last` looks once more whether all of it is still what the person said yes to, and raises
+    a Trouble when it isn't: nothing private is on the board before that. `placed` is called once it is. Returns
     (the wire, the revision, how many files of the person's were kept in `backup`)."""
     if f"{entry}.py" not in files or any(not OURS.fullmatch(n) for n in files):
         raise ValueError(f"not files for a board: {sorted(files)}")
-    rev = revision(files)
+    rev, emptied = revision(files), False
     says = on.says()
     kind = says["board"] if says else board
     say("Stopping what runs now", done=0.0)
     quiet(wire, kind)
     kept = 0
     try:
-        it = who(wire, kind)
-        # The number could be on a copy of the board's files, on another drive. Its size couldn't.
-        if says and (says["uid"] != it["uid"] or says["board"] != it["board"] or abs(says["size"] - it["size"]) > it["size"] // 50):
-            raise Trouble("two_boards", "nurb isn't sure that this drive belongs to this board, so it wrote nothing. Unplug other boards and drives, then try again.")
-        if it["uid"] != uid:
-            raise Trouble("swapped", "Another board was plugged in meanwhile, so nurb wrote nothing. Try again with the board you mean.")
+        it = _same(wire, says, kind, uid)
         if not fits(board, it["board"]):
             raise Trouble("other_board", "This is another board than the one in the design.")
         with _writing(wire, on):
-            code, part = on.read("code.py"), on.read(PART)
-            others = [n for n in STARTS if on.read(n) is not None]
+            code, part, words = on.read("code.py"), on.read(PART), private_on(on)
+            if private is KEEP and on.read(PRIVATE) is None:
+                raise Trouble("private", "The password isn't on the board any more. Type it once more.")
+            others = [n for n in (*STARTS, *(FALLS_BACK if private or words else ())) if on.read(n) is not None]
             theirs = [d for d in (code, part) if d is not None and not _is_starter(d)]
             if theirs or others:
                 say("Keeping a copy of what is on the board", done=0.05)
                 kept = keep(on, backup)
-            folder, there = _place(on, rev, files)
-            starter = STARTER.format(folder, rev, entry).encode()
+            folder, there = _place(on, f"nurb_{rev}", files)
+            lib, lib_there = _place(on, f"nurb_lib_{revision(drivers)}", drivers) if drivers else (None, True)
+            starter = STARTER.format(folder, rev, entry, LIB.format(lib) if lib else "").encode()
+            new = [*([] if lib_there else drivers.values()), *([] if there else files.values())]
+            if new and on.free() < sum(map(len, new)) + SPARE:
+                raise full()
+            if not lib_there:
+                _write_all(on, lib, drivers, lambda part: say("Copying the drivers", done=0.1 + 0.3 * part))
             if not there:
-                if on.free() < sum(map(len, files.values())) + SPARE:
-                    raise full()
-                on.make(folder)
-                whole, sent = sum(map(len, files.values())) or 1, 0
-                for name in sorted(files):
-                    say("Copying the code", done=0.2 + 0.4 * sent / whole)
-                    on.write(f"{folder}/{name}", files[name])
-                    sent += len(files[name])
-                on.settle(folder)
+                _write_all(on, folder, files, lambda part: say("Copying the code", done=0.4 + 0.2 * part))
             on.write(PART, starter)
             on.settle()
         say("Checking that it arrived", done=0.6)
-        arrived(wire, {**{f"{folder}/{n}": d for n, d in files.items()}, PART: starter})
+        arrived(wire, {**{f"{folder}/{n}": d for n, d in files.items()}, **{f"{lib}/{n}": d for n, d in (drivers or {}).items()}, PART: starter})
         readable(wire, folder, files)
-        importable(wire, files)
+        importable(wire, files, {n.split("/")[0].rpartition(".")[0] or n.split("/")[0] for n in drivers or {}} | ({PRIVATE.removesuffix(".py")} if private is not None else set()))
         say("Checking that it arrived", done=0.8)
-        # Both versions are whole on the board, so whichever one code.py names from here on may run.
+        if private is not KEEP and (private or words):
+            last()  # a no here leaves the version before running
+            with _writing(wire, on):
+                _empty(on, others)
+            arrived(wire, {"code.py": NOTHING, PRIVATE: None, PRIVATE_PART: None, **dict.fromkeys(others)})
+            emptied = True
+            last()
+            with _writing(wire, on):
+                if private:
+                    on.write(PRIVATE_PART, private)
+                    on.rename(PRIVATE_PART, PRIVATE)
+                on.write(PART, starter)
+                on.settle()
+            arrived(wire, {PRIVATE: private, PART: starter})
+            if private:
+                placed()
+        else:
+            last()
+            if falls := [n for n in others if n in FALLS_BACK]:
+                with _writing(wire, on):
+                    for name in falls:
+                        on.remove(name)
+                    on.settle()
+                arrived(wire, dict.fromkeys(falls))
+        emptied = False  # from here on nurb can't say what a copy that is cut off leaves
+        # Whatever code.py names from here on may run: the version before is whole, and where there are private words it starts nothing.
         with _writing(wire, on):
             if "clock.py" in files:  # the clock on the cable takes its time from here, once
                 on.write(TIME, time.strftime("%Y %m %d %H %M %S\n", time.localtime(time.time() + STARTS_IN)).encode())
@@ -481,7 +537,7 @@ def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, pr
             on.settle()
         arrived(wire, {"code.py": starter, PART: None, **dict.fromkeys(others)})
         with contextlib.suppress(OSError, Trouble), _writing(wire, on):  # the new version is in place, so what goes wrong here doesn't matter
-            for old in _older(on, folder):
+            for old in _older(on, (folder, lib)):
                 on.drop(old)
             on.settle()
     except (OSError, Trouble) as wrong:
@@ -489,10 +545,73 @@ def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, pr
         with contextlib.suppress(Trouble):
             quiet(wire)
             run(wire)
-        raise trouble from None
+        raise (Trouble(trouble.why, f"{trouble.plain} Until then the board does nothing.") if emptied else trouble) from None
     say("Starting", done=0.95)
-    hard = it["safe"] or any(n != "code.txt" for n in others)
+    hard = it["safe"] or any(n.startswith(("boot", "safemode")) for n in others)
     return start(wire, rev, it["dog"], hard, reopen, say, hear), rev, kept
+
+
+def _same(wire, says, kind, uid):
+    """What `who` says, when the line and the drive, which `says` it is, are both of the board with this number."""
+    it = who(wire, kind)
+    # The number could be on a copy of the board's files, on another drive. Its size couldn't.
+    if says and (says["uid"] != it["uid"] or says["board"] != it["board"] or abs(says["size"] - it["size"]) > it["size"] // 50):
+        raise Trouble("two_boards", "nurb isn't sure that this drive belongs to this board, so it wrote nothing. Unplug other boards and drives, then try again.")
+    if it["uid"] != uid:
+        raise Trouble("swapped", "Another board was plugged in meanwhile, so nurb wrote nothing. Try again with the board you mean.")
+    return it
+
+
+def take_off(wire, on, uid, backup):
+    """Take the private words off the board with this number, and leave it starting nothing: its program can't do without them.
+    What somebody added that a board starts by itself goes too, after a copy into the new folder `backup`."""
+    says = on.says()
+    quiet(wire)
+    try:
+        _same(wire, says, None, uid)
+        with _writing(wire, on):
+            others = [n for n in (*STARTS, *FALLS_BACK) if on.read(n) is not None]
+            if others or (code := on.read("code.py")) is not None and not _is_starter(code):
+                keep(on, backup)
+            _empty(on, others)
+        arrived(wire, {"code.py": NOTHING, PRIVATE: None, PRIVATE_PART: None, **dict.fromkeys(others)})
+    except OSError as wrong:
+        raise on_drive(wrong) from None
+    finally:
+        with contextlib.suppress(Trouble):
+            run(wire)
+
+
+def private_on(on):
+    """Whether somebody's private words are on the board."""
+    return any(on.read(name) is not None for name in (PRIVATE, PRIVATE_PART))
+
+
+def reword(wire, on, rev, change):
+    """Change the private words beside the version `rev` of nurb's, which is on the board already: `change(words)` gives the new ones."""
+    try:
+        if (has := running(on)) is None or has != (rev, True) or (words := on.read(PRIVATE)) is None:
+            raise Trouble("changed", "Something else is on the board now. Put the code on it again.")
+        new = change(words)
+        with _writing(wire, on):
+            on.write(PRIVATE_PART, new)
+            on.rename(PRIVATE_PART, PRIVATE)
+            on.settle()
+        arrived(wire, {PRIVATE: new, PRIVATE_PART: None})
+    except OSError as wrong:
+        raise on_drive(wrong) from None
+
+
+def _empty(on, others):
+    """`code.py` starts nothing, and what is private and whatever else a board starts by itself is gone."""
+    for name in (n for n in others if n in FALLS_BACK):
+        on.remove(name)
+    on.settle()
+    on.write(PART, NOTHING)
+    on.rename(PART, "code.py")
+    for name in (*others, PRIVATE, PRIVATE_PART):
+        on.remove(name)
+    on.settle()
 
 
 def _writing(wire, on):
@@ -501,12 +620,12 @@ def _writing(wire, on):
 
 
 def _is_starter(data):
-    return IS_STARTER.fullmatch(data.decode("utf-8", "replace").replace("\r\n", "\n")) is not None
+    return data == NOTHING or IS_STARTER.fullmatch(data.decode("utf-8", "replace").replace("\r\n", "\n")) is not None
 
 
 def _older(on, but):
     """nurb's folders of other versions, when they are still as nurb wrote them. One that somebody changed stays."""
-    return [name for name, size in on.list().items() if size is None and FOLDER.fullmatch(name) and name != but and _whole(on, name)]
+    return [name for name, size in on.list().items() if size is None and FOLDER.fullmatch(name) and name not in but and _whole(on, name)]
 
 
 def run(wire):
@@ -524,6 +643,9 @@ def bite(wire, dog, reopen, say):
         return reopen(wire, dog + 10)
     say("Waiting for the board", REPLUG)
     return reopen(wire, 180)
+
+
+HEARS = 1.0  # seconds nurb goes on listening to code that has just started
 
 
 def start(wire, rev, dog, hard, reopen, say=lambda words, press=None, done=None: None, hear=lambda data: None):
@@ -544,7 +666,7 @@ def start(wire, rev, dog, hard, reopen, say=lambda words, press=None, done=None:
         got = (got + new)[-MOST:]
         if f"nurb rev={rev}\r\n".encode() in got:
             # One that fails does it at once, most often.
-            end = time.monotonic() + 1
+            end = time.monotonic() + HEARS
             while time.monotonic() < end:
                 hear(wire.read(0.1))
             return wire

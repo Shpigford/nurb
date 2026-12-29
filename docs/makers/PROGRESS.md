@@ -378,7 +378,7 @@ Not covered:
 **Status:** Completed (#885). Every surface follows the drawings on the Paper page "Tools, designed".
 
 - [x] One Tools section in the library's sidebar (`desktop/src/Tools.tsx`), where a 3D printer is a tool like the others: a row for each printer with what it is doing, then a row for each tool with its drawing.
-- [x] The setup, "What do you make things with?" (`ToolsSetup.tsx`): ten tools to tick, a row for the model of each machine, and a box for anything else.
+- [x] The setup, "What do you make things with?" (`ToolsSetup.tsx`): the common tools to tick, a row for the model of each machine, and a box for anything else.
 - [x] The chat card (`ToolsCard.tsx`) with the same drawings. What was answered stays in the chat, with a way to change it.
 - [x] Settings, Tools and materials (`ToolsSetting.tsx`): a drawing and the size for each row, and a row opens in place.
 - [x] Settings has two pages for what somebody owns: Tools (`ToolsSetting.tsx`, with `PrinterRows.tsx` for the printers and slicers) and Materials and hardware (`MaterialsSetting.tsx`). They replace Printers, Tools and materials, and Hardware. Sizes moved to General.
@@ -416,7 +416,7 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 - A screw through one panel into the wall is something to buy. Either its name says so ("wall screw", "into the stud") or the wall is drawn with `obstacle(..., "Wall")`. A screw drawn as scenery that goes through a piece into the wall is listed too. Assemble puts them in last.
 - The size of a design is the box round what is made or bought for it (`builder.own_box`): not the wall, stud or phone drawn beside it, and not a screw that ends up in the wall. Cards, Design, Move, Compare, shared links, the phones and the agent all read it.
 - Each size in a design with nothing to print is said in the unit Make uses. `units.py` proves from the source which unit a number is in, by following it into a shape that takes mm: as it is, or times 25.4 once on every way. What it can't follow it doesn't say, because a wrong unit is worse than none. It never builds. `saidIn` in `paramsState.ts` shows and takes it, fractions too, and the number in the source stays until somebody types a new one. The agent gets the same words as `person_sees`.
-- **Not covered:** a size nurb isn't certain about reads as it did, in mm. So do the sizes of a design with any print, even one written in inches, the sizes that moved in History when the source is in mm, and the phones.
+- **Since 1.51.0 the person's own words decide for the whole project**, prints too (`written_in` in `inches.py`): the first message with a size of theirs settles it, and later only asking for the other unit changes it. Names keep theirs (M3, a 2×4, a 1.3 inch screen), and so does what a printer or slicer is set to. Everything is worked out and kept in mm, and `say` turns nurb's finished sentences into inches where they leave the engine. Settings and the list of tools still count where nobody wrote a size. **Not covered:** a published project and a shared link say mm for a print, and so do the size on a phone's own library and part screens.
 
 ---
 

@@ -282,6 +282,8 @@ pull = Module("_pull", UP="UP", DOWN="DOWN")
 names = {"P%d" % n: Pin("P%d" % n) for n in range(21)} if CLUE else {"GP%d" % n: Pin("GP%d" % n) for n in range(29)}
 on_board = dict(names)
 wired = {"SCL": "P19", "SDA": "P20", "DOOR": "P1", "SERVO": "P0", "FAN": "P2"} if CLUE else {"SCL": "GP5", "SDA": "GP4", "DOOR": "GP14", "SERVO": "GP16", "FAN": "GP15", "MIC_DATA": "GP20", "MIC_CLOCK": "GP21"}
+if PIECE in ("wheels", "look"):
+    wired = {"LEFT_A": "GP8", "LEFT_B": "GP9", "RIGHT_A": "GP10", "RIGHT_B": "GP11", "HEAD": "GP0"}
 if CLUE:
     on_board.update({"SCL": names["P19"], "SDA": names["P20"], "BUTTON_A": names["P5"], "BUTTON_B": names["P11"]})
     on_board.update({name: Pin(name) for name in ("SPEAKER", "WHITE_LEDS", "MICROPHONE_CLOCK", "MICROPHONE_DATA")})
@@ -342,6 +344,7 @@ Module("busdisplay", BusDisplay=BusDisplay)
 Module("i2cdisplaybus", I2CDisplayBus=I2CDisplayBus)
 sys.path.insert(0, FOLDER)
 sys.path.insert(1, FOLDER + "/../shared")
+sys.path.insert(2, FOLDER + "/../wheels")
 
 
 def near(got, want, off):
@@ -890,6 +893,106 @@ def try_servo():
     assert max(abs(a - b) for a, b in zip(moves[1:], moves[2:])) < 60, "it jumps"
     servo.rest()
     assert out.duty_cycle == 0
+
+
+class Dog:
+    mode, timeout, fed = None, 0, 0
+
+    def feed(self):
+        self.fed = clock[0]
+
+
+def on_wheels(new=None):
+    """(the piece, its watchdog, what runs on the cable, a press of its button, how each side turns)."""
+    Runtime.usb_connected = False
+    dog = Dog()
+    memory = Module("microcontroller", nvm=bytearray(b"\xff" * 64), watchdog=dog)
+    Module("watchdog", WatchDogMode=Module("_modes", RESET="RESET"))
+    if new:
+        sys.modules["wiring"].NEW = new
+    import wheels
+
+    def press():
+        for low in (False, True, False):
+            names["GP20"].low = low
+            sleep(0.05)
+            wheels.awake()
+
+    def turns():
+        full = lambda end: PWMOut.made[wired[end]].duty_cycle / 65535
+        for side in ("LEFT", "RIGHT"):
+            assert not (full(side + "_A") and full(side + "_B")), "both ends of a motor are on"
+        return [round(full(side + "_A") - full(side + "_B"), 2) for side in ("LEFT", "RIGHT")]
+
+    return wheels, dog, memory, press, turns
+
+
+def try_wheels():
+    wheels, dog, memory, press, turns = on_wheels(b"abcd")
+    assert wheels.go(1, 1, 1) is False and turns() == [0, 0] and dog.mode is None    # nobody pressed
+    press()
+    assert wheels.awake() and wheels.first_run()
+    began = clock[0]
+    assert wheels.go(1, 1, 1) is True and turns() == [0.7, 0.7] and dog.mode == "RESET" and dog.timeout == 1
+    assert wheels.go(1, 1, 5) is False and turns() == [0, 0] and dog.mode is None     # it rests by itself
+    assert 1.85 < clock[0] - began < 2.0
+    assert wheels.go(1, 1) is False
+    sleep(1.2)
+    assert wheels.go(-1, 0.5, 0.5) and turns() == [-0.7, 0.7]
+    press()                                                 # stops it, and the first run is still to come
+    assert turns() == [0, 0] and not wheels.awake()
+    sleep(30)
+    press()
+    assert wheels.first_run() and wheels.go(1, 1, 0.5)
+    ran, most = clock[0], []
+    while wheels.awake():
+        if wheels.go(1, -1):
+            most.append(turns()[0])
+        sleep(0.05)
+    assert set(most) == {0.7}
+    assert 18 < clock[0] - ran < 21 and turns() == [0, 0] and memory.nvm[-20:-16] == b"abcd"
+    assert wheels.go(1, 1) is False
+    press()                                                 # now at full speed
+    sleep(1.2)
+    assert not wheels.first_run() and wheels.go(9, 1, 1) and turns() == [0.9, 0.9]
+    assert wheels.go(0.1, 0.1, 0.35) and 0.7 < turns()[0] < 0.75, "less would only hum"
+    names["GP20"].low = True                                # held down is one press
+    sleep(0.05)
+    assert wheels.go(1, 1) is False
+    sleep(1)
+    assert wheels.awake() is False
+    names["GP20"].low = False
+    sleep(0.05)
+    wheels.awake()
+    press()
+    sleep(1.2)
+    assert wheels.go(1, 1, 0.5)
+    Runtime.usb_connected = True
+    assert wheels.go(1, 1) is False and turns() == [0, 0]
+    Runtime.usb_connected = False
+    assert wheels.go(1, 1) is False                         # the cable came out: nothing starts by itself
+    press()
+    # Short pieces without a rest between count as one.
+    sleep(1.2)
+    long = 0
+    while wheels.go(1, 1, 0.3):
+        long += 0.3
+        wheels.stop()
+        sleep(0.2)
+    assert 1.5 < long < 2.1
+
+
+def try_look():
+    wheels, dog, memory, press, turns = on_wheels()
+    import look
+    out = PWMOut.made["GP0"]
+    assert not wheels.first_run() and look.to(90) is False and out.duty_cycle == 0
+    press()
+    assert wheels.go(1, 1, 0.5) and look.to(90) is True and turns() == [0, 0] and dog.mode is None
+    assert look._at == 90 and out.duty_cycle == 0, "it lets go by itself, before the wheels can turn"
+    assert look.to(0) and look._at == 30 and out.duty_cycle == 0
+    Runtime.usb_connected = True
+    assert look.to(90) is False and out.duty_cycle == 0
 
 
 def try_fan():

@@ -1,16 +1,12 @@
 import { useEffect, useRef, type ReactNode } from "react"
-import { motion } from "motion/react"
 import Button from "./Button"
 import HoldToConfirm from "./motion/HoldToConfirm"
-import { duration, ease } from "./motion/tokens"
+import { useModal } from "./motion/useModal"
 
 // The one confirmation in the app, for anything that cannot be undone. Native
 // <dialog> gives us the top layer, Escape and focus containment for free.
 // Mount it to open it; Cancel takes focus first so a stray Enter deletes
 // nothing.
-
-// motion's types want a tuple; ease.out is a plain number[].
-const OUT = ease.out as [number, number, number, number]
 
 export default function ConfirmDialog({
   title,
@@ -28,21 +24,17 @@ export default function ConfirmDialog({
   onConfirm: () => void
   onCancel: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const ref = useModal()
   const cancelRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    ref.current?.showModal()
     cancelRef.current?.focus()
   }, [])
 
   return (
-    <motion.dialog
+    <dialog
       ref={ref}
       aria-labelledby="confirm-title"
-      initial={{ opacity: 0, scale: 0.98 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: duration.settle, ease: OUT }}
       onCancel={(e) => {
         e.preventDefault()
         onCancel()
@@ -50,10 +42,9 @@ export default function ConfirmDialog({
       onClick={(e) => {
         if (e.target === e.currentTarget) onCancel()
       }}
-      // The scrim fades on its own, because ::backdrop is not ours to animate from script.
       // The header can hold this dialog, and a press here must not drag the window as the header does.
       data-tauri-drag-region="false"
-      className="panel m-auto w-[320px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-scrim/30 backdrop:transition-colors backdrop:duration-[240ms] starting:backdrop:bg-scrim/0"
+      className="modal panel m-auto w-[320px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-scrim/30"
     >
       <div className="flex flex-col gap-1.5 px-4 pt-4 pb-3.5">
         <h2 id="confirm-title" className="font-display text-[16px] leading-5 font-bold tracking-[-0.02em] text-ink">
@@ -74,6 +65,6 @@ export default function ConfirmDialog({
           </Button>
         )}
       </div>
-    </motion.dialog>
+    </dialog>
   )
 }

@@ -8,6 +8,8 @@ mod client;
 mod host;
 mod ops;
 mod relay;
+mod things;
+pub(crate) use things::FAILED;
 
 use std::io::Write;
 use std::path::Path;
@@ -22,6 +24,7 @@ use tokio::sync::mpsc;
 
 use crate::supervisor::{ServeInfo, Supervisor};
 use crate::turns::{Activity, News, Project, Turns};
+pub(crate) use book::Vault;
 use host::{now, Desk, Later, Phones, State};
 use ops::{trouble, Trouble};
 use serde_json::{json, Value};
@@ -179,8 +182,12 @@ async fn watch(desk: Arc<AppDesk>, phones: Arc<Phones>) {
                     continue;
                 };
                 let Ok(event) = serde_json::from_str::<Value>(&text) else { continue };
-                // How far a build has come changes nothing in the library, many times a second. Nor does what a board says.
-                moved |= event["kind"] != "progress" && event["kind"] != "board";
+                // How far a build has come changes nothing in the library, many times a second. Nor does what a board says,
+                // or a step of putting a part together, which the phones hear by itself.
+                moved |= event["kind"] != "progress" && event["kind"] != "board" && event["kind"] != "place";
+                if event["kind"] == "place" {
+                    phones.place(&event["id"], &event["place"]);
+                }
                 if let Some(name) = event["print_alert"].as_str() {
                     let finished = event["status"]["state"] == "finished";
                     if !using_remote(&desk.app) {
@@ -459,6 +466,28 @@ pub async fn open_in_slicer(app: AppHandle, path: String, slicer: String) -> Res
     }
 }
 
+/// What sends messages from here to a phone. None while this computer uses another one's
+/// engine, because the boards are at that one.
+pub type Things = Arc<Phones>;
+pub fn things(app: &AppHandle) -> Option<Things> {
+    if using_remote(app) { None } else { phones(app).ok() }
+}
+
+/// Puts what a design says on a phone up for the phones to be asked about, as the engine has
+/// it now, and gives its number and its list's. None for a design that says nothing there.
+pub async fn offered(app: &AppHandle, project: &str, board: &str) -> Result<Option<(String, String)>, String> {
+    let project: ops::Id = project.to_string().try_into().map_err(|_| "That project is gone.".to_string())?;
+    // A board can have any letters in its name.
+    let board: String = board.bytes().map(|b| format!("%{b:02X}")).collect();
+    let said = act(app, "GET", format!("/api/projects/{}/board/messages?device={board}", project.as_str()), None).await.map_err(|error| error.message)?;
+    let said: Value = serde_json::from_slice(&said).map_err(|error| error.to_string())?;
+    if said["offer"].is_null() {
+        return Ok(None);
+    }
+    let offer = serde_json::from_value(said["offer"].clone()).map_err(|error| error.to_string())?;
+    things(app).ok_or("Open nurb on the computer that your board is plugged into.")?.thing_offer(offer).map(Some)
+}
+
 fn phones(app: &AppHandle) -> Result<Arc<Phones>, String> {
     app.try_state::<Arc<Phones>>().map(|phones| phones.inner().clone()).ok_or("Phones are not available yet.".into())
 }
@@ -480,6 +509,28 @@ pub fn news(app: &AppHandle, project: &str, news: News) {
     let Ok(phones) = phones(app) else { return };
     let project = project.to_string();
     tauri::async_runtime::spawn(async move { phones.news(&project, news).await });
+}
+
+/// What the window for somebody's Wi-Fi will ask for, from the test hook for now:
+/// `thing:{"do":"offer|key|settle|test|off", …}`. The answer goes to standard error, and a key
+/// to the file it names, for the program that stands in for a board.
+#[cfg(debug_assertions)]
+pub fn thing(app: &AppHandle, asked: &str) {
+    let (Ok(phones), Ok(asked)) = (phones(app), serde_json::from_str::<Value>(asked)) else { return };
+    tauri::async_runtime::spawn(async move {
+        let id = asked["thing"].as_str().unwrap_or_default();
+        let said = match asked["do"].as_str() {
+            Some("offer") => serde_json::from_value(asked.clone()).map_err(|error| error.to_string()).and_then(|offer| phones.thing_offer(offer)).map(|said| json!(said)),
+            Some("key") => phones.thing_key(id).await.and_then(|given| {
+                std::fs::write(asked["to"].as_str().unwrap_or_default(), json!(given).to_string()).map_err(|error| error.to_string())
+            }).map(|()| json!("given")),
+            Some("settle") => Ok(json!(phones.things.settle(id, asked["there"] == true))),
+            Some("test") => Ok(json!(phones.things.test(id).await)),
+            Some("off") => phones.thing_off(id).map(|()| json!("off")),
+            _ => Ok(json!(phones.state().things)),
+        };
+        let _ = writeln!(std::io::stderr(), "[thing] {}", said.map_or_else(|error| json!({ "error": error }), |ok| json!({ "ok": ok })));
+    });
 }
 
 /// Null until `start` has run, which is how the page knows to show nothing.

@@ -1,6 +1,6 @@
 import clsx from "clsx"
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react"
-import { Button, useIsDark } from "@nurb/ui"
+import { Button, Icon, useIsDark } from "@nurb/ui"
 import { absolute } from "./api"
 import type { ShownStep } from "./closing"
 import { stageOnTop } from "./stageOnTop"
@@ -48,10 +48,14 @@ function load(src: string): { came: Promise<void>; stop: () => void } {
   return { came, stop: () => (image.src = "") }
 }
 
+/** The button of the step in which the joints are made: it says how many somebody should have looked at. */
+const jointsLine = (joints: number, comparing: boolean) =>
+  comparing ? (joints === 1 ? "Fixed, it’s good" : joints === 2 ? "Fixed, both are good" : `Fixed, all ${joints} are good`) : joints === 1 ? "It looks like that" : joints === 2 ? "Both look like that" : `All ${joints} look like that`
+
 const doneLine = (count: number) => (count > 1 ? `All ${count} steps done` : count ? "1 step done" : "Done")
 
 /** The steps for putting a part together, one at a time over the stage: the PDF's own pages. */
-export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, onFault, onAsk, own, className }: {
+export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, onFault, onAsk, own, paint, after, end, className }: {
   steps: ShownStep[]
   at: number
   projectId: string
@@ -63,7 +67,13 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   /** Works the steps out again, and gives new `steps`. */
   onRetry: () => void
   /** What a step shows under its title and its button at the right, in place of pictures and Next. */
-  own?: (step: ShownStep, next: () => void, button: Ref<HTMLButtonElement>, picture: ReactNode) => { body: ReactNode; button?: ReactNode; /** Something comes before the step: this in place of its own words, its checks and Back. */ first?: { title: string; more: string; back?: ReactNode } } | null
+  own?: (step: ShownStep, next: () => void, button: Ref<HTMLButtonElement>, draw: (n: number) => ReactNode) => { body: ReactNode; button?: ReactNode; /** Something comes before the step: this in place of its own words, its checks and Back. `bare` is a title without the step's number. */ first?: { title: string; more: string; back?: ReactNode; bare?: boolean } } | null
+  /** Under the picture of the finished thing, once everything is done. */
+  end?: ReactNode
+  /** The color of their own circuit board in the pictures. */
+  paint?: string
+  /** What stands under a step's picture. */
+  after?: (step: ShownStep) => ReactNode
   className?: string
 }) {
   const dark = useIsDark()
@@ -91,7 +101,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
     else panel.current?.focus({ preventScroll: true })
   }, [])
   const step = steps[Math.min(at, steps.length - 1)]
-  const picture = (url: string) => `${absolute(url)}?theme=${dark ? "dark" : "light"}`
+  const picture = (url: string) => `${absolute(url)}?theme=${dark ? "dark" : "light"}${paint ? `&board=${paint}` : ""}`
   const checking = useWireCheck(step.turn ? TURN : step.check, projectId)
   const letGo = useServo(heldAt(steps, at), !!step.turn, projectId)
   const motor = step.turn ? { wire: 0, servo: step.turn.device, run: "Turn the servo", states: TURN.states } : step.check?.test === "nudge" ? { wire: step.check.wire!, run: step.check.run ?? "Run it", states: step.check.states } : undefined
@@ -117,6 +127,10 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   // Wires that drew themselves already. Going back and forth doesn't do it again.
   const drawn = useRef(new Set<number>())
   const [onward, setOnward] = useState(false)
+  // A joint that looks different from the picture is held against a good one and two bad ones, in place of the step's own picture.
+  const [comparing, setComparing] = useState(false)
+  useLayoutEffect(() => setComparing(false), [at])
+  const compare = comparing ? step.compare : undefined
   // The engine draws each picture when it is first asked for. The next steps' are asked for
   // while this one is read, one at a time, so going on shows them at once.
   useEffect(() => {
@@ -137,7 +151,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
       live = false
       stop()
     }
-  }, [steps, at, dark])
+  }, [steps, at, dark, paint])
   // The whole page's arrows, because a click anywhere takes the focus off these buttons.
   const arrows = useRef(go)
   arrows.current = go
@@ -162,7 +176,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   // A check has a picture for each state, and shows the one the board is in.
   const shown = step.check ? step.pictures.slice(checking?.look ?? 0).slice(0, 1) : step.pictures
   const several = shown.length > 1
-  const mine = own?.(step, () => go(1), next, step.pictures[0] && <Picture key={`${version.current.n}:${step.pictures[0].url}`} src={picture(step.pictures[0].url)} alt={step.text} failed={failed} onError={onLost} />)
+  const mine = own?.(step, () => go(1), next, (n) => step.pictures[n] && <Picture key={`${version.current.n}:${step.pictures[n].url}`} src={picture(step.pictures[n].url)} alt={step.text} failed={failed} onError={onLost} />)
   const first = mine?.first
   return (
     <section
@@ -180,10 +194,10 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           </div>
         ) : (
           <p role="status" className="text-[20px] leading-[26px] font-semibold text-pretty text-ink">
-            {numbered ? `${step.heading}. ` : ""}{first?.title ?? step.text}
+            {compare ? compare.text : <>{numbered && !first?.bare ? `${step.heading}. ` : ""}{first?.title ?? step.text}</>}
           </p>
         )}
-        {(first?.more ?? step.more) ? <p className="-mt-2.5 text-[13px] leading-[18px] text-pretty text-ink-soft">{first?.more ?? step.more}</p> : null}
+        {(compare?.more ?? first?.more ?? step.more) ? <p className="-mt-2.5 text-[13px] leading-[18px] text-pretty text-ink-soft">{compare?.more ?? first?.more ?? step.more}</p> : null}
         {way.on ? <p role="note" className="-mt-2 text-[14px] leading-5 font-semibold text-pretty text-ink">Take the USB cable out before you touch a wire or a plug.</p> : null}
         {step.use && !first ? (
           <p className="-mt-2 text-[14px] leading-5 text-ink">
@@ -216,8 +230,8 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
         ) : null}
         {mine ? mine.body : step.pictures[0]?.fits ? (
           // To the edges of the panel, so the map has all the room there is.
-          <div className={clsx("relative -mx-6 min-h-[200px] flex-1 max-[1100px]:-mx-4", !checking && !step.notes && "-mb-6 max-[1100px]:-mb-4")}>
-            <WiringPicture key={version.current.n} src={picture((step.pictures[checking?.look ?? 0] ?? step.pictures[0]).url)} alt={[step.text, step.says, step.more].filter(Boolean).join(" ")} failed={failed} way={onward && step.draws && !drawn.current.has(step.wire!) ? absolute(step.pictures[0].url.replace(/[^/]+$/, "way")) : undefined} onDrawn={() => drawn.current.add(step.wire!)} onSize={(size) => (room.current = size)} onError={onLost} />
+          <div className={clsx("relative -mx-6 min-h-[200px] flex-1 max-[1100px]:-mx-4", !checking && !step.notes && !step.compare && !step.arrived && "-mb-6 max-[1100px]:-mb-4")}>
+            <WiringPicture key={version.current.n} src={picture((step.pictures[compare ? 1 : (checking?.look ?? 0)] ?? step.pictures[0]).url)} alt={(compare ? [compare.text, "Good: a small shiny hill, all round the wire. Loose: a ball that doesn’t touch the ring. Heat ring and wire until it flows down. Too much: it touches the hole next to it. Pull the hot iron through between them."] : [step.text, step.says, step.more]).filter(Boolean).join(" ")} failed={failed} way={onward && step.draws && !drawn.current.has(step.wire!) ? absolute(step.pictures[0].url.replace(/[^/]+$/, "way")) : undefined} onDrawn={() => drawn.current.add(step.wire!)} onSize={(size) => (room.current = size)} onError={onLost} />
           </div>
         ) : step.groups ? (
           <ul className="flex min-h-0 flex-1 flex-col divide-y divide-line-soft">
@@ -266,6 +280,14 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           ))}
         </div>
         )}
+        {step.compare ? (
+          <button type="button" aria-expanded={comparing} onClick={() => setComparing(!comparing)} className="-my-2 flex h-9 shrink-0 items-center gap-2 self-center rounded-sm px-3 text-[14px] leading-5 font-medium text-ink-soft hover:text-ink">
+            {comparing ? "Back to the boards" : "One looks different"}
+            <Icon name="chevron-down" className={clsx("size-3", comparing && "rotate-180")} />
+          </button>
+        ) : null}
+        {after?.(step)}
+        {closing ? end : null}
         {step.notes && !first ? (
           <dl className="flex shrink-0 flex-col gap-3">
             {step.notes.map(({ title, text }) => (
@@ -321,7 +343,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
         ) : checking?.update ? (
           <Button ref={next} variant="accent" size="md" onClick={checking.update}>Update the board</Button>
         ) : (
-        <Button ref={next} disabled={shut} variant={closing ? "outline" : "ink"} size="md" className={closing ? "px-[18px]! text-ink!" : "min-w-20"} onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : way.last ? "Test it again" : "Next"}</Button>
+        <Button ref={next} disabled={shut} variant={closing ? "outline" : "ink"} size="md" className={closing ? "px-[18px]! text-ink!" : "min-w-20"} onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : way.last ? "Test it again" : step.joints ? jointsLine(step.joints, comparing) : "Next"}</Button>
         )}
       </footer>
     </section>

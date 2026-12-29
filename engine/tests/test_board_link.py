@@ -2,6 +2,7 @@
 
 import ast
 import contextlib
+import inspect
 import pathlib
 import threading
 import time
@@ -10,7 +11,7 @@ import pytest
 from pretend_board import UID, Board, fill
 
 import nurb
-from nurb import board_link, circuit, consent, db
+from nurb import board_copy, board_link, circuit, consent, db
 from nurb.board_copy import running
 from nurb.board_drive import Drive
 from nurb.board_finding import Found, Port, Trouble
@@ -186,13 +187,19 @@ def test_there_is_no_other_way_onto_a_board():
         for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(fn, ast.FunctionDef):
                 for call in ast.walk(fn):
-                    if isinstance(call, ast.Call) and ast.unparse(call.func) in ("board_copy.put", "consent.bundle", "self._put", "self._goes", "_send", "on.write", "on.rename", "wants"):
+                    if isinstance(call, ast.Call) and ast.unparse(call.func) in ("board_copy.put", "board_uno.put", "consent.bundle", "self._put", "self.goes", "self._goes", "_send", "_write_all", "on.write", "on.rename", "wants"):
                         calls.setdefault(ast.unparse(call.func), set()).add((path.name, fn.name))
-    assert calls["board_copy.put"] == {("board_link.py", "_put")} and {who for who in calls["self._put"] if who[0].startswith("board_")} == {("board_link.py", "load")}
-    assert ("board_link.py", "_goes") in calls["wants"] and calls["self._goes"] == {("board_link.py", "load")} and ("board_link.py", "wants") in calls["consent.bundle"]
+    assert calls["board_copy.put"] == calls["board_uno.put"] == {("board_link.py", "_put")} and {who for who in calls["self._put"] if who[0].startswith("board_")} == {("board_link.py", "load")}
+    assert ("board_link.py", "goes") in calls["wants"] and ("board_link.py", "_goes") in calls["self.goes"] and calls["self._goes"] == {("board_link.py", "load"), ("board_link.py", "_put"), ("board_link.py", "last")} and ("board_link.py", "wants") in calls["consent.bundle"]
     calls = {name: {(file, fn) for file, fn in who if name in ("wants", "consent.bundle", "board_copy.put") or file.startswith("board_")} for name, who in calls.items()}
     assert calls["_send"] == {("board_update.py", "update")}
-    assert calls["on.write"] == calls["on.rename"] == {("board_copy.py", "put")}
+    assert calls["_write_all"] == {("board_copy.py", "put")} and calls["on.rename"] == {("board_copy.py", "put"), ("board_copy.py", "_empty"), ("board_copy.py", "reword")}
+    assert calls["on.write"] == {("board_copy.py", "put"), ("board_copy.py", "_write_all"), ("board_copy.py", "_empty"), ("board_copy.py", "reword")}
+    # These can only have a board start nothing, and change the words of a person that are there already.
+    writes = [ast.unparse(call) for call in ast.walk(ast.parse(inspect.getsource(board_copy._empty))) if isinstance(call, ast.Call) and ast.unparse(call.func) in ("on.write", "on.rename")]
+    assert writes == ["on.write(PART, NOTHING)", "on.rename(PART, 'code.py')"]
+    writes = [ast.unparse(call) for call in ast.walk(ast.parse(inspect.getsource(board_copy.reword))) if isinstance(call, ast.Call) and ast.unparse(call.func) in ("on.write", "on.rename")]
+    assert writes == ["on.write(PRIVATE_PART, new)", "on.rename(PRIVATE_PART, PRIVATE)"]
     assert not {"files", "source", "code"} & set(board_link.Desk.load.__code__.co_varnames[: board_link.Desk.load.__code__.co_argcount])
 
 
@@ -420,7 +427,7 @@ def test_a_copy_of_somebodys_board_is_theirs_alone(desk, library):
 def test_nothing_that_goes_out_knows_of_the_copies():
     """A share, a sync, an export, a crash report and the agent's tools: none of them may even name the folder."""
     where = {p.name for p in pathlib.Path(nurb.__file__).parent.rglob("*") if p.suffix in (".py", ".json", ".md") and any(w in p.read_text(encoding="utf-8") for w in ("board_kept", "board-copies"))}
-    assert where == {"board_kept.py", "board_copy.py", "board_update.py", "board_link.py"}
+    assert where == {"board_kept.py", "board_copy.py", "board_esp.py", "board_update.py", "board_link.py"}
 
 
 def test_what_nurb_says_of_a_pico(desk, library):

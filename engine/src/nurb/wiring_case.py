@@ -124,7 +124,7 @@ class _Case:
     def steps(self):
         box = self.box()
         if box is None:
-            rest = {i: b for i, b in self.blocks.items() if i not in self.turns}
+            rest = self.without_tops({i: b for i, b in self.blocks.items() if i not in self.turns})
             return self.with_arms(self.way_of(rest), 0) if self.arms and rest else None
         first, inside = box
         self.big = float(np.linalg.norm(np.ptp(_span([m for i in inside for m in self.meshes(i)]), axis=0)))
@@ -137,6 +137,7 @@ class _Case:
         shut = [i for i in inside if i != self.boards and self.device(i) is None]
         if rest:
             self.lead(shut, _span([m for i in shut for m in self.meshes(i)]), first, inside)
+        rest = self.without_tops(rest)
         on_it = self.on_the_box(rest, shut)
         rest = {i: b for i, b in rest.items() if not any(i in step["ids"] for step in on_it)}
         stand = lambda pieces: [{"ids": [], "ways": {}, "tilt": False, "said": f"Stand {self.name(t)} on {self.name(i)}.", "also": self.show(self.with_it(t))} for t, i in self.standing(pieces).items() if t not in self.seen]  # noqa: E731
@@ -146,14 +147,17 @@ class _Case:
         then = on_it + ([] if not rest else (None if self.standing(later) else self.around(rest, bool(carried))) or self.way_of(rest)) + stand(later)
         then += self.magnets(then)
         self.nowhere(inside)
+        for it in self.arms.values():  # one that a servo turns, like a head with eyes in it, goes onto the shaft instead
+            it["case"] = {base: small.pop(base) for base, (_, lid) in list(small.items()) if {base, lid} & {it["on"], *it["mates"]}}
         for base, (ids, _) in small.items():
-            step = next(step for step in then if base in step["ids"])
-            at = then.index(step)
+            # One that is the clip itself goes on before the box gets to its place.
+            some, step = next((some, step) for some in (then, first) for step in some if base in step["ids"])
+            at = some.index(step)
             step["ids"].remove(base)
             led = [i for i in ids if i in self.cables]
             ends = {"settles": [f"{i} hangs" for i in led], "then": [m for i in led for m in self.led(i, [])]} if led else {}
             said = step["said"] if "said" in step and not step["ids"] else f"Put {self.name(base)} in its place."
-            then[at:at + 1] = [*([step] if step["ids"] else []), {**self.closes(base, said, step["ways"].pop(base), True, near=True), **ends}]
+            some[at:at + 1] = [*([step] if step["ids"] else []), {**self.closes(base, said, step["ways"].pop(base), True, near=True), **ends}]
         if small:
             first[0]["apart"] = list(small)[-1]
             first = self.packed(small) + first
@@ -176,6 +180,17 @@ class _Case:
         mates = [j for j in self.blocks if j not in (servo, on) and self.printed(j) and self.screwed(j, on) and not any(self.screwed(j, k) for k in self.blocks if k not in (j, on))]
         return {"called": called, "servo": servo, "on": on, "mates": mates, "at": arm["at"], "arm": wiring_arm.Arm(self.meshes(servo), self.meshes(on), self.table.record["devices"][called]["top"], arm["kind"], bool(arm.get("over")))}
 
+    def without_tops(self, rest):
+        """These without what sits only on something a servo turns, like a hat on a head: it goes on after that."""
+        for on, it in self.arms.items():
+            it["tops"] = [i for i in rest if self.printed(i) and self.touch(i, on) and not any(self.touch(i, j) for j in (*self.blocks, *self.things) if j != i and j not in self.turns)]
+            rest = {i: b for i, b in rest.items() if i not in it["tops"]}
+        return rest
+
+    def top(self, i, on):
+        ways = [UP, *(sign * axis for axis in np.eye(3) for sign in (-1, 1))]
+        return self.step([i], f"Put {self.name(i)} on {self.name(on)}.", next((way for way in ways if not self.blocked(i, on, way)), UP), near=True)
+
     def with_arms(self, steps, boxed):
         """The steps, with those for each arm where a hand still gets to it: after the box is closed, before what covers
         it, and before the box goes anywhere far from the computer."""
@@ -188,8 +203,8 @@ class _Case:
                     start = k + 1
             end = next((k for k in range(start, len(steps)) if steps[k].get("lands") or any(self.blocked(on, i, out) for i in steps[k]["ids"])), len(steps))
             if ahead:
-                steps[0]["apart"] = on
-            steps = [*ahead, *steps[:end], *main, *steps[end:]]
+                steps[0]["apart"] = next(iter(it.get("case", ())), on)
+            steps = [*ahead, *steps[:end], *main, *(self.top(i, on) for i in it.get("tops", ())), *steps[end:]]
             boxed += len(ahead)
         return steps
 
@@ -222,17 +237,21 @@ class _Case:
             return {"ids": [], "ways": {}, "tilt": False, "said": f"Fasten the arm with the smallest screw from the bag of {servo}.", "more": "It goes into the middle of the shaft. Stop as soon as it is tight.", "tools": [step_tools.PHILLIPS], "names": [it["servo"]],
                     "then": arm.screw(), "shots": close(blocks, [*arm.arm(), *arm.screw(15), *arm.arrow(4.5)], arm.out)}
 
-        if it["mates"]:
+        case = it.get("case")  # closed on the table first, and then it is one piece
+        whole = [*case, *(i for ids, lid in case.values() for i in (*ids, lid))] if case else [on]
+        if it["mates"] and not case:
             ahead = self.lying(on, [], -arm.out, f"Take {name}, the side for {servo} towards you.", [])
             ahead.append(lay(f"Lay {which} into {name}.", f"{bag} Its collar, the part with the teeth inside, looks at you.", [on], -1))
             ahead += [self.step([j], f"Put {self.name(j)} on {name}, over the arm.", -arm.out) for j in it["mates"]]
             push = self.closes(on, f"Push {name} onto the shaft of {servo}.", arm.out, True, more=points)
             return ahead, [turn, push, *([fasten([*there, on, *it["mates"]])] if arm.through else []), out]
+        ahead, base = (self.packed(case), next(iter(case))) if case else ([], on)
+        ahead += [self.step([j], f"Put {self.name(j)} on {name}.", arm.out) for j in it["mates"] if j not in whole]
         if arm.over:
-            put = self.step([on], f"Lay {name} over the shaft of {servo}.", arm.out, near=True, more=points)
-            return [], [turn, put, lay(f"Press {which} onto the shaft.", f"{bag} It lies on {name} and takes it along.", [*there, on]), fasten([*there, on]), out]
-        put = self.step([on], f"Put {name} over the arm.", arm.out, near=True, more=points)
-        return [], [turn, lay(f"Press {which} onto the shaft of {servo}.", f"{bag} Its sides point as in the picture.", there), fasten(there), out, put]
+            put = self.closes(base, f"Lay {name} over the shaft of {servo}.", arm.out, bool(case), near=True, more=points)
+            return ahead, [turn, put, lay(f"Press {which} onto the shaft.", f"{bag} It lies on {name} and takes it along.", [*there, *whole]), fasten([*there, *whole]), out]
+        put = self.closes(base, f"Put {name} over the arm.", arm.out, bool(case), near=True, more=points)
+        return ahead, [turn, lay(f"Press {which} onto the shaft of {servo}.", f"{bag} Its sides point as in the picture.", there), fasten(there), out, put]
 
     def small(self, inside):
         """{a small case of its own: (what lies in it, its lid)}, on a cable away from the boards."""
@@ -295,6 +314,9 @@ class _Case:
         low, high = near
         tucked = [i for i in self.blocks if i not in line and self.bought(i) and (self.span(i)[0] > low - 1).all() and (self.span(i)[1] < high + 1).all()]
         behind = [i for i in self.blocks if i not in (self.boards, *ends, *tucked, *self.turns) and (self.printed(i) or self.bought(i)) and (self.inside(i, hold) > 0.5 and self.blocked(i, hold, -way) or i in line and self.inside(i, None, near) > 0.9)]
+        # What the closed box lets out nowhere is in it too, like a motor with only its shaft outside.
+        ways, shell = [sign * axis for axis in np.eye(3) for sign in (1, -1)], [i for i in line if i != self.boards]
+        behind += [i for i in self.blocks if i not in (self.boards, *ends, *tucked, *behind, *self.turns) and self.bought(i) and self.inside(i, None, near) > 0.3 and all(any(self.blocked(i, j, to) for j in shell) for to in ways)]
         # Each half gets what is screwed to it while it lies open: once the box is closed nobody reaches those screws.
         halves = self.halves(ends, [self.boards, *tucked, *behind])
         side = {half: way if half == hold or half not in shuts else -way for half in ends}  # where each lies open
@@ -336,6 +358,11 @@ class _Case:
             from . import instructions
 
             seen = [m for i in (hold, *halves[hold]) for m in [*self.meshes(i), *(face for p in self.blocks[i]["leaves"] for face in self.table.faces.get(p, ()))]]
+            # Those to a thing on the other half too, with that thing where it comes to sit.
+            over = [it for it in self.table.lies if not it.leaves and inside & set(it.ends) and not inside.issuperset(it.ends)]
+            far = set().union(*(set(it.ends) - inside for it in over))
+            seen += [m for i, block in self.blocks.items() if i not in halves[hold] for p, leaf in block["leaves"].items() if self.table.devices.get(p) in far for m in leaf["meshes"]]
+            lies = [*lies, *over]
             lean = np.array([0, -0.3, 0]) if abs(way[2]) > 0.5 else UP * 0.25  # not quite straight, so that the box still looks like one
             steps.append({"ids": [], "ways": {}, "page": {"text": "Lay the wires as in the picture.", "more": "Whatever is too long goes in a loop beside the boards. No wire may lie on the rim.",
                           "pictures": [(instructions._scene([*seen, *(it.tube for it in lies)]), tuple(way + lean), "")]}, "out": any(it.leaves for it in lies)})
@@ -426,6 +453,9 @@ class _Case:
         shuts = sorted((i for i in others if side[i] == way[axis]), key=lambda i: abs((self.span(i).mean(axis=0) - middle)[axis]))
         # A bar that is screwed to the lid from inside closes nothing.
         shuts = [i for n, i in enumerate(shuts) if self.screwed(i, hold) or i == through or not any(self.screwed(i, j) and self.inner(i, hold, j, axis) for j in shuts[n + 1:])]
+        # Nor does something small that nothing screws on, like the pin that a finger presses.
+        wide = lambda i: np.delete(np.ptp(self.span(i), axis=0), axis)  # noqa: E731
+        shuts = [i for i in shuts if i == through or (wide(i) > 0.4 * wide(hold)).any() or any(self.screwed(i, j) for j in (hold, *others) if j != i)]
         return (hold, shuts, way) if shuts else None
 
     def lying(self, i, on, way, said, before, units=(), **more):
@@ -713,11 +743,12 @@ class _Case:
 
     def blocked(self, i, j, way, much=0.02):
         """Does j stand in i's way when it moves this way, with more than this share of it?"""
-        from .instructions import _in_the_way
+        from .instructions import _in_the_way, once
 
         key = i, j, tuple(way)
         if key not in self.kept:
-            self.kept[key] = _in_the_way({k: self.blocks[k] for k in (i, j)}, [way])[0][i, j]
+            two = {k: self.blocks[k] for k in (i, j)}
+            self.kept[key] = once("blocked", lambda: _in_the_way(two, [way])[0][i, j], two[i]["meshes"], two[j]["meshes"], key[2])
         return self.kept[key] > much
 
     # ---- what stands round it
@@ -780,7 +811,8 @@ class _Case:
             if TAPE.search(item["name"]) and sum(self.sticks(item, i) for i in (*self.things, *(i for i, b in self.blocks.items() if not b["thing"]))) < 2:
                 i = next((i for i in self.blocks if self.holds(item, i)), None)
                 low, high = _span(item.get("meshes") or [item["mesh"]])
-                if i is not None and ((low > self.span(i)[0] + 0.5) & (high < self.span(i)[1] - 0.5)).all():
+                around = None if i is None else _span([m for j in inside for m in self.meshes(j)]) if i in inside else self.span(i)
+                if around is not None and ((low > around[0] + 0.5) & (high < around[1] - 0.5)).all():
                     item["fastens"] = False  # it lies in the box, for something there
                     continue
                 item["nowhere"] = True
@@ -1107,7 +1139,7 @@ def _down(span, rise):
 
 
 def _low(text):
-    return text[:1].lower() + text[1:]
+    return text if text[1:2].isupper() else text[:1].lower() + text[1:]  # a USB cable, and never an uSB one
 
 
 def _big(text):

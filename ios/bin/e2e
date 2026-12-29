@@ -6,6 +6,7 @@
 #   ios/bin/e2e                 run the checks and stop everything
 #   ios/bin/e2e --keep          leave it all running, and say how to use it
 #   ios/bin/e2e --pair          pair them and leave it running, before any of the other checks
+#   ios/bin/e2e --things        only pairing, and then something that sends messages to the phone
 #   NURB_E2E_HOME="$HOME" ios/bin/e2e --pair   the same with your own agents, which use your own plans, and your own slicer
 #   NURB_E2E_SIM="nurb x" ios/bin/e2e   use the simulator with that name, or make it
 #   NURB_E2E_EXPIRY=1 ios/bin/e2e   also wait out a code, which takes five minutes
@@ -48,6 +49,8 @@ trap 'stop' EXIT
 # Waits for a command to succeed, for this many seconds.
 until_ok() { local n=$1; shift; for _ in $(seq "$n"); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
 tap() { axe tap --tap-style physical --id "$1" --udid "$sim" >/dev/null; }
+# Touches it until that shows. On a busy Mac a touch can do nothing at all.
+opens() { for _ in 1 2 3; do tap "$1"; until_ok 5 sees "$2" && return 0; done; return 1; }
 press() { axe tap --tap-style physical --label "$1" --udid "$sim" >/dev/null; }
 # The prompts the stand-in agent was given, and how often one of them came.
 prompts() { find "$out/data" -name asked.jsonl -exec cat {} +; }
@@ -64,6 +67,8 @@ pids+=($!)
 # A key of the kind Apple gives out, made for this run.
 [ -e "$out/apns.p8" ] || openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$out/apns.p8" 2>/dev/null
 printf 'APNS_TEAM=E2E\nAPNS_SANDBOX_KEY_ID=E2E\nAPNS_SANDBOX_KEY="%s"\nAPNS_URL=http://127.0.0.1:%s\n' "$(awk '{printf "%s\\n", $0}' "$out/apns.p8")" "$outside_port" >"$out/relay.env"
+# The switch is off where the relay is deployed, and everywhere here but in that part.
+[ "${1:-}" != "--things" ] || echo "THINGS=2026-01-01T12:00:00Z" >>"$out/relay.env"
 
 start_relay() {
   (cd "$root/relay" && exec npx wrangler dev --port "$relay_port" --inspector-port "$((relay_port + 100))" --persist-to "$out/relay-state" --env-file "$out/relay.env" >>"$out/relay.log" 2>&1) &
@@ -148,7 +153,7 @@ sim=$(xcrun simctl list devices available -j | python3 -c "import json,sys; prin
 xcrun simctl bootstatus "$sim" -b >/dev/null
 # The empty $() keeps xcconfig from reading // as a comment.
 echo "NURB_RELAY_URL = ws:/\$()/127.0.0.1:$tap_port" >"$root/ios/Configs/Relay.local.xcconfig"
-xcodebuild build -quiet -project "$root/ios/nurb.xcodeproj" -scheme nurb -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$root/ios/build" >"$out/xcodebuild.log" 2>&1 || fail "the app did not build; see $out/xcodebuild.log"
+xcodebuild build -quiet -project "$root/ios/nurb.xcodeproj" -scheme nurb -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$root/ios/build" $([ "${1:-}" != "--things" ] || echo NURB_THINGS=THINGS) >"$out/xcodebuild.log" 2>&1 || fail "the app did not build; see $out/xcodebuild.log"
 xcrun simctl uninstall "$sim" "$bundle" 2>/dev/null || true
 xcrun simctl install "$sim" "$root/ios/build/Build/Products/Debug-iphonesimulator/nurb.app"
 launch() { xcrun simctl terminate "$sim" "$bundle" 2>/dev/null || true; SIMCTL_CHILD_NURB_TEST_PUSH=1 SIMCTL_CHILD_NURB_PAIR="${1:-}" xcrun simctl launch "$sim" "$bundle" >/dev/null; }
@@ -225,7 +230,7 @@ sleep 2
 shot library
 
 say "Typing the code"
-axe tap --tap-style physical --id computer --udid "$sim" >/dev/null; sleep 1
+opens computer "Connect a different computer" || fail "the computer's sheet did not open"; sleep 1
 axe tap --tap-style physical --label "Connect a different computer" --udid "$sim" >/dev/null
 until_ok 10 sees "Scan the code" || fail "no way to connect without a camera"
 shot scan
@@ -266,6 +271,79 @@ print(f"ok   all {len(phone)} parts match GET /api/parts")
 PY
 
 [ "${1:-}" != "--pair" ] || leave_running
+
+if [ "${1:-}" = "--things" ]; then
+say "Something that sends messages"
+# The window for somebody's Wi-Fi is not there yet, so the test hook asks for what it will.
+thing() {
+  local before; before=$(wc -l <"$out/desktop.log")
+  printf 'thing:%s' "$1" | nc -w 2 127.0.0.1 "$hook_port" >/dev/null 2>&1 || true
+  for _ in $(seq 300); do
+    local said; said=$(tail -n +"$((before + 1))" "$out/desktop.log" | grep -a '^\[thing\] ' | tail -1 || true)
+    [ -n "$said" ] && { echo "${said#\[thing\] }"; return 0; }
+    sleep 0.1
+  done
+  return 1
+}
+offer() { thing "{\"do\":\"offer\",\"project\":\"p\",\"board\":\"pico\",\"name\":\"Freezer alarm\",\"called\":\"the freezer alarm\",\"says\":$1}"; }
+state() { thing '{}' | field "$1"; }
+# Speaks as the board does: a number and the list it is from, and never a word.
+board() {
+  curl -s -o "$out/board.json" -w '%{http_code}' -X POST "http://127.0.0.1:$relay_port/v1/thing" -d "$1" \
+    -H "Authorization: Bearer $(field "d['key']" <"$out/board-key")" -H "X-Nurb-Room: $(field "d['room']" <"$out/board-key")"
+}
+says() { board "{\"say\":$1,\"list\":\"$2\"}"; }
+got() { grep -F "$1" "$out/alerts.jsonl" >/dev/null; }
+
+# What a run that stopped halfway left. It is kept, as it should be.
+for old in $(state "' '.join(t['id'] for t in d['ok'])"); do thing "{\"do\":\"off\",\"thing\":\"$old\"}" >/dev/null; done
+said=$(offer '["The freezer is getting warm.","The freezer is cold again."]')
+id=$(field "d['ok'][0]" <<<"$said"); list=$(field "d['ok'][1]" <<<"$said")
+until_ok 30 sees "May the freezer alarm send you messages?" || fail "the phone does not ask"
+sees "The freezer is cold again." || fail "it does not show every sentence"
+[ "$(state "d['ok'][0]['yes']")" = "[]" ] || fail "somebody said yes already"
+sleep 1; shot thing-asks
+opens thing-yes "Would Like to Send" || fail "iOS was not asked"
+sleep 1; axe tap --label Allow --udid "$sim" >/dev/null
+said_yes() { [ "$(state "len(d['ok'][0]['yes'])")" = 1 ]; }
+until_ok 20 said_yes || fail "the computer does not hear the yes"
+pass "the phone asks with every sentence, and the computer hears the yes"
+
+thing "{\"do\":\"test\",\"thing\":\"$id\"}" | grep quiet >/dev/null || fail "a test goes out for a board nobody heard"
+thing "{\"do\":\"key\",\"thing\":\"$id\",\"to\":\"$out/board-key\"}" | grep given >/dev/null || fail "the board gets no key"
+[ "$(board '{}')" = 200 ] || fail "the relay does not know the board"
+thing "{\"do\":\"settle\",\"thing\":\"$id\",\"there\":true}" >/dev/null
+thing "{\"do\":\"test\",\"thing\":\"$id\"}" | grep '"came":"sent","phones":1' >/dev/null || fail "the test message did not go to the phone"
+got '"thing_test"' || fail "no test message reached Apple"
+[ "$(says 1 "$list")" = 200 ] || fail "the relay does not take a sentence"
+until_ok 10 got '"thing_says"' || fail "no sentence reached Apple"
+key=$(field "d['key']" <"$out/board-key")
+grep -rqF -- "$key" "$out/data" "$out/desktop.log" "$out/relay.log" && fail "the board's key is kept somewhere"
+got "freezer" && fail "Apple reads what it says"
+pass "the board gets a key, and its test message and its sentence go out with no word in them"
+
+said=$(offer '["The freezer is getting warm.","The freezer door is open."]')
+[ "$(field "d['ok'][0]" <<<"$said")" = "$id" ] || fail "other words made it another thing"
+other=$(field "d['ok'][1]" <<<"$said"); [ "$other" != "$list" ] || fail "other words have the same list"
+until_ok 30 sees "Its messages have changed" || fail "the phone does not ask about the new words"
+said_yes && fail "the yes to the old words counts for the new ones"
+[ "$(says 2 "$list")" = 200 ] || fail "the program from before can't send any more"
+sleep 1; shot thing-changed
+tap thing-yes; until_ok 20 said_yes || fail "the computer does not hear the second yes"
+pass "changed words are asked about again, and the board goes on with the old ones until then"
+
+stop_relay
+thing "{\"do\":\"off\",\"thing\":\"$id\"}" | grep off >/dev/null || fail "it can't be taken off offline"
+start_relay
+unknown() { [ "$(board '{}')" = 401 ]; }
+until_ok 90 unknown || fail "the relay never heard that it was taken off"
+opens computer "What nurb keeps" || fail "the computer's sheet did not open"
+until_ok 60 gone "Messages from your things" || fail "the phone still has it"
+sleep 1; shot thing-off
+pass "taken off with no connection, it is off the relay and the phone as soon as there is one"
+say "All good. Screenshots are in $out"
+exit 0
+fi
 
 say "A part that changes"
 axe tap --tap-style physical --id project-tags --udid "$sim" >/dev/null

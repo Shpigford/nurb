@@ -82,6 +82,9 @@ class GlbTest {
     @Test fun assemblySuffixDoesNotChangeTheFilamentColor() {
         assertEquals(Paint.of("color-2f6fed-1"), Paint.of("color-2f6fed-1@housing@2"))
         assertEquals(0x2f6fed, Paint.of("color-2f6fed-1").rgb)
+        // A line is a darker shade of its piece, and a lighter one on what is nearly black.
+        assertEquals(0x173776, Paint.of("color-2f6fed-1").edge)
+        assertEquals(0x58595b, Paint.of("color-1b1c1f-1").edge)
         assertEquals(0.3f, Paint.of("context").alpha, 0f)
     }
 

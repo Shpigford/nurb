@@ -1,6 +1,6 @@
 [project]
 name = "nurb"
-version = "1.47.1"
+version = "1.51.2"
 description = "Agentic CAD for 3D printing"
 authors = [
     { name = "Josh Pigford", email = "josh@joshpigford.com" }
@@ -57,17 +57,22 @@ module-name = "nurb"
 source-include = [
     "src/nurb/doctrine.md",
     "src/nurb/topics/**/*.md",
+    "src/nurb/topics/LICENSE",
     "src/nurb/brand/*",
     "src/nurb/fonts/*",
     "src/nurb/starter_parts/**/*",
     "src/nurb/ready/**/*",
     "src/nurb/printers.toml",
     "src/nurb/tools.json",
+    "src/nurb/week_uno.cjs",
+    "src/nurb/avr8js/**/*",
     "src/nurb/hardware.json",
+    "src/nurb/on_hand.json",
     "src/nurb/services.json",
     "src/nurb/lasers.json",
     "src/nurb/cutters.json",
     "src/nurb/cnc.json",
+    "src/nurb/board_makers.json",
     "src/nurb/board_data/*.json",
     "src/nurb/workbench/**/*",
 ]

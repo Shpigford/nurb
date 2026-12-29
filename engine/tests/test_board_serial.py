@@ -1,9 +1,12 @@
 """Files over the serial line, onto a pretend board without a drive, and through CircuitPython's own REPL and FAT code."""
 
 import contextlib
+import itertools
 import os
 import shutil
+import types
 
+import pretend_board
 import pytest
 from pretend_board import UID, Board, again, fill
 from test_board_copy import CODE, NEXT, ONE, TWO, has, on
@@ -49,6 +52,20 @@ def test_the_same_steps_as_on_a_drive(tmp_path):
     assert board.ran[-1] == TWO and {p.name for p in board.folder.glob("nurb*")} == {ONE, TWO} and not (tmp_path / "third").exists()
 
 
+def test_free_space_that_changes_makes_no_folder_look_like_a_card(tmp_path, monkeypatch):
+    """On GitHub the free space of the pretend board is the computer's, and other tests write at the same time."""
+    asked = itertools.count(1)
+    monkeypatch.setattr(pretend_board.shutil, "disk_usage", lambda path: types.SimpleNamespace(total=10**9, free=10**8 + next(asked)))
+    folder = fill(tmp_path / "d", code="print('mine')")
+    (folder / "sounds").mkdir()
+    (folder / "sounds" / "bark.wav").write_bytes(b"woof")
+    board = bare(folder, card=True)
+    go(board, tmp_path)
+    assert (tmp_path / "kept/sounds/bark.wav").read_bytes() == b"woof" and not (tmp_path / "kept/sd").exists()
+    go(board, tmp_path, NEXT, backup="second")
+    assert {p.name for p in board.folder.glob("nurb*")} == {TWO}, "the version before is gone when the copy says that it's done"
+
+
 @pytest.mark.parametrize("long", [1, 64])  # one byte, or all that a board has room for: base64 without 64 letters is still base64
 def test_bytes_that_get_lost_are_sent_again(tmp_path, long):
     board = bare(fill(tmp_path / "d"))
@@ -59,7 +76,8 @@ def test_bytes_that_get_lost_are_sent_again(tmp_path, long):
     assert board.came > sent and board.ran[-1] == ONE and has(board, ONE, CODE)
 
 
-def test_the_power_gone_at_any_moment_never_leaves_a_mix(tmp_path):
+def test_the_power_gone_at_any_moment_never_leaves_a_mix(tmp_path, monkeypatch):
+    monkeypatch.setattr(board_copy, "HEARS", 0.05)  # dozens of times
     empty = 0
     go(bare(fill(tmp_path / "first")), tmp_path)
     for cut in range(1, 99):

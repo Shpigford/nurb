@@ -1,0 +1,5 @@
+room_air.py
+
+MIT No Attribution
+
+Copyright 2026 Ordinary Systems LLC

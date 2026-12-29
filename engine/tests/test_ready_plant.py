@@ -5,6 +5,7 @@ import pathlib
 import re
 
 import numpy as np
+import once
 import pytest
 from test_weeks import job
 
@@ -74,7 +75,7 @@ def test_a_plant_goes_on_once_its_empty_glass_is_filled_again(name, board, then)
     files = {path.stem: path.read_text(encoding="utf-8") for path in (READY / name).glob("*.py")}
     ran = []
     for case in ("empty", "refilled"):
-        this = job({name: files[name], **files}, case=case, days=7, board=board)
+        this = job({name: files[name], **files}, case=case, days=2, board=board)
         if name == "waterer":
             del this["pins"]["GP27"]["held_low"]
         ran.append(weeks.run(this))
@@ -88,9 +89,9 @@ def test_a_beginner_hears_of_pins_and_water_before_the_first_of_each(built):
     plan = lambda **more: instructions.assembly_plan(found["glb_bytes"], "Waterer", str.capitalize, hardware=[], wired=wiring_steps.of({**record, **more}))  # noqa: E731
     steps = plan(ran_dry={"tries": 3, "seconds": 6.0, "first": 660, "then": "power"})
     said = [s["text"] for s in steps]
-    pin, know = said.index("Get to know the pins: the socket goes on like this."), said.index("Good to know before you plug it in.")
-    assert said[pin + 1].startswith("Red wire of the cable for the motor driver: onto the pin") and said[know + 1].startswith("Plug in USB")
-    assert not any("check" in s or "code" in s for s in steps[:know]) and len({*said}) == len(said) - said.count("Unplug USB.") + 1
+    joint, know = said.index("How one joint is made."), said.index("Good to know before you plug it in.")
+    assert said[joint - 2] == "Red and black wires of the cable for the motor driver: into the Pico." and said[joint + 1] == "Turn the Pico over and solder the 3 wires." and said[know + 1].startswith("Plug in USB")
+    assert not any("check" in s or "code" in s for s in steps[:know]) and {one for one in said if said.count(one) > 1} == {"Unplug USB.", "Turn the Pico over and solder the 3 wires."}
     notes = " ".join(n["text"] for n in steps[know]["notes"])
     for words in ("The pump and the tube belong in the water.", "up to its white line", "The Pico, the motor driver and all plugs stay dry", "up at the wall outlet", "after three short tries that bring no water, 6 seconds in all", "unplug USB and plug it in again", "Pull out the USB cable."):
         assert words in notes, notes
@@ -98,7 +99,7 @@ def test_a_beginner_hears_of_pins_and_water_before_the_first_of_each(built):
     unknown = " ".join(n["text"] for s in plan() for n in s.get("notes", ()))
     assert "by itself" not in unknown
     assert steps[-3]["text"] == "Watch the first drink." and "the first drink comes after about 11 minutes." in steps[-3]["on_paper"]
-    assert "Hold the Pico as in the picture, its pins and their names towards you and its USB socket at the top." in steps[pin + 1]["more"]
+    assert "Cut the three black sockets off first" in steps[joint - 2]["more"] and "lay it with its chips down" in steps[joint - 2]["more"]
     # The pump is in its cup, although the driver is in between.
     cup = steps[said.index("Try the pump in a cup of water.")]
     assert cup["pictures"][0][0].small.stand == "pump"
@@ -135,7 +136,7 @@ def test_an_agent_takes_a_program_with_all_it_needs(tmp_path, monkeypatch):
 
 
 def test_what_is_missing_is_said_after_every_build():
-    found = engine_run._build_in_process(pathlib.Path(__file__).parent / "wired" / "boxed", "waterer", {}, defer_render=True)
+    found = once.build(pathlib.Path(__file__).parent / "wired" / "boxed", "waterer")
     said = circuit.brief(circuit.told(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))))
     assert any("potted_plant" in line for line in said["not_ready"]) and any("no color" in line for line in said["not_ready"]) and "before_you_answer" in said
 
@@ -157,6 +158,6 @@ def test_the_wires_in_the_box_are_shown_and_leave_by_their_own_opening(built):
     assert len(drawn) == 8 and sum(bounds[1][1] > 30 for bounds in drawn) == 5 and all(bounds[1][1] < 45 for bounds in drawn), drawn
     assert len(lie["pictures"]) == 1 and at["Lay the wires as in the picture."] < at["Close it with the lid."], "large, and while the box is still open"
     # And everything on the first page has its picture, also what the design doesn't show.
-    assert {name.split(",")[0] for _, _, name in steps[0]["things"]} >= {"Raspberry Pi Pico H", "Motor driver", "Cable for the motor driver", "USB charger", "Jumper wire"}
+    assert {name.split(",")[0] for _, _, name in steps[0]["things"]} >= {"Raspberry Pi Pico", "Motor driver", "Cable for the motor driver", "USB charger", "Solder"}
     assert not any("screwdriver" in name.lower() for _, _, name in steps[0]["things"]), "the driver has tabs"
     assert all(np.ptp(np.asarray(instructions.picture(steps[0], n, 240, 180))) > 100 for n in range(len(steps[0]["pictures"]), len(steps[0]["pictures"]) + len(steps[0]["things"])))

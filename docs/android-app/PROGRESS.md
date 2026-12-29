@@ -17,6 +17,10 @@ cd android
 
 `-Pfresh` builds a second copy with its own app id (`app.nurb.android.fresh`) and empty storage, beside the paired one. Use it to see the welcome and pairing screens without forgetting a computer, and for the smoke test, which starts from the welcome screen.
 
+### In main and in no released app yet: the building steps
+
+The same as on the iPhone (`docs/ios-app/PROGRESS.md`), in `ui/StepScreen.kt` and `model/Bench.kt`. The steps and their pictures lie in the app's own files (`noBackupFilesDir`), because Android may empty the cache, where the shapes of parts are, whenever it needs room.
+
 ### Phase 1: Native screens that feel like they belong
 **Status:** Completed
 **Verified:** Yes, on a Galaxy A54 (Android 17) paired with a real Mac over the production relay, in light and dark. Every screen was driven by hand and captured; the smoke test passes on the phone
@@ -48,10 +52,31 @@ cd android
 
 Done: editing and deleting a waiting message, messages that wait for the computer, the six-letter code, and a tablet layout with the conversation beside the model.
 
-Left, for after the public version: alerts when a part is ready (first), pointing at a spot on the part, scanning an object and measuring with the camera.
+Alerts are built and wait for their release, see Phase 4. Left, for after the public version: pointing at a spot on the part, scanning an object and measuring with the camera.
+
+### Phase 4: Alerts
+**Status:** Built and tried through Google itself, not released. It waits for the versions of the computer and the relay that go with it, the privacy page and Google's answer to the application
+
+The phone hears when a part is ready or needs an answer, when a print finished or stopped, and what something a person made has to say. `relay/PROTOCOL.md` has the contract, under Alerts and Things somebody made.
+
+- **Google hears of a phone only after its person asked for alerts.** Firebase's own start is off in the manifest, there is no Analytics, and `Alerts.refresh` registers after the yes. What Google carries is a kind and scrambled numbers. The words are written on the phone, in `alerts/Alerts.kt` and `alerts/Things.kt`.
+- **`res/values/firebase.xml` holds the four public numbers of the Firebase project.** They are in every copy of the app anyway, and can't send anything. Without that file the app offers no alerts. Google's Gradle plugin isn't used. The API key among them opens two services, Firebase Installations and FCM Registration, and only for `app.nurb.android` signed with one of three keys: Google Play's, the upload key and the release Mac's debug key. **A build signed with any other key gets no alerts, and says so nowhere.** Another debug key goes into the key's Android apps in Google's console, as its SHA-1. The same package name with `.fresh` isn't among them.
+- **What may send** is the service account `nurb-relay-alerts`. Its own role, "Send alerts only", has the single permission `cloudmessaging.messages.create`. Its key exists only as the relay's secret `FCM_KEY`: the pair was made in memory and Google got the public half. A new one is made the same way, never with Google's download.
+- **Google takes alerts for a deleted id for a while**, so a phone that left its computer drops what still comes, until it is paired again.
+- **A yes to a thing goes from the phone to the relay itself**, with a key only the phone has, and taking it back works without the computer. Without internet it counts on the phone at once, and the relay hears of it when nurb is opened again.
+
+#### Evidence
+- On an Android 15 emulator, against the real relay code on this computer, with small programs in place of the computer, the board and Google: all of it in light and dark, with the largest text, with the app closed, and without a connection. 66 unit tests pass.
+- With the real desktop app in place of that small program, and a pretend printer: pairing, a print that finished and one that stopped, a thing asked about, tested, heard, changed and taken off, all of it also with the phone's app closed, then a restart of the desktop app and of the relay, disconnecting on either side and pairing again. The board and Google were still small programs.
+- A phone its computer took off says so and offers Scan a new code, and a new code works at once. It also ends each yes to messages, since the relay dropped them with the phone, so the phone asks again after pairing. Only that ending deletes the saved parts: 4003, or a bare 403 at the door. A connection that dropped, a request too big, an app too old, a firewall's page and a computer the relay forgot keep them. `SavedPartsTest` holds each of them against the whole app, and runs on an emulator with `-Pfresh`.
+- On 2026-12-28 through Google itself, from a local relay with the real key to the same emulator: a finished print, a stopped one, a thing's sentence and a test, each within about 2 seconds, also with the app closed and in the shrunk release build.
+- Not tried: a real phone, a real board, a real print.
+
+#### Testing it without Google
+A debug build takes `--es relay ws://127.0.0.1:<port> --es stand_in <22 letters>` with `am start`, after `adb reverse`, and keeps both. Then `adb shell am broadcast -f 32 -n app.nurb.android/.TestAlerts --es kind print_finished --es ref <32 hex>` is a message from Google. The relay takes `FCM_URL` for a stand-in on its side.
 
 ### Phase 3: Release
-**Status:** In progress. Testers have 1.0.0 (6) since 2026-12-27, and the application for production went to Google on 2026-12-28. Google usually answers within 7 days. The same build is meant to become the public version
+**Status:** In progress. Testers have 1.0.0 (6) since 2026-12-27, and the application for production went to Google on 2026-12-28. Google granted it on 2026-12-29. The same build is meant to become the public version
 
 #### Tasks completed
 - `android/bin/release` builds the signed bundle for Play and an APK from the same build. The upload key is `~/.android/nurb-upload.jks` on the release machine, never in the repo, and its password is the Keychain item `nurb-android-upload`. Play App Signing holds the key that signs what people install.
@@ -66,8 +91,8 @@ Left, for after the public version: alerts when a part is ready (first), pointin
 
 #### Left
 - Done on 2026-12-28: the service that takes reports about a reply (#1008) runs, and 1.0.0 shows Report under each reply by itself. `relay/README.md` says how to read them and how to turn them off.
-- Google's answer to the application, then the owner's OK for the public version. The new texts for the public store page (`android/Play/listing.toml`) go up with it. `android/bin/play status` shows that they differ until then.
-- Data safety names public links, Google's code scanner and, since 2026-12-28, reports as "Messages: Other in-app messages". That last change is in Google's review.
+- The owner's OK for the public version. Production has no countries yet (Play Console, Production, Countries / regions), and a first release goes to everybody at once: Google has staged rollouts only for updates. The new texts for the public store page (`android/Play/listing.toml`) go up with it. `android/bin/play status` shows that they differ until then.
+- Data safety names public links, Google's code scanner and, since 2026-12-28, reports as "Messages: Other in-app messages". Google published that on the same day.
 
 #### What 1.0.0 fixed
 - A part came one 65 KB piece at a time with 95 seconds in all, so a 5 MB project never opened. Eight pieces are on the way at once now, as the protocol allows. On a busy Mac the same project took 4 to 17 seconds.
@@ -80,6 +105,6 @@ Left, for after the public version: alerts when a part is ready (first), pointin
 An emulator without a window (`-no-window -gpu host`) runs everything but the code scanner. Pair it with a debug build of the desktop app that has its own `HOME`, `XDG_CONFIG_HOME` and `NURB_DESKTOP_DATA`: `phones_offer` and `phones_state` through the test hook give the code and the link, and `ios/bin/stub-claude` stands in for the AI. Set `ANDROID_SERIAL` to the emulator, or Gradle may install on a phone that is plugged in.
 
 #### Releasing a version
-1.0.0 (6) needs nurb 1.43 on the computer for most things, and works with 1.46.0 and with the electronics projects on main. Its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. The next version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
+1.0.1 (7) is ready on main and not uploaded: it is (6) with what the phone keeps and how it pairs again put right, and with alerts, which show only once the relay has them. 1.0.0 (6) needs nurb 1.43 on the computer for most things, and works with 1.46.0 and with the electronics projects on main. Its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. The next version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
 
 The `/release-android` skill has the steps, and `android/bin/play` talks to Google: `status` changes nothing, and the others send only with `--send`.

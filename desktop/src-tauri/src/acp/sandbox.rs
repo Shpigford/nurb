@@ -6,7 +6,7 @@
 //! to auto-allow, and it lost by construction: bash's lexer is the spec, any
 //! approximation misses shapes, and every miss was a dialog. Now the adapter
 //! process (and so every command the agent runs) is spawned under a Seatbelt
-//! profile: read almost anything, network allowed, write only where the app says.
+//! profile: read almost anything but nurb's own folders, network allowed, write only where the app says.
 //! Dialogs are gone because the kernel is the guard; a forbidden write fails
 //! in the agent's own transcript instead of interrupting the user.
 //!
@@ -28,16 +28,16 @@ pub(crate) fn wrap(
     program: String,
     args: Vec<String>,
     project: &Path,
-    engine_root: &Path,
+    launcher: &crate::env::Launcher,
 ) -> (String, Vec<String>) {
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (project, engine_root);
+        let _ = (project, launcher);
         return crate::process::managed_args(program, args);
     }
     #[cfg(target_os = "macos")]
     {
-    let mut wrapped = vec!["-p".into(), profile(project, engine_root), program];
+    let mut wrapped = vec!["-p".into(), profile(project, launcher, Path::new(&program)), program];
     wrapped.extend(args);
     ("/usr/bin/sandbox-exec".into(), wrapped)
     }
@@ -45,20 +45,30 @@ pub(crate) fn wrap(
 
 /// The Seatbelt profile. Later rules win, so: allow everything, deny all
 /// writes, re-allow the app-derived writable roots, then shut the folders
-/// macOS guards with a permission prompt and re-open the roots the agent works in.
-fn profile(project: &Path, engine_root: &Path) -> String {
+/// macOS guards with a permission prompt and nurb's own, and re-open the roots the agent works in.
+fn profile(project: &Path, launcher: &crate::env::Launcher, program: &Path) -> String {
     let mut rules = String::new();
     let mut readable = String::new();
-    for root in writable_roots(project, engine_root) {
+    for root in writable_roots(project, launcher, program) {
         rules.push_str(&format!("  (subpath {})\n", quoted(&root)));
         readable.push_str(&format!("  (subpath {})\n", quoted(&root)));
     }
     if let Some(bundle) = app_bundle() {
         readable.push_str(&format!("  (subpath {})\n", quoted(&bundle)));
     }
+    if let Some(paths) = launcher.paths() {
+        // What starts an agent: Node and the adapters. They stay read-only, because nurb also starts them itself.
+        for root in [paths.node_dir(), paths.adapters()] {
+            readable.push_str(&format!("  (subpath {})\n", quoted(&real(root))));
+        }
+    }
     let mut private = String::new();
     for folder in private_folders() {
         private.push_str(&format!("  (subpath {})\n", quoted(&folder)));
+    }
+    let mut nurbs = String::new();
+    for folder in nurbs_folders(launcher) {
+        nurbs.push_str(&format!("  (subpath {})\n", quoted(&real(folder))));
     }
     if let Some(home) = home() {
         // The agents' own state (`~/.claude` and the `~/.claude.json` family,
@@ -86,6 +96,7 @@ fn profile(project: &Path, engine_root: &Path) -> String {
             rules.push_str(&format!("  (subpath {})\n", quoted(&resolved)));
         }
     }
+    // A rule for one kind of reading outweighs one for all of them, so what is opened again names both.
     format!(
         "(version 1)\n\
          (allow default)\n\
@@ -100,8 +111,12 @@ fn profile(project: &Path, engine_root: &Path) -> String {
          {rules})\n\
          (deny file-read*\n\
          {private})\n\
-         (allow file-read*\n\
-         {readable})\n"
+         (deny file-read-data file-read-xattr\n\
+         {nurbs})\n\
+         (allow file-read* file-read-data file-read-xattr\n\
+         {readable})\n\
+         {}",
+        shut()
     )
 }
 
@@ -120,6 +135,23 @@ fn private_folders() -> Vec<PathBuf> {
     folders
 }
 
+/// nurb's own folders: the person's library with all their designs and settings, and what the app
+/// keeps. An agent works through nurb's tools, so it needs none of it but its project and what
+/// starts it. Names stay visible, because Node looks at each folder on the way to its script.
+fn nurbs_folders(launcher: &crate::env::Launcher) -> Vec<PathBuf> {
+    let mut folders = vec![crate::supervisor::default_home()];
+    if let Some(home) = home() {
+        folders.push(home.join(".config/nurb"));
+        folders.push(home.join("Library/Application Support/dev.nurb.desktop"));
+    }
+    folders.extend(launcher.paths().map(|paths| paths.data().clone()));
+    folders
+}
+
+fn real(path: PathBuf) -> PathBuf {
+    path.canonicalize().unwrap_or(path)
+}
+
 /// The .app the running binary lives in. Opened straight from the mounted DMG it
 /// sits under /Volumes, and the adapters it bundles still have to be readable.
 pub(super) fn app_bundle() -> Option<PathBuf> {
@@ -134,7 +166,7 @@ pub(super) fn app_bundle() -> Option<PathBuf> {
 /// Roots that do not exist are skipped: a rule for a missing path is dead
 /// weight, and everything here is created by macOS or the app before an
 /// adapter ever spawns.
-fn writable_roots(project: &Path, engine_root: &Path) -> Vec<PathBuf> {
+fn writable_roots(project: &Path, launcher: &crate::env::Launcher, program: &Path) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     let mut push = |path: PathBuf| {
         if let Ok(real) = path.canonicalize() {
@@ -143,11 +175,17 @@ fn writable_roots(project: &Path, engine_root: &Path) -> Vec<PathBuf> {
             }
         }
     };
-    // The project the user opened, and the engine's home: the provisioned
-    // app-data dir on user machines, the repo checkout in dev builds (where
-    // `uv run --project` and `npx -y` write build state).
+    // The project the user opened, and in dev builds the repo checkout, where
+    // `npx -y` writes build state.
     push(project.to_path_buf());
-    push(engine_root.to_path_buf());
+    if launcher.paths().is_none() {
+        push(launcher.engine_root());
+    }
+    // The person's own model runs in an OpenCode of nurb's, whose home is nobody else's business.
+    let own = crate::own_model::home(launcher);
+    if program.starts_with(&own) {
+        push(own);
+    }
     // The per-user temp tree macOS hands the app (TMPDIR under
     // /var/folders/...) and its sibling cache tree; child shells inherit the
     // same confstr answers.
@@ -158,14 +196,62 @@ fn writable_roots(project: &Path, engine_root: &Path) -> Vec<PathBuf> {
     push(temp);
     if let Some(home) = home() {
         // Tool caches (uv resolves to ~/Library/Caches, npm to ~/.npm,
-        // XDG-style tools to ~/.cache) and nurb's own config.
+        // XDG-style tools to ~/.cache).
         push(home.join("Library/Caches"));
         push(home.join(".cache"));
         push(home.join(".npm"));
-        push(home.join(".config/nurb"));
     }
     roots
 }
+
+/// What stays shut whatever else is open. A file boundary holds only while a command can't
+/// have somebody outside it do the work, so commands start no apps and send other apps
+/// nothing. nurb opens what the person asks for itself: a link in a reply, a file, a slicer.
+///
+/// A board on the desk belongs to the engine, which asks the person first, so its serial
+/// port and its drive are shut too, along with the service that could mount the drive in another
+/// place. The terminals a command opens for itself (`/dev/ttys*`, `/dev/ptmx`) are others.
+///
+/// Signals go to the agent's own processes, which carry this same profile, and to nobody
+/// else's. Stopping an agent is the app's, from outside.
+const SHUT: &str = include_str!("shut.sb");
+
+/// The paragraphs of `rules` that this macOS takes. One name it doesn't know, and
+/// sandbox-exec would start nothing at all, so no agent would ever answer.
+fn known(rules: &str) -> String {
+    let takes = |rules: &str| {
+        crate::process::command("/usr/bin/sandbox-exec")
+            .args(["-p", &format!("(version 1)\n(allow default)\n{rules}"), "/usr/bin/true"])
+            .output()
+            .is_ok_and(|out| out.status.success())
+    };
+    if takes(rules) {
+        return rules.into();
+    }
+    rules
+        .split("\n\n")
+        .filter(|rule| {
+            let known = takes(rule);
+            if !known {
+                diagnostic!("[sandbox] this macOS doesn't know: {rule}");
+            }
+            known
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn shut() -> &'static str {
+    static SHUT_HERE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    SHUT_HERE.get_or_init(|| known(SHUT))
+}
+
+/// Told to every agent, so that one asked to open something takes the way that works.
+pub(crate) const OPENS_NOTHING: &str = if cfg!(target_os = "macos") {
+    " Commands you run can't open apps, files, folders or web pages, and trying again changes nothing. Give a web page as a link in your reply, which the user clicks. For a slicer, the user presses the button in Print. A file you exported is in the user's Downloads folder, so say its name."
+} else {
+    ""
+};
 
 fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
@@ -198,7 +284,12 @@ fn regex_escaped(path: &str) -> String {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+    use crate::env::{Launcher, Paths};
     use std::process::Command;
+
+    fn checkout(dir: &Path) -> Launcher {
+        Launcher::Checkout { repo: dir.into() }
+    }
 
     fn sh(profile: &str, script: &str) -> bool {
         Command::new("/usr/bin/sandbox-exec")
@@ -234,7 +325,7 @@ mod tests {
     fn the_real_profile_admits_the_project_and_agent_state() {
         let project = std::env::temp_dir().join(format!("nurb-sbx-real-{}", std::process::id()));
         std::fs::create_dir_all(&project).unwrap();
-        let profile = profile(&project, &project);
+        let profile = profile(&project, &checkout(&project), Path::new("/bin/sh"));
         // Inside the project: allowed. The user's own dotfiles: refused.
         assert!(sh(&profile, &format!("echo hi > '{}/part.py'", project.display())));
         assert!(!sh(&profile, "echo hacked >> \"$HOME/nurb-sbx-canary\" && rm \"$HOME/nurb-sbx-canary\""));
@@ -281,7 +372,7 @@ mod tests {
         let project = std::env::temp_dir().join(format!("nurb-sbx-read-{}", std::process::id()));
         std::fs::create_dir_all(&project).unwrap();
         std::fs::write(project.join("part.py"), "x = 1\n").unwrap();
-        let profile = profile(&project, &project);
+        let profile = profile(&project, &checkout(&project), Path::new("/bin/sh"));
         assert!(sh(&profile, &format!("cat '{}/part.py' > /dev/null", project.display())));
         assert!(sh(&profile, "cat /etc/hosts > /dev/null && ls \"$HOME\" > /dev/null"));
         // Where an attachment's copy lands, which is not the project.
@@ -295,6 +386,100 @@ mod tests {
             }
         }
         std::fs::remove_dir_all(&project).ok();
+    }
+
+    /// Every file here is made for this test, also the one in the person's library folder.
+    #[test]
+    fn nurbs_own_folders_are_shut_but_the_project_and_what_starts_the_agent() {
+        let data = std::env::temp_dir().join(format!("nurb sbx data {}", uuid::Uuid::new_v4()));
+        let paths = Paths::new(data.clone());
+        let own = crate::own_model::home(&Launcher::Provisioned { paths: paths.clone() });
+        let project = data.join("projects/mine");
+        let files = [project.join("a"), data.join("projects/other/a"), data.join("phones.json"), paths.node_dir().join("a"), paths.adapters().join("a"), own.join("a")];
+        for file in &files {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "x").unwrap();
+        }
+        let launcher = Launcher::Provisioned { paths };
+        // The test's data folder lies in the temp tree, which every agent may write, so only reading says something here.
+        let open = |program: &Path| {
+            let profile = profile(&project, &launcher, program).replace(&format!("  (subpath {})\n", quoted(&real(std::env::temp_dir()))), "");
+            files.each_ref().map(|file| sh(&profile, &format!("cat '{}'", file.display())))
+        };
+        assert_eq!(open(Path::new("/bin/sh")), [true, false, false, true, true, false]);
+        assert_eq!(open(&own.join("runtime/opencode")), [true, false, false, true, true, true]);
+        let shut = profile(&project, &launcher, Path::new("/bin/sh"));
+        assert!(sh(&shut, &format!("cd '{}' && pwd -P && ls", project.display())));
+        let library = home().unwrap().join(".config/nurb");
+        if library.is_dir() {
+            let probe = library.join(format!("sbx-probe-{}", uuid::Uuid::new_v4()));
+            std::fs::write(&probe, "x").unwrap();
+            let (read, listed) = (sh(&shut, &format!("cat '{}'", probe.display())), sh(&shut, &format!("ls '{}'", library.display())));
+            let wrote = sh(&shut, &format!("echo y > '{}'", probe.display()));
+            std::fs::remove_file(&probe).unwrap();
+            assert_eq!((read, listed, wrote), (false, false, false));
+        }
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    fn said(profile: &str, script: &str) -> String {
+        let out = Command::new("/usr/bin/sandbox-exec").args(["-p", profile, "/bin/sh", "-c", script]).output().unwrap();
+        String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned()
+    }
+
+    /// Looks at names only: no port and no drive is opened, whatever is plugged in.
+    #[test]
+    fn a_boards_port_and_any_drive_are_shut_and_a_terminal_is_not() {
+        let project = std::env::temp_dir().join(format!("nurb-sbx-dev-{}", std::process::id()));
+        std::fs::create_dir_all(&project).unwrap();
+        let profile = profile(&project, &checkout(&project), Path::new("/bin/sh"));
+        assert!(sh("(version 1)(allow default)", "ls -ld /dev/disk0"));
+        assert!(said(&profile, "ls -ld /dev/disk0 /dev/rdisk0").matches("not permitted").count() == 2);
+        // A name that isn't there answers so in either case, and a Mac without any port has none to ask for.
+        let ports = "ls /dev | grep -E '^(cu|tty)\\.' | while read p; do ls -ld /dev/$p; done 2>&1";
+        let there = said("(version 1)(allow default)", ports).lines().count();
+        assert_eq!(said(&profile, ports).matches("not permitted").count(), there);
+        assert!(!sh(&profile, "diskutil list"));
+        assert!(sh(&profile, "python3 -c 'import os; a, b = os.openpty(); os.write(b, b\"x\"); os.ttyname(b)'"));
+        assert!(sh(&profile, "df / > /dev/null && mount > /dev/null"));
+        std::fs::remove_dir_all(&project).ok();
+    }
+
+    #[test]
+    fn a_rule_this_macos_doesnt_know_costs_that_rule_and_no_agent() {
+        assert_eq!(known(SHUT), SHUT);
+        let left = known("(deny lsopen)\n\n(deny something-from-the-future)\n\n(deny signal)\n(allow signal (target same-sandbox))");
+        assert_eq!(left, "(deny lsopen)\n\n(deny signal)\n(allow signal (target same-sandbox))");
+    }
+
+    #[test]
+    fn nothing_outside_works_for_a_command() {
+        let project = std::env::temp_dir().join(format!("nurb-sbx-out-{}", uuid::Uuid::new_v4()));
+        let app = project.join("Probe.app/Contents");
+        std::fs::create_dir_all(app.join("MacOS")).unwrap();
+        std::fs::write(app.join("Info.plist"), "<plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>probe</string><key>CFBundleIdentifier</key><string>dev.nurb.probe</string><key>LSBackgroundOnly</key><true/></dict></plist>").unwrap();
+        crate::process::write_script(&app.join("MacOS/probe"), format!("#!/bin/sh\ntouch '{}/ran'\n", project.display()));
+        let profile = profile(&project, &checkout(&project), Path::new("/bin/sh"));
+        assert!(!sh(&profile, &format!("open -g '{}/Probe.app'", project.display())));
+        assert!(!sh(&profile, "open https://nurb.invalid/"));
+        assert!(!sh(&profile, "osascript -e 'tell application \"System Events\" to count processes'"));
+        assert!(sh(&profile, "osascript -e '1 + 1'"));
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert!(!project.join("ran").exists());
+        std::fs::remove_dir_all(&project).ok();
+    }
+
+    #[test]
+    fn a_command_stops_its_own_processes_and_nobody_elses() {
+        let project = std::env::temp_dir();
+        let profile = profile(&project, &checkout(&project), Path::new("/bin/sh"));
+        let mut other = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        assert!(sh("(version 1)(allow default)", &format!("kill -0 {}", other.id())));
+        assert!(!sh(&profile, &format!("kill -0 {0} || kill {0}", other.id())));
+        assert!(other.try_wait().unwrap().is_none());
+        other.kill().unwrap();
+        other.wait().unwrap();
+        assert!(sh(&profile, "sleep 30 & kill $! && ! wait $!"));
     }
 
     #[test]

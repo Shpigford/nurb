@@ -19,14 +19,14 @@ def no(status, code, **more):
 
 class Site:
     def __init__(self):
-        self.people, self.sessions, self.projects, self.links, self.builds = {}, {}, {}, {}, {}
+        self.people, self.sessions, self.projects, self.links, self.builds, self.reports = {}, {}, {}, {}, {}, {}
         self.open = True
         self.made = 0
 
     # --- what a test sets up or lets happen ---
 
     def person(self, name, *sessions):
-        self.people[name] = {"name": name, "state": "fine"}
+        self.people[name] = {"name": name, "state": "fine", "pictures": []}
         self.sessions |= dict.fromkeys(sessions, name)
 
     def link(self, id, token):
@@ -67,6 +67,17 @@ class Site:
         else:
             waiting |= {"state": "refused" if came_to == "refuse" else "held", "reason": reason}
 
+    def look_at_picture(self, name, sent, came_to, reason=None):
+        """The same for the picture beside a name. `sent` counts what that person has sent."""
+        pictures = self.people[name]["pictures"]
+        one = pictures[sent - 1]
+        if one["state"] not in ("checking", "held"):
+            return
+        one |= {"state": {"refuse": "refused", "hold": "held"}.get(came_to, "public" if self.people[name]["state"] == "fine" else "held"), "reason": reason}
+        if one["state"] == "public":
+            for old in pictures[: sent - 1]:
+                old["state"] = "gone"
+
     def desk(self, project, does, reason=None):
         """"hide", "free" or "remove" a project."""
         project = self.projects[project]
@@ -93,6 +104,7 @@ class Site:
                     version["state"] = "gone"
 
     def _end(self, project, state):
+        project["untold"] = state == "removed" or project["state"] == "hidden" or project.get("untold", False)  # taking it down doesn't bring back what was hidden
         project["state"] = state
         for version in project["versions"].values():
             if version["state"] in ("draft", "checking", "held"):
@@ -264,7 +276,7 @@ class Site:
                 no(410, "gone")
             if project["state"] == "hidden" or self.people[project["by"]]["state"] != "fine":
                 no(404, "hidden")
-        out = {"id": project["id"], "state": project["state"], "by": project["by"], "latest": project["public"], "yours": mine, "shown": project["state"] == "public" and self.people[project["by"]]["state"] == "fine"}
+        out = {"id": project["id"], "state": project["state"], "by": {"name": project["by"], "shown": ""}, "latest": project["public"], "yours": mine, "shown": project["state"] == "public" and self.people[project["by"]]["state"] == "fine"}
         if mine:
             waiting = self._waiting(project)
             last = list(project["versions"].values())[-1:] if not waiting else []
@@ -279,7 +291,15 @@ class Site:
             said = version["read"].said
             out["version"] = wanted
             out["list"] = {**said, "files": [one for one in said["files"] if one["sha256"] not in project["hidden"]]}
+            out["credits"] = [self._credit(one) for one in said["from"]]
         return 200, out
+
+    def _credit(self, source):
+        """Name and address go with the account. The title stays."""
+        project = self.projects[source["id"]]
+        said, name = project["versions"][source["version"]]["read"].said, project["by"]
+        ended = self.people[name]["state"] == "deleted"
+        return {**source, "title": said["title"], "name": None if ended else name, "address": None if ended else f"https://nurb.app/@{name}/{project['id']}", "license": said["license"]}
 
     def file(self, who, body, id, sha256):
         """An address of a file, handed out earlier: it asks each time."""
@@ -335,7 +355,7 @@ class Site:
 
     def _said(self, one):
         waiting = one["waiting"]
-        return {"id": one["id"], "version": one["version"], "state": one["state"], "edit": one["edits"], "missing": self._photo_missing(one, waiting) if waiting else [], "waiting": waiting and {key: waiting.get(key) for key in ("edit", "state", "note", "reason")}}
+        return {"id": one["id"], "version": one["version"], "state": one["state"], "edit": one["edits"], "missing": self._photo_missing(one, waiting) if waiting else [], "waiting": waiting and {key: waiting.get(key) for key in ("edit", "state", "how", "note", "reason")}}
 
     def _build(self, who, id):
         if not who:
@@ -369,8 +389,82 @@ class Site:
             no(410 if project["state"] in ("down", "removed") else 404, "gone" if project["state"] in ("down", "removed") else "hidden")
         if self.people[project["by"]]["state"] != "fine":
             no(404, "hidden")
-        fine = [one for one in self.builds.values() if one["project"] == id and one["state"] == "public" and self.people[one["by"]]["state"] == "fine"]
-        return 200, {"builds": [{"id": one["id"], "by": one["by"], "version": one["version"], "how": one["shown"]["how"], "note": one["shown"]["note"], "photo": bool(one["shown"]["photo"])} for one in fine]}
+        return 200, {"builds": [self._shown(one) for one in self._public() if one["project"] == id], "next": None}
+
+    def my_builds(self, who, body):
+        """What others made from all projects of one person."""
+        if not who:
+            no(401, "signed_out")
+        own = {id: one for id, one in self.projects.items() if one["by"] == who and one["state"] == "public" and self.people[who]["state"] == "fine"}
+        about = {id: {"id": id, "title": self._title(one), "address": f"https://nurb.app/@{who}/{id}"} for id, one in own.items()}
+        return 200, {"builds": [{**self._shown(one), "project": about[one["project"]]} for one in self._public() if one["project"] in own and one["by"] != who], "next": None}
+
+    def made(self, who, body):
+        """What one person made, from anybody's projects, also what waits. Nobody else gets this."""
+        if not who:
+            no(401, "signed_out")
+        out = []
+        for one in reversed(self.builds.values()):
+            project = self.projects[one["project"]]
+            if one["by"] != who or one["state"] == "down":
+                continue
+            by, open = project["by"], project["state"] == "public" and self.people[project["by"]]["state"] == "fine"
+            seen = self._shown({**one, "shown": one["shown"] or {**one["waiting"], "photo": None}})
+            left = by != who and self.people[by]["state"] != "fine"
+            out.append({**seen, "photo": seen["photo"] if open else None, **{key: self._said(one)[key] for key in ("state", "edit", "waiting")},
+                "project": {"id": project["id"], "title": self._title_for(who, project), "address": f"https://nurb.app/@{by}/{project['id']}" if open else None, "by": {"name": None if left else by, "shown": ""}}})
+        return 200, {"builds": out, "next": None}
+
+    def everything(self, who, body):
+        """Only the part that the races ask about."""
+        if not who:
+            no(401, "signed_out")
+        return 200, {"made": [{"id": one["id"], "project": one["project"], "title": self._title_for(who, self.projects[one["project"]])} for one in self.builds.values() if one["by"] == who]}
+
+    def _title_for(self, who, project):
+        """Not to others, when it may have been why the project was hidden or removed."""
+        untold = project["state"] == "hidden" or project.get("untold")
+        return None if untold and project["by"] != who else self._title(project)
+
+    def _title(self, project):
+        return project["versions"][project["public"]]["read"].said["title"]
+
+    def my_projects(self, who, body):
+        if not who:
+            no(401, "signed_out")
+        return 200, {"projects": [self._listed(one) for one in reversed(self.projects.values()) if one["by"] == who]}
+
+    def _listed(self, project):
+        waiting, shown = self._waiting(project), project["state"] == "public" and self.people[project["by"]]["state"] == "fine"
+        out = {"id": project["id"], "address": f"https://nurb.app/@{project['by']}/{project['id']}" if project["public"] else None, "state": project["state"], "shown": shown, "latest": project["public"], "waiting": waiting and {"version": waiting["n"], "state": waiting["state"], "reason": waiting["reason"]}, "title": None, "picture": None, "is_photo": False, "on": None}
+        if project["reason"]:
+            out["reason"] = project["reason"]
+        if shown:
+            files = [one for one in project["versions"][project["public"]]["read"].said["files"] if one["kind"] in ("photo", "picture") and one["sha256"] not in project["hidden"]]
+            first = min(files, key=lambda one: (one["kind"] != "photo", one["path"]), default=None)
+            out |= {"title": self._title(project), "picture": first and f"https://files.example.com/p/{project['id']}/{first['sha256']}", "is_photo": bool(first) and first["kind"] == "photo", "on": "2027-01-04"}
+        return out
+
+    def _public(self):
+        """What others can see of it, newest first."""
+        return [one for one in reversed(self.builds.values()) if one["state"] == "public" and self.people[one["by"]]["state"] == "fine"]
+
+    def _shown(self, one):
+        said = one["shown"]
+        return {"id": one["id"], "by": {"name": one["by"], "shown": ""}, "version": one["version"], "how": said["how"], "note": said["note"], "photo": said["photo"] and f"https://files.example.com/b/{one['id']}/{said['photo']['sha256']}", "on": "2027-01-04"}
+
+    def report(self, who, body, key):
+        """From anybody. What it does to a picture is the site's own business, and the answer says whether it can still be seen."""
+        about, before = body["about"], self.reports.get(key)
+        if before and before != body:
+            no(409, "key_used")
+        if body["why"] not in WHY or sum(one in about for one in ("project", "build", "person")) != 1:
+            no(422, "field", where="why" if body["why"] not in WHY else "about")
+        there = self.projects.get(about.get("project")) or self.builds.get(about.get("build")) or self.people.get(about.get("person"))
+        if not there or there.get("state") == "new" and "project" in about:
+            no(404, "unknown")
+        self.reports[key] = body
+        return 200 if before else 201, {"hidden": about.get("file") in there.get("hidden", ())}
 
     def older_nurb(self, who, body, id):
         """What a nurb from before projects asks for, for a link and for a project alike."""
@@ -395,6 +489,33 @@ class Site:
         self.links[id]["state"] = "down"
         return 200, {}
 
+    def me(self, who, body):
+        return 200, {"name": who or no(401, "signed_out"), **self.picture_of(who)}
+
+    def picture_of(self, who):
+        pictures = self.people[who]["pictures"] if who else []
+        shown = next((one["address"] for one in pictures if one["state"] == "public"), None)
+        waits = pictures and pictures[-1]["state"] in ("checking", "held", "refused")
+        return {"picture": shown, "picture_waiting": {key: pictures[-1][key] for key in ("state", "reason")} if waits else None}
+
+    def put_picture(self, who, body):
+        self._may(who or no(401, "signed_out"))
+        if len(body) > 15 * published.MB:
+            no(422, "big", where="picture")
+        if not re.match(rb"\xff\xd8\xff|\x89PNG|RIFF.{4}WEBP|.{4}ftyp(heic|heix|mif1|msf1)", body, re.DOTALL):
+            no(422, "type", where="picture")
+        pictures = self.people[who]["pictures"]
+        for one in pictures:
+            if one["state"] in ("checking", "held"):
+                one["state"] = "gone"
+        pictures.append({"state": "checking", "reason": None, "address": f"https://files.example.com/f/{who}/{len(pictures) + 1}"})
+        return 200, self.picture_of(who)
+
+    def drop_picture(self, who, body):
+        for one in self.people[who or no(401, "signed_out")]["pictures"]:
+            one["state"] = "gone"
+        return 200, self.picture_of(who)
+
     def leave(self, who, body):
         if not who:
             no(401, "signed_out")
@@ -408,6 +529,7 @@ class Site:
         return 200, {}
 
 
+WHY = {"intimate", "me_or_child", "dangerous", "private", "hateful", "copied", "spam", "other"}
 ID = "([A-Za-z0-9]{10})"
 ROUTES = {
     ("POST", "/projects"): Site.new_project,
@@ -427,7 +549,15 @@ ROUTES = {
     ("GET", f"/s/{ID}/part.json"): Site.older_nurb,
     ("PUT", f"/api/shares/{ID}"): Site.change_link,
     ("DELETE", f"/api/shares/{ID}"): Site.drop_link,
+    ("POST", "/reports"): Site.report,
+    ("GET", "/me"): Site.me,
     ("DELETE", "/me"): Site.leave,
+    ("GET", "/me/builds"): Site.my_builds,
+    ("GET", "/me/made"): Site.made,
+    ("GET", "/me/everything"): Site.everything,
+    ("GET", "/me/projects"): Site.my_projects,
+    ("PUT", "/me/picture"): Site.put_picture,
+    ("DELETE", "/me/picture"): Site.drop_picture,
 }
 
 

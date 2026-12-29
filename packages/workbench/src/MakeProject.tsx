@@ -1,10 +1,11 @@
 import clsx from "clsx"
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
-import { Button, Icon, Menu, type HardwareItem, type MenuItem } from "@nurb/ui"
-import { assembles, fetchPlate, makingOf, nothingPrints, unprinted, type Part } from "./api"
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { Button, Icon, Menu, useIsDark, type HardwareItem, type MenuItem } from "@nurb/ui"
+import { assembles, boardPicture, fetchPlate, makingOf, nothingPrints, unprinted, type Part } from "./api"
 import { priced, printTime, spokenName } from "./cards"
 import { WAYS, builtNow, designsOf, useMade, type Plan, type Way } from "./made"
 import { focus, heading, link, soft, upper } from "./MakeParts"
+import { isConnected, ListOffer, OnHandContext, TheirParts } from "./onHand"
 import { asText, firstOf, shopping, type ToBuy } from "./shopping"
 import ToolPicture from "./ToolPicture"
 import { verdictOf } from "./verdict"
@@ -33,10 +34,31 @@ const TOOLS: Record<Way, { picture: string; button: string; many: string; none: 
 /** What a design is short of, in a few words, or nothing. */
 const short = ({ state, way }: Plan) => ({ fix: "Needs a fix", unsaved: "Sizes not saved", refused: `No ${TOOLS[way].none} yet`, error: "Did not load", waiting: null, ready: null })[state]
 
-function Row({ picture, title, children, action }: { picture: string; title: string; children?: ReactNode; action: ReactNode }) {
+const NUMBERS = ["", "", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+
+/** How many of the whole project somebody makes: what the print plate says, when it says the same of everything that prints. */
+export function manyOf(prints: Part[], counts: Record<string, { count?: number; on?: boolean }> | undefined): number {
+  const each = new Set(prints.map((part) => (counts?.[part.id]?.on === false ? 1 : counts?.[part.id]?.count ?? 1)))
+  return each.size === 1 ? Math.max(1, [...each][0]) : 1
+}
+
+/** A circuit board of their own. Assemble leads through the order. */
+function BoardRow({ part, many, onOrder }: { part: Part; many: number; onOrder: (part: Part) => void }) {
+  const dark = useIsDark()
+  const size = makingOf(part)!.rows.find((row) => row.board)!.name.split(", ").at(-1)
+  return (
+    <Row picture={<img src={boardPicture(part, dark)} alt="" className="w-10 shrink-0" />} title={many > 1 ? `Order ${many} boards` : "Order the board"} action={<Button className={wide} title={`Open the step for ${spokenName(part)}`} onClick={() => onOrder(part)}>How to order</Button>}>
+      <Line>{size}</Line>
+      {/* They come in fives or in threes. */}
+      <Line>{many < 3 ? "At least 3 come" : Math.max(5, many) === Math.ceil(many / 3) * 3 ? `${Math.max(5, many)} come` : `${[Math.max(5, many), Math.ceil(many / 3) * 3].sort((a, b) => a - b).join(" or ")}, by company`}</Line>
+    </Row>
+  )
+}
+
+function Row({ picture, title, children, action }: { picture: ReactNode; title: string; children?: ReactNode; action: ReactNode }) {
   return (
     <li className="flex items-center gap-2.5 border-t border-line-soft py-2.5 first:border-t-0">
-      <ToolPicture tool={picture} size={40} />
+      {typeof picture === "string" ? <ToolPicture tool={picture} size={40} /> : picture}
       <div className="flex min-w-0 flex-1 flex-col gap-px">
         <h3 className={heading}>{title}</h3>
         <div>{children}</div>
@@ -120,7 +142,7 @@ const FEW = 12
 const laid = new Map<string, { needed: number; arranger: boolean } | null>()
 /** For tests, and for nothing else. */
 export const forgetPlates = () => laid.clear()
-function usePlates(projectId: string | undefined, key: string, prints: Part[], ready: boolean) {
+function usePlates(projectId: string | undefined, key: string, prints: Part[], ready: boolean, many: number) {
   const at = `${projectId} ${key}`
   const [, redraw] = useState(0)
   useEffect(() => {
@@ -130,7 +152,7 @@ function usePlates(projectId: string | undefined, key: string, prints: Part[], r
     const wait = setTimeout(() => {
       fetchPlate(projectId).then((plate) => {
         // The plate is what somebody chose to print. It says how many plates one of each takes only while it is that.
-        const plain = plate.items.every((item) => item.on && item.count === 1 && !item.variant && !item.too_big && !item.error)
+        const plain = plate.items.every((item) => item.on && item.count === many && !item.variant && !item.too_big && !item.error)
         laid.set(at, plain && plate.needed ? { needed: plate.needed, arranger: !!plate.arranger } : null)
         if (!gone) redraw((n) => n + 1)
       }, () => {})
@@ -152,20 +174,20 @@ export function brokenOf(parts: Part[]): Part[] {
 
 /** "4 feet" or "9 parts": what one of each of these designs prints, or null when a build doesn't say. `all` is every
  * part in the project, for the names of what an assembly places. */
-export function printsSaid(parts: Part[], all: Part[]): string | null {
+export function printsSaid(parts: Part[], all: Part[], many = 1): string | null {
   // An assembly built before it counted its prints has no number, and one nurb made up would be worse than none.
   const each = parts.map((part) => makingOf(part)?.printed ?? (part.build?.stats?.prints as number | undefined) ?? (part.uses?.length ? null : 1))
   if (each.includes(null)) return null
   const names = parts.flatMap((part) => (part.uses?.length ? all.filter((one) => part.uses!.includes(one.name) && !unprinted(one)) : [part]).map(spokenName))
-  return called(names, each.reduce<number>((sum, n) => sum + n!, 0), "part")
+  return called(names, many * each.reduce<number>((sum, n) => sum + n!, 0), "part")
 }
 
-function PrintRow({ parts, all, broken, printer, plates, marked, onMark, onOpen, onPlate, onAddPrinter }: { parts: Part[]; /** Every part in the project, for what an assembly places. */ all: Part[]; broken: Part[]; printer: boolean; plates: ReturnType<typeof usePlates>; marked: boolean; onMark: () => void; onOpen: (part: Part) => void; onPlate?: () => void; onAddPrinter?: () => void }) {
-  const title = `Print ${printsSaid(parts, all) ?? "the parts"}`
+function PrintRow({ parts, all, many, broken, printer, plates, marked, onMark, onOpen, onPlate, onAddPrinter }: { parts: Part[]; /** Every part in the project, for what an assembly places. */ all: Part[]; many: number; broken: Part[]; printer: boolean; plates: ReturnType<typeof usePlates>; marked: boolean; onMark: () => void; onOpen: (part: Part) => void; onPlate?: () => void; onAddPrinter?: () => void }) {
+  const title = `Print ${printsSaid(parts, all, many) ?? "the parts"}`
   const prices = parts.map(priced)
   const sliced = prices.filter((one) => one !== null)
-  const seconds = sliced.reduce((sum, one) => sum + one.seconds, 0)
-  const grams = sliced.every((one) => one.grams !== null) ? Math.round(sliced.reduce((sum, one) => sum + one.grams!, 0)) : 0
+  const seconds = many * sliced.reduce((sum, one) => sum + one.seconds, 0)
+  const grams = sliced.every((one) => one.grams !== null) ? Math.round(many * sliced.reduce((sum, one) => sum + one.grams!, 0)) : 0
   const missing = prices.length - sliced.length
   const said = plates && `${plates.arranger && plates.needed > 1 ? "Up to " : ""}${count(plates.needed, "plate")}`
   const time = seconds ? printTime(seconds) : null
@@ -239,10 +261,10 @@ function Buy({ rows, onCopy, onManage }: { rows: ToBuy[]; onCopy?: (text: string
 }
 
 /** What Export saves, in a line. */
-function filesSaid(ways: Way[], several: (way: Way) => boolean, prints: boolean, steps: boolean) {
+function filesSaid(ways: Way[], several: (way: Way) => boolean, prints: boolean, steps: boolean, board: boolean) {
   const cut = ways.map((way) => ({ sheet: several(way) ? "cut lists" : "cut list", cnc: "CNC files", laser: "laser files", cutter: "cutting files", ordered: "order files" })[way])
   if (cut.length + Number(prints) > 2) return `Every file above${steps ? ", and steps" : ""}`
-  const all = [...(prints ? ["print files"] : []), ...cut, ...(steps && cut.length ? ["steps"] : []), "3D files"].slice(0, 3)
+  const all = [...(prints ? ["print files"] : []), ...cut, ...(board ? ["board files"] : []), ...(steps && cut.length ? ["steps"] : []), "3D files"].slice(0, 3)
   return (all.length < 3 ? all.join(" and ") : all.join(", ")).replace(/^[a-z](?![A-Z])/, (c) => c.toUpperCase())
 }
 
@@ -251,12 +273,16 @@ export interface MakeProjectProps {
   parts: Part[]
   /** Changes with the parts, the printer and what is on the plate. */
   plateKey: string
+  /** What is on the print plate, by part. */
+  counts?: Record<string, { count?: number; on?: boolean }>
   printer: boolean
   saved: HardwareItem[] | null
   marked: boolean
   onMark: () => void
   onOpen: (part: Part) => void
   onMake: (part: Part, way: Way) => void
+  /** Goes to the step in which its circuit board is ordered. */
+  onOrder?: (part: Part) => void
   onPlate?: () => void
   onAddPrinter?: () => void
   onManageHardware?: () => void
@@ -265,8 +291,9 @@ export interface MakeProjectProps {
 }
 
 /** How to make all of a project: a row for each tool, what to buy, and the files. */
-export default function MakeProject({ projectId, parts, plateKey, printer, saved, marked, onMark, onOpen, onMake, onPlate, onAddPrinter, onManageHardware, onCopy, onExport }: MakeProjectProps) {
+export default function MakeProject({ projectId, parts, plateKey, counts, printer, saved, marked, onMark, onOpen, onMake, onOrder, onPlate, onAddPrinter, onManageHardware, onCopy, onExport }: MakeProjectProps) {
   const plans = useMade(parts)
+  const connected = isConnected(useContext(OnHandContext)?.list)
   const designs = designsOf(parts)
   const built = designs.filter((part) => part.build?.glb_url)
   const missing = designs.length - built.length
@@ -276,8 +303,10 @@ export default function MakeProject({ projectId, parts, plateKey, printer, saved
   // A design with something to cut says it in that row.
   const broken = brokenOf(parts).filter((part) => !cut.has(part.id) && !unprinted(part))
   const elsewhere = brokenOf(parts).filter((part) => !cut.has(part.id) && unprinted(part))
-  const plates = usePlates(projectId, plateKey, prints, prints.length > 0 && !broken.length && !missing && printer && built.every(builtNow))
-  const buy = shopping(built, saved)
+  const many = manyOf(prints, counts)
+  const boards = built.filter((part) => makingOf(part)?.rows.some((row) => row.board))
+  const plates = usePlates(projectId, plateKey, prints, prints.length > 0 && !broken.length && !missing && printer && built.every(builtNow), many)
+  const buy = shopping(built, saved, many)
   const loose = built.flatMap((part) => makingOf(part)?.rows.filter((row) => row.how === "loose").map((row) => ({ part, count: row.count })) ?? [])
   const scroller = useRef<HTMLDivElement>(null)
   const [below, setBelow] = useState(false)
@@ -298,7 +327,7 @@ export default function MakeProject({ projectId, parts, plateKey, printer, saved
       <div ref={scroller} onScroll={look} className="min-h-0 overflow-y-auto">
         <div>
           <section className="px-4 pt-3 pb-1.5">
-            <h2 className="pb-1 text-[14px] leading-5 font-semibold text-ink">Make this project</h2>
+            <h2 className="pb-1 text-[14px] leading-5 font-semibold text-ink">Make {many > 1 ? `${NUMBERS[many] ?? many} of ` : ""}this project</h2>
             {missing || elsewhere.length || loose.length ? (
               <div className="flex flex-col gap-1 pb-1.5">
                 {missing ? <Line>{count(missing, "part isn’t", "parts aren’t")} built yet, so not counted here.</Line> : null}
@@ -308,16 +337,18 @@ export default function MakeProject({ projectId, parts, plateKey, printer, saved
             ) : null}
             <ul>
               {(["sheet", "cnc", "laser", "cutter"] as const).map(row)}
-              {prints.length ? <PrintRow parts={prints} all={parts} broken={broken} printer={printer} plates={plates} marked={marked} onMark={onMark} onOpen={onOpen} onPlate={onPlate} onAddPrinter={onAddPrinter} /> : null}
+              {prints.length ? <PrintRow parts={prints} all={parts} many={many} broken={broken} printer={printer} plates={plates} marked={marked} onMark={onMark} onOpen={onOpen} onPlate={onPlate} onAddPrinter={onAddPrinter} /> : null}
               {row("ordered")}
+              {onOrder ? boards.map((part) => <BoardRow key={part.id} part={part} many={many} onOrder={onOrder} />) : null}
             </ul>
           </section>
-          {buy.length ? <Buy rows={buy} onCopy={onCopy} onManage={onManageHardware} /> : null}
+          {!buy.length ? null : connected ? <div className="border-t border-line-soft"><TheirParts of="project" rows={buy} onCopy={onCopy} /></div> : <Buy rows={buy} onCopy={onCopy} onManage={onManageHardware} />}
+          <ListOffer rows={buy} />
           {onExport ? (
             <section aria-label="Files" className="flex items-center gap-3 border-t border-line-soft px-4 py-[13px]">
               <div className="flex min-w-0 flex-1 flex-col gap-px">
                 <h3 className={heading}>Files</h3>
-                <p className={soft}>{filesSaid(ways, (way) => plans.filter((plan) => plan.way === way).length > 1, prints.length > 0, built.some(assembles))}</p>
+                <p className={soft}>{filesSaid(ways, (way) => plans.filter((plan) => plan.way === way).length > 1, prints.length > 0, built.some(assembles), boards.length > 0)}</p>
               </div>
               <Button className={wide} onClick={onExport}>Export</Button>
             </section>

@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from nurb import Box, assembly, board_book, board_finding, circuit, color, guide, known_parts, needed, part_face, quotes, wiring_words
+from nurb import Box, Pos, Rot, assembly, board_arduino, board_book, board_finding, circuit, color, guide, known_parts, moving, needed, part_face, quotes, wiring_words
 from nurb.wiring_map import Map
 from nurb.electronics import back, chain, component, device, ground, known, need, pad, plug, runs, supply, true_shape, wire
 
@@ -135,6 +135,13 @@ def test_too_many_strong_ones_on_a_cable_are_said():
     assert all("pulls_too_hard" in one for one in found(together("pico", (*three, "lights"))))
 
 
+@pytest.fixture(autouse=True)
+def _with_what_drives(monkeypatch):
+    """What is still closed for people is held to the same."""
+    monkeypatch.setattr(moving, "OPEN", True)
+    monkeypatch.setattr(board_arduino, "OPEN", True)
+
+
 @pytest.mark.parametrize("name", sorted(known_parts.KNOWN))
 def test_each_part_is_whole(name):
     record = known(name).record
@@ -163,20 +170,32 @@ def test_its_true_shape_is_one_solid_as_big_as_its_face(name):
     assert max(abs(float(x) - size.X), abs(float(y) - size.Y), abs(float(z) - size.Z)) < 0.06
 
 
+def test_a_part_keeps_its_colors_where_a_design_puts_it():
+    """A screen stays black and its plugs white, also with something written on it, and not all of it the blue of its board."""
+    @assembly
+    def leaning():
+        shape = color.add_color(true_shape(known("screen")), "#f2f2ef", Pos(0, 5, 3.1) * Box(12, 2, 0.4))
+        return [device(known("screen"), Rot(-15, 0, 0) * Pos(0, 9, 30) * shape, called="screen"), device(known("air"), Pos(0, 0, 60) * true_shape(known("air")), called="air"), device(known("pump"), Pos(0, 0, 90) * Box(44, 23, 23), called="pump")]
+
+    seen = [{one for one, _ in color.placed_bodies(solid) or color.bodies(solid)} for solid in leaning()._nurb_scene.statics]
+    assert {"#1f49a5", "#0b0d10", "#f1efe8", "#f2f2ef"} <= seen[0] and len(seen[1]) > 1 and len(seen[2]) == 1
+
+
 def test_every_page_is_for_a_part_and_every_part_has_its_program():
     pages = guide.parts()
     code = {name: set(re.findall(r'save_code\(name="(\w+)"', body)) for name, (_, body) in pages.items()}
     assert {name for name in ON_CABLE if code[name] != {name}} == set()
     assert all((READY / one / f"{one}.py").is_file() for ones in code.values() for one in ones)
     said = {name for _, body in pages.values() for name in re.findall(r'known\("(\w+)"', body)}
-    assert said == set(known_parts.KNOWN)
-    assert len(guide.topic_text("electronics-parts")) < 5400 and all(len(body) < 2500 for _, body in pages.values())
+    assert said == set(known_parts.KNOWN) - set(known_parts.RADIO), "and those with Wi-Fi are on the page once anything may go online"
+    assert len(guide.topic_text("electronics-parts")) < 5500 and all(len(body) < 2500 for _, body in pages.values())
 
 
 def test_a_page_is_read_by_itself_or_with_others():
     text = guide.topic_text("electronics-parts/motion, air")
     assert 'known("motion")' in text and "holes of 3.3 at (-10.2, 10.2), (10.2, 10.2)" in text and "plug at" in text
     assert "Somebody moves" in text and "in a freezer" in text and "servo" not in text
+    assert guide.topic_text("electronics-parts/cable_to_sockets, charger") == guide.topic_text("electronics-parts/no_solder, power"), "each is on the page of what it belongs to"
     with pytest.raises(LookupError, match="no page for lamp"):
         guide.topic_text("electronics-parts/lamp")
 
@@ -345,7 +364,7 @@ def test_a_design_says_what_it_does_not_need_after_all():
 
 
 def test_every_part_to_buy_has_a_price_and_is_found_by_its_number():
-    assert set(known_parts.KNOWN) - set(known_parts.PRICES) == {"motor", "clue", "charger"}, "no fixed price, sold out, and from the house"
+    assert set(known_parts.KNOWN) - set(known_parts.PRICES) == {"motor", "clue", "charger", "uno", "nano"}, "no fixed price, sold out, from the house, and only for who has one"
     assert {number: known_parts.by_number()[number] for number in ("24474", "17261", "3894", "5189", "5190", "0193")} == {"24474": "beeper", "17261": "cable_to_sockets", "3894": "driver_cable", "5189": "clock", "5190": "co2", "0193": "soil"}
 
 
@@ -449,12 +468,18 @@ FEATHER = "adafruit_feather_rp2040"
 
 def test_every_board_a_program_goes_on_is_a_part_that_says_what_is_not_known():
     for kind, book in board_book.BOARDS.items():
-        if "why_not" in book or book["tried"]:
+        if "why_not" in book or book["tried"] or kind in known_parts.BY_HAND:
             continue
         record = known(kind).record
         assert circuit.clean({"devices": {"board": record}, "joins": [], "programs": {}})["devices"]["board"]["runs"] == kind
         assert "gives" not in record["pins"]["3V"] and "3V" in " ".join(record["unsure"]) and quotes.check({"devices": {"board": record}}) == [], kind
         assert {it["code"] for it in record["pins"].values() if "code" in it} == {f"board.{pin}" for pin in book["pins"]}
+
+
+def test_a_board_is_found_by_what_people_call_it():
+    for said in ("cheap yellow display", "CYD", "ESP32-2432S028R", "yellow ESP32 board 2.8 inch screen", "ESP32-2432S028"):
+        assert board_book.find(said)[0] == "sunton_esp32_2432S028", said
+    assert set(board_book.ALSO) <= set(board_book.BOARDS)
 
 
 def test_a_board_is_found_and_never_guessed():
@@ -466,17 +491,43 @@ def test_a_board_is_found_and_never_guessed():
     with pytest.raises(ValueError, match="how wide and how long"):
         known(FEATHER, size=23)
     with pytest.raises(ValueError, match="Ask the person for its width and length"):
-        true_shape(known(FEATHER))
+        true_shape(known("lolin_s2_mini"))
     size = true_shape(known(FEATHER, size=(22.9, 50.8))).bounding_box().size
     assert (round(size.X, 1), round(size.Y, 1), round(size.Z, 1)) == (22.9, 50.8, 4.8)
+
+
+def test_a_common_board_has_its_makers_shape():
+    """Read by scripts/shape_boards.py. nurb's own check of a face holds each one, so nothing lies on a name or over an edge."""
+    for kind in known_parts._shapes():
+        board = known(kind)
+        face = part_face.of(board.record)
+        assert [one for one in face.wrong if "hole" not in one] == [], kind
+        lines = [pin for piece in board.record["face"]["pieces"] if piece["piece"] == "pins" for pin in piece["pins"] if pin]
+        assert set(lines) <= set(board.record["pins"]) and ({"3V", "GND"} < set(lines) or not lines), kind
+    # What reaches over the edge belongs to the shape: a case has to leave room for this one's radio.
+    assert round(true_shape(known("espressif_esp32_devkitc_v4_wroom_32e")).bounding_box().size.Y, 1) == 54.3
+    size = true_shape(known(FEATHER)).bounding_box().size
+    # Its plug reaches over the edge, which a shape cut at the board's edge leaves out, and the battery's socket is the highest.
+    assert (round(size.X, 1), round(size.Y, 1), round(size.Z, 1)) == (50.8, 22.9, 7.1)
+    # Its maker says how big it is and where its holes are, and not how thick. So that is said and not asked.
+    yellow = known("sunton_esp32_2432S028")
+    size = true_shape(yellow).bounding_box().size
+    assert (round(size.X, 1), round(size.Y, 1)) == (86, 50) and any("no height" in one for one in yellow.record["unsure"])
+    page = guide.topic_text("electronics-parts/sunton_esp32_2432S028")
+    assert "holes of 3.2" in page and "no height" in page and "soldered them on" not in page
+    page = guide.topic_text(f"electronics-parts/{FEATHER}")
+    assert "ask nothing for a case" in page and "50.8 x 22.9" in page and "holes of 2.5" in page
+    assert "ask them one thing" in guide.topic_text("electronics-parts/lolin_s2_mini")
+    assert any("back" in one for one in known("adafruit_qtpy_rp2040").record["unsure"])
 
 
 def test_what_an_agent_reads_of_a_board():
     page = guide.topic_text("electronics-parts/feather rp2040, driver")
     assert f'known("{FEATHER}")' in page and "should work. nurb hasn't tried" in page and "Other boards with such a name" in page and "MOSFET Driver" in page
     assert "`D13`, a light on the board" in page and len(page) < 9000
-    assert "needs CircuitPython first" in guide.topic_text("electronics-parts/lolin_s2_mini")
-    assert "No program goes on it yet" in guide.topic_text("electronics-parts/adafruit_feather_esp32_v2")
+    assert "holds its BOOT button" in guide.topic_text("electronics-parts/lolin_s2_mini")
+    assert "pull its cable out" in guide.topic_text("electronics-parts/adafruit_feather_esp32_v2")
+    assert "can't put a program on it" in guide.topic_text("electronics-parts/microbit_v2")
     assert "no analogio" not in guide.topic_text("electronics-parts/seeeduino_xiao") and "watchdog" in guide.topic_text("electronics-parts/seeeduino_xiao")
     with pytest.raises(LookupError):
         guide.topic_text("electronics-parts/hamster")
@@ -496,3 +547,29 @@ def test_a_chain_goes_from_any_board_that_has_the_two_pins():
     said = circuit.told(circuit.clean(desk()._nurb_scene.circuit))
     assert [f["rule"] for f in said["findings"] if f["severity"] == "fail"] == []
     assert said["programs"][0]["signals"] == {"sda": "board.SDA", "scl": "board.SCL"} and said["check_first"].startswith("The Adafruit Feather RP2040 should work.")
+
+
+def test_a_breadboard_takes_the_pico_and_leaves_two_holes_for_each_pin():
+    """For somebody who asked for one. The names are those on the breadboard: a column's letter and a row's number."""
+    from nurb import wiring_words
+
+    @assembly  # noqa: F405
+    def trial():
+        pico, bread, air, screen, servo = (device(known(kind), Box(20, 5, 20), called=kind) for kind in ("pico", "breadboard", "air", "screen", "servo"))  # noqa: F405
+        lead = device(known("servo_cable"), called="lead")
+        chain(pico, bread, air, screen)
+        plug(lead, servo, {"black plug": "brown", "red plug": "red", "white plug": "orange"})
+        for color, pin, signal in (("red", "VSYS", None), ("black", "GND", None), ("white", "GP16", "servo")):
+            wire((lead, color), (bread, f"{pin} row"), color, signal=signal)
+        return [pico, bread, air, screen, servo]
+
+    record = circuit.clean(json.loads(json.dumps(trial()._nurb_scene.circuit)))
+    assert {f["rule"] for f in circuit.check(record, solders=False)["findings"]} <= {"peak", "no_power"}
+    from nurb.wiring_map import Map
+
+    laid = Map(record)
+    said = [wiring_words.title(laid, n) for n in range(1, len(record["joins"]) + 1)]
+    assert said[0] == "Push the Pico onto the breadboard." and said[1] == "Red wire of the cable with four pins: into the hole marked i5."
+    # By the drawing in its data sheet, from above and its port up: pin 5 is GP3, so 6 and 7 are GP4 and GP5 on the left, and 21 is GP16, the last on the right.
+    holes = [line.rsplit(" ", 1)[1].rstrip(".") for line in said if "hole marked" in line]
+    assert holes[2:4] == ["a6", "a7"] and holes[-1] == "i20" and len(set(holes)) == 7, holes

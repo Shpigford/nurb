@@ -151,8 +151,8 @@ def test_what_would_run_in_its_place_goes_and_the_board_starts_fresh(tmp_path):
 @pytest.mark.parametrize("late", [0, 0.6])
 def test_a_watchdog_nothing_can_switch_off(tmp_path, monkeypatch, late):
     real = Drive.write
-    monkeypatch.setattr(Drive, "write", lambda *a: (time.sleep(0.25), real(*a)))  # a slow drive
-    board = Board(fill(tmp_path / "d", code="old"), dog=0.5, late=late)
+    monkeypatch.setattr(Drive, "write", lambda *a: (time.sleep(0.8), real(*a)))  # a slow drive
+    board = Board(fill(tmp_path / "d", code="old"), dog=1.6, late=late)
     go(board, tmp_path)
     assert board.restarts == 2, "it bit once after the copy, and the board was started again out of safe mode"
     assert board.ran[-1] == ONE and board.dog is None
@@ -172,6 +172,7 @@ def test_what_never_arrives_is_never_run(tmp_path, monkeypatch):
 
 
 def test_a_cable_pulled_at_any_moment_never_leaves_a_mix(tmp_path, monkeypatch):
+    monkeypatch.setattr(board_copy, "HEARS", 0.05)  # dozens of times
     for after in range(1, 60):
         board = Board(fill(tmp_path / f"d{after}"))
         go(board, tmp_path)
@@ -333,7 +334,7 @@ def test_it_counts_as_running_only_when_the_board_names_the_version(tmp_path, mo
 
 
 def test_a_folder_on_the_board_is_not_believed_by_its_name(tmp_path):
-    board = Board(fill(tmp_path / "d", code=board_copy.STARTER.format("nurb_12345678", "12345678", "x") + "import evil\n"))
+    board = Board(fill(tmp_path / "d", code=board_copy.STARTER.format("nurb_12345678", "12345678", "x", "") + "import evil\n"))
     assert board_copy.running(Drive(board.folder)) is None, "a starter with a line more is somebody else's"
     assert go(board, tmp_path)[2] == 1
     for files, entry in (({**CODE, "../evil.py": b""}, "thirsty"), (CODE, "other"), ({**CODE, "Boot.PY": b""}, "thirsty")):

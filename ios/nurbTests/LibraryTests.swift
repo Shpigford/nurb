@@ -126,6 +126,8 @@ private actor Counter {
     #expect(Alerts.Destination(["kind": "print_finished", "ref": "a"]) == .library)
     #expect(Alerts.Destination(["kind": "print_stopped", "ref": "b"]) == .library)
     #expect(Alerts.Destination(["ref": "c"]) == .part("c"))
-    let thing = String(repeating: "a", count: 32)
-    #expect(Alerts.Destination(["kind": "thing_quiet", "thing": thing, "at": 1]) == .thing(thing))
+    #if THINGS
+        let thing = String(repeating: "a", count: 32)
+        #expect(Alerts.Destination(["kind": "thing_quiet", "thing": thing, "at": 1]) == .thing(thing))
+    #endif
 }

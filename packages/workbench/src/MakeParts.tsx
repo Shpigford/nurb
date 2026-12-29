@@ -1,8 +1,10 @@
 import clsx from "clsx"
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react"
+import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react"
 import { HardwareList, Icon, type HardwareItem, type Params } from "@nurb/ui"
 import type { Making, Part } from "./api"
 import { MadeSections } from "./Making"
+import { isConnected, ListOffer, OnHandContext, TheirParts } from "./onHand"
+import { shopping } from "./shopping"
 import type { useSizes } from "./sizes"
 import ToolPicture from "./ToolPicture"
 
@@ -336,7 +338,7 @@ function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) =
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(wait.current), [])
   const copy = async () => {
-    const text = rows.map((one) => (one.count ? `${one.count} × ${one.name}` : one.name)).join("\n")
+    const text = rows.map((one) => `${one.count ? `${one.count} × ` : ""}${one.name}${one.have ? " (you have this)" : ""}`).join("\n")
     try {
       await (onCopy ? onCopy(text) : navigator.clipboard.writeText(text))
       setCopied("yes")
@@ -362,7 +364,7 @@ function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) =
         {seen.map((one) => (
           <li key={one.name} className="flex min-h-[26px] items-start gap-3 py-1 text-[13px] leading-[18px]">
             <span className="min-w-0 flex-1 wrap-break-word text-ink-soft">{one.name}</span>
-            {one.count ? <span className="shrink-0 font-medium text-ink">×{one.count}</span> : null}
+            {one.have ? <span className="shrink-0 text-muted">You have this</span> : one.count ? <span className="shrink-0 font-medium text-ink">×{one.count}</span> : null}
           </li>
         ))}
       </ul>
@@ -378,19 +380,23 @@ function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) =
 }
 
 /** Everything the job takes besides what is on the stage: to buy, what nobody said how to make, and hardware. */
-export function AlsoNeeded({ making, onCopy, hardware, savedHardware, onManageHardware, about }: Pick<MakeProps, "about" | "making" | "onCopy" | "hardware" | "savedHardware" | "onManageHardware">) {
+export function AlsoNeeded({ part, making, onCopy, hardware, savedHardware, onManageHardware, about }: Pick<MakeProps, "part" | "about" | "making" | "onCopy" | "hardware" | "savedHardware" | "onManageHardware">) {
   const buy = making.rows.filter((one) => one.how === "bought")
+  const connected = isConnected(useContext(OnHandContext)?.list)
+  const all = shopping([part], savedHardware)
   return (
     <>
-      {buy.length ? <Buy rows={buy} onCopy={onCopy} /> : null}
+      {connected && all.length ? <TheirParts of={`${part.id} make`} rows={all} onCopy={onCopy} /> : null}
+      {buy.length && !connected ? <Buy rows={buy} onCopy={onCopy} /> : null}
       {making.check ? <p className={clsx(section, "text-[13px] leading-[18px] text-ink")}>{making.check}</p> : null}
       <MadeSections making={making} ways={["loose"]} />
-      {hardware.length ? (
+      {hardware.length && !connected ? (
         <section aria-label="Hardware" className="shrink-0 border-b border-line-soft pt-[13px] pb-2.5 last:border-b-0">
           <h2 className={clsx(heading, "px-4 pb-[5px]")}>Hardware</h2>
           <HardwareList plain items={hardware} saved={savedHardware} onManage={onManageHardware} />
         </section>
       ) : null}
+      <ListOffer rows={all} className="pt-3" />
       {about}
     </>
   )

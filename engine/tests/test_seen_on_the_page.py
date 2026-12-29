@@ -53,4 +53,7 @@ def test_every_other_color_and_every_other_picture_stays():
     for color in ("F0421F", "1D3A8A", "0E6A3E", "8B1A22"):
         shot = raster.Shot([block(color)])
         assert (raster.frame(shot, None, 160, 120, page=raster.PAGE[True]) == raster.frame(shot, None, 160, 120)).all()
-    assert (raster.frame(raster.Shot([block("16191D")]), None, 160, 120, shadow=None)[..., :3].max() < 60), "without a page nothing is lifted"
+    black = raster.frame(raster.Shot([block("16191D")]), None, 160, 120, shadow=None)
+    seen = black[black[..., 3] > 200][:, :3].max(axis=1)
+    edge = 0x1D + (255 - 0x1D) * raster.EDGE_LIFT
+    assert (seen < 60).mean() > 0.8 and seen.max() <= edge, "without a page only its edges are lighter"

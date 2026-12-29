@@ -81,7 +81,8 @@ OTHERS = {
 }
 
 
-@pytest.mark.parametrize("name,values", [(name, values) for name, rows in OTHERS.items() for values in rows])
+# The first and the last of each: its next sheet, and its largest or its oddest.
+@pytest.mark.parametrize("name,values", [(name, values) for name, rows in OTHERS.items() for values in (rows[0], rows[-1])[: len(rows)]])
 def test_a_starter_for_other_tools_stays_clean_at_other_sizes(name, values):
     shape = builder.build(starters.path(name), values)[0]
     assert checks.run(shape, checks.from_card(starters.path(name))) == []

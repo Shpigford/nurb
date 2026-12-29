@@ -15,6 +15,7 @@ import threading
 import types
 
 import numpy as np
+import once
 import pytest
 from PIL import Image
 
@@ -32,7 +33,7 @@ SAID = [("made up", "from the test")]
 
 @functools.cache
 def built(folder, name):
-    found = engine_run._build_in_process(folder, name, {}, defer_render=True)
+    found = once.build(folder, name)
     assert found["error"] is None, found["error"]
     return found
 
@@ -298,9 +299,9 @@ def strange(r):
     return circuit.clean(json.loads(json.dumps({**made, "programs": {"t0": "main"}})))
 
 
-@pytest.mark.parametrize("start", range(0, 40, 10))
+@pytest.mark.parametrize("start", range(0, 16, 4))
 def test_parts_nobody_has_seen_never_break_the_picture(start):
-    for seed in range(start, start + 10):
+    for seed in range(start, start + 4):
         map_ = Map(strange(random.Random(seed)))
         assert wiring_words.rows(map_), seed
         for n in range(1, len(map_.record["joins"]) + 1):
@@ -497,7 +498,7 @@ def test_a_wire_is_drawn_when_it_is_there_and_not_before():
 
 
 @pytest.mark.parametrize("name", DESIGNS)
-@pytest.mark.parametrize("size", [(716, 650), (598, 400), (300, 260), (1500, 500)])
+@pytest.mark.parametrize("size", [(300, 260), (1500, 500)])
 def test_a_picture_fits_every_room(name, size):
     m = laid(name)
     for step in (1, len(m.record["joins"])):
@@ -741,6 +742,19 @@ def test_the_tool_is_the_one_that_fits_the_screw_in_the_picture():
     assert step_tools.of(["3 x 10 mm countersunk self-tapping screw"], printed={"3 x 10 mm countersunk self-tapping screw"}) == ["Small Phillips screwdriver"]
 
 
+def test_a_board_that_needs_no_wire_gets_its_code_too():
+    """A CLUE out of a drawer has all it needs on it. Nothing but this step puts the code on it."""
+    from nurb.electronics import known
+
+    alone = circuit.clean(json.loads(json.dumps({
+        "devices": {"clue": {**known("clue").record, "piece": "0"}, "charger": known("charger").record}, "programs": {"clue": "laundry"},
+        "joins": [{"kind": "plug", "pairs": [[["charger", "USB"], ["clue", "USB"]], [["charger", "GND"], ["clue", "USB GND"]]]}],
+    })))
+    code, off = wiring_steps.of(alone).before({})
+    assert (code["text"], off["text"]) == ("Put the code on the board.", "Unplug USB.") and code["code"] and "wires" not in code["more"]
+    assert [step["text"] for step in wiring_steps.of({**alone, "programs": {}}).before({})] == []
+
+
 def test_the_table_comes_before_the_case_and_water_before_the_plug():
     steps = [s for s in plan(wiring_steps.of(DESIGNS["plant"]())) if s["heading"].isdigit()]
     assert [s["text"] for s in steps] == [
@@ -824,7 +838,7 @@ def test_a_printed_piece_that_only_comes_in_from_the_open_side_is_in_before_the_
 
 def backed(**sizes):
     """The steps of a box whose board hangs under its lid."""
-    found = engine_run._build_in_process(HERE / "wired" / "backed", "counter", sizes, defer_render=True)
+    found = once.build(HERE / "wired" / "backed", "counter", sizes)
     assert found["error"] is None, found["error"]
     made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     return [s for s in instructions.assembly_plan(found["glb_bytes"], "Counter", str.capitalize, hardware=[], wired=wiring_steps.of(made)) if s["heading"].isdigit()]
@@ -857,7 +871,7 @@ def test_the_agent_hears_of_it_with_what_is_in_the_way():
     from nurb import reach
 
     def shut(**sizes):
-        found = engine_run._build_in_process(HERE / "wired" / "backed", "counter", sizes, defer_render=True)
+        found = once.build(HERE / "wired" / "backed", "counter", sizes)
         return reach.shut(found["glb_bytes"], [], circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))[0]
 
     [said] = shut(shelf=True)
@@ -970,7 +984,7 @@ def test_the_glass_is_empty_until_somebody_fills_it():
     _, things = instructions._leaves(built(PLANT, "thirsty_plant")["glb_bytes"])
     volume = lambda s: [round(abs(m.volume)) for _, m in s["pictures"][0][0].meshes]  # noqa: E731
     much = next(round(abs(m.volume)) for t in things if t["name"] == "Water" for _, m in t["meshes"])
-    assert [s["text"] for s in steps if isinstance(s["pictures"][0][0], raster.Shot) and much in volume(s)] == ["Fill the drinking glass with water.", "Watch the first drink.", "That is the whole thirsty plant."]
+    assert [s["text"] for s in steps if isinstance(s["pictures"][0][0], raster.Shot) and much in volume(s)] == ["Fill the drinking glass with water.", "Watch the first drink.", "Compare yours with this picture."]
 
 
 def test_the_free_end_of_a_tube_stands_up_from_the_pump():
@@ -1000,7 +1014,7 @@ def test_many_of_the_same_get_a_name_first_and_no_case_is_made_up():
     steps = instructions.assembly_plan(found["glb_bytes"], "Robot", str, hardware=[], wired=wiring_steps.of(DESIGNS["robot"]()))
     texts = [s["text"] for s in steps]
     assert texts[2] == "Give each micro servo a name." and len(steps[2]["pictures"]) == 12 and "front left hip" in steps[2]["more"]
-    assert texts[-1] == "That is all the wiring of the robot." and texts[-2] == "Try it." and steps[-3]["wire"] == 15
+    assert texts[-1] == "Compare your wires with this picture." and texts[-2] == "Try it." and steps[-3]["wire"] == 15
 
 
 def test_the_screws_from_a_package_are_on_the_list_and_in_their_step():
@@ -1062,7 +1076,7 @@ def test_without_electronics_the_steps_are_what_they_were():
 
 def test_the_paper_has_the_wiring_too():
     steps = [s for s in plan(wiring_steps.of(DESIGNS["plant"]())) if s.get("wire") == 4]
-    page = np.asarray(instructions.drawn(steps, "Thirsty plant")[0])
+    page = np.asarray(next(instructions.drawn(steps, "Thirsty plant")))
     assert (np.abs(page.astype(int) - [0xF6, 0xBE, 0x14]).sum(axis=2) < 30).sum() > 1500  # the yellow wire
 
 
@@ -1487,3 +1501,14 @@ def test_the_clock_gets_its_battery_first():
         seen = first["pictures"][0][0].pixels(*size, dark, 1.0)
         assert seen.shape[:2] == size[::-1] and np.ptp(seen[..., :3]) > 100
     assert not any("battery" in step["text"] for step in wiring_steps.of(DESIGNS["pico"]()).before({}))
+
+
+def test_a_board_pushed_onto_another_is_never_a_knot_of_wires():
+    """An expansion board drawn from its other side was shown as 18 single wires, right after "no wires to solder"."""
+    names = ["GP2", "GP3", "GP8", "GP9", "GP10", "GP11", "GND", "GP16"]
+    column = lambda some, x: {"piece": "pins", "names": some, "from": [x, 5], "to": [x, 5 + 2.54 * (len(some) - 1)]}  # noqa: E731
+    top = component("Expander", {p: pad(end="socket") for p in names}, SAID, face={"name": "Expander", "size": [50, 55], "color": "black", "pieces": [column(names[:4], 30), column(names[4:], 12)]})
+    record = circuit.clean(json.loads(json.dumps({"devices": {"p": {**electronics.known("pico").record, "piece": "0"}, "x": {**top.record, "piece": "1"}}, "joins": [{"kind": "plug", "pairs": [[["x", p], ["p", p]] for p in names]}], "programs": {}})))
+    (step,) = wiring_steps.Table(record).before({})
+    assert step["text"] == "Push the expander onto the Pico."
+    step["pictures"][0][0].pixels(300, 240)

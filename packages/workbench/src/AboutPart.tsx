@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react"
 import clsx from "clsx"
-import { Icon } from "@nurb/ui"
+import { Icon, useUnit } from "@nurb/ui"
 import type { BendingReport, Part, Project } from "./api"
 import Bending, { bendingSaid } from "./Bending"
 import ChannelList, { channelSize } from "./ChannelList"
@@ -61,21 +61,29 @@ export default function AboutPart({ part, project, bending, open, onOpen, onShow
   onAsk?: (text: string) => void
   onError: (error: unknown) => void
 }) {
+  const unit = useUnit()
   const { snaps = [], springs = [], pegboard = [], channel = [], polish } = part.build?.stats ?? {}
   const fits = part.archived ? [] : fitGaps(project, part)
   const { asked = 0, kept = 0 } = (polish ?? {}) as { asked?: number; kept?: number }
   const sharp = asked - kept
   const across = (what: "snap" | "spring") => !!part.build?.findings.some((f) => f.rule === `${what}_layers`)
   const fact = (id: AboutRow) => ({ open: open === id, onOpen: (on: boolean) => onOpen(on ? id : null) })
-  if (!fits.length && !snaps.length && !springs.length && !pegboard.length && !channel.length && !bending && sharp <= 0) return null
+  const { origin } = part
+  if (!origin && !fits.length && !snaps.length && !springs.length && !pegboard.length && !channel.length && !bending && sharp <= 0) return null
   return (
     <section aria-label="About this part" className="shrink-0 border-b border-line-soft pt-3.5 pb-2 last:border-b-0">
       <h2 className="text-label px-4 pb-1 font-semibold text-ink">About this part</h2>
+      {origin ? (
+        <div className={row}>
+          <span className={`${name} min-w-0 flex-1 truncate`}>{cameFrom(origin)}</span>
+          {origin.license ? <span className="text-label shrink-0 font-normal text-muted">{origin.license.replace(/^CC-(BY.*)-(?=\d)/, "CC $1 ")}</span> : null}
+        </div>
+      ) : null}
       {pegboard.length ? <Fact label="Pegboard" said={placesUsed(pegboard)} {...fact("pegboard")}><PegboardList boards={pegboard} /></Fact> : null}
-      {channel.length ? <Fact label="Cable channel" said={channelSize(channel)} {...fact("channel")}><ChannelList channels={channel} /></Fact> : null}
+      {channel.length ? <Fact label="Cable channel" said={channelSize(channel, unit)} {...fact("channel")}><ChannelList channels={channel} /></Fact> : null}
       {snaps.length ? <Fact label="Snaps" {...bend(snaps, across("snap"))} {...fact("snaps")}>{across("snap") ? <Across what="snap" /> : null}<SnapList snaps={snaps} /></Fact> : null}
       {springs.length ? <Fact label="Springs" {...bend(springs, across("spring"))} {...fact("springs")}>{across("spring") ? <Across what="spring" /> : null}<SpringList springs={springs} /></Fact> : null}
-      {bending ? <Fact label="Bending" said={bendingSaid(bending)} {...fact("bending")}><Bending report={bending} onAsk={part.archived ? undefined : onAsk} /></Fact> : null}
+      {bending ? <Fact label="Bending" said={bendingSaid(bending, unit)} {...fact("bending")}><Bending report={bending} onAsk={part.archived ? undefined : onAsk} /></Fact> : null}
       {fits.length ? <Fact label="Fit gaps" said={String(fits.length)} {...fact("fits")}><FitMeasurements projectId={project.id} fits={fits} onError={onError} /></Fact> : null}
       {sharp > 0 ? (
         <div className={row}>
@@ -85,6 +93,11 @@ export default function AboutPart({ part, project, bending, open, onOpen, onShow
       ) : null}
     </section>
   )
+}
+
+/** "From Tom’s Shelf", or what can be said without a name. */
+export function cameFrom({ name, title }: NonNullable<Part["origin"]>): string {
+  return name ? `From ${name}’s ${title || "project"}` : "From a shared link"
 }
 
 /** In Design, while those edges are marked: why they are sharp. */

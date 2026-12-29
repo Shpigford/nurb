@@ -10,7 +10,7 @@ import pathlib
 import re
 import tomllib
 
-from . import circuit, db, fit_tests, materialize, programs
+from . import board_arduino, circuit, db, fit_tests, materialize, programs, sketches
 from .platform_support import check_case_collisions, portable_component, relative_file
 
 
@@ -68,12 +68,14 @@ def _programs(root, sources):
     if home.is_symlink() or not home.is_dir() or any(_reads_code(source) for source in sources):
         return {}, []
     found, ours = {}, []
-    for path in sorted(home.glob("*.py")):
+    for path in [*sorted(home.glob("*.py")), *(sorted(home.glob("*.ino")) if board_arduino.OPEN else ())]:
         if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o111 and os.name != "nt":
             continue
         try:
             source = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
+            continue
+        if path.suffix == ".ino" and (not sketches.is_one(source) or any(one.stem == path.stem for one in found)):
             continue
         if source.startswith(programs.WIRING_MARK):
             ours.append(path)
@@ -81,6 +83,7 @@ def _programs(root, sources):
             return {}, []
         elif programs.name_problem(path.stem) is None and portable_component(path.stem) and len(source) <= programs.LIMIT:
             found[path] = source
+    ours += [path for path in home.glob("wiring*.h") if board_arduino.OPEN and not path.is_symlink() and path.is_file() and path.read_bytes().startswith(sketches.WIRING_MARK.encode())]
     return found, ours
 
 
@@ -204,17 +207,25 @@ def _read_into(conn, project_id, root, parts_dir):
 
 
 def _wiring(conn, project_id, code):
-    """{name: source} of what the programs import as wiring, from the wires as last built. Two boards wired
+    """{file: text} of what the programs take their pins from, from the wires as last built. Two boards wired
     differently each need their own, so those say in their name which board they are for."""
-    boards = [(told["part"], row["device"], row["signals"]) for told in circuit.of_project(conn, project_id) for row in told["programs"] if row["code"] in code]
-    if boards and all(signals == boards[0][2] for _, _, signals in boards):
-        return {programs.WIRING: programs.wiring_py(boards[0][2])}
     out = {}
-    for part, board, signals in boards:
+    for arduino in (False, True):
+        out |= _wiring_of(conn, project_id, {name: source for name, source in code.items() if sketches.is_one(source) == arduino})
+    return out
+
+
+def _wiring_of(conn, project_id, code):
+    boards = [(told["part"], row["device"], programs.wiring_file(row["signals"], code[row["code"]])) for told in circuit.of_project(conn, project_id) for row in told["programs"] if row["code"] in code]
+    if boards and all(its == boards[0][2] for _, _, its in boards):
+        return dict([boards[0][2]])
+    out = {}
+    for part, board, (called, text) in boards:
+        ends = called.rpartition(".")[2]
         name = f"{programs.WIRING}_{board}"
         # Two designs can both call their board "clue".
-        out[name if name not in {*out, *code} else f"{programs.WIRING}_{part}_{board}"] = programs.wiring_py(signals)
-    return {name: source for name, source in out.items() if name not in code}
+        out[f"{name if f'{name}.{ends}' not in out and name not in code else f'{programs.WIRING}_{part}_{board}'}.{ends}"] = text
+    return {name: text for name, text in out.items() if name.rpartition(".")[0] not in code}
 
 
 def checkout(conn, project_id, directory):
@@ -226,16 +237,17 @@ def checkout(conn, project_id, directory):
     parts.mkdir(parents=True, exist_ok=True)
 
     code = {row["name"]: row["source"] for row in db.programs_of(conn, project_id) if row["source"] is not None}
-    if code:
-        code |= _wiring(conn, project_id, code)
-    materialize.write_project_files(conn, project_id, root, [f"{programs.FOLDER}/{name}.py" for name in code])
-    for name, source in code.items():
+    texts = {programs.file_name(name, source): source for name, source in code.items()}
+    texts |= _wiring(conn, project_id, code) if code else {}
+    materialize.write_project_files(conn, project_id, root, [f"{programs.FOLDER}/{file}" for file in texts])
+    for file, source in texts.items():
+        name = file.rpartition(".")[0]
         if not programs.NAME.match(name) or not portable_component(name):
             raise ValueError(f"not a program's name: {name!r}")
-        target = root / programs.FOLDER / f"{name}.py"
+        target = root / programs.FOLDER / file
         target.parent.mkdir(exist_ok=True)
         if target.exists():
-            raise ValueError(f"this project has a program called {name} and a file code/{name}.py, so one of them would be lost")
+            raise ValueError(f"this project has a program called {name} and a file code/{file}, so one of them would be lost")
         target.write_text(source, encoding="utf-8", newline="\n")
 
     attachments = db.attachments_of(conn, project_id)

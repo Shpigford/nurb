@@ -31,8 +31,9 @@ PHONE = [
 ]
 PANELS = {
     "iphone": (root / "ios/AppStore/iphone", 1320, 2868, 1126, PHONE + [
-        ("4-alert", "Put your<br>phone away.", "Your computer keeps working, and your phone tells you when it's ready.", 165, (42, 2262, 1236, 198)),
-        ("5-library", *LIBRARY, 0),
+        ("4-build", "Build it,<br>step by step.", "With large pictures that are saved on your phone, so it works without a signal.", 195),
+        ("5-alert", "Put your<br>phone away.", "Your computer keeps working, and your phone tells you when it's ready.", 165, (42, 2262, 1236, 198)),
+        ("6-library", *LIBRARY, 0),
     ]),
     "ipad": (root / "ios/AppStore/ipad", 2752, 2064, 2412, [
         ("1-make", "Make a part<br>from your iPad.", MAKE, 0),

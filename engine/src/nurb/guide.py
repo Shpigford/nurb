@@ -20,6 +20,8 @@ DOCTRINE = pathlib.Path(__file__).with_name("doctrine.md")
 TOPICS = pathlib.Path(__file__).with_name("topics")
 # One bought part to a page, read by the name known() has for it: "electronics-parts/air", or several at once with commas.
 PARTS = "electronics-parts"
+# One of CircuitPython's drivers to a page, or the ones that some words can mean: "electronics-drivers/bme280".
+DRIVERS = "electronics-drivers"
 
 # Cards describe work this contract has no tool for, so they would read as instructions
 # the model cannot follow. Assemblies stay: they are written with write_part_source.
@@ -37,7 +39,8 @@ PREAMBLE = (
 # The one way a new thing starts without a sketch. Said only while nurb does electronics.
 ELECTRONICS_FIRST = (
     "A new thing with a board, a motor, a sensor or lights in it starts another way: no sketch and no question first, but "
-    "read_guide(topic=\"electronics-start\"), then show_things_needed, which puts on the stage what it takes, and then your answer."
+    "read_guide(topic=\"electronics-start\"), then show_things_needed, which puts on the stage what it takes, and then your answer. "
+    "A board, sensor or motor they only name or show in a photo starts with read_guide(topic=\"electronics-new\")."
 )
 
 # Every line was measured against build123d 0.15.0, which is what nurb pins. A part
@@ -118,11 +121,25 @@ def _split_sections(text):
     return sections
 
 
+def _now(text):
+    """A page as nurb is today. A line that begins with [open] counts once boards may go online, and one with [closed] until then."""
+    from . import going_online
+
+    mine, other = ("[open]", "[closed]") if going_online.OPEN else ("[closed]", "[open]")
+    return "".join(line.removeprefix(mine) for line in text.splitlines(keepends=True) if not line.startswith(other))
+
+
 def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
+    from . import board_arduino, going_online, own_board
+
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
-        head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
+        if path.stem == "electronics-online" and not going_online.OPEN:
+            continue  # what nurb refuses isn't taught
+        if path.stem == "electronics-arduino" and not board_arduino.OPEN or path.stem == "own-board" and not own_board.OPEN:
+            continue
+        head, _, body = _now(path.read_text(encoding="utf-8")).partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (fields, body.strip())
     return found
@@ -188,23 +205,33 @@ def index():
 
 def parts():
     """{name: (what it is for, its page)} for every bought part nurb knows, in the order an agent chooses in."""
+    from . import board_arduino, moving
+
     found = {}
     for path in (TOPICS / "parts").glob("*.md"):
-        head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
+        if path.stem in moving.PARTS and not moving.OPEN or path.stem in board_arduino.PARTS and not board_arduino.OPEN:
+            continue
+        head, _, body = _now(path.read_text(encoding="utf-8")).partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (int(fields["place"]), fields["covers"], body.strip())
     return {name: (covers, body) for name, (_, covers, body) in sorted(found.items(), key=lambda one: one[1][0])}
 
 
 def _parts_text(names):
-    from . import known_parts
+    from . import known_parts, learned
 
     known = parts()
-    wanted = list(dict.fromkeys(name.strip() for name in names.split(",") if name.strip()))
+    # A cable or a charger is on the page of what it belongs to.
+    on = lambda name: next((page for page, (_, body) in known.items() if f'known("{name}"' in body), name) if name in known_parts.KNOWN and name not in known else name  # noqa: E731
+    wanted = list(dict.fromkeys(on(name.strip()) for name in names.split(",") if name.strip()))
     # Every board of the book has a page too, by its id or by what somebody calls it.
     boards = {name: page for name in wanted if name not in known and (page := known_parts.board_page(name))}
+    # And what somebody looked up for this person comes first.
+    for name in wanted:
+        if name not in known and (mine := learned.find(name)):
+            boards[name] = "\n\n".join(map(learned.page, mine[:2]))
     if not wanted or (lost := [name for name in wanted if name not in known and name not in boards]):
-        raise LookupError(f"There is no page for {', '.join(lost) if wanted else 'that'}. The parts are: {', '.join(known)}.")
+        raise LookupError(f"There is no page for {', '.join(lost) if wanted else 'that'}. The parts are: {', '.join(known)}. For one the person has, look it up: read_guide(topic=\"electronics-new\").")
     pages = []
     for name in wanted:
         if name in boards:
@@ -216,15 +243,35 @@ def _parts_text(names):
     return "\n\n".join([f"# nurb {__version__} guide: {PARTS}", *pages])
 
 
+# Said with the first answer once these boards are open: what they can't do decides whether the wish fits.
+ARDUINO = (
+    "### They have an Arduino Uno or a Nano\n\nRead `read_guide(topic=\"electronics-arduino\")` before you answer: it starts with what these can't do. When the wish needs one of those things, say so in one sentence and name what would do it. "
+    "Never design something smaller without a word. To buy, take a Pico."
+)
+
+
 def topic_text(slug):
     """One topic, with the signatures of the helpers it documents."""
-    from . import api
+    from . import api, board_arduino
 
     if slug.startswith(f"{PARTS}/"):
         return _parts_text(slug.partition("/")[2])
+    if slug.startswith(f"{DRIVERS}/"):
+        from . import board_drivers, board_finding, db
+
+        try:
+            return f"# nurb {__version__} guide: {DRIVERS}\n\n{board_drivers.page(slug.partition('/')[2], db.home() / 'board-files')}"
+        except board_finding.Trouble as wrong:
+            raise LookupError(wrong.plain) from None
     functions, _, body = topics()[slug]
     if slug == PARTS:
         body = body.replace("PAGES", "\n".join(f"- `{name}`: {covers}" for name, (covers, _) in parts().items()))
+        from . import learned
+
+        if mine := learned.index():
+            body += f"\n\n**Looked up for this person before,** each with its page here too:\n\n{mine}"
+    if slug == "electronics-start" and board_arduino.OPEN:
+        body += f"\n\n{ARDUINO}"
     if slug == "grip-lids":
         from . import starters
 

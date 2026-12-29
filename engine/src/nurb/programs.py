@@ -28,6 +28,7 @@ NETWORK = {"wifi", "socketpool", "adafruit_requests", "adafruit_minimqtt", "adaf
 SECRET = re.compile(r"passw(or)?d|passphrase|(?<![a-z])(psk|pwd)(?![a-z])|secret|(api|aio)_?key|(auth|access)_?token", re.I)
 NO_WIFI = "nurb can't do Wi-Fi yet, so a program can't have a password or use a network"
 TAKEN = sys.stdlib_module_names | {
+    "nurb_list", "nurb_private",  # nurb puts these beside a program
     "adafruit_bus_device", "adafruit_pixelbuf", "aesio", "alarm", "analogbufio", "analogio", "atexit", "audiobusio", "audiocore",
     "audiofilters", "audioio", "audiomixer", "audiomp3", "audiopwmio", "binascii", "bitbangio", "bitmapfilter", "bitmaptools",
     "bitops", "board", "boot", "busdisplay", "busio", "camera", "canio", "code", "countio", "cyw43", "digitalio", "displayio",
@@ -45,8 +46,8 @@ SMALLER = {
     "__future__", "array", "atexit", "binascii", "builtins", "codeop", "collections", "errno", "gc", "getpass", "hashlib", "hmac", "io",
     "ipaddress", "json", "locale", "math", "os", "platform", "random", "re", "select", "ssl", "struct", "sys", "time", "traceback", "warnings", "zlib",
 }
-# What a program can import besides the project's own. nurb puts no libraries on a board.
-BUILT_IN = (TAKEN - sys.stdlib_module_names | SMALLER | {"_bleio", "audiodelays", "audiofreeverb", "audiospeed", "spitarget"}) - {"boot", "code", "lib", "machine", "main", "safemode", "settings"}
+# What a program can import besides the project's own and CircuitPython's drivers (board_drivers.py).
+BUILT_IN = (TAKEN - sys.stdlib_module_names | SMALLER | {"_bleio", "audiodelays", "audiofreeverb", "audiospeed", "spitarget"}) - {"boot", "code", "lib", "nurb_list", "nurb_private", "machine", "main", "safemode", "settings"}
 
 
 def name_problem(name):
@@ -59,6 +60,26 @@ def name_problem(name):
         return f"{name} is a word of Python itself, so no other program could import it. Call it {name}_program, or by what it does, like watering"
     if name in TAKEN:
         return f"{name} is a name the board uses itself. Call it {name}_program, or by what it does, like watering"
+    return None
+
+
+def file_name(name, source):
+    """What a program is called as a file."""
+    from . import sketches
+
+    return f"{name}.ino" if sketches.is_one(source) else f"{name}.py"
+
+
+def broken(source):
+    """Why this text can't be a program in either language, or None."""
+    from . import sketches
+
+    if sketches.is_one(source):
+        return sketches.problem(source)
+    try:
+        parse(source)
+    except ValueError as exc:
+        return str(exc)
     return None
 
 
@@ -122,7 +143,7 @@ def _runs(tree):
     """Each runs(board, name) in a design, as the node that names the program."""
     for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
         if (call.func.id if isinstance(call.func, ast.Name) else getattr(call.func, "attr", None)) == "runs":
-            yield from [*call.args[1:2], *(k.value for k in call.keywords if k.arg not in ("board", "device"))]
+            yield from [*call.args[1:2], *(k.value for k in call.keywords if k.arg in ("program", None))]
 
 
 def run_by(source, name):
@@ -144,7 +165,9 @@ def _named(tree, name):
 
 def imported_by(source, name):
     """Does this program import that one? Raises Unsure where it works the name out."""
-    return bool(_imported(ast.parse(source), name))
+    from . import sketches
+
+    return not sketches.is_one(source) and bool(_imported(ast.parse(source), name))
 
 
 def _imported(tree, name):
@@ -181,6 +204,14 @@ def twins(name, names):
     return sorted(n for n in names if re.fullmatch(rf"{re.escape(name)}_[0-9a-f]{{8}}", n))
 
 
+def _only_looks(tree):
+    """Whether all it wants from `supervisor` is to know if a computer is there, as what drives has to. Any other way to write it counts as more."""
+    said = ast.unparse(tree)
+    for fine, left in ((r"from supervisor import runtime$", ""), (r"^(\s*import (?:.*, )?)supervisor(?=,|$)", r"\1"), (r"\b(supervisor\.)?runtime\.(usb|serial)_connected\b", "")):
+        said = re.sub(fine, left, said, flags=re.M)
+    return not re.search(r"\b(supervisor|runtime)\b", said)
+
+
 def imports(source):
     """The top names a program imports, in order. None at all when it doesn't parse."""
     try:
@@ -215,8 +246,19 @@ def _text(node):
     return False
 
 
+def no_password():
+    """What to do instead of writing one out, or that nurb can't do Wi-Fi yet."""
+    from . import going_online
+
+    return "A program only says its name, like nurb_private.KEY, and the person types it in a window of the app as the code goes on the board" if going_online.OPEN else NO_WIFI
+
+
 def password_in(source):
     """The line where a program has a password written out, or None. It never says what stands there."""
+    from . import sketches
+
+    if sketches.is_one(source):
+        return sketches.password_in(source)
     try:
         nodes = list(ast.walk(parse(source)))
     except ValueError:
@@ -337,14 +379,18 @@ def _lets_go(tree):
     return min([line for pin, does, line in calls if does == "switch_to_input" and pin in out] + [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "OPEN_DRAIN"], default=None)
 
 
-def check(name, code, signals=None, board=None):
+TWO_VERSIONS = "Two computers wrote a program called {}, so it goes on no board until the person says which one counts. The other is called {} for now."
+
+
+def check(name, code, signals=None, board=None, talks_to=(), moves=False, tells=None, asks=None, motors=()):
     """What is wrong with a program, by its text alone: no shape is built and nothing runs. It finds mistakes, and is
     no wall against somebody who hides something: that wall is the person's yes (see consent.py).
 
     `code` is {name: source}, all of the project's. `signals` is {signal: pin} as the wires of the board it
     runs on say it, and None while no design runs it on one: then there is nothing to hold it against. `board` is
-    the kind of that board, as `runs` says it: boards differ in what their watchdog can do."""
-    from . import board_book
+    the kind of that board, as `runs` says it: boards differ in what their watchdog can do. `talks_to` are the addresses the
+    design names, `tells` the sentences it has for a phone, `asks` its questions for private words, `moves` whether anything in it moves or gets hot, and `motors` the signals that switch a motor (circuit.net)."""
+    from . import board_book, board_drivers, going_online, moving, sketches
     from .board_finding import called
 
     kind, absent = board_book.BOARDS.get(board, {}), board_book.lacks(board)
@@ -354,10 +400,24 @@ def check(name, code, signals=None, board=None):
     def say(severity, rule, plain):
         found.append({"rule": rule, "severity": severity, "plain": plain, "where": []})
 
-    whole = True
+    if sketches.on(board) or sketches.is_one(code[name]):
+        if others := twins(name, code):
+            say("fail", "two_versions", TWO_VERSIONS.format(name, others[0]))
+        if sketches.on(board) and not sketches.is_one(code[name]):
+            say("fail", "other_language", f"{name} is no Arduino program, and an {called(board)} runs nothing else. Write it in Arduino's language, with void setup() and void loop(): read_guide(topic=\"electronics-arduino\").")
+        elif board is not None and not sketches.on(board):
+            say("fail", "other_language", f"{name} is an Arduino program, and nurb puts CircuitPython on a {called(board)}. Write it in Python.")
+        elif signals and moving.drives(signals):
+            # What stops wheels in time is a ready piece in Python, and these boards can't have it.
+            say("fail", "not_for_wheels", f"nurb lets no {called(board)} drive anything. Take a board that runs CircuitPython, like a Pico.")
+        else:
+            for row in sketches.check(name, code[name], signals, board, motors):
+                say(*row)
+        return found
+    whole, trees = True, []
     for one in group(name, code):
         if others := twins(one, code):
-            say("fail", "two_versions", f"Two computers wrote a program called {one}, so it goes on no board until the person says which one counts. The other is called {others[0]} for now.")
+            say("fail", "two_versions", TWO_VERSIONS.format(one, others[0]))
         try:
             tree = parse(code[one])
         except ValueError as exc:
@@ -369,17 +429,30 @@ def check(name, code, signals=None, board=None):
         names, all_of_them = _names_of_wiring(tree)
         used, every = used | names, every or all_of_them
         brings = {name.split(".")[0] for name in imports(code[one])}
-        for lacks in sorted(brings - BUILT_IN - NETWORK - set(code)):
-            say("fail", "not_on_board", f"{one}.py imports {lacks}. That isn't built into a board, nurb puts no libraries on one, and the project has no program called that.")
-        for lacks in sorted((brings & BUILT_IN & absent) - NETWORK - set(code)):
+        drivers = board_drivers.needed(sorted(brings - set(code)), board)
+        piece = going_online.OPEN and going_online.is_piece(one, code[one])
+        for lacks in sorted(brings - BUILT_IN - NETWORK - set(code) - set(drivers) - {going_online.PRIVATE, going_online.LIST, *([] if going_online.OPEN else [going_online.PIECE])}):
+            say("fail", "not_on_board", f"{one}.py imports {lacks}. That isn't built into a board, CircuitPython has no driver called that, and the project has no program called that.")
+        for lacks in sorted(board_drivers.uses(drivers) & absent - set(drivers)):
+            say("fail", "not_on_board", f"{one}.py imports a driver that needs {lacks}, and the CircuitPython of a {called(board)} has no {lacks}. Do it without.")
+        # A driver can type or go online for the program, so it counts as if the program did.
+        brings |= set(drivers) | board_drivers.uses(drivers) | board_drivers.uses(drivers, at_times=True) & USB
+        for lacks in sorted((brings & BUILT_IN & absent) - NETWORK - set(code) - set(drivers) - board_drivers.uses(drivers)) if not piece else ():
             say("fail", "not_on_board", f"{one}.py imports {lacks}, and the CircuitPython of a {called(board)} has no {lacks}. Do it without.")
         if brings & USB:
             say("fail", "acts_as_keyboard", f"{one}.py lets the board act as a keyboard or another USB device. That needs the person's yes.")
         if line := password_in(code[one]):
-            say("fail", "no_wifi", f"Line {line} of {one}.py has a password in it. {NO_WIFI}.")
-        elif _asks_for_wifi(tree, brings):
+            say("fail", "no_wifi", f"Line {line} of {one}.py has a password in it. {no_password()}.")
+        elif not going_online.OPEN and (_asks_for_wifi(tree, brings) or brings & {going_online.PIECE, going_online.PRIVATE} - set(code)):
             say("fail", "no_wifi", f"{one}.py asks for Wi-Fi. {NO_WIFI}.")
-        if brings & {"storage", "supervisor"}:
+        elif going_online.OPEN and not piece:
+            network = brings & (NETWORK | {"ssl", "mdns"}) or ({"os.getenv"} if _asks_for_wifi(tree, set()) else set())
+            for rule, plain in going_online.check(one, tree, brings, network, talks_to, moves, tells, asks):
+                say("fail", rule, plain)
+            trees.append(tree)
+        if piece and "wifi" in absent:
+            say("fail", "no_radio", f"A {called(board)} has no Wi-Fi. Take a board that has it, like a Pico W.")
+        if "storage" in brings or "supervisor" in brings and not _only_looks(tree):
             say("warn", "touches_drive", f"{one}.py can lock or restart the board.")
         modes = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and "WatchDogMode" in {getattr(n.value, "id", None), getattr(n.value, "attr", None)}}
         if can == "RAISE" and "RESET" in modes:
@@ -394,12 +467,16 @@ def check(name, code, signals=None, board=None):
             say("fail", "lets_go", f"Line {line} of {one}.py lets go of a pin that was an output. On some {called(board)}s it can stay on then, and a motor with it. Set it to False and leave it an output.")
         own |= {
             n.attr for n in ast.walk(tree)
-            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "board" and re.fullmatch(r"(P|D|A|GP|IO)\d+", n.attr)
+            if not moving.is_piece(one, code[one]) and isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "board" and re.fullmatch(r"(P|D|A|GP|IO)\d+", n.attr)
         }
+    for rule, plain in going_online.unsaid(trees, tells) if tells and trees and whole else ():
+        say("warn", rule, plain)
     if signals is None:
         return found
     pins = {signal.upper(): pin for signal, pin in signals.items()}
-    for pin in sorted(own):
+    used |= moving.check({one: code[one] for one in group(name, code)}, signals, say) if whole else set()
+    # A button on the board itself has no wire, so nothing else can name it.
+    for pin in sorted(own - {*kind.get("presses", ()), *kind.get("on_it", ())}):
         say("warn", "pin_in_code", f"The program names {pin} itself. Take it from wiring, so the wires and the program can't differ.")
     for missing in sorted(used - set(pins)):
         say("fail", "not_wired", f"The program uses {missing.lower()}, and nothing is wired as that.")
@@ -412,10 +489,11 @@ def check(name, code, signals=None, board=None):
 
 
 # What a program can do with a module, in the words of the person who is asked about it. The first ones matter most.
+ONLINE = "Go online over Wi-Fi"
 CAN = (
     ({"usb_hid"}, "Type and click on this computer, as if it were a keyboard and a mouse"),
     ({"usb_cdc", "usb_midi", "usb_host", "usb_video"}, "Talk to this computer through the cable"),
-    ({"wifi", "socketpool", "ssl", "cyw43", "hostnetwork", "mdns", "adafruit_requests", "adafruit_connection_manager"}, "Go online over Wi-Fi"),
+    ({"wifi", "socketpool", "ssl", "cyw43", "hostnetwork", "mdns", "adafruit_requests", "adafruit_connection_manager"}, ONLINE),
     ({"espnow"}, "Send radio messages to other boards"),
     ({"_bleio", "adafruit_ble"}, "Talk over Bluetooth"),
     ({"camera", "espcamera", "imagecapture"}, "Take pictures"),
@@ -427,15 +505,25 @@ CAN = (
 HIDES = {"exec", "eval", "__import__"}
 
 
-def can(code, devices):
+def can(code, devices, talks_to=()):
     """What these programs can do on a board, as short lines for the question before a stranger's code goes on. It is read
     from their text, so it finds what they say and not what somebody hides, and a program that could hide something says so."""
-    brings, hides = set(), False
+    from . import board_drivers, going_online, sketches
+
+    brings, hides, arduino = set(), False, []
     for source in code.values():
+        if sketches.is_one(source):
+            hides = hides or sketches.hides(source)
+            arduino += sketches.can(source)
+            continue
         brings |= set(imports(source))
         with contextlib.suppress(ValueError):
             hides = hides or any(isinstance(n, ast.Call) and getattr(n.func, "id", None) in HIDES for n in ast.walk(parse(source)))
-    said = [words for modules, words in CAN if brings & modules]
+    drivers = board_drivers.needed(sorted(brings - set(code)))
+    brings |= set(drivers) | board_drivers.uses(drivers) | board_drivers.uses(drivers, at_times=True) & USB
+    said = [words for modules, words in CAN if brings & modules] + arduino
+    if talks_to:
+        said = [f"Go online, to {' and '.join(going_online.said(talks_to))}" if words == ONLINE else words for words in said]
     name = lambda d: re.split(r"[,(]", d["name"])[0].strip()  # noqa: E731
     small = lambda n: n if n[:2].isupper() else n[:1].lower() + n[1:]  # noqa: E731
     for d in devices:
@@ -444,9 +532,21 @@ def can(code, devices):
             said.append(f"Turn the {small(name(d))} on and off")
         elif not d.get("runs") and "out" in does:
             said.append(f"Read the {small(name(d))}")
+    if drivers := [name for name in drivers if name not in BUILT_IN]:
+        said.append(f"Use {len(drivers)} of CircuitPython’s own drivers: {', '.join(drivers)}" if len(drivers) > 1 else f"Use one of CircuitPython’s own drivers: {drivers[0]}")
     if hides:
         said.insert(0, "Do things that nurb can’t see by reading it")
     return said
+
+
+def wiring_file(signals, source, board=None):
+    """(its name, its text): the file nurb puts beside this program, in the language of its board."""
+    from . import board_arduino, sketches
+
+    if sketches.on(board) or board is None and sketches.is_one(source):
+        # A pin the board doesn't have is a failure in the design, which is said there. It is no reason to say nothing else.
+        return sketches.WIRING, board_arduino.wiring_h({signal: pin for signal, pin in signals.items() if board_arduino.PIN.fullmatch(pin)})
+    return f"{WIRING}.py", wiring_py(signals)
 
 
 def wiring_py(signals):

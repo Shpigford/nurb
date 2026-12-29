@@ -64,8 +64,10 @@
       <nav id="menu" popover aria-label="Main">
         <a href="/#how">How it works</a>
         <a href="/can-do">What you can make</a>
+        <a href="/projects">Find something to make</a>
         <a href="/changelog" aria-current="page">What’s new</a>
         <a href="https://github.com/Shpigford/nurb">GitHub</a>
+        <a href="/account">Sign in</a>
       </nav>
       <a class="btn ink head-get" href="/#start"><span class="long">Download</span><span class="short">Get nurb</span></a>
       <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -80,6 +82,73 @@
 </div>
 
 <main class="wrap">
+  <article class="release" id="v1.51.1">
+    <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.51.1</span><time datetime="2026-12-29">December 29, 2026</time></div>
+    <ul>
+      <li><b class="tag">improved</b><span>Projects with many pieces are now published complete, with every file and all building steps, and more designs can be opened and changed by others.</span></li>
+      <li><b class="tag">improved</b><span>Pictures of your designs now outline each piece in its own color, so white stays white and small details are easier to see.</span></li>
+      <li><b class="tag">improved</b><span><b>Publish tells you what it’s waiting for.</b> The button says how far your design is, and what’s still open before you can press it.</span></li>
+      <li><b class="tag">improved</b><span>A design with many building steps is ready to publish sooner. On our test Mac, the plant that waters itself took 10 seconds instead of 19.</span></li>
+      <li><b class="tag">fixed</b><span>A gadget whose magnets go in before the wires is published with its building steps.</span></li>
+      <li><b class="tag">fixed</b><span>“New” no longer stands on Profile when you already have one.</span></li>
+    </ul>
+  </article>
+  <article class="release" id="v1.51.0">
+    <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.51.0</span><time datetime="2026-12-29">December 29, 2026</time></div>
+    <ul>
+      <li><b class="tag new">new</b><span><b>Your own profile on nurb.app.</b> It shows what you’ve designed and what you’ve built. It’s free, and all you need is an email address and a name. Nothing is public until you publish it.</span></li>
+      <li><b class="tag new">new</b><span><b>Publish a design, and other people can build it.</b> Its page has the plan, the files, what to buy and the building steps, also for large designs. nurb shows you everything that goes along before you say yes.</span></li>
+      <li><b class="tag new">new</b><span><b>Find something to make.</b> Look through other people’s projects, or only the ones you have the tools for. Open one in nurb, and you get your own copy to change.</span></li>
+      <li><b class="tag new">new</b><span><b>Built it? Say how it went.</b> Your photo and a few words go on the project’s page and on your profile. And when you like what somebody makes, follow them: you get an email once a week at most, when there’s something new.</span></li>
+      <li><b class="tag">improved</b><span><b>Write your sizes in inches</b> and nurb answers in inches everywhere, also for things you print.</span></li>
+      <li><b class="tag">improved</b><span><b>Less waiting.</b> On our test Mac, your library is there in 1.4 seconds instead of 2.8. On the glued wood designs we timed, a new size takes about half as long.</span></li>
+      <li><b class="tag">improved</b><span><b>Boards cut from boards.</b> Say you’re building with 2×4s, and nurb plans the boards you buy: their real width, the length to get, and each cut. Before, it cut them out of big sheets.</span></li>
+      <li><b class="tag">improved</b><span><b>It holds on the wall.</b> Wall screws come with a length, and wall plugs are on the list when you need them. For something built from wood, Assemble tells you how to find the studs and how high each board goes. Bolts that hold a print together go in first, while you can still reach the back.</span></li>
+      <li><b class="tag">improved</b><span><b>Clearer wiring.</b> Assemble shows which hole of an Arduino Uno each wire goes into, and which leg of an LED gets the resistor. If nurb doesn’t know when your soil sensor means dry, a new step finds out with you.</span></li>
+      <li><b class="tag">improved</b><span><b>It remembers what you have.</b> Say “It’s a Creality Ender 3” in the chat, and nurb keeps your printer for the next project. A board you already own says “You have this” on the shopping list.</span></li>
+      <li><b class="tag">fixed</b><span>On Windows, nurb no longer refuses to try code that’s fine. If your gadget has a pump or a motor, nurb could say that it couldn’t try its code.</span></li>
+      <li><b class="tag">fixed</b><span>Smaller fixes in Assemble: a sliding lid with a catch goes in from the side, a board that plugs onto another one is one step, and you see what a holder hangs under.</span></li>
+      <li><b class="tag">fixed</b><span>In the pictures of your parts, the shadow under round and three-cornered parts fits the part, and it isn’t cut off at the edge.</span></li>
+    </ul>
+  </article>
+  <article class="release" id="v1.49.0">
+    <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.49.0</span><time datetime="2026-12-28">December 28, 2026</time></div>
+    <ul>
+      <li><b class="tag new">new</b><span><b>nurb can now design a circuit board of your own</b> for a gadget with a Raspberry Pi Pico, so its loose wires become a board with a named place for each part. You save one file, send it to a company you pick, and nurb leads you through ordering, soldering and plugging in.</span></li>
+      <li><b class="tag new">new</b><span><b>nurb can now help you make a small robot that drives,</b> like one that rolls over when you hold out your hand. It prints with a stand, so you can try the wheels in the air first.</span></li>
+      <li><b class="tag new">new</b><span><b>Gadgets are designed with soldered wires now,</b> which makes them flatter, and nurb shows you each joint. When several wires need the same hole on your board, nurb shows you how to solder them into one. Would you rather not solder? Ask for a breadboard.</span></li>
+      <li><b class="tag new">new</b><span><b>Got an Arduino Uno or Nano?</b> nurb writes its code, too, and puts it on with one button. If it runs a pump or a motor, nurb first tries the code in a pretend week.</span></li>
+      <li><b class="tag new">new</b><span><b>Go back to the one that worked.</b> When new code stops your gadget with an error, one press brings back the version that worked.</span></li>
+      <li><b class="tag new">new</b><span><b>Attach a datasheet.</b> Add the maker’s PDF to your message, and nurb uses the sizes and numbers in it.</span></li>
+      <li><b class="tag new">new</b><span><b>It tells you when it would tip over.</b> A heavy shade on a small foot, or a lamp’s arm all the way out: you hear about it before you make it, and what would help.</span></li>
+      <li><b class="tag">improved</b><span><b>More room for what you’re making.</b> Library and Settings are in a slim bar on the left, on every screen, and tabs get narrower before they run out of room.</span></li>
+      <li><b class="tag">improved</b><span><b>Cases for 32 common boards, without measuring.</b> nurb now knows the shape of many Feathers, QT Pys, XIAOs and ESP32 boards.</span></li>
+      <li><b class="tag">improved</b><span><b>Steps like somebody beside you says them.</b> Assemble tells you which pieces to join, how many screws go on each side and what they go into.</span></li>
+      <li><b class="tag">improved</b><span>nurb notices when words on your design would end up upside down or mirrored, and turns them.</span></li>
+      <li><b class="tag">improved</b><span>On Windows, a design somebody else made can only open its own project now. It can’t use the internet or change your files.</span></li>
+      <li><b class="tag">improved</b><span>On current Linux systems, a design can only open its own project, as on a Mac.</span></li>
+      <li><b class="tag">fixed</b><span>Large projects with many designs that share sizes open in seconds. They could keep nurb busy for minutes.</span></li>
+      <li><b class="tag">fixed</b><span>Assemble shows the steps for a small case that a motor turns or that clips onto something. Both could end in an error.</span></li>
+      <li><b class="tag">fixed</b><span>A gadget that’s only a board in a case gets its step for the code, too.</span></li>
+      <li><b class="tag">fixed</b><span>The USB opening in a case sits where the port really is, on 17 common boards. On a Raspberry Pi Pico it could end up on the wrong side of the board.</span></li>
+      <li><b class="tag">fixed</b><span>On Windows, nurb could forget which boards and programs you had said yes to, which chat belongs to which part, and which AI model you had picked.</span></li>
+    </ul>
+  </article>
+  <article class="release" id="v1.48.0">
+    <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.48.0</span><time datetime="2026-12-28">December 28, 2026</time></div>
+    <ul>
+      <li><b class="tag new">new</b><span><b>Use the board in your drawer.</b> nurb now knows hundreds of small boards, like Feathers, XIAOs, the Pico 2 and many with an ESP32. Tell nurb what’s printed on yours, and it draws the wires for that very board.</span></li>
+      <li><b class="tag new">new</b><span><b>No idea what it is?</b> Send a photo and ask. nurb looks it up on the web, shows you a drawing of what it found, and puts a question mark at each name it couldn’t read. You answer those, and next time nurb knows it.</span></li>
+      <li><b class="tag new">new</b><span><b>Hundreds of sensors, screens and lights.</b> Tell nurb the name on yours, and it writes code that talks to it.</span></li>
+      <li><b class="tag new">new</b><span><b>A brand new board gets its first software, too.</b> On many boards nurb puts it on together with your code. If you have to press buttons for that, Assemble shows you which ones and when.</span></li>
+      <li><b class="tag new">new</b><span><b>Your 3D printer stays out of it.</b> Some boards look just like a printer to your computer. nurb asks you to unplug the board and plug it in again, so it doesn’t have to guess which cable is which.</span></li>
+      <li><b class="tag">improved</b><span><b>Every AI can look things up.</b> When something decides your design and nurb doesn’t know it, your AI searches the web, and the chat says so.</span></li>
+      <li><b class="tag">improved</b><span><b>Follow the wires out of the box.</b> The picture in Assemble now shows the ones that go on to a sensor or a pump, up to the opening they leave by.</span></li>
+      <li><b class="tag">improved</b><span>On a Mac, your AI’s commands can’t open apps or web pages anymore. You get a link and decide yourself.</span></li>
+      <li><b class="tag">fixed</b><span>The screws in the building steps point the way they go in. Some wood screws were drawn lying across their holes.</span></li>
+      <li><b class="tag">fixed</b><span>Before nurb puts code on a board, it keeps a copy of what was there. That copy could miss one of your own folders.</span></li>
+    </ul>
+  </article>
   <article class="release" id="v1.47.1">
     <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.47.1</span><time datetime="2026-12-28">December 28, 2026</time></div>
     <ul>
@@ -1223,6 +1292,8 @@
       <a href="/changelog">What’s new</a>
       <a href="/ios">iPhone and iPad</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="/rules">House rules</a>
+      <a href="/terms">Terms</a>
       <a href="/privacy">Privacy</a>
     </nav>
     <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>One screw left over. There always is.</p>

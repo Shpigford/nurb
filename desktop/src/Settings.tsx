@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import clsx from "clsx";
-import { isMac } from "./platform";
-import WindowControls, { drawsWindowControls } from "./WindowControls";
+import WindowControls, { drawsWindowControls, TrafficLights } from "./WindowControls";
 import ExecutionPermissions from "./ExecutionPermissions";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -40,9 +39,12 @@ import { setSpaceMouse, SPEEDS, turnSpaceMouse, useSpaceMouse } from "./spaceMou
 import GeminiKeyForm from "./GeminiKeyForm";
 import About from "./About";
 import PhonesSetting from "./PhonesSetting";
+import AccountSetting from "./AccountSetting";
+import { onPerson, readPerson, type Person } from "./people";
 import { onPhones, readPhones, type PhonesState } from "./phones";
 import SyncSetting from "./SyncSetting";
 import MaterialsSetting from "./MaterialsSetting";
+import { useOnHandList } from "./OnHandSetting";
 import { Choices, said, Setting, SettingPage, Switch } from "./SettingRows";
 import ToolsSetting from "./ToolsSetting";
 import { useLive } from "@nurb/workbench/live";
@@ -59,7 +61,7 @@ type SettingsAgent = {
   detail: string | null;
 };
 
-export type SettingsSection = "tools" | "materials" | "agents" | "connect" | "phones" | "general" | "about";
+export type SettingsSection = "tools" | "materials" | "agents" | "connect" | "phones" | "account" | "general" | "about";
 /** What opens Settings: a page, or the hardware, which is the second thing on its page. */
 export type SettingsLink = SettingsSection | "hardware";
 
@@ -75,6 +77,7 @@ const SECTIONS: { id: SettingsSection; label: string }[][] = [
     { id: "phones", label: "Devices" },
   ],
   [
+    { id: "account", label: "Your account" },
     { id: "general", label: "General" },
     { id: "about", label: "About" },
   ],
@@ -126,7 +129,8 @@ type Props = {
   onSignOut: (id: string) => Promise<void>;
   onMoreAgents: () => void;
   onHome: () => void;
-  onClose: () => void;
+  /** What is open, the same cells as on every other screen. */
+  tabs: ReactNode;
 };
 
 export default function Settings({
@@ -145,7 +149,7 @@ export default function Settings({
   onGeminiKey,
   onMoreAgents,
   onHome,
-  onClose,
+  tabs,
 }: Props) {
   const [section, setSection] = useState<SettingsSection>(initialSection === "hardware" ? "materials" : initialSection);
   useEffect(() => {
@@ -188,6 +192,7 @@ export default function Settings({
     );
     return () => { live = false; };
   }, [hardwareRevision]);
+  const onHand = useOnHandList();
   const [owned, setOwned] = useState<Owned | null>(null);
   const [ownedError, setOwnedError] = useState("");
   const loadOwned = useCallback(() => {
@@ -203,6 +208,8 @@ export default function Settings({
   useLive((event) => { if (event.kind === "workshop" || !event.id) loadWorkshop(); });
   // Null until the shell has read its list, which leaves the section out of the nav.
   const [phones, setPhones] = useState<PhonesState | null>(null);
+  // Null while nurb has no accounts to offer, which leaves the section out too.
+  const [person, setPerson] = useState<Person | null>(null);
   // One object so the rows read from a single non-null value.
   const connect = serve ? { ...connectCommands(serve), token: serve.token } : null;
   // The nav's trailing captions, present only once there is an answer to show.
@@ -210,7 +217,7 @@ export default function Settings({
   const counts: Partial<Record<SettingsSection, string>> = {
     agents: agentStatusState === "ready" ? `${signedIn}/${agents.length}` : undefined,
     tools: owned && workshop ? String(printers.length + owned.tools.length) : undefined,
-    materials: owned && hardware ? String(owned.materials.length + hardware.length) : undefined,
+    materials: owned && hardware ? String(owned.materials.length + (onHand && onHand.state !== "off" ? 0 : hardware.length)) : undefined,
     phones: phones?.phones.length ? String(phones.phones.length) : undefined,
   };
 
@@ -226,6 +233,16 @@ export default function Settings({
     let live = true;
     const off = onPhones((state) => live && setPhones(state));
     readPhones().then((state) => live && setPhones(state), () => {});
+    return () => {
+      live = false;
+      void off.then((stop) => stop());
+    };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    const off = onPerson((next) => live && setPerson(next));
+    readPerson().then((next) => live && setPerson(next), () => {});
     return () => {
       live = false;
       void off.then((stop) => stop());
@@ -291,25 +308,12 @@ export default function Settings({
           end={drawsWindowControls ? <WindowControls /> : undefined}
           cells={
             <>
-              {isMac && <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />}
-              <HeaderDivider />
+              <TrafficLights />
               <HeaderCell>
                 <Lockup onNavigate={onHome} />
               </HeaderCell>
               <HeaderDivider />
-              <button
-                type="button"
-                onClick={onClose}
-                className="chrome text-label flex h-full items-center px-4 text-muted transition-colors hover:text-ink"
-              >
-                Library
-              </button>
-              <HeaderDivider />
-              <span aria-current="page" className="chrome text-label relative flex h-full items-center px-4 text-ink">
-                Settings
-                <span className="absolute inset-x-0 bottom-0 h-0.5 bg-accent" />
-              </span>
-              <HeaderDivider />
+              {tabs}
             </>
           }
         />
@@ -326,7 +330,7 @@ export default function Settings({
             >
               {SECTIONS.map((group) => (
                 <div key={group[0].id} className="flex flex-col gap-0.5 not-first:mt-3">
-                  {group.filter((entry) => entry.id !== "phones" || phones).map((entry) => {
+                  {group.filter((entry) => (entry.id !== "phones" || phones) && (entry.id !== "account" || person)).map((entry) => {
                     const selected = entry.id === section;
                     return (
                       <button
@@ -546,6 +550,7 @@ export default function Settings({
                 <MaterialsSetting
                   owned={owned}
                   take={setOwned}
+                  list={onHand}
                   items={hardware}
                   takeHardware={setHardware}
                   atHardware={initialSection === "hardware"}
@@ -557,6 +562,8 @@ export default function Settings({
               ) : null}
 
               {section === "phones" && phones ? <PhonesSetting state={phones} /> : null}
+
+              {section === "account" && person ? <AccountSetting person={person} /> : null}
 
               {section === "about" && about ? <About {...about} onCheckUpdates={onCheckUpdates} /> : null}
 

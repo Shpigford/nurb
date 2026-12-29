@@ -3,13 +3,17 @@ package app.nurb.android.ui
 import androidx.activity.compose.LocalActivity
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,8 +27,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.nurb.android.alerts.Alerts
+import app.nurb.android.alerts.Thing
 import app.nurb.android.link.PairingCode
 import app.nurb.android.model.NurbModel
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -41,11 +48,16 @@ class Ui(val model: NurbModel) {
     var pairing by mutableStateOf<Pairing?>(null)
     var computerSheet by mutableStateOf(false)
     var project by mutableStateOf<String?>(null)
+    /** Messages from things: null is closed, empty is the list of them, and otherwise the id of one. */
+    var things by mutableStateOf<String?>(null)
+    /** One the person tapped to be asked about again. */
+    var thingAsked by mutableStateOf<Thing?>(null)
     private val onChange: () -> Unit = { tick++ }
     private val onNotice: (String) -> Unit = { notice = it }
-    init { model.changed = onChange; model.notice = onNotice }
+    private val onAlert: (String?) -> Unit = { things = it; computerSheet = false; project = null }
+    init { model.changed = onChange; model.notice = onNotice; model.alertOpened = onAlert }
     /** Clears only this screen's callbacks: after a recreation the old activity is destroyed after the new one has attached. */
-    fun detach() { if (model.changed === onChange) model.changed = null; if (model.notice === onNotice) model.notice = null }
+    fun detach() { if (model.changed === onChange) model.changed = null; if (model.notice === onNotice) model.notice = null; if (model.alertOpened === onAlert) model.alertOpened = null }
 }
 
 /**
@@ -67,6 +79,8 @@ fun App(ui: Ui) {
     // In landscape the navigation buttons sit at a side edge; keep every screen clear of them.
     Surface(Modifier.fillMaxSize(), color = palette.stage, contentColor = palette.ink) { Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         when {
+            ui.things != null -> ThingsScreen(ui)
+            model.bench.shown != null -> StepScreen(ui, model.bench.shown!!)
             model.chat != null -> key(model.chat, model.surfaceRevision, model.demo) { PartScreen(ui) }
             model.demo || model.paired -> LibraryScreen(ui)
             else -> WelcomeScreen(ui)
@@ -77,8 +91,11 @@ fun App(ui: Ui) {
     } }
     ui.pairing?.let { PairingSheet(ui, it) }
     if (ui.computerSheet) ComputerSheet(ui)
+    // Asked where nothing else is going on, and never over a conversation.
+    val asked = ui.thingAsked ?: model.thingToAsk?.takeIf { model.chat == null && model.bench.shown == null && ui.things == null && ui.pairing == null && !ui.computerSheet }
+    asked?.let { key(it) { ThingQuestion(ui, it) { ui.thingAsked = null } } }
     }
-    BackHandler(enabled = model.chat == null && (model.demo || ui.project != null)) {
+    BackHandler(enabled = model.chat == null && model.bench.shown == null && (model.demo || ui.project != null)) {
         if (ui.project != null) ui.project = null else model.leaveDemo()
     }
 }
@@ -86,7 +103,7 @@ fun App(ui: Ui) {
 /** Google's scanner runs in Play services, so the app needs no camera permission. On cancel, or without a camera, the six letters can be typed. */
 fun scanPairing(ui: Ui, activity: Activity) {
     val model = ui.model
-    if (model.paired && !model.demo) { ui.computerSheet = true; return }
+    if (!model.pairable) { ui.computerSheet = true; return }
     val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
     GmsBarcodeScanning.getClient(activity, options).startScan()
         .addOnSuccessListener { ui.pairing = Ui.Pairing(it.rawValue.orEmpty(), connectNow = true) }
@@ -107,7 +124,7 @@ private fun PairingSheet(ui: Ui, start: Ui.Pairing) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun connect(value: String = link.trim()) {
         if (value.isEmpty()) return
-        if (model.paired && !model.demo) { error = "Disconnect the computer you have first."; return }
+        if (!model.pairable) { error = "Disconnect the computer you have first."; return }
         connecting = true; error = null
         scope.launch {
             runCatching { model.pair(value).await() }
@@ -150,16 +167,22 @@ private fun ComputerSheet(ui: Ui) {
     val model = ui.model
     observe()
     val palette = LocalPalette.current
+    val activity = checkNotNull(LocalActivity.current)
     var asking by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = { ui.computerSheet = false }, containerColor = palette.sheet) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text(model.client.computerName(), style = MaterialTheme.typography.headlineMedium)
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Dot(reachColor(model, palette)); Text(if (model.ready) "Connected" else model.status, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
             }
-            Text("Your parts and messages travel between here and this computer, encrypted on the way. It has to be awake, with nurb running.",
+            Text("Your parts and messages travel between here and this computer, encrypted on the way. It has to be awake, with nurb running" + (if (model.alertable) ", also for alerts." else "."),
                 Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
-            if (!model.ready) MainButton("Reconnect", Modifier.padding(top = 24.dp)) { model.retryConnection() }
+            AlertsOffer(model, Modifier.padding(top = 20.dp), always = true)
+            // Also with the computer gone, because stopping one has to work then.
+            if (model.things.all().isNotEmpty() || (model.thingsPossible && model.offered.isNotEmpty()))
+                MainButton("Messages from your things", Modifier.padding(top = 20.dp), fill = palette.raised, label = palette.ink) { ui.computerSheet = false; ui.things = "" }
+            if (model.refused) MainButton("Scan a new code", Modifier.padding(top = 24.dp), icon = Glyph.scan) { ui.computerSheet = false; scanPairing(ui, activity) }
+            else if (!model.ready) MainButton("Reconnect", Modifier.padding(top = 24.dp)) { model.retryConnection() }
             MainButton("Disconnect", Modifier.padding(top = if (model.ready) 24.dp else 10.dp), fill = palette.raised, label = palette.fail) { asking = true }
         }
     }
@@ -169,6 +192,29 @@ private fun ComputerSheet(ui: Ui) {
         confirmButton = { TextButton({ asking = false; ui.computerSheet = false; model.forget() }) { Text("Disconnect", color = palette.fail) } },
         dismissButton = { TextButton({ asking = false }) { Text("Cancel", color = palette.ink) } },
         containerColor = palette.sheet)
+}
+
+/**
+ * Asks for alerts where it is clear what they are for: at the computer, and while a part is being made. Android asks once,
+ * and after a no only its settings can turn them on, so that is what [always] offers then.
+ */
+@Composable
+fun AlertsOffer(model: NurbModel, modifier: Modifier = Modifier, always: Boolean = false) {
+    observe()
+    val palette = LocalPalette.current
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Alerts.answered(context.applicationContext) }
+    if (!model.alertable) return
+    when (model.alertAnswer) {
+        Alerts.Answer.UNASKED -> MainButton("Turn on alerts for parts and prints", modifier, fill = palette.raised, label = palette.ink, icon = Glyph.bell) {
+            if (Alerts.asks) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) else Alerts.answered(context.applicationContext)
+        }
+        Alerts.Answer.NO -> if (always) Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Alerts for parts and prints are off.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
+            TextButton({ context.startActivity(Alerts.settings(context)) }) { Text("Open settings", color = palette.accentInk, style = MaterialTheme.typography.labelLarge) }
+        }
+        Alerts.Answer.YES -> if (always) Text("Alerts for parts and prints are on.", modifier, style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
+    }
 }
 
 fun reachColor(model: NurbModel, palette: Palette): Color = when {
@@ -188,7 +234,7 @@ fun MainButton(text: String, modifier: Modifier = Modifier, fill: Color = LocalP
         colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = label, disabledContainerColor = fill.copy(alpha = .45f), disabledContentColor = label.copy(alpha = .6f)),
         elevation = null) {
         icon?.let { Icon(it, null, Modifier.padding(end = 10.dp).size(20.dp)) }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = Color.Unspecified)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = Color.Unspecified, textAlign = TextAlign.Center)
     }
 }
 

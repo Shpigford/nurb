@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
-import { Icon, motionUnit, typedNumber, type MotionTrack, type Playback } from "@nurb/ui"
+import { Icon, heardMm, inches, motionUnit, typedNumber, useSizeSaid, useUnit, type MotionTrack, type Playback } from "@nurb/ui"
 
 // A position belongs only to this displayed run. Leaving the assembled
 // view drops it, even if the next build fails and keeps the previous GLB.
@@ -69,8 +69,10 @@ export function MotionControls({ playback }: { playback: Playback }) {
   const built = positions.indexOf(at)
   const state = states[frame]
   const unit = motionUnit(track)
-  const suffix = unit === "mm" ? " mm" : "°"
-  const value = Number(positions[frame].toPrecision(10))
+  const inch = useUnit() && unit === "mm"
+  const suffix = inch ? " in" : unit === "mm" ? " mm" : "°"
+  const said = useSizeSaid()
+  const value = inch ? inches(positions[frame]) : Number(positions[frame].toPrecision(10))
   const clear = state === "clear" || state === "joint"
   const resting = state === "contact"
   const jam = state === "overlap"
@@ -78,7 +80,7 @@ export function MotionControls({ playback }: { playback: Playback }) {
   const status = {
     overlap: `Jams at ${value}${suffix}`,
     // The overlap is measured. That the plastic gives way is only known where a snap was asked for.
-    catch: mark?.snap ? "Snap bends to pass" : `Pushes past ${mark?.depth ?? ""} mm`.replace("  ", " "),
+    catch: mark?.snap ? "Snap bends to pass" : mark?.depth ? `Pushes past ${said(mark.depth)}` : "Pushes past",
     contact: "Pieces rest here",
     touch: "Parts touch here",
     near: "May rub here",
@@ -86,7 +88,7 @@ export function MotionControls({ playback }: { playback: Playback }) {
     clear: "Clear here",
   }[state]
   function commit() {
-    const target = typedNumber(draft ?? "")
+    const target = inch && draft?.trim() ? heardMm(draft, "in") : typedNumber(draft ?? "")
     if (Number.isFinite(target)) {
       const nearest = positions.reduce((best, v, i) => Math.abs(v - target) < Math.abs(positions[best] - target) ? i : best, 0)
       seek(track, nearest)
@@ -117,18 +119,18 @@ export function MotionControls({ playback }: { playback: Playback }) {
         </span>
       </div>
       <label className="mono-value flex shrink-0 items-center gap-0.5 rounded-[4px] text-ink focus-within:bg-raised">
-        <input type="text" inputMode="decimal" aria-label={label(track) + " position in " + (unit === "°" ? "degrees" : "millimeters")} title="Type a position. It goes to the nearest one that was checked."
+        <input type="text" inputMode="decimal" aria-label={label(track) + " position in " + (unit === "°" ? "degrees" : inch ? "inches" : "millimeters")} title="Type a position. It goes to the nearest one that was checked."
           className="w-12 bg-transparent py-1 text-right outline-none pointer-coarse:min-h-11 pointer-coarse:text-base"
           value={draft ?? value} onChange={(e) => edit(e.target.value)} onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === "Enter") e.currentTarget.blur()
             if (e.key === "Escape") edit(undefined)
-          }} />{unit}
+          }} />{inch ? "in" : unit}
       </label>
       <span
         role="status"
         title={clear ? `Checked at ${positions.length} positions. A jam can fall between them.${track.loose ? " Loose pieces inside were left out." : ""}`
-          : state === "catch" ? `The pieces overlap by up to ${mark?.depth ?? "a little"} mm here and are clear again after. A snap latch does this on purpose. Anything else will catch. How hard it has to be pushed is not worked out.`
+          : state === "catch" ? `The pieces overlap by up to ${mark?.depth ? said(mark.depth) : "a little"} here and are clear again after. A snap latch does this on purpose. Anything else will catch. How hard it has to be pushed is not worked out.`
           : undefined}
         className="text-label flex w-40 min-w-0 items-center gap-[7px] font-normal text-ink-soft"
       >
