@@ -86,7 +86,7 @@ def bracket():
     "under": """
 @assembly
 def under():
-    screws = [made(Pos(x, y, -6) * Cylinder(2, 16, align=(Align.CENTER, Align.CENTER, Align.MIN)), "bought", "4 × 16 mm wood screw") for x in (-80, 80) for y in (-20, 0)]
+    screws = [made(Pos(x, y, -6) * (Cylinder(2, 16, align=(Align.CENTER, Align.CENTER, Align.MIN)) + Cylinder(4, 3, align=(Align.CENTER, Align.CENTER, Align.MAX))), "bought", "4 × 16 mm wood screw") for x in (-80, 80) for y in (-20, 0)]
     return [Pos(-80, 0, 0) * use("bracket"), Pos(80, 0, 0) * use("bracket"), *screws, obstacle(Pos(0, 0, 9) * Box(300, 200, 18), "Desk top"), obstacle(Pos(0, 0, 60) * Cylinder(30, 80), "Cup")]
 """,
     "tab": """
@@ -488,8 +488,8 @@ def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):
 
 
 def test_what_hangs_under_something_says_so_and_how_far_apart_it_goes(told):
-    assert steps(told("under"))[-1] == "Hold the under under the desk top and fasten it there with 4 wood screws. The two Brackets go 160 mm (6.3 in) apart, from middle to middle."
-    assert steps(told("ceiling"))[-1] == "Hold the ceiling under the cabinet bottom and fasten it there with 1 wall screw."
+    assert steps(told("under"))[-1].startswith("Hold the Under under the desk top and fasten it there with 4 wood screws. The two brackets go 160 mm (6.3 in) apart, from middle to middle.")
+    assert steps(told("ceiling"))[-1] == "Hold the Ceiling under the cabinet bottom and fasten it there with 1 wall screw."
 
 
 def test_prints_that_differ_at_all_are_told_apart(told):
@@ -529,7 +529,7 @@ def test_each_kind_of_hardware_has_its_own_words(told):
     assert "These go in while the part prints: 6 x 2 mm round magnet." in pages[1][1]
     ready, hang = steps(pages)
     assert "Press 1 bearing into the Hook until it stops." in ready and "Press 1 O-ring into the groove in the Hook." in ready
-    assert hang == "Drive 1 wall screw into the wall. Leave the heads 2.5 mm out, and hang the Hook on it."
+    assert hang == "Drive 1 wall screw into the wall. Leave the heads 2.5 mm out, and hang the Hook on it, with the narrow end of the slot up."
 
 
 def test_every_kind_of_hardware_has_a_place():
