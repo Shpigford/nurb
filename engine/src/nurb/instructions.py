@@ -1753,17 +1753,25 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         elif not alone:
             # A wire that is fastened at both ends already hangs between what stands there and what comes.
             between = step["between"](_span(apart)[0] - _span(added)[0]) if "between" in step and not first else []
-            pictures.append((_scene(standing + apart + between + step.get("only", [])), looking, "" if looking is corner else (_turned(looking, eyes[0]) or "from the other side").capitalize()))
+            scene = _scene(standing + apart + between + step.get("only", []))
+            if not first and "brings" not in step and (names := alike.tags(blocks, ids)):
+                if min(_size(now[i]) for i in ids) < 0.15 * size:  # key caps on a rack, where nobody could tell them apart
+                    under = _touching(blocks, ids[0], there)
+                    on = [m for q in under for m in meshes_of[q]] or standing
+                    beside = [m for q in there if q not in under and any(_size(meshes_of[q]) < _size(meshes_of[p]) and _touching(blocks, q, [p]) for p in under) for m in meshes_of[q]]
+                    pictures.append((alike.Tagged(_scene(on + beside + added), alike.facing(on, [now[i] for i in ids], step["ways"][ids[0]], looking), [(names[i], now[i]) for i in ids], near=True), None, "Which goes where"))
+                else:
+                    drawn = iter(apart)  # as `_apart` hands them out
+                    scene = alike.Tagged(scene, looking, [(names[i], [next(drawn) for _ in now[i]]) for way in {tuple(way): way for way in step["ways"].values()}.values() for i in ids if tuple(step["ways"][i]) == tuple(way)])
+            pictures.append((scene, looking, "" if looking is corner else (_turned(looking, eyes[0]) or "from the other side").capitalize()))
         pictures += step.get("beside", [])
         mine = [item for item in joins if when(item) == n]
         said, glues = _glued(blocks, ids, there)
         plainly = not first and "said" not in step and not step.get("joint") and not (place and there == place)
         one, held = _in_one(blocks, step, there, mine, home, said) if plainly else (None, False)
-        which = "" if first else alike.where(blocks, ids, looking)
+        which = "" if first else alike.where(blocks, ids)
         # Drawers that only slide in between shelves need nothing marked.
         heights = _along(far, blocks, ids, there) if not which or mine or said or any(len(blocks[i]["leaves"]) == 1 for i in ids) else ()
-        if heights and which.startswith("From the top down") and len({blocks[i]["label"] for i in ids}) == len(ids):
-            which = ""  # each has its height there
         text = " ".join(filter(None, [one or " ".join([text, *said]), which, *heights]))
         kept = [i for i in _keeps(blocks, ids, there, joins) if i not in shut]
         shut.update(kept)
@@ -1904,7 +1912,7 @@ def _in_one(blocks, step, there, mine, home, glued):
         where = f"to {among(on)}"
     else:
         where, on = _rests(blocks, ids, there), set()
-        if where and len({blocks[i]["label"] for i in ids}) > 1 and (where.count(" the ") > 2 or where.startswith("against")):
+        if where and len({blocks[i]["label"] for i in ids}) > 1 and (where.count(" the ") > 2 or where.startswith("against") and len({q for i in ids for q in _touching(blocks, i, there)}) > 1):
             where = "in their places"  # nobody needs every piece round six drawers
     if not where:
         return None, False
@@ -2032,6 +2040,8 @@ def _some(blocks, some, among):
     out = {}
     for i in some:
         out.setdefault(blocks[i]["label"], []).append(i)
+    if len(out) > alike.SAID:
+        return f"the {len(some)} pieces there"  # nobody reads fifty names, and a page has no room for them
     said = []
     for label, same in out.items():
         # "the closet rod" for "Closet rod, cut 18 in long", which was said in full when it was picked up.

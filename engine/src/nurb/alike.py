@@ -2,8 +2,8 @@
 screws together. And small assemblies that are built alike: how to build one, and then the others the same way.
 
 `instructions` works out an order in which nothing is in the way, and one that is safe can still tell the same work six
-times. Steps are joined here only when somebody would do them in one go: alike pieces, put on the same way, held by the same
-things on the same kind of piece, and an order that allows it. Whatever isn't sure stays as it was.
+times. Steps are joined here only when somebody would do them in one go: alike pieces, or small ones that all go on the same
+piece, put on the same way, held by the same things, and an order that allows it. Whatever isn't sure stays as it was.
 """
 
 import collections
@@ -13,7 +13,8 @@ import re
 import numpy as np
 
 SIZE, VOLUME = 0.5, 0.03  # mm, and the share of its volume, by which a piece may differ: its name is engraved in it
-PIECES, NAMES = 16, 8  # in one step. More than that is nothing to do in one go
+PIECES, NAMES, SAID = 16, 12, 8  # in one step: pieces, different ones, and how many of those its words list
+SMALL = 0.35  # of what it goes on: a key cap on its plate, and not a shelf on its side
 PLAIN = {"ids", "ways", "tilt", "stack"}
 
 
@@ -138,7 +139,7 @@ def joined(blocks, steps, place, joins):
         """The pieces among `others` that these are fastened to."""
         found = {q for i in ids for how in instructions.CATCHES for q in blocks[i].get(how, ())}
         found |= {home[p] for i in ids for leaf in blocks[i]["leaves"].values() for row in leaf.get("glued", ()) for p in row["to"] if p in home}
-        found |= {home[p] for q in others for leaf in blocks[q]["leaves"].values() for row in leaf.get("glued", ()) for p in row["to"] if home.get(p) in ids}
+        found |= {q for q in others for leaf in blocks[q]["leaves"].values() for row in leaf.get("glued", ()) for p in row["to"] if home.get(p) in ids}
         found |= {home[p] for item in mine if any(home.get(p) in ids for p in item["through"]) for p in item["through"] if p in home}
         return found & set(others)
 
@@ -175,14 +176,16 @@ def joined(blocks, steps, place, joins):
                     return False
         return not any(instructions._shut_off(item, blocks[q]["meshes"]) for item in instructions._driven(screws) for q in others)
 
-    def fit(one, two):
-        """Would somebody do these two in one go? `two` comes later."""
+    def fit(one, two, mixed):
+        """Would somebody do these two in one go? `two` comes later, and small ones needn't be alike with `mixed`: 1 for
+        three knobs, 2 for whatever is only put there. What is glued on can have an angle of its own, like a cam on its axle."""
         if any(set(step) - PLAIN - {"was"} or step["tilt"] for step in (one, two)) or not before[min(one["was"])]:
             return False
         ids = one["ids"] + two["ids"]
-        if len(ids) > PIECES or len({blocks[i]["label"] for i in ids}) > NAMES:
+        if len(ids) > PIECES or len({blocks[i]["label"] for i in ids}) > NAMES or len(_kinds(blocks, ids)) > SAID:
             return False
-        if not all(_same(blocks[one["ids"][0]], blocks[i]) for i in two["ids"]) or act(one) != act(two):
+        alike = all(_same(blocks[one["ids"][0]], blocks[i]) for i in two["ids"])
+        if act(one) != act(two) or not alike and (not mixed or mixed == 1 and len({blocks[i]["label"].split(" ")[-1].lower() for i in ids}) > 1 or mixed == 2 and any(act(one)[:2])) or not alike and len({leaf.get("how") for i in ids for leaf in blocks[i]["leaves"].values()}) > 1:
             return False
         loose = not any(act(one))
         if instructions._from(one) != instructions._from(two):
@@ -194,6 +197,8 @@ def joined(blocks, steps, place, joins):
         if any(not beside(spans[i], spans[q]) for i in one["ids"] for q in touching([i], two["ids"])):
             return False  # one stands on the other
         sides = [onto(step, [q for q in before[max(step["was"])] if q not in ids]) for step in (one, two)]
+        if not alike and not (sides[0] and sides[0] == sides[1] and all(instructions._size(blocks[i]["meshes"]) < SMALL * max(instructions._size(blocks[q]["meshes"]) for q in sides[0]) for i in ids)):
+            return False
         # A drawer that slides in over a shelf and one that slides in over the floor are the same work. What is fastened isn't.
         if bool(sides[0]) != bool(sides[1]) or not loose and not all(any(_same(blocks[p], blocks[q]) for q in other) for side, other in (sides, sides[::-1]) for p in side):
             return False
@@ -209,24 +214,28 @@ def joined(blocks, steps, place, joins):
                     return other
         return step
 
-    out = []
-    for was in steps:
-        for at in range(len(out) - 1, -1, -1):
-            one, passed = out[at], out[at + 1 :]
-            step = turned(was, one)
-            if not fit(one, step):
-                continue
-            both = {"ids": one["ids"] + step["ids"], "ways": {**one["ways"], **step["ways"]}, "tilt": False, "was": one["was"] + step["was"], **({"stack": True} if one.get("stack") or step.get("stack") else {})}
-            screws = lambda steps: [item for some in steps for n in some["was"] for item in items[n]]  # noqa: E731
-            between = [i for some in passed for i in some["ids"]]
-            if free(step, passed) and all(clears(some, step["ids"], screws([some])) for some in passed):
-                out[at] = both
-                break
-            if free(one, passed) and clears(one, between, screws([one])):
-                out[at:] = [*passed, both]
-                break
-        else:
-            out.append(was)
+    # All that are alike first, or a knob that comes between them would take the place of the last key cap.
+    for mixed in range(3):
+        out = []
+        for was in steps:
+            for at in range(len(out) - 1, -1, -1):
+                one, passed = out[at], out[at + 1 :]
+                step = turned(was, one)
+                if not fit(one, step, mixed):
+                    continue
+                both = {"ids": one["ids"] + step["ids"], "ways": {**one["ways"], **step["ways"]}, "tilt": False, "was": one["was"] + step["was"], **({"stack": True} if one.get("stack") or step.get("stack") else {})}
+                screws = lambda steps: [item for some in steps for n in some["was"] for item in items[n]]  # noqa: E731
+                between = [i for some in passed for i in some["ids"]]
+                if free(step, passed) and all(clears(some, step["ids"], screws([some])) for some in passed):
+                    out[at] = both
+                    break
+                # What holds others together is never put off: the back of a chair would hang on its glue alone.
+                if not any(act(one)) and free(one, passed) and clears(one, between, screws([one])):
+                    out[at:] = [*passed, both]
+                    break
+            else:
+                out.append(was)
+        steps = out
     return out
 
 
@@ -241,55 +250,134 @@ def series(labels):
     return None
 
 
+def _kinds(blocks, ids):
+    """{what they are called: them}, "Key cap Esc" and "Key cap Tab" both as "Key cap" when they are more than one."""
+    base = {}
+    for i in ids:
+        words = blocks[i]["label"].rsplit(" ", 1)
+        lettered = len(blocks[i]["leaves"]) == 1 and next(iter(blocks[i]["leaves"].values())).get("letter")
+        base[i] = words[0] if len(words) == 2 and re.match(r"[A-Z\d]", words[1]) and not lettered else None
+    out = {}
+    for i in ids:
+        label = blocks[i]["label"]
+        alone = base[i] is None or len({blocks[q]["label"] for q in ids if base[q] == base[i]}) < 2
+        out.setdefault((label, True) if alone else (base[i], False), []).append(i)
+    return out
+
+
 def named(blocks, ids):
-    """All of these inside a sentence: "the tea drawers A, B and C", or "the mint left (AA) and the mint right (AB)"."""
+    """All of these inside a sentence: "the tea drawers A, B and C", "the mint left (AA) and the mint right (AB)", or "the
+    six key caps" when that says it."""
     from . import instructions
 
-    kinds = {}
-    for i in ids:
-        kinds.setdefault(blocks[i]["label"], []).append(i)
-    if len(kinds) == len(ids) and (found := series(list(kinds))) and not any(leaf.get("letter") for i in ids for leaf in blocks[i]["leaves"].values() if len(blocks[i]["leaves"]) == 1):
-        base = instructions._mid({**blocks[ids[0]], "label": found[0]})
-        return f"the {instructions._plural(base)} {instructions._listed(sorted(found[1], key=lambda one: (len(one), one)))}"
-    return instructions._listed([instructions._several(blocks[same[0]], len(same)) for same in kinds.values()])
+    said = []
+    for (base, whole), same in _kinds(blocks, ids).items():
+        if whole:
+            said.append(instructions._several(blocks[same[0]], len(same)))
+            continue
+        many = instructions._plural(instructions._mid({**blocks[same[0]], "label": base}))
+        rest = sorted((blocks[i]["label"][len(base) + 1 :] for i in same), key=lambda one: (len(one), one))
+        if len(blocks[same[0]]["leaves"]) > 1 and len(set(rest)) < len(same):  # planters are told by their names, and key caps by the picture
+            kinds = {label: [i for i in same if blocks[i]["label"] == label] for label in dict.fromkeys(blocks[i]["label"] for i in same)}
+            said += [instructions._several(blocks[ones[0]], len(ones)) for ones in kinds.values()]
+            continue
+        few = len(set(rest)) == len(same) and (len(same) < 5 or len(blocks[same[0]]["leaves"]) > 1)
+        said.append(f"the {many} {instructions._listed(rest)}" if few else f"the {instructions.COUNTS[len(same)] if len(same) < len(instructions.COUNTS) else len(same)} {many}")
+    return instructions._listed(said)
 
 
 PLACE = re.compile(r"\b(left|right|front|back|rear|upper|lower|top|bottom|middle)\b", re.I)
 
 
-def _says_where(labels):
-    """"Mint left" and "Mint right" are where their names say."""
-    return len({PLACE.sub("", label) for label in labels}) == 1 and all(PLACE.search(label) for label in labels)
+def tags(blocks, ids):
+    """{piece: what to write on it in the picture} when they have different names that don't say where each goes."""
+    labels = list(dict.fromkeys(blocks[i]["label"] for i in ids))
+    if len(labels) < 2 or len({PLACE.sub("", label) for label in labels}) == 1 and all(PLACE.search(label) for label in labels):
+        return {}
+    letters = [next(iter(blocks[i]["leaves"].values())).get("letter") if len(blocks[i]["leaves"]) == 1 else None for i in ids]
+    if all(letters):
+        return dict(zip(ids, letters))  # it is written on the panel, too
+    return {i: blocks[i]["label"][0 if whole else len(base) + 1 :] for (base, whole), same in _kinds(blocks, ids).items() for i in same}
 
 
-def where(blocks, ids, view):
-    """Which of these goes where, when they have different names, as the picture from `view` shows them."""
+def where(blocks, ids):
+    """What the words say about those names."""
     from . import instructions
 
-    if len({blocks[i]["label"] for i in ids}) < 2:
+    kept = tags(blocks, ids)
+    if not kept:
         return ""
-    if _says_where([blocks[i]["label"] for i in ids]) and not re.search(r"\bright\b.*\bleft\b", " ".join(blocks[i]["label"].lower() for i in sorted(ids, key=lambda i: np.mean(instructions._span(blocks[i]["meshes"]), axis=0) @ np.cross((0, 0, 1), view)))):
-        return ""
-    middle = {i: np.mean(instructions._span(blocks[i]["meshes"]), axis=0) for i in ids}
-    tall = min(float(np.ptp(instructions._span(blocks[i]["meshes"]), axis=0)[2]) for i in ids)
-    right = np.cross((0, 0, 1), view)
-    rows = []
-    for i in sorted(ids, key=lambda i: -middle[i][2]):
-        if rows and middle[rows[-1][0]][2] - middle[i][2] < max(tall / 2, 1):
-            rows[-1].append(i)
-        else:
-            rows.append([i])
-    found = series(list(dict.fromkeys(blocks[i]["label"] for i in ids)))
-    short = lambda i: found and blocks[i]["label"].rsplit(" ", 1)[1] or instructions._lettered(instructions._mid(blocks[i]), blocks[i])  # noqa: E731
-    said = []
-    for row in rows:
-        runs = [(name, len(list(same))) for name, same in itertools.groupby(sorted(row, key=lambda i: middle[i] @ right), short)]
-        said.append(instructions._listed([f"{many} x {name}" if many > 1 else name for name, many in runs]))
-    if len(rows) == 1:
-        return f"In the picture, from left to right: {said[0]}."
-    if max(map(len, rows)) == 1:
-        return f"From the top down: {instructions._listed(said)}."
-    return f"In the picture, from the top down and each row from left to right: {'; '.join(said)}."
+    said = named(blocks, ids)
+    counted = {kept[i] for (_, whole), same in _kinds(blocks, ids).items() for i in same if not whole}
+    missing = [name for name in sorted(counted, key=lambda one: (len(one), one)) if not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", said, re.I)]
+    return f"The picture shows which goes where{': ' + instructions._listed(missing) if missing else ''}."
+
+
+def facing(on, pieces, way, looking):
+    """Where to look from to see pieces that sit on something: from the side they stand out on, or else the one they came from."""
+    from . import instructions
+
+    (low, high), spans = instructions._span(on), [instructions._span(meshes) for meshes in pieces]
+    out = {}
+    for axis in np.eye(3):
+        out[tuple(axis)] = min(float((its_high - high) @ axis) for _, its_high in spans)
+        out[tuple(-axis)] = min(float((low - its_low) @ axis) for its_low, _ in spans)
+    side = max(out, key=out.get)
+    way = np.array(side) if out[side] > 0.2 else np.round(way / np.linalg.norm(way))
+    front = np.array([0, np.sign(looking[1]), 0])
+    return way + (0.3 * front if abs(way[2]) > 0.7 else np.array([0, 0, 0.3]) + 0.2 * np.sign(looking) * (way == 0) * (1, 1, 0))
+
+
+class Tagged:
+    """A picture with the names of the pieces that go on, `tags` as [(name, its meshes where they are drawn)]. `near` is for
+    key caps on a rack: only the place they go to, as large as the picture."""
+
+    def __init__(self, shot, view, tags, near=False):
+        self.shot, self.view, self.tags, self.near = shot, view, tags, near
+
+    def _seen(self, width, height, dark):
+        """The picture, and what says where a point of the world is on it."""
+        from . import instructions, raster
+
+        look = {"shadow": raster.SHADOW_DARK if dark else raster.SHADOW, "page": raster.PAGE[dark]}
+        if not self.near:
+            return raster.frame(self.shot, self.view, width, height, **look), lambda points: raster.along(self.shot, self.view, width, height, points)
+        low, high = instructions._span([m for _, meshes in self.tags for m in meshes])
+        room = float(np.linalg.norm(high - low)) * 0.12
+        framed = np.array(list(itertools.product(*zip(low - room, high + room))))
+        view = np.asarray(self.view, dtype=float) / np.linalg.norm(self.view)
+        # What it goes on is cut off where the picture ends, and the line round that is left out.
+        rim = 8
+        wide, tall = width + 2 * rim, height + 2 * rim
+        project = raster._camera(framed, view, wide, tall)[0]
+        pixels = raster._frame(raster._split(self.shot)[0], None, None, wide, tall, view, bounds=framed, **{**look, "shadow": None})
+        return np.ascontiguousarray(pixels[rim:-rim, rim:-rim]), lambda points: project(points)[0] - rim
+
+    def drawn(self, width, height, dark=False):
+        from PIL import Image, ImageDraw, ImageFont
+
+        from . import instructions, letterhead
+
+        width, height = round(width), round(height)
+        pixels, at = self._seen(width, height, dark)
+        out = Image.fromarray(pixels)
+        draw, size = ImageDraw.Draw(out), max(11, round(min(width, height) / 24))
+        font, pad, taken = ImageFont.truetype(str(letterhead.BOLD), size), size * 0.35, []
+        ground, ink = ((232, 237, 244, 255), (18, 24, 33, 255)) if dark else ((18, 24, 33, 255), (255, 255, 255, 255))
+        for name, meshes in self.tags:
+            low, high = instructions._span(meshes)
+            corners = at(np.array(list(itertools.product(*zip(low, high)))))
+            (left, top), (right, bottom) = corners.min(axis=0), corners.max(axis=0)
+            wide, tall = draw.textlength(name, font=font) + 2 * pad, size * 1.35
+            x = min(max((left + right) / 2 - wide / 2, 1), width - wide - 1)
+            free = lambda y: 1 <= y <= height - tall - 1 and not any(x < b and a < x + wide and y < d and c < y + tall for a, c, b, d in taken)  # noqa: E731, B023
+            # On the piece itself when there is room, or else over its edge, as near as nothing else is.
+            home = (top + bottom) / 2 - tall / 2 if right - left > wide and bottom - top > 3 * tall else top - tall * 0.7
+            y = min((y for y in (home + way * n * tall / 2 for n in range(12) for way in (1, -1)) if free(y)), key=lambda y: abs(y - home), default=max(home, 1))
+            taken.append((x, y, x + wide, y + tall))
+            draw.rounded_rectangle((x, y, x + wide, y + tall), radius=size * 0.3, fill=ground)
+            draw.text((x + wide / 2, y + tall / 2), name, font=font, fill=ink, anchor="mm")
+        return np.asarray(out)
 
 
 def _first_words(theirs, mine):
@@ -311,7 +399,7 @@ def each(step, items):
     return f", {len(items) // many} for each" if even else ""
 
 
-LONG = 1500  # characters. A plan with a longer text is no plan, and nobody reads one
+LONG = 900  # characters. A page of the PDF still has room for its picture then
 
 
 def others(blocks, first, twins, order):
@@ -329,6 +417,8 @@ def others(blocks, first, twins, order):
                 alone = {"label": leaf["label"], "leaves": {0: leaf}}
                 said = instructions._lettered(instructions._mid(alone), alone)
                 takes.append(said[len(name) + 1 :] if name and takes else "the " + said)  # "the jasmine floor (N), back (AM) and left (Y)"
+        if len(takes) > NAMES:
+            takes = [f"its own {len(takes)} pieces"]
         line = f"{blocks[i]['label']} takes {instructions._listed(takes)}." if takes else ""
         line = "" if out and line in out[-1][1] else line  # there are two of it
         if out and len(out[-1][1]) + len(line) < LONG:

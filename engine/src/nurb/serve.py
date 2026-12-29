@@ -3754,7 +3754,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         # Twice what the page shows it at. Several share the page, so they are drawn smaller.
         width, height = (instructions.STEP_PICTURE if len(step["pictures"]) == 1 else (720, 600)) if big else (240, 180)
         dark = request.query_params.get("theme") == "dark"
-        if big and hasattr(step["pictures"][params["picture"]][0], "drawn"):
+        if big and isinstance(step["pictures"][params["picture"]][0], seat.Spot):
             width, height = seat.SIZE
         if big and hasattr(step["pictures"][params["picture"]][0], "pixels"):
             # One of the wiring lays itself out for the room it gets, and its words stay readable in it.

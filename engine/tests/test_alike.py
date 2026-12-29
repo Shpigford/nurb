@@ -2,6 +2,7 @@
 nothing is joined that has to wait for something."""
 
 import collections
+import re
 
 import pytest
 
@@ -9,26 +10,26 @@ from nurb import alike, builder, instructions
 
 RACK = """
 def screw(x, y, z, turn):
-    return made(Pos(x, y, z) * Rot(*turn) * (Pos(0, 0, -8) * Cylinder(2, 16) + Pos(0, 0, 1) * Cylinder(3.6, 2)), "bought", "#8 x 16 mm wood screw")
+    return made(Pos(x, y, z) * Rot(*turn) * (Pos(0, 0, -20) * Cylinder(2, 40) + Pos(0, 0, 1) * Cylinder(3.6, 2)), "bought", "#8 x 40 mm wood screw")
 
 def panel(size, at, name):
     return made(Pos(*at) * Box(*size), "sheet", name, material="18 mm plywood")
 
 @assembly
-def rack(under=False):
+def rack():
     out = [panel((400, 18, 500), (0, 109, 250), "Back")]
     for name, z in (("Low shelf", 60), ("Shelf", 240), ("High shelf", 420)):
         out.append(panel((400, 200, 18), (0, 0, z), name))
         # The screws go through the back into each shelf.
         out += [screw(x, 118, z, (-90, 0, 0)) for x in (-120, 120)]
-    out += [Pos(x, 0, z) * use("crate", of=of) for of, x, z in (("Nails", -100, 69), ("Bolts", 100, 69), ("Tape", -100, 249), ("Glue", 100, 249))]
+    out += [Pos(x, 0, 429) * use("crate", of=of) for of, x in (("Nails", -150), ("Bolts", -50), ("Tape", 50), ("Glue", 150))]
     return out
 """
 CRATE = """
 @assembly
 def crate(of="Nails"):
     sides = [made(Pos(*at) * Box(*size), "sheet", f"{of} {name}", material="6 mm plywood") for name, size, at in (
-        ("bottom", (150, 150, 6), (0, 0, 3)), ("left", (6, 150, 60), (-72, 0, 36)), ("right", (6, 150, 60), (72, 0, 36)))]
+        ("bottom", (90, 150, 6), (0, 0, 3)), ("left", (6, 150, 60), (-42, 0, 36)), ("right", (6, 150, 60), (42, 0, 36)))]
     glued(*sides, glue="wood glue")
     return sides
 """
@@ -62,20 +63,20 @@ def test_every_piece_and_all_hardware_appear_as_often_as_before(plan, monkeypatc
     def hardware(steps):
         return collections.Counter({name: sum(count for step in steps for _, count, one in step["hardware"] if one == name) for step in steps for *_, name in step["hardware"]})
 
-    assert hardware(now) == hardware(before) == {"#8 x 16 mm wood screw": 6}
-    # Every panel has a name of its own here, and each is in exactly one step.
-    names = lambda steps: collections.Counter(name for step in steps for name in step["uses"] if name not in ("wood glue", "#8 x 16 mm wood screw"))  # noqa: E731
-    assert names(now) == names(before) and set(names(now).values()) == {1} and len(names(now)) == 16
+    assert hardware(now) == hardware(before) == {"#8 x 40 mm wood screw": 6}
+    # Every panel has a name of its own here. One of a crate is there when the crate is built, and when it goes in its place.
+    names = lambda steps: collections.Counter(name for step in steps for name in step["uses"] if name.lower() not in ("wood glue", "#8 x 40 mm wood screw"))  # noqa: E731
+    assert names(now) == names(before) and sorted(names(now).values()) == [1] * 4 + [2] * 12
     # The number each had before goes with it, so nobody who is building loses their place.
-    assert sum(step.get("was", 1) for step in now[:-1]) == len(before) - 1 == 16 and len(now) - 1 == 6
+    assert sum(step.get("was", 1) for step in now[:-1]) == len(before) - 1 == 20 and len(now) - 1 == 6
     text = [step["text"] for step in now]
-    assert text[1] == "Glue the nails left (E) and the nails right (F) to the nails bottom with wood glue."
+    assert re.fullmatch(r"Glue the nails left \(\w+\) and the nails right \(\w+\) to the nails bottom with wood glue\.", text[1])
     assert text[2].startswith("Build the crates B, C and D the same way as crate A. Crate B takes the bolts bottom (")
     assert "with 6 wood screws, 2 for each." in text[4]
-    assert "In the picture, from the top down and each row from left to right: C and D; A and B." in text[5]
+    assert "The picture shows which goes where." in text[5]
 
 
-def test_what_has_to_wait_is_not_joined(plan, monkeypatch):
+def test_what_has_to_wait_is_not_joined():
     """A piece glued onto the one before it, or one that lies on it, is a step of its own."""
     import numpy as np
     import trimesh
@@ -99,6 +100,34 @@ def test_what_has_to_wait_is_not_joined(plan, monkeypatch):
     # What comes between needs nothing of it, so the second one can go on with the first.
     post = block("Post", (0, 0, 45), (20, 20, 80), ["Floor"])
     assert steps(floor, left, post, right) == [["Floor"], ["Left", "Right"], ["Post"]]
-    # A lid over the place of the second one, which goes on before it: neither of them can move past it.
-    lid = block("Lid", (100, 0, 100), (60, 200, 10), ["Left"])
-    assert steps(floor, left, lid, right) == [["Floor"], ["Left"], ["Lid"], ["Right"]] or steps(floor, left, lid, right) == [["Floor"], ["Left", "Right"], ["Lid"]]
+    # A leg that holds something is never put off until the other one can go on.
+    rail = block("Rail", (100, 0, 10), (20, 200, 10), ["Floor"])
+    assert steps(floor, left, rail, block("Right", (100, 0, 40), (10, 200, 50), ["Rail"])) == [["Floor"], ["Left"], ["Rail"], ["Right"]]
+    # A lid that covers both of them comes after both, and one glued on before the second one stops it.
+    lid = block("Lid", (0, 0, 60), (300, 200, 10), ["Left", "Right"])
+    assert steps(floor, left, right, lid) == [["Floor"], ["Left", "Right"], ["Lid"]]
+    assert steps(floor, left, block("Lid", (0, 0, 60), (300, 200, 10), ["Left"]), right) == [["Floor"], ["Left"], ["Lid"], ["Right"]]
+    # Small pieces that go on the same one needn't be alike, but what is glued on by itself can have an angle of its own.
+    caps = [block(f"Key cap {n}", (n * 30 - 90, 0, 8), (20 + n, 20, 6)) for n in range(6)]
+    knobs = [block("Volume knob", (0, 60, 10), (30, 30, 10)), block("Tone knob", (50, 60, 9), (20, 20, 8))]
+    assert steps(floor, caps[0], knobs[0], *caps[1:], knobs[1]) == [["Floor"], [cap["label"] for cap in caps] + ["Volume knob", "Tone knob"]]
+    assert steps(floor, block("Cam", (0, 0, 10), (30, 30, 10), ["Floor"]), block("Journal", (60, 0, 9), (12, 12, 8), ["Floor"])) == [["Floor"], ["Cam"], ["Journal"]]
+    many = [block(f"Label {n}", (n * 14 - 190, 0, 8), (10, 10, 6)) for n in range(27)]
+    assert [len(ids) for ids in steps(floor, *many)] == [1, 12, 12, 3]
+
+
+def test_a_picture_has_the_name_of_each_piece():
+    """And a name never lies on another one."""
+    import trimesh
+
+    from nurb import raster
+
+    def at(x):
+        mesh = trimesh.creation.box((8, 8, 8))
+        mesh.apply_translation((x, 0, 0))
+        return ("color-ff5230-0", mesh)
+
+    pieces = [at(0), at(9), at(18)]
+    plain = alike.Tagged(raster.Shot(pieces), (0.7, -0.75, 0.6), []).drawn(400, 300)
+    named = alike.Tagged(raster.Shot(pieces), (0.7, -0.75, 0.6), [("Esc", [pieces[0]]), ("Tab", [pieces[1]]), ("Lock", [pieces[2]])]).drawn(400, 300)
+    assert plain.shape == named.shape == (300, 400, 4) and (plain != named).any(axis=2).sum() > 1000
