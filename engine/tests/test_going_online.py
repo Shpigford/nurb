@@ -202,3 +202,11 @@ def test_the_guides_say_what_nurb_can_do_today(monkeypatch):
     now = guide.topics()
     assert "electronics-online" in now["electronics"][2] and "asks=" in now["electronics-online"][2] and not any(word in str(now) for word in ("No Wi-Fi yet", "isn't possible yet", "isn't allowed yet", "[open]", "[closed]"))
     assert not any(word in str(closed) for word in ("[open]", "[closed]"))
+
+
+def test_the_piece_counts_as_nurbs_own_in_a_project_from_nurb_app_too():
+    """Publishing takes the comments out, and a project that somebody opens from there has to go on the board."""
+    from nurb import guide, published
+
+    source = (guide.TOPICS.parent / "ready" / "online" / "online.py").read_text(encoding="utf-8")
+    assert going_online.is_piece("online", source) and going_online.is_piece("online", published.quiet(source))

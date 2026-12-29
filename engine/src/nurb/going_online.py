@@ -28,6 +28,7 @@ ASKS, QUESTION = 4, 60  # words of a design's own that a person types, and the l
 # The piece as nurb has ever written it. A project keeps the one it began with, so a hash is never taken away.
 PIECES = frozenset({
     "4dc8ccc5e7ff419363e6c35fa6aae85bd4d054f8b51f0ea7e91fc7b1967cf913",
+    "79d60bb51062899daf06b632b662dd9012520dc4c3ed73bf8f21a701022c76a8",  # the same without its comments: what a published project brings
 })
 WIFI, THING = ("WIFI_NAME", "WIFI_PASSWORD"), ("THING_KEY", "THING_ROOM")
 NAME = re.compile(r"[A-Z][A-Z0-9_]{1,39}")
