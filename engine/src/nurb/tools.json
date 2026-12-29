@@ -1725,6 +1725,11 @@
      "type": "string",
      "description": "Instead of source, the selected option from compare_designs. Expires after 15 minutes or a change to the part."
     },
+    "new_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "Always send this when the design becomes a different thing than its name says, like key_tray turned into a rack for the wall: key_rack. The person reads the name on every page and in the steps. Use it as part_name from then on."
+    },
     "remove_hand_edits": {
      "type": "array",
      "items": {
