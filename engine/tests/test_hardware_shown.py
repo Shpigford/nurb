@@ -34,7 +34,7 @@ def shown(tmp_path, end):
 
 def test_a_bolt_through_the_part_is_never_scenery(tmp_path):
     (found,) = shown(tmp_path, 'steel = bolt(Pos(0, 0, 0)); steel.label = "M8 × 80 mm hex bolt"; return show_with(body, steel)')
-    assert found.severity == "warn" and '"bought"' in found.message and found.said == "Nothing says how to put in: M8 × 80 mm hex bolt. The steps leave it out."
+    assert found.severity == "fail" and '"bought"' in found.message and found.said == "Nothing says how to put in: M8 × 80 mm hex bolt. The steps leave it out."
 
 
 def test_what_lies_beside_it_or_is_in_the_wall_already_is(tmp_path):
