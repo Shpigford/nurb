@@ -926,6 +926,8 @@ def _mid(block):
     label, leaf = block["label"], next(iter(block["leaves"].values()))
     if leaf.get("how") == "bought" and re.search(r" [A-Z]", label):
         return label  # a maker's name: "the Adafruit CLUE"
+    if re.search(r" [A-Z][a-z]{2}", label):
+        return label  # a name of two words: "the Earl Grey back"
     return label[0].lower() + label[1:] if leaf.get("mixed") and label[1:2].islower() else label
 
 
