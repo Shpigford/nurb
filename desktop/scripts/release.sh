@@ -74,7 +74,9 @@ if ! shlock -p "$$" -f "$RELEASE_LOCK"; then
   exit 1
 fi
 ARTIFACTS=""
+WATCHERS=()
 cleanup() {
+  [ "${#WATCHERS[@]}" = 0 ] || kill "${WATCHERS[@]}" 2>/dev/null || true
   [ -z "$ARTIFACTS" ] || rm -rf "$ARTIFACTS"
   rm -f "$RELEASE_LOCK"
 }
@@ -153,6 +155,30 @@ release_state() {
   esac
   echo "❌ Cannot read the $TAG release." >&2
   return 1
+}
+
+# Waits for a run on GitHub and says whether it passed. GitHub's machines hang now and then, and then nobody has to look: a run
+# with a step that takes over 15 minutes (the slowest needs 11) is cancelled, and a cancelled one starts again, twice at most.
+finished() {
+  local run=$1 again=0 state
+  while true; do
+    state=$(gh run view "$run" --repo "$REPO" --json status,conclusion,jobs -q 'if .status == "completed" then .conclusion
+      elif any(.jobs[].steps[]?; .status == "in_progress" and now - (.startedAt | fromdate) > 900) then "stuck" else "going" end' 2>/dev/null) || state=going
+    case "$state" in
+      success) return 0 ;;
+      going) ;;
+      stuck)
+        echo "⏱  A step stands still, so this run is cancelled: https://github.com/$REPO/actions/runs/$run"
+        gh run cancel "$run" --repo "$REPO" >/dev/null 2>&1 || true ;;
+      cancelled)
+        [ "$again" -lt 2 ] || return 1
+        again=$((again + 1))
+        echo "↻ Starting it again: https://github.com/$REPO/actions/runs/$run"
+        gh run rerun "$run" --repo "$REPO" >/dev/null 2>&1 || true ;;
+      *) return 1 ;;
+    esac
+    sleep 30
+  done
 }
 
 artifacts_complete() {
@@ -291,6 +317,10 @@ if [ -z "$LINUX_RUN" ]; then
   echo "❌ No Linux build ran for $COMMIT. Start one with: gh workflow run linux.yml --ref main"
   exit 1
 fi
+# Watched from here on, so one that hangs has started again long before the Mac build is done.
+finished "$WINDOWS_RUN" & WINDOWS_DONE=$!
+finished "$LINUX_RUN" & LINUX_DONE=$!
+WATCHERS=("$WINDOWS_DONE" "$LINUX_DONE")
 
 echo "🔨 Building nurb desktop v$VERSION for Apple silicon and Intel (signed + notarized)..."
 ARTIFACTS="$(mktemp -d)"
@@ -402,7 +432,7 @@ if [ -z "$INTEL_RUN" ]; then
 fi
 
 echo "🪟 Fetching the Windows installer from its build..."
-if ! gh run watch "$WINDOWS_RUN" --repo "$REPO" --exit-status >/dev/null; then
+if ! wait "$WINDOWS_DONE"; then
   echo "❌ The Windows build failed: https://github.com/$REPO/actions/runs/$WINDOWS_RUN"
   exit 1
 fi
@@ -419,7 +449,7 @@ mv "${INSTALLERS[0]}" "$ARTIFACTS/$WINDOWS"
 env -u TAURI_SIGNING_PRIVATE_KEY npm run tauri signer sign -- -f "$TAURI_SIGNING_PRIVATE_KEY" "$ARTIFACTS/$WINDOWS"
 
 echo "🐧 Fetching the Linux AppImage and .deb from their build..."
-if ! gh run watch "$LINUX_RUN" --repo "$REPO" --exit-status >/dev/null; then
+if ! wait "$LINUX_DONE"; then
   echo "❌ The Linux build failed: https://github.com/$REPO/actions/runs/$LINUX_RUN"
   exit 1
 fi
@@ -436,7 +466,7 @@ mv "${DEBS[0]}" "$ARTIFACTS/$DEB"
 env -u TAURI_SIGNING_PRIVATE_KEY npm run tauri signer sign -- -f "$TAURI_SIGNING_PRIVATE_KEY" "$ARTIFACTS/$APPIMAGE"
 
 echo "🧩 Waiting for the first part from the Intel app..."
-if ! gh run watch "$INTEL_RUN" --repo "$REPO" --exit-status >/dev/null; then
+if ! finished "$INTEL_RUN"; then
   echo "❌ The Intel app could not make a first part: https://github.com/$REPO/actions/runs/$INTEL_RUN"
   exit 1
 fi
