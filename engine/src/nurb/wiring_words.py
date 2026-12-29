@@ -224,7 +224,7 @@ def title(map_, n):
     name = spoken(map_, wire.tail[0])
     if tail == head == "lead":
         where = f"to the {to} wire of the {spoken(map_, wire.head[0])}"
-    if tail in OWN and wire.tail[1].endswith(" leg"):  # an LED or a resistor has no wires
+    if tail in OWN and wire.tail[1].endswith(" leg") and map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "pin":  # an LED has no wires, unless some get soldered on
         return f"{_big(wire.tail[1])} of the {name}: {where}."
     if tail in OWN and (not _whose(map_, wire) and _alike(map_, wire) or name.startswith(wire.colors[0])):  # never "Red red LED wire"
         return f"{_big(join.get('color') or wire.colors[0])} wire of the {name}: {where}."

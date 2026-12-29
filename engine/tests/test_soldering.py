@@ -391,6 +391,9 @@ def test_an_uno_with_a_breadboard_has_holes_at_both_ends():
     steps = [f"{s['text']} {s.get('more', '')}" for s in Table(record).before({}) if s.get("wire")]
     assert steps[0].startswith("Long leg of the LED: into the hole marked ") and "metal pin, as far" not in " ".join(steps)
     assert sum("a pin at both ends. Push one pin into" in one for one in steps) == 2
+    soldered = component("Red LED", {"long leg": need(5.0, takes=10, end="bare"), "short leg": back(end="bare")}, [("x", "y")], face=lamp.record["face"])
+    texts = [s["text"] for s in Table(table({"uno": known("uno"), "lamp": soldered}, ["lamp.long leg > uno.D7", "lamp.short leg > uno.GND"])).before({})]
+    assert not any("leg of the LED" in text for text in texts), "by then it is the wire that goes in"
 
 
 def test_a_kit_sensor_with_pins_takes_jumper_wires_and_places_are_counted_across_the_gap():
