@@ -462,6 +462,16 @@ Whoever published the project can report it, and can't change or remove it.
 
 What somebody made from their own project keeps its title and their name in this list, whatever happened to it: they are their own words.
 
+## Your words
+
+`shown` and `about` in `GET /me` are the person's own newest words. Others see new ones only once the look has passed them, and the old ones until then. **`words_waiting`** says so, `{"state", "reason"}` or `null`, and `PATCH /me` answers with it too:
+
+- `checking`: the look is still running, and `reason` is `null`. `held`: a person looks at them.
+- `refused`: they didn't pass. `shown` and `about` are the old words again, and `reason` says why. It stays until the person writes new words.
+- `null`: others see exactly what stands in `shown` and `about`.
+- `reason` has the form above. `where` is `shown`, `about` or `name`, and may be left out.
+- One look is for both together. New words take the place of those that wait, and taking a text away needs no look.
+
 ## Your picture
 
 A person can have a picture beside their name. Without one, a page shows a letter.
