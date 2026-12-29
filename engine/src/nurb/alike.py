@@ -179,10 +179,11 @@ def joined(blocks, steps, place, joins):
         there = lambda found: {q for q in found if q not in ids and order.get(q, len(steps)) < max(step["was"])}  # noqa: E731
         return there(held(step["ids"])) or there(touched(step["ids"]))
 
-    def free(moved, passed):
-        """Can these pieces be there already, or not yet, while those steps are done?"""
-        linked = held(moved["ids"]) | touched(moved["ids"])
-        return not any("page" in step or "also" in step or linked.intersection(step["ids"]) for step in passed)
+    @functools.cache
+    def linked(was):
+        """What holds or touches the pieces of these steps. Nothing is carried past a step with any of it."""
+        ids = [i for n in was for i in steps_of[n]]
+        return held(ids) | touched(ids)
 
     def clears(comes, others, driven):
         """Do these pieces still get to their place with the others there, and a screwdriver to their screws?"""
@@ -234,18 +235,27 @@ def joined(blocks, steps, place, joins):
 
     def last(out, was, mixed):
         """`out` with this step in one that is there already, or behind them."""
+        up, between = True, set()
         for n in range(len(out) - 1, -1, -1):
-            one, passed = out[n], out[n + 1 :]
+            one = out[n]
             if "page" in one or n == 0 and not place:
                 break  # the wall, and what everything else begins with
-            if not kin(one, was, mixed) or not fit(one, step := turned(was, one)):
-                continue
-            both = {"ids": one["ids"] + step["ids"], "ways": {**one["ways"], **step["ways"]}, "tilt": False, "was": one["was"] + step["was"], **({"stack": True} if one.get("stack") or step.get("stack") else {})}
-            if free(step, passed) and all(clears(some, step["ids"], screws(some)) for some in passed):
-                return [*out[:n], both, *passed]
             # What holds others together is never put off: the back of a chair would hang on its glue alone.
-            if not any(act(one)) and free(one, passed) and clears(one, [i for some in passed for i in some["ids"]], screws(one)):
+            down = not any(act(one)) and linked(tuple(one["was"])).isdisjoint(between)
+            if not (up or down) or not kin(one, was, mixed) or not fit(one, step := turned(was, one)):
+                if "also" in one:
+                    break
+                between.update(one["ids"])
+                up = up and linked(tuple(was["was"])).isdisjoint(one["ids"])
+                continue
+            passed = out[n + 1 :]
+            both = {"ids": one["ids"] + step["ids"], "ways": {**one["ways"], **step["ways"]}, "tilt": False, "was": one["was"] + step["was"], **({"stack": True} if one.get("stack") or step.get("stack") else {})}
+            if up and all(clears(some, step["ids"], screws(some)) for some in passed):
+                return [*out[:n], both, *passed]
+            if down and clears(one, list(between), screws(one)):
                 return [*out[:n], *passed, both]
+            between.update(one["ids"])
+            up = up and linked(tuple(was["was"])).isdisjoint(one["ids"])
         return [*out, was]
 
     # All that are alike first, or a knob that comes between them would take the place of the last key cap.
