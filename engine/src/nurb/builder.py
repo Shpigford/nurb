@@ -866,6 +866,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         progress.say("drawing", piece or None, i + 1, len(placed))
         for place, name, leaf in _leaves(solid, str(i), piece):
             snaps = [[round(v, 3) for v in (at * Pos(*spec["mark"])).position] for spec, at in placed_snaps(leaf) if "mark" in spec]
+            # Which way each clicks in: an arm along itself, a ring along its axis.
+            clicks = [[round(v, 5) for v in ((at * Pos(*((1, 0, 0) if spec["kind"] == "arm" else (0, 0, 1)))).position - at.position)] for spec, at in placed_snaps(leaf) if "mark" in spec]
             # The assembly a nested part belongs to, so instructions can build it on its own first.
             whole = {"within": piece} if place != str(i) else {}
             if (at := next((at for at in sets if not at or place.startswith(f"{at}.")), None)) is not None:
@@ -881,7 +883,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
                     looks[key] = {"clear": True}
                 nodes.setdefault(key, []).append(_told(
                     to_mesh(body, tolerance, up), kind="part", name=name, piece=place,
-                    snaps=snaps, threads=getattr(leaf, "_nurb_threads", []), made=made, axes=stood,
+                    snaps=snaps, clicks=clicks, threads=getattr(leaf, "_nurb_threads", []), made=made, axes=stood,
                     teeth=bool(getattr(leaf, "_nurb_teeth", None)), split=hasattr(leaf, "_nurb_split"), **whole, **marked.get(place, {}), **({"glued": glued[place]} if place in glued else {}),
                 ))
     moving = scene.stand_ins()
