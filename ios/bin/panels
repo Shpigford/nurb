@@ -46,7 +46,8 @@ PANELS = {
         PHONE[0],
         (*SIZES, 660),
         ("3-case", *SEE, 0),
-        ("4-library", *LIBRARY, 0),
+        ("4-build", "Build it,<br>step by step.", "With large pictures that are saved on your phone, so it works without a signal.", 460),
+        ("5-library", *LIBRARY, 0),
     ]),
     "android-tablet": (root / "android/Play/tablet", 2560, 1440, 2244, [
         ("1-make", "Make a part<br>from your tablet.", MAKE, 0),
