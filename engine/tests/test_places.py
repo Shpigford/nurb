@@ -29,12 +29,12 @@ def test_what_another_run_holds_is_not_free_until_it_ends(tmp_path):
     other = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         assert other.stdout.readline() == "3\n"
-        assert places.take(6) == 1, "four places for eight cores, and three are taken"
+        assert places.take(9) == 1, "four places for eight cores, and three are taken"
     finally:
         other.kill()
         other.wait()
     places.os.close(places._held.pop())
-    assert places.take(6) == 4
+    assert places.take(9) == 4
 
 
 def test_nobody_waits_and_a_busy_computer_gets_one(monkeypatch):
