@@ -83,7 +83,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        if: matrix.part != 'runtime'
+        if: matrix.part == 'ui' || matrix.part == 'all'
         with:
           node-version: "24"
           cache: npm
@@ -102,12 +102,12 @@ jobs:
           workspaces: desktop/src-tauri
           cache-on-failure: true
       - run: npm ci
-        if: matrix.part != 'runtime'
+        if: matrix.part == 'ui' || matrix.part == 'all'
       - run: npm run build --workspace packages/ui
-        if: matrix.part != 'runtime'
-      # The engine wheel carries the page.
+        if: matrix.part == 'ui' || matrix.part == 'all'
+      # The engine wheel of a release carries the page. The tests of the desktop core do without.
       - run: npm run build --workspace packages/workbench
-        if: matrix.part == 'core' || matrix.part == 'all'
+        if: matrix.part == 'all'
       # Typechecks are the same on every OS, and ui.yml runs them.
       - name: Check staging and UI
         if: matrix.part == 'ui' || matrix.part == 'all'
