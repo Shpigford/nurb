@@ -37,7 +37,7 @@ Each one started with a sentence like these.
 
 ## Electronics
 
-nurb designs small gadgets too. It lists the parts to buy, designs the case for your 3D printer, shows you where every wire goes and writes the code. You don’t need a soldering iron: the wires plug in. [See how it works](https://nurb.app/electronics).
+nurb designs small gadgets too. It lists the parts to buy, designs the case for your 3D printer, shows you where every wire goes and writes the code. You solder the wires, and nurb shows you each joint. If you’d rather not, ask for a breadboard. [See how it works](https://nurb.app/electronics).
 
 <table>
   <tr valign="top">
