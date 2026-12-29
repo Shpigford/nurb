@@ -1056,7 +1056,7 @@ def _cut_list(conn, run_id):
         elif stock["differs"]:
             check.append(f"their {stock['material']} measures {stock['measured']} and the design is for {stock['said']} {plan['unit']}: set the design to theirs")
         if stock["sheet_guess"]:
-            check.append(f"a {stock['sheet']} sheet is a guess")
+            check.append(f"a {stock['sheet']} {stock.get('thing', 'sheet')} is a guess")
     if plan["blade"]["guess"]:
         check.append(f"a {plan['blade']['said']} {plan['unit']} blade is a guess")
     check += [note for sheet in plan["sheets"] for note in sheet["notes"]]
