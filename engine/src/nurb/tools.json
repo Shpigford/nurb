@@ -2340,7 +2340,7 @@
     },
     "profile": {
      "type": "string",
-     "description": "A printer profile name (built-in or custom), such as bambu_p1s or elegoo_centauri_carbon."
+     "description": "A printer profile name, such as bambu_p1s, or the model as they said it, like Ender 3."
     },
     "material": {
      "type": [
@@ -2581,7 +2581,7 @@
       "properties": {
        "name": {
         "type": "string",
-        "description": "Like Table saw, and never a soldering iron. For a laser, a cutting machine or a CNC router, its model when they said it, like xTool P2."
+        "description": "Like Table saw, and never a soldering iron or a 3D printer: that is set_printer. For a laser, a cutting machine or a CNC router, its model when they said it, like xTool P2."
        },
        "blade": {
         "type": "string",
