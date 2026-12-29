@@ -39,10 +39,10 @@ async function nurb(answer?: Answer) {
 
 test("only the addresses of people's pages reach the door, and every other page stays a plain file", () => {
   const { include, exclude } = JSON.parse(readFileSync(new URL("../../site/_routes.json", import.meta.url), "utf8"));
-  assert.deepEqual(include, ["/s/*", "/api/shares", "/api/shares/*", "/@*", "/projects", "/account", "/report", "/rules", "/terms", "/api/v1/*"]);
+  assert.deepEqual(include, ["/s/*", "/api/shares", "/api/shares/*", "/@*", "/projects", "/account", "/report", "/rules", "/terms", "/sitemap-projects.xml", "/api/v1/*"]);
   assert.deepEqual(exclude, []);
-  for (const path of ["/@maya", "/@maya/hall-bench", "/projects", "/account", "/report", "/rules", "/terms", "/api/v1/hello"]) assert.ok(OURS.test(path), path);
-  for (const path of ["/", "/@", "/woodworking", "/projects.html", "/accounts", "/rules/x", "/s/abc", "/api/shares", "/api/v2/x", "/x/@maya", "/site.css"]) assert.ok(!OURS.test(path), path);
+  for (const path of ["/@maya", "/@maya/hall-bench", "/projects", "/account", "/report", "/rules", "/terms", "/sitemap-projects.xml", "/api/v1/hello"]) assert.ok(OURS.test(path), path);
+  for (const path of ["/", "/@", "/woodworking", "/projects.html", "/accounts", "/rules/x", "/sitemap.xml", "/s/abc", "/api/shares", "/api/v2/x", "/x/@maya", "/site.css"]) assert.ok(!OURS.test(path), path);
 });
 
 test("every address of those pages goes through both lists, and all the menu and the footer lead to is there", () => {

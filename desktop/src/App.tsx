@@ -1421,7 +1421,7 @@ function App() {
           ...(person
             ? [
                 { id: "find", label: "Find", icon: "search" as const, onGo: () => goFind() },
-                { id: "page", label: "Profile", icon: "user" as const, fresh: profileNew, picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-5 rounded-[4px]" : "size-9"} /> : undefined, onGo: goPage },
+                { id: "page", label: "Profile", icon: "user" as const, fresh: profileNew && !(person.email && person.name), picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-5 rounded-[4px]" : "size-9"} /> : undefined, onGo: goPage },
               ]
             : []),
         ]}

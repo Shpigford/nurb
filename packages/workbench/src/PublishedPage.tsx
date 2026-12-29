@@ -2,6 +2,7 @@ import clsx from "clsx"
 import { Fragment, type ReactNode } from "react"
 import { Icon, inches, Lockup, useIsDark } from "@nurb/ui"
 import { publishPhoto, publishPicture, type PagePlan, type Publishable, type PublishWords } from "./api"
+import type { Doing } from "./progress"
 import { fileRows } from "./publishing"
 import ToolPicture from "./ToolPicture"
 
@@ -18,7 +19,7 @@ const lower = (word: string) => (/^[A-Z][a-z]/.test(word) ? word[0].toLowerCase(
 
 /** The project's page on nurb.app, as others would see it: from the same build and the same words that would be sent. It is a
  *  picture of the page, so nothing on it can be pressed. */
-export default function PublishedPage({ partId, wide, words, by, face, ready, plan, picture, unit }: {
+export default function PublishedPage({ partId, wide, words, by, face, ready, plan, doing, picture, unit }: {
   partId: string
   wide: boolean
   words: PublishWords
@@ -27,6 +28,8 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
   ready: Publishable | null
   /** Null while it is drawn. */
   plan: PagePlan | null
+  /** What is being made until then, or null when that has stopped. */
+  doing: Doing | null
   /** The design, until there is a photo. */
   picture: ReactNode
   unit: "in" | "mm"
@@ -76,7 +79,14 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
       {plan ? (
         <PlanSections plan={plan} buy={ready?.buy ?? []} shot={shot} wide={wide} />
       ) : (
-        <p role="status" className="py-10 text-[15px] leading-[22px] text-muted">The plan and its pictures come here.</p>
+        <div className="flex items-start gap-3 py-10 text-[15px] leading-[22px]">
+          {doing ? <Icon name="loader" className="mt-[3px] text-ink motion-safe:animate-spin" /> : null}
+          <p className="min-w-0 tabular-nums">
+            {doing ? <span className="block font-semibold text-ink">This part of the page isn’t done yet</span> : null}
+            <span className="block text-muted">The plan and its pictures come here.</span>
+            {doing ? <span className="block text-muted">{doing.what}{doing.count ? `, ${doing.count}` : ""}</span> : null}
+          </p>
+        </div>
       )}
       {rows.length ? (
         <Section title="The files">

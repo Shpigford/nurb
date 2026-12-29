@@ -5,7 +5,7 @@ import pathlib
 import re
 
 SITE = pathlib.Path(__file__).parents[2] / "site"
-PAGES = ["index", "3d-printing", "woodworking", "laser-cutting", "electronics", "can-do", "changelog", "ios", "windows", "linux", "privacy", "made/desk-lamp"]
+PAGES = ["index", "3d-printing", "woodworking", "laser-cutting", "electronics", "can-do", "changelog", "ios", "windows", "linux", "privacy", "made/desk-lamp", "404"]
 
 
 # Profiles, projects and accounts are pages of another program, and these addresses are handed to it.
@@ -38,7 +38,7 @@ def test_every_page_is_checked():
 
 def test_every_page_is_on_the_sitemap():
     listed = set(re.findall(r"<loc>https://nurb\.app/(.*?)</loc>", (SITE / "sitemap.xml").read_text(encoding="utf-8")))
-    assert listed == {"" if page == "index" else page for page in PAGES} | {"projects"}
+    assert listed == {"" if page == "index" else page for page in PAGES if page != "404"} | {"projects"}
 
 
 def test_every_local_file_and_anchor_a_page_names_is_there():
@@ -60,6 +60,12 @@ def test_every_local_file_and_anchor_a_page_names_is_there():
                 assert not anchor or anchor in ids[target], f"site/{page}.html: nothing is called {link}"
             elif path:
                 assert (SITE / path.lstrip("/")).is_file(), f"site/{page}.html: {link} is missing"
+
+
+def test_a_wrong_address_gets_a_page_that_works_at_any_depth():
+    """Without 404.html, Cloudflare answers every wrong address with the home page and a 200."""
+    html = (SITE / "404.html").read_text(encoding="utf-8")
+    assert not [link for link in re.findall(r'\b(?:href|src|srcset)="([^"]+)"', html) if not re.match(r"/|https:", link)]
 
 
 def test_the_addresses_other_places_link_to_stay():

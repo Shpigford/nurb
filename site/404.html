@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>There’s nothing here · nurb</title>
+<meta name="robots" content="noindex">
+<!-- Cloudflare answers every wrong address with this page and a 404. It shows at any depth, so its own addresses all start with a slash. -->
+<link rel="icon" href="/vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/vendor/fonts/InstrumentSans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<script src="/site.js" defer></script>
+<style>
+  body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+  .page-head { flex: 1; }
+  .intro { padding: 56px 0 96px; }
+  .intro h1 { font-size: 64px; line-height: 66px; }
+  .intro .lede { margin-top: 10px; font-size: 19px; line-height: 29px; }
+  .ways { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 40px; }
+  .ways .plain { border: 1px solid var(--panel-edge); background: var(--ground); color: var(--ink); --head: var(--panel-edge); --slot: var(--ink); }
+  .ways .plain:hover { background: var(--ground); border-color: var(--ink); }
+  @media (max-width: 900px) {
+    .intro { padding: 40px 0 64px; }
+    .intro h1 { font-size: 46px; line-height: 48px; }
+    .intro .lede { font-size: 17px; line-height: 26px; }
+    .ways { margin-top: 28px; }
+  }
+  @media (max-width: 600px) { .ways .btn { width: 100%; justify-content: center; } }
+</style>
+</head>
+<body>
+<div class="page-head stage">
+  <header class="site-head">
+    <div class="wrap masthead">
+      <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="94" height="26" alt="nurb"></picture></a>
+      <nav id="menu" popover aria-label="Main">
+        <a href="/#how">How it works</a>
+        <a href="/can-do">What you can make</a>
+        <a href="/projects">Find something to make</a>
+        <a href="/changelog">What’s new</a>
+        <a href="https://github.com/Shpigford/nurb">GitHub</a>
+        <a href="/account">Sign in</a>
+      </nav>
+      <a class="btn ink head-get" href="/#start"><span class="long">Download</span><span class="short">Get nurb</span></a>
+      <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <h1>There’s nothing here</h1>
+      <p class="lede">The address may have a typo, or the page moved.</p>
+      <div class="ways"><a class="btn ink" href="/projects">Find something to make</a><a class="btn plain" href="/">Go to the home page</a></div>
+    </div>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="72" height="20" alt="nurb" loading="lazy"></picture></a>
+    <nav aria-label="More">
+      <a href="/changelog">What’s new</a>
+      <a href="/ios">iPhone and iPad</a>
+      <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="/rules">House rules</a>
+      <a href="/terms">Terms</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>One screw left over. There always is.</p>
+  </div>
+</footer>
+
+</body>
+</html>

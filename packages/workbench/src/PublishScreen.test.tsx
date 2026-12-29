@@ -32,7 +32,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const open = (onAsk: (mark: string) => Promise<void>) =>
   render(<PublishScreen partId="p" picture={null} unit="in" by={null} publication={null} doing={null} onAsk={onAsk} onLeave={() => {}} />)
-const publish = () => screen.getByRole("button", { name: "Publish…" }) as HTMLButtonElement
+const publish = () => screen.getByRole("button", { name: /^(Publish…|Getting it ready)/ }) as HTMLButtonElement
 
 test("nothing goes while something is open, and then it is what was typed last", async () => {
   const onAsk = vi.fn(async () => {})
@@ -132,11 +132,26 @@ test("without internet it says that nothing was sent", () => {
   expect(does.open).toHaveBeenCalled()
 })
 
-test("while an old build is built again it says that it is getting ready", async () => {
-  const screenAt = (doing: string | null) => <PublishScreen partId="p" picture={null} unit="in" by={null} publication={null} doing={doing} onAsk={async () => {}} onLeave={() => {}} />
+test("why it can't be pressed is said at the button, and in the page's empty part", async () => {
+  const screenAt = (doing: { what: string; count: string | null } | null) => <PublishScreen partId="p" picture={null} unit="in" by={null} publication={null} doing={doing} onAsk={async () => {}} onLeave={() => {}} />
   const { rerender } = render(screenAt(null))
-  screen.getByText("Getting it ready. You can type meanwhile.")
-  rerender(screenAt("Building Coat hook"))
-  screen.getByText("Getting it ready. Building Coat hook. You can type meanwhile.")
-  await waitFor(() => expect(publish().disabled).toBe(false))
+  expect([publish().textContent, publish().disabled]).toEqual(["Getting it ready", true])
+  rerender(screenAt({ what: "Drawing the pieces", count: "4 of 6" }))
+  expect(publish().textContent).toBe("Getting it ready, 4 of 6")
+  screen.getByText("Drawing the pieces, 4 of 6")
+  await waitFor(() => expect(publish().textContent).toBe("Publish…"))
+  expect(publish().disabled).toBe(false)
+  expect(screen.queryByText(/isn’t done yet/)).toBeNull()
+})
+
+test("a design that can't go says why under the button, with what to do", async () => {
+  const before = fetch
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (/\/publishing$/.test(String(url)) ? new Response(JSON.stringify({ error: "This design is 320 MB, and nurb.app takes up to 300 MB.", ask: "Make it smaller" }), { status: 409 }) : before(url, init)))
+  const onAgent = vi.fn()
+  render(<PublishScreen partId="p" picture={null} unit="in" by={null} publication={null} doing={null} onAsk={async () => {}} onAgent={onAgent} onLeave={() => {}} />)
+  const why = await screen.findByText(/This design is 320 MB/)
+  expect(why.closest("footer")!.contains(publish())).toBe(true)
+  expect([publish().textContent, publish().disabled]).toEqual(["Publish…", true])
+  fireEvent.click(screen.getByRole("button", { name: "Ask nurb to make it smaller" }))
+  expect(onAgent).toHaveBeenCalledWith("Make it smaller")
 })

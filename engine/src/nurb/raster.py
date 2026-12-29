@@ -559,20 +559,20 @@ def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale, st
         return color
     strokes = _stroked_edges(ghost, visible)
     edge = _stroke_mask(pts, depth, strokes, depth_px, stroke_width, scale) & painted
-    nearer = depth_px > part_depth
+    # Only the pixels it covers: a glass of water is a tenth of its picture, and everything else stays as it is.
+    at = np.flatnonzero(painted)
+    nearer, edge = depth_px.reshape(-1)[at] > part_depth.reshape(-1)[at], edge.reshape(-1)[at]
     alpha = np.where(nearer, GHOST_ALPHA, GHOST_BEHIND if tint is None else 0.0)
-    alpha = np.where(edge, np.where(nearer, 0.85, 0.35 if tint is None else 0.0), alpha)
-    alpha = np.where(painted, alpha, 0.0)[..., None]
-    src = np.where(edge[..., None], np.array(stroke, dtype=np.float64), np.array(GHOST if tint is None else tint, dtype=np.float64))
-    src = np.broadcast_to(src, (h, w, 3))
-    dst = color.astype(np.float64)
-    dst_a = dst[..., 3:4] / 255.0
+    alpha = np.where(edge, np.where(nearer, 0.85, 0.35 if tint is None else 0.0), alpha)[:, None]
+    src = np.where(edge[:, None], np.array(stroke, dtype=np.float64), np.array(GHOST if tint is None else tint, dtype=np.float64))
+    out = color.copy()
+    dst = out.reshape(-1, 4)[at].astype(np.float64)
+    dst_a = dst[:, 3:4] / 255.0
     out_a = alpha + dst_a * (1 - alpha)
     safe = np.where(out_a > 0, out_a, 1.0)
-    out_rgb = (src * alpha + dst[..., :3] * dst_a * (1 - alpha)) / safe
-    out = np.empty_like(color)
-    out[..., :3] = np.clip(np.rint(out_rgb), 0, 255).astype(np.uint8)
-    out[..., 3] = np.clip(np.rint(out_a[..., 0] * 255), 0, 255).astype(np.uint8)
+    dst[:, :3] = (src * alpha + dst[:, :3] * dst_a * (1 - alpha)) / safe
+    dst[:, 3] = out_a[:, 0] * 255
+    out.reshape(-1, 4)[at] = np.clip(np.rint(dst), 0, 255).astype(np.uint8)
     return out
 
 
