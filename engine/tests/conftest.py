@@ -21,7 +21,15 @@ def pytest_ignore_collect(collection_path):
 
 
 def pytest_collection_modifyitems(config, items):
-    """NURB_TEST_SHARD=i/n keeps one machine's share of the suite (tests/shares.py)."""
+    """NURB_TEST_ONLY=<file> keeps the tests it names, in its order, and those nobody has written down yet (scripts/changed.py).
+    NURB_TEST_SHARD=i/n keeps one machine's share of the suite (tests/shares.py)."""
+    if file := os.environ.get("NURB_TEST_ONLY"):
+        with open(file, encoding="utf-8") as said:
+            only, known = json.load(said)
+        place, known = {test: i for i, test in enumerate(only)}, set(known)
+        rank = lambda item: place.get(f"engine/{item.nodeid}", place.get(f"engine/{item.nodeid.split('::')[0]}", None if f"engine/{item.nodeid}" in known else len(place)))  # noqa: E731
+        config.hook.pytest_deselected(items=[item for item in items if rank(item) is None])
+        items[:] = sorted((item for item in items if rank(item) is not None), key=rank)
     if shard := os.environ.get("NURB_TEST_SHARD"):
         import shares
 

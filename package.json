@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "check:fast": "sh scripts/check.sh fast",
+    "check:changed": "python3 scripts/changed.py",
     "check": "sh scripts/check.sh full",
     "dev": "sh scripts/serve.sh",
     "stop": "python3 scripts/stop.py"
