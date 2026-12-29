@@ -266,8 +266,6 @@ def _touch(a, b, held):
         return False
     if not (hasattr(a, "wrapped") and hasattr(b, "wrapped")):
         return True
-    if a.distance_to(b) > wood.MEET:
-        return False
     for one in (a, b):
         if id(one) not in held:
             faces = one.faces()
@@ -280,7 +278,10 @@ def _touch(a, b, held):
                 continue
             shared = face.translate(way * gap) & other
             if shared is not None and sum(one.area for one in shared.faces()) > 1.0:
-                return True
+                # That settles how far apart they are, which takes the kernel far longer to say of two boards full of fingers.
+                return abs(gap) < wood.MEET - 1e-6 or a.distance_to(b) <= wood.MEET
+    if a.distance_to(b) > wood.MEET:
+        return False
     # A dowel in its hole: a good part of one round side lies against the other piece.
     for faces, other in ((round_, b), (its_round, a)):
         for face in faces:
