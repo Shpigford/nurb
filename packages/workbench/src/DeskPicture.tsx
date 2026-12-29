@@ -60,8 +60,8 @@ export default function DeskPicture({ picture, name, cable, face, className }: {
   const [x, y] = left ? LEFT : PLUG
   const scale = picture ? Math.min(1, WIDEST / picture.boards[2], TALLEST / picture.boards[3]) : 1
   return (
-    <svg viewBox="-12 -46 196 132.8" className={className} role="img" aria-label={cable === "in" ? `The ${name} on its cable to this computer` : `The ${name} and this computer, with no connection between them`}>
-      <path data-cable={cable} d={left ? "M-10 26C-24 26 -20 -34 14 -38S84 -34 92 -8S96 37 104 39" : "M25.7 -17V-24C25.7 -44 62 -40 74 -26S92 36 104 39"} fill="none" stroke={cable === "in" ? line : "var(--color-faint)"} strokeWidth="2.8" strokeDasharray={cable === "in" ? undefined : "5 4"} />
+    <svg viewBox={left ? "-28 -46 212 132.8" : "-12 -46 196 132.8"} className={className} role="img" aria-label={cable === "in" ? `The ${name} on its cable to this computer` : `The ${name} and this computer, with no connection between them`}>
+      <path data-cable={cable} d={left ? "M-14 26C-32 26 -24 -34 14 -38S84 -34 92 -8S96 37 104 39" : "M25.7 -17V-24C25.7 -44 62 -40 74 -26S92 36 104 39"} fill="none" stroke={cable === "in" ? line : "var(--color-faint)"} strokeWidth="2.8" strokeDasharray={cable === "in" ? undefined : "5 4"} />
       <g transform={left ? `translate(${x - 6} ${y}) rotate(-90) translate(-25.7 -3.6)` : undefined} stroke={dark ? "#7d868f" : undefined} strokeWidth={dark ? 0.2 : 0}>
         <rect x="22.3" y="-1.6" width="6.8" height="5.2" rx=".4" fill="#b7bfc7" />
         <rect x="20.3" y="-16" width="10.8" height="14.6" rx="1.6" fill={line} />
