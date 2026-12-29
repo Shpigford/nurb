@@ -416,6 +416,8 @@ export default function PrintView({
   const waiting = !glbUrl && !failed && busy && !several
   // The first tab has the list of what to buy.
   const beside = beforePlates ? [] : bed?.beside ?? []
+  // What they said they have already, by the names the design has for it.
+  const theirs = new Set(making?.rows.filter((row) => row.have).map((row) => row.name.toLowerCase()))
   const beforeTabs = beforePlates ? [...beforePlates.sheets, ...(plates.length ? plates : [{ label: "Plate 1" }])] : []
   const beforeShown = (beforePlates?.sheets.length ?? 0) + Math.max(0, at)
   const showBefore = (i: number) => (beforePlates && i < beforePlates.sheets.length ? beforePlates.onShow(i) : (several ? copies.show : show)(i - (beforePlates?.sheets.length ?? 0)))
@@ -608,7 +610,7 @@ export default function PrintView({
                   {beside.map((thing) => (
                     <li key={thing.name} className="flex items-start gap-2 px-4 py-[3px]">
                       <span className="text-label min-w-0 flex-1 font-normal text-ink-soft">{thing.name}</span>
-                      {thing.count ? <span className="text-label shrink-0 text-ink">×{thing.count * count}</span> : null}
+                      {theirs.has(thing.name.toLowerCase()) ? <span className="text-label shrink-0 font-normal text-muted">You have this</span> : thing.count ? <span className="text-label shrink-0 text-ink">×{thing.count * count}</span> : null}
                     </li>
                   ))}
                 </ul>
