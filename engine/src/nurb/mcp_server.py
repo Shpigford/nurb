@@ -2002,6 +2002,7 @@ def create_project(conn, args, base_url):
         raise Refused(f"name can be at most {db.NAME_LIMIT} characters")
     project_id = db.create_project(conn, name)
     _record(conn, project_id, "create_project", args.get("note"), f"created project {name}")
+    engine_run.warm(project_id)  # its first build comes once the agent has thought of a design
     return _ok({
         "id": project_id,
         "name": name,
