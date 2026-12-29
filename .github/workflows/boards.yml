@@ -34,6 +34,7 @@ on:
       - "engine/tests/online_on_a_board.py"
       - "engine/tests/test_ready_online.py"
       - ".github/workflows/boards.yml"
+      - ".github/scripts/apt.sh"
   pull_request:
     types: [opened, reopened, synchronize, labeled, closed]
     paths: *paths
@@ -79,8 +80,7 @@ jobs:
       - name: Build CircuitPython's interpreter
         if: steps.interpreter.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libffi-dev gettext
+          .github/scripts/apt.sh build-essential pkg-config libffi-dev gettext
           git clone -q --depth 1 --branch "$VERSION" https://github.com/adafruit/circuitpython "$RUNNER_TEMP/cp"
           cd "$RUNNER_TEMP/cp"
           test "$(git rev-parse HEAD)" = "$COMMIT"
