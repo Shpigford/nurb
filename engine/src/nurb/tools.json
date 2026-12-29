@@ -3650,7 +3650,7 @@
  {
   "name": "save_view",
   "title": "Save a view of the part",
-  "description": "Save a named camera view with the part, so the person can jump to the detail you mean from the camera menu. Use it once a build passes and the part has a detail worth a close look, such as a latch, a hinge or a cable exit. A plain part needs none. Up to 3 of yours per part. An existing name of yours is moved. After an edit moves the detail, save the view again at its new place.",
+  "description": "Save a named camera view with the part, so the person can jump to the detail you mean: it is in the list behind the small arrow beside Home, at the lower left. Use it once a build passes and the part has a detail worth a close look, such as a latch, a hinge or a cable exit. A plain part needs none. Up to 3 of yours per part. An existing name of yours is moved. After an edit moves the detail, save the view again at its new place.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
