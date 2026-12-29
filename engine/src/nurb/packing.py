@@ -160,8 +160,9 @@ class Gathered:
     design: list = field(repr=False)  # what "Look" beside the design shows: [{"what", "name", "text"}]
     notes: list = field(repr=False)  # what stays at home: [{"what", "where", "text"}]
     exposed: list  # what somebody may not want to show in the design, see `exposed`
-    fixed: str | None  # why it goes along as a shape only
+    fixed: str | None  # why it goes along as a shape only, as it's said to the person
     sources: list  # what it was made from, each owed its credit, see `sources_of`
+    help: str | None = field(repr=False)  # what nurb's agent can be asked to do about that
     glb: bytes = field(repr=False)  # as built, when what goes along is a lighter one
     page: object = field(default=None, repr=False)  # the plan and its pictures, or why there is none: see `_side_by_side`
     plan: dict | None = field(default=None, repr=False)  # how to make it, as `plan.json` says it, once `add_plan` made it
@@ -176,7 +177,7 @@ class Gathered:
             "asks": self.asks(),
             "kind": self.kind, "size_mm": self.size, "pieces": self.pieces, "buy": self.buy, "tools": self.tools, "files": [{**entry, "bytes": len(data)} for entry, data in self.entries],
             # With `in_make` there is a file as soon as the person picks their machine there, so the page can take them to it.
-            "lost": [{"what": what, "why": why, "in_make": why.endswith(project_files.NOT_PICKED)} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed, "sources": self.sources,
+            "lost": [{"what": what, "why": why, "in_make": why.endswith(project_files.NOT_PICKED)} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed, "help": self.help, "sources": self.sources,
         }
 
 
@@ -190,16 +191,25 @@ class Packed:
         return published.fingerprint(self.raw)
 
 
+# What it means for others, and never a piece of code. The agent hears which.
+SHAPE = "Others can print it, but not change it: nurb can’t tell which of your sizes, parts or files the design needs."
+CAME = "Others can print it, but not change it, because it came to you as a shape."
+HELP = (
+    "I want to publish this design so that others can change it. That doesn't work yet, because nurb can't tell from the code what these need:\n{}\n"
+    "Change the code so that every measured size, part and file it uses is named in the code as a plain text, and bring in what is missing. Keep the shape and every size exactly the same."
+)
+
+
 def gather(conn, part, run):
     """What of this build would be published. Called with the store's lock held, it lets go of it while it works. Refused, or
     published.Refused for notes that can't be taken out, says why there is nothing."""
     design = project_files.read(conn, part, run)
     row = next(one for one in db.parts_of(conn, part["project_id"]) if one["id"] == part["id"])
-    fixed = None
+    fixed = help_ = None
     try:
         whole = share.bundle(conn, row, run, design.values)
     except share.Incomplete as why:
-        fixed = " ".join(str(why).split())
+        fixed, help_ = (SHAPE, HELP.format("\n".join(f"- {one}" for one in why.what))) if why.what else (CAME, None)
         try:
             whole = share.fixed_copy(row, run)
         except ValueError as refused:
@@ -212,7 +222,7 @@ def gather(conn, part, run):
     glb = run["glb"]
     sources = sources_of(conn, row, whole)
     with engine_run.store_released():
-        gathered = _gathered(design, whole, fixed, glb, sources)
+        gathered = _gathered(design, whole, fixed, help_, glb, sources)
     if not unchanged(conn, gathered):
         raise Refused(project_files.CHANGED)
     return gathered
@@ -300,7 +310,7 @@ def add_plan(gathered):
     return plan
 
 
-def _gathered(design, whole, fixed, glb, sources):
+def _gathered(design, whole, fixed, help_, glb, sources):
     if fixed:
         whole["files"][0]["content"] = base64.b64encode(engine_run.export_geometry(design.identity, "stl", overrides=design.values or None)[0]).decode()
     notes = published.notes(whole)
@@ -336,7 +346,7 @@ def _gathered(design, whole, fixed, glb, sources):
         entries.append(({"path": file.path, "kind": file.kind, "label": file.label, "note": file.note, **about}, data))
     shown = _shown(whole)
     risks = [one for part in shown for one in (_exposed_code(part["text"], part["name"]) if part["what"] in ("part", "helper", "code") else exposed(part["text"], part["name"], prose=False))]
-    return Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources, glb, page)
+    return Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources, help_, glb, page)
 
 
 def _side_by_side(design, glb):

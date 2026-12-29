@@ -219,7 +219,8 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
           {stuck ? null : (
             <div className="flex flex-col gap-3">
               <h3 className="text-[14px] leading-5 font-semibold text-ink">Everybody can take these</h3>
-              <Row title={update ? "The new design" : "The design"} note={ready?.fixed ? `Only its shape. ${ready.fixed}` : "So they can change a copy of their own"} onLook={ready ? () => setLooking({ kind: "design", title: "The design" }) : undefined} />
+              <Row title={update ? "The new design" : "The design"} note={ready?.fixed ?? "So they can change a copy of their own"} onLook={ready ? () => setLooking({ kind: "design", title: "The design" }) : undefined} />
+              {ready?.help && onAgent ? <Button className="self-start" onClick={() => onAgent(ready.help!)}>Ask nurb to change that</Button> : null}
               {ready?.asks.length ? (
                 <p className="text-[13px] leading-5 text-pretty text-muted">
                   Others are asked before this opens, because its code can do more than draw a design.{" "}

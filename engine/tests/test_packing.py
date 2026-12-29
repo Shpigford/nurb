@@ -124,6 +124,8 @@ def test_a_design_that_can_not_come_along_whole_goes_as_its_shape(conn):
     source = 'import importlib\n\nfrom nurb import *\n\n\n@part\ndef coat_hook():\n    importlib.import_module("math")\n    return Box(24, 8, 70)\n'
     out, told = packed(conn, *hook(conn, source))
     assert told["asks"] == [], "a shape needs no question, whatever made it"
+    # The person hears what it means, and nurb's agent which piece of code it is about.
+    assert "importlib" not in told["fixed"] and "not change it" in told["fixed"] and "importlib.import_module('math')" in told["help"]
     assert told["fixed"] and published.read(out.raw).said["kind"] == "fixed" and "importlib" not in out.files["design.json"].decode()
     share.land(conn, json.loads(out.files["design.json"]))
 
