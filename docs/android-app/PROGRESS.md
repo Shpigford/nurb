@@ -17,6 +17,10 @@ cd android
 
 `-Pfresh` builds a second copy with its own app id (`app.nurb.android.fresh`) and empty storage, beside the paired one. Use it to see the welcome and pairing screens without forgetting a computer, and for the smoke test, which starts from the welcome screen.
 
+### In main and in no released app yet: the building steps
+
+The same as on the iPhone (`docs/ios-app/PROGRESS.md`), in `ui/StepScreen.kt` and `model/Bench.kt`. The steps and their pictures lie in the app's own files (`noBackupFilesDir`), because Android may empty the cache, where the shapes of parts are, whenever it needs room.
+
 ### Phase 1: Native screens that feel like they belong
 **Status:** Completed
 **Verified:** Yes, on a Galaxy A54 (Android 17) paired with a real Mac over the production relay, in light and dark. Every screen was driven by hand and captured; the smoke test passes on the phone
