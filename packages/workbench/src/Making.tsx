@@ -1,8 +1,10 @@
 import clsx from "clsx"
-import { useRef, useState, type ReactNode, type Ref } from "react"
+import { useContext, useRef, useState, type ReactNode, type Ref } from "react"
 import { Button, EmptyProject, Icon, StageBuilding, StageColumn, ViewerIsland, type HardwareItem, HardwareList, formatBbox, sizeIn, useUnit, type Params } from "@nurb/ui"
 import { absolute, type MadeRow, type Making, type Part } from "./api"
 import { spokenName } from "./cards"
+import { isConnected, ListOffer, OnHandContext, TheirParts } from "./onHand"
+import { shopping } from "./shopping"
 
 const heading = "text-label font-semibold text-ink"
 const section = "flex flex-col gap-2.5 border-b border-line-soft px-4 py-3.5 last:border-b-0"
@@ -79,6 +81,8 @@ export default function MakeView({ ref, part, making, values, building, floorGri
   const failed = part.build?.status === "error"
   const glb = part.build?.glb_url
   const toBuy = making.rows.some((row) => row.how === "bought")
+  const connected = isConnected(useContext(OnHandContext)?.list)
+  const all = shopping([part], savedHardware)
   const onlyBought = making.rows.every((row) => row.how === "bought")
   const step = () => {
     setSaving(true)
@@ -118,14 +122,16 @@ export default function MakeView({ ref, part, making, values, building, floorGri
               The last change did not build. This list is for the design before it.
             </p>
           ) : null}
-          <MadeSections making={making} ways={["bought", "loose"]} />
+          {connected && all.length ? <TheirParts of={`${part.id} make`} rows={all} /> : null}
+          <MadeSections making={making} ways={connected ? ["loose"] : ["bought", "loose"]} />
           {making.check ? <p className="border-b border-line-soft px-4 py-3 text-[13px] leading-[18px] text-ink last:border-b-0">{making.check}</p> : null}
-          {hardware.length ? (
+          {hardware.length && !connected ? (
             <div className="border-b border-line-soft pt-3.5 pb-2.5 last:border-b-0">
               <h2 className={`${heading} px-4 pb-1.5`}>{toBuy ? "Hardware" : "You’ll also need"}</h2>
               <HardwareList plain items={hardware} saved={savedHardware} onManage={onManageHardware} />
             </div>
           ) : null}
+          <ListOffer rows={all} className="pt-3" />
           {about}
         </div>
         {failed || !onlyBought ? (

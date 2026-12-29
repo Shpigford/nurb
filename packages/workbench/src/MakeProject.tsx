@@ -1,10 +1,11 @@
 import clsx from "clsx"
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { Button, Icon, Menu, useIsDark, type HardwareItem, type MenuItem } from "@nurb/ui"
 import { assembles, boardPicture, fetchPlate, makingOf, nothingPrints, unprinted, type Part } from "./api"
 import { priced, printTime, spokenName } from "./cards"
 import { WAYS, builtNow, designsOf, useMade, type Plan, type Way } from "./made"
 import { focus, heading, link, soft, upper } from "./MakeParts"
+import { isConnected, ListOffer, OnHandContext, TheirParts } from "./onHand"
 import { asText, firstOf, shopping, type ToBuy } from "./shopping"
 import ToolPicture from "./ToolPicture"
 import { verdictOf } from "./verdict"
@@ -292,6 +293,7 @@ export interface MakeProjectProps {
 /** How to make all of a project: a row for each tool, what to buy, and the files. */
 export default function MakeProject({ projectId, parts, plateKey, counts, printer, saved, marked, onMark, onOpen, onMake, onOrder, onPlate, onAddPrinter, onManageHardware, onCopy, onExport }: MakeProjectProps) {
   const plans = useMade(parts)
+  const connected = isConnected(useContext(OnHandContext)?.list)
   const designs = designsOf(parts)
   const built = designs.filter((part) => part.build?.glb_url)
   const missing = designs.length - built.length
@@ -340,7 +342,8 @@ export default function MakeProject({ projectId, parts, plateKey, counts, printe
               {onOrder ? boards.map((part) => <BoardRow key={part.id} part={part} many={many} onOrder={onOrder} />) : null}
             </ul>
           </section>
-          {buy.length ? <Buy rows={buy} onCopy={onCopy} onManage={onManageHardware} /> : null}
+          {!buy.length ? null : connected ? <div className="border-t border-line-soft"><TheirParts of="project" rows={buy} onCopy={onCopy} /></div> : <Buy rows={buy} onCopy={onCopy} onManage={onManageHardware} />}
+          <ListOffer rows={buy} />
           {onExport ? (
             <section aria-label="Files" className="flex items-center gap-3 border-t border-line-soft px-4 py-[13px]">
               <div className="flex min-w-0 flex-1 flex-col gap-px">

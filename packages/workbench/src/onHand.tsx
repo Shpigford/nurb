@@ -1,0 +1,167 @@
+import clsx from "clsx"
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { Button } from "@nurb/ui"
+import { fetchOnHand, fetchOnHandOpen, sayNoThanks, type OnHand, type OnHandRow } from "./api"
+import { curly, heading, link, soft } from "./MakeParts"
+import { asText, type ToBuy } from "./shopping"
+
+/** What only the app can do with the other list: sign in there, which a page in a browser can't. */
+export interface OnHandDoor {
+  connect: () => Promise<void>
+}
+
+/** The list of what somebody owns, for whatever shows what a design takes. Null while nurb's own counts and nothing is offered. */
+export const OnHandContext = createContext<{ projectId: string; list: OnHand; door?: OnHandDoor } | null>(null)
+
+export const isConnected = (list?: OnHand | null) => !!list && list.state !== "off"
+
+/** Lists shorter than this are bought without looking. */
+const WORTH_IT = 3
+
+/** Each row with its answer. Null until the first one is there, or when no other list is connected. `of` names the list: the same
+ * one is asked about twice a minute at most. */
+function useAnswers(rows: ToBuy[], of: string) {
+  const here = useContext(OnHandContext)
+  const on = isConnected(here?.list)
+  const asked = JSON.stringify(rows.map(({ name, count, item }) => ({ ...(item && { kind: item.kind, size: item.size, length: item.length, head: item.head, style: item.style }), name, count })))
+  const [said, setSaid] = useState<{ rows: OnHandRow[]; quiet?: string } | null>(null)
+  const latest = useRef(0)
+  const ask = (tick?: { name: string; on: boolean }) => {
+    if (!here || !on || asked === "[]") return
+    const mine = ++latest.current
+    const again = (seconds: number) => setTimeout(() => mine === latest.current && ask(), seconds * 1000)
+    fetchOnHand(here.projectId, of, JSON.parse(asked), tick).then(
+      (next) => {
+        if (mine !== latest.current) return
+        // A design that changes again and again is asked about twice a minute at most.
+        if ("again" in next) again(next.again)
+        else {
+          setSaid(next)
+          if (next.quiet) again(60)
+        }
+      },
+      () => mine === latest.current && again(30),
+    )
+  }
+  useEffect(() => {
+    ask()
+    return () => { latest.current++ }
+  }, [here?.projectId, here?.list.state, on, of, asked])
+  return { on, name: here?.list.name ?? "", said: on ? said : null, tick: (name: string, on: boolean) => ask({ name, on }) }
+}
+
+/** Where each thing is, by its name, for a list of what to have ready. */
+export function usePlaces(rows: ToBuy[], of: string): Record<string, string> {
+  const { said } = useAnswers(rows, of)
+  return Object.fromEntries((said?.rows ?? []).filter((row) => row.group === "have" && row.says).map((row) => [row.name, curly(row.says!)]))
+}
+
+function Things({ title, rows, notes, action, onTick }: { title: string; rows: OnHandRow[]; notes: Record<string, string | undefined>; action?: ReactNode; onTick: (name: string, on: boolean) => void }) {
+  if (!rows.length) return null
+  return (
+    <section aria-label={title} className="border-t border-line-soft px-4 py-[13px] first:border-t-0">
+      <div className="flex justify-between pb-1">
+        <h3 className={heading}>{title}</h3>
+        {action}
+      </div>
+      <ul>
+        {rows.map((row) => (
+          <li key={row.name} className="flex min-h-[26px] items-start justify-between gap-3 py-1 text-[13px] leading-[18px]">
+            <span className="flex min-w-0 flex-col">
+              <span className={clsx("wrap-anywhere", row.group === "have" ? "text-ink-soft" : "text-ink")}>{row.name}</span>
+              {notes[row.name] ? <span className="text-[12px] leading-4 text-muted">{notes[row.name]}</span> : null}
+              {row.says ? <span className="wrap-anywhere text-ink-soft">{curly(row.says)}</span> : null}
+              {row.group === "check" || row.ticked ? (
+                <button type="button" className={clsx(link, "chrome self-start")} aria-label={row.ticked ? `Undo: I have ${row.name}` : `I have ${row.name}`} onClick={() => onTick(row.name, !row.ticked)}>{row.ticked ? "Undo" : "I have it"}</button>
+              ) : null}
+            </span>
+            {row.count ? <span className="shrink-0 font-medium text-ink">×{row.count}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** What a design takes, by what somebody has of it: to buy, to check first, and there. For a connected list only. */
+export function TheirParts({ rows, of: list, onCopy }: { rows: ToBuy[]; /** Which list this is. */ of: string; onCopy?: (text: string) => Promise<unknown> | void }) {
+  const { name, said, tick } = useAnswers(rows, list)
+  const [copied, setCopied] = useState<string | null>(null)
+  useEffect(() => {
+    if (!copied) return
+    const wait = setTimeout(() => setCopied(null), 2000)
+    return () => clearTimeout(wait)
+  }, [copied])
+  const answers = new Map(said?.rows.map((row) => [row.name, row]))
+  // What they said in the chat counts, whatever the list knows of it.
+  const all = rows.filter((row) => row.have || answers.has(row.name)).map((row): OnHandRow => {
+    const known = answers.get(row.name)
+    return row.have && known?.group !== "have" ? { name: row.name, group: "have", count: row.count } : { ...known!, count: known!.group === "buy" ? known!.count : row.count }
+  })
+  // Nobody has said yet whether these are there.
+  const open = rows.filter((row) => !row.have && !answers.has(row.name)).map((row): OnHandRow => ({ name: row.name, group: "buy", count: row.count }))
+  const of = (group: OnHandRow["group"]) => all.filter((row) => row.group === group)
+  const notes = Object.fromEntries(rows.map((row) => [row.name, row.note]))
+  const copy = async () => {
+    const text = asText([...of("buy"), ...of("check")].map((row) => ({ name: row.group === "check" ? `${row.name} (check first)` : row.name, count: row.count, have: false })))
+    try {
+      await (onCopy ? onCopy(text) : navigator.clipboard.writeText(text))
+      setCopied("Copied")
+    } catch {
+      setCopied("Could not copy")
+    }
+  }
+  const action = <button type="button" className={clsx(link, "chrome")} onClick={() => void copy()}><span role="status">{copied ?? "Copy list"}</span></button>
+  const quiet = open.length ? `Looking in ${name}…` : said?.quiet
+  return (
+    <div className="border-b border-line-soft last:border-b-0">
+      {quiet ? <p role="status" className={clsx(soft, "px-4 py-[13px]")}>{curly(quiet)}</p> : null}
+      <Things title="What it takes" rows={open} notes={notes} onTick={tick} />
+      <Things title="Buy" rows={of("buy")} notes={notes} action={action} onTick={tick} />
+      <Things title="Check first" rows={of("check")} notes={notes} action={of("buy").length ? undefined : action} onTick={tick} />
+      <Things title="You have these" rows={of("have")} notes={notes} onTick={tick} />
+    </div>
+  )
+}
+
+/** The words under every offer. */
+export const about = (name: string) => `${name} is another app by the maker of nurb. Take photos of your drawers, and it knows what you have and where. Free while it’s being tested.`
+
+/** Offers the other app once, where it would help right now. "No thanks" ends it in every place but Settings. */
+export function Offer({ title, children, onConnect }: { title: string; children: ReactNode; onConnect: () => Promise<void> }) {
+  const [failed, setFailed] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  // Asked only here, where the offer is about to be seen.
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    let live = true
+    fetchOnHandOpen().then((said) => live && setOpen(said.open), () => {})
+    return () => { live = false }
+  }, [])
+  const run = (act: () => Promise<unknown>) => {
+    setBusy(true)
+    setFailed(null)
+    act().catch((why) => setFailed(why instanceof Error ? why.message : String(why))).finally(() => setBusy(false))
+  }
+  if (!open) return null
+  return (
+    <section aria-label={title} className="flex flex-col gap-2.5 rounded-[6px] bg-stage p-3.5">
+      <div className="flex flex-col gap-0.5">
+        <h3 className="text-[14px] leading-5 font-semibold text-ink">{title}</h3>
+        <p className={clsx(soft, "text-pretty")}>{children}</p>
+      </div>
+      <div className="flex gap-2">
+        <Button variant="ink" disabled={busy} onClick={() => run(onConnect)}>Connect</Button>
+        <Button disabled={busy} onClick={() => run(sayNoThanks)}>No thanks</Button>
+      </div>
+      {failed ? <p role="alert" className="text-[13px] leading-[18px] text-fail">{failed}</p> : null}
+    </section>
+  )
+}
+
+/** The offer under a shopping list that is long enough. Only the app can connect, so a page in a browser has none. */
+export function ListOffer({ rows, className }: { rows: ToBuy[]; className?: string }) {
+  const here = useContext(OnHandContext)
+  if (!here?.door || here.list.offer !== "list" || rows.filter((row) => !row.have).length < WORTH_IT) return null
+  return <div className={clsx("px-3 pb-3 empty:hidden", className)}><Offer title="Know what you already have?" onConnect={here.door.connect}>{about(here.list.name)}</Offer></div>
+}

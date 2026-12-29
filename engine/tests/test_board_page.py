@@ -46,6 +46,23 @@ def page(tmp_path, monkeypatch):
     conn.close()
 
 
+def test_its_files_go_along_with_the_project(page):
+    """A page about it says how to get the board made: its ZIP, the step that orders it, and the line on the list."""
+    from nurb import packing, published
+
+    _, conn, part = page
+    engine_run.run_build(conn, part["id"])
+    gathered = packing.gather(conn, part, db.latest_ok_run(conn, part["id"]))
+    entry, data = next((entry, data) for entry, data in gathered.entries if entry["kind"] == "board")
+    assert entry["path"] == "files/circuit-board.zip" and entry["note"].startswith("60 × 46 mm, 2 layers, 1.6 mm thick.")
+    published.look("board", entry["path"], data)
+    step = next(step for step in gathered.plan["steps"] if step["title"] == "Order your board")
+    assert "Upload circuit-board.zip" in step["say"]
+    assert next(row for row in gathered.buy if row["name"].startswith("Circuit board"))["note"].startswith("Ordered from a company")
+    # Looking at what would go along saves nothing for the person.
+    assert not conn.execute("SELECT 1 FROM own_boards").fetchone()
+
+
 def test_from_the_first_look_to_the_mail_and_back(page):
     client, conn, part = page
     url = f"/api/parts/{part['id']}"

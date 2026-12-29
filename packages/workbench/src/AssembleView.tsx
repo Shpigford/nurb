@@ -5,6 +5,7 @@ import { Button, duration, EmptyProject, HardwareList, plainRow, StageBuilding, 
 import { circuitOf, fetchSteps, type AssemblyPlan, type AssemblyStep, type LooseWires, type Needed, type Part } from "./api"
 import AssemblySteps from "./AssemblySteps"
 import type { Desk } from "./board"
+import { usePlaces } from "./onHand"
 import { withClosing, type ShownStep } from "./closing"
 import CodeStep, { CodeButton } from "./CodeStep"
 import { whichOne } from "./WhichOne"
@@ -79,7 +80,7 @@ export function stepsBuilt(steps: ShownStep[], stayed: string[]): number {
   return real.filter((step) => stayed.includes(words(step))).length * 2 >= real.length ? real.length : 0
 }
 
-function Rows({ items, using }: { items: Needed[]; using: string[] }) {
+function Rows({ items, using, places = {} }: { items: Needed[]; using: string[]; /** Where somebody keeps each, by its name. */ places?: Record<string, string> }) {
   return (
     <ul className="flex flex-col">
       {items.map(({ name, count, letter }) => {
@@ -87,7 +88,7 @@ function Rows({ items, using }: { items: Needed[]; using: string[] }) {
         return (
           <li key={name} aria-current={used ? "step" : undefined} className={plainRow(used)}>
             {letter ? <span className="text-label w-4 shrink-0 font-bold text-ink">{letter}</span> : null}
-            <span className="min-w-0 flex-1 text-[13px] leading-[18px]">{name}</span>
+            <span className="min-w-0 flex-1 text-[13px] leading-[18px]">{name}{places[name] ? <span className="block text-[12px] leading-4 font-normal text-muted">{places[name]}</span> : null}</span>
             {count ? <span className={clsx("text-label shrink-0 text-ink", used && "font-semibold")}>×{count}</span> : null}
           </li>
         )
@@ -206,6 +207,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
   for (const { part: of } of expected) if (of) counts.set(of, (counts.get(of) ?? 0) + 1)
   const pieces = plan?.needs.pieces ?? [...counts].map(([name, count]) => ({ name: named(name), count }))
   const things = plan?.needs.things ?? []
+  const places = usePlaces([...things.map(({ name, count }) => ({ name, count, have: false })), ...hardware.map((item) => ({ name: item.name, count: item.count, have: false, item }))], `${part.id} assemble`)
   // While somebody wires it, the list is the wires: which are in, and which is this one.
   const wire = steps[at]?.wire
   const these = steps[at]?.wires ?? wire
@@ -298,8 +300,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
           {!wiring && !fault && (things.length || hardware.length) ? (
             <div className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>You’ll also need</h2>
-              <Rows items={things} using={using} />
-              {hardware.length ? <HardwareList plain items={hardware} using={using} saved={savedHardware} onManage={onManageHardware} /> : null}
+              <Rows items={things} using={using} places={places} />
+              {hardware.length ? <HardwareList plain items={hardware} places={places} using={using} saved={savedHardware} onManage={onManageHardware} /> : null}
             </div>
           ) : null}
         </div>

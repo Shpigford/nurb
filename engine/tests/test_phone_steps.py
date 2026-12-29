@@ -44,6 +44,16 @@ def test_whoever_moved_last_is_right(part, monkeypatch):
     assert not places.begun(places.move(conn, clock, {"step": "done", "end": "last"})[0])
 
 
+def test_a_place_goes_along_when_alike_steps_became_one(part):
+    conn, project, clock = part
+    steps = [{"heading": "1", "text": "Start with the floor."}, {"heading": "2", "text": "Glue the four sides.", "was": 4}, {"heading": "3", "text": "Add the lid."}]
+    places.move(conn, clock, {"step": "gone", "n": 4, "of": 6})
+    now = places.carried(conn, clock, steps)
+    assert (now["step"], now["n"], now["of"]) == (places.ids(steps)[1], 2, 3) and places.of(conn, clock) == now
+    places.move(conn, clock, {"step": "another design", "n": 4, "of": 9})
+    assert places.carried(conn, clock, steps)["step"] == "another design"
+
+
 def test_somebody_at_the_bench_hears_that_the_code_is_on(part):
     conn, project, clock = part
     places.move(conn, clock, {"step": "code", "n": 5, "of": 9})

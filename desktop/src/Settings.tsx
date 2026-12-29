@@ -44,6 +44,7 @@ import { onPerson, readPerson, type Person } from "./people";
 import { onPhones, readPhones, type PhonesState } from "./phones";
 import SyncSetting from "./SyncSetting";
 import MaterialsSetting from "./MaterialsSetting";
+import { useOnHandList } from "./OnHandSetting";
 import { Choices, said, Setting, SettingPage, Switch } from "./SettingRows";
 import ToolsSetting from "./ToolsSetting";
 import { useLive } from "@nurb/workbench/live";
@@ -191,6 +192,7 @@ export default function Settings({
     );
     return () => { live = false; };
   }, [hardwareRevision]);
+  const onHand = useOnHandList();
   const [owned, setOwned] = useState<Owned | null>(null);
   const [ownedError, setOwnedError] = useState("");
   const loadOwned = useCallback(() => {
@@ -215,7 +217,7 @@ export default function Settings({
   const counts: Partial<Record<SettingsSection, string>> = {
     agents: agentStatusState === "ready" ? `${signedIn}/${agents.length}` : undefined,
     tools: owned && workshop ? String(printers.length + owned.tools.length) : undefined,
-    materials: owned && hardware ? String(owned.materials.length + hardware.length) : undefined,
+    materials: owned && hardware ? String(owned.materials.length + (onHand && onHand.state !== "off" ? 0 : hardware.length)) : undefined,
     phones: phones?.phones.length ? String(phones.phones.length) : undefined,
   };
 
@@ -548,6 +550,7 @@ export default function Settings({
                 <MaterialsSetting
                   owned={owned}
                   take={setOwned}
+                  list={onHand}
                   items={hardware}
                   takeHardware={setHardware}
                   atHardware={initialSection === "hardware"}

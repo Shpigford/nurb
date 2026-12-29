@@ -604,8 +604,15 @@ def review_hardware(rows, have):
 
 def import_hardware(rows, *, save=False):
     """Preview a scan or add the selected sizes. Never replace measured hardware."""
+    from . import on_hand
+
     have = saved_hardware()
     result = review_hardware(rows, have)
+    if on_hand.connected():  # only what nurb cuts by stays in its own list
+        elsewhere = [item for item in result["additions"] if item["kind"] not in on_hand.CUT_BY]
+        result["additions"] = [item for item in result["additions"] if item["kind"] in on_hand.CUT_BY]
+        if elsewhere:
+            result["says"] = f"nurb read {len(elsewhere)} {'size' if len(elsewhere) == 1 else 'sizes'}. Your parts are in {on_hand.NAME}, so add {'it' if len(elsewhere) == 1 else 'them'} there."
     if save and result["additions"]:
         have = _write_hardware([{k: v for k, v in h.items() if k not in ("name", "count")} for h in have + result["additions"]])
     return {"hardware": have, **result}

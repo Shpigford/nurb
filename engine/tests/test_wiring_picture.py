@@ -1076,7 +1076,7 @@ def test_without_electronics_the_steps_are_what_they_were():
 
 def test_the_paper_has_the_wiring_too():
     steps = [s for s in plan(wiring_steps.of(DESIGNS["plant"]())) if s.get("wire") == 4]
-    page = np.asarray(instructions.drawn(steps, "Thirsty plant")[0])
+    page = np.asarray(next(instructions.drawn(steps, "Thirsty plant")))
     assert (np.abs(page.astype(int) - [0xF6, 0xBE, 0x14]).sum(axis=2) < 30).sum() > 1500  # the yellow wire
 
 

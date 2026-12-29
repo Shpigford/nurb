@@ -8,6 +8,7 @@ import json
 import pathlib
 import re
 import threading
+import types
 
 import numpy as np
 import people_site
@@ -15,7 +16,7 @@ import pytest
 from PIL import Image
 from test_sync import both_ways, computers, folder, pair  # noqa: F401  -- two computers with one library
 
-from nurb import db, document, engine_run, owned, packing, published, published_plan, share, starters
+from nurb import db, document, engine_run, owned, packing, project_files, published, published_plan, share, starters
 from nurb import folder as importing
 
 ENGINE = pathlib.Path(__file__).resolve().parents[1]
@@ -457,6 +458,15 @@ def test_what_is_worth_most_goes_first_and_what_has_no_room_is_said_once(conn, m
     assert "steps" in kinds and "3mf" in kinds and 0 < kinds.count("stl") < 21
     (lost,) = told["lost"]
     assert lost["what"] == f"{21 - kinds.count('stl')} of the pieces by themselves" and lost["why"].endswith("All of them are in the print files.")
+
+
+def test_steps_that_cannot_go_along_are_named_the_way_the_page_looks_for_them(monkeypatch):
+    # PublishScreen.tsx finds "Building steps" by this name, and says why at the button.
+    file = project_files.File("files/building-steps.pdf", "steps", "Building steps", "", b"", {})
+    assert packing._bare([(file, 48 * published.MB)], True) == [("Building steps", "It’s 48 MB, and nurb.app takes files of up to 40 MB.")]
+    lost, step = [], {"heading": "1", "text": "Put it on. " * 400, "pictures": [(b"", "iso", "")], "hardware": []}
+    project_files._steps(types.SimpleNamespace(steps=lambda: [step], title="Tower"), None, lost.append)
+    assert lost == ["One of its steps can’t be drawn on a page."]
 
 
 def test_a_page_without_room_loses_dark_pictures_first_and_never_a_step(monkeypatch):

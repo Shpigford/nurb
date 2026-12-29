@@ -144,6 +144,7 @@ const ROWS: { id: string; title: string; kinds: PublishFile["kind"][]; note?: (f
   { id: "true", title: "Patterns at true size", kinds: ["true-size"] },
   { id: "shop", title: "Shopping list", kinds: ["shopping"] },
   { id: "wires", title: "Wiring", kinds: ["wiring"] },
+  { id: "board", title: "Circuit board", kinds: ["board"] },
   { id: "code", title: "Code", kinds: ["code", "licenses"], note: () => "What runs on the board" },
 ]
 const firstSentence = (note = "") => (/^.*?[.!?](?=\s|$)/.exec(note)?.[0] ?? note).replace(/\.$/, "")

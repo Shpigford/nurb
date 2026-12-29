@@ -5,6 +5,7 @@
     npm run look -- notch/bracket --eval "js" --size 900x700 --theme dark
     npm run look -- plant --board running --click Assemble    with a pretend board plugged in: empty, running or error
     npm run look -- --site maya --click Profile               the desktop app's page, signed in at a pretend nurb.app, or --site out
+    npm run look -- notch/bracket --parts on                  with a pretend list of the parts somebody owns: off (nurb offers it), on, silent or lost
     npm run look -- stop
 
 The page comes from vite and @nurb/ui from its source, so a change is there at once. A changed engine starts again and builds the
@@ -293,6 +294,7 @@ def look(asked):
     if asked.site:
         app(state, asked.site)
         page = f"http://127.0.0.1:{state['app_port']}/"
+    ask(state, "/look/parts", {"state": asked.parts}, "look")
     browser("set", "viewport", width, height, 2)
     browser("set", "media", themes[0])
     browser("errors", "--clear"), browser("console", "--clear")
@@ -358,6 +360,7 @@ if __name__ == "__main__":
     parser.add_argument("--cable", dest="do", action=keep("cable"), choices=["out", "in"], help="pull its cable or push it in again, in its turn between the clicks")
     parser.add_argument("--says", metavar="VALUES", help='what it says otherwise while it runs, like "soil=2.20 state=thirsty"')
     parser.add_argument("--site", choices=["maya", "out"], help="the desktop app's page at a pretend nurb.app, signed in as Maya or signed out. nurb's modal has no window there")
+    parser.add_argument("--parts", choices=["off", "on", "silent", "lost"], help="a pretend list of the parts somebody owns, in the other app: offered, connected, not answering, or ended by that app")
     parser.add_argument("--size", default="1440x900")
     parser.add_argument("--phone", dest="size", action="store_const", const="390x844")
     parser.add_argument("--theme", choices=["light", "dark"], help="only this one, at twice the size")
