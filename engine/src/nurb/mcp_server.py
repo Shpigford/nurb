@@ -3108,6 +3108,13 @@ def write_part_source(conn, args, base_url, deadline=None):
         _keep_typed_sizes(conn, row, source)
         late = guard()
         with consent.from_here(conn, project["id"]):
+            if (new := args.get("new_name")) and new != name:
+                try:
+                    db.rename_part(conn, row["id"], new)
+                except ValueError as exc:
+                    raise Refused(f"Nothing was saved: {exc}.") from None
+                source, name = db.rename_function(source, name, new), new
+                row = _part(conn, project["id"], name)
             db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
     row = _part(conn, project["id"], name)
     if late:
