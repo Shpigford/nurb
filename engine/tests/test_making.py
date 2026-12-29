@@ -465,7 +465,7 @@ def test_the_pdf_has_every_piece_with_its_size(root):
     paper = [s for s in plan if s.get("paper")]
     assert [s["heading"] for s in paper] == ["Cut", "Print", "Buy"]
     assert "2 x Side, 250 x 200 mm" in [label for *_, label in paper[0]["pictures"]]
-    assert len(instructions.drawn(plan[:4], "Stool")) == 4
+    assert len(list(instructions.drawn(plan[:4], "Stool"))) == 4
 
 
 def test_something_all_printed_says_what_it_always_did(root):

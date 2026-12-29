@@ -191,6 +191,9 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
   const rows = ready ? fileRows(ready.files) : []
   const exposed = ready?.exposed.filter((one) => !left.has(one.text)) ?? []
   const since = project && publicSince(project)
+  // Without its steps others may not be able to build it, so that is said where they press and not in the list.
+  const noSteps = ready?.lost.find((one) => one.what === "Building steps")
+  const lost = ready?.lost.filter((one) => one !== noSteps) ?? []
 
   return (
     <div ref={screen} className="flex min-h-0 min-w-0 flex-1 gap-4">
@@ -239,10 +242,10 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
               {rows.map((row) => <Row key={row.id} title={row.title} note={sameAs(row.files, before?.files) ? "The same as before" : `${update ? "New. " : ""}${row.note}`} onLook={() => setLooking({ kind: "files", title: row.title, files: row.files })} />)}
               {ready ? null : <p className="text-[13px] leading-5 text-muted">The files are being made.</p>}
               {update ? <p className="text-[13px] leading-5 text-muted">What others may do with it stays the way you chose.</p> : null}
-              {ready?.lost.length ? (
+              {lost.length ? (
                 <div className="flex flex-col gap-1.5 text-[13px] leading-5">
                   <p className="font-medium text-ink">There’s no file for</p>
-                  {ready.lost.map((one) => (
+                  {lost.map((one) => (
                     <p key={one.what + one.why} className="text-muted">{one.what}: {one.why} {one.in_make && onMake ? <button type="button" className={link} onClick={onMake}>Pick it in Make</button> : null}</p>
                   ))}
                 </div>
@@ -260,6 +263,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
           </div>
         </div>
         <footer className="flex shrink-0 flex-col gap-2.5 border-t border-line p-4">
+          {noSteps && !stuck ? <p className="rounded-[6px] bg-warn-wash px-3 py-2.5 text-[13px] leading-5 text-pretty text-ink">The PDF with the building steps doesn’t go along. {noSteps.why}</p> : null}
           {/* Whatever keeps them from publishing is said here, where they look for it. */}
           <Button variant="accent" className={clsx("h-11! text-[14px]! tabular-nums", (making || asking) && "text-ink!")} disabled={!done || !words || asking} onClick={() => void press()}>
             {asking || making ? <Icon name="loader" className="motion-safe:animate-spin" /> : null}

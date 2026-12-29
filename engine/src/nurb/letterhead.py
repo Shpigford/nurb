@@ -5,7 +5,6 @@ lack is set in the first of nurb's other fonts that has all of it, so a name pri
 """
 
 import functools
-import io
 import re
 import unicodedata
 
@@ -49,18 +48,6 @@ def link(page, right, base):
     raw.FPDFPage_CloseAnnot(note)
     if not made:
         raise RuntimeError("PDFium did not make the link to nurb.app")
-
-
-def linked(data, right, base):
-    """Finished pages with the mark on each made a link: pages that are pictures, where nothing else can be one."""
-    import pypdfium2
-
-    with pypdfium2.PdfDocument(data) as doc:
-        for page in doc:
-            link(page, right, base)
-        out = io.BytesIO()
-        doc.save(out)
-        return out.getvalue()
 
 
 def has(ch):
