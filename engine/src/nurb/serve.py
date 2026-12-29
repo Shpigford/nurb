@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inches, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inches, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
@@ -1352,8 +1352,9 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
                                          inside=bool((build or {}).get("stats", {}).get("inside")),
-                                         answers=board_offer.answers() if board_offer.waiting(conn, part) else None,
-                                         wired=next_steps.journey((build or {}).get("stats", {}).get("circuit"), print_compare.printed(conn, part["project_id"])),
+                                         answers=board_offer.answers() if board_offer.waiting(conn, part) else message_offer.answers(conn, part),
+                                         wired=next_steps.journey((build or {}).get("stats", {}).get("circuit"), print_compare.printed(conn, part["project_id"]),
+                                                                  message_offer.step((build or {}).get("stats", {}).get("circuit"), db.said_in(conn, part["project_id"]))),
                                          sizes=sum(units.is_size(p) and p.get("name") not in poses for p in params) + sum(map(units.is_size, loose)),
                                          words=[p["name"] for p in params if p.get("kind") == "str" and p.get("default")],
                                          bolder=any(f.get("rule") == "text" and " too " in f.get("message", "") for f in (build or {}).get("findings") or ())
@@ -2789,6 +2790,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             links.extend(conn.execute("SELECT * FROM shares WHERE part_id = ?", (part_id,)).fetchall())
             try:
                 project_id, whole = db.delete_part(conn, part_id)
+                on_hand.warm(again=True)
                 publish_desk.forget(part_id)
             except ValueError:
                 raise _Refused(404, "no such part") from None
@@ -2812,6 +2814,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 ).fetchall()
             )
             db.delete_project(conn, project_id)
+            on_hand.warm(again=True)
             return {"deleted": project_id}
 
         response = await acted(work)
@@ -5342,13 +5345,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise _Refused(404, "no project")
             if isinstance(tick := sent.get("tick"), dict) and isinstance(tick.get("name"), str):
                 on_hand.note(conn, project_id, "have", tick["name"][:200], "1" if tick.get("on") is True else None)
-            return on_hand.noted(conn, project_id, "pick"), on_hand.noted(conn, project_id, "have")
+            return on_hand.id_there(on_hand.design_of(conn, project_id, which)), on_hand.noted(conn, project_id, "pick"), on_hand.noted(conn, project_id, "have")
 
-        picks, ticks = await query(noted)
-        said = await anyio.to_thread.run_sync(lambda: on_hand.shopping(project_id, rows, picks, ticks, str(sent.get("list"))[:80]))
+        which = str(sent.get("list"))[:80]
+        there, picks, ticks = await query(noted)
+        said = await anyio.to_thread.run_sync(lambda: on_hand.shopping(project_id, rows, picks, ticks, which, there, sent.get("back") is True))
         if gone := said.pop("gone", None):
             await query(lambda conn: [on_hand.note(conn, project_id, "pick", name, on_hand.GONE) for name in gone])
-        return JSONResponse(said)
+        return JSONResponse(said if "again" in said else said | await query(lambda conn: on_hand.stands(conn, project_id, which)))
 
     async def hardware_add(request):
         """Save one piece of hardware, or replace the saved one with the same name."""
@@ -5875,10 +5879,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
     PRIVATE_NOW.update(others.questions(library))
 
     def list_told(about):
-        with library() as conn:
-            on_hand.told(conn, about["state"])
+        on_hand.told(about["state"])
+        if about.get("same"):
+            return  # the same person, so what was found and kept is still theirs
+
+        def forget():  # a build can hold the library for long, and the app waits for this answer
+            with library() as conn:
+                on_hand.forget(conn)
+
+        threading.Thread(target=forget, name="nurb-on-hand-forget", daemon=True).start()
 
     PRIVATE_NOW["on_hand"] = list_told
+    PRIVATE_NOW.update(on_hand.answers(library))
 
     def board_told(project_id):
         fan_out("board", project_id, project_id)
@@ -6500,7 +6512,9 @@ def run(port=None):
     _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url, "app": app_pid})
     print(f"  serving {url}", flush=True)
     if line is not None:
-        private_line.Line(PRIVATE, now=PRIVATE_NOW).listen(line, lambda: _end_with(app_pid))
+        app_line = private_line.Line(PRIVATE, now=PRIVATE_NOW)
+        on_hand.ask = app_line.parts
+        app_line.listen(line, lambda: _end_with(app_pid))
     try:
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit

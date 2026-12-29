@@ -72,6 +72,44 @@ TURNS = [np.array([[sign if column == at else 0 for column in range(3)] for sign
 TURNS = sorted((turn for turn in TURNS if np.linalg.det(turn) > 0), key=lambda turn: -np.trace(turn))  # as it stands first, and never a mirror
 
 
+def turns_into(ones, others, mirrored=False):
+    """Is one of these the other when somebody turns it? Both are {name: points}, and every point of one has to lie on one of
+    the other's of that name. With `mirrored`: is it the other in a mirror? A left half is never a right one, however far
+    apart its pieces are, and somebody who builds two alike would have two left ones."""
+    from scipy.spatial import cKDTree
+
+    if ones.keys() != others.keys():
+        return False
+    a, b = (np.concatenate(list(some.values())) for some in (ones, {name: others[name] for name in ones}))
+    ways = []
+    if len(a) == len(b) and not mirrored:  # two of one part have their points in one order, at whatever angle they stand
+        middles = a.mean(axis=0), b.mean(axis=0)
+        u, _, v = np.linalg.svd((a - middles[0]).T @ (b - middles[1]))
+        ways.append((v.T @ np.diag([1, 1, np.sign(np.linalg.det(v.T @ u.T))]) @ u.T, *middles))
+    middles = [(some.min(axis=0) + some.max(axis=0)) / 2 for some in (a, b)]
+    flip = np.diag([-1.0, 1, 1]) if mirrored else np.eye(3)
+    ways += [(turn @ flip, *middles) for turn in TURNS]
+    near = {name: cKDTree(points) for name, points in others.items()}
+    for turn, middle, its in ways:
+        moved = {name: (points - middle) @ turn.T + its for name, points in ones.items()}
+        every = np.concatenate(list(moved.values()))
+        if not all(np.allclose(getattr(every, end)(axis=0), getattr(b, end)(axis=0), atol=SIZE) for end in ("min", "max")):
+            continue
+        if all(near[name].query(points)[0].max() < SIZE and cKDTree(points).query(others[name])[0].max() < SIZE for name, points in moved.items()):
+            return True
+    return False
+
+
+def points(block, hardware=()):
+    """{name: every corner} of a small assembly and of what holds it together, for `turns_into`."""
+    out = collections.defaultdict(list)
+    for leaf in block["leaves"].values():
+        out[leaf["label"]] += [np.asarray(mesh.vertices) for _, mesh in leaf["meshes"]]
+    for item in hardware:
+        out[item["name"]].append(np.asarray(item["mouth"])[None])
+    return {name: np.concatenate(some) for name, some in sorted(out.items())}
+
+
 def twin(a, b, mine=((), ())):
     """{a piece of one small assembly: the piece in its place in the other} when both are built the same way, or None. A
     mirrored one isn't: its left is the other's right. `mine` is the hardware in each."""
@@ -81,6 +119,9 @@ def twin(a, b, mine=((), ())):
         return None
     spans = [instructions._span(block["meshes"]) for block in (a, b)]
     if not np.allclose(*(np.sort(np.ptp(span, axis=0)) for span in spans), atol=SIZE):
+        return None
+    whole = [{"": np.concatenate(list(points(block, some).values()))} for block, some in zip((a, b), mine)]
+    if turns_into(*whole, mirrored=True) and not turns_into(*whole):
         return None
     middles = [np.mean(span, axis=0) for span in spans]
 

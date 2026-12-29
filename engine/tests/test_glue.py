@@ -169,6 +169,26 @@ def card():
     assert found["error"] is None and bought(found) == [("Glue", 0)]
 
 
+def test_a_net_is_folded_in_its_step_and_the_last_picture_shows_it_folded(tmp_path):
+    source = """from nurb import *
+
+@assembly
+def box():
+    nets = []
+    for n, name in enumerate(("Lid", "Base")):
+        net = made(Pos(0, 80 * n, 0.15) * Box(100, 60, 0.3), "cutter", name, material="white card")
+        glued(net, glue="tape")
+        nets.append(net)
+    return [*nets, obstacle(Pos(200, 0, 30) * Box(30, 30, 60), "Folded box"), obstacle(Pos(300, 0, 30) * Box(30, 30, 60), "A gift")]
+"""
+    found = build(tmp_path, source=source)
+    assert found["error"] is None
+    assert sum("Fold it and glue its tabs with tape." in text for text in words(found)) == 2, words(found)
+    (done,) = [step for step in steps(found) if step["heading"] == "Done"]
+    low, high = instructions._span(done["pictures"][0][0].meshes)
+    assert (round(float(low[0])), round(float(high[0]))) == (185, 215)
+
+
 @pytest.mark.parametrize("extra, said", [
     ("more = []\n    glued(bottom)", "at least two pieces"),
     ("more = []\n    glued([bottom, front])", "the pieces themselves"),

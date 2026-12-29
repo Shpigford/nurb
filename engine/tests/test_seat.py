@@ -212,3 +212,10 @@ def test_a_jar_stands_on_the_tray_and_the_tray_waits_for_what_is_under_it():
     order = [at("Put the box on your table"), at("Put the spacer on the load cell."), at("Screw the tray to the load cell and the spacer with 2"), at("Stand your cookie jar on the tray")]
     assert order == sorted(order) and not any("to the box" in text or "Hang the box" in text for text in said), said
     assert not [one for one in reach.shut(found["glb_bytes"], [], record)[0] if one["rule"] == "screw_shut"]
+
+
+def test_a_sign_on_its_own_sensor_is_pushed_into_the_soil():
+    """Potting soil is no pot, and a sign that stands on its sensor hangs on nothing."""
+    found, record = built("plant_face", "soil_face")
+    said = [step["text"] for step in instructions.assembly_plan(found["glb_bytes"], "plant_face", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))]
+    assert "Push the soil sensor into the potting soil." in said and not any("Hang" in text for text in said), said

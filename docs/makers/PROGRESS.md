@@ -38,6 +38,7 @@
 - **Changing a piece after `made()` is refused.** The kernel keeps a piece's name on every shape made from it, so guessing took a printed cap shaped round a panel for the panel.
 - **Material is said, thickness is measured.** `made()` takes no thickness, so the two can't disagree. The size is read across the biggest flat face, squared to the piece's own edges.
 - **A bought piece that touches two others waits for the last one, unless its name says it sits in one** (caster, battery, hinge). See `FASTENS` and `SITS` in `instructions.py`.
+- **A bought hinge is one thing, though its moving leaf is drawn by itself so that it turns with the door.** The leaf says "comes with the hinge", and `_whole_hinges` puts it back for Assemble. The hinge goes on one piece with that side's screws, and the other piece is screwed to the hinge.
 - **A fixed-size copy can't be shared from a mixed part.** It would be the prints alone, without a word about the rest.
 - **The topic is not in `site/can-do.json`.** `UNANNOUNCED` in `test_can_do.py` holds it back until plywood ships. Remove it there then.
 

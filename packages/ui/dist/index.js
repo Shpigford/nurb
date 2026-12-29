@@ -14750,28 +14750,29 @@ function km(e, t) {
   ) : !0;
 }
 const s7 = (e, t) => vm.has(e.kind) && km(e, t), lM = (e) => e ? "mx-2.5 flex items-start gap-2 rounded-[4px] bg-raised px-1.5 py-[3px] font-semibold text-ink" : "flex items-start gap-2 px-4 py-[3px] text-ink-soft";
-function a7({ items: e, saved: t, onManage: n, plain: i, using: r }) {
+function a7({ items: e, saved: t, onManage: n, plain: i, using: r, places: s }) {
   return /* @__PURE__ */ M("div", { className: "flex flex-col", children: [
-    /* @__PURE__ */ h("ul", { className: "flex flex-col", children: e.map((s) => {
-      const o = !!t?.length && !km(s, t);
-      return /* @__PURE__ */ M("li", { "aria-current": r?.includes(s.name) ? "step" : void 0, className: i ? lM(!!r?.includes(s.name)) : "flex items-start gap-2 border-t border-line-soft px-4 py-2 text-ink-soft", children: [
+    /* @__PURE__ */ h("ul", { className: "flex flex-col", children: e.map((o) => {
+      const a = !!t?.length && !km(o, t);
+      return /* @__PURE__ */ M("li", { "aria-current": r?.includes(o.name) ? "step" : void 0, className: i ? lM(!!r?.includes(o.name)) : "flex items-start gap-2 border-t border-line-soft px-4 py-2 text-ink-soft", children: [
         i ? null : /* @__PURE__ */ h("span", { className: "flex w-4 shrink-0 pt-[5px]", "aria-hidden": !0, children: /* @__PURE__ */ h(
           "span",
           {
             className: "size-2 rounded-full",
-            style: s.kind === "oring" ? { border: `2px solid ${Vd.oring}` } : { backgroundColor: Vd[s.kind] ?? "#5A5E66" }
+            style: o.kind === "oring" ? { border: `2px solid ${Vd.oring}` } : { backgroundColor: Vd[o.kind] ?? "#5A5E66" }
           }
         ) }),
         /* @__PURE__ */ M("span", { className: "flex min-w-0 flex-1 flex-col gap-0.5", children: [
-          /* @__PURE__ */ h("span", { className: "text-[13px] leading-[18px]", children: s.name }),
-          s.note ? /* @__PURE__ */ h("span", { className: "text-[12px] leading-4 font-normal text-muted", children: s.note }) : null,
-          o ? /* @__PURE__ */ h("span", { className: "text-caption text-warn", children: "Not in your hardware" }) : null
+          /* @__PURE__ */ h("span", { className: "text-[13px] leading-[18px]", children: o.name }),
+          o.note ? /* @__PURE__ */ h("span", { className: "text-[12px] leading-4 font-normal text-muted", children: o.note }) : null,
+          s?.[o.name] ? /* @__PURE__ */ h("span", { className: "text-[12px] leading-4 font-normal text-muted", children: s[o.name] }) : null,
+          a ? /* @__PURE__ */ h("span", { className: "text-caption text-warn", children: "Not in your hardware" }) : null
         ] }),
-        /* @__PURE__ */ M("span", { className: i ? `text-label shrink-0 text-ink ${r?.includes(s.name) ? "font-semibold" : ""}` : "w-8 shrink-0 text-right font-mono text-[11px] leading-[18px] text-ink", children: [
+        /* @__PURE__ */ M("span", { className: i ? `text-label shrink-0 text-ink ${r?.includes(o.name) ? "font-semibold" : ""}` : "w-8 shrink-0 text-right font-mono text-[11px] leading-[18px] text-ink", children: [
           "×",
-          s.count
+          o.count
         ] })
-      ] }, s.name);
+      ] }, o.name);
     }) }),
     n ? /* @__PURE__ */ h(
       "button",
