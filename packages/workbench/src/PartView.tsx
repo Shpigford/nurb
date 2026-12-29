@@ -2842,12 +2842,12 @@ type CutTab = Cut & { label: string; tool: string }
 const FIRST_CUT: Cut = { n: 0 }
 
 /** Each sheet by its tab: "Sheet 2" of the only machine there is, "Laser, sheet 2" beside another, and a mat with what is on it. */
-const sheetTabs = (making: Making | null, sawn = 1, routed = 1, burned = 1, mats: string[] = [""], saw = "table-saw"): CutTab[] => {
+const sheetTabs = (making: Making | null, sawn: ("sheet" | "board")[] = ["sheet"], routed = 1, burned = 1, mats: string[] = [""], saw = "table-saw"): CutTab[] => {
   const ways = [sheetRows, cncRows, laserRows, cutterRows].filter((rows) => rows(making).length).length
   const many = (way: "cnc" | "laser", tool: string, name: string, count: number): CutTab[] =>
     Array.from({ length: count }, (_, n) => ({ way, n, tool, label: count < 2 ? name : ways > 1 ? `${name}, sheet ${n + 1}` : `Sheet ${n + 1}` }))
   return [
-    ...(sheetRows(making).length ? Array.from({ length: sawn }, (_, n) => ({ way: "sheet" as const, n, tool: saw, label: `Sheet ${n + 1}` })) : []),
+    ...(sheetRows(making).length ? sawn.map((thing, n) => ({ way: "sheet" as const, n, tool: saw, label: `${thing === "board" ? "Board" : "Sheet"} ${n + 1}` })) : []),
     ...(cncRows(making).length ? many("cnc", "cnc-machine", "CNC", routed) : []),
     ...(laserRows(making).length ? many("laser", "laser-cutter", "Laser", burned) : []),
     ...(cutterRows(making).length ? mats.map((on, n) => ({ way: "cutter" as const, n, tool: "cricut", label: mats.length > 1 ? `Mat ${n + 1}${on && `, ${on}`}` : "Mat" })) : []),
@@ -2871,7 +2871,7 @@ function SheetMake({ shown, onShow, onSheets, ...rest }: Omit<MakeProps, "tabs" 
   const order = useOrder(rest.part, rest.values, orderRows(rest.making).length > 0)
   const saw = sheets.found && ("plan" in sheets.found ? sheets.found.plan : sheets.found).saw
   const count = (found: { plan: { sheets: unknown[] } } | object | null) => (found && "plan" in found ? found.plan.sheets.length : 1)
-  const all = sheetTabs(rest.making, count(sheets.found), count(cnc.found), count(laser.found), matNames(cutter.found), saw?.name ? saw.kind : undefined)
+  const all = sheetTabs(rest.making, sheets.found && "plan" in sheets.found ? sheets.found.plan.sheets.map((sheet) => sheet.thing ?? "sheet") : undefined, count(cnc.found), count(laser.found), matNames(cutter.found), saw?.name ? saw.kind : undefined)
   useEffect(() => onSheets(all), [all.map((tab) => tab.tool + tab.label).join()])
   // The one somebody chose, or the last of its kind when there are fewer now.
   const mine = all.filter((tab) => tab.way === (shown.way ?? all[0].way))

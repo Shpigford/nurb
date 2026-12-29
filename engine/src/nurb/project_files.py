@@ -464,7 +464,7 @@ def _cut_lists(design, add, lose):
         return
     unit = plan["unit"]
     blade = plan["blade_said"] or f"{sheets.measured(plan['blade'], unit)} {unit}"
-    note = " ".join([f"For {_an(stock['sheet_said'])} sheet of {_thick(stock, unit)}." for stock in plan["stocks"]] + [f"The saw blade cuts {blade} wide.", "Measure yours before you cut: the page says where."])
+    note = " ".join([f"For {_an(stock['sheet_said'])} {stock.get('thing', 'sheet')} of {_thick(stock, unit)}." for stock in plan["stocks"]] + [f"The saw blade cuts {blade} wide.", "Measure yours before you cut: the page says where."])
     for paper, words in PAPERS.items():
         add(f"cut list {paper}", "pdf", "cut-list", f"Cut list, {words}", note, cutlist.pdf(plan, design.title, paper), **{"for": [p["name"] for p in plan["panels"]]}, unit=unit, paper=paper)
 

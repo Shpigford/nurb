@@ -822,6 +822,8 @@ export interface SheetStock {
   /** The size of a whole sheet, and whether nurb guessed it. */
   sheet: string
   sheet_guess: boolean
+  /** A board like a 2×4 comes as wide as it is, so its size is how long it is. */
+  thing?: "sheet" | "board"
   /** What theirs measures, or null when nobody has. */
   measured: string | null
   differs: boolean
@@ -843,6 +845,7 @@ export interface SheetPlan extends SheetSizes {
     number: number
     material: string
     thick: number
+    thing?: "sheet" | "board"
     /** In mm: along the grain, and across it. */
     size: [number, number]
     pieces: { letter: string; u: number; v: number; along: number; across: number; size: string }[]
