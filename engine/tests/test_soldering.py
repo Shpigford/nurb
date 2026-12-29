@@ -4,7 +4,8 @@ import pytest
 from test_circuit import HERE, table
 from test_electronics import build, project
 
-from nurb import circuit, footprints, inside, known_parts, needed, owned, part_face
+from nurb import circuit, footprints, inside, known_parts, needed, owned, part_face, wiring_words
+from nurb.known_parts import known
 from nurb.electronics import back, component, ground, io, need, pad, supply
 from nurb.wiring_steps import Table
 
@@ -50,7 +51,7 @@ def test_what_takes_solder(a, b):
     assert said(joined(b, a), True) == []
 
 
-@pytest.mark.parametrize("a, b", [("bare", "socket"), ("bare", "clamp"), ("bare", "qt"), ("usb-c", "usb-c"), ("screw", "hole")])
+@pytest.mark.parametrize("a, b", [("bare", "clamp"), ("bare", "qt"), ("usb-c", "usb-c"), ("screw", "hole")])
 def test_what_would_melt_is_refused_with_an_iron_too(a, b):
     assert "wont_fit" in said(joined(a, b), True)
 
@@ -342,3 +343,63 @@ def test_wires_that_share_a_hole_meet_at_a_short_one():
     assert [step["text"].split(" wires of")[0] for step in steps] == ["Cut two wires.", "Join the red", "Join the black", "Short red and black wires: into the board.", "How one joint is made.", "Turn the board over and solder the 2 wires."]
     five = table({"board": board, **{f"fan{n}": fan for n in range(5)}}, [f"fan{n}.red > board.USB" for n in range(5)])
     assert {"pin_full", "too_much_current"} <= set(said(five, True))
+
+
+LED = component("Red LED with a resistor", {"long": need(5.0, low=4.5, high=5.5, takes=10, end="bare"), "short": back(end="bare")}, HERE, face=face("LED", [8, 8], {"piece": "lead", "names": ["long", "short"], "at": [0, 4], "side": "left", "around": "none"}, color="red"))
+
+
+def test_an_uno_is_soldered_too_and_only_a_pin_goes_into_its_sockets():
+    """It was refused, so every design with an Uno came without solder, and its steps told of pins that an Uno doesn't have."""
+    joins = ["s.VCC > u.5V", "s.GND > u.GND", "s.AOUT > u.A0", "l.long > u.5V", "l.short > u.GND"]
+    record = table({"u": known("uno"), "s": known("soil", soldered=True), "l": LED}, joins)
+    for join, color in zip(record["joins"], ("red", "black", "blue", "red", "black")):
+        join["color"] = color
+    assert "wont_fit" not in said(record, True) and "pin_full" not in said(record, True) and "needs_soldering" in said(record, False)
+    assert circuit.jumpers(record) == {"Jumper wire, pin to pin": 4, circuit.SOLDER: 1, circuit.SHRINK: 1}  # the two red ones share one
+    steps = Table(record).before({})
+    assert [step["text"] for step in steps] == [
+        "Solder a metal pin to the black and blue wires of the soil sensor.", "Join the red wires of the soil sensor and the LED to one jumper wire.", "Get to know the holes: a pin goes in like this.",
+        "Red wire of the soil sensor: into the hole marked 5V.", "Black wire of the soil sensor: into the hole marked GND.", "Blue wire of the soil sensor: into the hole marked A0.",
+        "Solder a metal pin to the black wire of the LED.", "Black LED wire: into the hole marked GND.",
+    ]
+    assert not any("socket at the end" in step["more"] or "onto the pin" in step["text"] for step in steps)
+    for step in steps:
+        for shot, _, _ in step["pictures"]:
+            shot.pixels(300, 240)
+
+
+def test_jumper_wires_on_an_uno_have_the_ends_that_the_list_says():
+    record = table({"u": known("uno"), "s": known("soil")}, ["s.VCC > u.5V"])
+    assert circuit.jumpers(record) == {"Jumper wire, pin to pin": 1}
+    step = Table(record).before({})[-1]
+    assert step["text"].endswith("into the hole marked 5V.") and "a pin at both ends" in step["more"] and "socket" not in step["more"].replace("USB socket", "")
+
+
+def test_an_agent_hears_that_loose_jumper_wires_are_not_what_was_asked_for():
+    wires = ["probe.VCC > uno.5V", "probe.GND > uno.GND", "probe.AOUT > uno.A0"]
+    loose = table({"uno": known("uno"), "probe": known("soil")}, wires)
+    assert circuit.SOLDER_IT in circuit.brief(circuit.told(loose))["not_ready"] and circuit.SOLDER_IT not in circuit.told(loose, solders=False)["to_do"]
+    assert circuit.SOLDER_IT not in circuit.told(table({"uno": known("uno"), "probe": known("soil", soldered=True)}, wires))["to_do"]
+
+
+def test_an_uno_with_a_breadboard_has_holes_at_both_ends():
+    """Its steps said "a little black socket, push it onto this metal pin", and called the leg of an LED a wire."""
+    lamp = component("Red LED", {"long leg": need(5.0, takes=10, end="pin"), "short leg": back(end="pin")}, [("x", "y")],
+                     face={"name": "LED", "size": [6, 6], "color": "red", "pieces": [{"piece": "lead", "names": ["long leg", "short leg"], "at": [0, 3], "side": "left", "around": "none"}]})
+    record = table({"uno": known("uno"), "bread": known("breadboard_alone"), "lamp": lamp},
+                   ["lamp.long leg > bread.21 left", "lamp.short leg > bread.26 left", "bread.21 left > uno.D7", "bread.26 left > uno.GND"])
+    steps = [f"{s['text']} {s.get('more', '')}" for s in Table(record).before({}) if s.get("wire")]
+    assert steps[0].startswith("Long leg of the LED: into the hole marked ") and "metal pin, as far" not in " ".join(steps)
+    assert sum("a pin at both ends. Push one pin into" in one for one in steps) == 2
+    soldered = component("Red LED", {"long leg": need(5.0, takes=10, end="bare"), "short leg": back(end="bare")}, [("x", "y")], face=lamp.record["face"])
+    texts = [s["text"] for s in Table(table({"uno": known("uno"), "lamp": soldered}, ["lamp.long leg > uno.D7", "lamp.short leg > uno.GND"])).before({})]
+    assert not any("leg of the LED" in text for text in texts), "by then it is the wire that goes in"
+
+
+def test_a_kit_sensor_with_pins_takes_jumper_wires_and_places_are_counted_across_the_gap():
+    sonar = component("HC-SR04", {"Vcc": need(5.0, takes=15, end="pin"), "Gnd": back(end="pin")}, [("x", "y")],
+                      face={"name": "HC-SR04", "size": [45, 20], "color": "blue", "pieces": [{"piece": "pins", "names": ["Vcc", "Gnd"], "from": [20, 18], "to": [22.54, 18], "header": True}]})
+    record = table({"uno": known("uno"), "sonar": sonar}, ["sonar.Vcc > uno.5V", "sonar.Gnd > uno.GND"])
+    assert not circuit.told(record)["to_do"] and "Solder" not in " ".join(step["text"] for step in Table(record).before({}))
+    place = Table(record).map
+    assert wiring_words._among(place, ("uno", "D6")) == ", between 7 and 5" and wiring_words._among(place, ("uno", "D7")) == ", the first after the gap"

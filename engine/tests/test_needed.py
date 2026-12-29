@@ -92,6 +92,15 @@ def test_a_face_that_covers_its_own_pins_is_said(conn, basil):
     assert any("in the same place" in one for one in said["faces_to_fix"])
 
 
+def test_a_resistor_has_the_stripes_of_its_ohms():
+    """It was drawn as loose wires, and nobody found theirs in the drawer by that."""
+    black, brown, red, orange, yellow, _, _, violet, *_ = needed.STRIPES
+    assert needed.stripes("330 ohm resistor") == (orange, orange, brown) and needed.stripes("Resistor, 4.7 kΩ") == (yellow, violet, red)
+    assert needed.stripes("Resistor 10k ohm") == (brown, black, orange) and needed.stripes("Kit resistors") == ()
+    for name in ("330 ohm resistor", "Kit resistors"):
+        assert needed.picture({"name": name, "note": "", "where": "get", "drawing": "wires"}).startswith(b"\x89PNG")
+
+
 def test_every_drawing_an_agent_can_name_is_drawn_and_as_big_as_it_says():
     tool = next(t for t in mcp_server.TOOLS if t.name == needed.TOOL)
     assert set(tool.input_schema["properties"]["things"]["items"]["properties"]["drawing"]["enum"]) == set(needed.DRAWINGS)

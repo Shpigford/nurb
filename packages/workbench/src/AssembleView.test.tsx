@@ -49,6 +49,20 @@ const view = (over: Partial<ComponentProps<typeof AssembleView>> = {}) => (
 )
 const marked = () => screen.getAllByRole("listitem").filter((li) => li.getAttribute("aria-current") === "step").map((li) => li.textContent)
 
+// The step before had them plug it into a charger, and nurb still waited for the cable that it had told them to pull.
+it("lets somebody try it without the computer, and asks about a cable only when one comes in", async () => {
+  steps = [step("1", "Plug the USB charger into the Uno."), { ...step("2", "Try it."), try: ["Hold the probe in air.", "The light flashes."] }, step("Done", "That is the whole reminder.")]
+  const desk = (at: string) => ({ board: { state: "which", says: "", board: "Arduino Uno", things: 1, which: 3, step: at }, that: vi.fn() }) as unknown as ComponentProps<typeof AssembleView>["desk"]
+  const wired = { ...box, build: { ...box.build, stats: { hardware: screws, circuit: { programs: [{ own: true }], findings: [], joins: [], devices: [] } } } } as unknown as Part
+  const { rerender } = render(view({ desk: desk("push"), part: wired }))
+  await userEvent.click(await screen.findByRole("button", { name: "Next" }))
+  expect(await screen.findByText("Hold the probe in air.")).toBeInTheDocument()
+  expect(screen.queryByText("Which one is it?")).toBeNull()
+  expect(screen.getByRole("button", { name: "Next" })).toBeEnabled()
+  rerender(view({ desk: desk("yes"), part: wired }))
+  expect(await screen.findByRole("button", { name: "Yes, connect to it" })).toBeInTheDocument()
+})
+
 it("opens on the steps, marks what each one uses, and goes by arrow", async () => {
   render(view())
   expect(await screen.findByText("Print these first.")).toBeInTheDocument()
