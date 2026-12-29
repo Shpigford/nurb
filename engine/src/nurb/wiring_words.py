@@ -151,8 +151,9 @@ def own_end(map_, wire):
     if place.kind(pin) not in OWN:
         return None
     end = place.device["pins"].get(map_.named(wire.tail[0], pin), {}).get("end") or "bare"
-    if end == "bare" and circuit.pinned(map_.record, map_.record["joins"][wire.n - 1]):
-        return "pin"  # half a jumper wire is on it by then
+    goes = map_.places[wire.head[0]].device
+    if end == "bare" and goes["pins"].get(map_.named(*wire.head), {}).get("end") == "socket" and part_face.cable(goes) is None:
+        return "pin"  # half a jumper wire is on it by then, see `circuit.pinned`
     if end in ("bare", "pin", "socket", "block"):
         return end
     return None if place.kind(pin) == "socket" else "plug"  # a socket on a board takes the plug of a cable, and has none itself
