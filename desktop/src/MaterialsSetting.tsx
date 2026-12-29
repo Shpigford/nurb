@@ -48,7 +48,7 @@ export default function MaterialsSetting({ owned, take, atHardware, errors, list
   const drawn = <div key="hardware" ref={drawer} className={connected ? "flex scroll-mt-6 flex-col gap-7" : "scroll-mt-6"}>
     {connected ? <OnHandList list={list} /> : null}
     {/* Another list starts with a form of its own. */}
-    <HardwareSetting key={String(connected)} {...rest} onlyInserts={connected} take={takeHardware} />
+    <HardwareSetting key={String(connected)} {...rest} onlyCuts={connected} take={takeHardware} />
     {list && !connected ? <OnHandOffer list={list} /> : null}
   </div>;
   return (

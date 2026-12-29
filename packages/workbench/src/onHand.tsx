@@ -1,7 +1,7 @@
 import clsx from "clsx"
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { Button } from "@nurb/ui"
-import { fetchOnHand, sayNoThanks, type OnHand, type OnHandRow } from "./api"
+import { fetchOnHand, fetchOnHandOpen, sayNoThanks, type OnHand, type OnHandRow } from "./api"
 import { curly, heading, link, soft } from "./MakeParts"
 import { asText, type ToBuy } from "./shopping"
 
@@ -131,11 +131,19 @@ export const about = (name: string) => `${name} is another app by the maker of n
 export function Offer({ title, children, onConnect }: { title: string; children: ReactNode; onConnect: () => Promise<void> }) {
   const [failed, setFailed] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Asked only here, where the offer is about to be seen.
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    let live = true
+    fetchOnHandOpen().then((said) => live && setOpen(said.open), () => {})
+    return () => { live = false }
+  }, [])
   const run = (act: () => Promise<unknown>) => {
     setBusy(true)
     setFailed(null)
     act().catch((why) => setFailed(why instanceof Error ? why.message : String(why))).finally(() => setBusy(false))
   }
+  if (!open) return null
   return (
     <section aria-label={title} className="flex flex-col gap-2.5 rounded-[6px] bg-stage p-3.5">
       <div className="flex flex-col gap-0.5">
@@ -155,5 +163,5 @@ export function Offer({ title, children, onConnect }: { title: string; children:
 export function ListOffer({ rows, className }: { rows: ToBuy[]; className?: string }) {
   const here = useContext(OnHandContext)
   if (!here?.door || here.list.offer !== "list" || rows.filter((row) => !row.have).length < WORTH_IT) return null
-  return <div className={clsx("px-3 pb-3", className)}><Offer title="Know what you already have?" onConnect={here.door.connect}>{about(here.list.name)}</Offer></div>
+  return <div className={clsx("px-3 pb-3 empty:hidden", className)}><Offer title="Know what you already have?" onConnect={here.door.connect}>{about(here.list.name)}</Offer></div>
 }

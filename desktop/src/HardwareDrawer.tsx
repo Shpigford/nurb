@@ -12,12 +12,12 @@ export function HardwareName({ item }: { item: HardwareItem }) {
   );
 }
 
-export default function HardwareDrawer({ items, busy, remove, onlyInserts = false }: {
+export default function HardwareDrawer({ items, busy, remove, plain = false }: {
   items: HardwareItem[];
   busy: boolean;
   remove: (name: string) => void;
-  /** A few rows of one kind, with nothing to search or open. */
-  onlyInserts?: boolean;
+  /** A few rows, with nothing to search or open. */
+  plain?: boolean;
 }) {
   const dark = useIsDark();
   const [query, setQuery] = useState("");
@@ -29,7 +29,7 @@ export default function HardwareDrawer({ items, busy, remove, onlyInserts = fals
       <RowAction disabled={busy} onClick={() => remove(item.name)} aria-label={`Remove ${item.name}`}>Remove</RowAction>
     </div>
   );
-  if (onlyInserts) return items.length ? <div>{items.map(row)}</div> : <p className="py-2 text-[13px] leading-[18px] text-muted">None yet. nurb uses common sizes.</p>;
+  if (plain) return items.length ? <div>{items.map(row)}</div> : <p className="py-2 text-[13px] leading-[18px] text-muted">None yet. nurb uses common sizes.</p>;
   if (!items.length) return <p className="py-2 text-[13px] leading-[18px] text-ink-soft">No hardware saved yet. Add screws, inserts, magnets and the like by hand, or scan photos of their labels.</p>;
   const visible = groups.map(({ kind, title, rows, sizes }) => {
     const open = searching || expanded.includes(kind);

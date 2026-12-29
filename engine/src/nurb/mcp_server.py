@@ -1537,7 +1537,7 @@ def save_hardware(conn, args, base_url):
     project = _project(conn, args["project_id"])
     item = {k: args[k] for k in ("kind", "size", "length", "od", "hole", "head", "style") if k in args}
     try:
-        if on_hand.connected() and item["kind"] != "insert":  # nurb's own list is put away, and an insert's sizes are a measurement
+        if on_hand.connected() and item["kind"] not in on_hand.CUT_BY:  # nurb's own list is put away, except for what it cuts by
             name = hardware_name(workshop._clean(item))
             on_hand.note(conn, project["id"], "have", name)
             _record(conn, project["id"], "save_hardware", args.get("note"), f"counts on {name} in this project", {})
@@ -1569,8 +1569,8 @@ def _hardware(conn):
         return {"hardware": [_saved(h) for h in workshop.saved_hardware()]}
     with engine_run.store_released():
         lines, about = on_hand.for_agent()
-    inserts = [_saved(h) for h in workshop.saved_hardware() if h["kind"] == "insert"]
-    return {"hardware": lines, "hardware_note": about, **({"insert_sizes": inserts, "insert_sizes_note": "Measured by the person. fasten() cuts with these numbers. Not a sign that any are left."} if inserts else {})}
+    sizes = [_saved(h) for h in workshop.saved_hardware() if h["kind"] in on_hand.CUT_BY]
+    return {"hardware": lines, "hardware_note": about, **({"cut_by": sizes, "cut_by_note": "Sizes the person gave for inserts and O-rings. fasten() and oring_groove() cut with these numbers. Not a sign that any are left."} if sizes else {})}
 
 
 def _saved(item):

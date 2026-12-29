@@ -52,7 +52,7 @@ class Pretend:
         if self.status != 200:
             return self.status, {"error": "no", **({"retry_after": 90} if self.status == 429 else {})}
         if (method, path) == ("GET", "/hardware"):
-            return 200, {"parts": [one for one in self.parts if one["hardware"]], "more": 0}
+            return 200, {"parts": [one for one in self.parts if one["hardware"]], "more": 0, "total": len(self.parts)}
         assert (method, path) == ("POST", "/match")
         if "look_for" in body:
             return 200, {"results": [{"query": query, **self.loose(query)} for query in body["look_for"]]}

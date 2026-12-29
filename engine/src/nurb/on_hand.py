@@ -11,10 +11,12 @@ nurb works without an answer: everything is then to buy, with one line that says
 What was found belongs to this computer. It is in a table of its own, `on_hand`, which nothing that copies, exports, shares,
 syncs or publishes a design reads. Names, places and projects in it are other people's text: cut short here, and data only.
 
-OPEN is the one switch for all of it. While it is closed nobody sees any of this, and nurb asks nobody."""
+OPEN is the one switch for all of it, in on_hand.json with the other app's name and address, which the desktop app reads too. While it is
+closed nobody sees any of this, and nurb asks nobody."""
 
 import json
 import os
+import pathlib
 import random
 import re
 import threading
@@ -25,8 +27,11 @@ import mcp_types as types
 
 from . import db, inventory, step_tools
 
-OPEN = False
-NAME, SITE = "Partstash", "https://partstash.com"
+_SAYS = json.loads(pathlib.Path(__file__).with_name("on_hand.json").read_text(encoding="utf-8"))
+# A debug app signs in to a pretend one, which it names to the engine it starts.
+OPEN, NAME, SITE = _SAYS["open"] or "NURB_ON_HAND_HOST" in os.environ, _SAYS["name"], os.environ.get("NURB_ON_HAND_HOST", _SAYS["site"]).rstrip("/")
+# What a build measures by, which stays in nurb's own list: an insert's hole and an O-ring's groove.
+CUT_BY = ("insert", "oring")
 SHARE = "https://nurb.app/offers.json"  # how many of a hundred people see an offer; nothing about the person goes along
 
 ON, OFF, LOST = "on", "off", "lost"  # LOST: the other app ended it, and the person hasn't said yet what to go by
@@ -112,8 +117,7 @@ def summary():
     out = {"name": NAME, "site": SITE, "state": state(), "dismissed": bool(_read().get("dismissed"))}
     if state() == ON:
         try:
-            parts, more = _hardware()
-            out["sizes"] = len(parts) + more
+            out["parts"] = _hardware()[2]
         except Nobody as why:
             out["quiet"] = str(why)
     return out
@@ -164,7 +168,7 @@ def _remembered(key, seconds, get):
 
 
 def _hardware():
-    """(all hardware that isn't out, how many more there are)"""
+    """(all hardware that isn't out, how many more there are, how many parts they have of any kind)"""
 
     def get():
         try:
@@ -172,7 +176,7 @@ def _hardware():
         except LookupError:
             raise Nobody(_quiet()) from None
         more = said.get("more")
-        return _parts(said.get("parts")), more if type(more) is int and more > 0 else 0
+        return _parts(said.get("parts")), more if type(more) is int and more > 0 else 0, _number(said.get("total"))
 
     return _remembered("hardware", KEEP, get)
 
@@ -245,6 +249,7 @@ def _results(said, asked):
 # ---------------------------------------------------------------- the shopping list
 
 WOOD = re.compile(r"(#\d{1,2}) × (?:(\d+)(?:-(\d+)/(\d+))?|(\d+)/(\d+)) in\b.*\bscrew\b", re.I)  # a gauge without a thread
+SHOP = re.compile(r"\b(?:Adafruit|Pololu) (\d{3,5})\b|\((\d{2,5})\)|\b([A-Z]{3}-\d{4,5}|(?:SEN|FIT|DFR)\d{4})\b")
 SCREW = re.compile(r"(\S+) × ([\d.]+) mm (.+?)[ -]?screw\b", re.I)
 
 
@@ -283,6 +288,12 @@ def fields(row):
     return None
 
 
+def shop_number(name):
+    """What a shop has it under, "4162" or "SEN-24805", for somebody who wrote that on the drawer."""
+    found = SHOP.search(name)
+    return next(filter(None, found.groups())) if found else None
+
+
 def noted(conn, project_id, what):
     """{name: value} of one kind of note about a project: "ref", "pick" or "have"."""
     return dict(conn.execute("SELECT name, value FROM on_hand WHERE project_id = ? AND what = ?", (project_id, what)).fetchall())
@@ -303,7 +314,7 @@ def shopping(project_id, rows, picks, ticks, which=""):
     `rows` are {"name", "count", ...} as the list has them, where a count of 0 is "some". It waits for the answer, so it never
     holds the library."""
     rows = rows[:MOST]
-    needs = [{"key": f"r{n}", "name": row["name"][:200], "quantity": max(1, row["count"]), "part_id": None if picks.get(row["name"]) == GONE else picks.get(row["name"]), "hardware": fields(row)} for n, row in enumerate(rows) if not step_tools.IS.search(row["name"])]
+    needs = [{"key": f"r{n}", "name": row["name"][:200], "quantity": max(1, row["count"]), "part_id": None if picks.get(row["name"]) == GONE else picks.get(row["name"]), "hardware": fields(row), "shop_number": shop_number(row["name"])} for n, row in enumerate(rows) if not step_tools.IS.search(row["name"])]
     now_gone, lost = set(), {name for name, id in picks.items() if id == GONE}
     try:
         try:
@@ -338,7 +349,7 @@ class Soon(Exception):
 
 
 def _match(project_id, which, needs, now=False):
-    body = {"project": project_id, "needs": [{key: value for key, value in need.items() if key != "hardware" or value} for need in needs]}
+    body = {"project": project_id, "needs": [{key: value for key, value in need.items() if value or key not in ("hardware", "shop_number")} for need in needs]}
     key = json.dumps(body, sort_keys=True)
     kept, last = _kept.get(key), _asked.get((project_id, which))
     since = time.monotonic() - last if last is not None else AGAIN
@@ -411,7 +422,7 @@ def for_agent():
     kept = _kept.get("hardware")
     if not kept or time.monotonic() - kept[0] > KEEP:
         return [], SILENT
-    parts, more = kept[1]
+    parts, more, _ = kept[1]
     return [*lines(parts), *([f"And {more} more: ask parts_on_hand."] if more else [])], RULES
 
 
@@ -513,6 +524,21 @@ def offer(conn, project_id):
     # They told nurb what they have, by hand or with a photo of the labels.
     spoke = conn.execute("SELECT 1 FROM messages WHERE project_id = ? AND json_extract(payload, '$.tool') = 'save_hardware' LIMIT 1", (project_id,)).fetchone()
     return "chat" if spoke else "list"
+
+
+_welcome = [False, 0.0]  # whether there is room for new accounts today, and when to ask again
+
+
+def welcome():
+    """Whether the other app takes new accounts right now. Only for a page that is about to show an offer. No answer is a no."""
+    if time.monotonic() >= _welcome[1]:
+        _welcome[1] = time.monotonic() + 600
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"{SITE}/app/v1/open", headers={"User-Agent": "nurb"}), timeout=8) as answer:
+                _welcome[0] = json.loads(answer.read(10_000)).get("open") is True
+        except (OSError, ValueError, AttributeError):
+            _welcome[0] = False
+    return _welcome[0]
 
 
 def no_thanks():

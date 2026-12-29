@@ -608,9 +608,9 @@ def import_hardware(rows, *, save=False):
 
     have = saved_hardware()
     result = review_hardware(rows, have)
-    if on_hand.connected():  # only what nurb measures by stays in its own list
-        elsewhere = [item for item in result["additions"] if item["kind"] != "insert"]
-        result["additions"] = [item for item in result["additions"] if item["kind"] == "insert"]
+    if on_hand.connected():  # only what nurb cuts by stays in its own list
+        elsewhere = [item for item in result["additions"] if item["kind"] not in on_hand.CUT_BY]
+        result["additions"] = [item for item in result["additions"] if item["kind"] in on_hand.CUT_BY]
         if elsewhere:
             result["says"] = f"nurb read {len(elsewhere)} {'size' if len(elsewhere) == 1 else 'sizes'}. Your parts are in {on_hand.NAME}, so add {'it' if len(elsewhere) == 1 else 'them'} there."
     if save and result["additions"]:

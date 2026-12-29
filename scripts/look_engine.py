@@ -190,7 +190,7 @@ class Shell:
 
 def parts(state):
     """The pretend list of what somebody owns: "off" with nurb's offer of it, "on", "silent", "lost", or None for the nurb that people have."""
-    on_hand.OPEN, on_hand.ask, on_hand.share = state is not None, Pretend(), lambda: 100
+    on_hand.OPEN, on_hand.ask, on_hand.share, on_hand.welcome = state is not None, Pretend(), lambda: 100, lambda: True
     on_hand.ask.status = None if state == "silent" else 200
     serve.PRIVATE_NOW["on_hand"]({"state": "on" if state == "silent" else state or "off"})
     on_hand._write(dismissed=False)

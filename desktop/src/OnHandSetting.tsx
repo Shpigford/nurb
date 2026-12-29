@@ -67,7 +67,7 @@ export function OnHandList({ list }: { list: NonNullable<List> }) {
     ? `Projects that keep parts there stay in ${list.name} until you remove them there, and what was taken off can’t be undone in nurb any more.`
     : lost
     ? "nurb can’t see what you have. Connect again, or go back to the list that nurb keeps itself."
-    : `${list.sizes ? `nurb sees ${list.sizes} ${list.sizes === 1 ? "size" : "sizes"} of hardware there. ` : list.quiet ? `nurb can’t reach ${list.name} right now. ` : ""}nurb’s own list is put away until you disconnect.`;
+    : `${list.parts != null ? `${list.parts} ${list.parts === 1 ? "part" : "parts"}. ` : list.quiet ? `nurb can’t reach ${list.name} right now. ` : ""}nurb’s own list is put away until you disconnect.`;
   return (
     <section aria-label={title} className="flex flex-col gap-3 rounded-[6px] border border-line p-4">
       <div className="flex items-center gap-6">
