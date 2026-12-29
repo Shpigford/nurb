@@ -5880,6 +5880,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     def list_told(about):
         on_hand.told(about["state"])
+        if about.get("same"):
+            return  # the same person, so what was found and kept is still theirs
 
         def forget():  # a build can hold the library for long, and the app waits for this answer
             with library() as conn:

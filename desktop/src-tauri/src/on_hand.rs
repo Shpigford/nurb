@@ -73,8 +73,11 @@ struct Server {
 struct Kept {
     /// It belongs to the server that gave it, and goes to no other.
     host: String,
-    /// Another one with every sign-in, so that nothing that began under one connection goes on under the next.
+    /// Another one with every sign-in of another person, so that nothing that began under one connection goes on under the next.
     connection: String,
+    /// Whose list it is, as the other app says it: the same each time the same person connects.
+    #[serde(default)]
+    account: Option<String>,
     server: Server,
     key: String,
     /// Works once, and gives the next one with a new key.
@@ -91,7 +94,7 @@ pub enum Trouble {
     Lost,
 }
 
-/// Tells the engine "on", "off" or "lost". False when it didn't hear it.
+/// Tells the engine "on", "same" for a sign-in of the same person, "off" or "lost". False when it didn't hear it.
 type Tell = Box<dyn Fn(&'static str) -> bool + Send + Sync>;
 
 pub struct Parts {
@@ -204,8 +207,10 @@ impl Parts {
         let asked = [("grant_type", "authorization_code"), ("code", &code), ("redirect_uri", &back), ("client_id", CLIENT), ("code_verifier", &verifier), ("resource", &self.resource())];
         let said = answered(self.form(&server.token_endpoint, &asked)).await;
         let new = said.filter(|(status, _)| *status == 200).and_then(|(_, said)| self.taken(server, secret(), &said));
-        let new = new.ok_or_else(|| format!("{} didn’t let nurb in. Try again.", says().name))?;
-        let done = self.begins(turn, &new).await;
+        let mut new = new.ok_or_else(|| format!("{} didn’t let nurb in. Try again.", says().name))?;
+        let who = answered(self.http.get(format!("{}/hardware", self.resource())).bearer_auth(&new.key)).await;
+        new.account = who.and_then(|(_, said)| said["account"].as_str().filter(|id| !id.is_empty() && id.len() <= 100).map(str::to_string));
+        let done = self.begins(turn, &mut new).await;
         if done != Ok(true) {
             self.revoke(&new).await;
         }
@@ -213,16 +218,21 @@ impl Parts {
     }
 
     /// Puts a new connection in place, unless they disconnected or signed in anew while it was on its way.
-    async fn begins(&self, turn: u64, new: &Kept) -> Result<bool, String> {
+    /// The same person goes on with the connection they had, as after they turned a permission on.
+    async fn begins(&self, turn: u64, new: &mut Kept) -> Result<bool, String> {
         let _changing = self.changing.lock().await;
         if self.turn.load(Ordering::SeqCst) != turn {
             return Ok(false);
         }
         let mut kept = self.kept.lock().await;
+        let before = kept.get_or_insert_with(|| self.read()).as_ref().filter(|had| had.account.is_some() && had.account == new.account);
+        let same = before.map(|had| had.connection.clone());
+        let word = if same.is_some() { "same" } else { "on" };
+        new.connection = same.unwrap_or_else(|| new.connection.clone());
         let written = self.write(new);
         *kept = Some(written.is_ok().then(|| new.clone()));
         drop(kept);
-        let told = written.and_then(|()| if (self.tell)("on") { Ok(true) } else { Err("nurb’s engine didn’t answer. Restart nurb and try again.".into()) });
+        let told = written.and_then(|()| if (self.tell)(word) { Ok(true) } else { Err("nurb’s engine didn’t answer. Restart nurb and try again.".into()) });
         if told.is_err() {
             *self.kept.lock().await = Some(None);
             self.erase();
@@ -233,7 +243,7 @@ impl Parts {
     /// The keys out of an answer. They go into headers, so nothing else may be in them.
     fn taken(&self, server: Server, connection: String, said: &Value) -> Option<Kept> {
         let word = |field: &str| said[field].as_str().filter(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_graphic())).map(str::to_string);
-        Some(Kept { host: self.host.clone(), connection, server, key: word("access_token")?, renews: word("refresh_token")?, until: now() + said["expires_in"].as_u64().unwrap_or(3600) })
+        Some(Kept { host: self.host.clone(), connection, account: None, server, key: word("access_token")?, renews: word("refresh_token")?, until: now() + said["expires_in"].as_u64().unwrap_or(3600) })
     }
 
     async fn revoke(&self, kept: &Kept) {
@@ -283,6 +293,7 @@ impl Parts {
             return Err(Trouble::Lost);
         }
         let new = if status == 200 { self.taken(had.server, had.connection, &said) } else { None }.ok_or(Trouble::Nobody)?;
+        let new = Kept { account: had.account, ..new };
         // Before it is used: the one it came for works no more.
         if let Err(why) = self.write(&new) {
             eprintln!("[on hand] the new key wasn't kept: {why}");
@@ -444,7 +455,7 @@ pub fn begin(app: &AppHandle, dir: &Path) {
     let tell: Tell = Box::new(move |state| {
         let Ok(line) = app.state::<crate::supervisor::Supervisor>().private_line() else { return false };
         // On its own: this can come from inside a request of the engine's.
-        let told = std::thread::spawn(move || line.ask(json!({ "what": "now", "kind": "on_hand", "about": { "state": state } }), PATIENCE).is_ok());
+        let told = std::thread::spawn(move || line.ask(json!({ "what": "now", "kind": "on_hand", "about": { "state": if state == "same" { "on" } else { state }, "same": state == "same" } }), PATIENCE).is_ok());
         state == "lost" || told.join().unwrap_or(false)
     });
     if let Ok(parts) = Parts::new(host, vault, dir.join("parts-connected"), tell) {
