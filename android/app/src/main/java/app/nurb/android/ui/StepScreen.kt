@@ -181,14 +181,18 @@ private fun Words(step: BuildStep, shown: Shown) {
 @Composable
 private fun ColumnScope.Pictures(model: NurbModel, id: String, step: BuildStep, shown: Shown, comparing: Boolean, enlarge: (Shot) -> Unit, fills: Boolean) {
     val palette = LocalPalette.current
-    @Composable fun one(shot: Shot, modifier: Modifier) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        StepPicture(model, id, shot, Modifier.then(if (fills) Modifier.weight(1f) else Modifier.height(if (shown.pictures.size > 2) 150.dp else 240.dp)).fillMaxWidth()
+    @Composable fun one(shot: Shot, modifier: Modifier, high: Dp = 240.dp) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        StepPicture(model, id, shot, Modifier.then(if (fills) Modifier.weight(1f) else Modifier.height(high)).fillMaxWidth()
             .clickable(onClickLabel = "Make it fill the screen") { enlarge(shot) }.semantics { contentDescription = "Picture: ${shot.label ?: shown.title}" })
         shot.label?.let { Text(it, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft, textAlign = TextAlign.Center)) }
     }
     if (step.groups.isNotEmpty() && !comparing) step.groups.forEach { GroupRow(model, id, it) }
-    else if (shown.pictures.size > 2) shown.pictures.chunked(2).forEach { two ->
-        Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { two.forEach { one(it, Modifier.weight(1f)) }; if (two.size < 2) Spacer(Modifier.weight(1f)) }
+    else if (shown.pictures.size > 2) {
+        // What goes where comes first and large, and where its screws go in stands under it.
+        one(shown.pictures[0], Modifier.padding(bottom = 16.dp))
+        shown.pictures.drop(1).chunked(2).forEach { two ->
+            Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { two.forEach { one(it, Modifier.weight(1f), 130.dp) }; if (two.size < 2) Spacer(Modifier.weight(1f)) }
+        }
     } else shown.pictures.forEach { one(it, (if (fills) Modifier.weight(1f) else Modifier).padding(bottom = if (shown.pictures.size > 1) 12.dp else 0.dp)) }
     step.notes.forEach { (title, say) ->
         Text(title, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
@@ -228,7 +232,7 @@ private fun Compare(step: BuildStep, comparing: Boolean, compare: (Boolean) -> U
 private fun Need(shown: Shown) {
     val need = shown.need ?: return
     Text(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("You need  ") }; append(need) },
-        Modifier.fillMaxWidth().heightIn(min = 46.dp).wrapContentHeight().padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp))
+        Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 46.dp).wrapContentHeight().padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp))
 }
 
 @Composable
