@@ -510,6 +510,11 @@ def _among(map_, end):
         return ", in the middle"
     near, side = (i, first) if i < n - 1 - i else (n - 1 - i, last)
     if near == 0:
+        # An Uno has two strips on one line, and what ends one of them isn't at the end for whoever looks.
+        here, along = place.pin(end[1]), 0 if across else 1
+        others = [place.pin(p) for p, strip in place.face.rows.items() if strip != place.face.rows[end[1]]]
+        if any(abs(at[1 - along] - here[1 - along]) < 1 and (at[along] < here[along]) == (i == 0) for at in others):
+            return ", the first after the gap" if i == 0 else ", the last before the gap"
         return f", at the {side} end" if across else f", at the {side}"
     if near < 3:
         return f", {ORDER[near]} from the {side}"
