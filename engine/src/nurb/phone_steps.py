@@ -19,7 +19,7 @@ ROOM = 360, 380  # points, for a picture that has the step for itself
 SHARED = 360, 240  # one of several
 SMALL = 80, 60  # a screw or a tool beside its name
 # What nurb does with a board that hangs on this computer, or shows only there.
-AT_THE_COMPUTER = "turn", "watch", "try", "first", "board", "arrived"
+AT_THE_COMPUTER = "turn", "watch", "try", "feels", "first", "board", "arrived"
 
 
 def told(steps, title, glb, look):

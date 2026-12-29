@@ -30,6 +30,9 @@ def of(record):
     return _kept[key]
 
 
+SOIL = re.compile(r"\b(soil|moisture)\b", re.I)
+
+
 @dataclass(frozen=True)
 class Lies:
     """A wire as it lies in the box: how it is drawn, its color, its way, and what it goes from and to."""
@@ -264,17 +267,48 @@ class Table:
                 out.append(self.know)  # before the very first time it gets power
                 self.know = None
             if last == every and self.record["programs"] and not first_steps.drives(self.record):
-                out.append(self._code())
+                out += [self._code(), *self._feels()]
                 power = True
             for test in ready:
                 out.append(self._check(test, last))
                 power = True
         if not every and self.record["programs"]:  # a board that needs no wire: nothing to wait for, and its code has to get on it all the same
-            out += [*([self.know] if self.know else []), self._code()]
+            out += [*([self.know] if self.know else []), self._code(), *self._feels()]
             self.know, power = None, True
         if power:
             out.append(self._unplug(last, None))
-        return out
+        return self._leds(out)
+
+    def _feels(self):
+        """The step that finds out what dry is for this sensor in this soil, as [it] or []: the board is on the computer and
+        says its number, and somebody holds the sensor in dry soil and in wet. nurb's own plant programs know theirs."""
+        if not self.record.get("own", True) or {*self.record["programs"].values()} & {"waterer", "thirsty"}:
+            return []
+        for join in self.record["joins"]:
+            for called, _ in join["pairs"][0] if join.get("signal") and join["kind"] == "wire" else ():
+                if called not in self.record["programs"] and SOIL.search(self.record["devices"][called]["name"]):
+                    return [{**wiring_words.feels(self.map, called), "pictures": [(Alone(lambda *size: water(self.map, *size)), None, "")], "feels": join["signal"]}]
+        return []
+
+    def _leds(self, steps):
+        """A step for each LED before the first of its wires, on whichever board: which leg is plus, and where its resistor goes."""
+        for called in self.record["devices"]:
+            if not (one := circuit.led(self.record, called)):
+                continue
+            wires = {w.tail[1] if w.tail[0] == called else w.head[1]: (n, w) for n, ws in self.map.wires.items() for w in ws if len(ws) == 1 and called in (w.tail[0], w.head[0])}
+            legs = [wires.get(leg) for leg in one[:2]]
+            if None in legs:
+                continue
+            step = next((step for step in steps if {n for n, _ in legs} & {*(step.get("wires") or ()), *([step["wire"]] if "wire" in step else [])}), None)
+            if step is None:
+                continue
+            ends = [(w.colors[0], wiring_words.printed(self.map, w.head if w.tail[0] == called else w.tail)) for _, w in legs]
+            shines = next((word for word in ("red", "green", "yellow", "blue", "orange", "white") if re.search(rf"\b{word}\b", self.record["devices"][called]["name"], re.I)), "red")
+            solders = any(circuit.soldered(self.record, self.record["joins"][n - 1]) for n, _ in legs)
+            steps.insert(steps.index(step), {
+                **wiring_words.legs(circuit.short(self.record, called), one[2], solders), "wires": [], "tools": [step_tools.IRON] * bool(one[2] and solders),
+                "pictures": [(Alone(lambda *size, kind=(shines, one[2]), ends=ends: solder_picture.led(kind, ends, *size)), None, "")]})
+        return steps
 
     def _board(self):
         """A circuit board of their own comes by mail, so somebody orders it before anything else."""

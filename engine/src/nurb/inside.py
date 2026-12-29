@@ -775,30 +775,58 @@ def _laid(record, frames, placed, case, held, box, first, rows):
     inner = ((grid >= box[0] - 0.01) & (grid <= box[1] + 0.01)).all(axis=-1)
     boards = _joined(frames[d].piece.bounds for d, _ in starts)
     out, lost, ways, taken, laid = [], [], {}, {}, {}
-    for join, (a, b), names in rows:
-        a, b, other = (a, b, None) if a and b else (a or b, None, names[1] if a else names[0])
-        start, leaving, clear = starts[a]
-        through = join.get("through_piece")
-        cable = b and join.get("cable")  # its wires lie side by side all the way
-        key = ("cable", cable) if cable else ("to", b) if b else ("out", through if through in case else None)
+
+    def find(key, b, through, clear, near=None):
+        """(the way of one wire or None, where it may go out). With `near` it goes out there and nowhere else."""
         # First with air all round it. Between connectors that sit close there is none, and a wire still goes there.
         # And the plug's opening is only for a case that has no other.
         for shared, tight in ((False, False), (False, True), *(((True, False), (True, True)) if plugs.any() else ())):
-            if (key, shared, tight) not in ways:
+            this = key, near, shared, tight
+            if this not in ways:
                 free = (room.room > 0 if tight else room.room >= THICK + 0.4) & (shared | ~plugs)
                 for *_, one in starts.values():
                     free[tuple(room._cells(one)[0])] = True
                 if b:
                     goal = np.zeros(room.shape, dtype=bool)
                     goal[tuple(room._cells(starts[b][2])[0])] = True
-                    ways[key, shared, tight] = (room.ways(goal, free & inner), None)
+                    ways[this] = (room.ways(goal, free & inner), None)
                 else:
                     wall = placed[through].bounds if through in case else box
                     porch, goal, faces = _outside(grid, inner, wall, boards)
-                    ways[key, shared, tight] = (room.ways(goal, free & (inner | porch)), (wall, faces))
-            found, exits = ways[key, shared, tight]
+                    if near:
+                        goal &= np.linalg.norm(grid - near, axis=-1) < BUNDLE
+                    ways[this] = (room.ways(goal, free & (inner | porch)), (wall, faces))
+            found, exits = ways[this]
             if (way := found and _followed(room, found, clear)) is not None:
-                break
+                return way, exits
+        return None, exits
+
+    # The wires of one thing outside are one cable: each by itself would take the hole that is next to it, and the black
+    # one of a sensor once left beside the USB plug. They all take the one that is the shortest for them together.
+    together, holes = {}, {}
+    for join, (a, b), names in rows:
+        if not (a and b):
+            through = join.get("through_piece")
+            together.setdefault((through if through in case else None, names[1] if a else names[0]), []).append(starts[a or b][2])
+    for (through, other), clears in together.items():
+        ends = [way[-1] for clear in clears if (way := find(("out", through), None, through, clear)[0]) is not None] if len(clears) > 1 else []
+        if len(ends) < 2 or max(np.linalg.norm(one - ends[0]) for one in ends) < BUNDLE:
+            continue
+        long = lambda way: float(np.linalg.norm(np.diff(way, axis=0), axis=1).sum())  # noqa: E731
+        tried = {}
+        for near in (tuple(map(float, one)) for one in ends):
+            found = [find(("out", through), None, through, clear, near)[0] for clear in clears]
+            if not any(way is None for way in found):
+                tried[near] = sum(map(long, found))
+        if tried:
+            holes[through, other] = min(tried, key=tried.get)
+    for join, (a, b), names in rows:
+        a, b, other = (a, b, None) if a and b else (a or b, None, names[1] if a else names[0])
+        start, leaving, clear = starts[a]
+        through = join.get("through_piece")
+        cable = b and join.get("cable")  # its wires lie side by side all the way
+        key = ("cable", cable) if cable else ("to", b) if b else ("out", through if through in case else None)
+        way, exits = find(key, b, through, clear, holes.get((key[1], other)) if not b else None)
         way = laid.setdefault(cable, way) if cable else way
         if way is None:
             if cable or join.get("quiet"):
@@ -1073,6 +1101,7 @@ def _beside(out, nth):
     return (one * math.cos(a) + np.cross(out, one) * math.sin(a)) * 1.7
 
 
+BUNDLE = 9.0  # mm: how close together the wires of one thing leave the case
 AWAY = 5  # points of a cable that lie outside, the ones `_away` gives
 
 
