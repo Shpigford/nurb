@@ -1120,6 +1120,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         plan = _with_hardware(plan[0], hardware, items, inside, shown, bring)
     plan += _readied(leaves, inside)
     chapters = {}  # {where one begins: its name}
+    from . import sheets
+
+    far = (lambda mm: f"{sheets.about(mm, sawn['unit'])} {sawn['unit']}") if sawn else _far
     if wired:
         chapters[len(plan)] = "The wires"
         plan += wired.before(leaves)
@@ -1147,7 +1150,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             built.add(block["label"])
             same = sum(b["label"] == block["label"] for b in blocks.values())
             pages, _ = _built({p: {"leaves": {p: leaf}, "label": leaf["label"], "thing": False, "meshes": leaf["meshes"]} for p, leaf in block["leaves"].items()},
-                              mine, leaves, fitted, cut)
+                              mine, leaves, fitted, cut, far=far)
             first = f"Build {_the(block['label'])} first." if same == 1 else f"Build {_several(block, same)} first, {'both' if same == 2 else 'all'} the same way."
             plan += [(heading, f"{first} {text}" if n == 0 else text, pictures, boxed if same == 1 else [(p, c * same, t) for p, c, t in boxed], uses)
                      for n, (heading, text, pictures, boxed, uses) in enumerate(pages)]
@@ -1166,7 +1169,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         wired_only = True
         standing = [m for meshes in fitted.values() for m in meshes]  # nothing to build: it is wired, and that is all
     elif len(blocks) > 1 or joins:
-        pages, standing = _built(blocks, joins, leaves, fitted, cut, title if len(blocks) == 1 else None, order, eyes)
+        pages, standing = _built(blocks, joins, leaves, fitted, cut, title if len(blocks) == 1 else None, order, eyes, far)
         plan += pages
     else:
         standing = [m for meshes in fitted.values() for m in meshes]
@@ -1178,6 +1181,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
                                  holes=_holes_for(mine), it="the wall" if mine[0].get("into") is None else "the wood" if mine[0]["into"] == "wood" else "the plug" if one else "the plugs",
                                  # Side by side the tabs all hang down. Strips that lie across have theirs at both ends.
                                  tabs=f" with the pull tab{'' if one else 's'} at the bottom" if kind == "strip" and all(_tab(item) @ _tab(mine[0]) > 0.9 for item in mine) else "")
+            text = (_how_high(mine, standing) if kind == "wall_screw" else "") + text
             plan.append((None, text, _labelled(_hardware_views(standing, mine, leaves, _size(standing), eyes), eyes[0]), _boxed(mine), _names(mine)))
             standing = standing + _of(mine)
     if hung:
@@ -1188,7 +1192,13 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         ways = [item["way"] for item in hung]
         eye = max(eyes, key=lambda c: sum(-way @ c > 0 for way in ways)) if on else None
         placed = [(_scene(standing + behind), eye, "Where it goes")] if on else []
-        plan.append((None, f"{(holes := _holes_for(hung, f'Hold the {title} {where}', hung[0]['way'][2] > 0.7))}{f'Then fasten it there with' if holes else f'Hold the {title} {where} and fasten it there with'} {_many(hung)}.{_apart_by(blocks, on)}", placed + _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
+        over = bool(on) and hung[0]["way"][2] > 0.7
+        # What is built from boards is heavy before anything stands in it, and drywall alone doesn't hold that.
+        studs = _studs(hung, far) if not over and (not on or re.search(r"\b(wall|stud)", onto[on[0]]["label"], re.I)) and hung[0].get("into") != "wall" and any(leaf.get("how") == "sheet" for leaf in leaves.values()) else ""
+        many = len(_loose(blocks))  # each is held and marked by itself
+        what, them = (f"each {_mid(next(b for b in blocks.values() if not b['thing']))}", "them") if many else (f"the {title}", "it")
+        hold = f"Hold {what} {where}" + ("" if over else ", level and as high as you want it,")
+        plan.append((None, f"{studs}{_apart_by(blocks)}{(holes := _holes_for(hung, hold, over, many))}{f'Then fasten {them} there with' if holes else f'{hold} and fasten it there with'} {_many(hung)}.", placed + _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
         standing = standing + _of(hung)
     if wired:
         chapters[len(plan)] = "Water and power" if any("submersible" in device["name"].lower() for device in wired.record["devices"].values()) else "Power"
@@ -1286,17 +1296,72 @@ def _flowing(picture_, wired, leaves):
     return {"d": "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in line), "width": width, "height": height}
 
 
-def _holes_for(screws, hold="Hold it against the wall", over=False):
+def _far(mm):
+    return f"{mm:.0f} mm ({mm / 25.4:.1f} in)"
+
+
+def _upright(screws):
+    """Which way is up once these screws are in a wall. A part that is drawn on its back has its top at +Y."""
+    return np.array([0.0, 1.0, 0.0]) if abs(screws[0]["way"][2]) > 0.7 else UP
+
+
+def _how_high(screws, standing):
+    """Where the screws go that a thing is hung on, for somebody who knows how high its top should be and has only the wall in front of them."""
+    up = _upright(screws)
+    over = max(float((mesh.vertices @ up).max()) for _, mesh in standing) - max(float(item["mouth"] @ up) for item in screws)
+    return f"The {'heads sit' if len(screws) > 1 else 'head sits'} {_far(over)} below its top edge. "
+
+
+def _studs(screws, far):
+    """What comes before anything built from boards goes on a wall: the studs, as far apart as the design has its screws."""
+    side = np.cross(_upright(screws), screws[0]["way"])
+    at = sorted(float(item["mouth"] @ side) for item in screws)
+    rows = [one for n, one in enumerate(at) if n == 0 or one - at[n - 1] > 10]
+    many = len(rows)
+    apart = f" This design has its screws {far(rows[1] - rows[0])} apart. If your studs are not, say so in the chat before you drill." if many == 2 else ""
+    return f"Find {'the stud' if many == 1 else f'{COUNTS[many] if many < len(COUNTS) else many} studs'} in the wall first and mark {'its' if many == 1 else 'their'} middle: a stud finder shows {'it' if many == 1 else 'them'}, or a small magnet, which holds on to the screws in a stud.{apart} "
+
+
+def _along(far, blocks, ids, there):
+    """How high boards go on the boards they meet in this step, where somebody can mark it before they drill: "The lower edges of
+    the three shelves (B), measured up from the lower end of the two sides (D): 0, 6 in and 12 in"."""
+    cut = lambda i: not blocks[i]["thing"] and all(leaf.get("how") in making.CUT for leaf in blocks[i]["leaves"].values())  # noqa: E731
+    span = {i: _span(blocks[i]["meshes"]) for i in {*ids, *there} if i in blocks and cut(i)}
+    tall = lambda i: span[i][1][2] - span[i][0][2]  # noqa: E731
+    out, told = [], []
+    groups = lambda some: {label: [i for i in some if i in span and blocks[i]["label"] == label] for label in dict.fromkeys(blocks[i]["label"] for i in some if i in span)}  # noqa: E731
+    for new in groups(ids).values():
+        for old in groups(there).values():
+            post, rung = (new, old) if tall(new[0]) > tall(old[0]) else (old, new)
+            if tall(post[0]) < 2.5 * tall(rung[0]) or not all(any(_gap_between(blocks[a]["meshes"], blocks[b]["meshes"]) < TOUCH for b in post) for a in rung):
+                continue
+            foot = min(span[i][0][2] for i in post)
+            up = sorted({round(float(span[i][0][2] - foot), 1) for i in rung})
+            if len(up) == 1 and (up[0] < 1 or abs(max(span[i][1][2] for i in post) - max(span[i][1][2] for i in rung)) < 1):
+                continue  # flush at the bottom or the top, which the picture shows
+            if up in told:
+                continue  # what is on these pieces already went there with them
+            told.append(up)
+            what = _several(blocks[rung[0]], len(rung))
+            out.append(f"The lower edge{'s' if len(rung) > 1 else ''} of {what}, measured up from the lower end of {_several(blocks[post[0]], len(post))}: {_listed([far(mm) if mm >= 1 else '0' for mm in up])}.")
+    return out
+
+
+def _holes_for(screws, hold="Hold it against the wall", over=False, pieces=0):
     """What to do before screws go into a wall or into wood, once somebody has held the thing there: "Mark the 3 holes. Drill
-    them...", or nothing for a screw that doesn't say what it goes into. With `over` it goes up into something."""
+    them...", or nothing for a screw that doesn't say what it goes into. With `over` it goes up into something,
+    and with `pieces` the screws are for so many loose ones that are alike."""
     screws = [item for item in screws if "into" in item]
     if not screws:
         return ""
     many, first = len(screws), screws[0]
-    marks = f"Mark {f'the {many} spots' if many > 1 else 'the spot'}, level with each other. " if first["seat"] == "keyhole" and many > 1 else "Mark the spot. " if first["seat"] == "keyhole" else f"{hold} and mark {f'the {many} holes' if many > 1 else 'the hole'}. "
+    marks = f"{hold} and mark {'its' if pieces else 'the'} {f'{many // (pieces or 1)} holes' if many > (pieces or 1) else 'hole'}. "
+    if first["seat"] == "keyhole":
+        apart = f"{_far(np.linalg.norm(screws[1]['mouth'] - first['mouth']))} apart and " if many == 2 else ""
+        marks = f"Mark the {many} spots, {apart}level with each other. " if many > 1 else "Mark the spot. "
     if first["into"] is None:  # the design doesn't say, so neither does nurb
         shorter = ", and take shorter screws if these would come through" if over else ""
-        return f"{marks}In wood, drill {'each one' if many > 1 else 'it'} with a {PILOTS[int(first['name'][1:].split(' ')[0])]} bit{shorter}. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in. "
+        return f"{marks}In wood, drill {'each one' if many > 1 else 'it'} with a {PILOTS[int(first['name'][1:].split(' ')[0])]} bit{shorter}. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in.{'' if over else ' Behind drywall, only a stud holds something heavy.'} "
     if first["into"] != "wood":
         return f"{marks}Drill {'each one' if many > 1 else 'it'} as wide and as deep as the package of the plugs says, and push a plug in. "
     deep = first["length"] - (first["lip"] + 0.5 if first["seat"] == "keyhole" else first["depth"])
@@ -1310,14 +1375,24 @@ def _tab(strip):
     return off / max(np.linalg.norm(off), 1e-6)
 
 
-def _apart_by(blocks, on):
-    """How far apart two alike pieces go that nothing joins but what they are fastened to, or nothing."""
-    ones = [_span(b["meshes"]) for b in blocks.values()]
-    if not on or len(ones) != 2 or len({b["label"] for b in blocks.values()}) > 1 or _gap_between(*(b["meshes"] for b in blocks.values())) < TOUCH:
+def _loose(blocks):
+    """The alike pieces that nothing joins but what they are fastened to, from one end to the other, or nothing."""
+    ones = [b for b in blocks.values() if not b["thing"]]
+    if len(ones) < 2 or len({b["label"] for b in ones}) > 1 or any(_gap_between(a["meshes"], b["meshes"]) < TOUCH for a, b in itertools.combinations(ones, 2)):
+        return []
+    middle = np.array([np.mean(_span(b["meshes"]), axis=0) for b in ones])
+    along = middle[np.argmax(np.linalg.norm(middle - middle[0], axis=1))] - middle[0]
+    return [middle[k] for k in np.argsort(middle @ along)]
+
+
+def _apart_by(blocks):
+    """How far apart they go, before somebody marks the first hole."""
+    at = _loose(blocks)
+    off = [float(np.linalg.norm(b - a)) for a, b in itertools.pairwise(at)]
+    if not off or max(off) - min(off) > 1:
         return ""
-    off = float(np.linalg.norm(np.mean(ones[1], axis=0) - np.mean(ones[0], axis=0)))
-    said = _several(next(iter(blocks.values())), 2)
-    return f" {said[0].upper()}{said[1:]} go {off:.0f} mm ({off / 25.4:.1f} in) apart, from middle to middle."
+    said = _several(next(b for b in blocks.values() if not b["thing"]), len(at))
+    return f"{said[0].upper()}{said[1:]} go {_far(off[0])} apart, from middle to middle. "
 
 
 def _try_it(title, leaves):
@@ -1526,7 +1601,7 @@ def _corners(blocks, corners=CORNERS):
     return [c for c in corners if all(a @ c <= 1 for a in away)] or corners
 
 
-def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORNERS):
+def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORNERS, far=_far):
     """The pages that put `blocks` together, and everything standing at the end of them.
     `alone` is the part's name when there is only one, and its screws go into the world. `order` is the steps
     when they are known already: one with `apart` leaves the piece of that name on the table with all that is on it, and
@@ -1631,7 +1706,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         said, glues = _glued(blocks, ids, there)
         plainly = not first and "said" not in step and not step.get("joint") and not (place and there == place)
         one, held = _in_one(blocks, step, there, mine, home, said) if plainly else (None, False)
-        text = one or " ".join([text, *said])
+        text = " ".join([one or " ".join([text, *said]), *_along(far, blocks, ids, there)])
         kept = [i for i in _keeps(blocks, ids, there, joins) if i not in shut]
         shut.update(kept)
         before, standing, there = standing, standing + added + step.get("then", []) + walls, there + ids
@@ -1648,7 +1723,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             said = [f"{'Put' if alone or first else 'Then add'} {_many(sits)}{f' on {it}' if alone or first else ''}."] * bool(sits)
             holds, screws = ([], []) if held else (holds, screws)
             said += [f"Fasten {it if alone or not sits else 'everything' if not first else 'them'} with {_many(holds, bool(order))}."] * bool(holds)
-            said += [f"Fasten {it} with {_many(screws, bool(order))}."] * bool(screws) + [f"Push in {_many(pins)}."] * bool(pins) + [f"{_holes_for(wall, f'Hold {it} against the wall')}{'Then screw' if _holes_for(wall) else 'Screw'} {'it' if _holes_for(wall) and it != 'them' else it} to the wall with {_many(wall)}."] * bool(wall)
+            said += [f"Fasten {it} with {_many(screws, bool(order))}."] * bool(screws) + [f"Push in {_many(pins)}."] * bool(pins) + [f"{_holes_for(wall, f'Hold {it} against the wall, level and as high as you want it,')}{'Then screw' if _holes_for(wall) else 'Screw'} {'it' if _holes_for(wall) and it != 'them' else it} to the wall with {_many(wall)}."] * bool(wall)
             for name, them in _by_glue((row, item) for item in mine for row in item.get("glued") or ()).items():
                 nouns = [_noun(item["name"]) for item in them]
                 said.append(f"Glue the {_listed([_plural(noun) if nouns.count(noun) > 1 else noun for noun in dict.fromkeys(nouns)])} in place{name}.")

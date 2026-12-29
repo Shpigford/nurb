@@ -170,3 +170,20 @@ def test_a_cabinet_gets_no_plugs_by_a_guess():
         said = instructions._holes_for([screw, screw], over=over)
         assert "In wood, drill each one with a" in said and "In drywall, brick or concrete, drill for a wall plug" in said and ("shorter" in said) == over
     assert "In wood" not in instructions._holes_for([{**screw, "into": "wall"}]) and "plug" not in instructions._holes_for([{**screw, "into": "wood"}])
+
+
+def test_two_keyholes_say_where_their_screws_go(tmp_path):
+    from nurb import instructions
+
+    (tmp_path / "hook.py").write_text('''from nurb import *
+
+@part
+def hook():
+    body = Pos(0, 0, 6) * Box(120, 60, 12)
+    for x in (-40, 40):
+        body -= keyhole(Pos(x, 0, 0), into="wood")
+    return body
+''')
+    plan = instructions.assembly_plan(builder.to_glb(builder.build(tmp_path / "hook.py")[0]), "Hook", str)
+    (step,) = [one["text"] for one in plan if one["heading"].isdigit()]
+    assert step.startswith("The heads sit 21 mm (0.8 in) below its top edge. Mark the 2 spots, 80 mm (3.1 in) apart and level with each other.")
