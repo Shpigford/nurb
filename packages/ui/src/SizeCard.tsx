@@ -4,6 +4,7 @@ import Button from "./Button"
 import SegmentedControl from "./motion/SegmentedControl"
 import { words } from "./format"
 import type { SizeAnswer, SizeAsk } from "./types"
+import { useSizeSaid } from "./unit"
 
 export type AskedSize = SizeAsk & { id: string }
 
@@ -40,6 +41,7 @@ export default function SizeCard({
   /** Why it cannot be answered this moment. What is typed stays. */
   wait?: string | null
 }) {
+  const said = useSizeSaid()
   const [text, setText] = useState("")
   const [unit, setUnit] = useState<string | null>(null)
   const [how, setHow] = useState("")
@@ -84,7 +86,7 @@ export default function SizeCard({
               <dt className="min-w-0 truncate text-xs leading-4 text-muted">{words(entry.name)}</dt>
               <dd className="mono-value text-ink">
                 {entry.state === "guessed" ? "~" : ""}
-                {entry.value_mm} mm
+                {said(entry.value_mm ?? 0)}
               </dd>
             </div>
           ))}
@@ -158,7 +160,7 @@ export default function SizeCard({
                 </Button>
                 <div className="flex flex-wrap gap-1.5">
                   <Button className="grow whitespace-nowrap" disabled={busy} onClick={() => void answer({ guess: true })}>
-                    I don't know, use {ask.guess_mm} mm
+                    I don't know, use {said(ask.guess_mm)}
                   </Button>
                   {onPhoto ? (
                     <Button className="grow whitespace-nowrap" disabled={busy} onClick={() => onPhoto(ask)}>

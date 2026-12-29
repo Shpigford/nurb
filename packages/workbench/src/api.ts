@@ -163,7 +163,7 @@ export interface Part {
   /** The part at its own sizes, sent with saved ones, because its last build may be of one of those. */
   own_thumbnail_url?: string
   build: PartBuild | null
-  /** What the size of the whole design is said in: inches when Make gives its pieces in inches. Left out for mm, and for prints alone. */
+  /** What its sizes are said in: inches when the person writes in them, or when Make gives its pieces in inches. Left out for mm. */
   unit?: "in"
   /** It never built, and its source says that some of it is not printed. */
   makes?: boolean
@@ -361,6 +361,8 @@ export interface Project {
   id: string
   name: string
   created_at: string
+  /** What its sizes read in, by the person's own words: inches, or left out for mm. */
+  unit?: "in"
   /** False for the invisible container that holds one part and nothing else. */
   folder: boolean
   /** True while someone else's code waits for the person to say it may run: a shared
@@ -568,8 +570,12 @@ export class ApiError extends Error {
   /** One word for what is wrong, where the server gives one: a board does. */
   why?: string
 
-  constructor(message: string, status: number, why?: string) {
+  /** What nurb's agent can be asked to do about it. */
+  ask?: string
+
+  constructor(message: string, status: number, why?: string, ask?: string) {
     super(message)
+    this.ask = ask
     this.name = "ApiError"
     this.status = status
     this.why = why
@@ -581,8 +587,8 @@ export class ApiError extends Error {
 async function refusal(res: Response, fallback: string): Promise<ApiError> {
   const text = (await res.text()).trim()
   try {
-    const said = JSON.parse(text) as { error?: string; why?: string }
-    if (said.error) return new ApiError(said.error, res.status, said.why)
+    const said = JSON.parse(text) as { error?: string; why?: string; ask?: string }
+    if (said.error) return new ApiError(said.error, res.status, said.why, said.ask)
   } catch {
     // Not every failure gets as far as the json writer.
   }

@@ -430,7 +430,7 @@ def check(record, names=_Wired, solders=True):
     for one in record.get("rooms", ()):
         # `mm` is what nurb measured itself, on the shape the build gave (inside.measured).
         if "mm" in one and one["mm"] < one["needs"] - 0.05:
-            say(WARN, "no_room", f"{_room_said(one['mm'])} mm {one['side']} {_side_of(one['side'])}{w.name(one['device'])}, and it needs {one['needs']:g}: {one['why'][0].lower() + one['why'][1:]}")
+            say(WARN, "no_room", f"{_room_said(one['mm'])} mm {one['side']} {_side_of(one['side'])}{w.name(one['device'])}, and it needs {one['needs']:g} mm: {one['why'][0].lower() + one['why'][1:]}")
     found.sort(key=lambda f: ORDER[f["severity"]])
     return {"findings": found, "budget": budget, "signals": signals}
 

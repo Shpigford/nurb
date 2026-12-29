@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { createPortal } from "react-dom"
 import { Button, formatBbox, Icon, SegmentedControl, useIsDark } from "@nurb/ui"
 import {
-  addPublishPhoto, fetchPagePlan, fetchPublishable, fetchPublishWords, keepPublishWords, lookInto, packPublication, publicPicture, publishPhoto,
+  addPublishPhoto, ApiError, fetchPagePlan, fetchPublishable, fetchPublishWords, keepPublishWords, lookInto, packPublication, publicPicture, publishPhoto,
   publishPicture, type Exposed, type PagePlan, type Publishable, type PublishFile, type PublishWords,
 } from "./api"
 import PublishedPage from "./PublishedPage"
@@ -19,7 +19,7 @@ const link = "chrome shrink-0 rounded-[2px] text-[13px] leading-5 font-medium te
  * everything that would go along. Nothing here leaves the computer. "Publish…" opens the last question in the app's own
  * modal, and only a yes there makes anything public.
  */
-export default function PublishScreen({ partId, buildId, picture, unit, by, publication, doing, onAsk, onAgent, onMake, onLeave }: {
+export default function PublishScreen({ partId, buildId, picture, unit, by, face, publication, doing, onAsk, onAgent, onMake, onLeave }: {
   partId: string
   /** The build on screen: with another one the files are made anew. */
   buildId?: string
@@ -28,6 +28,8 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
   unit: "in" | "mm"
   /** The name on the page, once somebody has one. */
   by: string | null
+  /** Their photo or letter, as it stands beside that name. */
+  face?: ReactNode
   publication: Publication | null
   /** What the engine is busy with, in a line. */
   doing: string | null
@@ -46,6 +48,8 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
   const [ready, setReady] = useState<Publishable | null>(null)
   const [plan, setPlan] = useState<PagePlan | null>(null)
   const [stuck, setStuck] = useState<string | null>(null)
+  // What the agent can be asked to do about it.
+  const [help, setHelp] = useState<string | null>(null)
   const [trouble, setTrouble] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
   const [wide, setWide] = useState(false)
@@ -88,7 +92,11 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
         setReady(got)
         return fetchPagePlan(partId, got.run_id).then((page) => { if (live) setPlan(page) })
       })
-      .catch((e) => { if (live) setStuck(said(e)) })
+      .catch((e) => {
+        if (!live) return
+        setStuck(said(e))
+        setHelp(e instanceof ApiError ? e.ask ?? null : null)
+      })
     return () => { live = false }
   }, [partId, buildId, again])
 
@@ -185,7 +193,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
           </p>
         )}
         <Preview wide={wide}>
-          <PublishedPage partId={partId} wide={wide} words={words ?? {}} by={by} ready={ready} plan={plan} unit={unit} picture={drawing ? <img src={drawing} alt="" className="max-h-[260px] max-w-full object-contain" /> : null} />
+          <PublishedPage partId={partId} wide={wide} words={words ?? {}} by={by} face={face} ready={ready} plan={plan} unit={unit} picture={drawing ? <img src={drawing} alt="" className="max-h-[260px] max-w-full object-contain" /> : null} />
         </Preview>
       </section>
 
@@ -195,6 +203,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
             <div role="alert" className="flex flex-col items-start gap-2.5 text-[13px] leading-5 text-ink">
               <p className="font-semibold">This can’t be published yet</p>
               <p className="text-ink-soft">{stuck}</p>
+              {help && onAgent ? <Button variant="ink" onClick={() => onAgent(help)}>Ask nurb to make it smaller</Button> : null}
               <Button onClick={() => setAgain(again + 1)}>Try again</Button>
             </div>
           ) : (

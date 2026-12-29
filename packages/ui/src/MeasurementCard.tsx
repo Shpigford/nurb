@@ -1,6 +1,7 @@
 import Icon from "./Icon"
 import { words } from "./format"
 import type { Measurement } from "./types"
+import { useSizeSaid } from "./unit"
 
 /** Whether a recorded measurement moved an earlier value, rather than writing a first one. */
 export function changedSize(measurement: Measurement): boolean {
@@ -30,6 +31,7 @@ export default function MeasurementCard({
   const recorded = measurement.stale_parts ?? []
   const stale = staleParts ? recorded.filter((name) => staleParts.includes(name)) : recorded
   const changed = changedSize(measurement)
+  const said = useSizeSaid()
   const showAccept = measurement.provisional && onAccept
 
   return (
@@ -47,9 +49,9 @@ export default function MeasurementCard({
         <div className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate text-xs leading-4 text-ink-soft">{words(measurement.name)}</span>
           {changed ? (
-            <span className="mono-value text-muted line-through">{measurement.previous_value_mm} mm</span>
+            <span className="mono-value text-muted line-through">{said(measurement.previous_value_mm!)}</span>
           ) : null}
-          <span className="mono-value text-ink">{measurement.value_mm} mm</span>
+          <span className="mono-value text-ink">{said(measurement.value_mm)}</span>
         </div>
         <p className="text-xs leading-4 text-muted">{measurement.how}</p>
         {showAccept || onEdit ? (

@@ -46,6 +46,8 @@ import {
   type ViewerAnchor,
   type ViewerSize,
   inches,
+  UnitContext,
+  sizeIn,
 } from "@nurb/ui"
 import AboutPart, { sharpSaid, type AboutRow } from "./AboutPart"
 import { fitGaps } from "./FitMeasurements"
@@ -662,8 +664,8 @@ export default function PartView({
   useEffect(() => setHighlight(null), [shownBuild?.id])
   // What polish() kept, from the same run as the findings, so it goes when that run does.
   const polished = shownBuild?.stats?.polish as { asked: number; kept: number; sharp: SharpEdge[] } | undefined
-  // Another revision on the stage may be only a print, and those are in mm.
-  const unit = shownBuild?.stats?.making ? part?.unit : undefined
+  // The project has one unit, by what the person writes, and a design with nothing to print can have it from its materials.
+  const unit = part?.unit ?? project?.unit
   const failedBuild = !viewing && build?.status === "error"
   const checkingSizes = !!part?.checking_sizes
   // Described and not written yet: the person's words are all there is.
@@ -1086,7 +1088,7 @@ export default function PartView({
     if (measurement) {
       // One thing clicked says its own size where it was clicked, and two say the gap between them.
       const { from, to } = measurement.gap ?? { from: measurement.first.at, to: measurement.first.at }
-      const readout = measureReadout(measurement, stands)
+      const readout = measureReadout(measurement, stands, unit)
       measureAnchor.push({
         key: `measure:${from.join(",")}:${to.join(",")}`,
         point: [0, 1, 2].map((k) => (from[k] + to[k]) / 2) as [number, number, number],
@@ -1344,7 +1346,7 @@ export default function PartView({
       }
     : undefined
   const position = playback && playback.track.positions[playback.frame] !== playback.track.at
-    ? `at ${Number(playback.track.positions[playback.frame].toFixed(1))}${motionUnit(playback.track) === "mm" ? " mm" : "°"}` : undefined
+    ? `at ${motionUnit(playback.track) === "mm" ? sizeIn(playback.track.positions[playback.frame], unit) : `${Number(playback.track.positions[playback.frame].toFixed(1))}°`}` : undefined
   if (position !== posedAt) setPosedAt(position)
   const sweep = useSweep(playback)
   const setApart = (apart: number) => setSplit((was) => ({ ...was, apart }))
@@ -1897,7 +1899,8 @@ export default function PartView({
         title: spokenName(part),
         buildId: build.id,
         picture: part.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
-        unit: part.unit === "in" ? "in" : "mm",
+        // The site says a print in mm, whoever made it.
+        unit: part.unit === "in" && part.build?.stats?.making?.rows.some((row) => row.how !== "bought") ? "in" : "mm",
         doing: progress ? progressLine(progress, nameOf) : null,
         sendLink: () => setLinking(true),
         shared: !!part.share,
@@ -2078,7 +2081,7 @@ export default function PartView({
   )
 
   return (
-    <>
+    <UnitContext.Provider value={unit}>
     <Stage className={viewing && !history.comparing ? "max-md:[&>div:last-child]:flex-col max-md:[&_aside]:max-h-[35%] max-md:[&_aside]:w-full" : "max-md:[&>div:last-child]:overflow-x-auto"} header={headerEl} topInset={topInset} dragRegion={dragRegion}>
       {chat ? (
         <>
@@ -2502,7 +2505,7 @@ export default function PartView({
             size={position && build?.stats?.drawn_bbox ? undefined : (position && playback?.track.sizes?.[playback.frame]) || ((shownBuild?.stats?.drawn_bbox ?? shownBuild?.stats?.bbox) as [number, number, number] | undefined)}
             apart={apart}
             setApart={setApart}
-            measured={{ text: measurement ? measureReadout(measurement, stands).main : undefined, half: !!measurement && !measurement.second }}
+            measured={{ text: measurement ? measureReadout(measurement, stands, unit).main : undefined, half: !!measurement && !measurement.second }}
             onMeasureAgain={() => setMeasurement(null)}
             measuring={over}
             onMeasuring={(on) => {
@@ -2520,7 +2523,7 @@ export default function PartView({
             motion={playback ? <MotionControls playback={playback} /> : null}
             shown={show ? {
               title: theirs ? "You turned the view" : `Following ${agent ?? "the agent"}`,
-              found: foundThere(show, motion),
+              found: foundThere(show, motion, unit),
               action: theirs ? "Put it back" : "Stop following",
               hint: theirs ? "Put the part back the way it was (Esc)" : `Go back to your own view. ${agent ?? "The agent"} keeps working. (Esc)`,
               onAction: endShowing,
@@ -2739,7 +2742,7 @@ export default function PartView({
     </Stage>
     {/* Beside the stage, so every view has it and none loses it on the way to another. */}
     <WorkingFrame on={!!who && !viewing} />
-    </>
+    </UnitContext.Provider>
   )
 }
 

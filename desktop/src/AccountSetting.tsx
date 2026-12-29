@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, ConfirmDialog } from "@nurb/ui";
-import Letter from "./Letter";
+import { MyFace } from "./Face";
 import { signIn, signOut, type Person } from "./people";
 import { said, Setting, SettingPage } from "./SettingRows";
 
@@ -30,7 +30,7 @@ export default function AccountSetting({ person }: { person: Person }) {
     <SettingPage title="Your account" note="Your profile becomes public with the first thing you put on it. Nobody else sees your email address.">
       {person.name ? (
         <div className="flex items-center gap-3.5 rounded-[6px] bg-stage p-3.5">
-          <Letter name={person.shown || person.name} className="size-[52px] rounded-[6px] bg-ground" />
+          <MyFace name={person.shown || person.name} className="size-[52px] rounded-[6px] bg-ground" />
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-[16px] leading-6 font-semibold text-ink">{person.shown || person.name}</span>
             <span className="truncate text-[14px] leading-5 text-ink-soft">{person.address}</span>

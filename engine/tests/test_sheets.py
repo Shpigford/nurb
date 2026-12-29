@@ -933,7 +933,25 @@ def test_a_design_that_mixes_wood_and_prints_says_its_size_as_its_wood_is_said(b
     engine_run.run_build(conn, db.create_part(conn, project, "bench", "from nurb import *\n\n@assembly\ndef bench(width=30.0, tall=18.0):\n"
         "    return [made(Box(width * IN, 200, tall), 'sheet', 'Seat', material='3/4 in plywood'), Pos(0, 0, -20) * use('foot')]\n"))
     rows = next(p for p in client.get(f"/api/projects/{project}").json()["parts"] if p["name"] == "bench")["params"]
-    assert [(r["name"], r.get("unit"), r.get("mm")) for r in rows] == [("width", "in", 25.4), ("tall", None, None)]
+    assert [(r["name"], r.get("unit"), r.get("mm")) for r in rows] == [("width", "in", 25.4), ("tall", "in", 1.0)]
+
+
+def test_a_print_reads_in_inches_for_somebody_who_writes_in_them_and_is_built_in_mm(bench):
+    client, _, conn = bench
+    project = db.create_project(conn, "Tray")
+    tray = db.create_part(conn, project, "tray", "from nurb import *\n\n@part\ndef tray(width=100.0, wall=1.2):\n    return Box(width, 50, wall)\n")
+    db.add_message(conn, project, "user", "a tray 4 inches wide", {})
+    engine_run.run_build(conn, tray)
+    before = conn.execute("SELECT stats, overrides FROM build_runs").fetchall()[-1]["stats"]
+    entry = client.get(f"/api/projects/{project}").json()
+    assert entry["unit"] == entry["parts"][0]["unit"] == "in"
+    # What is saved and built stays the exact mm, and only what is said about it is rounded.
+    assert [p["default"] for p in entry["parts"][0]["params"]] == [100.0, 1.2] and entry["parts"][0]["build"]["stats"]["bbox"] == json.loads(before)["bbox"]
+    refused = client.post(f"/api/parts/{tray}/size", json={"name": "width", "value": 88.9, "was": 100.0})
+    assert refused.status_code == 200 and "88.9" in db.parts_of(conn, project)[0]["source"], refused.text
+    assert client.get(f"/api/parts/{tray}/revisions").json()["revisions"][0]["change"] == "Width 3-15/16 to 3-1/2 in"
+    db.add_message(conn, project, "user", "in mm please", {})
+    assert "unit" not in client.get(f"/api/projects/{project}").json()
 
 
 def test_each_size_comes_with_the_unit_it_is_said_in(bench):
@@ -952,8 +970,8 @@ def test_each_size_comes_with_the_unit_it_is_said_in(bench):
 
     assert sizes("bookcase")["width"] == (30.0, "in", 25.4) and sizes("bookcase")["shelves"] == (2, None, None)
     assert sizes("shelf") == {"width": (762.0, "in", 1.0), "ply": (18.0, "in", 1.0), "holes": (2, None, None)}
-    # A print stays as it was, whatever its source is in.
-    assert sizes("clip") == {"width": (20.0, None, None), "reach_in": (2.0, None, None)}
+    # A print reads in mm until somebody writes in inches, also a size its source counts in inches.
+    assert sizes("clip") == {"width": (20.0, None, None), "reach_in": (2.0, "mm", 25.4)}
     row = next(p for p in db.parts_of(conn, project) if p["id"] == shelf)
     run = engine_run._result_of(db.latest_run(conn, shelf))
     assert mcp_server._controls(conn, project, row, run["params"], run["stats"])["person_sees"] == {"width": "30 in", "ply": "0.709 in"}

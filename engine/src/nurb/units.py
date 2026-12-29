@@ -10,9 +10,9 @@ import functools
 import math
 import re
 
-from . import edit
+from . import db, edit, inches, owned
 
-INCH = 25.4
+INCH = inches.INCH
 # How many of the first arguments of each are lengths in mm, and where they start.
 SHAPES = {"Box": (0, 3), "Pos": (0, 3), "Cylinder": (0, 2), "Cone": (0, 3), "Sphere": (0, 1), "Rectangle": (0, 2),
           "RectangleRounded": (0, 3), "Circle": (0, 1), "extrude": (1, 2), "chamfer": (1, 2), "fillet": (1, 2)}
@@ -26,8 +26,7 @@ ROUND = {"Cylinder", "Circle", "Sphere"}
 # Any other file can hold a Box of its own, or turn a whole shape into mm.
 KNOWN = {"nurb", "build123d", "math", "typing", "__future__", "functools", "itertools", "dataclasses", "numpy"}
 RESIZES = re.compile(r"scale|transform_(geometry|shape)", re.I)
-# A whole number is a count, unless its name is a length's.
-LENGTH = re.compile(r"(^|_)(width|height|depth|length|thick|thickness|diameter|radius)$")
+LENGTH = edit.LENGTH
 # A number that isn't a length, by its name. The page decides the same way (`isLength` in paramsState.ts).
 _MEASURED = re.compile(r"(^|_)(width|height|depth|length|wall|floor|thick|thickness|diameter|radius|gap|clearance|size|hole|bore|pitch|spacing|offset|reach|angle|mm|deg|degrees)$")
 _LONG = re.compile(r"(^|_)(width|height|depth|length|wall|thick|thickness|diameter|radius|gap|clearance|spacing|offset|mm)$")
@@ -44,33 +43,51 @@ def is_size(row):
     return (kind == "float" or bool(_MEASURED.search(name))) and (bool(_LONG.search(name)) or not _OTHER.search(name))
 
 
-def design(stats, materials_said):
-    """"in" when Make says the pieces of a design that aren't printed in inches, else None. Prints alone are in mm, and
-    so are prints with something bought. `materials_said` gives what the person wrote, which only a cutting machine's
-    pieces ask for."""
-    from . import cutter, making, ordered, owned
+def having(conn, project_id):
+    """What the person has, in the unit this project is in, for whatever lays out or says the pieces of a design."""
+    return inches.having(owned.read(), db.said_in(conn, project_id))
 
+
+def of_part(conn, part_id):
+    """The same for the project a part is in."""
+    return having(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()["project_id"])
+
+
+def project(conn, project_id):
+    """The unit nurb says a project's own sentences in, "in" or None for mm."""
+    return "in" if having(conn, project_id).get("units") == "in" else None
+
+
+def design(stats, have):
+    """"in" when the sizes of a design read in inches, else None: when the person writes in them, or when Make says its pieces
+    that aren't printed so. `have` is from `having`."""
+    from . import making, ordered
+
+    if have.get("units"):
+        return "in" if have["units"] == "in" else None
     rows = ((stats or {}).get("making") or {}).get("rows", ())
     if not making.nothing_printed(stats) and all(row["how"] == "bought" for row in rows):
         return None
-    have = owned.read()
-    if any(row["how"] == "cutter" for row in rows):
-        have = cutter.writing(have, materials_said())
     return "in" if ordered.unit_of(stats.get("_order") or [], [row["material"] for row in rows if row.get("material")], have) == "in" else None
 
 
-def shown(source, stats, unit):
+def shown(source, unit):
     """{parameter: {"unit", "mm"}} for the sizes the page says in another unit than their number is in, or names wrongly
-    without this: what to say it in, and how many mm one of its numbers is. Only for a design that isn't all printed."""
-    from . import making
-
+    without this: what to say it in, and how many mm one of its numbers is."""
     if not source:
         return {}
-    if not making.nothing_printed(stats):
-        # Beside prints a size in mm may shape one, so it reads as it is. One that is counted in inches can only be said in them.
-        return {name: {"unit": "in", "mm": mm} for name, mm in written(source).items() if mm != 1.0} if unit == "in" else {}
     # Whole inches can't take a size in mm, so they are always said as what they are.
-    return {name: {"unit": unit or ("in" if type(edit._sizes(source)[name]) is int else "mm"), "mm": mm} for name, mm in written(source).items() if unit or mm != 1.0}
+    return {name: {"unit": unit or ("in" if type(edit._sizes(source)[name]) is int else "mm"), "mm": mm} for name, mm in written(source).items() if mm != 1.0 or unit and type(edit._sizes(source)[name]) is float}
+
+
+def moved(said, params, source):
+    """"Width 80 to 101.6" in inches: what History says of sizes that moved, whose numbers are as the source has them."""
+    factor = written(source or "")
+    for row in params:
+        if is_size(row):
+            name = re.escape(row["name"].replace("_", " "))
+            said = re.sub(rf"\b({name}) (-?[\d.]+) to (-?[\d.]+)(?=$|, | and \d+ more)", lambda found, mm=factor.get(row["name"], 1.0): f"{found[1]} {inches.number(float(found[2]) * mm)} to {inches.number(float(found[3]) * mm)} in", said, flags=re.I)
+    return said
 
 
 @functools.lru_cache(maxsize=512)

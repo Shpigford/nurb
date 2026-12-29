@@ -45,7 +45,7 @@ interface Screen {
   before?: Line[];
   fields?: Field[];
   /** What a question is about, with its picture. */
-  about?: { title: string; address: string | null; picture?: string; /** Of a person without a picture. */ letter?: boolean } | null;
+  about?: { title: string; address: string | null; picture?: string; /** Of a person, whose letter stands in for a photo. */ letter?: boolean; /** Whoever made it. */ by?: { shown: string; picture?: string | null } } | null;
   after?: Line[] | null;
   /** The same question again: what it is about stays as it was. */
   kept?: boolean;
@@ -297,8 +297,11 @@ const inputs = () => [...form.querySelectorAll("input")].filter((input) => input
 /** What was typed and chosen, by its name. */
 const typed = () => Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, String(value)]));
 
+/** A person's photo, or their letter. */
+const face = (name: string, picture: string | null | undefined, side: number) =>
+  picture ? el("img", { className: "face", src: picture, alt: "", width: side, height: side }) : draw("svg", { width: side, height: side, viewBox: "0 0 52 52", "aria-hidden": "true" }, ...block(name));
 const of = (about: NonNullable<Screen["about"]>) =>
-  el("div", { className: about.letter ? "card who" : "card of" }, about.letter ? draw("svg", { width: 44, height: 44, viewBox: "0 0 52 52", "aria-hidden": "true" }, ...block(about.title)) : el("img", { src: about.picture ?? "", alt: "" }), el("div", {}, el("b", {}, about.title), el("i", {}, about.address ?? "")));
+  el("div", { className: about.letter ? "card who" : "card of" }, about.letter ? face(about.title, about.picture, 44) : el("img", { src: about.picture ?? "", alt: "" }), el("div", {}, el("b", {}, about.title), el("i", {}, ...(about.by ? [face(about.by.shown, about.by.picture, 20)] : []), about.address ?? "")));
 
 /** Puts a screen up. The modal becomes as high as it is. */
 function put(screen: Screen, buttons: HTMLButtonElement[], moves = false) {

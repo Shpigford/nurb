@@ -112,12 +112,15 @@ it("has nothing to press before there is a part to make, and then the right word
   expect(screen.getByRole("button", { name: "Print this part" })).toBeEnabled()
 })
 
-it("says the whole size in inches when only some of it is printed, and a print's in mm", () => {
+it("says the whole size in inches when the engine does, also a print's", () => {
   show([{ ...cart, unit: "in" }, clip], "cart")
   expect(size()).toBe("30×8×13in")
   cleanup()
-  // An older revision that was only a print, under a design that is in inches now.
+  // A print too, for somebody who writes in inches, and in mm for anybody else.
   show([{ ...clip, unit: "in" }], "clip")
+  expect(size()).toBe("30×8×13in")
+  cleanup()
+  show([clip], "clip")
   expect(size()).toBe("762×203.2×330.2mm")
 })
 

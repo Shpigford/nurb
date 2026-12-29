@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { motionUnit, words, type MotionTrack } from "@nurb/ui"
+import { motionUnit, sizeIn, words, type MotionTrack } from "@nurb/ui"
 import { useLive } from "./live"
 
 type Triple = [number, number, number]
@@ -182,7 +182,7 @@ export function useShownFrame(show: Show | null, tracks: MotionTrack[] | undefin
 }
 
 /** What the build itself found at what is shown, so the person can hold the sentence against it. */
-export function foundThere(show: Show, tracks: MotionTrack[] | undefined): string | undefined {
+export function foundThere(show: Show, tracks: MotionTrack[] | undefined, unit?: "in"): string | undefined {
   const track = show.motion ? tracks?.[show.motion.track] : undefined
   if (track && show.motion) {
     const { frame } = show.motion
@@ -192,14 +192,14 @@ export function foundThere(show: Show, tracks: MotionTrack[] | undefined): strin
     const mark = (track.marks ?? []).filter((m) => m.kind === kind).sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0]
     const found = {
       overlap: "jams",
-      catch: mark?.depth ? `pushes past ${mark.depth} mm` : "pushes past",
+      catch: mark?.depth ? `pushes past ${sizeIn(mark.depth, unit, 3)}` : "pushes past",
       contact: "rests", touch: "touches", near: "may rub", joint: "moves freely", clear: "clear",
     }[state]
     // The finding comes first, so a narrow bar cuts off the angle, which the handle says too.
     const which = tracks!.length > 1 ? `${words(track.name)}: ${found}` : words(found)
-    return `${which} at ${Number(at.toFixed(1))}${motionUnit(track) === "mm" ? " mm" : "°"}`
+    return `${which} at ${motionUnit(track) === "mm" ? sizeIn(at, unit) : `${Number(at.toFixed(1))}°`}`
   }
-  if (show.cut) return `Cut ${show.cut.up} mm from the ${{ x: "left", y: "front", z: "bottom" }[show.cut.axis]}`
+  if (show.cut) return `Cut ${sizeIn(show.cut.up, unit, 3)} from the ${{ x: "left", y: "front", z: "bottom" }[show.cut.axis]}`
 }
 
 /** The agent's pointer: a mark on the spot, and its sentence beside it. */
