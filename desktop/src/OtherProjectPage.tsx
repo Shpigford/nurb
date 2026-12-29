@@ -63,9 +63,9 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
           <h1 className="line-clamp-3 shrink-0 font-display text-[36px] leading-10 font-bold tracking-[-0.03em] wrap-anywhere text-ink">{project.title}</h1>
           <div className="mt-2.5 flex shrink-0 items-center gap-2 text-[15px] leading-[22px] text-ink-soft">
             <Letter name={project.by.shown} className="size-7 rounded-[4px] bg-raised" />
-            <span className="min-w-0 truncate pb-0.5">Designed by{" "}
+            <span className="min-w-0 wrap-anywhere">Designed by{" "}
               {seen?.page ? (
-                <button type="button" title="Opens their page in your browser" className={`${link} text-[15px]! leading-[22px]! font-semibold! text-ink!`} onClick={() => void openUrl(seen.page!).catch(() => {})}>{project.by.shown}</button>
+                <button type="button" title="Opens their page in your browser" className={`${link} text-left text-[15px]! leading-[22px]! font-semibold! text-ink!`} onClick={() => void openUrl(seen.page!).catch(() => {})}>{project.by.shown}</button>
               ) : <span className="font-semibold text-ink">{project.by.shown}</span>}
             </span>
             {by.name && by.name !== me && (!me || follows) ? (
