@@ -574,6 +574,21 @@ pub async fn provision_status(app: tauri::AppHandle) -> Result<bool, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Start the engine as the app opens, when what it needs is installed. It takes the longest of all, and used to wait for
+/// the window's page and for every program that `provision_status` tries first. The page asks for it later and gets
+/// this one. When it does not start, that same question tries again and says why.
+pub fn start_engine_early(app: &tauri::AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let launcher = app.state::<Launcher>().inner().clone();
+        let Some(paths) = launcher.paths() else { return };
+        let Ok(res) = resources(&app) else { return };
+        if parts_ok(paths, &res, &read_stamp(paths)) {
+            let _ = app.state::<crate::supervisor::Supervisor>().ensure();
+        }
+    });
+}
+
 /// Whether somebody is about to set up the Intel nurb on a Mac with an Apple chip. One that was
 /// set up before goes on, because its next update brings the right build.
 #[tauri::command]
