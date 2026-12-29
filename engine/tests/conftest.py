@@ -38,6 +38,13 @@ def pytest_configure(config):
         config.add_cleanup(lambda: shutil.rmtree(os.environ.pop("NURB_TEST_ONCE"), ignore_errors=True))
 
 
+def pytest_xdist_auto_num_workers(config):
+    """`-n auto` is what this computer has free (tests/places.py)."""
+    import places
+
+    return places.take()
+
+
 def pytest_runtest_logreport(report):
     """NURB_TEST_TIMES=<file> keeps what each step of each test took."""
     file = os.environ.get("NURB_TEST_TIMES")
