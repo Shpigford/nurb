@@ -22,7 +22,7 @@ class DevEnvTests(unittest.TestCase):
         self.assertEqual(settings(CI="true", CONDUCTOR_PORT="12345"), ":::")
 
     def test_shared_worktree_defaults(self):
-        self.assertEqual(settings(CONDUCTOR_PORT="12345"), "3:2:3:3")
+        self.assertEqual(settings(CONDUCTOR_PORT="12345"), "3:auto:3:3")
 
     def test_explicit_limits_win(self):
         self.assertEqual(settings(NURB_WORKERS="4"), "4::4:4")

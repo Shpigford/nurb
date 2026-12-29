@@ -1,4 +1,5 @@
 import json
+import locale
 import os
 import shutil
 import sys
@@ -36,6 +37,20 @@ def pytest_configure(config):
     if "NURB_TEST_ONCE" not in os.environ:  # the processes of xdist have it from the first one
         os.environ["NURB_TEST_ONCE"] = tempfile.mkdtemp(prefix="nurb-once-")
         config.add_cleanup(lambda: shutil.rmtree(os.environ.pop("NURB_TEST_ONCE"), ignore_errors=True))
+        import once
+
+        config.add_cleanup(once.tidy)
+    if (folder := os.environ.get("NURB_TEST_TOUCHED")) and (hasattr(config, "workerinput") or not config.getoption("numprocesses", None)):
+        import touched
+
+        config.pluginmanager.register(touched.Recorder(folder))
+
+
+def pytest_xdist_auto_num_workers(config):
+    """`-n auto` is what this computer has free (tests/places.py)."""
+    import places
+
+    return places.take()
 
 
 def pytest_runtest_logreport(report):
@@ -44,6 +59,14 @@ def pytest_runtest_logreport(report):
     if file and "PYTEST_XDIST_WORKER" not in os.environ:
         with open(file, "a", encoding="utf-8") as out:
             out.write(json.dumps([report.nodeid, report.when, round(report.duration, 3), getattr(report, "worker_id", ""), round(report.start, 2), report.outcome]) + "\n")
+
+
+@pytest.fixture(autouse=True)
+def the_language_stays():
+    """A test that writes a 3MF with lib3mf itself leaves the process in "C", where files are ASCII. See `builder.write_3mf`."""
+    language = locale.setlocale(locale.LC_ALL)
+    yield
+    locale.setlocale(locale.LC_ALL, language)
 
 
 @pytest.fixture(autouse=True)
