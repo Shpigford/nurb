@@ -63,6 +63,20 @@ def of(conn, part_id):
     return row and _told(row)
 
 
+def carried(conn, part_id, steps):
+    """The place among these steps. Alike pieces that were a step each can be one step after an update of nurb, and that says
+    how many it `was`. Whoever was at one of those goes on there, by the number they had, and not at the start."""
+    place, names = of(conn, part_id), ids(steps)
+    counted = [(name, step) for name, step in zip(names, steps) if step["heading"].isdigit()]
+    if not place or place["step"] in names or "n" not in place or place.get("of") == len(counted) or place.get("of") != sum(step.get("was", 1) for _, step in counted):
+        return place
+    left = place["n"]
+    for name, step in counted:
+        left -= step.get("was", 1)
+        if left <= 0:
+            return move(conn, part_id, {"step": name, "n": int(step["heading"]), "of": len(counted)})[0]
+
+
 def begun(place):
     """Somebody is in the middle of it."""
     return bool(place) and "end" not in place

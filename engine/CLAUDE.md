@@ -166,6 +166,7 @@ engine/src/nurb/letterhead.py    what every printed page has in common: its type
 engine/src/nurb/document.py      pages with pictures of parts as a PDF, for export_document and for instructions.py
 engine/src/nurb/lettered.py      "Shelf A" and "Shelf B" for two prints with one name, the same in Print and Assemble
 engine/src/nurb/instructions.py  assembly steps from a build alone, for the Assemble view and its PDF: the order, the way each part goes on, what holds it
+engine/src/nurb/alike.py         alike pieces of those steps in one step, and small assemblies built alike told once; which steps somebody would do in one go is decided there and nowhere else
 engine/src/nurb/doctrine.md      the doctrine itself, shipped in the package
 engine/src/nurb/topics/          one feature's how-to per file, read with read_guide(topic=...)
 engine/src/nurb/serve.py         HTTP, websocket and MCP on one port, the one process that owns the database
