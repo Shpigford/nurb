@@ -30,7 +30,7 @@ fn site(answers: Vec<(u16, Value)>) -> (Arc<People>, Heard, std::path::PathBuf) 
     });
     let dir = std::env::temp_dir().join(format!("nurb-people-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    (Arc::new(People::new(host, Vault::File(dir.join("key.json")), "1.49.0").unwrap()), heard, dir)
+    (Arc::new(People::new(host, Vault::File(dir.join("key.json")), dir.join("signed-in"), "1.49.0").unwrap()), heard, dir)
 }
 
 fn signed_in(people: &People, name: Option<&str>) {
@@ -42,13 +42,26 @@ async fn press(people: &People, step: Step, act: &str, words: Value) -> Next {
 }
 
 #[test]
-fn only_a_safe_address_is_a_site_and_nothing_is_open_yet() {
+fn only_a_safe_address_is_a_site_and_people_get_the_real_one() {
     assert_eq!(secure("https://people-preview.nurb.app/"), Some("https://people-preview.nurb.app".into()));
     assert_eq!(secure("http://127.0.0.1:7000"), Some("http://127.0.0.1:7000".into()));
     for bad in ["http://nurb.app", "http://127.0.0.1.example.com", "ftp://127.0.0.1", "nurb.app"] {
         assert_eq!(secure(bad), None, "{bad}");
     }
-    assert!(!OPEN);
+    assert!(OPEN && HOST == "https://nurb.app");
+}
+
+#[tokio::test]
+async fn the_keychain_is_asked_only_where_somebody_signed_in() {
+    let (people, _, dir) = site(vec![(200, json!({ "open": false }))]);
+    std::fs::create_dir(dir.join("key.json")).unwrap(); // reading it fails, as a locked keychain does
+    assert!(people.told().await.unwrap().is_none());
+    std::fs::remove_dir(dir.join("key.json")).unwrap();
+    signed_in(&people, Some("maya"));
+    let again = || People::new(people.host.clone(), Vault::File(dir.join("key.json")), dir.join("signed-in"), "1.49.0").unwrap();
+    assert!(again().kept().unwrap().is_some());
+    people.forget("s3ss10n").unwrap();
+    assert!(again().kept().unwrap().is_none() && !dir.join("signed-in").exists());
 }
 
 #[tokio::test]
@@ -200,7 +213,7 @@ async fn a_code_that_is_not_sent_says_why() {
 async fn a_session_goes_to_its_own_site_only_and_ends_when_the_site_says_so() {
     let (people, heard, dir) = site(vec![(302, json!({})), (401, json!({ "code": "signed_out" }))]);
     signed_in(&people, Some("maya"));
-    let elsewhere = People::new("https://people-preview.nurb.app".into(), Vault::File(dir.join("key.json")), "1.49.0").unwrap();
+    let elsewhere = People::new("https://people-preview.nurb.app".into(), Vault::File(dir.join("key.json")), dir.join("signed-in"), "1.49.0").unwrap();
     assert!(elsewhere.kept().unwrap().is_none());
     assert!(!people.look().await.unwrap(), "a forward is no answer, and isn't followed");
     assert!(people.look().await.unwrap());

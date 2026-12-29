@@ -5,7 +5,7 @@
 //! the engine, a log or an agent ever has it. Everything is typed in nurb's modal
 //! (`private_window.rs`), and `press` says which of its screens comes next.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -19,9 +19,9 @@ use crate::phone::Vault;
 use crate::private_line::Line;
 use crate::private_window::By;
 
-/// The one switch for all of it in the app people download. While it is off, that app
-/// shows nothing of this and asks no site for anything.
-const OPEN: bool = false;
+/// The switch for all of it in the app people download. While it is off, that app shows nothing
+/// of this and asks no site for anything. While it is on, the site's own `open` decides.
+const OPEN: bool = true;
 const HOST: &str = "https://nurb.app";
 const PATIENCE: Duration = Duration::from_secs(20);
 /// For one file, which can have 40 MB.
@@ -31,17 +31,16 @@ const LONGEST: usize = 400;
 /// Bytes of an answer that are read.
 const MOST: usize = 1024 * 1024;
 
-/// Which site, or none.
+/// Which site, or none. The app people download knows only the real one, and a debug build only
+/// the one it is told, so that no test ends up among real people.
 fn host() -> Option<String> {
-    #[cfg(debug_assertions)]
-    if let Some(host) = std::env::var("NURB_PEOPLE_HOST").ok().filter(|host| !host.is_empty()) {
-        return secure(&host);
+    if cfg!(debug_assertions) {
+        return secure(&std::env::var("NURB_PEOPLE_HOST").ok()?);
     }
     OPEN.then(|| HOST.into())
 }
 
 /// Only https, except for this computer itself.
-#[cfg_attr(not(debug_assertions), allow(dead_code))]
 fn secure(host: &str) -> Option<String> {
     let url = reqwest::Url::parse(host).ok()?;
     let here = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
@@ -80,6 +79,9 @@ pub struct People {
     host: String,
     http: reqwest::Client,
     vault: Vault,
+    /// A file that is there once somebody signed in. Without it the keychain isn't asked, because
+    /// a locked one can put up a question of its own, and most people never sign in.
+    marker: PathBuf,
     /// This app's.
     version: String,
     /// Whether something can be published there with this app, as the site said last. None until it answered.
@@ -105,7 +107,7 @@ pub enum Step {
 pub type Next = Option<(Value, Step)>;
 
 impl People {
-    fn new(host: String, vault: Vault, version: &str) -> Result<Self, String> {
+    fn new(host: String, vault: Vault, marker: PathBuf, version: &str) -> Result<Self, String> {
         let http = reqwest::Client::builder()
             // A session doesn't go along to wherever an answer points.
             .redirect(reqwest::redirect::Policy::none())
@@ -113,7 +115,7 @@ impl People {
             .user_agent("nurb")
             .build()
             .map_err(|error| error.to_string())?;
-        Ok(Self { host, http, vault, version: version.into(), offers: Mutex::default(), kept: Mutex::default(), closed: Notify::new() })
+        Ok(Self { host, http, vault, marker, version: version.into(), offers: Mutex::default(), kept: Mutex::default(), closed: Notify::new() })
     }
 
     /// The site as people read it. The pretend one on this computer stands for the real one.
@@ -125,7 +127,8 @@ impl People {
     fn kept(&self) -> Result<Option<Kept>, String> {
         let mut kept = self.kept.lock().unwrap();
         if kept.is_none() {
-            let read = self.vault.read()?.and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).ok());
+            let bytes = if self.marker.exists() { self.vault.read()? } else { None };
+            let read = bytes.and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).ok());
             *kept = Some(read.filter(|one| one.host == self.host));
         }
         Ok(kept.clone().flatten())
@@ -133,6 +136,7 @@ impl People {
 
     fn keep(&self, new: Kept) -> Result<(), String> {
         let mut kept = self.kept.lock().unwrap();
+        std::fs::write(&self.marker, "").map_err(|error| error.to_string())?;
         self.vault.write(&serde_json::to_vec(&new).map_err(|error| error.to_string())?)?;
         *kept = Some(Some(new));
         Ok(())
@@ -158,6 +162,7 @@ impl People {
         let mut kept = self.kept.lock().unwrap();
         if kept.as_ref().and_then(Option::as_ref).is_some_and(|one| one.session == session) {
             self.vault.delete()?;
+            let _ = std::fs::remove_file(&self.marker);
             *kept = Some(None);
         }
         Ok(())
@@ -570,11 +575,8 @@ impl Door {
         #[cfg(debug_assertions)]
         let vault = Vault::File(dir.join("people-key.json"));
         #[cfg(not(debug_assertions))]
-        let vault = {
-            let _ = dir;
-            Vault::System("dev.nurb.desktop.people")
-        };
-        Self(host().and_then(|host| People::new(host, vault, version).ok()).map(Arc::new))
+        let vault = Vault::System("dev.nurb.desktop.people");
+        Self(host().and_then(|host| People::new(host, vault, dir.join("people-signed-in"), version).ok()).map(Arc::new))
     }
 
     pub fn open(&self) -> Result<Arc<People>, String> {
