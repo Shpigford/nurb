@@ -212,6 +212,13 @@ def test_magnets_that_go_in_before_the_wires_have_a_chapter():
     assert project_plan._chapters(plan(1)) == [{"title": "First", "from": 1}, {"title": "The wires", "from": 2}, {"title": "Putting it together", "from": 3}]
 
 
+def test_a_step_with_too_many_names_for_a_heading_keeps_its_plan():
+    long = "Put the hanging rail in " + ", ".join(f"the ridge spacer {n}" for n in range(20))
+    title, rest = project_plan._headed(long, "Then add 2 hangers.")
+    assert len(title) <= published_plan.NAMED and title.endswith("…") and rest == f"{long}. Then add 2 hangers."
+    assert project_plan._headed("Add the lid", "Turn it.") == ("Add the lid", "Turn it.")
+
+
 def test_a_step_says_once_where_a_pin_is():
     assert project_plan.once("Hold it up. Push it onto the pin next to GP4.", "GP4, between GP3 and GP5") == "Hold it up. Push it onto the GP4 pin, between GP3 and GP5."
     assert project_plan.once("Loosen the screw.", "GND, at the left end") == "Loosen the screw. GND, at the left end."

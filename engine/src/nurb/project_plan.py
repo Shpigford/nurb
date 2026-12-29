@@ -14,7 +14,7 @@ import re
 
 import numpy as np
 
-from . import cnc, cutlist, cutter, drawers, instructions, laser, ordered, progress, project_pages, raster, sheets, wiring_picture, wiring_steps, wiring_words
+from . import cnc, cutlist, cutter, drawers, instructions, laser, ordered, progress, project_pages, published_plan, raster, sheets, wiring_picture, wiring_steps, wiring_words
 from .canvas import Canvas, box
 
 ROOM = 360, 252  # what a step's picture gets on a phone, in points
@@ -202,6 +202,7 @@ def _steps(design, draw, names):
         if not (step["heading"].isdigit() or step["heading"] == "Done"):
             continue
         title, rest = (re.split(r"(?<=[.!?]) (?=[A-Z])", step["text"], maxsplit=1) + [""])[:2]
+        title, rest = _headed(title.rstrip("."), rest)
         say = " ".join(filter(None, [rest, step.get("more"), step.get("on_paper")]))
         shot, view, _ = step["pictures"][0]
         if isinstance(shot, wiring_steps.Drawn):  # what stands under its close-ups goes with the words, where a phone can wrap it
@@ -210,10 +211,18 @@ def _steps(design, draw, names):
             say = f"{say} {shot.under}"
         name = draw(f"step-{len(out) + 1}", functools.partial(seen, shot, view), both=hasattr(shot, "pixels") or hasattr(shot, "drawn"))
         out.append(_full(
-            title=title.rstrip("."), say=say, picture=name, takes=[{"count": count, "name": listed.get(what, what)} for _, count, what in step["hardware"]],
+            title=title, say=say, picture=name, takes=[{"count": count, "name": listed.get(what, what)} for _, count, what in step["hardware"]],
             use=step.get("use"), careful=step.get("careful"), notes=step.get("notes"), chapter=step.get("chapter"),
         ))
     return out
+
+
+def _headed(title, rest):
+    """A step with many pieces can have a first sentence that is too long for a heading. It ends early there and stands whole
+    below, because a plan with one text over its limit would go out without any of its steps."""
+    if len(title) <= published_plan.NAMED:
+        return title, rest
+    return title[: published_plan.NAMED - 1].rsplit(" ", 1)[0].rstrip(",") + "…", f"{title}. {rest}".strip()
 
 
 def once(say, under):
