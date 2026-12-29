@@ -874,7 +874,7 @@ ODD = {"foot": "feet", "shelf": "shelves", "half": "halves", "leaf": "leaves", "
 
 
 def _plural(noun):
-    if part := re.search(r" (with|of) ", noun):  # "casters with brake"
+    if part := re.search(r" (with|of) | \(", noun):  # "casters with brake"
         return _plural(noun[: part.start()]) + noun[part.start() :]
     if noun.endswith("s"):
         return noun

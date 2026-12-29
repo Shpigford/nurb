@@ -36,6 +36,8 @@ TRIES = 260
 LUMBER = re.compile(r"(?<![\d/.×x])\b([12456])\s*[×x]\s*(2|3|4|6|8|10|12)\b(?![\d/.]|\s*[×x]|\s*(?:ft|feet|foot|mm|cm|m|sheet)\b|')", re.I)
 REALLY = {"2": 1.5, "3": 2.5, "4": 3.5, "6": 5.5, "8": 7.25, "10": 9.25, "12": 11.25}
 LENGTHS = {"in": [feet * 12 * INCH for feet in (8, 10, 12, 16)], "mm": [2400.0, 3000.0, 3600.0, 4800.0]}
+# Sold by the length like boards, in widths nobody can list, so one is as wide as what is made of it.
+STRIP = re.compile(r"\b(mou?lding|lattice|trim|laths?|battens?|furring strips?|strip wood)\b", re.I)
 NO_BOARD = re.compile(r"plywood|\bply\b|mdf|osb|melamine|particle|hardboard|acrylic|sheet|panel", re.I)
 
 
@@ -375,12 +377,15 @@ def _boarded(items, sheet, blade):
 def _board(stock, unit, blade, row=None):
     """The board these pieces are cut from, {"mm", "said", "known"}, or None for a sheet. It is as wide as it
     comes, so nothing is ripped, and of the lengths a shop has the one that wastes the least."""
-    named = None if NO_BOARD.search(stock["material"]) else LUMBER.search(stock["material"])
-    if not named:
+    if NO_BOARD.search(stock["material"]):
         return None
-    wide = REALLY[named[2]] * INCH
+    named, strip = LUMBER.search(stock["material"]), STRIP.search(stock["material"])
+    if not (named or strip):
+        return None
     pieces = [(size[1], size[0]) if p["grain"] == "short" else tuple(size) for p in stock["panels"] for size in [p["size"]] for _ in p["pieces"]]
-    if max(across for _, across in pieces) > wide + 1:
+    widths = [across for _, across in pieces]
+    wide = REALLY[named[2]] * INCH if named else max(widths)
+    if max(widths) > wide + 1 or not named and max(widths) - min(widths) > 1:
         return None
 
     if row and row.get("sheet"):

@@ -143,6 +143,15 @@ def test_boards_are_bought_by_their_length_and_a_screw_goes_in_before_the_seat_c
     assert screwed < seat and "screw" not in said[seat]
 
 
+def test_lattice_is_a_strip_by_its_length_and_never_a_sheet():
+    """Three lips of lattice moulding were to be cut from "one 4 × 8 ft sheet" of it, which nobody sells."""
+    lips = {"material": "Pine lattice moulding, 1/4 in × 1-1/2 in", "panels": [{"grain": None, "size": (508.0, 38.1), "pieces": [1, 2, 3]}]}
+    assert sheets._board(lips, "in", 3.2)["said"] == "8 ft"
+    lips["panels"].append({"grain": None, "size": (508.0, 60.0), "pieces": [4]})
+    assert sheets._board(lips, "in", 3.2) is None, "two widths are cut from something wider"
+    assert instructions._plural("Front lip (from one strip)") == "Front lips (from one strip)"
+
+
 def wrong_size(plan):
     plan["panels"][0]["size"][0] += 0.3
 
