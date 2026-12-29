@@ -884,7 +884,7 @@ ODD = {"foot": "feet", "shelf": "shelves", "half": "halves", "leaf": "leaves", "
 
 
 def _plural(noun):
-    if part := re.search(r" (with|of) | \(", noun):  # "casters with brake"
+    if part := re.search(r" (with|of) | \(|, ", noun):  # "casters with brake", "hex bars, 308 mm"
         return _plural(noun[: part.start()]) + noun[part.start() :]
     if noun.endswith("s"):
         return noun
@@ -967,7 +967,9 @@ def tools_for(names, printed):
 
 def _the(label, thing=False):
     """"the Lid", or a name that is already one: "Piece 2", "a full roll"."""
-    return label if re.fullmatch(r"(Piece|Row) \w+", label) or thing and label.split()[0].lower() in ("the", "a", "an", "your", "some") else f"the {label}"
+    if label[:4].lower() == "the ":
+        return f"the {label[4:]}"
+    return label if re.fullmatch(r"(Piece|Row) \w+", label) or thing and label.split()[0].lower() in ("a", "an", "your", "some") else f"the {label}"
 
 
 # ---- the pages ----
