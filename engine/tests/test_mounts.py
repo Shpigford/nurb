@@ -55,10 +55,10 @@ def test_keyholes_list_their_screws_and_say_how_far_apart():
     token = HARDWARE.set([])
     try:
         plate() - keyhole(Pos(-25, 0, 0), "4mm") - keyhole(Pos(25, 0, 0), "#8")
-        (row,) = bill(HARDWARE.get())
+        row, plugs = bill(HARDWARE.get())
     finally:
         HARDWARE.reset(token)
-    assert row["name"] == "#8 (4 mm) wall screw" and row["count"] == 2
+    assert row["name"] == "#8 × 1-1/2 in (4 × 40 mm) wall screw" and row["count"] == plugs["count"] == 2
     assert row["note"] == "Screw them into the wall 50 mm apart and leave the heads 2.5 mm out of the wall"
 
 
@@ -85,7 +85,7 @@ def test_the_wall_side_of_a_cleat_records_its_screws():
     try:
         french_cleat(120, "wall", screws=3)
         french_cleat(120, "part")
-        (row,) = bill(HARDWARE.get())
+        row, plugs = bill(HARDWARE.get())
     finally:
         HARDWARE.reset(token)
     assert (row["kind"], row["count"], row.get("note")) == ("wall_screw", 3, None)
@@ -138,7 +138,16 @@ def test_the_wall_plate_prints_clean_on_every_mount(mount):
 def test_the_wall_cleat_prints_clean_and_lists_its_screws():
     shape, _, _ = builder.build(PARTS / "wall_cleat.py")
     assert [str(f) for f in run(shape)] == []
-    assert [r["name"] for r in bill(builder.placed_hardware(shape))] == ["#8 (4 mm) wall screw"]
+    assert [r["name"] for r in bill(builder.placed_hardware(shape))] == ["#8 × 1-1/2 in (4 × 40 mm) wall screw", "Wall plug for a #8 (4 mm) screw"]
+
+
+def test_a_wall_screw_has_a_length_and_its_plug_only_where_there_is_no_wood():
+    """The list said "#8 (4 mm) wall screw", and somebody with a concrete wall came home from the shop without plugs."""
+    row = lambda **how: [(r["name"], r["count"]) for r in bill(builder.placed_hardware(recorded(lambda: plate(8) - [wall_screw_hole(Pos(x, 0, 8) * Rot(180, 0, 0), depth=8, **how) for x in (-20, 20)])))]  # noqa: E731
+    assert row() == [("#8 × 1-1/2 in (4 × 40 mm) wall screw", 2), ("Wall plug for a #8 (4 mm) screw", 2)]
+    assert row(into="wood", length=20) == [("#8 × 3/4 in (4 × 20 mm) wall screw", 2)]
+    with pytest.raises(ValueError, match="16mm or longer"):
+        row(into="wood", length=10)
 
 
 def test_a_screw_left_behind_by_its_moved_hole_is_said():
@@ -150,3 +159,14 @@ def test_a_screw_left_behind_by_its_moved_hole_is_said():
     assert run(recorded(lambda: plate() - [wall_screw_hole(at) for at in spots]), only=["hole_moved"]) == []
     off = recorded(lambda: plate() - Pos(0, 20, 0) * wall_screw_hole(Pos(90, 0, 8) * Rot(180, 0, 0)))
     assert [f.rule for f in run(off, only=["hole_moved"])] == ["hole_moved"]
+
+
+def test_a_cabinet_gets_no_plugs_by_a_guess():
+    """Four screws up into a wooden cabinet were told to take wall plugs, by a design that never said what they go into."""
+    from nurb import instructions
+
+    screw = {"kind": "wall_screw", "seat": "countersink", "name": "#8 × 1-1/2 in (4 × 40 mm) wall screw", "length": 40.0, "depth": 10.0, "into": None}
+    for over in (True, False):
+        said = instructions._holes_for([screw, screw], over=over)
+        assert "In wood, drill each one with a" in said and "In drywall, brick or concrete, drill for a wall plug" in said and ("shorter" in said) == over
+    assert "In wood" not in instructions._holes_for([{**screw, "into": "wall"}]) and "plug" not in instructions._holes_for([{**screw, "into": "wood"}])

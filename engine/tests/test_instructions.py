@@ -92,7 +92,7 @@ def under():
     "tab": """
 @part
 def tab():
-    return Box(40, 40, 6, align=(Align.CENTER, Align.CENTER, Align.MAX)) - wall_screw_hole(Pos(0, 0, -6), depth=6)
+    return Box(40, 40, 6, align=(Align.CENTER, Align.CENTER, Align.MAX)) - wall_screw_hole(Pos(0, 0, -6), depth=6, into="wood", length=20)
 """,
     "ceiling": """
 @assembly
@@ -408,7 +408,7 @@ def test_an_assembly_inside_one_is_built_first_and_once(told):
     assert steps(pages)[1:] == [
         "Build the two Stacks first, both the same way. Start with the Post.",
         "Put the two Pucks on the Post.",
-        "Start with the Board. Screw it to the wall with 2 wall screws.",
+        "Start with the Board. Hold it against the wall and mark the 2 holes. In wood, drill each one with a 7/64 in bit. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in. Then screw it to the wall with 2 wall screws.",
         "Put the two Stacks on the Board.",
     ]
 
@@ -483,13 +483,13 @@ def test_what_a_later_part_shuts_in_is_still_a_step(folder, told):
 
 def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):
     pages = told("hung")
-    assert [text.split(".")[0] for text in steps(pages)] == ["Start with the Holder", "Put the Puck in the Holder", "Drive 2 wall screws into the wall"]
+    assert [text.split(".")[0] for text in steps(pages)] == ["Start with the Holder", "Put the Puck in the Holder", "Mark the 2 spots, level with each other"]
     assert not any("The wall" in labels for _, _, labels, _ in pages)
 
 
 def test_what_hangs_under_something_says_so_and_how_far_apart_it_goes(told):
     assert steps(told("under"))[-1].startswith("Hold the Under under the desk top and fasten it there with 4 wood screws. The two brackets go 160 mm (6.3 in) apart, from middle to middle.")
-    assert steps(told("ceiling"))[-1] == "Hold the Ceiling under the cabinet bottom and fasten it there with 1 wall screw."
+    assert steps(told("ceiling"))[-1] == "Hold the Ceiling under the cabinet bottom and mark the hole. Drill it with a 7/64 in bit, less than 14 mm deep. Then fasten it there with 1 wall screw."
 
 
 def test_prints_that_differ_at_all_are_told_apart(told):
@@ -505,7 +505,7 @@ def test_two_parts_with_one_title_are_told_apart(folder, monkeypatch):
 
 
 def test_smaller_assemblies_that_differ_are_each_built(told):
-    said = [text.split(" Screw")[0] for text in steps(told("rows"))]
+    said = [text.split(" Hold")[0] for text in steps(told("rows"))]
     assert said[:4] == ["Build 2 x Row A first, both the same way. Start with the Board.", "Put the two Pucks on the Board.", "Build Row B first. Start with the Board.", "Put the four Pucks on the Board."]
 
 
@@ -529,14 +529,14 @@ def test_each_kind_of_hardware_has_its_own_words(told):
     assert "These go in while the part prints: 6 x 2 mm round magnet." in pages[1][1]
     ready, hang = steps(pages)
     assert "Press 1 bearing into the Hook until it stops." in ready and "Press 1 O-ring into the groove in the Hook." in ready
-    assert hang == "Drive 1 wall screw into the wall. Leave the heads 2.5 mm out, and hang the Hook on it, with the narrow end of the slot up."
+    assert hang == "Mark the spot. In wood, drill it with a 7/64 in bit. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in. Drive 1 wall screw into the wall. Leave the heads 2.5 mm out, and hang the Hook on it, with the narrow end of the slot up."
 
 
 def test_every_kind_of_hardware_has_a_place():
     """A new kind with no words would be left out of the pages it is counted on."""
     listed = next(line for line in inspect.getsource(bill).splitlines() if "order = {" in line)
     kinds = set(re.findall(r'"(\w+)"', listed))
-    embedded_only = {"weight", "nfc_tag"}
+    embedded_only = {"weight", "nfc_tag", "wall_plug"}  # and what goes into the wall is in the words of its screw
     assert kinds == set(instructions.JOINS) | set(instructions.READY) | set(instructions.FINISH) | embedded_only
 
 
