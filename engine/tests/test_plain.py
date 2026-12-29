@@ -20,9 +20,13 @@ HEAD = "from nurb import *\n\n\n@part\ndef a(width=1.0):\n    return Box(width, 
 def design(folder):
     """A folder of examples as one design, the way it would be published."""
     read = lambda path: {"name": path.stem, "source": published.quiet(path.read_text(encoding="utf-8"))}
+    code = [*(folder / "code").glob("*.py")]
+    # The ready pieces a program imports are in its project too.
+    wants = {name for path in code for name in re.findall(r"^import (\w+)$", path.read_text(encoding="utf-8"), re.MULTILINE)} - {path.stem for path in code}
+    code += [path for path in (ENGINE / "src/nurb/ready").rglob("*.py") if path.stem in wants]
     return {
         "name": "top", "source": "", "modules": [read(path) for path in folder.glob("*.py") if path.name != "calibrate.py"],
-        "parts": [read(path) for path in (folder / "parts").glob("*.py")], "programs": [read(path) for path in (folder / "code").glob("*.py")],
+        "parts": [read(path) for path in (folder / "parts").glob("*.py")], "programs": [read(path) for path in code],
     }
 
 
@@ -171,9 +175,10 @@ def test_it_says_where_and_what_in_words():
     assert plain.problems({"name": "shelf", "source": "", "files": [{"path": "kit.pth", "content": ""}]}) and not plain.problems({"name": "shelf", "source": "", "files": [{"path": "meshes/a.stl", "content": ""}]})
 
 
-@pytest.mark.parametrize("system, rules, opens", [("darwin", 0, True), ("win32", 0, False), ("linux", 6, True), ("linux", 0, False), ("freebsd14", 0, False)])
+@pytest.mark.parametrize("system, rules, opens", [("darwin", 0, True), ("win32", 0, False), ("win32", 1, True), ("linux", 6, True), ("linux", 0, False), ("freebsd14", 0, False)])
 def test_one_click_is_where_the_walls_are(system, rules, opens, monkeypatch):
-    """`rules` is the version of Landlock, which an old kernel hasn't got."""
+    """`rules` is the version of Landlock, which an old kernel hasn't got, or whether Windows let nurb set its walls up."""
     monkeypatch.setattr(sandbox, "sys", types.SimpleNamespace(platform=system))
     monkeypatch.setattr(sandbox, "_landlock", lambda: rules)
+    monkeypatch.setattr(sandbox, "_appcontainer", lambda wait: bool(rules))
     assert plain.one_click({"name": "a", "source": HEAD}) is opens and not plain.one_click({"name": "a", "source": "import os\n"})
