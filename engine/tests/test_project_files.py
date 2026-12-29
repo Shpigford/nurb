@@ -206,6 +206,12 @@ def test_a_wired_thing_goes_together_without_nurb(shop):
     assert any("open this step in nurb" in step.get("on_paper", "") for step in steps), "the ones in nurb stay as they were"
 
 
+def test_magnets_that_go_in_before_the_wires_have_a_chapter():
+    plan = lambda first: [{"title": "Push 4 magnets into the box"}] * first + [{"title": "Red wire", "chapter": "The wires"}] + [{"title": "Lid", "chapter": "Putting it together"}] + [{"title": "Screw"}] * 10  # noqa: E731
+    assert [one["from"] for one in project_plan._chapters(plan(0))] == [1, 2]
+    assert project_plan._chapters(plan(1)) == [{"title": "First", "from": 1}, {"title": "The wires", "from": 2}, {"title": "Putting it together", "from": 3}]
+
+
 def test_a_step_says_once_where_a_pin_is():
     assert project_plan.once("Hold it up. Push it onto the pin next to GP4.", "GP4, between GP3 and GP5") == "Hold it up. Push it onto the GP4 pin, between GP3 and GP5."
     assert project_plan.once("Loosen the screw.", "GND, at the left end") == "Loosen the screw. GND, at the left end."

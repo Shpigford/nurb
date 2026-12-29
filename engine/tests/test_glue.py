@@ -256,7 +256,11 @@ def rack():
 
 
 def test_a_plural_is_one_that_people_use():
-    assert [instructions._plural(one) for one in ("step stool foot", "Shelf", "rail", "box", "caster with brake")] == ["step stool feet", "Shelves", "rails", "boxes", "casters with brake"]
+    assert [instructions._plural(one) for one in ("step stool foot", "Shelf", "rail", "box", "caster with brake", "steel bar, 308 mm")] == ["step stool feet", "Shelves", "rails", "boxes", "casters with brake", "steel bars, 308 mm"]
+
+
+def test_a_piece_called_the_stag_has_one_article():
+    assert [instructions._the(one) for one in ("The stag", "lid", "Piece 2")] == ["the stag", "the lid", "Piece 2"]
 
 
 def test_a_screw_goes_in_along_itself_however_near_its_side_is_to_an_edge(tmp_path):
