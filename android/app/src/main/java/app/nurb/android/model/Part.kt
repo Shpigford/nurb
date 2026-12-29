@@ -34,7 +34,11 @@ data class Part(val id: String, val name: String, val projectId: String, val pro
     val dimensions: List<Double>, val builtAt: String, val glb: String?, val picture: String?, val revision: Int, val pictureDark: String? = null,
     val publicUrl: String? = null, val linkCurrent: Boolean = false,
     /** Some of it is cut, ordered or bought instead of printed. An older computer does not say. */
-    val mixed: Boolean = false) {
+    val mixed: Boolean = false,
+    /** It has something to put together, so it has steps. An older computer does not say. */
+    val assembles: Boolean = false,
+    /** Where somebody is who is building it. */
+    val place: StepPlace? = null) {
     val size: String get() = if (dimensions.size == 3) dimensions.joinToString(" × ") {
         String.format(Locale.getDefault(), "%.1f", it).removeSuffix(".0").removeSuffix(",0")
     } + " mm" else ""
@@ -55,7 +59,7 @@ data class Part(val id: String, val name: String, val projectId: String, val pro
                 (0 until sizes.length()).map { sizes.optDouble(it) }.filter { it.isFinite() }, value.stringOrNull("built_at") ?: value.optString("builtAt"),
                 value.stringOrNull("glb"), value.stringOrNull("picture"), value.optInt("revision"),
                 value.stringOrNull("picture_dark") ?: value.stringOrNull("pictureDark"),
-                value.optJSONObject("link")?.stringOrNull("url"), value.optJSONObject("link")?.optBoolean("current") == true, value.optBoolean("mixed"))
+                value.optJSONObject("link")?.stringOrNull("url"), value.optJSONObject("link")?.optBoolean("current") == true, value.optBoolean("mixed"), value.optBoolean("assembles"), StepPlace.read(value.optJSONObject("place")))
         }
         fun library(value: JSONObject): List<Part> = (value.optJSONArray("parts") ?: JSONArray()).objects().map(::from)
             .sortedWith(compareByDescending<Part> { it.state == "draft" }.thenByDescending { it.builtAt }.thenBy { it.name.lowercase() })
