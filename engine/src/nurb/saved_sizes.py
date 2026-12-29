@@ -101,13 +101,13 @@ def with_pictures(conn, part, params):
         return {"variants": found}
 
     def url(values):
-        return f"/thumbnail/{part['project_id']}/{part['name']}.png?sizes={shape_key(conn, part, params, values)}&from=3"  # see `serve._thumbnail_url`
+        return f"/thumbnail/{part['project_id']}/{part['name']}.png?sizes={shape_key(conn, part, params, values)}&from=4"  # see `serve._thumbnail_url`
 
     return {"variants": [{**v, "thumbnail_url": url(v["values"])} for v in found], "own_thumbnail_url": url({})}
 
 
 def _file(key, dark):
-    return db.home() / "pictures" / f"{key}{'-dark' if dark else ''}-3.png"  # what `raster` draws changed
+    return db.home() / "pictures" / f"{key}{'-dark' if dark else ''}-4.png"  # what `raster` draws changed
 
 
 def kept(key, dark):
