@@ -118,9 +118,10 @@ private fun Page(model: NurbModel, job: Bench.Job, steps: BuildSteps, at: Int, c
                 // The picture takes what the words leave, and never less than it needs: then the page scrolls and the buttons stay.
                 BoxWithConstraints(Modifier.weight(1f)) {
                     val room = maxHeight
+                    val fills = step.groups.isEmpty() && shown.pictures.size <= 2 && step.notes.isEmpty()
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        FillLast(room, least = if (step.groups.isNotEmpty()) 0.dp else if (shown.pictures.size > 1) 300.dp else 220.dp, { Words(step, shown) }) {
-                            Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) { Pictures(model, job.part, step, shown, comparing, enlarge, fills = step.groups.isEmpty() && shown.pictures.size <= 2 && step.notes.isEmpty()) }
+                        FillLast(room, least = if (step.groups.isNotEmpty()) 0.dp else if (shown.pictures.size > 1) 300.dp else 220.dp, fills, { Words(step, shown) }) {
+                            Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) { Pictures(model, job.part, step, shown, comparing, enlarge, fills) }
                         }
                     }
                 }
@@ -134,13 +135,13 @@ private fun Page(model: NurbModel, job: Bench.Job, steps: BuildSteps, at: Int, c
 @Composable
 private fun Modifier.verticalScrollIf(on: Boolean) = if (on) verticalScroll(rememberScrollState()) else this
 
-/** [first], and under it [rest] in the room that is left of [room], at least [least]. */
+/** [first], and under it [rest] in the room that is left of [room], at least [least]. Unless it [fills] that, it can be higher, and the page scrolls. */
 @Composable
-private fun FillLast(room: Dp, least: Dp, first: @Composable () -> Unit, rest: @Composable () -> Unit) {
+private fun FillLast(room: Dp, least: Dp, fills: Boolean, first: @Composable () -> Unit, rest: @Composable () -> Unit) {
     androidx.compose.ui.layout.Layout({ Box { first() }; Box { rest() } }, Modifier.fillMaxWidth()) { (top, under), limits ->
         val above = top.measure(limits.copy(minHeight = 0))
         val left = maxOf(room.roundToPx() - above.height, least.roundToPx())
-        val below = if (least > 0.dp) under.measure(androidx.compose.ui.unit.Constraints.fixed(limits.maxWidth, left)) else under.measure(limits.copy(minHeight = 0))
+        val below = if (least > 0.dp) under.measure(androidx.compose.ui.unit.Constraints(limits.maxWidth, limits.maxWidth, left, if (fills) left else androidx.compose.ui.unit.Constraints.Infinity)) else under.measure(limits.copy(minHeight = 0))
         layout(limits.maxWidth, above.height + below.height) { above.place(0, 0); below.place(0, above.height) }
     }
 }
@@ -189,9 +190,9 @@ private fun ColumnScope.Pictures(model: NurbModel, id: String, step: BuildStep, 
     if (step.groups.isNotEmpty() && !comparing) step.groups.forEach { GroupRow(model, id, it) }
     else if (shown.pictures.size > 2) {
         // What goes where comes first and large, and where its screws go in stands under it.
-        one(shown.pictures[0], Modifier.padding(bottom = 16.dp))
+        one(shown.pictures[0], (if (fills) Modifier.weight(1.6f) else Modifier).padding(bottom = 16.dp))
         shown.pictures.drop(1).chunked(2).forEach { two ->
-            Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { two.forEach { one(it, Modifier.weight(1f), 130.dp) }; if (two.size < 2) Spacer(Modifier.weight(1f)) }
+            Row((if (fills) Modifier.weight(1f) else Modifier).padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { two.forEach { one(it, Modifier.weight(1f), 130.dp) }; if (two.size < 2) Spacer(Modifier.weight(1f)) }
         }
     } else shown.pictures.forEach { one(it, (if (fills) Modifier.weight(1f) else Modifier).padding(bottom = if (shown.pictures.size > 1) 12.dp else 0.dp)) }
     step.notes.forEach { (title, say) ->
