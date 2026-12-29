@@ -443,7 +443,7 @@ pub fn parts() -> Result<Arc<Parts>, String> {
 pub fn begin(app: &AppHandle, dir: &Path) {
     let Some(host) = host() else { return };
     #[cfg(debug_assertions)]
-    let vault = Vault::File(dir.join("parts-key.json"));
+    let vault = Vault::System("dev.nurb.desktop.parts.rehearsal");
     #[cfg(not(debug_assertions))]
     let vault = Vault::System("dev.nurb.desktop.parts");
     let _ = FOLDER.set(dir.to_path_buf());

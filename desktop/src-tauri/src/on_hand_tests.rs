@@ -82,8 +82,7 @@ fn browser(link: &str, words: impl Fn(&str) -> String) -> String {
 }
 
 #[test]
-fn the_switch_is_off_and_only_a_debug_build_hears_of_another_server() {
-    assert!(!says().open, "it opens with the feature, and this line goes then");
+fn the_app_people_download_knows_one_server() {
     assert_eq!(says().site, "https://partstash.com");
 }
 

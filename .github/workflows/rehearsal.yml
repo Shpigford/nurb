@@ -1,0 +1,55 @@
+name: rehearsal
+on:
+  pull_request:
+    types: [opened, synchronize]
+    paths: [".github/rehearsal/**", ".github/workflows/rehearsal.yml", "engine/**", "desktop/**"]
+permissions:
+  contents: read
+concurrency:
+  group: rehearsal-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  way:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "24", cache: npm }
+      - uses: astral-sh/setup-uv@v5
+        with: { version: "0.12.1", enable-cache: true }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        continue-on-error: true
+        with: { workspaces: desktop/src-tauri, cache-on-failure: true }
+      - run: python3 .github/scripts/again.py 90 npm ci
+      - run: npm run build --workspace packages/ui && npm run build --workspace packages/workbench
+      - run: python3 ../.github/scripts/again.py 120 uv sync --locked --dev --python 3.13
+        working-directory: engine
+      - run: python3 .github/scripts/again.py 120 npm run stage --workspace desktop
+      - run: npm run tauri -- build --debug --no-bundle
+        working-directory: desktop
+      - if: runner.os == 'macOS'
+        run: |
+          security create-keychain -p test "$RUNNER_TEMP/test.keychain-db"
+          security default-keychain -s "$RUNNER_TEMP/test.keychain-db"
+          security unlock-keychain -p test "$RUNNER_TEMP/test.keychain-db"
+      - timeout-minutes: 15
+        run: uv run --project engine python .github/rehearsal/way.py "desktop/src-tauri/target/debug/nurb${{ runner.os == 'Windows' && '.exe' || '' }}" "$RUNNER_TEMP/way"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: way-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/way/*.png
+            ${{ runner.temp }}/way/app.log
