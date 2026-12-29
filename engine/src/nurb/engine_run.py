@@ -628,7 +628,8 @@ def _solid(scratch_root, part_name, overrides, profile, database_path, project_i
         if measurements.OUTSIDE not in used:
             _keep(root, path, overrides, held)
     shape, params, _ = held
-    shape = copy.copy(shape)  # what is set on it below is about this use of it
+    whole, shape = shape, copy.copy(shape)  # what is set on it below is about this use of it
+    shape.wrapped = whole.wrapped  # a copy of several bodies is made of new ones, and its colors would no longer be about them
     ctx = _context(root, path, profile, params)[0]
     inplace.settle(shape, ctx, path)
     shape = pieces.apply(shape, plate_bed or ctx.bed)
