@@ -774,6 +774,17 @@ def _shut_off(item, meshes):
     return False
 
 
+def _behind(blocks, joins, hung):
+    """The pieces that have to be on the wall before the others go on, or none: shelves that hang on a panel cover the
+    screws it is fastened to the wall with. What screws join to that panel is part of it."""
+    ones = {i: b for i, b in blocks.items() if not b["thing"]}
+    held = {i for i, b in ones.items() if any(_through(item, b["meshes"]) for item in hung)}
+    while more := {i for item in joins if len(own := {i for i, b in ones.items() if set(item["through"]) & set(b["leaves"])}) > 1 and own & held for i in own} - held:
+        held |= more
+    front = [b for i, b in ones.items() if i not in held and any(_shut_off(item, b["meshes"]) for item in hung)]
+    return [i for i in blocks if i in held] if held and front else []
+
+
 def _reaches(item, meshes):
     """Does this screw end inside these meshes' box? A bought thing is drawn as a plain
     shape, with no hole for it."""
@@ -1171,6 +1182,30 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             if _shop(block):  # the list beside the steps has the shop's name
                 block["label"] = wired.called(block)
         order = wired.order(blocks, lambda rest: _order(rest, [], _driven(joins)), things, joins, glb_bytes)
+
+    def on_the_wall(standing, called=None):
+        """What the step says and shows that fastens it there."""
+        on = [i for i in wall if any(_reaches(item, onto[i]["meshes"]) for item in hung)]
+        where = f"{'under' if hung[0]['way'][2] > 0.7 else 'against'} the {_inside_a_sentence(onto[on[0]]['label'])}" if on else "against the wall" if any(one is item for one in into for item in hung) else "in its place"
+        behind = [m for i in on for m in onto[i]["meshes"]]
+        # Seen from the side the thing is on, and from below for one that hangs under something.
+        ways = [item["way"] for item in hung]
+        eye = max(eyes, key=lambda c: sum(-way @ c > 0 for way in ways)) if on else None
+        placed = [(_scene(standing + behind), eye, "Where it goes")] if on else []
+        over = bool(on) and hung[0]["way"][2] > 0.7
+        # What is built from boards is heavy before anything stands in it, and drywall alone doesn't hold that.
+        studs = _studs(hung, far) if not over and (not on or re.search(r"\b(wall|stud)", onto[on[0]]["label"], re.I)) and hung[0].get("into") != "wall" and any(leaf.get("how") == "sheet" for leaf in leaves.values()) else ""
+        many = len(_loose(blocks))  # each is held and marked by itself
+        what, them = (f"each {_mid(next(b for b in blocks.values() if not b['thing']))}", "them") if many else (_the(called) if called else f"the {title}", "it")
+        hold = f"Hold {what} {where}" + ("" if over else ", level and as high as you want it,")
+        return f"{studs}{_apart_by(blocks)}{(holes := _holes_for(hung, hold, over, many))}{f'Then fasten {them} there with' if holes else f'{hold} and fasten it there with'} {_many(hung)}.", placed + _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)
+
+    up_first = _behind(blocks, joins, hung) if not wired and not cut else ()
+    if up_first:
+        held, rest = {i: blocks[i] for i in up_first}, _order(blocks, up_first, _driven(joins))
+        text, pictures, boxed, uses = on_the_wall([m for b in held.values() for m in b["meshes"]], next(iter(held.values()))["label"] if len(held) == 1 else None)
+        rest[0]["also"] = _of(hung)
+        order = [*_order(held, [], [item for item in _driven(joins) if any(item["piece"] in b["leaves"] for b in held.values())]), {"ids": [], "ways": {}, "page": {"text": text, "pictures": pictures, "hardware": boxed, "uses": list(uses)}}, *rest]
     if wired and not joins and all(leaf.get("how") == "bought" for b in blocks.values() for leaf in b["leaves"].values()):
         wired_only = True
         standing = [m for meshes in fitted.values() for m in meshes]  # nothing to build: it is wired, and that is all
@@ -1190,21 +1225,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             text = (_how_high(mine, standing) if kind == "wall_screw" else "") + text
             plan.append((None, text, _labelled(_hardware_views(standing, mine, leaves, _size(standing), eyes), eyes[0]), _boxed(mine), _names(mine)))
             standing = standing + _of(mine)
-    if hung:
-        on = [i for i in wall if any(_reaches(item, onto[i]["meshes"]) for item in hung)]
-        where = f"{'under' if hung[0]['way'][2] > 0.7 else 'against'} the {_inside_a_sentence(onto[on[0]]['label'])}" if on else "against the wall" if any(one is item for one in into for item in hung) else "in its place"
-        behind = [m for i in on for m in onto[i]["meshes"]]
-        # Seen from the side the thing is on, and from below for one that hangs under something.
-        ways = [item["way"] for item in hung]
-        eye = max(eyes, key=lambda c: sum(-way @ c > 0 for way in ways)) if on else None
-        placed = [(_scene(standing + behind), eye, "Where it goes")] if on else []
-        over = bool(on) and hung[0]["way"][2] > 0.7
-        # What is built from boards is heavy before anything stands in it, and drywall alone doesn't hold that.
-        studs = _studs(hung, far) if not over and (not on or re.search(r"\b(wall|stud)", onto[on[0]]["label"], re.I)) and hung[0].get("into") != "wall" and any(leaf.get("how") == "sheet" for leaf in leaves.values()) else ""
-        many = len(_loose(blocks))  # each is held and marked by itself
-        what, them = (f"each {_mid(next(b for b in blocks.values() if not b['thing']))}", "them") if many else (f"the {title}", "it")
-        hold = f"Hold {what} {where}" + ("" if over else ", level and as high as you want it,")
-        plan.append((None, f"{studs}{_apart_by(blocks)}{(holes := _holes_for(hung, hold, over, many))}{f'Then fasten {them} there with' if holes else f'{hold} and fasten it there with'} {_many(hung)}.", placed + _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
+    if hung and not up_first:
+        plan.append((None, *on_the_wall(standing)))
         standing = standing + _of(hung)
     if wired:
         chapters[len(plan)] = "Water and power" if any("submersible" in device["name"].lower() for device in wired.record["devices"].values()) else "Power"
