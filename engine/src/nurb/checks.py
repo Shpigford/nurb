@@ -94,7 +94,7 @@ LABELS = {
     "standing": "tips over",
     "screw_fit": "screw length",
     "insert_wall": "insert wall",
-    "hole_moved": "screw misplaced",
+    "hole_moved": "screw is off",
     "nut_slot": "nut access",
     "zip_tie_wall": "tie tears out",
     # Covers both of the rule's states: a board the part runs into, and a port facing wall.
