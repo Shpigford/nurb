@@ -13,9 +13,8 @@ import time
 from types import SimpleNamespace
 
 import numpy as np
-import trimesh
 
-from . import making, progress, reading, sdf, text
+from . import making, progress, text
 
 
 class BuildError(Exception):
@@ -358,6 +357,8 @@ def _told(mesh, **what):
 
 def _merged(meshes):
     """The meshes as one, its `placed` rows in the order of its triangles."""
+    import trimesh
+
     rows = [row for mesh in meshes for row in mesh.metadata.get("placed") or [{"faces": len(mesh.faces)}]]
     out = trimesh.util.concatenate(meshes)
     if any("kind" in row for row in rows):
@@ -469,6 +470,8 @@ def _build(path, overrides, draft):
     from .inplace import JOINTS
 
     token = text.DRAWN.set([])
+    from . import reading, sdf
+
     writing = reading.WRITTEN.set([])
     drafting = DRAFT.set(draft)
     hinged = JOINTS.set([])
@@ -722,6 +725,7 @@ def to_mesh(shape, tolerance=0.1, up=(0, 0, 1), angular=0.1):
     weld them merges the box corners and smears the normals across perpendicular
     faces, which renders as a shadeless blob.
     """
+    import trimesh
     from .meshpart import Mesh, shaded
 
     # A mesh part is triangles already: the viewer, the plate and the ghost read it as is.
@@ -779,6 +783,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     what lets the viewer open a piece when it is clicked and pull the pieces apart.
     A piece no use() placed has no part, and stays a piece without one.
     """
+    import trimesh
+
     scene = getattr(shape, "_nurb_scene", None)
     split = getattr(shape, "_nurb_pieces", None)
     if split:
@@ -952,6 +958,7 @@ def _looked(item, at):
 
 def _scenery(item, tolerance, up):
     """One thing shown beside the part, as a mesh: a solid tessellated, a scan thinned."""
+    import trimesh
     from .objects import Scan
 
     if not isinstance(item, Scan):
@@ -968,6 +975,8 @@ def _scenery(item, tolerance, up):
 
 def _nodes_glb(nodes, looks={}):
     """{node name: [meshes]} as a GLB, each node's meshes merged into one. `looks` is {node name: its `look`}."""
+    import trimesh
+
     out = trimesh.Scene()
     for name, meshes in nodes.items():
         mesh = _merged(meshes)
@@ -1412,6 +1421,7 @@ def write_3mf(shape, target, colors=None, pauses=None):
 
 def _welded(shape):
     """The export tessellation with shared vertices, ready for lib3mf."""
+    import trimesh
     from .meshpart import Mesh
 
     if isinstance(shape, Mesh):

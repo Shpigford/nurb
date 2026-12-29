@@ -6,12 +6,10 @@ so a design says where its parts go by where they are in this scene.
 
 from math import pi
 
-from build123d import Align, Cone, Cylinder, Pos, Rot, ThreePointArc, extrude, make_face
 
 from .assembly import obstacle
 from .color import add_color
 
-SEAT = (Align.CENTER, Align.CENTER, Align.MIN)
 CLAY, EARTH, LEAF, GLASS, WATER = "#a9b7a2", "#6d6558", "#5fa35a", "#9cc3dc", "#58b4f0"
 FLOOR = 6.0  # how thick the saucer is where the pot stands
 WALL = 4.0
@@ -36,6 +34,10 @@ def potted_plant(at=(0, 0), pot_height=130.0, across=None):
     `.rim` and `.soil` are how high the rim and the soil are, `.radius` is the rim's, and `.saucer_ml` what the saucer
     holds round the pot, for `water(pump, holds=("glass", glass.ml), catches=("saucer", plant.saucer_ml))`.
     """
+    from build123d import Align, Cone, Cylinder, Pos, Rot, ThreePointArc, extrude, make_face
+
+    SEAT = (Align.CENTER, Align.CENTER, Align.MIN)
+
     across = float(across or pot_height)
     _sizes("potted_plant()", pot_height=(pot_height, 50, 500), across=(across, 50, 500))
     r, collar, place = across / 2, pot_height * 0.28, Pos(*at, 0)
@@ -67,6 +69,10 @@ def glass_of_water(at=(0, 0), height=90.0, across=70.0):
 
     `.floor` is how high its bottom is inside, where a pump lies, `.rim` its rim, `.inside` how wide it is inside, and `.ml` what it holds.
     """
+    from build123d import Align, Cylinder, Pos
+
+    SEAT = (Align.CENTER, Align.CENTER, Align.MIN)
+
     _sizes("glass_of_water()", height=(height, 30, 400), across=(across, 30, 300))
     r, place = across / 2, Pos(*at, 0)
     inside = r - 3

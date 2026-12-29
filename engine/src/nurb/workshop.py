@@ -468,8 +468,6 @@ def _hardware_file():
 
 def saved_hardware():
     """The saved hardware, each with its generated name, as Settings and the agent see it."""
-    from .holes import hardware_name
-
     out = []
     file = _hardware_file()
     for raw in checks._read_toml(file, str(file)).get("hardware") or []:
@@ -477,6 +475,8 @@ def saved_hardware():
             item = _clean(raw)
         except (ValueError, TypeError, AttributeError):
             continue  # a hand-edited line that no longer reads is skipped, not fatal
+        from .holes import hardware_name  # brings the CAD kernel, and every project's page asks here
+
         out.append({**item, "name": hardware_name(item), "count": 0})
     return out
 
