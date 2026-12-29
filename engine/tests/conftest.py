@@ -45,6 +45,13 @@ def pytest_configure(config):
         config.pluginmanager.register(touched.Recorder(folder))
 
 
+def pytest_xdist_auto_num_workers(config):
+    """`-n auto` is what this computer has free (tests/places.py)."""
+    import places
+
+    return places.take()
+
+
 def pytest_runtest_logreport(report):
     """NURB_TEST_TIMES=<file> keeps what each step of each test took."""
     file = os.environ.get("NURB_TEST_TIMES")
