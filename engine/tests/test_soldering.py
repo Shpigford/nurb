@@ -4,7 +4,7 @@ import pytest
 from test_circuit import HERE, table
 from test_electronics import build, project
 
-from nurb import circuit, footprints, inside, known_parts, needed, owned, part_face, wiring_words
+from nurb import circuit, footprints, inside, known_parts, needed, owned, part_face, phone_steps, wiring_words
 from nurb.known_parts import known
 from nurb.electronics import back, component, ground, io, need, pad, supply
 from nurb.wiring_steps import Table
@@ -433,3 +433,6 @@ def test_somebody_finds_out_what_dry_is_with_the_board_on_the_computer():
         steps = Table(record).before({})
         at = [n for n, step in enumerate(steps) if step.get("feels") == "soil"]
         assert bool(at) == there and (not at or steps[at[0] - 1].get("code") and "up to its white line" in steps[at[0]]["more"])
+        if at:  # its numbers and its buttons are on the computer's page, so a phone sends them there
+            said, draws = phone_steps.told([{"heading": "1", "hardware": [], "uses": [], **steps[at[0]]}], "Basil", b"", ("green", "Basil", 1))
+            assert said["steps"][0]["where"] == "computer" and [draw(False) for draw in draws.values()]
