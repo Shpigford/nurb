@@ -1,7 +1,11 @@
 """The parts somebody owns, when another app lists them: who is believed, what an agent hears, and that it never leaves here."""
 
+import contextlib
 import io
 import json
+import pathlib
+import re
+import uuid
 import zipfile
 
 import pretend_parts
@@ -145,3 +149,61 @@ def test_nothing_that_leaves_this_computer_says_what_they_own(conn, theirs, tmp_
     for word in (secret, place, other, "zz-1", on_hand.NAME):
         assert not any(word.encode() in data for data in left), word
     assert "on_hand" not in db.SYNCED
+
+
+def test_a_design_is_held_taken_off_and_open_again(conn, theirs):  # noqa: F811
+    project = db.create_project(conn, "Plant sitter", folder=True)
+    design = db.create_part(conn, project, "thirsty_plant", "from nurb import *\n")
+    rows = [{"name": "M3 × 12 mm socket-head screw", "count": 4, **M3, "length": 12}, {"name": "6 × 3 mm round magnet", "count": 8, "kind": "magnet", "size": "6x3"}, {"name": "M3 × 8 mm socket-head screw", "count": 2, **M3, "length": 8}, {"name": "Submersible pump, 3 V (4546)", "count": 1}]
+    app, which = on_hand.answers(lambda: contextlib.nullcontext(conn)), f"{design} make"
+    about = {"project": project, "list": which}
+
+    def look(ticks=(), rows=rows):
+        on_hand._asked.clear()
+        there = on_hand.id_there(on_hand.design_of(conn, project, which))
+        on_hand.shopping(project, rows, {}, ticks, which, there)
+        assert theirs.asked[-1][2]["project"] == there == str(uuid.UUID(design))
+        return on_hand.stands(conn, project, which)
+
+    # What is there of the magnets counts, a few screws only once they looked, and a pump isn't theirs.
+    assert look() == {"keep": True}
+    takes = app["on_hand_parts"](about)
+    assert (takes["name"], takes["parts"]) == ("Thirsty plant", [{"part_id": "s12", "quantity": 4}, {"part_id": "magnet", "quantity": 3}])
+    app["on_hand_did"]({**about, "did": "kept", "more": takes["parts"]})
+    assert look() == {"keep": True, "kept": "same"} and look(ticks={rows[2]["name"]: "1"})["kept"] == "changed"
+    assert app["on_hand_parts"](about)["parts"] == takes["parts"], "what was held is what gets taken off"
+    app["on_hand_did"]({**about, "did": "built", "more": "c1"})
+    assert look() == {"built": "undo"} and app["on_hand_change"](about) == "c1"
+    app["on_hand_did"]({**about, "did": "undone", "more": None})
+    assert look() == {"keep": True}, "it holds nothing until they press again"
+    app["on_hand_did"]({**about, "did": "built", "more": None})
+    assert look() == {"built": "done"}
+
+    here = [str(uuid.UUID(one)) for one in (project, design)]
+    assert app["on_hand_here"]({"ids": [*here, str(uuid.uuid4())]}) == here
+    workshop.save_hardware({"kind": "insert", "size": "M3", "length": 5, "od": 4.6, "hole": 4.2})
+    assert app["on_hand_own"]({}) == [{"name": "M3 × 5 mm heat-set insert", "hardware": {"kind": "insert", "size": "M3", "length": 5.0}, "note": "4.6 mm wide, hole 4.2 mm"}]
+    assert on_hand.summary()["bring"] == 1
+    app["on_hand_sent"]({"url": "https://partstash.com/from-nurb"})
+    assert "bring" not in on_hand.summary() and on_hand.summary()["waits"].endswith("/from-nurb")
+
+
+def test_no_agent_and_no_program_on_this_computer_can_change_their_list(conn, theirs):  # noqa: F811
+    """The key is in the app. From here only two calls that read are ever asked for, and what the app answers to is no route and no tool."""
+    source = "\n".join(file.read_text(encoding="utf-8") for file in pathlib.Path(on_hand.__file__).parent.glob("*.py"))
+    assert re.findall(r"_get\(\"(\w+)\", \"(/\w+)\"", source) == [("GET", "/hardware"), ("POST", "/match"), ("POST", "/match")]
+    assert re.findall(r"on_hand\.ask\b.*", source) == ["on_hand.ask = app_line.parts"] and len(re.findall(r"(?<!\w)ask\(method, path, body\)", source)) == 1
+    app = on_hand.answers(None)
+    routes = set(re.findall(r"Route\(\"([^\"]*on_hand[^\"]*)\"", source))
+    assert routes == {"/api/on_hand", "/api/on_hand/open", "/api/on_hand/no_thanks", "/api/projects/{project_id}/on_hand"}
+    for kind in (*app, "tickets", "undo", "built", "hardware_list"):
+        assert not any(kind in tool.name for tool in mcp_server.offered()), kind
+        assert not any(route.endswith(f"/{kind}") for route in routes)
+    # A tool that ticks what somebody said they have stays on this computer.
+    project = db.create_project(conn, "Box")
+    theirs.asked.clear()
+    call(conn, "parts_on_hand", project_id=project, look_for=["take my screws off the list"])
+    call(conn, "save_hardware", project_id=project, kind="screw", size="M3", length=12)
+    call(conn, "get_project", project_id=project)
+    assert {(method, path) for method, path, _ in theirs.asked} <= {("GET", "/hardware"), ("POST", "/match")}
+

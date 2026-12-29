@@ -2,11 +2,11 @@ use super::*;
 use std::io::{Read, Write};
 use std::sync::Mutex;
 
-type Heard = Arc<Mutex<Vec<String>>>;
+pub(crate) type Heard = Arc<Mutex<Vec<String>>>;
 
-struct Pretend {
-    parts: Arc<Parts>,
-    heard: Heard,
+pub(crate) struct Pretend {
+    pub(crate) parts: Arc<Parts>,
+    pub(crate) heard: Heard,
     told: Arc<Mutex<Vec<&'static str>>>,
     dir: PathBuf,
 }
@@ -18,7 +18,7 @@ impl Drop for Pretend {
 }
 
 /// The other app: `answers` says what it does with a request, by its first line and its body, and it remembers all of them.
-fn pretend(answers: impl Fn(&str, &str) -> (u16, Value) + Send + 'static) -> Pretend {
+pub(crate) fn pretend(answers: impl Fn(&str, &str) -> (u16, Value) + Send + 'static) -> Pretend {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let host = format!("http://{}", listener.local_addr().unwrap());
     let (heard, told) = (Heard::default(), Arc::<Mutex<Vec<&'static str>>>::default());
@@ -63,9 +63,9 @@ fn keys(n: u32) -> Value {
     json!({ "access_token": format!("key{n}"), "refresh_token": format!("renews{n}"), "expires_in": 3600 })
 }
 
-async fn connected(it: &Pretend, until: u64) {
+pub(crate) async fn connected(it: &Pretend, until: u64) {
     let server = it.parts.server().await.unwrap();
-    let kept = Kept { host: it.parts.host.clone(), server, key: "key1".into(), renews: "renews1".into(), until };
+    let kept = Kept { host: it.parts.host.clone(), connection: "one".into(), server, key: "key1".into(), renews: "renews1".into(), until };
     it.parts.write(&kept).unwrap();
 }
 
@@ -98,7 +98,7 @@ async fn somebody_signs_in_with_their_browser() {
         std::thread::spawn(move || {
             // Somebody else on this computer who guesses ends nothing.
             assert!(browser(&link, |_| "code=evil&state=guess".into()).starts_with("HTTP/1.1 404"));
-            assert!(browser(&link, |state| format!("code=c0de&state={state}&iss={host}")).contains("nurb is connected"));
+            assert!(browser(&link, |state| format!("code=c0de&state={state}&iss={host}")).contains("go back to nurb"));
         });
         Ok(())
     }).await;
@@ -111,7 +111,7 @@ async fn somebody_signs_in_with_their_browser() {
     assert_eq!((sent["code"].as_str(), &sent["redirect_uri"], &sent["resource"]), ("c0de", &of("redirect_uri"), &of("resource")));
     assert_eq!(URL_SAFE_NO_PAD.encode(Sha256::digest(&sent["code_verifier"])), of("code_challenge"));
     assert_eq!(*it.told.lock().unwrap(), ["on"]);
-    assert_eq!(it.parts.call(Method::GET, "/hardware", None).await, Ok((200, json!({ "parts": [] }))));
+    assert_eq!(it.parts.call(&it.parts.connection().await.unwrap(), Method::GET, "/hardware", None).await, Ok((200, json!({ "parts": [] }))));
     assert!(it.heard.lock().unwrap().last().unwrap().to_lowercase().contains("authorization: bearer key1"));
 }
 
@@ -136,7 +136,7 @@ async fn one_renewal_runs_at_a_time_and_the_new_key_is_kept_first() {
         _ => (200, json!({})),
     });
     connected(&it, now()).await;
-    let ask = || it.parts.call(Method::GET, "/hardware", None);
+    let ask = || it.parts.call("one", Method::GET, "/hardware", None);
     let (a, b, c) = tokio::join!(ask(), ask(), ask());
     assert!([a, b, c].iter().all(|said| said.as_ref().is_ok_and(|said| said.0 == 200)));
     assert_eq!(it.heard.lock().unwrap().iter().filter(|text| text.starts_with("POST /oauth/token")).count(), 1);
@@ -147,15 +147,74 @@ async fn one_renewal_runs_at_a_time_and_the_new_key_is_kept_first() {
 async fn a_connection_that_was_ended_there_is_forgotten_and_a_lost_line_is_not() {
     let it = pretend(|first, _| if first == "POST /oauth/token" { (400, json!({ "error": "invalid_grant" })) } else { (401, json!({ "error": "invalid_token" })) });
     connected(&it, now() + 3600).await;
-    assert_eq!(it.parts.call(Method::GET, "/hardware", None).await, Err(Trouble::Lost));
+    assert_eq!(it.parts.call("one", Method::GET, "/hardware", None).await, Err(Trouble::Lost));
     assert!(*it.told.lock().unwrap() == ["lost"] && !it.dir.join("key.json").exists());
 
     let it = pretend(|_, _| (503, json!({})));
     connected(&it, now()).await;
-    assert_eq!(it.parts.call(Method::GET, "/hardware", None).await, Err(Trouble::Nobody));
+    assert_eq!(it.parts.call("one", Method::GET, "/hardware", None).await, Err(Trouble::Nobody));
     assert!(it.told.lock().unwrap().is_empty() && it.dir.join("key.json").exists());
-    it.parts.disconnect().await;
+    assert!(it.parts.disconnect().await && *it.told.lock().unwrap() == ["off"]);
     assert!(!it.dir.join("key.json").exists() && it.heard.lock().unwrap().last().unwrap().starts_with("POST /oauth/revoke"));
+}
+
+/// The other app gives a new key with each sign-in, and somebody changes accounts while something is on its way.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_that_began_under_one_connection_goes_on_under_the_next() {
+    let slow = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let waits = slow.clone();
+    let it = pretend(move |first, _| {
+        if first == "POST /oauth/token" {
+            // The answer to the code comes only after they disconnected.
+            let _open = waits.1.wait_timeout_while(waits.0.lock().unwrap(), Duration::from_secs(5), |open| !*open).unwrap();
+            return (200, keys(9));
+        }
+        (401, json!({ "error": "invalid_token" }))
+    });
+    let (host, parts) = (it.parts.host.clone(), it.parts.clone());
+    let signs_in = tokio::spawn(async move {
+        parts.connect(move |link| {
+            let (link, host) = (link.to_string(), host.clone());
+            std::thread::spawn(move || browser(&link, |state| format!("code=c0de&state={state}&iss={host}")));
+            Ok(())
+        }).await
+    });
+    while !it.heard.lock().unwrap().iter().any(|text| text.starts_with("POST /oauth/token")) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    it.parts.disconnect().await;
+    *slow.0.lock().unwrap() = true;
+    slow.1.notify_all();
+    assert_eq!(signs_in.await.unwrap(), Ok(false));
+    assert!(*it.told.lock().unwrap() == ["off"] && !it.dir.join("key.json").exists());
+    assert!(it.heard.lock().unwrap().last().unwrap().contains("renews9"), "its key is given back");
+    it.told.lock().unwrap().clear();
+
+    // Another account is there now. What the first one began finds no key, and its end isn't the end of this one.
+    let server = it.parts.server().await.unwrap();
+    *it.parts.kept.lock().await = Some(Some(Kept { host: it.parts.host.clone(), connection: "two".into(), server, key: "key2".into(), renews: "renews2".into(), until: now() + 3600 }));
+    it.heard.lock().unwrap().clear();
+    assert_eq!(it.parts.call("one", Method::POST, "/tickets/t1", None).await, Err(Trouble::Lost));
+    assert_eq!(it.parts.ended("key1").await, Trouble::Lost);
+    assert!(it.heard.lock().unwrap().is_empty() && it.told.lock().unwrap().is_empty());
+    assert_eq!(it.parts.connection().await, Ok("two".into()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn somebody_who_says_nothing_holds_up_no_sign_in() {
+    let it = pretend(|_, _| (200, keys(1)));
+    let host = it.parts.host.clone();
+    let began = std::time::Instant::now();
+    let done = it.parts.connect(move |link| {
+        let (link, host) = (link.to_string(), host.clone());
+        std::thread::spawn(move || {
+            let port = Url::parse(&Url::parse(&link).unwrap().query_pairs().find(|(key, _)| key == "redirect_uri").unwrap().1).unwrap().port().unwrap();
+            let _silent: Vec<_> = (0..5).map(|_| std::net::TcpStream::connect(("127.0.0.1", port)).unwrap()).collect();
+            browser(&link, |state| format!("code=c0de&state={state}&iss={host}"))
+        });
+        Ok(())
+    }).await;
+    assert!(done == Ok(true) && began.elapsed() < Duration::from_secs(2));
 }
 
 /// The engine runs an agent's tools, a page's requests and code of other people's designs. Whatever it asks for, only the

@@ -6,6 +6,7 @@
 //! this, with the other app's name and address.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -72,6 +73,8 @@ struct Server {
 struct Kept {
     /// It belongs to the server that gave it, and goes to no other.
     host: String,
+    /// Another one with every sign-in, so that nothing that began under one connection goes on under the next.
+    connection: String,
     server: Server,
     key: String,
     /// Works once, and gives the next one with a new key.
@@ -102,6 +105,10 @@ pub struct Parts {
     kept: Mutex<Option<Option<Kept>>>,
     /// Ends a sign-in that still waits for the browser.
     another: Notify,
+    /// Counts sign-ins and disconnects. Only the last of them may leave a key behind.
+    turn: AtomicU64,
+    /// Held from a change of the connection until the engine has heard of it, so it hears of them in their order.
+    changing: Mutex<()>,
     tell: Tell,
 }
 
@@ -123,7 +130,11 @@ impl Parts {
             .user_agent("nurb")
             .build()
             .map_err(|error| error.to_string())?;
-        Ok(Self { host, http, vault, marker, kept: Mutex::default(), another: Notify::new(), tell })
+        Ok(Self { host, http, vault, marker, kept: Mutex::default(), another: Notify::new(), turn: AtomicU64::new(0), changing: Mutex::default(), tell })
+    }
+
+    pub fn host(&self) -> &str {
+        &self.host
     }
 
     fn resource(&self) -> String {
@@ -167,6 +178,7 @@ impl Parts {
 
     /// Has the person sign in with their browser. False when they said no there, or started again meanwhile.
     async fn connect(&self, open: impl Fn(&str) -> Result<(), String>) -> Result<bool, String> {
+        let turn = self.turn.fetch_add(1, Ordering::SeqCst) + 1;
         self.another.notify_waiters();
         let another = self.another.notified();
         let server = self.server().await?;
@@ -191,27 +203,37 @@ impl Parts {
         let Some(code) = code else { return Ok(false) };
         let asked = [("grant_type", "authorization_code"), ("code", &code), ("redirect_uri", &back), ("client_id", CLIENT), ("code_verifier", &verifier), ("resource", &self.resource())];
         let said = answered(self.form(&server.token_endpoint, &asked)).await;
-        let new = said.filter(|(status, _)| *status == 200).and_then(|(_, said)| self.taken(server, &said));
+        let new = said.filter(|(status, _)| *status == 200).and_then(|(_, said)| self.taken(server, secret(), &said));
         let new = new.ok_or_else(|| format!("{} didn’t let nurb in. Try again.", says().name))?;
-        let mut kept = self.kept.lock().await;
-        if let Err(why) = self.write(&new) {
-            self.erase();
+        let done = self.begins(turn, &new).await;
+        if done != Ok(true) {
             self.revoke(&new).await;
-            return Err(why);
         }
-        *kept = Some(Some(new));
+        done
+    }
+
+    /// Puts a new connection in place, unless they disconnected or signed in anew while it was on its way.
+    async fn begins(&self, turn: u64, new: &Kept) -> Result<bool, String> {
+        let _changing = self.changing.lock().await;
+        if self.turn.load(Ordering::SeqCst) != turn {
+            return Ok(false);
+        }
+        let mut kept = self.kept.lock().await;
+        let written = self.write(new);
+        *kept = Some(written.is_ok().then(|| new.clone()));
         drop(kept);
-        if !(self.tell)("on") {
-            self.disconnect().await;
-            return Err("nurb’s engine didn’t answer. Restart nurb and try again.".into());
+        let told = written.and_then(|()| if (self.tell)("on") { Ok(true) } else { Err("nurb’s engine didn’t answer. Restart nurb and try again.".into()) });
+        if told.is_err() {
+            *self.kept.lock().await = Some(None);
+            self.erase();
         }
-        Ok(true)
+        told
     }
 
     /// The keys out of an answer. They go into headers, so nothing else may be in them.
-    fn taken(&self, server: Server, said: &Value) -> Option<Kept> {
+    fn taken(&self, server: Server, connection: String, said: &Value) -> Option<Kept> {
         let word = |field: &str| said[field].as_str().filter(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_graphic())).map(str::to_string);
-        Some(Kept { host: self.host.clone(), server, key: word("access_token")?, renews: word("refresh_token")?, until: now() + said["expires_in"].as_u64().unwrap_or(3600) })
+        Some(Kept { host: self.host.clone(), connection, server, key: word("access_token")?, renews: word("refresh_token")?, until: now() + said["expires_in"].as_u64().unwrap_or(3600) })
     }
 
     async fn revoke(&self, kept: &Kept) {
@@ -219,9 +241,11 @@ impl Parts {
         let _ = self.form(&kept.server.revocation_endpoint, &asked).send().await;
     }
 
-    /// Forgets the key here, whatever becomes of the call that ends it there.
-    async fn disconnect(&self) {
+    /// Forgets the key here, whatever becomes of the call that ends it there. False when the engine didn't hear of it.
+    async fn disconnect(&self) -> bool {
+        self.turn.fetch_add(1, Ordering::SeqCst);
         self.another.notify_waiters();
+        let changing = self.changing.lock().await;
         let was = {
             let mut kept = self.kept.lock().await;
             let was = kept.take().unwrap_or_else(|| self.read());
@@ -229,15 +253,23 @@ impl Parts {
             *kept = Some(None);
             was
         };
+        let told = (self.tell)("off");
+        drop(changing);
         if let Some(was) = was {
             self.revoke(&was).await;
         }
+        told
     }
 
-    /// A key that is good now. `refused` is one the server didn't take, though its time isn't up.
-    async fn key(&self, refused: Option<&str>) -> Result<String, Trouble> {
+    /// Which connection there is now.
+    pub async fn connection(&self) -> Result<String, Trouble> {
+        self.kept.lock().await.get_or_insert_with(|| self.read()).as_ref().map(|kept| kept.connection.clone()).ok_or(Trouble::Lost)
+    }
+
+    /// A key of this connection that is good now. `refused` is one the server didn't take, though its time isn't up.
+    async fn key(&self, connection: &str, refused: Option<&str>) -> Result<String, Trouble> {
         let mut kept = self.kept.lock().await;
-        let Some(had) = kept.get_or_insert_with(|| self.read()).clone() else { return Err(Trouble::Lost) };
+        let Some(had) = kept.get_or_insert_with(|| self.read()).clone().filter(|had| had.connection == connection) else { return Err(Trouble::Lost) };
         // Somebody else renewed it while this one waited.
         if refused != Some(had.key.as_str()) && had.until > now() + EARLY {
             return Ok(had.key);
@@ -247,9 +279,10 @@ impl Parts {
         if status == 400 || status == 401 {
             self.erase();
             *kept = Some(None);
+            (self.tell)("lost");
             return Err(Trouble::Lost);
         }
-        let new = if status == 200 { self.taken(had.server, &said) } else { None }.ok_or(Trouble::Nobody)?;
+        let new = if status == 200 { self.taken(had.server, had.connection, &said) } else { None }.ok_or(Trouble::Nobody)?;
         // Before it is used: the one it came for works no more.
         if let Err(why) = self.write(&new) {
             eprintln!("[on hand] the new key wasn't kept: {why}");
@@ -259,31 +292,34 @@ impl Parts {
         Ok(key)
     }
 
-    /// One request with the key. A key that isn't taken is renewed once.
-    pub async fn call(&self, method: Method, path: &str, body: Option<&Value>) -> Result<(u16, Value), Trouble> {
+    /// Forgets the connection of a key that was refused though it was new, when that is still the one there is.
+    async fn ended(&self, key: &str) -> Trouble {
+        let mut kept = self.kept.lock().await;
+        if kept.as_ref().and_then(Option::as_ref).is_some_and(|had| had.key == key) {
+            self.erase();
+            *kept = Some(None);
+            (self.tell)("lost");
+        }
+        Trouble::Lost
+    }
+
+    /// One request under this connection and no other. A key that isn't taken is renewed once.
+    pub async fn call(&self, connection: &str, method: Method, path: &str, body: Option<&Value>) -> Result<(u16, Value), Trouble> {
         let ask = |key: String| {
             let request = self.http.request(method.clone(), format!("{}{path}", self.resource())).bearer_auth(key);
             answered(if let Some(body) = body { request.json(body) } else { request })
         };
-        let done = async {
-            let key = self.key(None).await?;
-            let said = ask(key.clone()).await.ok_or(Trouble::Nobody)?;
-            if said.0 != 401 {
-                return Ok(said);
-            }
-            let said = ask(self.key(Some(&key)).await?).await.ok_or(Trouble::Nobody)?;
-            if said.0 == 401 {
-                self.erase();
-                *self.kept.lock().await = Some(None);
-                return Err(Trouble::Lost);
-            }
-            Ok(said)
-        };
-        let done = done.await;
-        if matches!(done, Err(Trouble::Lost)) {
-            (self.tell)("lost");
+        let key = self.key(connection, None).await?;
+        let said = ask(key.clone()).await.ok_or(Trouble::Nobody)?;
+        if said.0 != 401 {
+            return Ok(said);
         }
-        done
+        let key = self.key(connection, Some(&key)).await?;
+        let said = ask(key.clone()).await.ok_or(Trouble::Nobody)?;
+        if said.0 == 401 {
+            return Err(self.ended(&key).await);
+        }
+        Ok(said)
     }
 
     /// Makes a request of the engine's. It never gets the key, and nothing but `may_ask` leaves here.
@@ -292,7 +328,12 @@ impl Parts {
         if !may_ask(method, path) {
             return None;
         }
-        self.call(Method::from_bytes(method.as_bytes()).ok()?, path, Some(&asks["json"]).filter(|json| !json.is_null())).await.ok()
+        let Ok(connection) = self.connection().await else {
+            // The engine still takes it for connected, as after the keychain was emptied.
+            (self.tell)("lost");
+            return None;
+        };
+        self.call(&connection, Method::from_bytes(method.as_bytes()).ok()?, path, Some(&asks["json"]).filter(|json| !json.is_null())).await.ok()
     }
 }
 
@@ -316,46 +357,71 @@ async fn answered(request: reqwest::RequestBuilder) -> Option<(u16, Value)> {
     Some((status, said))
 }
 
-/// Waits for the browser to come back, once, with the word only this sign-in knows. Any other visitor finds nothing and
-/// ends nothing. None when the person said no.
+/// Waits for the browser to come back, once, with the word only this sign-in knows. Any other visitor finds nothing, ends
+/// nothing and holds up nobody. None when the person said no.
 async fn comes_back(listener: TcpListener, state: &str, issuer: &str) -> Result<Option<String>, String> {
+    let (tells, mut came) = tokio::sync::mpsc::channel(1);
     loop {
-        let Ok((mut stream, _)) = listener.accept().await else { continue };
-        let mut head = Vec::new();
-        let read = async {
-            let mut bytes = [0; 2048];
-            while !head.windows(2).any(|two| two == b"\r\n") && head.len() < 16 * 1024 {
-                match stream.read(&mut bytes).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => head.extend_from_slice(&bytes[..n]),
-                }
+        tokio::select! {
+            Ok((stream, _)) = listener.accept() => {
+                let (tells, state, issuer) = (tells.clone(), state.to_string(), issuer.to_string());
+                tokio::spawn(async move {
+                    if let Some(said) = visited(stream, &state, &issuer).await {
+                        let _ = tells.send(said).await;
+                    }
+                });
             }
-        };
-        let _ = tokio::time::timeout(Duration::from_secs(3), read).await;
-        let line = String::from_utf8_lossy(&head).lines().next().unwrap_or_default().to_string();
-        let target = line.strip_prefix("GET ").and_then(|rest| rest.split(' ').next()).unwrap_or_default();
-        let url = Url::parse(&format!("http://127.0.0.1{target}")).ok().filter(|url| url.path() == "/callback");
-        let word = |name: &str| url.as_ref().and_then(|url| url.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned()));
-        if word("state").as_deref() != Some(state) {
-            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
-            continue;
+            Some(said) = came.recv() => return said,
         }
-        let code = word("code").filter(|_| word("iss").as_deref() == Some(issuer));
-        let says = if code.is_some() { "nurb is connected. You can close this page and go back to nurb." } else { "nurb isn’t connected. You can close this page and go back to nurb." };
-        let page = format!("<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>nurb</title><style>:root{{color-scheme:light dark}}body{{font:17px/1.5 system-ui;max-width:26em;margin:20vh auto;padding:0 1.5em}}</style><p>{says}");
-        let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()).as_bytes()).await;
-        let _ = stream.shutdown().await;
-        return match (code, word("error")) {
-            (Some(code), _) => Ok(Some(code)),
-            (None, Some(why)) if why == "access_denied" => Ok(None),
-            _ => Err(format!("{} didn’t let nurb in. Try again.", self::says().name)),
-        };
     }
 }
 
-static PARTS: OnceLock<Arc<Parts>> = OnceLock::new();
+/// One visitor: what the sign-in came to, or None for somebody who doesn't know its word.
+async fn visited(mut stream: tokio::net::TcpStream, state: &str, issuer: &str) -> Option<Result<Option<String>, String>> {
+    let mut head = Vec::new();
+    let read = async {
+        let mut bytes = [0; 2048];
+        while !head.windows(2).any(|two| two == b"\r\n") && head.len() < 16 * 1024 {
+            match stream.read(&mut bytes).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => head.extend_from_slice(&bytes[..n]),
+            }
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(3), read).await;
+    let line = String::from_utf8_lossy(&head).lines().next().unwrap_or_default().to_string();
+    let target = line.strip_prefix("GET ").and_then(|rest| rest.split(' ').next()).unwrap_or_default();
+    let url = Url::parse(&format!("http://127.0.0.1{target}")).ok().filter(|url| url.path() == "/callback");
+    let word = |name: &str| url.as_ref().and_then(|url| url.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned()));
+    if word("state").as_deref() != Some(state) {
+        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+        return None;
+    }
+    // Whether it worked is only known after the next step, so nurb says that and this page doesn't.
+    let page = "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>nurb</title><style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui;max-width:26em;margin:20vh auto;padding:0 1.5em}</style><p>You can close this page and go back to nurb.";
+    let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()).as_bytes()).await;
+    let _ = stream.shutdown().await;
+    Some(match (word("code").filter(|_| word("iss").as_deref() == Some(issuer)), word("error")) {
+        (Some(code), _) => Ok(Some(code)),
+        (None, Some(why)) if why == "access_denied" => Ok(None),
+        _ => Err(format!("{} didn’t let nurb in. Try again.", says().name)),
+    })
+}
 
-fn parts() -> Result<Arc<Parts>, String> {
+static PARTS: OnceLock<Arc<Parts>> = OnceLock::new();
+static APP: OnceLock<(AppHandle, PathBuf)> = OnceLock::new();
+
+/// What the other app is called.
+pub fn name() -> &'static str {
+    &says().name
+}
+
+/// Where the app keeps its own files.
+pub fn folder() -> PathBuf {
+    APP.get().map(|(_, dir)| dir.clone()).unwrap_or_default()
+}
+
+pub fn parts() -> Result<Arc<Parts>, String> {
     PARTS.get().cloned().ok_or_else(|| "This nurb can’t do that yet.".into())
 }
 
@@ -366,6 +432,7 @@ pub fn begin(app: &AppHandle, dir: &Path) {
     let vault = Vault::File(dir.join("parts-key.json"));
     #[cfg(not(debug_assertions))]
     let vault = Vault::System("dev.nurb.desktop.parts");
+    let _ = APP.set((app.clone(), dir.to_path_buf()));
     let app = app.clone();
     let tell: Tell = Box::new(move |state| {
         let Ok(line) = app.state::<crate::supervisor::Supervisor>().private_line() else { return false };
@@ -381,7 +448,13 @@ pub fn begin(app: &AppHandle, dir: &Path) {
 /// Lets the engine this app started ask.
 pub fn attach(line: &Line) {
     let Ok(parts) = parts() else { return };
-    *line.parts.lock().unwrap() = Some(Arc::new(move |asks: &Value| tauri::async_runtime::block_on(parts.relay(asks))));
+    *line.parts.lock().unwrap() = Some(Arc::new(move |asks: &Value| {
+        let said = tauri::async_runtime::block_on(parts.relay(asks));
+        if let (true, Some((app, _))) = (said.is_some(), APP.get()) {
+            tauri::async_runtime::spawn(crate::parts_off::tidy(app.clone()));
+        }
+        said
+    }));
 }
 
 /// Opens the browser, and is done once the person said yes there, or no.
@@ -397,13 +470,9 @@ pub async fn on_hand_connect(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub async fn on_hand_disconnect() -> Result<(), String> {
     let parts = parts()?;
-    if !(parts.tell)("off") {
-        return Err("nurb’s engine didn’t answer. Restart nurb and try again.".into());
-    }
-    parts.disconnect().await;
-    Ok(())
+    if parts.disconnect().await { Ok(()) } else { Err("nurb’s engine didn’t answer. Restart nurb and try again.".into()) }
 }
 
 #[cfg(test)]
 #[path = "on_hand_tests.rs"]
-mod tests;
+pub(crate) mod tests;

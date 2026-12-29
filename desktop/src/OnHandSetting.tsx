@@ -4,7 +4,7 @@ import { Button } from "@nurb/ui";
 import { fetchOnHandList } from "@nurb/workbench/api";
 import { useLive } from "@nurb/workbench/live";
 import { about, useConnecting } from "@nurb/workbench/onHand";
-import { connect, disconnect } from "./onHand";
+import { bring, connect, disconnect } from "./onHand";
 import { RowAction, said } from "./SettingRows";
 
 type List = Awaited<ReturnType<typeof fetchOnHandList>>;
@@ -24,7 +24,7 @@ function useAct() {
   const act = (run: () => Promise<void>) => {
     setBusy(true);
     setError(null);
-    run().catch((e) => setError(said(e))).finally(() => setBusy(false));
+    run().catch((e) => setError(e?.says ?? said(e))).finally(() => setBusy(false));
   };
   return { busy, act, error: error ? <p role="alert" className="text-[13px] leading-[18px] text-fail">{error}</p> : null };
 }
@@ -81,6 +81,17 @@ export function OnHandList({ list }: { list: NonNullable<List> }) {
           <Button variant={leaving ? "ink" : undefined} disabled={busy} onClick={() => (lost || leaving ? act(disconnect) : setLeaving(true))}>{lost ? "Use nurb’s own list" : "Disconnect"}</Button>
         </div>
       </div>
+      {list.bring && !leaving ? (
+        <p className="flex items-baseline justify-between gap-3 border-t border-line-soft pt-3 text-[13px] leading-[18px] text-ink-soft">
+          Send your {list.bring} {list.bring === 1 ? "thing" : "things"} from nurb to {list.name}? They wait there until you keep them.
+          <RowAction wanted disabled={busy} onClick={() => act(bring)}>Send them</RowAction>
+        </p>
+      ) : list.waits && !leaving ? (
+        <p className="flex items-baseline justify-between gap-3 border-t border-line-soft pt-3 text-[13px] leading-[18px] text-ink-soft">
+          Your list from nurb is in {list.name}. Say there what you want to keep.
+          <RowAction wanted onClick={() => act(() => openUrl(list.waits!))}>Look at it</RowAction>
+        </p>
+      ) : null}
       {says ?? error}
     </section>
   );

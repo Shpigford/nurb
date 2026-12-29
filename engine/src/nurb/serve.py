@@ -2790,6 +2790,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             links.extend(conn.execute("SELECT * FROM shares WHERE part_id = ?", (part_id,)).fetchall())
             try:
                 project_id, whole = db.delete_part(conn, part_id)
+                on_hand.warm(again=True)
                 publish_desk.forget(part_id)
             except ValueError:
                 raise _Refused(404, "no such part") from None
@@ -2813,6 +2814,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 ).fetchall()
             )
             db.delete_project(conn, project_id)
+            on_hand.warm(again=True)
             return {"deleted": project_id}
 
         response = await acted(work)
@@ -5343,13 +5345,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise _Refused(404, "no project")
             if isinstance(tick := sent.get("tick"), dict) and isinstance(tick.get("name"), str):
                 on_hand.note(conn, project_id, "have", tick["name"][:200], "1" if tick.get("on") is True else None)
-            return on_hand.noted(conn, project_id, "pick"), on_hand.noted(conn, project_id, "have")
+            return on_hand.id_there(on_hand.design_of(conn, project_id, which)), on_hand.noted(conn, project_id, "pick"), on_hand.noted(conn, project_id, "have")
 
-        picks, ticks = await query(noted)
-        said = await anyio.to_thread.run_sync(lambda: on_hand.shopping(project_id, rows, picks, ticks, str(sent.get("list"))[:80]))
+        which = str(sent.get("list"))[:80]
+        there, picks, ticks = await query(noted)
+        said = await anyio.to_thread.run_sync(lambda: on_hand.shopping(project_id, rows, picks, ticks, which, there))
         if gone := said.pop("gone", None):
             await query(lambda conn: [on_hand.note(conn, project_id, "pick", name, on_hand.GONE) for name in gone])
-        return JSONResponse(said)
+        return JSONResponse(said if "again" in said else said | await query(lambda conn: on_hand.stands(conn, project_id, which)))
 
     async def hardware_add(request):
         """Save one piece of hardware, or replace the saved one with the same name."""
@@ -5885,6 +5888,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         threading.Thread(target=forget, name="nurb-on-hand-forget", daemon=True).start()
 
     PRIVATE_NOW["on_hand"] = list_told
+    PRIVATE_NOW.update(on_hand.answers(library))
 
     def board_told(project_id):
         fan_out("board", project_id, project_id)
