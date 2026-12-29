@@ -89,3 +89,6 @@ def test_a_word_that_is_also_a_file_is_the_word():
     files = {file.stem for file in pathlib.Path(nurb.__file__).parent.glob("*.py")}
     words = {name for name, value in vars(vocabulary).items() if not name.startswith("_") and callable(value)}
     assert nurb._BOTH == files & words
+    # Also when that file was imported long before anybody asks for the word.
+    asked = "import nurb.polish, nurb.assembly\nfrom nurb import assembly, polish\nassert assembly.__name__ == 'assembly' and polish.__name__ == 'polish' and callable(polish) and callable(assembly)"
+    assert subprocess.run([sys.executable, "-c", asked], capture_output=True, timeout=120).returncode == 0

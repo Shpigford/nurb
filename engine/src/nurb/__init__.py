@@ -14,6 +14,8 @@ which takes longer to load than all the rest of nurb, and the serve shows somebo
 
 import importlib.metadata as _metadata
 import pathlib as _pathlib
+import sys as _sys
+import types as _types
 
 # The version lives in pyproject.toml and nowhere else; a second copy here would drift.
 try:
@@ -23,6 +25,16 @@ except _metadata.PackageNotFoundError:  # a source tree on PYTHONPATH, never ins
 
 # Words of the vocabulary that a file of nurb's is called as well. `nurb.polish` is always the word.
 _BOTH = frozenset({"assembly", "compartments", "crown", "grille", "polish"})
+
+
+class _Nurb(_types.ModuleType):
+    def __setattr__(self, name, value):
+        # Python puts each file it imports here under its name, which would hide the word.
+        if name not in _BOTH or not isinstance(value, _types.ModuleType):
+            super().__setattr__(name, value)
+
+
+_sys.modules[__name__].__class__ = _Nurb
 
 
 def __getattr__(name):
