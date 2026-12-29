@@ -65,7 +65,7 @@ fn keys(n: u32) -> Value {
 
 pub(crate) async fn connected(it: &Pretend, until: u64) {
     let server = it.parts.server().await.unwrap();
-    let kept = Kept { host: it.parts.host.clone(), connection: "one".into(), server, key: "key1".into(), renews: "renews1".into(), until };
+    let kept = Kept { host: it.parts.host.clone(), connection: "one".into(), account: Some("ann".into()), server, key: "key1".into(), renews: "renews1".into(), until };
     it.parts.write(&kept).unwrap();
 }
 
@@ -158,6 +158,24 @@ async fn a_connection_that_was_ended_there_is_forgotten_and_a_lost_line_is_not()
     assert!(!it.dir.join("key.json").exists() && it.heard.lock().unwrap().last().unwrap().starts_with("POST /oauth/revoke"));
 }
 
+/// Turning a permission on is another sign-in. What was kept for a project goes on when it's still the same person.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_person_goes_on_with_their_connection_and_another_does_not() {
+    for (account, says) in [(json!("ann"), "same"), (json!("ben"), "on"), (Value::Null, "on")] {
+        let it = pretend(move |first, _| if first == "POST /oauth/token" { (200, keys(2)) } else { (200, json!({ "parts": [], "account": account })) });
+        connected(&it, now() + 3600).await;
+        let host = it.parts.host.clone();
+        let done = it.parts.connect(move |link| {
+            let (link, host) = (link.to_string(), host.clone());
+            std::thread::spawn(move || browser(&link, |state| format!("code=c0de&state={state}&iss={host}")));
+            Ok(())
+        }).await;
+        assert_eq!((done, &*it.told.lock().unwrap()), (Ok(true), &vec![says]));
+        assert_eq!(it.parts.connection().await.unwrap() == "one", says == "same");
+        assert_eq!(it.parts.key(&it.parts.connection().await.unwrap(), None).await, Ok("key2".into()));
+    }
+}
+
 /// The other app gives a new key with each sign-in, and somebody changes accounts while something is on its way.
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_that_began_under_one_connection_goes_on_under_the_next() {
@@ -192,7 +210,7 @@ async fn nothing_that_began_under_one_connection_goes_on_under_the_next() {
 
     // Another account is there now. What the first one began finds no key, and its end isn't the end of this one.
     let server = it.parts.server().await.unwrap();
-    *it.parts.kept.lock().await = Some(Some(Kept { host: it.parts.host.clone(), connection: "two".into(), server, key: "key2".into(), renews: "renews2".into(), until: now() + 3600 }));
+    *it.parts.kept.lock().await = Some(Some(Kept { host: it.parts.host.clone(), connection: "two".into(), account: None, server, key: "key2".into(), renews: "renews2".into(), until: now() + 3600 }));
     it.heard.lock().unwrap().clear();
     assert_eq!(it.parts.call("one", Method::POST, "/tickets/t1", None).await, Err(Trouble::Lost));
     assert_eq!(it.parts.ended("key1").await, Trouble::Lost);
