@@ -33,6 +33,11 @@ concurrency:
   group: windows-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A download of GitHub's goes silent now and then, and git would wait for hours. Like this it gives up, and the checkout tries again.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "15"
+
 jobs:
   plan:
     if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
@@ -101,6 +106,8 @@ jobs:
         if: matrix.part != 'ui'
         with:
           workspaces: desktop/src-tauri
+          # A release build leaves a gigabyte, which takes the tests half a minute to unpack.
+          key: ${{ matrix.part == 'all' && 'release' || 'tests' }}
           cache-on-failure: true
       # Nobody debugs these builds, and without its debug information nurb compiles faster. Set after the cache, which has a name for each setting.
       - run: echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"

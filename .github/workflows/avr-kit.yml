@@ -18,6 +18,11 @@ concurrency:
   group: avr-kit-${{ github.ref }}
   cancel-in-progress: true
 
+# A download of GitHub's goes silent now and then, and git would wait for hours. Like this it gives up, and the checkout tries again.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "15"
+
 jobs:
   build:
     strategy:
@@ -79,6 +84,7 @@ jobs:
   compare:
     needs: [ours, arduino]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
