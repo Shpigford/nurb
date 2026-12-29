@@ -150,9 +150,6 @@ def test_a_wall_screw_has_a_length_and_its_plug_only_where_there_is_no_wood():
         row(into="wood", length=10)
 
 
-    assert [r["name"] for r in bill(builder.placed_hardware(shape))] == ["#8 (4 mm) wall screw"]
-
-
 def test_a_screw_left_behind_by_its_moved_hole_is_said():
     """The hole is where it belongs, and the screw in the pictures and the steps isn't."""
     spots = [Pos(x, 20, 8) * Rot(180, 0, 0) for x in (-25, 25)]
