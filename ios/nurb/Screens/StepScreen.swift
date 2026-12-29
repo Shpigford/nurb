@@ -175,8 +175,10 @@ struct StepScreen: View {
             if let groups = step.groups, !comparing {
                 ForEach(groups, id: \.title) { GroupRow(group: $0, part: part) }
             } else if shown.pictures.count > 2 {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 16) {
-                    ForEach(shown.pictures, id: \.light) { picture($0, shown.title, least: 130) }
+                // What goes where comes first and large, and where its screws go in stands under it.
+                picture(shown.pictures[0], shown.title, least: 200)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12, alignment: .top)], spacing: 16) {
+                    ForEach(shown.pictures.dropFirst(), id: \.light) { picture($0, shown.title, least: 110) }
                 }
             } else {
                 ForEach(shown.pictures, id: \.light) { picture($0, shown.title, least: shown.pictures.count > 1 ? 130 : 220) }
@@ -235,6 +237,7 @@ struct StepScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                 .padding(.horizontal, 20)
+                .padding(.top, 10)
                 .accessibilityIdentifier("step-need")
         }
     }

@@ -43,16 +43,16 @@ A project is one design, a part or an assembly, with everything it needs. It has
 | `built` | the person says they have built it |
 | `size_mm` | three numbers, or left out |
 | `tools` | what it takes, up to 30, 60 characters each. A project is found by them. Never what the person owns. With a plan, each is the `name` of something in its `need`. The site may sort only by names it knows |
-| `pieces` | up to 300. `name` (100 characters) and `count` are needed. `how` is `print`, `sheet`, `cnc`, `laser`, `cutter` or `ordered`. `material`, `size` (two or three numbers) and `thick` in mm when they are known |
-| `buy` | up to 300: `name` (200 characters), `count`, where 0 is "some", like glue, and `note` (200 characters) |
-| `files` | up to 60, and besides those the plan with its pictures and the meshes of a large design, see Files |
+| `pieces` | up to 1,000. `name` (100 characters) and `count` are needed. `how` is `print`, `sheet`, `cnc`, `laser`, `cutter` or `ordered`. `material`, `size` (two or three numbers) and `thick` in mm when they are known |
+| `buy` | up to 1,000: `name` (200 characters), `count`, where 0 is "some", like glue, and `note` (200 characters) |
+| `files` | up to 1,000, and besides those the plan with its pictures and the meshes of a large design, see Files |
 | `app` | the nurb that made it, as three numbers |
 
 A field that may be left out may also be `null`.
 
 **How to count and compare,** because two languages do it differently:
 
-- The list is JSON in UTF-8, at most 256 KB, without a byte order mark. A TypeScript reader needs `new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })`. When a key stands there twice, the last one counts.
+- The list is JSON in UTF-8, at most 1 MB, without a byte order mark. A TypeScript reader needs `new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })`. When a key stands there twice, the last one counts.
 - Numbers are doubles. `NaN`, `Infinity` and a number that is too big for a double, anywhere in the list, make it unreadable (`json`).
 - Whatever is wrong with a list or a file, the answer is one of the reasons below and never a crash.
 - Characters are Unicode code points, so an emoji of two UTF-16 units is one. Nobody trims or normalizes: what is sent is what counts.
@@ -77,15 +77,15 @@ A field that may be left out may also be `null`.
 | `code` | `code/<program>.py` | |
 | `licenses` | `code/LICENSES.txt` | at most one, and only together with `code`. The whole license texts of code somebody else wrote |
 | `plan` | `plan.json` | at most one. How to make it, for the project's page, see The plan |
-| `step` | `steps/<name>.png` | the plan's pictures, up to 250. Only together with a `plan` |
+| `step` | `steps/<name>.png` | the plan's pictures, up to 500, dark ones too. Only together with a `plan` |
 
 `<name>` is 1 to 80 small letters, digits, `-` and `_`, and starts with a letter or digit. `<program>` starts with a letter and has no `-`, because programs import each other by it.
 
-Each entry has `path`, `kind`, `bytes` and `sha256`. It can say what it is for: `label` (100 characters), `note` (400 characters, what the file assumes), `for` (names from `pieces`), `number` and `of` together (sheet 2 of 3), `unit` (`mm` or `in`), `paper` (`letter` or `a4`), `copies`.
+Each entry has `path`, `kind`, `bytes` and `sha256`. It can say what it is for: `label` (100 characters), `note` (400 characters, what the file assumes), `for` (up to 1,000 names from `pieces`), `number` and `of` together (sheet 2 of 3), `unit` (`mm` or `in`), `paper` (`letter` or `a4`), `copies`.
 
 **A file that was sent for an earlier version** isn't sent again, and still is looked at again under its new path and kind. When the yes comes, the site looks at the whole version together, with every file in it.
 
-**Limits:** 40 MB for a file, 20 MB for `design.json`, 90 MB for a packed `mesh`, 200 MB for one unpacked and 300 MB for all of a version unpacked, 5 MB for a photo, 256 KB for `plan.json`, 300 KB for a picture of the plan and 20 MB for all of those, 250 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
+**Limits:** 40 MB for a file, 20 MB for `design.json`, 90 MB for a packed `mesh`, 200 MB for one unpacked and 300 MB for all of a version unpacked, 5 MB for a photo, 1 MB for `plan.json`, 300 KB for a picture of the plan and 60 MB for all of those, 250 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
 
 No two entries share a path. Two entries may have the same bytes, and then they have the same kind.
 
@@ -193,14 +193,14 @@ A plan is optional. A page without one shows `pieces`, `buy`, `tools` and the fi
 | `nurb` | 1, the version of the plan. The only one that is needed, with `pictures` when there are any |
 | `need` | up to 60 tools: `name`, `why`, and `kind` for those a page can have a drawing of: `saw`, `drill`, `printer`, `laser`, `cnc`, `cutter`, `computer` |
 | `home` | up to 60 names of what people have already |
-| `cuts` | up to 4, one for each `tool` (`saw`, `cnc`, `laser`, `cutter`): `unit` (`in`, `mm`), `say`, up to 60 `sheets` and up to 300 `rows` |
+| `cuts` | up to 4, one for each `tool` (`saw`, `cnc`, `laser`, `cutter`): `unit` (`in`, `mm`), `say`, up to 300 `sheets` and up to 1,000 `rows` |
 | `cuts[].sheets[]` | `picture`, `material`, `size`, `left`, `mirrored`, up to 20 `notes` |
 | `cuts[].rows[]` | `letter` (4 characters), `name`, `count`, `size`, and `drawing` when the PDF has one to drill from |
-| `order` | up to 100 pieces a service makes: `name`, `count`, `say`, `picture` |
-| `prints` | `bed`, up to three numbers in mm, and up to 100 `rows`: `name`, `count`, `say`, `picture` |
-| `steps` | up to 200: `title`, `say`, `picture`, up to 60 `takes` (`name`, `count`), `use`, `careful` when it says what to try before anybody relies on it, and up to 10 `notes`, each a `title` ("What may get wet?") and a `text` |
-| `chapters` | for a long plan, up to 40: `title` (60 characters) and `from`, the step it starts at. Steps count from 1, the first chapter starts at 1, each starts after the one before, and none after the last step. Without it the steps are one run |
-| `wiring` | `picture`, `closer`, a second picture, and up to 300 `rows`: `text`, `where`, `color` (`#` and six hex digits) |
+| `order` | up to 1,000 pieces a service makes: `name`, `count`, `say`, `picture` |
+| `prints` | `bed`, up to three numbers in mm, and up to 1,000 `rows`: `name`, `count`, `say`, `picture` |
+| `steps` | up to 500: `title`, `say`, `picture`, up to 200 `takes` (`name`, `count`), `use`, `careful` when it says what to try before anybody relies on it, and up to 10 `notes`, each a `title` ("What may get wet?") and a `text` |
+| `chapters` | for a long plan, up to 100: `title` (60 characters) and `from`, the step it starts at. Steps count from 1, the first chapter starts at 1, each starts after the one before, and none after the last step. Without it the steps are one run |
+| `wiring` | `picture`, `closer`, a second picture, and up to 1,000 `rows`: `text`, `where`, `color` (`#` and six hex digits) |
 | `pictures` | `{"step-1": {"size": [360, 252], "dark": true}}` for every picture named above and no other |
 
 - Needed in each: `name` in `need`, `name` and `count` in every row with a count, `picture` in a sheet, `tool` and `rows` in a cut, `rows` in `prints` and `wiring`, `title` in a step, `text` in a wire, `title` and `text` in a note of a step, `title` and `from` in a chapter, `size` in a picture. Anything else may be left out or `null`.
@@ -215,6 +215,8 @@ A plan is optional. A page without one shows `pieces`, `buy`, `tools` and the fi
 **Newer and older:** it goes as with `design.json`. A field that comes later gets onto this page and the site first and into the app after that. Packing never writes another one, whoever checks refuses it (`plan`), and whoever shows a plan reads past it. `nurb` goes up when a plan would be wrong without the new thing: a site that doesn't know that number refuses with `newer`, and an app shows the project without its plan.
 
 **A hidden picture** is missing in the list the site hands out, and `plan.json` still names it. So the page goes by the list: a step whose picture isn't there is shown with its words.
+
+**More than fits:** the app leaves out what is worth least and says so before the yes. Of the pictures the dark ones go first, then those of the single prints, those of ordered pieces, and those of the steps last. No step ever goes. Of the files the single pieces go first, because the print files have all of them.
 
 ## Reasons to refuse
 
@@ -263,6 +265,7 @@ The site answers 422 with `{"error": "a sentence for the person", "code": "…",
 | `design.json` in a format the nurb doesn't know | The same sentence. The page and its files work without nurb |
 | A nurb from before projects, given a project's link | It asks `/s/<id>/part.json` and `/s/<id>/part.png`, as for any link. The site answers with `design.json` and `picture.png` of the public version, so it opens like a shared part, without a credit. If the picture is hidden, `part.png` is a plain one |
 | The same nurb, when the project can't be shown | 404 with `{"error": "no shared part at that link"}`, whatever the reason. That is the one answer it has a sentence for |
+| More than the app knows, like a list with more files than it takes (`many`, `big`), from the site | The same sentence, "Update nurb, then open it again": whoever takes more is newer. A nurb up to 1.51.0 has 60 files as its limit and says that the project didn't arrive in one piece |
 | An app older than `min_app` | It opens projects and takes them down. It doesn't offer Publish |
 
 ## Talking to the site

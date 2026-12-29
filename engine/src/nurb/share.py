@@ -59,7 +59,9 @@ NOT_SHARED = "A fit test is for your own printer, so it can't be shared. Share t
 
 
 class Incomplete(ValueError):
-    """An editable copy would be missing a dependency."""
+    """An editable copy would be missing a dependency. `what` names it, as it stands in the code."""
+
+    what = None
 
 
 def fixed_source(name):
@@ -109,9 +111,11 @@ def bundle(conn, part, run, values):
     ]
     findings = json.loads(run["findings"])
     stats = json.loads(run["stats"])
-    modules, parts, files, reads, issues = share_dependencies.collect(conn, part, source)
+    modules, parts, files, reads, issues = share_dependencies.collect(conn, part, source, stats.get("_measurements_read") or ())
     if issues:
-        raise Incomplete(f"Cannot include {issues[0]}.")
+        why = Incomplete(f"Cannot include {issues[0]}.")
+        why.what = list(dict.fromkeys(issues))
+        raise why
     ways = stats.get("making")
     mixed = ways or any(making.says_so(one) for one in (source, *(m["source"] for m in modules), *(p["source"] for p in parts)))
     sources = [source, *(m["source"] for m in modules), *(p["source"] for p in parts)]

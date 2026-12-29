@@ -2607,8 +2607,10 @@ export interface Publishable {
   design: { what: "part" | "helper" | "code" | "file" | "measurements"; name: string; text: string; bytes?: number }[]
   notes: { what: string; where: string; text: string }[]
   exposed: Exposed[]
-  /** Why only the shape goes along. */
+  /** What it means for others that only the shape goes along. */
   fixed: string | null
+  /** What nurb's agent can be asked to do about that. */
+  help?: string | null
   /** Buy, as the list has it. */
   buy: { name: string; count: number; note?: string }[]
   /** Why others are asked before it opens, each in a sentence. Mostly there is nothing. */

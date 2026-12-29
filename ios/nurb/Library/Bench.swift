@@ -129,9 +129,13 @@ final class Bench {
         tidy()
     }
 
+    /// Parts whose steps were opened with nobody in the middle of them, so they begin at the front, also when they were done before.
+    private var anew: Set<String> = []
+
     /// Opens the steps of a part, where somebody is.
     func open(_ part: Part) {
         trouble = nil
+        if (job(part.id)?.place ?? part.place)?.begun != true { anew.insert(part.id) }
         if job(part.id) == nil { jobs.append(Job(part: part.id, place: part.place)) }
         shown = part.id
         read(part)
@@ -199,6 +203,7 @@ final class Bench {
                     ($0.steps, $0.shape) = (steps, part.glb)
                 }
                 if let place = steps.place { heard(part.id, place) }
+                if anew.remove(part.id) != nil, job(part.id)?.place?.begun != true { go(part.id, to: 0) }
                 try await fetch(steps.pictures, of: part.id, connection)
                 change(part.id) { if $0.steps?.steps == steps.steps { $0.whole = true } }
                 sweep(part.id, steps.pictures)

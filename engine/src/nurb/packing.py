@@ -160,8 +160,9 @@ class Gathered:
     design: list = field(repr=False)  # what "Look" beside the design shows: [{"what", "name", "text"}]
     notes: list = field(repr=False)  # what stays at home: [{"what", "where", "text"}]
     exposed: list  # what somebody may not want to show in the design, see `exposed`
-    fixed: str | None  # why it goes along as a shape only
+    fixed: str | None  # why it goes along as a shape only, as it's said to the person
     sources: list  # what it was made from, each owed its credit, see `sources_of`
+    help: str | None = field(repr=False)  # what nurb's agent can be asked to do about that
     glb: bytes = field(repr=False)  # as built, when what goes along is a lighter one
     page: object = field(default=None, repr=False)  # the plan and its pictures, or why there is none: see `_side_by_side`
     plan: dict | None = field(default=None, repr=False)  # how to make it, as `plan.json` says it, once `add_plan` made it
@@ -176,7 +177,7 @@ class Gathered:
             "asks": self.asks(),
             "kind": self.kind, "size_mm": self.size, "pieces": self.pieces, "buy": self.buy, "tools": self.tools, "files": [{**entry, "bytes": len(data)} for entry, data in self.entries],
             # With `in_make` there is a file as soon as the person picks their machine there, so the page can take them to it.
-            "lost": [{"what": what, "why": why, "in_make": why.endswith(project_files.NOT_PICKED)} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed, "sources": self.sources,
+            "lost": [{"what": what, "why": why, "in_make": why.endswith(project_files.NOT_PICKED)} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed, "help": self.help, "sources": self.sources,
         }
 
 
@@ -190,16 +191,25 @@ class Packed:
         return published.fingerprint(self.raw)
 
 
+# What it means for others, and never a piece of code. The agent hears which.
+SHAPE = "Others can print it, but not change it: nurb can’t tell which of your sizes, parts or files the design needs."
+CAME = "Others can print it, but not change it, because it came to you as a shape."
+HELP = (
+    "I want to publish this design so that others can change it. That doesn't work yet, because nurb can't tell from the code what these need:\n{}\n"
+    "Change the code so that every measured size, part and file it uses is named in the code as a plain text, and bring in what is missing. Keep the shape and every size exactly the same."
+)
+
+
 def gather(conn, part, run):
     """What of this build would be published. Called with the store's lock held, it lets go of it while it works. Refused, or
     published.Refused for notes that can't be taken out, says why there is nothing."""
     design = project_files.read(conn, part, run)
     row = next(one for one in db.parts_of(conn, part["project_id"]) if one["id"] == part["id"])
-    fixed = None
+    fixed = help_ = None
     try:
         whole = share.bundle(conn, row, run, design.values)
     except share.Incomplete as why:
-        fixed = " ".join(str(why).split())
+        fixed, help_ = (SHAPE, HELP.format("\n".join(f"- {one}" for one in why.what))) if why.what else (CAME, None)
         try:
             whole = share.fixed_copy(row, run)
         except ValueError as refused:
@@ -212,7 +222,7 @@ def gather(conn, part, run):
     glb = run["glb"]
     sources = sources_of(conn, row, whole)
     with engine_run.store_released():
-        gathered = _gathered(design, whole, fixed, glb, sources)
+        gathered = _gathered(design, whole, fixed, help_, glb, sources)
     if not unchanged(conn, gathered):
         raise Refused(project_files.CHANGED)
     return gathered
@@ -271,8 +281,8 @@ def _timeless(path, data):
 
 
 def add_plan(gathered):
-    """How to make it, for the project's page, with a picture for each step. It takes the longest, so a page that waits can have
-    everything else first. A design whose plan nurb can't make goes along without one, and its page shows the lists."""
+    """How to make it, for the project's page, with a picture for each step. A design whose plan nurb can't make goes along without one,
+    and its page shows the lists. What a page has no room for is told in `lost`."""
     if gathered.plan is not None:
         return gathered.plan
     try:
@@ -281,18 +291,18 @@ def add_plan(gathered):
         plan.pop("buy", None)  # it stands in the list
         if gathered.fixed:
             plan.pop("wiring", None)
-        used = published_plan.named(plan)
-        plan["pictures"] = {name: one for name, one in plan["pictures"].items() if name in used}
+        plan, bare = _with_room(plan, pictures)
         files = {"plan.json": json.dumps(plan, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()}
-        files |= {path: pictures[path.removeprefix("steps/").removesuffix(".png")] for path in sorted(published_plan.files(plan))}
+        files |= {path: pictures[_picture(path)] for path in sorted(published_plan.files(plan))}
         for path, data in files.items():
             published.look("plan" if path == "plan.json" else "step", path, data)
-        if sum(map(len, files.values())) > published_plan.ALL:
-            raise published.Refused("big", "plan.json")
-    except (ValueError, KeyError) as why:
+    except Exception as why:  # whatever goes wrong there, everything else of the project is good
         print(f"a project without its plan: {type(why).__name__}: {why} {getattr(why, 'where', '')}", flush=True)
+        gathered.lost.append(("The plan on the page", "This design has more in it than the page can show. It still shows the files, and what to buy." if isinstance(why, published.Refused) else "nurb couldn't make it for this design. The page still shows the files, and what to buy."))
         gathered.plan = {}
         return gathered.plan
+    if bare:
+        gathered.lost.append(("Some pictures on the page", f"It has room for {published_plan.PICTURES}, so {bare} of its lines come without one."))
     gathered.entries += [({"path": path, "kind": "plan" if path == "plan.json" else "step"}, data) for path, data in files.items()]
     # A project is found by its tools, and they are ones its plan names.
     gathered.tools = [one["name"] for one in plan.get("need", ()) if one["name"] in FOUND_BY][:30]
@@ -300,7 +310,37 @@ def add_plan(gathered):
     return plan
 
 
-def _gathered(design, whole, fixed, glb, sources):
+def _picture(path):
+    return path.removeprefix("steps/").removesuffix(".png")
+
+
+def _with_room(plan, pictures):
+    """(the plan with as many pictures as a page has room for, how many of its lines lost theirs). The dark ones go first, because a
+    page can show the light one, then those of the single prints, and those of the steps last. No step ever goes."""
+    def fit():
+        used = published_plan.named(plan)
+        plan["pictures"] = {name: one for name, one in plan["pictures"].items() if name in used}
+        files = published_plan.files(plan)
+        return len(files) <= published_plan.PICTURES and sum(len(pictures[_picture(path)]) for path in files) <= published_plan.ALL
+
+    if fit():
+        return plan, 0
+    for one in plan["pictures"].values():
+        one.pop("dark", None)
+    bare = 0
+    for rows in (plan.get("prints", {}).get("rows", ()), plan.get("order", ()), plan.get("steps", ())):
+        for row in reversed(rows):
+            if fit():
+                return plan, bare
+            bare += row.pop("picture", None) is not None
+    return plan, bare
+
+
+# What is worth most to somebody who builds it. The single pieces come last, because the print files have all of them.
+WORTH = ("code", "licenses", "steps", "shopping", "cut-list", "wiring", "svg", "dxf", "true-size", "3mf", "stl")
+
+
+def _gathered(design, whole, fixed, help_, glb, sources):
     if fixed:
         whole["files"][0]["content"] = base64.b64encode(engine_run.export_geometry(design.identity, "stl", overrides=design.values or None)[0]).decode()
     notes = published.notes(whole)
@@ -313,9 +353,16 @@ def _gathered(design, whole, fixed, glb, sources):
     code = {f"code/{one['name']}.py": one["source"].encode() for one in whole.get("programs") or ()}
     if texts := _licenses(whole.get("programs") or ()):
         entries.append(({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses", "note": "For the code in here that somebody else wrote."}, texts.encode()))
-    # The card for links, the photos and the plan come later, and there has to be room for them.
-    most, room = published.MOST - 1 - PHOTOS + len(meshes), published.WHOLE - 2 * published.MB - published_plan.ALL - PHOTOS * PHOTO - sum(len(data) for _, data in entries)
-    for file in made:
+    shown = _shown(whole)
+    risks = [one for part in shown for one in (_exposed_code(part["text"], part["name"]) if part["what"] in ("part", "helper", "code") else exposed(part["text"], part["name"], prose=False))]
+    gathered = Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources, help_, glb, page)
+    before = len(entries)
+    add_plan(gathered)
+    # The card for links and the photos come later, and there has to be room for them.
+    count = published.MOST - PHOTOS - sum(entry["kind"] not in ("mesh", "plan", "step") for entry, _ in entries) - 1
+    room = published.WHOLE - 2 * published.MB - PHOTOS * PHOTO - sum(len(data) for _, data in entries)
+    taken, bare = {}, []
+    for at, file in sorted(enumerate(made), key=lambda one: (WORTH.index(one[1].kind), one[0])):
         if fixed and file.kind in ("code", "wiring"):
             continue  # a shape has no boards
         about = {key: value for key, value in file.about.items() if key != "for"}
@@ -329,14 +376,25 @@ def _gathered(design, whole, fixed, glb, sources):
             print(f"left out of a project: {file.path}: {why.code}", flush=True)
             lost.append((file.label, "This file didn't pass nurb's own check."))
             continue
-        if len(entries) == most or len(data) > min(room, published.FILE):
-            lost.append((file.label, f"There's no room for it. A project can have {published.MOST} files, and one file {published.FILE // published.MB} MB."))
+        if len(taken) == count or len(data) > min(room, published.FILE):
+            bare.append((file, len(data)))
             continue
         room -= len(data)
-        entries.append(({"path": file.path, "kind": file.kind, "label": file.label, "note": file.note, **about}, data))
-    shown = _shown(whole)
-    risks = [one for part in shown for one in (_exposed_code(part["text"], part["name"]) if part["what"] in ("part", "helper", "code") else exposed(part["text"], part["name"], prose=False))]
-    return Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources, glb, page)
+        taken[at] = {"path": file.path, "kind": file.kind, "label": file.label, "note": file.note, **about}, data
+    lost += _bare(bare, any(entry["kind"] == "3mf" for entry, _ in taken.values()))
+    entries[before:before] = [taken[at] for at in sorted(taken)]
+    return gathered
+
+
+def _bare(files, printed):
+    """[(what, why)] for the files that found no room. Many single pieces are one line."""
+    size = lambda bytes: f"{round(bytes / published.MB)} MB"  # noqa: E731
+    there = " It’s in the print files." if printed else ""
+    pieces = [one for one in files if one[0].kind == "stl" and one[1] <= published.FILE]
+    out = [(file.label, f"It’s {size(bytes)}, and nurb.app takes files of up to {size(published.FILE)}.{there if file.kind == 'stl' else ''}" if bytes > published.FILE else "nurb.app has no room for it with everything else in this project.") for file, bytes in files if (file, bytes) not in pieces]
+    if pieces:
+        out.append(("One piece by itself" if len(pieces) == 1 else f"{len(pieces)} of the pieces by themselves", f"nurb.app has no room for them.{' All of them are in the print files.' if printed else ''}"))
+    return out
 
 
 def _side_by_side(design, glb):
@@ -464,7 +522,7 @@ def _lists(design, made):
             buy += [{"name": row["name"][:200], "count": row["count"] or 0, "note": (row["note"] or link(row))[:200]} for row in group["rows"]]
         elif group["title"] == "Tools":
             tools += [row["name"] for row in group["rows"] if row["name"] in ("Drill", "Soldering iron")]
-    return pieces[:300], buy[:300], tools[:30]
+    return pieces[: published.ROWS], buy[: published.ROWS], tools[:30]
 
 
 # --- the site -----------------------------------------------------------------

@@ -54,6 +54,8 @@ test("the files are one row for each kind, and an update says what is another on
   expect(changes(before, { ...ready, pieces: [{ name: "Slat", count: 17 }, { name: "Brace", count: 2 }] }, (mm) => String(mm[0]))).toEqual([
     { what: "Size", was: "1219", now: "1372" }, { what: "Slat", was: "15", now: "17" }, { what: "Brace", was: "None", now: "2" }, { what: "Shelf", was: "2", now: "None" },
   ])
+  const rack = [file("files/1.3mf", "3mf"), file("files/2.3mf", "3mf"), ...Array.from({ length: 58 }, (_, n) => file(`files/${n}.stl`, "stl"))]
+  expect(fileRows(rack).map((row) => [row.title, row.files.length])).toEqual([["Print files", 2], ["Every piece by itself, 58 files", 58]])
 })
 
 test("an app the site takes nothing new from can only look and take down", () => {
