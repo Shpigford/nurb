@@ -560,3 +560,34 @@ def test_every_kind_of_hardware_has_a_place():
 def test_a_part_with_nothing_to_put_together_says_so(told):
     with pytest.raises(ValueError, match="nothing to put together"):
         told("block")
+
+
+def test_a_panel_goes_on_the_wall_before_shelves_hang_in_front_of_its_screws(tmp_path):
+    """A tool wall was to be screwed to the wall last, when its shelves already covered the screws."""
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    (parts / "panel.py").write_text("""from nurb import *
+
+@part
+def panel():
+    body = Box(200, 12, 200)
+    for x in (-60, 60):
+        body -= wall_screw_hole(Pos(x, -6, 0) * Rot(-90, 0, 0))
+    return body
+""")
+    (parts / "shelf.py").write_text("""from nurb import *
+
+@part
+def shelf(high=40.0):
+    return Box(180, 60, high)
+""")
+    (parts / "rack.py").write_text("""from nurb import *
+
+@assembly
+def rack(z=0.0):
+    return [use("panel"), Pos(0, -36, z) * use("shelf"), obstacle(Pos(0, 56, 0) * Box(400, 100, 400), "Wall")]
+""")
+    told = lambda z: [page["text"] for page in instructions.assembly_plan(builder.to_glb(builder.build(parts / "rack.py", {"z": z})[0]), "Rack", str.capitalize) if page["heading"].isdigit()]  # noqa: E731
+    covered, free = told(0.0), told(-70.0)
+    assert covered[1].startswith("Hold the Panel against the wall") and covered[2] == "Put the Shelf against the Panel."
+    assert free[1] == "Put the Shelf against the Panel." and free[2].startswith("Hold the Rack against the wall"), "nothing covers them, so it goes up when it is done"
