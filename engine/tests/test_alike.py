@@ -149,3 +149,61 @@ def test_hundreds_of_pieces_are_put_in_order_in_seconds():
     steps = alike.joined(blocks, instructions._order(blocks, [], []), [], [])
     assert [i for step in steps for i in step["ids"]] == [str(n) for n in range(300)]
     assert time.process_time() - start < 30  # it takes about 3, and took 67
+
+
+HALF = """from nurb import *
+
+def unit(s, names=""):
+    floor, side = Pos(s * 50, 0, 6) * Box(100, 80, 12), Pos(s * 94, 0, 52) * Box(12, 80, 80)
+    back = Pos(s * 60, HIGH, 32) * Box(56, 12, 40) - Pos(s * 40, HIGH, 32) * Rot(90, 0, 0) * Cylinder(3, 20)
+    out = [made(one, "sheet", names + name, material="1/2 in plywood") for one, name in ((floor, "Floor"), (side, "Side"), (back, "Back"))]
+    glued(*out)
+    return out
+"""
+
+
+@pytest.mark.parametrize("second, high, same", [
+    ("Pos(-300, 0, 0) * use('right')", 34, True), ("Pos(-300, 0, 0) * Rot(0, 0, 180) * use('right')", 34, True), ("Pos(-300, 0, 0) * Rot(0, 0, 37) * use('right')", 34, True),
+    ("Pos(-300, 0, 0) * use('half', s=-1)", 34, False),  # its pieces are as far apart
+    ("Pos(-300, 0, 0) * use('left')", 34, False),
+    ("Pos(-300, 0, 0) * use('left')", 0, True),  # its own mirror image, so somebody only has to turn it
+])
+def test_a_left_half_is_never_built_the_same_way_as_a_right_one(tmp_path, second, high, same):
+    (tmp_path / "parts").mkdir()
+    first = "half', s=1" if "half" in second else "right'"
+    for name, source in {"half": "def half(s=1):\n    return unit(s)", "right": "def right():\n    return unit(1)", "left": "def left():\n    return unit(-1, 'Left ')",
+                         "pair": f"def pair():\n    return [use('{first}), {second}]"}.items():
+        (tmp_path / "parts" / f"{name}.py").write_text(HALF.replace("HIGH", str(high)) + "\n@assembly\n" + source + "\n")
+    shape, *_ = builder.build(tmp_path / "parts" / "pair.py")
+    said = " ".join(step["text"] for step in instructions.assembly_plan(builder.to_glb(shape), "Pair", str.capitalize))
+    assert ("the same way" in said) == same, said
+
+
+FRAME = """from nurb import *
+
+@assembly
+def frame():
+    def panel(size, at, name):
+        return made(Pos(*at) * Box(*size), "sheet", name, material="3/4 in pine")
+    parts = [panel((300, 200, 18), (0, 0, 9), "Base"), *(panel((18, 200, 200), (x, 0, 118), "Side") for x in (-141, 141)), MORE]
+    glued(*parts)
+    return parts
+"""
+STAND = """from nurb import *
+
+@assembly
+def stand():
+    return [use("frame"), made(Pos(0, 0, 28) * Box(200, 120, 20), "bought", "Plastic tray")]
+"""
+
+
+@pytest.mark.parametrize("more, last", [("", True), ("panel((300, 200, 18), (0, 0, 227), 'Lid'), *(panel((264, 18, 200), (0, y, 118), 'Wall') for y in (-91, 91))", False)])
+def test_what_is_added_to_a_finished_assembly_comes_after_it(tmp_path, more, last):
+    """The tray of a stand slides in when the stand is built. One that the walls and the lid shut in can't wait for them."""
+    (tmp_path / "parts").mkdir()
+    for name, source in (("frame", FRAME.replace("MORE", more)), ("stand", STAND)):
+        (tmp_path / "parts" / f"{name}.py").write_text(source)
+    shape, *_ = builder.build(tmp_path / "parts" / "stand.py")
+    steps = [step for step in instructions.assembly_plan(builder.to_glb(shape), "Stand", str.capitalize) if step["heading"].isdigit()]
+    tray = [n for n, step in enumerate(steps) if "Plastic tray" in step["uses"]]
+    assert tray == [len(steps) - 1 if last else 0], [step["text"] for step in steps]

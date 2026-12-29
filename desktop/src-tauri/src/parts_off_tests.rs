@@ -66,11 +66,12 @@ async fn numbers_that_changed_are_shown_again_before_anything_goes() {
     let (next, done) = yes(&it.parts, taking("t1"), &json!({ SCREWS: "on" })).await;
     let (shows, new) = next.unwrap();
     assert!(done.is_none() && new.unwrap().ticket == "t2" && shows["title"] == "There’s nothing to take off", "a new ticket can be empty");
+    assert_eq!(shows["problem"], "These numbers have changed meanwhile. What you changed yourself is left out. Nothing was taken off yet.");
 
     let it = pretend(|first, _| if first.starts_with("POST /app/v1/tickets") { (410, json!({ "error": "expired" })) } else { (200, numbers("t3", 12)) });
     on(&it).await;
     let (shows, new) = yes(&it.parts, taking("t1"), &json!({ WIRES: "a_few" })).await.0.unwrap();
-    assert!(new.unwrap().ticket == "t3" && shows["fields"][0]["to"] == 8 && shows["problem"].is_string());
+    assert!(new.unwrap().ticket == "t3" && shows["fields"][0]["to"] == 8 && !shows["problem"].as_str().unwrap().contains("left out"), "every part is still there");
     assert_eq!((&shows["fields"][0]["value"], &shows["fields"][1]["value"]), (&json!(""), &json!("a_few")), "what they unticked stays unticked");
     let mut before = taking("t1");
     before.rows.remove(0);

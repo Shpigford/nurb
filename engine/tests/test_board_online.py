@@ -13,6 +13,7 @@ from test_board_update import uf2
 from nurb import board_copy, board_kept, board_link, board_listen, board_online, consent, db, going_online, private_line
 from nurb.board_copy import NOTHING, PRIVATE
 from nurb.board_finding import Trouble
+from nurb.platform_support import patiently
 
 THING, LIST = "ab" * 16, "cd" * 16
 KEY, ROOM = "k" * 43, "ef" * 32
@@ -286,7 +287,7 @@ def test_only_what_the_design_names_is_heard_of_a_board_with_a_password(window, 
     assert '"1.50"' in seen and not any(word in seen for word in ("horse", "right", "1234", "12:34"))
     # The same board on a computer that knows nothing of it.
     desk._let_go()
-    (pathlib.Path(db.home()) / "boards.json").unlink()
+    patiently((pathlib.Path(db.home()) / "boards.json").unlink)  # the desk may just be reading it, and then Windows says no
     assert desk._may(board.uid) == {}
 
 

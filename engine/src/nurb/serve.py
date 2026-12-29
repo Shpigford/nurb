@@ -5349,7 +5349,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         which = str(sent.get("list"))[:80]
         there, picks, ticks = await query(noted)
-        said = await anyio.to_thread.run_sync(lambda: on_hand.shopping(project_id, rows, picks, ticks, which, there))
+        said = await anyio.to_thread.run_sync(lambda: on_hand.shopping(project_id, rows, picks, ticks, which, there, sent.get("back") is True))
         if gone := said.pop("gone", None):
             await query(lambda conn: [on_hand.note(conn, project_id, "pick", name, on_hand.GONE) for name in gone])
         return JSONResponse(said if "again" in said else said | await query(lambda conn: on_hand.stands(conn, project_id, which)))

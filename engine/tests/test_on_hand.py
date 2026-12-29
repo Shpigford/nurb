@@ -44,9 +44,10 @@ def call(conn, tool, **args):  # noqa: F811
 
 def test_nothing_of_it_is_there_while_it_is_closed(conn, monkeypatch):  # noqa: F811
     monkeypatch.setattr(on_hand, "ask", lambda *_: pytest.fail("nurb asked"))
+    monkeypatch.setattr(on_hand, "OPEN", False)
     on_hand._write(state="on")
     project = db.create_project(conn, "Box")
-    assert not on_hand.OPEN and not on_hand.connected() and on_hand.summary() is None and on_hand.warm() is None
+    assert not on_hand.connected() and on_hand.summary() is None and on_hand.warm() is None
     assert mcp_server.offered() is mcp_server.TOOLS and "unknown tool" in call(conn, "parts_on_hand", project_id=project, look_for=["pump"])
     assert "on_hand" not in serve._project(conn, project) and on_hand.offer(conn, project) is None
     assert sorted([tool.name for tool in mcp_server.TOOLS] + [on_hand.TOOL.name])[-4:] == ["sketch_part", "slice_part", "write_part_source", "write_shared_source"]
@@ -92,6 +93,15 @@ def test_the_first_list_takes_what_the_agent_was_shown(conn, theirs):  # noqa: F
     assert call(conn, "show_things_needed", project_id=project, things=things)["shown"][0]["title"] == "You have these"
     assert on_hand.noted(conn, project, "pick") == {"Adafruit CLUE": "clue", "Soil sensor": "soil"}
     assert "nothing says that they have it" in call(conn, "show_things_needed", project_id=project, things=[{**things[0], "name": "Water pump", "known_from": "Water pump"}])
+    # It quotes the list it read, amount and all.
+    line = next(line for line in call(conn, "get_project", project_id=project)["hardware"] if "screws" in line)
+    quoted = f"{line.partition(': ')[0]}: M3 × 12 (36)"
+    assert "shown" in call(conn, "show_things_needed", project_id=project, things=[*things, {"name": "M3 × 12 mm screws", "note": "Close the box", "where": "have", "known_from": quoted}])
+
+
+def test_a_board_with_leds_is_no_computer():
+    assert all(on_hand.ANY_BOARD.search(one) for one in ("microcontroller board", "controller board", "board", "dev board"))
+    assert not any(on_hand.ANY_BOARD.search(one) for one in ("LED board", "motor driver board", "sensor board"))
 
 
 def test_the_shopping_list_says_what_to_buy_and_what_to_look_for(conn, theirs, monkeypatch):  # noqa: F811
@@ -120,6 +130,41 @@ def test_the_shopping_list_says_what_to_buy_and_what_to_look_for(conn, theirs, m
     assert on_hand.shopping("d", rows, {}, {}) == silent, "asked again at once it says the same"
     before, theirs.status = len(theirs.asked), 200
     assert on_hand.shopping("e", rows, {}, {})["quiet"] and len(theirs.asked) == before, "it waits as long as it was told"
+
+
+def test_a_server_in_trouble_is_left_alone_and_an_answer_is_kept(conn, theirs, monkeypatch):  # noqa: F811
+    clock = [1000.0]
+    monkeypatch.setattr(on_hand.time, "monotonic", lambda: clock[0])
+    told(conn, on_hand.ON)
+    rows = [{"name": "Raspberry Pi Pico H", "count": 1}]
+    said = on_hand.shopping("a", rows, {}, {})
+    clock[0] += on_hand.KEEP - 1
+    assert on_hand.shopping("a", rows, {}, {}) == said and len(theirs.asked) == 1, "opened again it asks nobody"
+    assert on_hand.shopping("a", rows, {}, {}, back=True) == said and len(theirs.asked) == 2, "back from the other app it does"
+    assert on_hand.shopping("a", rows, {}, {}, back=True) == said and len(theirs.asked) == 2, "but not twice in a row"
+    clock[0] += 31
+    theirs.status = 503
+    assert on_hand.shopping("a", rows, {}, {}, back=True) == said and on_hand.shopping("a", rows, {}, {}, back=True) == said and len(theirs.asked) == 3, "in a pause the answer from before stays"
+    theirs.status = 200
+    clock[0] += on_hand.KEEP
+    assert on_hand.shopping("a", rows, {}, {}) == said and len(theirs.asked) == 4
+    theirs.asked.clear()
+    clock[0] += on_hand.KEEP - 1
+    assert on_hand.shopping("a", rows, {}, {}) == said and not theirs.asked
+    clock[0] += 2
+    assert on_hand.shopping("a", rows, {}, {}) == said and len(theirs.asked) == 1
+
+    for status, wait in ((503, 60), (None, 120), (500, 240), (502, 300), (502, 300)):  # None: nobody answers
+        theirs.status, before = status, len(theirs.asked)
+        assert on_hand.shopping("b", rows, {}, {})["quiet"] and len(theirs.asked) == before + 1
+        with pytest.raises(on_hand.Nobody):
+            on_hand.look_for("0" * 32, ["pump"])
+        assert "quiet" in on_hand.summary() and len(theirs.asked) == before + 1, "nothing else asks meanwhile"
+        clock[0] += wait - 1
+        assert on_hand.shopping("c", rows, {}, {})["quiet"] and len(theirs.asked) == before + 1
+        clock[0] += 31
+    theirs.status = 200
+    assert "quiet" not in on_hand.shopping("b", rows, {}, {}) and on_hand._misses == 0
 
 
 def test_an_answer_that_comes_after_disconnecting_is_thrown_away(conn, theirs, monkeypatch):  # noqa: F811
@@ -200,6 +245,11 @@ def test_a_design_is_held_taken_off_and_open_again(conn, theirs):  # noqa: F811
     assert on_hand.summary()["bring"] == 1
     app["on_hand_sent"]({"url": "https://partstash.com/from-nurb"})
     assert "bring" not in on_hand.summary() and on_hand.summary()["waits"].endswith("/from-nurb")
+    told(conn, on_hand.OFF)
+    told(conn, on_hand.ON)
+    assert "bring" not in on_hand.summary() and "waits" not in on_hand.summary(), "nothing on it is new"
+    workshop.save_hardware({"kind": "screw", "size": "M5", "length": 20})
+    assert on_hand.summary()["bring"] == 2
 
 
 def test_no_agent_and_no_program_on_this_computer_can_change_their_list(conn, theirs):  # noqa: F811
