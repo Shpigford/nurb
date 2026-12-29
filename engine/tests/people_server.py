@@ -216,6 +216,7 @@ class Accounts(Site):
             user["name"] = name
             self.person(name, *(t for t, whose in self.tokens.items() if whose == email))
         user["shown"] = body.get("shown", user["shown"])
+        user["about"] = body.get("about", user.get("about", ""))
 
 
 class Handler(BaseHTTPRequestHandler):

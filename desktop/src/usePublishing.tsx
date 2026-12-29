@@ -103,8 +103,8 @@ export function usePublishing(): {
     return {
       onPart: (id) => {
         setPart(id);
-        // Nothing is on the stage while the one they want is still opening.
-        if (id === null && wanted.current) return;
+        // While the one they want is still opening, nothing is on the stage, or the one from before.
+        if (wanted.current && id !== wanted.current) return;
         setHere((was) => (was === id ? was : null));
         wanted.current = null;
       },
