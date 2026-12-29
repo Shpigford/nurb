@@ -80,7 +80,7 @@ def _stops(made, board):
 
 def test_a_sensor_is_read_live(held):
     board, ask = held
-    readings = board_bench.volts(ask(board_bench.feel("board.P1", 0.3))[0])
+    readings = board_bench.volts(ask(board_bench.feel("board.P1", 1.0))[0])
     assert len(readings) > 5 and set(readings) == {1.42}
 
 
