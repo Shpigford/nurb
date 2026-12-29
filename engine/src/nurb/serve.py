@@ -394,7 +394,7 @@ def _render_url(project_id, name, run_id):
 
 
 def _thumbnail_url(project_id, name, run_id):
-    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=4"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
+    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=5"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
 
 
 # Run id to the library card's picture. A run's geometry never changes, so neither
@@ -5713,6 +5713,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
             data = await query(lambda conn: _run_glb(conn, request.path_params["project_id"], name, run_id))
             if data is None:
                 return PlainTextResponse("no geometry", status_code=404)
+            if request.query_params.get("colored"):  # for a phone
+                from . import tints
+
+                data = await anyio.to_thread.run_sync(tints.colored, data)
             return Response(
                 data,
                 media_type="model/gltf-binary",

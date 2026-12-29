@@ -8,13 +8,14 @@ import hashlib
 import importlib.util
 import locale
 import pathlib
+import re
 import sys
 import time
 from types import SimpleNamespace
 
 import numpy as np
 
-from . import making, progress, text
+from . import making, progress, text, tints
 
 
 class BuildError(Exception):
@@ -905,6 +906,25 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     for name, meshes in hardware_nodes(shape, tolerance, up).items():
         nodes.setdefault(name, []).extend(meshes)
     return _nodes_glb(nodes, looks), None
+
+
+def worn(shape):
+    """{place: "#rrggbb"} for the pieces of a design as its picture shows them, chosen or not, by their first number."""
+    if split := getattr(shape, "_nurb_pieces", None):
+        names = [f"piece-{i}-{getattr(p, '_nurb_tint', i % 2)}" for i, p in enumerate(split)]
+    elif scene := getattr(shape, "_nurb_scene", None):
+        from .color import placed_bodies
+
+        parts, names = {pathlib.Path(path).stem for path in scene.uses}, []
+        for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
+            piece = _part_name(solid, parts)
+            for _, _, leaf in _leaves(solid, str(i), piece):
+                bodies = placed_bodies(leaf) or [(making.color(making.of(leaf)) if making.of(leaf) else None, leaf)]
+                names += [f"{node_name(color, i)}@{piece}@{i}" for color, _ in bodies]
+    else:
+        return {}
+    said = tints.worn(names)
+    return {re.split("[@-]", name)[1 if split else -1]: f"#{said[name].split('-')[1] if name in said else tints.BODIES[0]}" for name in names}
 
 
 def _by_body(shape, named):

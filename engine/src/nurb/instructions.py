@@ -15,7 +15,7 @@ import re
 
 import numpy as np
 
-from . import alike, facing, first_steps, making, ordered, progress, raster, seat, step_tools
+from . import alike, facing, first_steps, making, ordered, progress, raster, seat, step_tools, tints
 from .document import page
 from .lettered import letter
 
@@ -89,12 +89,13 @@ GRID = 400  # pixels across the assembly, for seeing what is in the way
 
 def _rows(glb_bytes):
     """(node, row, mesh) for everything in a GLB, cut back out of its merged nodes by
-    their `placed` rows. A node from before the GLB carried them has the row {}."""
+    their `placed` rows, named by the color it wears. A node from before the GLB carried them has the row {}."""
     import trimesh
 
     loaded = trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
-    for node in loaded.graph.nodes_geometry if isinstance(loaded, trimesh.Scene) else ():
-        transform, name = loaded.graph[node]
+    nodes = [loaded.graph[node] for node in loaded.graph.nodes_geometry] if isinstance(loaded, trimesh.Scene) else []
+    worn = tints.worn([name for _, name in nodes])
+    for transform, name in nodes:
         geom = loaded.geometry[name]
         if not isinstance(geom, trimesh.Trimesh) or not len(geom.faces):
             continue
@@ -105,7 +106,7 @@ def _rows(glb_bytes):
             mesh.remove_unreferenced_vertices()
             mesh.apply_transform(transform)
             mesh.metadata.update({k: v for k, v in geom.metadata.items() if k in ("sculpted", "look")} | {k: v for k, v in row.items() if k == "how"})
-            yield name, {k: v for k, v in row.items() if k != "faces"}, mesh
+            yield worn.get(name, name), {k: v for k, v in row.items() if k != "faces"}, mesh
 
 
 def hardware_pieces(glb_bytes):

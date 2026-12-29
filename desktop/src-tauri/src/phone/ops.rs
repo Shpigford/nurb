@@ -702,10 +702,11 @@ fn entry(part: &Value) -> Value {
         "size_mm": build["stats"]["bbox"],
         "built_at": build["finished_at"],
         "revision": part["revision"],
-        "glb": blob("glb", run),
+        // A phone shows only the colors that the names in it say, so it gets the automatic ones written in.
+        "glb": blob("glb2", run),
         // Numbered as in `serve._thumbnail_url`: a phone keeps a picture by its name, so a new look needs a new one.
-        "picture": blob("picture4", seen),
-        "picture_dark": blob("picture4_dark", seen),
+        "picture": blob("picture5", seen),
+        "picture_dark": blob("picture5_dark", seen),
         "link": part["share"]["url"].as_str().map(|url| json!({ "url": url, "current": part["share"]["current"] })),
     })
 }
@@ -732,9 +733,9 @@ pub fn blob_path(blob: &str) -> Option<String> {
         return None;
     }
     match kind {
-        "glb" => Some(format!("/glb/{project}/{slug}.glb?run={run}")),
-        "picture4" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}")),
-        "picture4_dark" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}&theme=dark")),
+        "glb2" => Some(format!("/glb/{project}/{slug}.glb?run={run}&colored=1")),
+        "picture5" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}")),
+        "picture5_dark" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}&theme=dark")),
         // Here they are the part's id, the name of its set of steps, and the picture in it.
         "step" => Some(format!("/api/parts/{project}/steps/phone/{slug}/{run}.png")),
         "step_dark" => Some(format!("/api/parts/{project}/steps/phone/{slug}/{run}.png?theme=dark")),
@@ -867,12 +868,12 @@ mod tests {
         let part = &said["parts"][0];
         assert_eq!((&part["name"], &part["state"], &part["verdict"]), (&json!("Rail bracket"), &json!("built"), &json!("pass")));
         assert_eq!(part["checks"], 0);
-        assert_eq!(part["glb"], "glb.a1.rail_bracket.r9");
+        assert_eq!(part["glb"], "glb2.a1.rail_bracket.r9");
         assert_eq!(part["size_mm"], json!([10.0, 20.0, 3.5]));
         let draft = &said["parts"][1];
         assert_eq!((&draft["name"], &draft["state"], &draft["glb"]), (&json!("Coat hook"), &json!("draft"), &Value::Null));
         let failed = &said["parts"][2];
-        assert_eq!((&failed["state"], &failed["verdict"], &failed["glb"]), (&json!("failed"), &json!("fail"), &json!("glb.b3.lid.r1")));
+        assert_eq!((&failed["state"], &failed["verdict"], &failed["glb"]), (&json!("failed"), &json!("fail"), &json!("glb2.b3.lid.r1")));
         assert!(!said.to_string().contains("secret source"));
     }
 
@@ -885,11 +886,11 @@ mod tests {
         let said = library(&raw);
         let draft = &said["parts"][1];
         let name = draft["picture"].as_str().unwrap();
-        assert!(name.starts_with("picture4.") && name.ends_with(".sketch-5f"));
+        assert!(name.starts_with("picture5.") && name.ends_with(".sketch-5f"));
         assert!(blob_path(name).unwrap().ends_with(".png?run=sketch-5f"));
         assert!(draft["picture_dark"].is_string() && draft["glb"].is_null());
         // A change being outlined on a part is not what the part looks like.
-        assert_eq!(said["parts"][0]["picture"], "picture4.a1.rail_bracket.r9");
+        assert_eq!(said["parts"][0]["picture"], "picture5.a1.rail_bracket.r9");
     }
 
     #[test]
@@ -978,8 +979,8 @@ mod tests {
 
     #[test]
     fn a_blob_name_reaches_only_a_part_s_shape_and_picture() {
-        assert_eq!(blob_path("glb.a1.rail_bracket.r9").unwrap(), "/glb/a1/rail_bracket.glb?run=r9");
-        assert_eq!(blob_path("picture4_dark.a1.lid.r9").unwrap(), "/thumbnail/a1/lid.png?run=r9&theme=dark");
+        assert_eq!(blob_path("glb2.a1.rail_bracket.r9").unwrap(), "/glb/a1/rail_bracket.glb?run=r9&colored=1");
+        assert_eq!(blob_path("picture5_dark.a1.lid.r9").unwrap(), "/thumbnail/a1/lid.png?run=r9&theme=dark");
         assert_eq!(blob_path("step_dark.p1.5c6d.3-0").unwrap(), "/api/parts/p1/steps/phone/5c6d/3-0.png?theme=dark");
         // A screw has a name of its own beside its picture's.
         let said = steps(json!({ "set": "5c6d", "steps": [{ "takes": [{ "name": "Screw", "count": 4, "picture": { "name": "3-0", "size": [80, 60] } }] }] }), "p1");
