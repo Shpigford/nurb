@@ -126,8 +126,9 @@ def summary():
         return None
     out = {"name": NAME, "site": SITE, "state": state(), "dismissed": bool(_read().get("dismissed"))}
     if state() == ON:
-        sent = _read().get("sent")
-        out |= {"waits": sent} if sent else {"bring": len(workshop.saved_hardware())} if sent is None else {}
+        sent, own = _read().get("sent"), {item["name"] for item in workshop.saved_hardware()}
+        # Offered again after another sign-in only when something on it is new since it was sent.
+        out |= {"waits": sent} if sent else {"bring": len(own)} if sent is None and own - set(_read().get("brought") or ()) else {}
         try:
             out["parts"] = _hardware(good_for=AGAIN)[2]  # whoever opens Settings sees how it is now
         except Nobody as why:
@@ -647,7 +648,8 @@ def answers(library):
             match about["did"]:
                 case "kept":
                     note(conn, project_id, "kept", design, json.dumps(about["more"]))
-                case "built":  # what was kept stays noted, because Undo has the other app keep it again
+                case "built":
+                    note(conn, project_id, "kept", design, None)
                     note(conn, project_id, "built", design, about["more"] if isinstance(about["more"], str) else "")
                 case "undone":
                     note(conn, project_id, "built", design, None)
@@ -664,7 +666,7 @@ def answers(library):
         return [{"name": item["name"], **({"hardware": found} if (found := fields(item)) else {}), **({"note": f"{item['od']:g} mm wide, hole {item['hole']:g} mm"} if item["kind"] == "insert" else {})} for item in workshop.saved_hardware()][:300]
 
     def sent(about):
-        _write(sent=about["url"] or "")
+        _write(sent=about["url"] or "", brought=[item["name"] for item in workshop.saved_hardware()])
 
     return {"on_hand_parts": parts, "on_hand_change": change, "on_hand_did": did, "on_hand_here": here, "on_hand_own": own, "on_hand_sent": sent}
 
