@@ -44,13 +44,35 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      # Usually takes seconds, 21 at most. When GitHub's server goes silent or slow, git may wait for hours, so it gets three tries of a minute.
+      - &checkout
+        id: checkout
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout2
+        id: checkout2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout3
+        if: steps.checkout2.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
 
-      - uses: astral-sh/setup-uv@v5
-        with:
+      - id: uv
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &uv
           enable-cache: true
+      - if: steps.uv.outcome == 'failure'
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 3
+        with: *uv
 
-      - run: uv sync --locked --all-extras --dev
+      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
         working-directory: engine
 
       - name: Test what changed
@@ -85,23 +107,39 @@ jobs:
       matrix:
         part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     steps: &suite
-      - uses: actions/checkout@v4
+      - *checkout
+      - *checkout2
+      - *checkout3
 
-      - uses: astral-sh/setup-uv@v5
-        with:
+      - id: uv
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &uv2
           enable-cache: true
+      - if: steps.uv.outcome == 'failure'
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 3
+        with: *uv2
 
-      - run: uv sync --locked --all-extras --dev
+      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
         working-directory: engine
 
       # The `/` route test wants the real page, not the "not built" branch of it, and shares.py gives it to the first part.
-      - uses: actions/setup-node@v4
+      - id: node
         if: matrix.part == 0 && runner.os == 'Linux'
-        with:
+        uses: actions/setup-node@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &node
           node-version: 22
           cache: npm
+      - if: steps.node.outcome == 'failure'
+        uses: actions/setup-node@v4
+        timeout-minutes: 3
+        with: *node
 
-      - run: npm ci
+      - run: python3 .github/scripts/again.py 90 npm ci
         if: matrix.part == 0 && runner.os == 'Linux'
 
       - run: npm run build --workspace packages/workbench
@@ -122,6 +160,7 @@ jobs:
 
       # For .github/scripts/test_times.py.
       - uses: actions/upload-artifact@v4
+        timeout-minutes: 3
         if: always()
         with:
           name: times-${{ runner.os == 'Windows' && 'win32' || 'linux' }}-${{ matrix.part }}
@@ -164,13 +203,22 @@ jobs:
           - os: macos-15-intel
             tests: tests/test_sandbox.py
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
+      - *checkout2
+      - *checkout3
 
-      - uses: astral-sh/setup-uv@v5
-        with:
+      - id: uv
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &uv3
           enable-cache: true
+      - if: steps.uv.outcome == 'failure'
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 3
+        with: *uv3
 
-      - run: uv sync --locked --all-extras --dev
+      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
         working-directory: engine
 
       - run: uv run pytest -q -n auto --durations=10 ${{ matrix.tests }}

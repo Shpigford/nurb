@@ -64,13 +64,37 @@ jobs:
       VERSION: 11.0.1
       COMMIT: 228e03512682270807d8d6384144f4b55b30454d
     steps:
-      - uses: actions/checkout@v4
+      # Usually takes seconds, 21 at most. When GitHub's server goes silent or slow, git may wait for hours, so it gets three tries of a minute.
+      - &checkout
+        id: checkout
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout2
+        id: checkout2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout3
+        if: steps.checkout2.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
 
-      - uses: astral-sh/setup-uv@v5
-        with:
+      - id: uv
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &uv
           enable-cache: true
+      - if: steps.uv.outcome == 'failure'
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 3
+        with: *uv
 
       - uses: actions/cache@v4
+        timeout-minutes: 3
+        continue-on-error: true  # without it everything is compiled, which only takes longer
         id: interpreter
         with:
           path: circuitpython-bin
@@ -93,7 +117,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/circuitpython-bin"
           cp ports/unix/build-coverage/micropython "$GITHUB_WORKSPACE/circuitpython-bin/"
 
-      - run: uv sync --locked --all-extras --dev
+      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
         working-directory: engine
 
       - run: uv run pytest -q -n 2 --dist loadscope tests/test_plants_in_circuitpython.py tests/test_ready_parts.py tests/test_ready_online.py tests/test_board_serial.py tests/test_board_drivers.py
@@ -108,15 +132,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps: &arduino
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
+      - *checkout
+      - *checkout2
+      - *checkout3
+      - id: uv
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &uv2
           enable-cache: true
-      - run: uv sync --locked --all-extras --dev
+      - if: steps.uv.outcome == 'failure'
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 3
+        with: *uv2
+      - run: python3 ../.github/scripts/again.py 90 uv sync --locked --all-extras --dev
         working-directory: engine
-      - uses: actions/setup-node@v4
-        with:
+      - id: node
+        uses: actions/setup-node@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &node
           node-version: 24.19.0 # the app's
+      - if: steps.node.outcome == 'failure'
+        uses: actions/setup-node@v4
+        timeout-minutes: 3
+        with: *node
       - run: uv run pytest -q tests/test_board_arduino.py tests/test_week_uno.py
         working-directory: engine
         env:

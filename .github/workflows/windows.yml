@@ -12,6 +12,7 @@ on:
       - "site/can-do.json"
       - ".github/workflows/windows.yml"
       - ".github/scripts/plan.sh"
+      - ".github/scripts/again.py"
   pull_request:
     types: [opened, reopened, synchronize, labeled, closed]
     paths:
@@ -22,6 +23,7 @@ on:
       - "site/can-do.json"
       - ".github/workflows/windows.yml"
       - ".github/scripts/plan.sh"
+      - ".github/scripts/again.py"
   workflow_dispatch:
 
 permissions:
@@ -42,7 +44,7 @@ jobs:
   plan:
     if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
     runs-on: ubuntu-latest
-    timeout-minutes: 3  # it takes seconds, and everything waits for it
+    timeout-minutes: 5  # it takes seconds, and everything waits for it
     permissions:
       contents: read
       pull-requests: read
@@ -50,7 +52,22 @@ jobs:
       bundle: ${{ steps.plan.outputs.bundle }}
       native: ${{ steps.plan.outputs.native }}
     steps:
-      - uses: actions/checkout@v4
+      # Usually takes seconds, 21 at most. When GitHub's server goes silent or slow, git may wait for hours, so it gets three tries of a minute.
+      - &checkout
+        id: checkout
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout2
+        id: checkout2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - &checkout3
+        if: steps.checkout2.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
       - id: plan
         run: .github/scripts/plan.sh
         env:
@@ -71,7 +88,7 @@ jobs:
       group: windows-${{ github.event_name == 'pull_request' && github.run_id || needs.plan.outputs.bundle == 'true' && github.sha || 'main' }}-${{ matrix.part }}
       cancel-in-progress: false
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 45
     env:
       NURB_BUILD_TARGET: x86_64-pc-windows-msvc
       NURB_REQUIRE_FONTS: "1"
@@ -87,22 +104,47 @@ jobs:
       AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
       AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - *checkout
+      - *checkout2
+      - *checkout3
+      - id: node
         if: matrix.part == 'ui' || matrix.part == 'all'
-        with:
+        uses: actions/setup-node@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &node
           node-version: "24"
           cache: npm
-      - uses: astral-sh/setup-uv@v5
+      - if: steps.node.outcome == 'failure'
+        uses: actions/setup-node@v4
+        timeout-minutes: 3
+        with: *node
+      - id: uv
         if: matrix.part != 'ui'
-        with:
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &uv
           version: "0.12.1"
           enable-cache: true
-      - uses: dtolnay/rust-toolchain@stable
+      - if: steps.uv.outcome == 'failure'
+        uses: astral-sh/setup-uv@v5
+        timeout-minutes: 3
+        with: *uv
+      - id: rust
         if: matrix.part != 'ui'
-        with:
+        uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &rust
           targets: x86_64-pc-windows-msvc
+      - if: steps.rust.outcome == 'failure'
+        uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 3
+        with: *rust
       - uses: Swatinem/rust-cache@v2
+        timeout-minutes: 3
+        continue-on-error: true  # without it everything is compiled, which only takes longer
         if: matrix.part != 'ui'
         with:
           workspaces: desktop/src-tauri
@@ -113,7 +155,7 @@ jobs:
       - run: echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
         if: matrix.part == 'core' || matrix.part == 'runtime'
         shell: bash
-      - run: npm ci
+      - run: python3 .github/scripts/again.py 90 npm ci
         if: matrix.part == 'ui' || matrix.part == 'all'
       - run: npm run build --workspace packages/ui
         if: matrix.part == 'ui' || matrix.part == 'all'
@@ -132,10 +174,10 @@ jobs:
       - name: Install the locked Windows Python environment
         if: matrix.part == 'core' || matrix.part == 'all'
         working-directory: engine
-        run: uv sync --locked --dev --python 3.13
+        run: python3 ../.github/scripts/again.py 90 uv sync --locked --dev --python 3.13
       - name: Stage the locked engine and verified uv sidecar
         if: matrix.part != 'ui'
-        run: npm run stage --workspace desktop
+        run: python3 .github/scripts/again.py 120 npm run stage --workspace desktop
       - name: Test the native Rust desktop core
         if: matrix.part == 'core' || matrix.part == 'all'
         working-directory: desktop/src-tauri
@@ -152,7 +194,7 @@ jobs:
         if: needs.plan.outputs.bundle == 'true' && env.AZURE_CLIENT_ID != ''
         shell: pwsh
         run: |
-          cargo install artifact-signing-cli --locked
+          python3 .github/scripts/again.py 300 cargo install artifact-signing-cli --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $command = "artifact-signing-cli -e $env:AZURE_SIGNING_ENDPOINT -a $env:AZURE_SIGNING_ACCOUNT -c $env:AZURE_SIGNING_PROFILE -d nurb %1"
           @{ bundle = @{ windows = @{ signCommand = $command } } } | ConvertTo-Json -Depth 4 | Set-Content "$env:RUNNER_TEMP\signing.json"
@@ -183,6 +225,7 @@ jobs:
       # Nothing to sign is the usual case: the pinned release already signed the same files.
       - name: Sign unsigned CAD binaries
         if: needs.plan.outputs.bundle == 'true' && env.NURB_SIGNING != '' && env.NURB_FILES_TO_SIGN != '0'
+        timeout-minutes: 15  # may have to sign hundreds of files
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
         with:
           azure-tenant-id: ${{ env.AZURE_TENANT_ID }}
@@ -213,13 +256,22 @@ jobs:
           # nurb starts other programs through nurb.exe, and that is only built for a test outside the library, like windows_process.
           cargo test --locked --target x86_64-pc-windows-msvc --lib --test windows_process provision::windows_runtime::tests::install_staged_runtime -- --ignored --exact
       - name: Upload Windows CAD runtime
+        id: upload_runtime
         if: needs.plan.outputs.bundle == 'true'
         uses: actions/upload-artifact@v4
-        with:
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &upload_runtime
           name: nurb-windows-runtime
           path: ${{ runner.temp }}/cad/nurb-windows-x64-runtime.zip
           compression-level: 0
           if-no-files-found: error
+          overwrite: true
+      - name: Upload Windows CAD runtime, second try
+        if: steps.upload_runtime.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        timeout-minutes: 3
+        with: *upload_runtime
       - name: Build Windows installer
         if: needs.plan.outputs.bundle == 'true'
         working-directory: desktop
@@ -239,9 +291,18 @@ jobs:
           if ($signature.Status -ne "Valid") { throw "$($installer.Name) is not signed: $($signature.StatusMessage)" }
           "Signed by $($signature.SignerCertificate.Subject)"
       - name: Upload Windows installer
+        id: upload
         if: needs.plan.outputs.bundle == 'true'
         uses: actions/upload-artifact@v4
-        with:
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &upload
           name: nurb-windows-x64
           path: desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
           if-no-files-found: error
+          overwrite: true
+      - name: Upload Windows installer, second try
+        if: steps.upload.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        timeout-minutes: 3
+        with: *upload
