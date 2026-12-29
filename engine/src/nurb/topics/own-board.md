@@ -7,6 +7,8 @@ The Pico sits in two rows of sockets on it, each thing goes in at a place with i
 
 **It takes soldering,** 40 joints for the Pico and one for each pin or wire: say so, and never ask whether they have an iron. **Only when they ask for it,** "without the loose wires", or make several. nurb tells you when to offer it. For one thing that stands on a shelf soldered wires are fine.
 
+**For somebody who wants no wires to fiddle with, also with a screen, a sensor and a light, this is the answer.** Say it as it is: the Pico plugs in, and each part has two to four short wires that are soldered into holes with their names beside them, so there is nothing to look up and nothing hangs loose. A part can't sit right on the board yet. Say that in the same answer, before they buy anything, and go on with the board: don't offer to leave it out, and never put an expansion board from a shop in its place, whose fit nobody checked.
+
 **Everything that is wired to the Pico goes on the board,** because its pins sit in there and no loose wire gets to them:
 
 - **Three things plug onto pins:** `known("soil")`, `known("servo")`, and `known("driver_cable")` for a pump, a fan or a motor behind its driver. nurb has checked the order of their pins with two sources.

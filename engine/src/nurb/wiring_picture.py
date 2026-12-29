@@ -1122,7 +1122,7 @@ def _stacking(c, map_, scene, over, under):
             for item in place.face.items:
                 scene._item(c, view, place, item)
         a.base = rest + lift
-        for pin in pins:
+        for pin in pins if map_.fits(step) else ():
             (u, v), (x, y) = a.pin(pin[over]), b.pin(pin[under])
             c.line(poly([view.at(x, y, b.base + b.face.thick + 4), view.at(u, v, a.base)], False), scene.look["ink"], 1.4, 0.7, dash=(5, 4))
         for item in a.face.items:
