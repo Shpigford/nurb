@@ -5663,9 +5663,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def detail(conn):
             payload = _project(conn, project_id, part)
             # The GLB may already be in the webview's cache. The project read
-            # still happens, and gives the kernel a head start on the first edit.
-            if payload and any(entry["params"] for entry in payload["parts"]):
-                engine_run.warm()
+            # still happens, and gives the kernel a head start on the first edit,
+            # or on the first build of a part somebody is about to describe.
+            if payload:
+                engine_run.warm(project_id)
             return payload
 
         payload = await query(detail)

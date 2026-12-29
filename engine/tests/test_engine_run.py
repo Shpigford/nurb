@@ -249,6 +249,27 @@ def test_going_back_to_a_project_keeps_its_worker_warm(conn, monkeypatch, tmp_pa
     engine_run._stop_all()
 
 
+def test_opening_a_second_project_has_a_worker_ready_for_it(conn, monkeypatch, tmp_path):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(engine_run.crew, "memory", lambda: (64, 32))
+    engine_run._stop_all()
+    a, b = _sized(conn, "A"), _sized(conn, "B")
+    of = lambda part: conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0]  # noqa: E731
+    pa = _change(conn, a, 11)
+    engine_run.warm(of(a))
+    assert engine_run._WORKER.process.pid == pa  # its own is there already
+    engine_run.warm(of(b))
+    ready = engine_run._WORKER.process.pid
+    engine_run.warm(of(b))
+    assert ready != pa and _change(conn, b, 12) == ready
+    assert _change(conn, a, 13) == pa  # and the first project kept its own
+    # Without the memory for another, nothing is got ready.
+    monkeypatch.setattr(engine_run.crew, "memory", lambda: (8, 1))
+    engine_run.warm(of(_sized(conn, "C")))
+    assert engine_run._WORKER.process.pid == pa
+    engine_run._stop_all()
+
+
 def test_only_a_few_workers_stay_warm_and_the_oldest_stops(conn, monkeypatch, tmp_path):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     engine_run._stop_all()
