@@ -62,6 +62,7 @@ LABELS = {
     # Covers both states of the rule: letters too small, and raised letters on the bed face.
     "text": "lettering",
     "words_turned": "words turned",
+    "hardware_shown": "no step for it",
     "object": "cuts into it",
     "opening": "pocket fit",
     "in_place": "pieces fuse",
@@ -243,7 +244,7 @@ def rule(name):
 
 
 # The rules that read the part with its text on; every other rule reads `judged`.
-WHOLE = ("solids", "mesh", "text", "build_volume", "object", "sealed_cavity")
+WHOLE = ("solids", "mesh", "text", "build_volume", "object", "hardware_shown", "sealed_cavity")
 
 
 # What holds for a piece that is not printed.
@@ -314,6 +315,11 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
             from .holes import screw_findings
 
             found = [*found, *screw_findings(placed_hardware(shape))]
+        if not only or "hardware_shown" in only:
+            from .holes import shown_findings
+
+            placed = [one for one in (*(h.solid for h in scene.hinges), *scene.statics) if getattr(making.of(one), "how", None) != "bought"]
+            found.extend(shown_findings(placed, scene.obstacles, (ctx or Context()).accepted.get("hardware_shown", 0)))
         found.extend(_pieces_print(scene, only))
         if not only or "text" in only:
             found.extend(_small_letters(scene))
@@ -868,6 +874,14 @@ def object_(shape, ctx):
     from .objects import interference
 
     return interference(shape, shown)
+
+
+@rule("hardware_shown")
+def hardware_shown(shape, ctx):
+    """A bolt that holds the part together, drawn beside it like the phone on a stand: no step puts it in."""
+    from .holes import shown_findings
+
+    return shown_findings([shape], getattr(shape, "_nurb_shown", None) or [], ctx.accepted.get("hardware_shown", 0))
 
 
 @rule("text")

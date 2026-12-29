@@ -1052,7 +1052,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     hung = [item for item in bought.values() if item["fastens"] and (making.WALL_SCREW.search(item["name"]) or any(_reaches(item, blocks[i]["meshes"]) for i in wall))]
     if len(hung) == sum(item["fastens"] for item in bought.values()) and len(leaves) < 2:
         hung = []
-    hung += [item for item in into if any(_reaches(item, blocks[i]["meshes"]) for i in wall)]
+    # One part that bolts go through first gets them on the table, and then the wall.
+    first = len(leaves) == 1 and len(hung) < len(bought)
+    hung += [item for item in into if first or any(_reaches(item, blocks[i]["meshes"]) for i in wall)]
     inside, joins, last = {}, [item for item in bought.values() if not any(item is one for one in hung)], []
     boards = {place: [i for i in items if i["kind"] == "board" and i["piece"] == place] for place in leaves}
     for item in items:
@@ -1165,7 +1167,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             standing = standing + _of(mine)
     if hung:
         on = [i for i in wall if any(_reaches(item, onto[i]["meshes"]) for item in hung)]
-        where = f"{'under' if hung[0]['way'][2] > 0.7 else 'against'} the {_inside_a_sentence(onto[on[0]]['label'])}" if on else "in its place"
+        where = f"{'under' if hung[0]['way'][2] > 0.7 else 'against'} the {_inside_a_sentence(onto[on[0]]['label'])}" if on else "against the wall" if any(one is item for one in into for item in hung) else "in its place"
         behind = [m for i in on for m in onto[i]["meshes"]]
         # Seen from the side the thing is on, and from below for one that hangs under something.
         ways = [item["way"] for item in hung]
