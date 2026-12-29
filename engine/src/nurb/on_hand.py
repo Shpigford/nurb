@@ -647,8 +647,7 @@ def answers(library):
             match about["did"]:
                 case "kept":
                     note(conn, project_id, "kept", design, json.dumps(about["more"]))
-                case "built":
-                    note(conn, project_id, "kept", design, None)
+                case "built":  # what was kept stays noted, because Undo has the other app keep it again
                     note(conn, project_id, "built", design, about["more"] if isinstance(about["more"], str) else "")
                 case "undone":
                     note(conn, project_id, "built", design, None)
