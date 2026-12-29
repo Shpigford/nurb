@@ -93,7 +93,7 @@ class NurbModel(private val context: Context) {
     /** What somebody is building, step by step. */
     val bench = Bench(context, { op, args -> client.request(op, args) }, { client.blob(it) }) { emit() }
     /** This phone has a network. */
-    var online = true
+    var online = context.getSystemService(ConnectivityManager::class.java).activeNetwork != null
         private set
 
     val client: CompanionClient = CompanionClient(context, object : CompanionClient.Listener {

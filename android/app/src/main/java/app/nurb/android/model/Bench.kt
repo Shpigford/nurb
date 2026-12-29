@@ -23,6 +23,11 @@ class Bench(context: Context, private val request: (String, JSONObject) -> Compl
               /** When this phone went there, while the computer doesn't know yet. */
               var untold: Long? = null) {
         val index get() = steps?.index(place) ?: 0
+        fun json(): JSONObject = json("part" to part, "steps" to steps?.raw, "whole" to whole, "shape" to shape, "place" to place?.json(), "untold" to untold)
+        companion object {
+            fun read(value: JSONObject) = Job(value.getString("part"), value.optJSONObject("steps")?.let(::BuildSteps), value.optBoolean("whole"), value.stringOrNull("shape"),
+                StepPlace.read(value.optJSONObject("place")), if (value.isNull("untold")) null else value.getLong("untold"))
+        }
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -47,13 +52,11 @@ class Bench(context: Context, private val request: (String, JSONObject) -> Compl
     // ---- on this phone
 
     private fun load(): List<Job> = runCatching {
-        JSONArray(list.openRead().bufferedReader().use { it.readText() }).objects().map {
-            Job(it.getString("part"), it.optJSONObject("steps")?.let(::BuildSteps), it.optBoolean("whole"), it.stringOrNull("shape"), StepPlace.read(it.optJSONObject("place")), if (it.has("untold")) it.getLong("untold") else null)
-        }
+        JSONArray(list.openRead().bufferedReader().use { it.readText() }).objects().map(Job::read)
     }.getOrDefault(emptyList())
 
     private fun keep() {
-        val said = JSONArray(jobs.map { json("part" to it.part, "steps" to it.steps?.raw, "whole" to it.whole, "shape" to it.shape, "place" to it.place?.json(), "untold" to it.untold) }).toString()
+        val said = JSONArray(jobs.map { it.json() }).toString()
         io.execute { runCatching {
             folder.mkdirs()
             val out = list.startWrite()

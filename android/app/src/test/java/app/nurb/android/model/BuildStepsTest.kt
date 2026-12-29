@@ -28,4 +28,12 @@ class BuildStepsTest {
         val place = steps.place(2).copy(moved = 12)
         assertEquals(place, StepPlace.read(place.json()))
     }
+
+    @Test fun `what somebody is building is still there after a restart`() {
+        for (untold in listOf(null, 99L)) {
+            val job = Bench.Job("p", steps, whole = true, place = steps.place(1), untold = untold)
+            val again = Bench.Job.read(JSONObject(job.json().toString()))
+            assertEquals(listOf("p", true, null, steps.place(1), untold, 1), listOf(again.part, again.whole, again.shape, again.place, again.untold, again.index))
+        }
+    }
 }
