@@ -5,7 +5,8 @@
     "check:fast": "sh scripts/check.sh fast",
     "check": "sh scripts/check.sh full",
     "dev": "sh scripts/serve.sh",
-    "stop": "python3 scripts/stop.py"
+    "stop": "python3 scripts/stop.py",
+    "land": "python3 -u scripts/land.py"
   },
   "workspaces": [
     "desktop",
