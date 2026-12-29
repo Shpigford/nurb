@@ -77,6 +77,8 @@ export interface MadeRow {
   thick?: number
   /** What to write on a panel, the same in Make, Assemble and the printed cut list. */
   letter?: string
+  /** They said that they have it already. */
+  have?: boolean
   /** A circuit board of their own: ordered from a file, and in no shop. */
   board?: boolean
   /** How many pins each row has that is snapped off this strip of 40, for one of the design. */

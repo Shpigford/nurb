@@ -1,3 +1,4 @@
+import clsx from "clsx"
 import { useRef, useState, type ReactNode, type Ref } from "react"
 import { Button, EmptyProject, Icon, StageBuilding, StageColumn, ViewerIsland, type HardwareItem, HardwareList, type Params } from "@nurb/ui"
 import { absolute, type MadeRow, type Making, type Part } from "./api"
@@ -19,7 +20,7 @@ function Rows({ rows, count }: { rows: MadeRow[]; count: number }) {
           <span className="text-label min-w-0 flex-1 truncate font-normal text-ink-soft" title={row.name}>
             {row.name}{row.size && row.count * count > 1 ? <span className="text-ink"> ×{row.count * count}</span> : null}
           </span>
-          <span className="text-label shrink-0 text-ink tabular-nums">{row.size ? `${row.size.join(" × ")} mm` : row.count ? `×${row.count * count}` : null}</span>
+          <span className={clsx("text-label shrink-0 tabular-nums", row.have ? "font-normal text-muted" : "text-ink")}>{row.have ? "You have this" : row.size ? `${row.size.join(" × ")} mm` : row.count ? `×${row.count * count}` : null}</span>
         </li>
       ))}
     </ul>
