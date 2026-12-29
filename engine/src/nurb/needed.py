@@ -229,8 +229,14 @@ def _lengths(text):
     return {float(a or c) * {"cm": 10, "m": 1000}.get((unit or "").lower(), 1) for a, unit, c in LONG.findall(text)}
 
 
+# What people call it, and what a shop does: {how nurb draws both}.
+SOCKET_ROW, PIN_STRIP = (re.compile(words, re.I) for words in (r"\brows? of 20 sockets\b|\bfemale header\b", r"\bstrips? of 40 pins\b|\bpin header\b"))
+
+
 def _alike(one, name):
     """How surely this thing of the first list is the one the design calls `name`: 0 is not at all."""
+    if any(kind.search(one["name"]) and kind.search(name) for kind in (SOCKET_ROW, PIN_STRIP)):
+        return 1.0
     text, into = f"{one['name']} {one['note']}", _words(_plain(name))
     if one.get("known") not in (None, "cable"):  # the cable comes in lengths, each with a number of its own
         text += f" {electronics.known(one['known']).record['name']}"  # "Beeper" is what the design calls a buzzer
@@ -307,6 +313,11 @@ def lost(conn, part, stats, record):
         {"rule": "list_lost", "severity": "warn", "where": [], "plain": f"{one['name']} ({one['note']}): it was on the first list, and the design has no place for it."}
         for one in first or () if found and one["name"] in found.get("only_on_the_first_list", ()) and not any(_alike(one, name) for name in told)
     ]
+
+
+def not_needed(record, names):
+    """What the design left out on purpose, without anything that it does take: its words would have somebody leave it in the shop."""
+    return [one for one in record.get("left_out", ()) if not any(_alike({**one, "note": ""}, name) for name in names)]
 
 
 def _wrong_length(thing):
@@ -788,7 +799,7 @@ def _strip(c, dark):
 
 
 BY_NAME = [
-    (r"\brows? of 20 sockets\b|\bfemale header\b", ((0, 0, 52, 12.8), _sockets)), (r"\bstrips? of 40 pins\b|\bpin header\b", ((0, 0, 102.6, 12.5), _strip)), (r"\b(your|own) (circuit )?boards?\b|\bcircuit board(?=, \d|$)", ((0, 0, 61, 47), _own_board)),
+    (SOCKET_ROW.pattern, ((0, 0, 52, 12.8), _sockets)), (PIN_STRIP.pattern, ((0, 0, 102.6, 12.5), _strip)), (r"\b(your|own) (circuit )?boards?\b|\bcircuit board(?=, \d|$)", ((0, 0, 61, 47), _own_board)),
     *(ENDS := [(r"\bservo\b.*\bcable|\b5515\b", ((-4, 2, 81, 20), _servo_adapter)), (r"\b17261\b|\bcable\b.*\bfour (single )?sockets\b|" + SMALL_TO.format(r"sockets?\b|female"), ((2, 1, 69, 28), lambda c, dark: _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "socket"))), (r"\b17912\b|\bcable\b.*\bfour (single )?pins\b|" + SMALL_TO.format(r"(?:(?<!-)\bpins\b)|\bmale"), ((2, 1, 75, 28), _plug_to_pins))]),  # how these end is known
     (r"\bsoldering iron", ((-5, 3, 69, 21), _iron)), (r"\bwire stripper", ((0, 1, 59, 22), _stripper)), (r"\bwire cutter", ((0, 1, 48, 22), _cutter)), (r"\bheat.?shrink", ((1, 1, 50, 26), _shrink)), (r"^solder\b", ((1, 1, 53, 38), _solder)),
     *((rf"\bhook-?up wire\b.*\b{color}\b", ((3, 2, 65, 31), lambda c, dark, color=color: _hookup(c, dark, color))) for color in ("red", "black", "yellow", "green", "blue", "white", "orange", "purple", "brown", "gray")), (r"\bhook-?up wire", DRAWINGS["wires"]),
