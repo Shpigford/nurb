@@ -29,7 +29,7 @@ export default function DryAndWet({ desk, value, picture, onAsk }: { desk: Desk 
         {onAsk ? <Button size="md" icon="chat" disabled={dry === null || wet === null || dry === wet} title="Writes both numbers in the chat for you to send" onClick={() => onAsk(dryAndWet(dry!, wet!))}>Tell nurb both numbers</Button> : null}
       </div>
       <p className="min-h-[18px] shrink-0 text-center text-[13px] leading-[18px] text-pretty text-muted">
-        {dry !== null && dry === wet ? "Both numbers are the same. Is the sensor in the soil up to its white line?" : dry !== null && wet !== null ? "After nurb has changed the code, go one step back and put it on the board again." : ""}
+        {dry !== null && dry === wet ? "Both numbers are the same. Is the sensor in the soil up to its white line?" : dry !== null && wet !== null ? `${onAsk ? "" : `Tell nurb in the chat: “${dryAndWet(dry, wet)}” `}After nurb has changed the code, go one step back and put it on the board again.` : ""}
       </p>
     </div>
   )

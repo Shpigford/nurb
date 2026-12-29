@@ -358,7 +358,7 @@ def test_an_uno_is_soldered_too_and_only_a_pin_goes_into_its_sockets():
     assert circuit.jumpers(record) == {"Jumper wire, pin to pin": 4, circuit.SOLDER: 1, circuit.SHRINK: 1}  # the two red ones share one
     steps = Table(record).before({})
     assert [step["text"] for step in steps] == [
-        "Solder a metal pin to the black and blue wires of the soil sensor.", "Join the red wires of the soil sensor and the LED to one jumper wire.", "Get to know the holes: a pin goes in like this.",
+        "Solder a metal pin to the black and blue wires of the soil sensor.", "Look which leg of the red LED is which.", "Join the red wires of the soil sensor and the LED to one jumper wire.", "Get to know the holes: a pin goes in like this.",
         "Red wire of the soil sensor: into the hole marked 5V.", "Black wire of the soil sensor: into the hole marked GND.", "Blue wire of the soil sensor: into the hole marked A0.",
         "Solder a metal pin to the black wire of the LED.", "Black LED wire: into the hole marked GND.",
     ]
@@ -415,8 +415,9 @@ def test_an_led_shows_its_legs_and_its_resistor_on_every_board(board, plus, pins
     """Its step showed two plain wires. The wrong way round is the most common mistake with one, and it only stays dark."""
     kind = known(board) if board == "uno" else known(board, soldered=True)
     record = table({"board": kind, "lamp": lamp_of()}, [f"lamp.long leg > board.{plus}", "lamp.short leg > board.GND"])
-    steps = [step for step in Table(record).before({}) if any("LED" in label for *_, label in step["pictures"])]
-    assert len(steps) == 1 and steps[0]["more"].startswith("The long leg is plus, and the 330 ohm resistor goes on it. The short leg sits at the flat side of the rim.")
+    every = Table(record).before({})
+    steps = [step for step in every if step["text"] == "Solder the 330 ohm resistor to the long leg of the red LED."]
+    assert len(steps) == 1 and steps[0]["more"].startswith("The long leg is plus. The short one sits at the flat side of the rim.") and "red LED" in every[every.index(steps[0]) + 1]["text"]
     steps[0]["pictures"][0][0].pixels(400, 300)
     assert "330 ohm resistor for the red LED, orange, orange, brown and gold" in circuit.supplies(record)
     assert circuit.led({"devices": {"lamp": {**record["devices"]["lamp"], "name": "3 mm red LED with resistor and leads"}}}, "lamp") is None

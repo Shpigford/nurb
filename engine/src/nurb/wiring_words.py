@@ -812,6 +812,14 @@ def tried(record):
     return {"text": "Try it.", **clock, **({"on_paper": how, "try": tries or []} if record["programs"] else {"more": how})}
 
 
+def legs(name, resistor, solders):
+    """The step before the wires of an LED. The wrong way round is the most common mistake of all with one."""
+    more = "The long leg is plus. The short one sits at the flat side of the rim. The wrong way round it stays dark, so keep them apart."
+    if resistor and solders:
+        return {"text": f"Solder the {resistor} to the long leg of the {name}.", "more": f"{more} The resistor itself goes either way round. Its other end gets the wire in the next step."}
+    return {"text": f"Look which leg of the {name} is which.", "more": f"{more}{f' The {resistor} belongs to the long leg.' if resistor else ''}"}
+
+
 def feels(map_, called):
     """Every sensor and every soil is a little different, and nobody can say from afar at which number a plant is thirsty."""
     sensor, board = spoken(map_, called), spoken(map_, next(iter(map_.record["programs"])))

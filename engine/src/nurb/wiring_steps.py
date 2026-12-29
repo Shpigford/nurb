@@ -289,7 +289,7 @@ class Table:
         return []
 
     def _leds(self, steps):
-        """Each LED as it lies in the hand, in the first step with a wire of it, on whichever board: which leg is plus, and where its resistor sits."""
+        """A step for each LED before the first of its wires, on whichever board: which leg is plus, and where its resistor goes."""
         for called in self.record["devices"]:
             if not (one := circuit.led(self.record, called)):
                 continue
@@ -302,8 +302,10 @@ class Table:
                 continue
             ends = [(w.colors[0], wiring_words.printed(self.map, w.head if w.tail[0] == called else w.tail)) for _, w in legs]
             shines = next((word for word in ("red", "green", "yellow", "blue", "orange", "white") if re.search(rf"\b{word}\b", self.record["devices"][called]["name"], re.I)), "red")
-            step["pictures"] = [(Alone(lambda *size, kind=(shines, one[2]), ends=ends: solder_picture.led(kind, ends, *size)), None, f"The {circuit.short(self.record, called)}"), *step["pictures"]]
-            step["more"] = " ".join(filter(None, [f"The long leg is plus{f', and the {one[2]} goes on it' if one[2] else ''}. The short leg sits at the flat side of the rim. The wrong way round it stays dark.", step.get("more")]))
+            solders = any(circuit.soldered(self.record, self.record["joins"][n - 1]) for n, _ in legs)
+            steps.insert(steps.index(step), {
+                **wiring_words.legs(circuit.short(self.record, called), one[2], solders), "wires": [], "tools": [step_tools.IRON] * bool(one[2] and solders),
+                "pictures": [(Alone(lambda *size, kind=(shines, one[2]), ends=ends: solder_picture.led(kind, ends, *size)), None, "")]})
         return steps
 
     def _board(self):
