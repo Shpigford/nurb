@@ -234,6 +234,14 @@ async fn somebody_who_says_nothing_holds_up_no_sign_in() {
     assert!(done == Ok(true) && began.elapsed() < Duration::from_secs(2));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_in_trouble_is_heard_also_when_its_answer_is_a_page() {
+    let it = pretend(|first, _| (if first.contains("/match") { 429 } else { 503 }, json!("<html>Busy</html>")));
+    connected(&it, now() + 3600).await;
+    assert_eq!(it.parts.relay(&json!({ "method": "GET", "path": "/hardware" })).await, Some((503, json!({}))));
+    assert_eq!(it.parts.relay(&json!({ "method": "POST", "path": "/match", "json": {} })).await, Some((429, json!({ "retry_after": 7 }))));
+}
+
 /// The engine runs an agent's tools, a page's requests and code of other people's designs. Whatever it asks for, only the
 /// two calls that read leave this computer, and it never sees the key.
 #[tokio::test(flavor = "multi_thread")]

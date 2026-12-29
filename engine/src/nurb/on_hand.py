@@ -49,6 +49,7 @@ _failed = {}  # the same list -> why nobody answered last time
 _shown = {}  # (project, which of its lists) -> the parts of theirs that it takes, as it was last on a screen
 _era = 0  # another one with every connecting and disconnecting, so an answer that comes too late is thrown away
 _silent = 0.0  # until then nothing is asked
+_misses = 0  # how often in a row nobody answered
 _reading = None  # the thread that reads the hardware
 
 
@@ -99,14 +100,14 @@ def connected():
 
 def told(new):
     """The app says that it is connected, is no longer, or was refused. Whoever calls this has `forget` follow."""
-    global _era, _silent
+    global _era, _silent, _misses
     if new not in (ON, OFF, LOST):
         raise ValueError(f"no such state: {new!r}")
     if new == LOST and state() != ON:
         return  # they disconnected meanwhile
     with _lock:
         _era += 1
-        _silent = 0.0
+        _silent, _misses = 0.0, 0
         _kept.clear()
         _asked.clear()
         _failed.clear()
@@ -143,17 +144,29 @@ def _quiet():
     return f"nurb can't reach {NAME} right now, so this lists everything it takes."
 
 
+def _rest():
+    """Nobody answered, or the server is in trouble. All lists and chats leave it alone for a minute, and longer each time, up to five."""
+    global _silent, _misses
+    _silent, _misses = time.monotonic() + min(60 * 2**_misses, 300), min(_misses + 1, 3)
+
+
 def _get(method, path, body=None):
-    global _silent
+    global _silent, _misses
     era = _era
     if ask is None or state() != ON or time.monotonic() < _silent:
         raise Nobody(f"{NAME} isn't connected any more, so this lists everything it takes." if state() == LOST else _quiet())
     try:
         status, answer = ask(method, path, body)
     except OSError:
+        if era == _era:
+            _rest()
         raise Nobody(_quiet()) from None
     if era != _era:
         raise Nobody(_quiet())
+    if status >= 500:
+        _rest()
+    else:
+        _misses = 0
     if status == 429:
         wait = answer.get("retry_after") if isinstance(answer, dict) else None
         _silent = time.monotonic() + (min(wait, 3600) if type(wait) is int and wait > 0 else 60)
@@ -324,17 +337,17 @@ def note(conn, project_id, what, name, value="1"):
     conn.commit()
 
 
-def shopping(project_id, rows, picks, ticks, which="", there=None):
+def shopping(project_id, rows, picks, ticks, which="", there=None, back=False):
     """{"rows": each with its group, how many to buy and what to say beside it, "quiet": why nobody answered, "again": seconds}
 
     `rows` are {"name", "count", ...} as the list has them, where a count of 0 is "some". It waits for the answer, so it never
-    holds the library."""
+    holds the library. `back` is for somebody who comes back to nurb's window, maybe from changing a count over there."""
     rows = rows[:MOST]
     needs = [{"key": f"r{n}", "name": row["name"][:200], "quantity": max(1, row["count"]), "part_id": None if picks.get(row["name"]) == GONE else picks.get(row["name"]), "hardware": fields(row), "shop_number": shop_number(row["name"])} for n, row in enumerate(rows) if not step_tools.IS.search(row["name"])]
     now_gone, lost = set(), {name for name, id in picks.items() if id == GONE}
     try:
         try:
-            found = _match(project_id, which, needs, there) if needs else []
+            found = _match(project_id, which, needs, there, back=back) if needs else []
         except Gone as gone:  # those go by their names
             now_gone = {rows[int(need["key"][1:])]["name"] for need in needs if need["part_id"] and (need["part_id"] in gone.ids or not gone.ids)}
             lost |= now_gone
@@ -376,10 +389,15 @@ class Soon(Exception):
         self.seconds = seconds
 
 
-def _match(project_id, which, needs, there=None, now=False):
+def _match(project_id, which, needs, there=None, now=False, back=False):
     body = {"project": there or project_id, "needs": [{key: value for key, value in need.items() if value or key not in ("hardware", "shop_number")} for need in needs]}
     key = json.dumps(body, sort_keys=True)
     kept, last = _kept.get(key), _asked.get((project_id, which))
+    if not (kept and time.monotonic() - kept[0] < KEEP):
+        kept = None
+    good_for = AGAIN if back else KEEP
+    if kept and time.monotonic() - kept[0] < good_for:
+        return kept[1]
     since = time.monotonic() - last if last is not None else AGAIN
     if since < AGAIN and not now:
         if kept:
@@ -391,9 +409,9 @@ def _match(project_id, which, needs, there=None, now=False):
         _asked[project_id, which] = time.monotonic()
         _failed.pop((project_id, which), None)
     try:
-        return _remembered(key, 0, lambda: _results(_get("POST", "/match", body), len(needs)))
+        return _remembered(key, good_for, lambda: _results(_get("POST", "/match", body), len(needs)))
     except Nobody as why:
-        if kept and time.monotonic() - kept[0] < KEEP and connected():
+        if kept and connected():
             return kept[1]
         _failed[project_id, which] = str(why)
         raise
@@ -653,8 +671,10 @@ def answers(library):
                     note(conn, project_id, "built", design, about["more"] if isinstance(about["more"], str) else "")
                 case "undone":
                     note(conn, project_id, "built", design, None)
-            for list_ in [one for one in _asked if one[0] == project_id]:
-                _asked.pop(list_, None)  # the counts are other ones now
+            with _lock:  # the counts are other ones now
+                _kept.clear()
+                for list_ in [one for one in _asked if one[0] == project_id]:
+                    _asked.pop(list_, None)
         db.changed("workshop", "workshop", None)
 
     def here(about):

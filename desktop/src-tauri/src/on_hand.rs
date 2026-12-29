@@ -361,7 +361,13 @@ async fn answered(request: reqwest::RequestBuilder) -> Option<(u16, Value)> {
             return None;
         }
     }
-    let mut said = if bytes.is_empty() { json!({}) } else { serde_json::from_slice(&bytes).ok().filter(Value::is_object)? };
+    // A server in trouble answers with a page of its own, and that is an answer too.
+    let trouble = status == 429 || status >= 500;
+    let mut said = match serde_json::from_slice(&bytes).ok().filter(Value::is_object) {
+        Some(said) => said,
+        None if bytes.is_empty() || trouble => json!({}),
+        None => return None,
+    };
     if let (429, Some(wait)) = (status, wait) {
         said["retry_after"] = json!(wait);
     }
@@ -468,7 +474,7 @@ pub fn attach(line: &Line) {
     let Ok(parts) = parts() else { return };
     *line.parts.lock().unwrap() = Some(Arc::new(move |asks: &Value| {
         let said = tauri::async_runtime::block_on(parts.relay(asks));
-        if let (true, Some(after)) = (said.is_some(), AFTER.get()) {
+        if let (Some((200, _)), Some(after)) = (&said, AFTER.get()) {
             after();
         }
         said
