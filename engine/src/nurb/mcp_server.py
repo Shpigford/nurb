@@ -1149,6 +1149,7 @@ def _cnc(conn, run_id):
     except sheets.Refused as why:
         return {"refused": str(why).split("\n"), "note": "The person sees this in place of a file. Fix the design and build again." + none}
     machine, unit, tell = plan["machine"], plan["unit"], []
+    held = machine.get("origin")
     if machine["bit_guess"]:
         tell.append(f"the file is for a {machine['bit']} {unit} bit, which is a guess: they set theirs in Make")
     if machine["guess"]:
@@ -1158,14 +1159,16 @@ def _cnc(conn, run_id):
             tell.append(f"their {stock['material']} measures {stock['measured']} and the design is for {stock['said']} {unit}: set the design to theirs")
         elif not stock["measured"] and plan["joined"]:
             tell.append(f"nobody has measured their {stock['material']}: the design is for {stock['said']} {unit}, and joints only fit at the real thickness")
-        if stock["sheet_guess"]:
+        if stock["sheet_guess"] and not held:
             tell.append(f"a {stock['sheet']} sheet of {stock['material']} is a guess")
     tell += list(dict.fromkeys(note for sheet in plan["sheets"] for note in sheet["notes"]))
     return {
-        "files": len(plan["sheets"]), "sizes_in": unit, "bit": f"{machine['bit']} {unit}",
+        "files": len(plan["files"] if held else plan["sheets"]), "sizes_in": unit, "bit": f"{machine['bit']} {unit}",
         "pieces": [f"{p['letter']} {p['name']} x{p['count']}: {p['size']}" for p in plan["pieces"]],
         "tell_the_person": tell,
-        "note": "nurb checked the files against the design by running the bit along them in code, and Make has them with what to set. Point there and don't repeat it. Their own CAM program makes the toolpaths. "
+        "note": ("nurb checked the files against the design by running the bit along them in code. There is one for each different piece, with the kind and the depth of every cut in it, and Send to Shaper Origin in Make saves them on a USB stick or for the person's Shaper account. "
+                 "Point there and don't repeat it. nurb can't send anything to the tool itself, so never say that it did. Your last message carries what is in tell_the_person. Give no speeds.") if held else
+                "nurb checked the files against the design by running the bit along them in code, and Make has them with what to set. Point there and don't repeat it. Their own CAM program makes the toolpaths. "
                 "Your last message carries what is in tell_the_person. Give no G-code, feeds, speeds or depth per pass, even when asked: their program and the bit's maker have them." + none,
     }
 
@@ -2762,8 +2765,13 @@ ASKED_TOOLS_NOTE = (
 NO_SOLDERING_NOTE = "They said in this project that they don't want to solder, asked for a breadboard, or only want to try it out. That counts for all of it: read_guide(topic=\"electronics-parts/no_solder\")."
 
 
+SHAPER_ORIGIN_NOTE = "Their Shaper Origin cuts flat wood right where it lies, with joints, pockets of any depth and no bed to fit on. It counts as their CNC router. Before you design for it: read_guide(topic=\"shaper-origin\")."
+
+
 def _can_use(have, looking=False, project=True, said=()):
     """The list, and what to do with it. An empty `printers` alone would read as having none."""
+    from . import cnc
+
     printer = owned.has_printer(have)
     if have["tools"]:
         note = TOOLS_NOTE
@@ -2779,6 +2787,7 @@ def _can_use(have, looking=False, project=True, said=()):
         "has_3d_printer": "not known" if printer is None else printer,
         **owned.for_agent(have),
         **({} if owned.solders(said) else {"soldering": NO_SOLDERING_NOTE}),
+        **({"shaper_origin": SHAPER_ORIGIN_NOTE} if (router := cnc.machine_of(have)) and router["origin"] else {}),
         "note": f"{PRINTER_NOTES[printer]} {note}",
     }
 

@@ -497,5 +497,6 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 ## Still to do after the announcement in 1.44.0
 - **The shop test:** somebody builds one plywood project from a cut list, and cuts one jointed box on a laser and one on a CNC router.
 - **Open a file in each program:** one jointed box in Glowforge, LightBurn and xTool Studio, one two-color design and one folded box in Design Space, and a 100 mm square, a pocket at half depth and one joint in Easel, Carbide Create and VCarve. What nurb knows about them is from their documents.
+- **Cut one file on a real Shaper Origin,** best a joint, a pocket with a part that stays in its middle and two depths: `ORIGIN.md` has what nurb takes from Shaper's pages, and nobody has tried it on the tool.
 - **Upload one steel plate** to SendCutSend and OSH Cut.
-- Somebody reads the makers' pages again now and then: `LIMITS.md`, `LASERS.md`, `CUTTERS.md` and `CNC.md`.
+- Somebody reads the makers' pages again now and then: `LIMITS.md`, `LASERS.md`, `CUTTERS.md`, `CNC.md` and `ORIGIN.md`.

@@ -26,6 +26,7 @@ export function drawingOf(name: string): string {
   const exact = Object.keys(DRAWN).find((tool) => tool.toLowerCase() === name.trim().toLowerCase());
   if (exact) return DRAWN[exact];
   if (CUTTER.test(name)) return "cricut";
+  if (/shaper\W*origin/i.test(name)) return "router";
   if (CNC.test(name)) return "cnc-machine";
   if (LASER.test(name)) return "laser-cutter";
   // As the engine reads them for Make, in sheets.saw_of.
