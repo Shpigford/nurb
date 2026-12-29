@@ -102,6 +102,7 @@ Run these from the repository root after setup. Conductor is optional.
 | `npm run dev` | Serve the built workbench with a scratch engine library. | POSIX shell, Node and uv |
 | `npm run stop` | Stop this checkout's dev servers and desktop debug app. | macOS and Python 3 |
 | `sh desktop/scripts/dev.sh` | Build and launch the Mac debug bundle in the foreground. | macOS and the desktop build prerequisites |
+| `sh desktop/scripts/dev.sh --page` | Build only the page and show it in the debug app that is running, without a Rust build. | A running `dev.sh` |
 
 Use Ctrl+C to stop a foreground process on other platforms. On native Windows use the [PowerShell build guide](desktop/WINDOWS.md), workspace commands such as `npm test -w desktop`, and `uv run pytest` from `engine/`.
 
