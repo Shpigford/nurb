@@ -158,7 +158,7 @@
       <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
       <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
       <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2Felectronics">Send the link to my computer</a></div>
-      <p class="price">You don’t need a soldering iron: the wires plug in. You do need a 3D printer for the case. It works with a free ChatGPT account.</p>
+      <p class="price">You solder the wires, and nurb shows you each joint. If you’d rather not, ask for a breadboard. You need a 3D printer for the case. It works with a free ChatGPT account.</p>
     </div>
     <div class="big"><span class="cast" style="--r:0.827"><img class="shade" src="pictures/shade/basil.webp" width="475" height="276" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-dark.webp"><img src="pictures/basil.webp" width="1430" height="1730" fetchpriority="high" alt="A basil in a sage green pot. Beside it a yellow box with a green lid and a smile, and a tube that brings water from a drinking glass"></picture></span></div>
   </section>
@@ -172,11 +172,11 @@
       <p class="lead">You get a list of every part, with pictures and about what they cost together. Then you order them yourself.</p>
       <div class="talk">
         <p>For example:</p>
-        <p class="me">I want my basil to water itself.</p>
-        <p><b>nurb</b>When the soil gets dry, a small pump brings water from a glass to the pot. The parts cost about $24 before shipping.</p>
+        <p class="me">I’d like a night light for the hallway that comes on when somebody walks past in the dark.</p>
+        <p><b>nurb</b>It glows warm when someone walks past, then fades out after 30 seconds. The parts cost about $36 before shipping, plus wire and solder.</p>
       </div>
     </div>
-    <div class="shot"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/basil-parts-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/basil-parts-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/basil-parts-dark.webp"><img src="shots/basil-parts.webp" width="1396" height="730" loading="lazy" alt="The things to have at hand in nurb, each with its picture: a Raspberry Pi Pico H, a motor driver, a soil sensor, a small pump, a cable for the driver, a USB charger with its cable and three jumper wires"></picture></div>
+    <div class="shot"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/light-parts-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/light-parts-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/light-parts-dark.webp"><img src="shots/light-parts.webp" width="1396" height="1020" loading="lazy" alt="The things to have at hand in nurb, each with its picture: a Raspberry Pi Pico without pins, a motion sensor, a light sensor, a stick with ten lights, screws, mounting strips, a USB charger, two small cables and wire in four colors"></picture></div>
   </section>
 
   <section class="chap face">
@@ -185,16 +185,16 @@
     <div class="three">
       <figure><div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/basil-sketch-dark.webp"><img src="shots/basil-sketch.webp" width="1240" height="960" loading="lazy" alt="A rough sketch in nurb: pot, glass and a box, with a label on it that says Smile"></picture></div><figcaption><span class="me">“Can the box have a face?”</span></figcaption></figure>
       <figure><div class="shot plain"><span class="cast" style="--r:1.199"><img class="shade" src="pictures/shade/basil-box.webp" width="475" height="240" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/basil-box-dark.webp"><img src="pictures/basil-box.webp" width="866" height="722" loading="lazy" alt="The finished box: yellow, a green lid, two eyes and a smile"></picture></span></div><figcaption>The finished case for the basil waterer, with a face.</figcaption></figure>
-      <figure><div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/basil-inside-dark.webp"><img src="shots/basil-inside.webp" width="1560" height="1230" loading="lazy" alt="The same box, see-through, with both boards and all wires in it. Labels say 35 mm in front of the Pico, for the sockets on its pins, and 0.3 mm on each side, room for the Pico to slide in"></picture></div><figcaption>You can look inside before you print, to see that everything fits.</figcaption></figure>
+      <figure><div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/light-inside-dark.webp"><img src="shots/light-inside.webp" width="1560" height="1202" loading="lazy" alt="A flat night light, see-through, with its four boards and all wires in it. Labels say how much room there is, like 13 mm in front of the Pico for its soldered wires"></picture></div><figcaption>You can look inside before you print, to see that everything fits. This one is a night light.</figcaption></figure>
     </div>
   </section>
 
   <section class="chap wires" id="wires">
     <i class="plug" aria-hidden="true"></i>
-    <div class="head"><h2>nurb shows you where every wire goes.</h2><p class="lead">You connect one wire at a time, and each one has its own picture. Then you plug the gadget into your computer, and nurb tests the sensors, so you know their wires are right.</p></div>
+    <div class="head"><h2>nurb shows you where every wire goes.</h2><p class="lead">You solder one part at a time, and each step has its own picture. It shows you what a good joint looks like, too.</p></div>
     <div class="two">
-      <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/basil-wire-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/basil-wire-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/basil-wire-dark.webp"><img src="shots/basil-wire.webp" width="1396" height="1476" loading="lazy" alt="Step 8 of 29 in nurb, for the basil waterer: the blue wire of the soil sensor goes onto the pin marked GP26, with a close-up of both ends"></picture></div>
-      <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/basil-feels-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/basil-feels-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/basil-feels-dark.webp"><img src="shots/basil-feels.webp" width="1396" height="1476" loading="lazy" alt="Step 10 of 29: the sensor hangs beside a glass of water. nurb says: It feels water. All three wires are right"></picture></div>
+      <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/light-wire-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/light-wire-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/light-wire-dark.webp"><img src="shots/light-wire.webp" width="1396" height="1476" loading="lazy" alt="Step 2 in nurb, for the night light: the red and the black wire go from the Pico to the motion sensor, with a close-up of both ends"></picture></div>
+      <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/light-solder-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/light-solder-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/light-solder-dark.webp"><img src="shots/light-solder.webp" width="1396" height="1476" loading="lazy" alt="Step 5: turn both boards over and solder the 4 wires. A close-up shows the iron on the ring and the wire, and beside it four good joints, each a small shiny hill"></picture></div>
     </div>
   </section>
 
@@ -204,7 +204,7 @@
       <p class="lead">The code runs on a small board inside your gadget. Plug the board into your computer, press one button, and nurb puts the code on it. If you want something changed later, just ask.</p>
       <p class="lead">nurb works with the Raspberry Pi Pico and the Adafruit CLUE, two small boards for beginners. The one you need is on your list. Already have another small board? Say what’s printed on it. nurb knows hundreds of them, and looks up the ones it doesn’t.</p>
     </div>
-    <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/basil-code-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/basil-code-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/basil-code-dark.webp"><img src="shots/basil-code.webp" width="1396" height="1476" loading="lazy" alt="Step 14 of 29: a Pico on a USB cable to a laptop. The Pico is here. There’s nothing to install. The button says Put it on the board"></picture></div>
+    <div class="shot panel"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="shots/light-code-phone-dark.webp"><source media="(max-width: 600px)" srcset="shots/light-code-phone.webp"><source media="(prefers-color-scheme: dark)" srcset="shots/light-code-dark.webp"><img src="shots/light-code.webp" width="1396" height="1476" loading="lazy" alt="Step 8: put the code on the board. A Pico beside a laptop, and a dashed line for the cable. Plug the Pico into this computer, nurb sees it by itself"></picture></div>
   </section>
 </div>
 
