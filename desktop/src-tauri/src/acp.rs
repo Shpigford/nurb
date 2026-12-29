@@ -104,6 +104,11 @@ pub(crate) const PROJECT_CHAT: &str = "//project";
 /// electronics starts with what it takes, in place of a sketch.
 pub(crate) const FIRST_WORD: &str = " When the part has no design yet, planning it takes minutes and the user looks at an empty stage meanwhile. If it is a baby's bed, something that hangs or lifts a person, holds up or stops a vehicle or lifts loads, or a firearm or a part of one, refuse in one sentence, suggest buying a tested one unless it is a firearm, and never sketch it. Otherwise first send one short sentence saying what you are about to make, and call sketch_part with your first rough idea of it, before you read the guide. A guess is fine. Before a bigger change to a part that has a design, call sketch_part with its part_name and only the shapes you are about to add or change. Something with a board, a motor, a sensor or lights in it starts another way when it is new. That is also every wish for a thing that notices, reminds, moves, lights up or does something by itself, like a plant that waters itself, so make it that from your first sentence on. Send that one short sentence, but no sketch and no question yet. Read read_guide(topic=\"electronics-start\"), call show_things_needed, and then answer. When they only show or name a board, a sensor or a motor they have, like \"Found this in a drawer\" with a photo, read read_guide(topic=\"electronics-new\") first: it says how to find out what it is and how nurb remembers it.";
 
+/// Codex only. Its first idea is what everybody would make. Asked to disagree with it, and to keep the job as good, it
+/// designed things people want to show around, in the same time and with as many pieces, in a blind trial on eight wishes.
+/// Claude is playful by itself, and with these words its designs got harder to build and worse at their job.
+const OWN_IDEA: &str = " When the wish for a new thing is open, with room for character and without sizes, a shape, a style or a photo that says how it should be, don't make the first idea that comes to you, because everybody would. Disagree with it, and answer with an idea of your own that makes the person grin and show the thing to a friend: its whole shape, or the way it is used, says something funny or fitting about what it is for. The usual thing with a face or a pattern on it isn't that. It has to do the job every day at least as well as the obvious one: hold as much, stand as firmly, be as easy to use, and take about as many pieces and as few things to buy. When it can't, find another idea, and never give up some of the job for it. Your first short sentence then says both, like \"Everybody makes a little house, so yours is an old TV, with the birds as the show.\" A spare part, a bracket, a repair, a plain box or holder with its size, and everything where they say how it should be, stays exactly what they asked for, without a word about this.";
+
 /// The page has no control for a word, a color or a count, so the chat has to be quick at them.
 pub(crate) const SMALL_CHANGE: &str = " When the user wants another word, font, color, count or kind of something, or something there or gone, and the design already has a value for it, change only that value: get_project with part_name, one edit_part_source on that default, and one sentence back. That needs no guide, no sketch and no other check, and leave out problems that were there before. The user sees no parameters, settings, options or switches, so never tell them of any and never send them to one. They change a size by clicking its number, and everything else by asking you.";
 
@@ -995,7 +1000,10 @@ pub(crate) async fn prompt(
     // answer that names a source file is the file system leaking into a product
     // that promises not to have one.
     let project_name = project_key(&project);
-    let context = acp_context(&project_name, capture.is_none(), updated.as_deref());
+    let mut context = acp_context(&project_name, capture.is_none(), updated.as_deref());
+    if kind == AgentKind::Codex {
+        context.push_str(OWN_IDEA);
+    }
     // User text first: the agent's session store titles a conversation from
     // its first user text, and that should be the user's words, not the
     // context block (seen live: the rail titled a chat "Context: nurb…").
