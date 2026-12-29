@@ -485,6 +485,23 @@ def test_every_call_has_the_number_the_kernel_gave_it():
         assert not {n for n, numbers in sandbox.CALLS.items() if numbers[column] is None and n in real}
 
 
+def test_a_worker_has_all_of_nurb_before_its_walls_go_up():
+    """The serve starts without the CAD kernel and a worker may not: a design would load it behind the walls, or before them by itself."""
+    code = """
+import sys
+from multiprocessing import Pipe
+from nurb import engine_run
+assert "build123d" not in sys.modules
+engine_run._move_in = lambda **room: print(*(name in sys.modules for name in ("nurb.vocabulary", "build123d", "nanocct")), flush=True)
+ours, its = Pipe()
+ours.send({"room": {}})
+ours.close()
+engine_run._worker_main(its)
+"""
+    ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert ran.stdout.split() == ["True"] * 3, ran.stderr
+
+
 @linux
 @walled
 def test_a_worker_has_one_thread_when_it_settles_in(shut):
