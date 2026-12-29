@@ -172,14 +172,28 @@ def composite(glb_bytes, tile=TILE, cut=None):
     canvas = np.full((cell_h * 2 + 1, tw * 2 + 1, 3), PAPER, dtype=np.uint8)
     canvas[cell_h, :] = SHADOW
     canvas[:, tw] = SHADOW
-    for i, name in enumerate(VIEWS):
-        view = VIEWS[name]
-        picture = _flatten(_frame(*_sliced(mesh, cut, view), ghost, tw, th, view))
+    _ready_for_threads(mesh, ghost)
+
+    def draw(view):
+        return _flatten(_frame(*_sliced(mesh, cut, view), ghost, tw, th, view))
+
+    # Side by side, as `turntable` does it: every build of an agent waits for this picture.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(VIEWS)) as pool:
+        pictures = list(pool.map(draw, VIEWS.values()))
+    for i, (name, picture) in enumerate(zip(VIEWS, pictures)):
         y = (i // 2) * (cell_h + 1)
         x = (i % 2) * (tw + 1)
         _text(canvas[y : y + strip, x : x + tw], name.upper(), 4, 2)
         canvas[y + strip : y + strip + th, x : x + tw] = picture
     return encode_png(canvas)
+
+
+def _ready_for_threads(mesh, ghost):
+    """What every view asks of these meshes, computed once here rather than raced for by each. Too big a one is coarsened for each view by itself."""
+    if _face_count(mesh, ghost) <= MAX_FACES:
+        for one in (mesh, ghost, *(clear for clear, _ in mesh.metadata.get("glass", ()))):
+            if one is not None:
+                one.face_normals, one.face_adjacency_edges, one.face_adjacency_angles
 
 
 def turntable(glb_bytes, frames=36, width=480, height=360, ground=PAPER):
@@ -204,8 +218,7 @@ def turntable(glb_bytes, frames=36, width=480, height=360, ground=PAPER):
         mesh, _ = _within_budget(mesh, None, VIEW, width * SUPERSAMPLE, height * SUPERSAMPLE, framed=bounds)
     start = np.arctan2(VIEW[1], VIEW[0])
     across, rise = np.linalg.norm(VIEW[:2]), VIEW[2]
-    # Computed once here rather than raced for by every frame.
-    mesh.face_normals, mesh.face_adjacency_edges, mesh.face_adjacency_angles
+    _ready_for_threads(mesh, None)
 
     def draw(i):
         a = start + 2 * np.pi * i / frames
