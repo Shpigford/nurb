@@ -1927,13 +1927,25 @@ export interface OnHandRow {
   ticked?: boolean
 }
 
+export interface OnHandSaid {
+  rows: OnHandRow[]
+  /** Why nobody answered. */
+  quiet?: string
+  /** There are parts of theirs on it, which the other app can hold for this design. */
+  keep?: boolean
+  /** It holds them: these, or what the list was before. */
+  kept?: "same" | "changed"
+  /** They were taken off, and that can be taken back. "done" is built without a way back in nurb. */
+  built?: "undo" | "done"
+}
+
 /** What of a list somebody has. `again` is in how many seconds to ask anew. */
-export function fetchOnHand(projectId: string, list: string, rows: object[], tick?: { name: string; on: boolean }): Promise<{ rows: OnHandRow[]; quiet?: string } | { again: number }> {
+export function fetchOnHand(projectId: string, list: string, rows: object[], tick?: { name: string; on: boolean }): Promise<OnHandSaid | { again: number }> {
   return post(`/api/projects/${encodeURIComponent(projectId)}/on_hand`, { list, rows, ...(tick && { tick }) })
 }
 
 /** The same for Settings, or null while nurb has no such thing. `parts` is how many are listed there. */
-export function fetchOnHandList(): Promise<(Omit<OnHand, "offer"> & { dismissed: boolean; parts?: number | null; quiet?: string }) | null> {
+export function fetchOnHandList(): Promise<(Omit<OnHand, "offer"> & { dismissed: boolean; parts?: number | null; /** How much of nurb's own list was never sent there. */ bring?: number; /** Where the list that was sent waits. */ waits?: string; quiet?: string }) | null> {
   return get("/api/on_hand")
 }
 

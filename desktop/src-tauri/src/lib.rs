@@ -35,6 +35,7 @@ mod export_settings;
 mod hardware;
 mod gemini;
 mod own_model;
+mod parts_off;
 #[cfg(debug_assertions)]
 mod page_folder;
 mod people;
@@ -748,6 +749,10 @@ pub fn run() {
             people::people_ask,
             on_hand::on_hand_connect,
             on_hand::on_hand_disconnect,
+            parts_off::on_hand_keep,
+            parts_off::on_hand_take_off,
+            parts_off::on_hand_undo,
+            parts_off::on_hand_bring,
             serve_info,
             serve_log,
             phone::open_in_slicer,
