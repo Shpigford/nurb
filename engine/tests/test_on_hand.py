@@ -92,6 +92,15 @@ def test_the_first_list_takes_what_the_agent_was_shown(conn, theirs):  # noqa: F
     assert call(conn, "show_things_needed", project_id=project, things=things)["shown"][0]["title"] == "You have these"
     assert on_hand.noted(conn, project, "pick") == {"Adafruit CLUE": "clue", "Soil sensor": "soil"}
     assert "nothing says that they have it" in call(conn, "show_things_needed", project_id=project, things=[{**things[0], "name": "Water pump", "known_from": "Water pump"}])
+    # It quotes the list it read, amount and all.
+    line = next(line for line in call(conn, "get_project", project_id=project)["hardware"] if "screws" in line)
+    quoted = f"{line.partition(': ')[0]}: M3 × 12 (36)"
+    assert "shown" in call(conn, "show_things_needed", project_id=project, things=[*things, {"name": "M3 × 12 mm screws", "note": "Close the box", "where": "have", "known_from": quoted}])
+
+
+def test_a_board_with_leds_is_no_computer():
+    assert all(on_hand.ANY_BOARD.search(one) for one in ("microcontroller board", "controller board", "board", "dev board"))
+    assert not any(on_hand.ANY_BOARD.search(one) for one in ("LED board", "motor driver board", "sensor board"))
 
 
 def test_the_shopping_list_says_what_to_buy_and_what_to_look_for(conn, theirs, monkeypatch):  # noqa: F811
