@@ -358,6 +358,11 @@ class _Case:
             from . import instructions
 
             seen = [m for i in (hold, *halves[hold]) for m in [*self.meshes(i), *(face for p in self.blocks[i]["leaves"] for face in self.table.faces.get(p, ()))]]
+            # Those to a thing on the other half too, with that thing where it comes to sit.
+            over = [it for it in self.table.lies if not it.leaves and inside & set(it.ends) and not inside.issuperset(it.ends)]
+            far = set().union(*(set(it.ends) - inside for it in over))
+            seen += [m for i, block in self.blocks.items() if i not in halves[hold] for p, leaf in block["leaves"].items() if self.table.devices.get(p) in far for m in leaf["meshes"]]
+            lies = [*lies, *over]
             lean = np.array([0, -0.3, 0]) if abs(way[2]) > 0.5 else UP * 0.25  # not quite straight, so that the box still looks like one
             steps.append({"ids": [], "ways": {}, "page": {"text": "Lay the wires as in the picture.", "more": "Whatever is too long goes in a loop beside the boards. No wire may lie on the rim.",
                           "pictures": [(instructions._scene([*seen, *(it.tube for it in lies)]), tuple(way + lean), "")]}, "out": any(it.leaves for it in lies)})

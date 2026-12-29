@@ -812,6 +812,22 @@ def tried(record):
     return {"text": "Try it.", **clock, **({"on_paper": how, "try": tries or []} if record["programs"] else {"more": how})}
 
 
+def legs(name, resistor, solders):
+    """The step before the wires of an LED. The wrong way round is the most common mistake of all with one."""
+    more = "The long leg is plus. The short one sits at the flat side of the rim. The wrong way round it stays dark, so keep them apart."
+    if resistor and solders:
+        return {"text": f"Solder the {resistor} to the long leg of the {name}.", "more": f"{more} The resistor itself goes either way round. Its other end gets the wire in the next step."}
+    return {"text": f"Look which leg of the {name} is which.", "more": f"{more}{f' The {resistor} belongs to the long leg.' if resistor else ''}"}
+
+
+def feels(map_, called):
+    """Every sensor and every soil is a little different, and nobody can say from afar at which number a plant is thirsty."""
+    sensor, board = spoken(map_, called), spoken(map_, next(iter(map_.record["programs"])))
+    return {"text": "Find out when your soil is dry.",
+            "more": f"Push the {sensor} into dry soil{', up to its white line,' if marked(map_.places[called].face) else ''} and wait until the number stays the same. Then do it again in wet soil. nurb sets the code to your two numbers.",
+            "on_paper": f"Plug the {board} into your computer and open this step in nurb. It shows the number, and you send both to nurb in the chat."}
+
+
 def early(map_):
     """The same while the box is still open: a loose wire is found and pushed in again without a screwdriver."""
     said = tried(map_.record)
