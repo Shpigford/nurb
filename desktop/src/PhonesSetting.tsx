@@ -123,13 +123,18 @@ function trouble(state: PhonesState): string | null {
 
 function GetTheApp() {
   return (
-    <button
-      type="button"
-      onClick={() => openUrl("https://nurb.app/ios").catch(() => {})}
-      className="self-start text-[13.5px] leading-[18px] text-ink underline decoration-line underline-offset-3 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-    >
-      Get nurb for iPhone and iPad
-    </button>
+    <div className="flex flex-col items-start gap-2">
+      {[["ios", "Get nurb for iPhone and iPad"], ["android", "Get nurb for Android"]].map(([page, words]) => (
+        <button
+          key={page}
+          type="button"
+          onClick={() => openUrl(`https://nurb.app/${page}`).catch(() => {})}
+          className="text-[13.5px] leading-[18px] text-ink underline decoration-line underline-offset-3 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          {words}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -196,7 +201,7 @@ function OwnDevices({ state }: { state: PhonesState }) {
       <div className="flex flex-col gap-1">
         <h2 className="font-display text-[17px] leading-6 text-ink">Phones and computers</h2>
         <p className="text-[13.5px] leading-[18px] text-pretty text-muted">
-          Make and see parts on an iPhone, an iPad or another computer, wherever you are. Keep this computer awake with nurb running for print alerts and remote access. While one is paired, closing or quitting nurb leaves it running in the system tray or menu bar. Quit it for good from there.
+          Make and see parts on an iPhone, an iPad, an Android phone or another computer, wherever you are. Keep this computer awake with nurb running for print alerts and remote access. While one is paired, closing or quitting nurb leaves it running in the system tray or menu bar. Quit it for good from there.
         </p>
       </div>
 

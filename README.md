@@ -93,6 +93,7 @@ nurb works with ChatGPT, Claude, Antigravity, Cursor and Grok, on the account yo
 | **[Windows](https://nurb.app/windows)** (beta) | 64-bit Windows 10 or 11 |
 | **[Linux](https://nurb.app/linux)** (beta) | 64-bit Ubuntu 22.04 or newer, or a system like it |
 | **[iPhone and iPad](https://nurb.app/ios)** | iOS 18, and nurb on a computer |
+| **[Android](https://nurb.app/android)** | Android 9, and nurb on a computer |
 
 ## Your parts, and the code behind them
 
