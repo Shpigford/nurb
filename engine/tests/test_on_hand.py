@@ -67,6 +67,10 @@ def test_there_is_always_one_list(conn, theirs):  # noqa: F811
     assert serve._project(conn, project)["hardware"] == [] and on_hand.summary()["parts"] == len(theirs.parts)
     # An O-ring's size decides about a groove, so it stays in nurb like an insert's.
     assert "O-ring" in str(call(conn, "save_hardware", project_id=project, kind="oring", size="AS568-030")["hardware"])
+    # More than ten things at once go in two questions.
+    theirs.asked.clear()
+    many = call(conn, "parts_on_hand", project_id=project, look_for=[*(f"thing {n}" for n in range(11)), "soil sensor"])["results"]
+    assert len(many) == 12 and many[-1]["parts"][0]["name"] == "Soil sensor, capacitive" and len(theirs.asked) == 2
     # What they say in the chat counts for this project, and nurb's own list stays put away.
     assert "counts_here" in call(conn, "save_hardware", project_id=project, kind="screw", size="M4", length=10)
     assert on_hand.noted(conn, project, "have") == {"M4 × 10 mm socket-head screw": "1"} and len(workshop.saved_hardware()) == 3
@@ -78,6 +82,16 @@ def test_there_is_always_one_list(conn, theirs):  # noqa: F811
     assert silent["hardware"] == [] and "hasn't answered" in silent["hardware_note"]
     told(conn, on_hand.OFF)
     assert len(serve._project(conn, project)["hardware"]) == 3 and not on_hand.noted(conn, project, "have")
+
+
+def test_the_first_list_takes_what_the_agent_was_shown(conn, theirs):  # noqa: F811
+    project = call(conn, "create_project", name="Basil")["id"]
+    refs = {one["name"]: one["part"] for found in call(conn, "parts_on_hand", project_id=project, look_for=["microcontroller board", "soil sensor"])["results"] for one in found["parts"]}
+    things = [{"name": "Adafruit CLUE", "note": "Runs the waterer", "where": "have", "known_from": "Adafruit CLUE"},
+              {"name": "Soil sensor", "note": "Feels when it is dry", "where": "have", "known_from": refs["Soil sensor, capacitive"]}]
+    assert call(conn, "show_things_needed", project_id=project, things=things)["shown"][0]["title"] == "You have these"
+    assert on_hand.noted(conn, project, "pick") == {"Adafruit CLUE": "clue", "Soil sensor": "soil"}
+    assert "nothing says that they have it" in call(conn, "show_things_needed", project_id=project, things=[{**things[0], "name": "Water pump", "known_from": "Water pump"}])
 
 
 def test_the_shopping_list_says_what_to_buy_and_what_to_look_for(conn, theirs, monkeypatch):  # noqa: F811

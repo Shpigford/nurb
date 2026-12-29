@@ -1561,7 +1561,7 @@ def parts_on_hand(conn, args, base_url):
             found = on_hand.look_for(project["id"], wanted)
     except on_hand.Nobody:
         raise Refused(on_hand.SILENT) from None
-    return _ok({"results": on_hand.told_agent(conn, project["id"], wanted, found), "about_these": on_hand.RULES})
+    return _ok({"results": on_hand.told_agent(conn, project["id"], wanted, found), "next": on_hand.PLAN})
 
 
 def _hardware(conn):

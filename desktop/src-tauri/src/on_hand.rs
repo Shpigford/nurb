@@ -409,7 +409,10 @@ async fn visited(mut stream: tokio::net::TcpStream, state: &str, issuer: &str) -
 }
 
 static PARTS: OnceLock<Arc<Parts>> = OnceLock::new();
-static APP: OnceLock<(AppHandle, PathBuf)> = OnceLock::new();
+static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+/// What follows each time the engine heard something from there. Handed over, because whoever starts an engine comes by
+/// `attach`, and a test of that on Windows can't load what belongs to a window.
+static AFTER: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
 /// What the other app is called.
 pub fn name() -> &'static str {
@@ -418,7 +421,7 @@ pub fn name() -> &'static str {
 
 /// Where the app keeps its own files.
 pub fn folder() -> PathBuf {
-    APP.get().map(|(_, dir)| dir.clone()).unwrap_or_default()
+    FOLDER.get().cloned().unwrap_or_default()
 }
 
 pub fn parts() -> Result<Arc<Parts>, String> {
@@ -432,7 +435,11 @@ pub fn begin(app: &AppHandle, dir: &Path) {
     let vault = Vault::File(dir.join("parts-key.json"));
     #[cfg(not(debug_assertions))]
     let vault = Vault::System("dev.nurb.desktop.parts");
-    let _ = APP.set((app.clone(), dir.to_path_buf()));
+    let _ = FOLDER.set(dir.to_path_buf());
+    let tidies = app.clone();
+    let _ = AFTER.set(Box::new(move || {
+        tauri::async_runtime::spawn(crate::parts_off::tidy(tidies.clone()));
+    }));
     let app = app.clone();
     let tell: Tell = Box::new(move |state| {
         let Ok(line) = app.state::<crate::supervisor::Supervisor>().private_line() else { return false };
@@ -450,8 +457,8 @@ pub fn attach(line: &Line) {
     let Ok(parts) = parts() else { return };
     *line.parts.lock().unwrap() = Some(Arc::new(move |asks: &Value| {
         let said = tauri::async_runtime::block_on(parts.relay(asks));
-        if let (true, Some((app, _))) = (said.is_some(), APP.get()) {
-            tauri::async_runtime::spawn(crate::parts_off::tidy(app.clone()));
+        if let (true, Some(after)) = (said.is_some(), AFTER.get()) {
+            after();
         }
         said
     }));
@@ -464,7 +471,15 @@ pub async fn on_hand_connect(app: AppHandle) -> Result<bool, String> {
     // Without the engine nobody could use it, so nobody signs in for nothing.
     app.state::<crate::supervisor::Supervisor>().private_line()?;
     use tauri_plugin_opener::OpenerExt;
-    parts.connect(|link| app.opener().open_url(link, None::<&str>).map_err(|error| error.to_string())).await
+    let open = |link: &str| {
+        // A test must not take the screen from the person who works on this computer.
+        if cfg!(debug_assertions) && std::env::var_os("NURB_TEST_HOOK_PORT").is_some() {
+            eprintln!("[on hand] sign in at {link}");
+            return Ok(());
+        }
+        app.opener().open_url(link, None::<&str>).map_err(|error| error.to_string())
+    };
+    parts.connect(open).await
 }
 
 #[tauri::command]
