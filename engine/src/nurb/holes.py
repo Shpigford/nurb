@@ -675,8 +675,9 @@ THERE = re.compile(r"\b(existing|already|old|in the (wall|stud))\b", re.I)
 
 def shown_findings(parts, shown, accepted=0):
     """Bolts, screws and pins that go through a piece but were drawn as scenery, with show_with() or obstacle(). Scenery has no
-    step and no place in the order, so somebody hangs the thing up with the bolts still in their hand."""
-    from .checks import WARN, Finding
+    step and no place in the order, so somebody hangs the thing up with the bolts still in their hand. As a warning it was
+    passed over in silence, so the design doesn't pass."""
+    from .checks import FAIL, Finding
 
     lost = [one for one in shown if FASTENS.search(label := getattr(one, "label", "") or "") and not THERE.search(label) and any(_goes_through(one, part) for part in parts)]
     if len(lost) <= accepted:
@@ -684,7 +685,7 @@ def shown_findings(parts, shown, accepted=0):
     names = list(dict.fromkeys(" ".join(one.label.split()) for one in lost))
     said = ", ".join(names)
     return [Finding(
-        "hardware_shown", WARN,
+        "hardware_shown", FAIL,
         f"{said}: {len(lost)} of them go through the part and hold it together, but they are drawn as scenery, so no step puts them in. Return them from an @assembly instead, with their washers and nuts, each where it "
         f'sits: [use("the_part"), *(made(at * bolt, "bought", "{names[0]}") for at in places)]. Take them out of show_with() and obstacle(). '
         "Only when the part just stores them, accept it on the card: [accepted] hardware_shown.",
