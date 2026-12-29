@@ -634,6 +634,7 @@ pub fn run() {
             // panics on the first connection unless the app has chosen.
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             phone::start_remote(app.handle(), &dir)?;
+            provision::start_engine_early(app.handle());
             app.manage(background::Background::default());
             phone::start(app.handle(), &dir);
             spacemouse::start(app.handle());
