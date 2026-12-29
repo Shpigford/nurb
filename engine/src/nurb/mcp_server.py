@@ -1485,8 +1485,15 @@ def set_printer(conn, args, base_url):
     project = _project(conn, args["project_id"])
     if "part_name" in args:
         return _set_part_material(conn, project, args)
+    from . import checks
+
     changes = {k: args[k] for k in ("profile", "machine_id", "material", "nozzle", "process", "filament") if k in args}
+    if isinstance(said := changes.get("profile"), str) and said:
+        changes["profile"] = said if said in checks.profiles() else workshop.printer_called(said) or said
     printer_toml = choose_printer(conn, project["id"], changes)
+    if changes.get("profile") and not workshop.workshop_printers():
+        workshop.take_over(changes["profile"])  # the first one they name is theirs, also in the next project
+        db.changed("workshop", "workshop", None)
     summary = _printer_summary(printer_toml)
     if "machine_id" in changes:
         changes["printer"] = summary.get("name") if changes.pop("machine_id") else None
@@ -2795,6 +2802,7 @@ def save_tools(conn, args, base_url):
     if project:
         _record(conn, project["id"], "save_tools", args.get("note"), f"your tools: {', '.join(said)}", {})
     db.changed("tools", "tools", None)
+    db.changed("workshop", "workshop", None)
     reply = _can_use(have, project=project is not None, said=db.said_in(conn, project["id"]) if project else ())
     if project and not have["tools"] and not have["asked"]:
         reply["note"] = f"Saved. {PRINTER_NOTES[owned.has_printer(have)]} {NO_TOOLS_YET_NOTE}"
