@@ -10,7 +10,7 @@ import WireList from "./WireList"
 
 vi.mock("motion/react", async (original) => ({ ...(await original<object>()) }))
 
-const step = (heading: string, text: string, more: Partial<AssemblyStep> = {}): AssemblyStep => ({ heading, text, uses: [], pictures: [{ url: `/s/${heading}.png`, label: "" }], hardware: [], ...more })
+const step = (heading: string, text: string, more: Partial<AssemblyStep> = {}): AssemblyStep => ({ id: more.wire ? `wire-${more.wire}` : text, heading, text, uses: [], pictures: [{ url: `/s/${heading}.png`, label: "" }], hardware: [], ...more })
 const wire = (n: number, heading: string, text: string) => step(heading, text, { wire: n, more: "Then tug gently.", says: "Under screw 1.", pictures: [{ url: `/s/${heading}.png`, label: "", fits: true }] })
 const PLAN: AssemblyPlan = {
   title: "Plant",
@@ -22,13 +22,19 @@ let plan: AssemblyPlan
 const asked: string[] = []
 let images: { src: string; onload: (() => void) | null; onerror: (() => void) | null }[]
 
+/** Answers with the steps, and keeps where somebody is in them. */
+const engine = async (url: string, init?: RequestInit) => {
+  if (url.endsWith("/place")) plan = { ...plan, place: { ...JSON.parse(String(init?.body)), moved: (plan.place?.moved ?? 0) + 1 } }
+  return new Response(JSON.stringify(plan))
+}
+
 beforeEach(() => {
   plan = PLAN
   asked.length = 0
   images = []
   const kept = new Map<string, string>()
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) })
-  vi.stubGlobal("fetch", async () => new Response(JSON.stringify(plan)))
+  vi.stubGlobal("fetch", engine)
   vi.stubGlobal("Image", class { onload = null; onerror = null; src = ""; constructor() { images.push(this) } })
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(716)
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(650)
@@ -141,7 +147,7 @@ it("stays at a wire whose color somebody corrected", async () => {
   await screen.findByText("Get these ready.")
   await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}")
   expect(screen.getByText(/Yellow wire/)).toBeInTheDocument()
-  plan = { ...PLAN, steps: PLAN.steps.map((s) => (s.wire === 2 ? { ...s, text: "Blue wire: under the screw marked 1." } : s)) }
+  plan = { ...plan, steps: PLAN.steps.map((s) => (s.wire === 2 ? { ...s, text: "Blue wire: under the screw marked 1." } : s)) }
   rerender(view({ part: { ...part, build: { ...part.build!, id: "r2" } } }))
   expect(await screen.findByText("3. Blue wire: under the screw marked 1.")).toBeInTheDocument()
 })
@@ -150,8 +156,8 @@ it("draws a wire once, and not for somebody who wants less motion", async () => 
   const quiet = vi.spyOn(motion, "useReducedMotion").mockReturnValue(false)
   const ways: string[] = []
   plan = { ...PLAN, steps: [step("Parts", "Get these ready."), { ...wire(1, "1", "Black wire."), draws: true }, { ...wire(2, "2", "Yellow wire."), draws: true }, step("Done", "That is it.")] }
-  vi.stubGlobal("fetch", async (url: string) => {
-    if (!url.includes("/way")) return new Response(JSON.stringify(plan))
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (!url.includes("/way")) return engine(url, init)
     ways.push(url)
     // The second one has no way to draw, and its picture is there all the same.
     return url.includes("w=") && ways.length === 1 ? new Response(JSON.stringify({ lines: [{ d: "M0 0L9 9", color: "#23282f" }], width: 5 })) : new Response("{}", { status: 404 })
