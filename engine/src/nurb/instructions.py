@@ -38,7 +38,7 @@ READY = {
 FINISH = {
     "bulb": "Screw in {what} before you plug the lamp in.",
     "zip_tie": "Thread {what} through, and pull tight around what {they} hold.",
-    "strip": "Stick {what} on, then press the {whole} against the wall with the pull tab{s} at the bottom. The package says how long to press, and how long to wait before you hang anything on it.",
+    "strip": "Stick {what} on, then press the {whole} against the wall{tabs}. The package says how long to press, and how long to wait before you hang anything on it.",
     "wall_screw": "Drive {what} into the wall. Leave the heads {lip} mm out, and hang the {whole} on {them}, with the narrow end of the slot{s} up.",
 }
 NOUNS = {"insert": "heat-set insert", "nfc_tag": "NFC tag", "oring": "O-ring", "bumper": "rubber bumper",
@@ -1034,15 +1034,17 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if wired:
         wired.corners = eyes
         blocks = _on_the_table(blocks, wired.boards)
-    wall = _place(blocks, [item for item in bought.values() if item["fastens"]])
+    items = hardware_pieces(glb_bytes)
+    for item in items:
+        item["piece"] = _owned(item, leaves)
+    # A screw for the wall is recorded by itself, and one from a shop is drawn in the design.
+    into = [item for item in items if item["kind"] == "wall_screw" and item["seat"] == "countersink"]
+    wall = _place(blocks, [*(item for item in bought.values() if item["fastens"]), *into])
     onto = {i: blocks[i] for i in wall}
     if mixed:
         # What somebody has to get for it went through made(), so the rest is only there to look at.
         blocks = {i: b for i, b in blocks.items() if not b["thing"] or i in wall}
     cut = any("cell" in leaf for leaf in leaves.values())
-    items = hardware_pieces(glb_bytes)
-    for item in items:
-        item["piece"] = _owned(item, leaves)
     if len(leaves) < 2 and not items and not bought:
         raise Nothing("this part prints in one piece and needs no hardware, so there is nothing to put together")
 
@@ -1050,9 +1052,12 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     hung = [item for item in bought.values() if item["fastens"] and (making.WALL_SCREW.search(item["name"]) or any(_reaches(item, blocks[i]["meshes"]) for i in wall))]
     if len(hung) == sum(item["fastens"] for item in bought.values()) and len(leaves) < 2:
         hung = []
+    hung += [item for item in into if any(_reaches(item, blocks[i]["meshes"]) for i in wall)]
     inside, joins, last = {}, [item for item in bought.values() if not any(item is one for one in hung)], []
     boards = {place: [i for i in items if i["kind"] == "board" and i["piece"] == place] for place in leaves}
     for item in items:
+        if any(item is one for one in hung):
+            continue
         if item["kind"] in JOINS or (item["kind"] == "wall_screw" and item["seat"] == "countersink"):
             item["through"] = [p for p, leaf in leaves.items() if p == item["piece"] or _through(item, leaf["meshes"])]
             on_board = any(((item["mouth"] > b["mesh"][1].bounds[0] - 3) & (item["mouth"] < b["mesh"][1].bounds[1] + 3)).all() for b in boards[item["piece"]])
@@ -1152,7 +1157,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         mine = [item for item in last if item["kind"] == kind]
         if mine:
             one = len(mine) == 1
-            text = words.format(what=_many(mine), whole=title, lip=f"{mine[0].get('lip', 2) + 0.5:g}", they="it" if one else "they", them="it" if one else "them", s="" if one else "s")
+            text = words.format(what=_many(mine), whole=title, lip=f"{mine[0].get('lip', 2) + 0.5:g}", they="it" if one else "they", them="it" if one else "them", s="" if one else "s",
+                                 # Side by side the tabs all hang down. Strips that lie across have theirs at both ends.
+                                 tabs=f" with the pull tab{'' if one else 's'} at the bottom" if kind == "strip" and all(_tab(item) @ _tab(mine[0]) > 0.9 for item in mine) else "")
             plan.append((None, text, _labelled(_hardware_views(standing, mine, leaves, _size(standing), eyes), eyes[0]), _boxed(mine), _names(mine)))
             standing = standing + _of(mine)
     if hung:
@@ -1259,6 +1266,13 @@ def _flowing(picture_, wired, leaves):
     (width, height), (shot, view, _) = STEP_PICTURE, picture_
     line = raster.along(shot, view, width, height, points)
     return {"d": "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in line), "width": width, "height": height}
+
+
+def _tab(strip):
+    """Which way the pull tab of a strip points from its middle."""
+    off = strip["mouth"] - strip["mesh"][1].bounds.mean(axis=0)
+    off = off - (off @ strip["way"]) * strip["way"]
+    return off / max(np.linalg.norm(off), 1e-6)
 
 
 def _apart_by(blocks, on):

@@ -89,6 +89,16 @@ def under():
     screws = [made(Pos(x, y, -6) * Cylinder(2, 16, align=(Align.CENTER, Align.CENTER, Align.MIN)), "bought", "4 × 16 mm wood screw") for x in (-80, 80) for y in (-20, 0)]
     return [Pos(-80, 0, 0) * use("bracket"), Pos(80, 0, 0) * use("bracket"), *screws, obstacle(Pos(0, 0, 9) * Box(300, 200, 18), "Desk top"), obstacle(Pos(0, 0, 60) * Cylinder(30, 80), "Cup")]
 """,
+    "tab": """
+@part
+def tab():
+    return Box(40, 40, 6, align=(Align.CENTER, Align.CENTER, Align.MAX)) - wall_screw_hole(Pos(0, 0, -6), depth=6)
+""",
+    "ceiling": """
+@assembly
+def ceiling():
+    return [use("tab"), obstacle(Pos(0, 0, 9) * Box(300, 200, 18), "Cabinet bottom")]
+""",
     # The player can only sit in the case once the drawer under it is in.
     "cabinet": """
 @assembly
@@ -479,6 +489,7 @@ def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):
 
 def test_what_hangs_under_something_says_so_and_how_far_apart_it_goes(told):
     assert steps(told("under"))[-1] == "Hold the under under the desk top and fasten it there with 4 wood screws. Their middles are 160 mm (6.3 in) apart."
+    assert steps(told("ceiling"))[-1] == "Hold the ceiling under the cabinet bottom and fasten it there with 1 wall screw."
 
 
 def test_prints_that_differ_at_all_are_told_apart(told):
