@@ -244,6 +244,8 @@ async fn yes(parts: &Parts, taking: Taking, words: &Value) -> (Next, Option<Valu
         }
         Value::Object(had)
     };
+    // The other app leaves out a part whose count somebody lowered since the project began: they took it already.
+    let left_out = |new: &Taking| if taking.rows.iter().all(|old| new.rows.iter().any(|row| row["part_id"] == old["part_id"])) { "" } else { " What you changed yourself is left out." };
     let built = || (Some((says("It’s marked as built already", format!("Nothing was taken off now. You can look at the project in {}.", on_hand::name()), None), None)), Some(Value::Null));
     let silence = "Nobody answered. Press again: it never takes them off twice.";
     let said = parts.call(&taking.connection, Method::POST, &format!("/tickets/{}", taking.ticket), Some(&chosen(&taking, words))).await;
@@ -252,7 +254,8 @@ async fn yes(parts: &Parts, taking: Taking, words: &Value) -> (Next, Option<Valu
         Ok((409, said)) if said["error"] == "counts_changed" => match ticket(taking.about.clone(), taking.connection.clone(), taking.id.clone(), taking.body.clone(), &said) {
             Some(new) => {
                 let had = still(&new);
-                again(new, "These numbers have changed meanwhile. Nothing was taken off yet.".into(), &had)
+                let words = format!("These numbers have changed meanwhile.{} Nothing was taken off yet.", left_out(&new));
+                again(new, words, &had)
             }
             None => again(taking, silence.into(), words),
         },
@@ -260,7 +263,8 @@ async fn yes(parts: &Parts, taking: Taking, words: &Value) -> (Next, Option<Valu
         Ok((404 | 410, _)) => match asked(parts, taking.about.clone(), taking.connection.clone(), taking.id.clone(), taking.body.clone()).await {
             Ok(Some(new)) => {
                 let had = still(&new);
-                again(new, "That took a while, so these are the numbers as they are now.".into(), &had)
+                let words = format!("That took a while, so these are the numbers as they are now.{}", left_out(&new));
+                again(new, words, &had)
             }
             Ok(None) => built(),
             Err(why) => again(taking, why["says"].as_str().unwrap_or(silence).into(), words),

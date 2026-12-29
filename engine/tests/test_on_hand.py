@@ -198,7 +198,7 @@ def test_a_design_is_held_taken_off_and_open_again(conn, theirs):  # noqa: F811
     app["on_hand_did"]({**about, "did": "built", "more": "c1"})
     assert look() == {"built": "undo"} and app["on_hand_change"](about) == "c1"
     app["on_hand_did"]({**about, "did": "undone", "more": None})
-    assert look() == {"keep": True, "kept": "same"}, "the other app keeps them again"
+    assert look() == {"keep": True}, "it holds nothing until they press again"
     app["on_hand_did"]({**about, "did": "built", "more": None})
     assert look() == {"built": "done"}
 
@@ -209,6 +209,11 @@ def test_a_design_is_held_taken_off_and_open_again(conn, theirs):  # noqa: F811
     assert on_hand.summary()["bring"] == 1
     app["on_hand_sent"]({"url": "https://partstash.com/from-nurb"})
     assert "bring" not in on_hand.summary() and on_hand.summary()["waits"].endswith("/from-nurb")
+    told(conn, on_hand.OFF)
+    told(conn, on_hand.ON)
+    assert "bring" not in on_hand.summary() and "waits" not in on_hand.summary(), "nothing on it is new"
+    workshop.save_hardware({"kind": "screw", "size": "M5", "length": 20})
+    assert on_hand.summary()["bring"] == 2
 
 
 def test_no_agent_and_no_program_on_this_computer_can_change_their_list(conn, theirs):  # noqa: F811
