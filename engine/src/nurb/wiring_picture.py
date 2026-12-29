@@ -1296,9 +1296,6 @@ def first_pin(colors, board, width, height, dark=False, sunk=False):
         block(pins[0] - pitch / 2, 0, len(pins) * pitch, tall, black, rim, 0.2)
         for x in pins if sunk else ():
             block(x - 0.75, tall - 1.1, 1.5, 1.1, "#000000", rim, 0.1)
-        if sunk and gap:
-            for x in mine:  # it is in there already
-                block(x - 0.45, tall, 0.9, max(0.0, low - tall), GOLD, mix(GOLD, "#000000", 0.35), 0.1) if n else None
         for x, color in zip(mine, colors):
             core, edge = wire_colors(color)
             edge = look["wire"] if dark and color == "black" else edge

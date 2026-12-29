@@ -359,7 +359,7 @@ def test_an_uno_is_soldered_too_and_only_a_pin_goes_into_its_sockets():
     steps = Table(record).before({})
     assert [step["text"] for step in steps] == [
         "Solder a metal pin to the black and blue wires of the soil sensor.", "Join the red wires of the soil sensor and the LED to one jumper wire.", "Get to know the holes: a pin goes in like this.",
-        "Red soil sensor wire: into the hole marked 5V.", "Black soil sensor wire: into the hole marked GND.", "Blue soil sensor wire: into the hole marked A0.",
+        "Red wire of the soil sensor: into the hole marked 5V.", "Black wire of the soil sensor: into the hole marked GND.", "Blue wire of the soil sensor: into the hole marked A0.",
         "Solder a metal pin to the black wire of the LED.", "Black LED wire: into the hole marked GND.",
     ]
     assert not any("socket at the end" in step["more"] or "onto the pin" in step["text"] for step in steps)
