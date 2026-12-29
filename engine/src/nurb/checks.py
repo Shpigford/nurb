@@ -93,6 +93,7 @@ LABELS = {
     "standing": "tips over",
     "screw_fit": "screw length",
     "insert_wall": "insert wall",
+    "hole_moved": "screw is off",
     "nut_slot": "nut access",
     "zip_tie_wall": "tie tears out",
     # Covers both of the rule's states: a board the part runs into, and a port facing wall.
@@ -207,6 +208,7 @@ ACROSS = (
     "living_hinge",
     "screw_fit",
     "insert_wall",
+    "hole_moved",
     "nut_slot",
     "zip_tie_wall",
     "board",
@@ -638,7 +640,7 @@ def _hardware(shape, only):
     from .bearings import wall_findings
     from .boards import findings as board_findings
     from .builder import placed_hardware
-    from .holes import insert_findings
+    from .holes import insert_findings, place_findings
     from .lamps import bulb_findings
     from .magnets import tag_findings
     from .mounts import findings as mounts
@@ -653,6 +655,8 @@ def _hardware(shape, only):
         found.extend(nut_slots(shape, placed))
     if not only or "insert_wall" in only:
         found.extend(insert_findings(shape, placed))
+    if not only or "hole_moved" in only:
+        found.extend(place_findings(shape, placed))
     if not only or "zip_tie_wall" in only:
         found.extend(tie_findings(shape, placed))
     if not only or "board" in only:
