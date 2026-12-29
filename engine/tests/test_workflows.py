@@ -38,6 +38,13 @@ def test_a_push_counts_only_on_main(workflow):
     assert "\n  push:" not in text or "\n  push:\n    branches: [main]\n" in text
 
 
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda w: w.stem)
+def test_nothing_waits_for_hours(workflow):
+    text = workflow.read_text("utf-8")
+    assert text.count("timeout-minutes:") >= text.count("runs-on:"), "a job without a time limit"
+    assert "actions/checkout" not in text or "\n  GIT_HTTP_LOW_SPEED_TIME:" in text
+
+
 def test_quick_tests_follow_the_change():
     changed = "engine/src/nurb/typed.py\nengine/tests/test_gears.py\nengine/src/nurb/topics/electronics.md\nengine/src/nurb/gone.py\nREADME.md\n"
     picked = subprocess.run([sys.executable, ".github/scripts/quick_tests.py"], cwd=ROOT, input=changed, capture_output=True, text=True, check=True).stdout.split()
