@@ -4,6 +4,7 @@
 thing from then on, which goes into the piece that holds it before the piece its cables run through closes it.
 """
 
+import functools
 import json
 import re
 from dataclasses import dataclass
@@ -92,8 +93,9 @@ class Checked:
 class Alone:
     """A picture that belongs to no wire: `draw(width, height, dark)`."""
 
-    def __init__(self, draw):
+    def __init__(self, draw, on_a_phone=None):
         self.draw = draw
+        self.on_a_phone = on_a_phone and Alone(on_a_phone)
 
     def pixels(self, width, height, dark=False, scale=2.0):
         return self.draw(width, height, dark).pixels(scale)
@@ -323,7 +325,8 @@ class Table:
             return out
         color = lambda: solder_picture.board_color(self.map, numbers)  # noqa: E731
         compare = Alone(solder_picture.compare), None, ""
-        turn = Alone(lambda *size: solder_picture.turn(part, [here[n] for n in numbers], before, *size)), None, ""
+        over = lambda *size, **how: solder_picture.turn(part, [here[n] for n in numbers], before, *size, **how)  # noqa: E731
+        turn = Alone(over, functools.partial(over, alone=True)), None, ""
         if new := "joint" not in told:
             told.add("joint")
             out.append({**wiring_words.how_joint(wiring_words.joints(self.map, numbers)), "wires": numbers, "tools": [step_tools.IRON, step_tools.CUTTER], "use": step_tools.said([step_tools.IRON, "Solder", step_tools.CUTTER]), "pictures": [(Alone(lambda *size: solder_picture.how(color(), *size)), None, "")]})
