@@ -403,10 +403,10 @@ def answers(library):
         return {"about": me.get("about") or "", "words": me.get("words_waiting"), "projects": projects}
 
     def me(about):
-        """The picture beside their name, when they have chosen one."""
+        """The picture beside their name, when they have chosen one, and the names of those they follow."""
         with library(), _said():
             me = packing._asked(private_line.ask, "GET", "/me")
-        return {"picture": _shown(about["host"], "me", me.get("picture")), "waiting": me.get("picture_waiting")}
+        return {"picture": _shown(about["host"], "me", me.get("picture")), "waiting": me.get("picture_waiting"), "follows": [name for name in me.get("follows") or () if isinstance(name, str)]}
 
     def builds(about):
         """What others made from all of their projects, the newest first. `next` leads on."""
