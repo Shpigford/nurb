@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from nurb import cnc, instructions, origin, sheets, sticks
+from nurb import cnc, instructions, origin, owned, sheets, sticks
 from test_cnc import NOTHING, build, cut, one, plan, router  # noqa: F401
 from test_laser import seen
 
@@ -119,3 +119,18 @@ def test_saving_on_a_stick(tmp_path, monkeypatch):
     with pytest.raises(sticks.NotSaved, match="FAT32"):
         sticks.save(str(tmp_path), [("A.svg", b"")])
     assert (tmp_path / "A.svg").read_bytes() == b"new"
+
+
+def test_the_router_they_pick_stays_picked(monkeypatch, tmp_path):
+    monkeypatch.setattr(owned, "_file", lambda: tmp_path / "workshop.json")
+    owned.add(tools=[{"name": "X-Carve", "takes": "30 x 30 in"}, {"name": "Shaper Origin"}, {"name": "Drill"}])
+    first = cnc.machine_of(owned.read())
+    assert first["name"] == "X-Carve" and first["choice"] == ["X-Carve", "Shaper Origin"]
+    owned.cut_with("Shaper Origin")
+    owned.add(tools=[{"name": "Jigsaw"}])  # anything else they save leaves it
+    assert cnc.machine_of(owned.read())["origin"]
+    with pytest.raises(ValueError, match="no longer on the list"):
+        owned.cut_with("Drill")
+    owned.change("tools", "Shaper Origin", None)
+    last = cnc.machine_of(owned.read())
+    assert last["name"] == "X-Carve" and last["choice"] is None

@@ -152,7 +152,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
       const { part, files } = plan
       const design = spokenName(part)
       const file = (name: string, key: unknown, make: Work["make"], more: Partial<Work> = {}): Work => ({
-        name, folder: words.folder, design, history: mark(part, [way, key], way === "sheet" ? paper : undefined), ...more,
+        name, folder: words.folder, design, history: mark(part, [way, key], way === "sheet" ? paper : plan.origin ? "origin" : undefined), ...more,
         make: async (signal) => {
           const { blob, filename } = await make(signal)
           return { blob, filename: safeName(filename) }

@@ -1,6 +1,6 @@
 import clsx from "clsx"
 import { useRef, useState, type ReactNode } from "react"
-import { Button, StageBuilding, StageColumn, StageWaiting } from "@nurb/ui"
+import { Button, Icon, Menu, StageBuilding, StageColumn, StageWaiting } from "@nurb/ui"
 import { activity } from "./activity"
 import type { setSheetSize } from "./api"
 import { AlsoNeeded, Answer, Ask, MakeAside, Named, PieceList, Row, Said, StageSays, Steps, Value, Warning, field, heading, link, many as counted, section, soft, united, upper, useWhenFree, type MakeProps } from "./MakeParts"
@@ -17,6 +17,8 @@ export interface Machine {
   program: string | null
   /** The models to pick from while nobody knows which one it is. */
   models: string[] | null
+  /** All they have of this kind, when there are several: the name is then what they pick with. */
+  choice?: string[]
 }
 
 /** One sheet the pieces come from, with whichever sizes matter to the machine. */
@@ -306,7 +308,11 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
 
       <MakeAside failed={failed} picture={tool.picture}
         header={machine ? (
-          <Named name={machine.name ?? tool.called}>
+          <Named name={machine.name ?? tool.called} pick={machine.choice ? (name) => (
+            <Menu label={`Cut with ${machine.name}. Pick another one`} align="left" gap={4} className="min-w-0 max-w-full" triggerClassName="flex max-w-full items-center gap-1.5 rounded-[3px] hover:text-accent-ink disabled:opacity-60"
+              items={machine.choice!.map((one) => ({ label: one, checked: one === machine.name, disabled: busy, onSelect: () => { if (one !== machine.name) void setSize({ kind: "router", size: one }) } }))}
+              trigger={() => <>{name}<Icon name="chevron-down" className="shrink-0 text-muted" /></>} />
+          ) : undefined}>
             {unknown ? "Model not known" : !tool.area ? "One file for each different piece" : <>{tool.area.words} <Value quiet={!machine.guess} label={tool.area.name} value={machine.area} busy={busy} onSize={(size) => setSize({ kind: tool.area!.kind, size })} />{machine.guess ? ", a guess" : ""}</>}
           </Named>
         ) : null}

@@ -884,7 +884,7 @@ export function fetchSheets(partId: string, values: Params, signal?: AbortSignal
 
 /** Keeps a thickness, a saw, its blade width and widest cut, sheet size, width of a laser’s cut, its cutting area a cutting machine's mat, or a CNC router's bit, room in joints or reach on the person's list. For a thickness it also answers with
  * the size in the design to change, or none when no one size sets it. */
-export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "saw" | "rip" | "sheet" | "kerf" | "area" | "mat" | "bit" | "room" | "reach" | "model"; size: string; material?: string; saw?: string | null; /** Whose model it is, with its name as the size. */ way?: "laser" | "cnc" | "cutter"; /** The unit Make showed when it was picked. */ shown_in?: "in" | "mm" }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
+export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "saw" | "rip" | "sheet" | "kerf" | "area" | "mat" | "bit" | "room" | "reach" | "model" | /** Which of their routers it is for, by its name as the size. */ "router"; size: string; material?: string; saw?: string | null; /** Whose model it is, with its name as the size. */ way?: "laser" | "cnc" | "cutter"; /** The unit Make showed when it was picked. */ shown_in?: "in" | "mm" }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
   return post(partUrl(partId, "sheets/size"), { values, ...sent })
 }
 
@@ -951,7 +951,7 @@ export async function exportLaser(partId: string, values: Params, what: { sheet:
 export interface CncSizes {
   unit: "in" | "mm"
   /** How far the router reaches and how wide its bit is, and whether nurb guessed each. */
-  machine: OwnMachine & { area: string; bit: string; bit_guess: boolean; /** How much looser than drawn a joint is. */ room: string; /** A Shaper Origin, which is held in the hand: a file for each piece, and no sheets. */ origin?: true }
+  machine: OwnMachine & { area: string; bit: string; bit_guess: boolean; /** How much looser than drawn a joint is. */ room: string; /** A Shaper Origin, which is held in the hand: a file for each piece, and no sheets. */ origin?: true; /** Every router on their list, when there are several to pick from. */ choice?: string[] }
   stocks: { material: string; thick: number; said: string; measured: string | null; differs: boolean; sheet: string; sheet_guess: boolean }[]
 }
 
