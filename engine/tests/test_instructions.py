@@ -408,7 +408,7 @@ def test_an_assembly_inside_one_is_built_first_and_once(told):
     assert steps(pages)[1:] == [
         "Build the two Stacks first, both the same way. Start with the Post.",
         "Put the two Pucks on the Post.",
-        "Start with the Board. Hold it against the wall and mark the 2 holes. In wood, drill each one with a 7/64 in bit. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in. Then screw it to the wall with 2 wall screws.",
+        "Start with the Board. Hold it against the wall, level and as high as you want it, and mark the 2 holes. In wood, drill each one with a 7/64 in bit. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in. Behind drywall, only a stud holds something heavy. Then screw it to the wall with 2 wall screws.",
         "Put the two Stacks on the Board.",
     ]
 
@@ -483,7 +483,7 @@ def test_what_a_later_part_shuts_in_is_still_a_step(folder, told):
 
 def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):
     pages = told("hung")
-    assert [text.split(".")[0] for text in steps(pages)] == ["Start with the Holder", "Put the Puck in the Holder", "Mark the 2 spots, level with each other"]
+    assert [text.split(".")[0] for text in steps(pages)] == ["Start with the Holder", "Put the Puck in the Holder", "The heads sit 6 mm (0"]
     assert not any("The wall" in labels for _, _, labels, _ in pages)
 
 
@@ -529,7 +529,7 @@ def test_each_kind_of_hardware_has_its_own_words(told):
     assert "These go in while the part prints: 6 x 2 mm round magnet." in pages[1][1]
     ready, hang = steps(pages)
     assert "Press 1 bearing into the Hook until it stops." in ready and "Press 1 O-ring into the groove in the Hook." in ready
-    assert hang == "Mark the spot. In wood, drill it with a 7/64 in bit. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in. Drive 1 wall screw into the wall. Leave the heads 2.5 mm out, and hang the Hook on it, with the narrow end of the slot up."
+    assert hang == "The head sits 21 mm (0.8 in) below its top edge. Mark the spot. In wood, drill it with a 7/64 in bit. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in. Behind drywall, only a stud holds something heavy. Drive 1 wall screw into the wall. Leave the heads 2.5 mm out, and hang the Hook on it, with the narrow end of the slot up."
 
 
 def test_every_kind_of_hardware_has_a_place():

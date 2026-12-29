@@ -116,6 +116,32 @@ def test_the_joints_follow_the_plywood(tmp_path_factory):
 # --- a number put in wrong ---
 
 
+RACK = """from nurb import *
+
+@assembly
+def rack():
+    screw = lambda at: at * (Pos(0, 0, 31.75) * Cylinder(2, 63.5) + Pos(0, 0, -1.5) * Cylinder(5, 3))
+    joints = [Pos(sign * 254, y, z + 9.5) * Rot(0, -sign * 90, 0) for sign in (-1, 1) for y in (25, 65) for z in (0, 152.4, 304.8)]
+    hold = [Pos(x, 70, 356) * Rot(-90, 0, 0) for x in (-203.2, 203.2)]
+    screws = [screw(at) for at in (*joints, *hold)]
+    cut = lambda piece: piece - screws
+    shelves = [made(cut(Pos(0, 45, z + 9.5) * Box(470, 90, 19)), "sheet", "Shelf", material="3/4 in plywood") for z in (0, 152.4, 304.8)]
+    sides = [made(cut(Pos(sign * 244.5, 45, 220) * Box(19, 90, 440)), "sheet", "Side", material="3/4 in plywood") for sign in (-1, 1)]
+    rail = made(cut(Pos(0, 80.5, 356) * Box(470, 19, 64)), "sheet", "Rail", material="3/4 in plywood")
+    wall = cut(Pos(0, 115, 220) * Box(900, 50, 900))
+    return [*shelves, *sides, rail, *(made(s, "bought", "#8 × 2-1/2 in washer head screw") for s in screws), obstacle(wall, "Wall")]
+"""
+
+
+def test_the_steps_say_how_high_boards_go_and_to_find_the_studs(tmp_path_factory):
+    """Somebody with three shelves and two sides in their hands had no height to mark, and nothing about the studs before the drill."""
+    found = build("rack", tmp_path_factory, source=RACK)
+    plan = plan_of(found)
+    said = " ".join(step["text"] for step in instructions.assembly_plan(found["glb_bytes"], "Rack", str, sawn=plan) if step["heading"].isdigit())
+    assert "measured up from the lower end of the two sides" in said and ": 0, 6 in and 12 in." in said
+    assert "Find two studs in the wall first" in said and "its screws 16 in apart" in said and "against the wall, level and as high as you want it" in said
+
+
 def wrong_size(plan):
     plan["panels"][0]["size"][0] += 0.3
 
