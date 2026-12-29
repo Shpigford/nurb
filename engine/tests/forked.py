@@ -1,7 +1,7 @@
 """Workers forked from one process that has the CAD kernel loaded already, for the tests on Linux.
 
-A design's folder gets a worker of its own, and every test has a folder of its own, so the suite started thousands of them, and most
-of its time went into loading the kernel again. A forked one is there at once and is the same in all else: its environment, its
+A design's folder gets a worker of its own, and every test has a folder of its own, so files that start many workers spent much of
+their time loading the kernel again: on one machine 285 seconds, and 172 like this. A forked one is there at once and is the same in all else: its environment, its
 walls and its end. What starts a worker in the product is still tried by the tests in `STARTED`."""
 
 import gc
