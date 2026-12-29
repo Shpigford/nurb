@@ -37,6 +37,7 @@ jobs:
   plan:
     if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
     runs-on: ubuntu-latest
+    timeout-minutes: 3  # it takes seconds, and everything waits for it
     permissions:
       contents: read
       pull-requests: read
