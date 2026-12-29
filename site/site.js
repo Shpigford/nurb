@@ -4,6 +4,12 @@ menu?.addEventListener('click', (e) => {
   if (e.target.closest('a') && menu.matches(':popover-open')) menu.hidePopover();
 });
 
+// A link from another page, like Download on somebody's project, goes to its place without gliding there: Safari stops
+// halfway. Not on a reload, when the browser brings back where somebody was.
+if (location.hash && performance.getEntriesByType('navigation')[0]?.type === 'navigate') {
+  addEventListener('load', () => document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' }));
+}
+
 for (const send of document.querySelectorAll('.send')) {
   const label = send.textContent;
   send.addEventListener('click', async (e) => {
