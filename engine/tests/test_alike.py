@@ -1,0 +1,104 @@
+"""Alike pieces told once: every piece and all hardware appear exactly as often as when each had a step of its own, and
+nothing is joined that has to wait for something."""
+
+import collections
+
+import pytest
+
+from nurb import alike, builder, instructions
+
+RACK = """
+def screw(x, y, z, turn):
+    return made(Pos(x, y, z) * Rot(*turn) * (Pos(0, 0, -8) * Cylinder(2, 16) + Pos(0, 0, 1) * Cylinder(3.6, 2)), "bought", "#8 x 16 mm wood screw")
+
+def panel(size, at, name):
+    return made(Pos(*at) * Box(*size), "sheet", name, material="18 mm plywood")
+
+@assembly
+def rack(under=False):
+    out = [panel((400, 18, 500), (0, 109, 250), "Back")]
+    for name, z in (("Low shelf", 60), ("Shelf", 240), ("High shelf", 420)):
+        out.append(panel((400, 200, 18), (0, 0, z), name))
+        # The screws go through the back into each shelf.
+        out += [screw(x, 118, z, (-90, 0, 0)) for x in (-120, 120)]
+    out += [Pos(x, 0, z) * use("crate", of=of) for of, x, z in (("Nails", -100, 69), ("Bolts", 100, 69), ("Tape", -100, 249), ("Glue", 100, 249))]
+    return out
+"""
+CRATE = """
+@assembly
+def crate(of="Nails"):
+    sides = [made(Pos(*at) * Box(*size), "sheet", f"{of} {name}", material="6 mm plywood") for name, size, at in (
+        ("bottom", (150, 150, 6), (0, 0, 3)), ("left", (6, 150, 60), (-72, 0, 36)), ("right", (6, 150, 60), (72, 0, 36)))]
+    glued(*sides, glue="wood glue")
+    return sides
+"""
+
+
+@pytest.fixture
+def plan(tmp_path):
+    (tmp_path / "parts").mkdir()
+    for name, source in {"rack": RACK, "crate": CRATE}.items():
+        (tmp_path / "parts" / f"{name}.py").write_text("from nurb import *\n" + source)
+    shape, *_ = builder.build(tmp_path / "parts" / "rack.py")
+    glb = builder.to_glb(shape)
+    return lambda: [step for step in instructions.assembly_plan(glb, "Rack", str.capitalize) if step["heading"].isdigit() or step["heading"] == "Done"]
+
+
+def test_every_piece_and_all_hardware_appear_as_often_as_before(plan, monkeypatch):
+    seen, joined = [], alike.joined
+
+    def watched(blocks, steps, place, joins):
+        out = joined(blocks, steps, place, joins)
+        seen.append((sorted(i for step in steps for i in step["ids"]), sorted(i for step in out for i in step["ids"])))
+        return out
+
+    monkeypatch.setattr(alike, "joined", watched)
+    now = plan()
+    assert seen and all(before == after and len(set(after)) == len(after) for before, after in seen)
+    monkeypatch.setattr(alike, "joined", lambda blocks, steps, place, joins: steps)
+    monkeypatch.setattr(alike, "twin", lambda *_: None)
+    before = plan()
+
+    def hardware(steps):
+        return collections.Counter({name: sum(count for step in steps for _, count, one in step["hardware"] if one == name) for step in steps for *_, name in step["hardware"]})
+
+    assert hardware(now) == hardware(before) == {"#8 x 16 mm wood screw": 6}
+    # Every panel has a name of its own here, and each is in exactly one step.
+    names = lambda steps: collections.Counter(name for step in steps for name in step["uses"] if name not in ("wood glue", "#8 x 16 mm wood screw"))  # noqa: E731
+    assert names(now) == names(before) and set(names(now).values()) == {1} and len(names(now)) == 16
+    # The number each had before goes with it, so nobody who is building loses their place.
+    assert sum(step.get("was", 1) for step in now[:-1]) == len(before) - 1 == 16 and len(now) - 1 == 6
+    text = [step["text"] for step in now]
+    assert text[1] == "Glue the nails left (E) and the nails right (F) to the nails bottom with wood glue."
+    assert text[2].startswith("Build the crates B, C and D the same way as crate A. Crate B takes the bolts bottom (")
+    assert "with 6 wood screws, 2 for each." in text[4]
+    assert "In the picture, from the top down and each row from left to right: C and D; A and B." in text[5]
+
+
+def test_what_has_to_wait_is_not_joined(plan, monkeypatch):
+    """A piece glued onto the one before it, or one that lies on it, is a step of its own."""
+    import numpy as np
+    import trimesh
+
+    def block(label, at, size, to=()):
+        mesh = trimesh.creation.box(size)
+        mesh.apply_translation(at)
+        leaf = {"label": label, "meshes": [("x", mesh)], "how": "sheet", "material": "plywood", "glued": [{"to": list(to), "glue": "Glue", "named": ""}] if to else []}
+        return {"leaves": {label: leaf}, "label": label, "thing": False, "meshes": leaf["meshes"]}
+
+    def steps(*blocks):
+        blocks = {b["label"]: b for b in blocks}
+        up = np.array([0, 0, 1.0])
+        return [step["ids"] for step in alike.joined(blocks, [{"ids": [i], "ways": {i: up}, "tilt": False} for i in blocks], [], [])]
+
+    floor = block("Floor", (0, 0, 0), (400, 200, 10))
+    left, right = block("Left", (-100, 0, 30), (10, 200, 50), ["Floor"]), block("Right", (100, 0, 30), (10, 200, 50), ["Floor"])
+    assert steps(floor, left, right) == [["Floor"], ["Left", "Right"]]
+    assert steps(floor, left, block("Right", (-90, 0, 30), (10, 200, 50), ["Left"])) == [["Floor"], ["Left"], ["Right"]]  # the glue has to hold first
+    assert steps(floor, block("Low", (0, 0, 10), (100, 100, 10)), block("High", (0, 0, 20), (100, 100, 10))) == [["Floor"], ["Low"], ["High"]]
+    # What comes between needs nothing of it, so the second one can go on with the first.
+    post = block("Post", (0, 0, 45), (20, 20, 80), ["Floor"])
+    assert steps(floor, left, post, right) == [["Floor"], ["Left", "Right"], ["Post"]]
+    # A lid over the place of the second one, which goes on before it: neither of them can move past it.
+    lid = block("Lid", (100, 0, 100), (60, 200, 10), ["Left"])
+    assert steps(floor, left, lid, right) == [["Floor"], ["Left"], ["Lid"], ["Right"]] or steps(floor, left, lid, right) == [["Floor"], ["Left", "Right"], ["Lid"]]

@@ -3711,7 +3711,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         except _Miswired as why:
             return JSONResponse({"title": "", "needs": {"pieces": [], "things": []}, "steps": [], "trouble": why.said})
         url, names = f"/api/parts/{request.path_params['part_id']}/steps/{run_id}", places.ids(steps)
-        place, unit = await query(lambda conn: (places.of(conn, request.path_params["part_id"]), units.project(conn, _part_row(conn, request.path_params["part_id"])["project_id"])))
+        place, unit = await query(lambda conn: (places.carried(conn, request.path_params["part_id"], steps), units.project(conn, _part_row(conn, request.path_params["part_id"])["project_id"])))
         steps = inches.told(steps, unit, titles=True)
         return JSONResponse({"title": title, "place": place, "needs": steps[0]["needs"], **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
             {
@@ -3807,7 +3807,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if own:
                 with contextlib.suppress(own_board.Refused):
                     number = board_orders.state(conn, request.path_params["part_id"], own.record)["number"]
-            return ("green", its.title, number), places.of(conn, request.path_params["part_id"])
+            return ("green", its.title, number), places.carried(conn, request.path_params["part_id"], steps)
 
         painted, place = await query(look)
         unit = await query(lambda conn: units.project(conn, its.waiting["project_id"]))
