@@ -77,6 +77,28 @@ def case():
 def drawer(deep=70.0):
     return Pos(0, 0, 5) * Box(50, deep, 10)
 """,
+    "bracket": """
+@part
+def bracket():
+    return Box(30, 60, 6, align=(Align.CENTER, Align.CENTER, Align.MAX)) + Pos(0, 25, -60) * Box(30, 6, 114)
+""",
+    # The cup only stands on the desk: nothing goes up into it.
+    "under": """
+@assembly
+def under():
+    screws = [made(Pos(x, y, -6) * (Cylinder(2, 16, align=(Align.CENTER, Align.CENTER, Align.MIN)) + Cylinder(4, 3, align=(Align.CENTER, Align.CENTER, Align.MAX))), "bought", "4 × 16 mm wood screw") for x in (-80, 80) for y in (-20, 0)]
+    return [Pos(-80, 0, 0) * use("bracket"), Pos(80, 0, 0) * use("bracket"), *screws, obstacle(Pos(0, 0, 9) * Box(300, 200, 18), "Desk top"), obstacle(Pos(0, 0, 60) * Cylinder(30, 80), "Cup")]
+""",
+    "tab": """
+@part
+def tab():
+    return Box(40, 40, 6, align=(Align.CENTER, Align.CENTER, Align.MAX)) - wall_screw_hole(Pos(0, 0, -6), depth=6)
+""",
+    "ceiling": """
+@assembly
+def ceiling():
+    return [use("tab"), obstacle(Pos(0, 0, 9) * Box(300, 200, 18), "Cabinet bottom")]
+""",
     # The player can only sit in the case once the drawer under it is in.
     "cabinet": """
 @assembly
@@ -465,6 +487,11 @@ def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):
     assert not any("The wall" in labels for _, _, labels, _ in pages)
 
 
+def test_what_hangs_under_something_says_so_and_how_far_apart_it_goes(told):
+    assert steps(told("under"))[-1].startswith("Hold the Under under the desk top and fasten it there with 4 wood screws. The two brackets go 160 mm (6.3 in) apart, from middle to middle.")
+    assert steps(told("ceiling"))[-1] == "Hold the Ceiling under the cabinet bottom and fasten it there with 1 wall screw."
+
+
 def test_prints_that_differ_at_all_are_told_apart(told):
     """A hole on the other side, or only the color."""
     assert told("holes")[0][2] == ["1 x Base A", "1 x Base B"]
@@ -502,7 +529,7 @@ def test_each_kind_of_hardware_has_its_own_words(told):
     assert "These go in while the part prints: 6 x 2 mm round magnet." in pages[1][1]
     ready, hang = steps(pages)
     assert "Press 1 bearing into the Hook until it stops." in ready and "Press 1 O-ring into the groove in the Hook." in ready
-    assert hang == "Drive 1 wall screw into the wall. Leave the heads 2.5 mm out, and hang the Hook on it."
+    assert hang == "Drive 1 wall screw into the wall. Leave the heads 2.5 mm out, and hang the Hook on it, with the narrow end of the slot up."
 
 
 def test_every_kind_of_hardware_has_a_place():
