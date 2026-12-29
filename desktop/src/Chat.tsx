@@ -48,6 +48,8 @@ import {
   type SizeAnswer,
   type ToolsAnswer,
   settledDesigns,
+  inches,
+  useUnit,
 } from "@nurb/ui";
 import { featureChip, joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
 import ToolsCard, { askedTools, SettledTools, settledTools } from "@nurb/workbench/ToolsCard";
@@ -337,6 +339,9 @@ function PartLink({ name, thumbnail, onOpen }: { name: string; thumbnail: string
 // A spot or a feature clicked on the part, attached to a message rather than written into it.
 function SpotChip({ sentence, onRemove }: { sentence: string; onRemove?: () => void }) {
   const feature = featureChip(sentence);
+  const unit = useUnit();
+  // The agent reads the sentence in mm, and the person the chip in their own unit.
+  const own = (text: string) => (unit ? text.replace(/-?\d+(\.\d+)?/g, (n) => inches(Number(n))).replace(/\bmm\b/g, "in") : text);
   return (
     <span
       title={sentence}
@@ -344,7 +349,7 @@ function SpotChip({ sentence, onRemove }: { sentence: string; onRemove?: () => v
     >
       <Icon name="pointer" className="size-3.5" />
       <span className="shrink-0 font-medium">{feature?.name ?? "Spot"}</span>
-      <span className="min-w-0 truncate tabular-nums opacity-75">{feature?.detail ?? `${spotPlace(sentence)} mm`}</span>
+      <span className="min-w-0 truncate tabular-nums opacity-75">{feature ? (/\d mm/.test(feature.detail) ? own(feature.detail) : feature.detail) : own(`${spotPlace(sentence)} mm`)}</span>
       {onRemove && (
         <button
           type="button"

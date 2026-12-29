@@ -1,3 +1,4 @@
+import { useSizeSaid } from "@nurb/ui"
 import type { PegboardRow } from "./api"
 
 // The map's width inside the panel's 16px gutters, and the tallest it may grow.
@@ -5,8 +6,6 @@ const WIDE = 220
 const TALL = 110
 // Multiconnect's slot is 20.3 across its pocket; a SKÅDIS slot is 5 by 15.
 const SLOT_ROUND = 10.15
-
-const mm = (v: number) => String(Math.round(v * 10) / 10)
 
 function title(row: PegboardRow): string {
   const used = row.active.length
@@ -19,11 +18,11 @@ function title(row: PegboardRow): string {
 /** The sides as the view cube names them. */
 const SIDES: Record<string, string> = { "-Y": "front", "+Y": "back", "-X": "left side", "+X": "right side" }
 
-function detail(row: PegboardRow): string {
+function detail(row: PegboardRow, said: (mm: number, places?: number) => string): string {
   const face = row.facing === "up" || row.facing === "down" ? `the face pointing ${row.facing}` : row.facing === "sloped" ? "a sloped face"  : `the ${SIDES[row.facing] ?? `${row.facing} face`}`
   return row.kind === "hook"
-    ? `On ${face} · holes ${mm(row.pitch[0])} mm across, ${mm(row.pitch[1])} mm up`
-    : `On ${face} · ${mm(row.pitch[0])} mm apart for ${row.board}`
+    ? `On ${face} · holes ${said(row.pitch[0], 1)} across, ${said(row.pitch[1], 1)} up`
+    : `On ${face} · ${said(row.pitch[0], 1)} apart for ${row.board}`
 }
 
 /** The face as it meets the board, with a mark at every place a connector fits: filled where one went. */
@@ -74,13 +73,14 @@ export function placesUsed(boards: PegboardRow[]): string {
 
 // Each board the part hangs on: which connectors it has, and where else on that face one would fit.
 export default function PegboardList({ boards }: { boards: PegboardRow[] }) {
+  const said = useSizeSaid()
   return (
     <div className="flex flex-col">
       {boards.map((row, i) => (
         <div key={i} className="flex flex-col gap-2.5 pb-3">
           <span className="flex flex-col gap-0.5">
             <span className="text-[13px] leading-[18px] text-ink-soft">{title(row)}</span>
-            <span className="text-[12px] leading-4 text-muted">{detail(row)}</span>
+            <span className="text-[12px] leading-4 text-muted">{detail(row, said)}</span>
           </span>
           <Lattice row={row} />
           <span className="flex items-center gap-3.5 text-[12px] leading-4 text-muted">

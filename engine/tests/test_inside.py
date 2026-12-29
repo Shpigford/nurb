@@ -62,9 +62,9 @@ def test_too_little_room_is_a_warning_with_both_numbers():
     record, glb = box(above=9.0)
     record["rooms"] = inside.measured(record, glb)
     found = [f for f in circuit.check(record)["findings"] if f["rule"] == "no_room"]
-    assert found[0]["severity"] == "warn" and "9 mm above Board, and it needs 15" in found[0]["plain"]
+    assert found[0]["severity"] == "warn" and "9 mm above Board, and it needs 15 mm" in found[0]["plain"]
     line = inside.look(record, glb)["lines"][0]
-    assert line["short"] and line["why"] == "It needs 15. For the plug"
+    assert line["short"] and line["why"] == "It needs 15 mm. For the plug"
 
 
 def test_a_design_cannot_say_itself_how_much_room_there_is():

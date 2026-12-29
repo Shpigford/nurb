@@ -1,6 +1,6 @@
 import clsx from "clsx"
 import { useRef, useState, type ReactNode, type Ref } from "react"
-import { Button, EmptyProject, Icon, StageBuilding, StageColumn, ViewerIsland, type HardwareItem, HardwareList, type Params } from "@nurb/ui"
+import { Button, EmptyProject, Icon, StageBuilding, StageColumn, ViewerIsland, type HardwareItem, HardwareList, formatBbox, sizeIn, useUnit, type Params } from "@nurb/ui"
 import { absolute, type MadeRow, type Making, type Part } from "./api"
 import { spokenName } from "./cards"
 
@@ -8,11 +8,12 @@ const heading = "text-label font-semibold text-ink"
 const section = "flex flex-col gap-2.5 border-b border-line-soft px-4 py-3.5 last:border-b-0"
 
 /** "3/4 in plywood, 17.9 mm thick": what the pieces under it are made from. */
-export const stock = ({ material = "", thick }: MadeRow) =>
+export const stock = ({ material = "", thick }: MadeRow, unit?: "in") =>
   // "18 mm plywood" has said it.
-  !thick || new RegExp(`(^|[^\\d.])${thick} ?mm\\b`).test(material) ? material : `${material}, ${thick} mm thick`
+  !thick || new RegExp(`(^|[^\\d.])${thick} ?mm\\b`).test(material) ? material : `${material}, ${sizeIn(thick, unit, 3)} thick`
 
 function Rows({ rows, count }: { rows: MadeRow[]; count: number }) {
+  const unit = useUnit()
   return (
     <ul className="flex flex-col gap-1.5">
       {rows.map((row) => (
@@ -20,7 +21,7 @@ function Rows({ rows, count }: { rows: MadeRow[]; count: number }) {
           <span className="text-label min-w-0 flex-1 truncate font-normal text-ink-soft" title={row.name}>
             {row.name}{row.size && row.count * count > 1 ? <span className="text-ink"> ×{row.count * count}</span> : null}
           </span>
-          <span className={clsx("text-label shrink-0 tabular-nums", row.have ? "font-normal text-muted" : "text-ink")}>{row.have ? "You have this" : row.size ? `${row.size.join(" × ")} mm` : row.count ? `×${row.count * count}` : null}</span>
+          <span className={clsx("text-label shrink-0 tabular-nums", row.have ? "font-normal text-muted" : "text-ink")}>{row.have ? "You have this" : row.size ? `${formatBbox(row.size, unit)} ${unit ?? "mm"}` : row.count ? `×${row.count * count}` : null}</span>
         </li>
       ))}
     </ul>
@@ -29,6 +30,7 @@ function Rows({ rows, count }: { rows: MadeRow[]; count: number }) {
 
 /** What is not printed and not from a shop: what to cut, what to order and what nobody has said how to make. */
 export function MadeSections({ making, count = 1, ways = ["sheet", "cnc", "laser", "cutter", "ordered", "loose"] }: { making: Making; count?: number; ways?: MadeRow["how"][] }) {
+  const unit = useUnit()
   return (
     <>
       {ways.map((how) => {
@@ -40,10 +42,10 @@ export function MadeSections({ making, count = 1, ways = ["sheet", "cnc", "laser
           <section key={how} aria-label={title || "Other pieces"} className={section}>
             <h2 className={heading}>{how === "cutter" || how === "cnc" ? title : title ? `${title} ${one ? "this" : "these"}` : "Other pieces"}</h2>
             {how === "loose" ? <p className="text-xs leading-4 text-muted">nurb doesn’t know yet how these are made. Ask in the chat.</p> : null}
-            {[...new Set(rows.map(stock))].map((from) => (
+            {[...new Set(rows.map((row) => stock(row, unit)))].map((from) => (
               <div key={from} className="flex flex-col gap-1.5">
                 {from ? <p className="text-[13px] leading-[18px] text-muted first-letter:uppercase">{from}</p> : null}
-                <Rows rows={rows.filter((row) => stock(row) === from)} count={count} />
+                <Rows rows={rows.filter((row) => stock(row, unit) === from)} count={count} />
               </div>
             ))}
           </section>

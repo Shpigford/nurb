@@ -9,7 +9,7 @@ import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from nurb import checks, cnc, cutter, db, engine_run, laser, mcp_server, ordered, owned, sandbox, serve, share, sheets, workshop
+from nurb import checks, cnc, cutter, db, engine_run, inches, laser, mcp_server, ordered, owned, sandbox, serve, share, sheets, workshop
 
 CLIP = """from nurb import *
 
@@ -484,7 +484,7 @@ def test_the_setups_unit_says_nothing_without_a_list(conn):
 
 def test_what_they_write_in_the_chat_wins_over_the_setup():
     have = {"tools": [CRICUT], "materials": [], "shown_in": "in"}
-    assert sheets.unit_of(cutter.writing(have, ["make it 80 mm wide"])) == "mm" and sheets.unit_of(cutter.writing(have, ["make it red"])) == "in"
+    assert sheets.unit_of(inches.having(have, ["make it 80 mm wide"])) == "mm" and sheets.unit_of(inches.having(have, ["make it red"])) == "in"
     assert ordered.unit_of([{"size": [228.6, 114.3]}], ["brass"], {**have, "shown_in": "mm"}) == "mm"
 
 

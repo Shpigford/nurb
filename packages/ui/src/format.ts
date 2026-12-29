@@ -50,12 +50,18 @@ export function relativeTime(iso: string | null | undefined, now = Date.now()): 
 export function inches(mm: number, exact = false): string {
   if (mm < 0) return `-${inches(-mm, exact)}`
   const size = mm / 25.4
-  const near = [16, 64].find((parts) => Math.abs(Math.round(size * parts) / parts - size) <= (parts === 16 && !exact ? size * 0.005 : 0.0004))
-  if (!near) return String(Number(size.toFixed(mm < 1.6 ? 4 : 3)))
+  // No ruler shows a gap of 1/64, and people say 0.016 in for it.
+  const near = (mm < 1.5 && !exact ? [] : [16, 64]).find((parts) => Math.abs(Math.round(size * parts) / parts - size) <= (parts === 16 && !exact ? size * 0.005 : 0.0004))
+  if (!near) return String(Number(size.toFixed(mm < (exact ? 1.6 : 0.25) ? 4 : 3)))
   const whole = Math.floor(Math.round(size * near) / near)
   let [over, under] = [Math.round(size * near) - whole * near, near]
   while (over && over % 2 === 0) [over, under] = [over / 2, under / 2]
   return [whole || !over ? whole : null, over ? `${over}/${under}` : null].filter((part) => part !== null).join("-")
+}
+
+/** "4-3/4 in" or "120 mm": a size with its unit, in a sentence or a list. `places` is for mm. */
+export function sizeIn(mm: number, unit?: "in" | "mm", places = 1): string {
+  return unit === "in" ? `${inches(mm)} in` : `${Number(mm.toFixed(places))} mm`
 }
 
 export function formatBbox(bbox?: number[] | null, unit: "in" | "mm" = "mm"): string | null {

@@ -14,7 +14,7 @@ from starlette.applications import Starlette
 from starlette.testclient import TestClient
 from test_make_export import PLATE, same
 
-from nurb import consent, cutlist, db, engine_run, folder, programs, progress, project_files, project_pages, project_plan, published, published_plan, serve, share, starters, typed, wiring_picture, wiring_steps
+from nurb import consent, cutlist, db, engine_run, folder, owned, programs, progress, project_files, project_pages, project_plan, published, published_plan, serve, share, starters, typed, wiring_picture, wiring_steps
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 MIXED = '''from nurb import *
@@ -123,8 +123,8 @@ def test_no_file_for_a_machine_nobody_named_and_the_buttons_own_one_after(shop, 
     files, lost = project_files.collect(conn, part, run)
     assert "svg" not in {f.kind for f in files} and lost[0][1].endswith(project_files.NOT_PICKED)
     machine = {"cutter": "Cricut Maker 3", "cnc": "Shapeoko 4 XL", "laser": "xTool S1"}[tool]
-    have = {**project_files.owned.read(), "tools": [{"name": machine}]}
-    monkeypatch.setattr(project_files.owned, "read", lambda **_: have)
+    have = {**owned.read(), "tools": [{"name": machine}]}
+    monkeypatch.setattr(owned, "read", lambda **_: have)
     files, lost = project_files.collect(conn, part, run)
     (svg,) = [f for f in files if f.kind == "svg"]
     publishable(files)

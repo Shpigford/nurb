@@ -517,7 +517,7 @@ def _lines(record, frames, placed, near, first):
             mm, short = _said(found[0]), found[0] < one["needs"] - 0.05
             name = part_face.short(frame.device["face"].get("name", frame.device["name"]) if "face" in frame.device else frame.device["name"])
             side = {"left": "left of", "right": "right of", "in front": "in front of"}.get(one["side"], one["side"])
-            out.append({"from": found[1].round(2).tolist(), "to": found[2].round(2).tolist(), "says": f"{mm:g} mm {side} the {name}", "why": f"It needs {one['needs']:g}. {one['why']}" if short else one["why"], **({"short": True} if short else {})})
+            out.append({"from": found[1].round(2).tolist(), "to": found[2].round(2).tolist(), "says": f"{mm:g} mm {side} the {name}", "why": f"It needs {one['needs']:g} mm. {one['why']}" if short else one["why"], **({"short": True} if short else {})})
     out = sorted(out, key=lambda row: not row.get("short"))[:MOST_LINES]
     if len(out) < MOST_LINES and first.piece.place in near:
         others = _triangles(p for place, p in placed.items() if place in near and p.how != "bought")

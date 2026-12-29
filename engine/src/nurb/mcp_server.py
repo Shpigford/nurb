@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inside, labels, learned, library_story, machines, moving, needed, objects, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, inside, labels, learned, library_story, machines, moving, needed, objects, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -337,7 +337,10 @@ def _controls(conn, project_id, part, params, stats=None):
     """What the design keeps as values, and the sizes the plan fixed, which show locked. Only a real object's size locks (one measured, or a
     published standard); a size the person asked for stays theirs to change."""
     fixed = spec_module.locked(spec_module.current(conn, project_id, part["name"]))
-    said = units.shown(part["source"], stats, units.design(stats, lambda: db.said_by_person(conn, part["id"])))
+    unit = units.design(stats or {}, units.having(conn, project_id))
+    said = units.shown(part["source"], unit)
+    if unit:
+        said = {p["name"]: {"unit": unit, "mm": 1.0} for p in params if units.is_size(p)} | said
     names = [p["name"] for p in params]
     return {
         "values": [n for n in names if n not in fixed],
@@ -346,6 +349,12 @@ def _controls(conn, project_id, part, params, stats=None):
         **({"person_sees": {p["name"]: f"{sheets.exact(p['value'] * said[p['name']]['mm'], said[p['name']]['unit'])} {said[p['name']]['unit']}"
                             for p in params if p["name"] in said and type(p.get("value")) in (int, float)}} if said else {}),
     }
+
+
+def _reads(conn, project_id):
+    """For an agent whose person writes in inches. Everything nurb takes and gives stays in mm."""
+    return {"person_reads": "inches, in this whole project, also right after they wrote one size in mm. Say each size to them in inches and leave the mm out: fractions down to 1/16 for what they can measure, decimals like 0.012 in for a "
+                            "gap or a thin wall. person_sees has the sizes as their screen shows them. Names keep their own, like M3. Sources and tools stay in mm."} if units.project(conn, project_id) else {}
 
 
 def _fit_note(stats):
@@ -450,6 +459,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         "status": status,
         "passed": status == "ok" and not any(f["severity"] == "fail" for f in findings),
         # Up here because some agents read only the start of a reply.
+        **_reads(conn, project_id),
         "motion_note": _motion_note(result["stats"], part_row["source"], result["params"]),
         **_hidden_note(result["glb_bytes"]),
         "before_you_answer": NO_STEP if any(f["rule"] == "hardware_shown" for f in findings) else None,
@@ -782,22 +792,25 @@ def _view_tool(conn, args, tool, work, said):
 
 
 def sizes_of(conn, row):
-    """[(name, value, whether it is in inches)] for every size of the part in mm or inches."""
+    """[(name, value, how the person reads it)] for every size of the part, the value as the source has it."""
     params = [p for p in db.params_of(conn, row["id"]) if units.is_size(p)]
-    said = units.shown(row["source"], json.loads((db.latest_ok_run(conn, row["id"]) or {"stats": "{}"})["stats"]), None)
+    unit = units.design(json.loads((db.latest_ok_run(conn, row["id"]) or {"stats": "{}"})["stats"]), units.having(conn, row["project_id"]))
+    written = units.written(row["source"])
     now = edit._sizes(row["source"])
     sizes = []
     for p in params:
         value = now.get(p["name"])
-        sizes.append((p["name"], p["default"] if value is None else value, said.get(p["name"], {}).get("mm") == units.INCH))
+        value = p["default"] if value is None else value
+        mm = value * written.get(p["name"], 1.0)
+        sizes.append((p["name"], value, f"{inches.number(mm)} in" if unit else f"{round(mm, 3):g}"))
     # The card has these under a heading of their own.
-    return sizes + [(s["shared"]["name"].lower(), s["default"], False) for s in typed.shared_sizes(conn, row)[1] if units.is_size(s)]
+    return sizes + [(s["shared"]["name"].lower(), s["default"], f"{inches.number(s['default'])} in" if unit else f"{s['default']:g}") for s in typed.shared_sizes(conn, row)[1] if units.is_size(s)]
 
 
 def sizes_card(row, sizes):
     """(words, payload) of the list in the chat. It keeps only which part it is about, and the page reads the numbers as
     they are when somebody looks. Its words are for whoever has no such card, like a phone."""
-    listed = ", ".join(f"{name.replace('_', ' ')} {value:g}{' in' if inches else ''}" for name, value, inches in sizes)
+    listed = ", ".join(f"{name.replace('_', ' ')} {read}" for name, _, read in sizes)
     return f"{listed[:1].upper()}{listed[1:]}.", {"type": "sizes", "part_id": row["id"], "part_name": row["name"]}
 
 
@@ -1049,12 +1062,12 @@ def _cut_list(conn, run_id):
     """What the person sees under Make for the panels, so the agent never works one out by hand."""
     from . import cutlist, sheets
 
-    run = conn.execute("SELECT stats, findings, glb FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+    run = conn.execute("SELECT b.stats, b.findings, b.glb, r.part_id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id WHERE b.id = ?", (run_id,)).fetchone()
     stats = json.loads(run["stats"] or "{}")
     if not stats.get("_cut"):
         return None
     try:
-        plan = cutlist.shown(sheets.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read()))
+        plan = cutlist.shown(sheets.made(stats, json.loads(run["findings"] or "[]"), run["glb"], units.of_part(conn, run["part_id"])))
     except sheets.Refused as why:
         return {"refused": str(why).split("\n"), "note": "The person sees this in place of a cut list. Fix the design and build again."}
     check = []
@@ -1080,11 +1093,11 @@ def _laser(conn, run_id):
     """What the person sees under Make for the pieces their laser cuts, or why there is no file."""
     from . import laser, sheets
 
-    run = conn.execute("SELECT stats, findings, glb FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+    run = conn.execute("SELECT b.stats, b.findings, b.glb, r.part_id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id WHERE b.id = ?", (run_id,)).fetchone()
     stats = json.loads(run["stats"] or "{}")
     if not stats.get("_laser"):
         return None
-    have = owned.read()
+    have = units.of_part(conn, run["part_id"])
     none = "There is no laser on the person's list. If they told you about one, keep it with save_tools. If not, make these another way."
     try:
         with engine_run.store_released():
@@ -1117,11 +1130,11 @@ def _cnc(conn, run_id):
     """What the person sees under Make for the pieces their router cuts, or why there is no file."""
     from . import cnc, sheets
 
-    run = conn.execute("SELECT stats, findings, glb FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+    run = conn.execute("SELECT b.stats, b.findings, b.glb, r.part_id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id WHERE b.id = ?", (run_id,)).fetchone()
     stats = json.loads(run["stats"] or "{}")
     if not stats.get("_cnc"):
         return None
-    have = owned.read()
+    have = units.of_part(conn, run["part_id"])
     none = " There is no CNC router on the person's list. If they told you about one, keep it with save_tools. If not, make these another way." if cnc.machine_of(have) is None else ""
     try:
         with engine_run.store_released():
@@ -1168,7 +1181,7 @@ def _cutter(conn, run_id):
     stats = json.loads(run["stats"] or "{}")
     if not stats.get("_cutter"):
         return None
-    have = cutter.writing(owned.read(), db.said_by_person(conn, run["part_id"]))
+    have = units.of_part(conn, run["part_id"])
     none = " There is no cutting machine on the person's list. If they told you about one, keep it with save_tools. If not, make these another way." if cutter.machine_of(have) is None else ""
     try:
         with engine_run.store_released():
@@ -1191,11 +1204,11 @@ def _order(conn, run_id):
     """What the person sees under Make for a piece a cutting service makes, with what the checks say."""
     from . import ordered
 
-    run = conn.execute("SELECT stats, findings, glb FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+    run = conn.execute("SELECT b.stats, b.findings, b.glb, r.part_id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id WHERE b.id = ?", (run_id,)).fetchone()
     stats = json.loads(run["stats"] or "{}")
     if not stats.get("_order"):
         return None
-    shown = ordered.shown(*ordered.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read()))
+    shown = ordered.shown(*ordered.made(stats, json.loads(run["findings"] or "[]"), run["glb"], units.of_part(conn, run["part_id"])))
     pieces = []
     for piece in shown["pieces"]:
         row = {"name": piece["name"], "count": piece["count"], "size": f"{piece['size']}, {piece['thick']} thick" if "size" in piece else None}
@@ -1922,6 +1935,7 @@ def get_project(conn, args, base_url):
     payload = {
         "id": project["id"],
         "name": project["name"],
+        **_reads(conn, project["id"]),
         # First, so a new part starts from the family's system instead of rediscovering it.
         "system": _system_summary(conn, project["id"], rows),
         "printer": _printer_summary(project["printer_toml"]),
@@ -2626,7 +2640,7 @@ def ask_measurement(conn, args, base_url):
         "name": name,
         "measure": args["measure"].strip(),
         "why": args["why"].strip(),
-        "unit": args["unit"],
+        "unit": inches.written_in(db.said_in(conn, project["id"])) or args["unit"],
         # Asked again about a size somebody measured: not knowing now keeps that one.
         "guess_mm": _on_file(conn, project["id"], name) or guess,
         "state": "open",
@@ -4253,6 +4267,7 @@ INSTRUCTIONS = (
     "person looks at an empty stage until you do. "
     "When you check a detail of a built part, or the person asks where something is or how it works, call show: "
     "it points at the place on their screen with your sentence. Only for what you checked, with its real result. "
+    "Say every size in the unit the person writes in, inches or mm, while sources and tools stay in mm. When a result has person_reads, go by that. "
     "When the person asks what they can change or which sizes a part has, call show_sizes, and never on your own. "
     "When they want another word, font, color, count or kind of something, or something there or gone, and the design has a value for it, "
     "change only that value: get_project with part_name, one edit_part_source on that default, and one sentence back. That needs no guide, no sketch and no other check. "

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react"
-import { Button, Icon, rev } from "@nurb/ui"
+import { Button, Icon, heardMm, rev, useSizeSaid, useUnit } from "@nurb/ui"
 import { comparePrint, printDownloads, type PrintDifference, type PrintDownload, type PrintResult } from "./api"
 
 const field = "h-7 min-w-0 rounded-[3px] border border-line bg-ground px-1.5 text-[13px] text-ink focus-visible:outline-accent"
 const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
-const mm = (value: number) => value + "\u00a0mm"
+type Said = ReturnType<typeof useSizeSaid>
 
 function label(item: PrintDownload) {
   return [rev(item.revision), item.format.toUpperCase(), date.format(new Date(item.created_at))].join(" · ")
@@ -105,13 +105,14 @@ function Evidence({ partId, item, draft, save, onAsk }: {
 }) {
   const { kind, value, file, busy, result } = draft
   const photo = kind === "photo"
+  const unit = useUnit()
   const picker = useRef<HTMLInputElement>(null)
   const error = draft.error ?? (result?.unseen ? result.message : undefined)
 
   async function compare(input: Draft) {
     save({ ...input, busy: true })
     try {
-      const reply = await comparePrint(partId, item.id, input.kind, input.value, input.file ?? null)
+      const reply = await comparePrint(partId, item.id, input.kind, unit && input.value ? String(heardMm(input.value, unit)) : input.value, input.file ?? null)
       save({ ...input, result: reply })
     } catch (failure) {
       save({ ...input, error: failure instanceof Error ? failure.message : "Could not compare this print. Try again." })
@@ -148,8 +149,8 @@ function Evidence({ partId, item, draft, save, onAsk }: {
               {file ? <span className="min-w-0 flex-1 truncate" title={file.name}>{file.name}</span> : null}
             </>
           ) : (
-            <input type="number" aria-label={"Full outside " + kind + " in mm"} className={field + " w-16 flex-1"}
-              required step="any" min="0.0001" placeholder="mm" value={value} onChange={(e) => save({ kind, value: e.target.value })} />
+            <input type={unit ? "text" : "number"} aria-label={"Full outside " + kind + (unit ? " in inches" : " in mm")} className={field + " w-16 flex-1"}
+              required step="any" min="0.0001" placeholder={unit ?? "mm"} value={value} onChange={(e) => save({ kind, value: e.target.value })} />
           )}
           {!photo ? (
             <Button type="submit" variant="ink" disabled={busy || (kind === "scan" && !file)}>{busy ? "Checking…" : "Compare"}</Button>
@@ -186,25 +187,26 @@ function PhotoPair({ file, reference, busy }: { file: File; reference?: string; 
   )
 }
 
-function difference(row: PrintDifference) {
+function difference(row: PrintDifference, mm: Said) {
   return row.difference_mm === 0 ? "Matches the download" :
     mm(Math.abs(row.difference_mm)) + " " + row.material + " material across " + row.feature
 }
 
 function Verdict({ item, result, onAsk }: { item: PrintDownload; result: PrintResult; onAsk?: (text: string) => void }) {
+  const mm = useSizeSaid()
   const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready")
   const rows = result.result ? [result.result] : result.differences ?? []
   const coverage = result.evidence && Math.min(...Object.values(result.evidence.coverage))
   const request = "Make a small fit test for the mating area only. Leave the original unchanged. " +
     "Use the print from " + label(item) + " (export " + item.id + "). " +
     (item.changed ? "The design or printer setup changed. Check the original download first. " : "") +
-    rows.map((row) => row.feature + ": measured " + row.measured_mm + " mm. ").join("") + result.message
+    rows.map((row) => row.feature + ": measured " + mm(row.measured_mm) + ". ").join("") + result.message
   return (
     <>
       <div role="status" className="space-y-2">
         {rows.length ? rows.map((row) => (
           <div key={row.feature}>
-            <p className="mb-1 text-[13px] font-bold text-ink">{difference(row)}</p>
+            <p className="mb-1 text-[13px] font-bold text-ink">{difference(row, mm)}</p>
             <p>{result.evidence ? "Scan measured" : "Print measured"} {mm(row.measured_mm)}. The download was {mm(row.design_mm)}.{" "}
               {row.correction_mm ? <>Try {row.correction_mm < 0 ? "reducing" : "increasing"} that span by {mm(Math.abs(row.correction_mm))} on a small fit test first.</> : null}
             </p>
