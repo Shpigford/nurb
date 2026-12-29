@@ -177,3 +177,33 @@ def test_a_left_half_is_never_built_the_same_way_as_a_right_one(tmp_path, second
     shape, *_ = builder.build(tmp_path / "parts" / "pair.py")
     said = " ".join(step["text"] for step in instructions.assembly_plan(builder.to_glb(shape), "Pair", str.capitalize))
     assert ("the same way" in said) == same, said
+
+
+FRAME = """from nurb import *
+
+@assembly
+def frame():
+    def panel(size, at, name):
+        return made(Pos(*at) * Box(*size), "sheet", name, material="3/4 in pine")
+    parts = [panel((300, 200, 18), (0, 0, 9), "Base"), *(panel((18, 200, 200), (x, 0, 118), "Side") for x in (-141, 141)), MORE]
+    glued(*parts)
+    return parts
+"""
+STAND = """from nurb import *
+
+@assembly
+def stand():
+    return [use("frame"), made(Pos(0, 0, 28) * Box(200, 120, 20), "bought", "Plastic tray")]
+"""
+
+
+@pytest.mark.parametrize("more, last", [("", True), ("panel((300, 200, 18), (0, 0, 227), 'Lid'), *(panel((264, 18, 200), (0, y, 118), 'Wall') for y in (-91, 91))", False)])
+def test_what_is_added_to_a_finished_assembly_comes_after_it(tmp_path, more, last):
+    """The tray of a stand slides in when the stand is built. One that the walls and the lid shut in can't wait for them."""
+    (tmp_path / "parts").mkdir()
+    for name, source in (("frame", FRAME.replace("MORE", more)), ("stand", STAND)):
+        (tmp_path / "parts" / f"{name}.py").write_text(source)
+    shape, *_ = builder.build(tmp_path / "parts" / "stand.py")
+    steps = [step for step in instructions.assembly_plan(builder.to_glb(shape), "Stand", str.capitalize) if step["heading"].isdigit()]
+    tray = [n for n, step in enumerate(steps) if "Plastic tray" in step["uses"]]
+    assert tray == [len(steps) - 1 if last else 0], [step["text"] for step in steps]

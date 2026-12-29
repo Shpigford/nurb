@@ -187,9 +187,18 @@ def _in_reach(leaves, own=()):
             "name": leaf["label"], "kind": "bought", "fastens": fastens, "piece": head, "through": on,
             "mouth": mouth, "way": way, "mesh": leaf["meshes"][0], "meshes": leaf["meshes"],
             **({"glued": leaf["glued"]} if "glued" in leaf else {}),
+            "place": place, "by": [p for p in held[place] if p in held],
             **({"hinge": out[hinge]} if hinge else {}),
         }
     return out
+
+
+def _afterwards(item, whole, block, joins):
+    """Does this go on once the smaller assembly `whole` is built? What the design adds to it from outside does, like the
+    tray under a stand or the ball in a maze, when nothing is fastened to it and it still gets to its place."""
+    if item.get("fastens", True) or "place" not in item or item["place"].split(".")[0] == whole or any(item["place"] in other.get("by", ()) for other in joins):
+        return False
+    return any(not way["it", "all"] for way in _in_the_way({"it": {"meshes": item["meshes"]}, "all": block}, list(np.eye(3))))
 
 
 def _touched(leaves, sizes, own=()):
@@ -1206,8 +1215,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     home = {place: i for i, block in blocks.items() for place in block["leaves"]}
     built = set()
     small = {i: block for i, block in blocks.items() if len(block["leaves"]) > 1 and not block.get("wired") and not (wired and all(leaf.get("how") == "bought" for leaf in block["leaves"].values()))}
-    own = {i: [item for item in joins if all(home[p] == i for p in item["through"])] for i in small}
-    joins = [item for item in joins if len({home[p] for p in item["through"]}) > 1 or home[item["through"][0]] not in small]
+    own = {i: [item for item in joins if all(home[p] == i for p in item["through"]) and not _afterwards(item, i, block, joins)] for i, block in small.items()}
+    joins = [item for item in joins if not any(item is one for mine in own.values() for one in mine)]
     for i, block in small.items():
         mine = own[i]
         if block["label"] not in built:
