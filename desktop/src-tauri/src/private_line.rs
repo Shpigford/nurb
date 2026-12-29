@@ -19,6 +19,9 @@ use serde_json::{json, Value};
 const ASKED: &str = "NURB_PRIVATE_LINE";
 /// Begins each answer among the engine's other output.
 const MARK: &[u8] = b"\x1enurb ";
+/// Under this word the engine asks for what somebody owns, whenever it needs to: on_hand.rs, which lets it read and nothing else.
+/// Whatever the engine starts could write this too, and never hears the answer.
+const PARTS: &str = "parts";
 
 /// What the site said to a request of the engine's, with its status. None without an answer.
 pub type Site = Arc<dyn Fn(&Value) -> Option<(u16, Value)> + Send + Sync>;
@@ -29,6 +32,8 @@ pub struct Line {
     /// Who asks nurb.app for the engine, which has no session. It may only while a request
     /// of the app's own runs.
     pub site: Mutex<Option<Site>>,
+    /// Who asks the app that lists somebody's parts.
+    pub parts: Mutex<Option<Site>>,
     /// Who waits, by the word only that request and its answer know.
     waiting: Mutex<HashMap<String, mpsc::Sender<Value>>>,
 }
@@ -59,7 +64,7 @@ impl End {
         let to: Option<Box<dyn Write + Send>> = Some(Box::new(self.0));
         #[cfg(not(unix))]
         let to = child.stdin.take().map(|stdin| Box::new(stdin) as Box<dyn Write + Send>);
-        Line { to: Arc::new(Mutex::new(to)), site: Mutex::default(), waiting: Mutex::default() }
+        Line { to: Arc::new(Mutex::new(to)), site: Mutex::default(), parts: Mutex::default(), waiting: Mutex::default() }
     }
 }
 
@@ -108,7 +113,7 @@ impl Line {
         let Some((back, said)) = std::str::from_utf8(answer).ok().and_then(|answer| answer.split_once(' ')) else { return };
         let Ok(said) = serde_json::from_str::<Value>(said) else { return };
         if said["ask"].is_object() {
-            let site = self.site.lock().unwrap().clone().filter(|_| self.waiting.lock().unwrap().contains_key(back));
+            let site = if back == PARTS { self.parts.lock().unwrap().clone() } else { self.site.lock().unwrap().clone().filter(|_| self.waiting.lock().unwrap().contains_key(back)) };
             let to = self.to.clone();
             // On its own: what the engine says meanwhile has to be heard.
             std::thread::spawn(move || {

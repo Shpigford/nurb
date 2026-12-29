@@ -149,6 +149,9 @@ button.btn { border: 0; cursor: pointer; }
 .btn.sm svg { width: 13px; height: 15px; }
 .link { text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 3px; }
 .link:hover { text-decoration-color: currentColor; }
+/* Under a thing on these pages: to its project, where the files are. Where /plans/ leads stands in _redirects. */
+.plans { display: block; width: fit-content; margin-top: 4px; color: var(--ink); text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 4px; }
+.plans:hover, .plans:focus-visible { text-decoration-color: var(--accent); }
 
 /* ---- header ---- */
 .site-head { position: relative; z-index: 10; }

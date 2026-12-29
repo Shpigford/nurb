@@ -6,9 +6,9 @@ import { onRequest as rest, OURS } from "../../functions/[[path]].js";
 import { onRequestPost } from "../../functions/api/shares/index.js";
 import { onRequestDelete, onRequestPut } from "../../functions/api/shares/[id].js";
 import * as changing from "../../functions/api/shares/_middleware.js";
-import { onRequestGet as page } from "../../functions/s/[id]/index.js";
-import { onRequestGet as file } from "../../functions/s/[id]/[file].js";
-import { onRequestGet as looking } from "../../functions/s/_middleware.js";
+import { onRequestGet as page, onRequestHead as pageHead } from "../../functions/s/[id]/index.js";
+import { onRequestGet as file, onRequestHead as fileHead } from "../../functions/s/[id]/[file].js";
+import { onRequestGet as looking, onRequestHead as lookingHead } from "../../functions/s/_middleware.js";
 import { bucket, sent } from "./share-kit.ts";
 
 type Answer = (request: Request) => Response | Promise<Response>;
@@ -27,6 +27,7 @@ async function nurb(answer?: Answer) {
     const [, own, link, name] = path.match(/^\/(s|api\/shares)\/([^/?]+)(?:\/([^/?]+))?/) ?? [];
     const all: any = { request, env, params: { id: link, file: name } };
     if (!own) return rest({ ...all, next: () => new Response("a plain file") });
+    if (own === "s" && request.method === "HEAD") return lookingHead({ ...all, next: () => (name ? fileHead(all) : pageHead(all)) });
     if (own === "s") return looking({ ...all, next: () => (name ? file(all) : page(all)) });
     return request.method === "PUT" ? changing.onRequestPut({ ...all, next: () => onRequestPut(all) }) : changing.onRequestDelete({ ...all, next: () => onRequestDelete(all) });
   };
@@ -69,6 +70,19 @@ test("without the binding everything answers as before", async () => {
   assert.equal((await put(token)).status, 200);
   assert.deepEqual(await (await drop(token)).json(), { deleted: id });
   assert.ok(!there());
+});
+
+/** What HEAD says is what GET says, without the body. */
+async function sameHead(go: (path: string, init?: RequestInit) => Promise<Response>, path: string, status: number) {
+  const [get, head] = [await go(path), await go(path, { method: "HEAD" })];
+  assert.deepEqual([get.status, head.status, await head.text()], [status, status, ""], path);
+  assert.deepEqual([...head.headers], [...get.headers], path);
+}
+
+test("a link answers HEAD like GET, without the body", async () => {
+  const { id, go } = await nurb();
+  for (const path of [`/s/${id}`, `/s/${id}/part.json`, `/s/${id}/part.stl`]) await sameHead(go, path, 200);
+  for (const path of ["/s/Gone567890", "/s/Gone567890/part.json", "/s/abc", `/s/${id}/nothing`]) await sameHead(go, path, 404);
 });
 
 // From here on the door is open. With OPEN set to false there's nothing to test.
@@ -128,6 +142,18 @@ open("a link that shows a project forwards, and its upload can't be changed any 
   assert.deepEqual([answer.status, answer.headers.get("Location")], [302, "https://nurb.app/@maya/hall-bench"]);
   assert.deepEqual([(await put(token)).status, (await drop(token)).status], [409, 409]);
   assert.ok(there());
+});
+
+open("the door answers HEAD like GET, and a link's HEAD is never taken for a change", async () => {
+  const alone = await nurb(({ method }) => (method === "GET" ? says("yours", 404) : says(null, 409)));
+  await sameHead(alone.go, `/s/${alone.id}`, 200);
+  await sameHead(alone.go, "/s/Gone567890", 404);
+  assert.ok(alone.asked.every(({ method, headers }) => method === "GET" && !headers.has(LINK)));
+  const project = await nurb(({ method }) => (method === "GET" ? says(null, 302, "", { Location: "https://nurb.app/@maya/hall-bench" }) : says(null, 409)));
+  await sameHead(project.go, `/s/${project.id}`, 302);
+  const pages = await nurb(({ method }) => new Response(method === "HEAD" ? null : "a page", { headers: { "Content-Type": "text/html" } }));
+  for (const path of ["/@maya", "/projects", "/api/v1/hello"]) await sameHead(pages.go, path, 200);
+  assert.deepEqual(pages.asked.map(({ method }) => method), ["GET", "HEAD", "GET", "HEAD", "GET", "HEAD"]);
 });
 
 open("somebody without the token is refused before the site is asked", async () => {

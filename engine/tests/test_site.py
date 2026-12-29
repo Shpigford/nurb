@@ -42,6 +42,8 @@ def test_every_page_is_on_the_sitemap():
 
 
 def test_every_local_file_and_anchor_a_page_names_is_there():
+    # "Get the plans" goes to /plans/hall-bench, and _redirects says which project that is.
+    sent_on = {line.split()[0] for line in (SITE / "_redirects").read_text(encoding="utf-8").splitlines() if line.startswith("/plans/")}
     ids = {page: set(re.findall(r'\bid="([^"]+)"', (SITE / f"{page}.html").read_text(encoding="utf-8"))) for page in PAGES}
     for page in PAGES:
         html = (SITE / f"{page}.html").read_text(encoding="utf-8")
@@ -54,7 +56,7 @@ def test_every_local_file_and_anchor_a_page_names_is_there():
             path, _, anchor = link.partition("#")
             path = path.partition("?")[0]
             target = path.strip("/") or ("index" if path else page)
-            if path in HOSTED:
+            if path in HOSTED or path in sent_on:
                 continue
             if target in ids:
                 assert not anchor or anchor in ids[target], f"site/{page}.html: nothing is called {link}"

@@ -7,12 +7,13 @@ A finished file is opened again, and every name and number has to be on it, or t
 import math
 import re
 
-from . import cnc, cutlist, cutter, instructions, laser, letterhead, ordered, raster, sheets, step_tools, wiring_steps, wiring_words
+from . import cnc, cutlist, cutter, instructions, laser, letterhead, message_offer, ordered, own_board, raster, sheets, step_tools, wiring_steps, wiring_words
 from .cutlist import MARGIN, RULE, SOFT
 from .part_face import wire_colors
 from .wiring_picture import whole
 
 Refused = sheets.Refused
+BOARD = f"Ordered from a company that makes circuit boards, 2 layers and {own_board.THICK:g} mm thick"
 CAME_WITH = " that came with the "
 NO_SHOP = re.compile(r"datasheet|\.pdf$|//learn\.|//wiki\.|/wiki/|github\.com", re.I)  # says what a part can do, and not where to get it
 # What a design is shown with, by the names it gives them: "Your pot", "A drinking glass". Nobody has to be told to have a desk.
@@ -30,9 +31,11 @@ def shopping(design):
     row = lambda name, count=None, note="", link=None: {"count": count, "name": name, "note": note, "link": link, "shot": shots.get(_same(name))}  # noqa: E731
     bought, tools, wired, links = {}, [], design.plans["wires"], _links(design)
 
+    boards = {_same(r["name"]) for r in (stats.get("making") or {}).get("rows", ()) if r.get("board")}
+
     def buy(name, count):
         name = step_tools.spelled(name) if wired else name
-        bought.setdefault(_same(name), row(name[:1].upper() + name[1:], count, link=links.get(_same(name))))
+        bought.setdefault(_same(name), row(name[:1].upper() + name[1:], count, BOARD if _same(name) in boards else "", links.get(_same(name))))
 
     for thing in steps[0]["needs"]["things"] if steps else [{"name": r["name"], "count": r["count"]} for r in (stats.get("making") or {}).get("rows", ()) if r["how"] == "bought"]:
         if CAME_WITH in thing["name"]:
@@ -163,8 +166,11 @@ def _tools(design, steps, named):
         add(tool, "For the screws that hold the wires" if tool == step_tools.FLAT else "For the screws" if re.search("screwdriver|hex key", tool) else "")
     if design.boards:
         add("Computer with a USB port", "Once, to put the code on, with a USB cable for the board that carries data and doesn’t only charge")
+    if sentences := message_offer.sentences(record := design.stats.get("_circuit") or {}):
+        beeps = any(message_offer.SOUNDS.search(device["name"]) for device in record["devices"].values())
+        add("Phone with the nurb app, and Wi-Fi", f"It messages your phone: “{sentences[0]}”{' Without a phone, it only beeps.' if beeps else ''}")
     # Together what is picked up together, and otherwise in the order it is used.
-    rank = lambda one: next((n for n, words in enumerate((r"^(3D|CNC|Laser|Cutting|Computer|Saw)", r"^Tape", r"^Drill$", r"drill bit", r"^Countersink")) if re.search(words, one[0])), 9)  # noqa: E731
+    rank = lambda one: next((n for n, words in enumerate((r"^(3D|CNC|Laser|Cutting|Computer|Phone|Saw)", r"^Tape", r"^Drill$", r"drill bit", r"^Countersink")) if re.search(words, one[0])), 9)  # noqa: E731
     return sorted(out.values(), key=rank)
 
 
@@ -385,6 +391,6 @@ def _verify(data, said):
                     found[words] = found.get(words, 0) + 1
     # A line can be in several fonts, and then it is in several pieces.
     whole = " ".join(found)
-    for words in dict.fromkeys(said):
+    for words in dict.fromkeys(map(letterhead.written, said)):
         if words not in found and not all(part in whole for part in words.split()):
             raise Refused(f"The page came out without “{words}”. Ask for a change in the chat, and nurb tries again.")

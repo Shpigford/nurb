@@ -232,15 +232,23 @@ def questions(library):
         part_id, host, mark = about["part"], about["host"], about["mark"]
         with library() as conn, _said():
             one = _held.get(part_id)
-            if not one or not one.packed or one.packed.mark != mark or not packing.unchanged(conn, one.gathered):
+            if not one or not one.packed or mark not in (one.packed.mark, one.packed.seen) or not packing.unchanged(conn, one.gathered):
                 raise private_line.No("Something has changed since you saw this. Close this and look again.", "stale")
             if any(source["host"] != urllib.parse.urlsplit(host).netloc.lower() for source in one.gathered.sources):
                 raise private_line.No("A part of this was opened from another site, so its credit can't come along here.", "source")
             told = packing.project_of(conn, private_line.ask, host, part_id)
             waiting, after = told.get("waiting"), told["latest"]
-            if waiting and waiting["state"] == "draft" and waiting["mark"] != mark:
+            if waiting and waiting["state"] == "draft" and waiting["mark"] != one.packed.mark:
                 packing.call_off(conn, private_line.ask, host, part_id, told["id"], waiting["version"])  # nobody said yes to that one
-            version = packing.offer(conn, private_line.ask, host, part_id, one.packed, told["id"], after)
+            try:
+                version = packing.offer(conn, private_line.ask, host, part_id, one.packed, told["id"], after)
+            except packing.No as why:
+                # A site that doesn't know a circuit board's files yet refuses the whole list. The rest can go.
+                if why.code != "kind" or not (rest := packing.without_board(one.packed)):
+                    raise
+                one.packed = rest
+                version = packing.offer(conn, private_line.ask, host, part_id, one.packed, told["id"], after)
+            mark = one.packed.mark
             if version["state"] != "draft":
                 raise private_line.No("This is being checked already.", "checking")
             built = after and packing._asked(private_line.ask, "GET", f"/projects/{told['id']}/builds").get("builds")
@@ -258,6 +266,8 @@ def questions(library):
                 [["You can take it down any time.", True], [" Copies people already have stay with them.", False]],
             ]
         )
+        if one.packed.seen:
+            lines.append([["The circuit board’s files don’t go along.", True], [" The site can’t take them yet. People get them by opening your project in nurb.", False]])
         if version["ignored"]:
             lines.append([["Not everything will show.", True], [" The page doesn’t know some things from this nurb yet.", False]])
         shows = {

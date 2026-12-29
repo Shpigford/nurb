@@ -466,3 +466,12 @@ def test_a_chain_that_prints_joined_is_nothing_to_put_together(conn, client):
     run = db.latest_run(conn, parts["run"])
     assert run["status"] == "ok", run["error"]
     assert json.loads(run["stats"])["assembles"] is False
+
+
+def test_a_color_on_bodies_that_print_in_place_reaches_the_files_for_any_printer(conn):
+    parts = make(conn, box='from nurb import *\n\n\n@part\ndef box():\n    return add_color(print_in_place(Box(20, 20, 10), Pos(30, 0, 0) * Box(20, 20, 3)), "#2f6b4f")\n')
+    row = conn.execute("SELECT * FROM parts WHERE id = ?", (parts["box"],)).fetchone()
+    made = engine_run.print_geometry(engine_run.part_identity(conn, row["id"]), want="files")
+    assert [plate["colors"] for plate in made["plates"]] == [["#2f6b4f"]]
+    (solid,) = made["solids"]
+    assert [node.split("-")[1] for node in trimesh.load(io.BytesIO(solid["glb"]), file_type="glb").geometry] == ["2f6b4f"]

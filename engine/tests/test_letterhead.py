@@ -8,7 +8,7 @@ import pypdfium2.raw as raw
 import pytest
 import trimesh
 
-from nurb import cutlist, document, letterhead, making, outlines, sheets, true_size
+from nurb import cutlist, document, letterhead, making, outlines, published, published_plan, sheets, true_size
 from test_sheets import panel
 
 
@@ -55,6 +55,15 @@ def test_every_page_links_to_nurb_also_in_a_joined_file(paper):
         found = links(data)
         assert pages is None or len(found) == pages
         assert all([where for where, _ in page] == [b"https://nurb.app"] for page in found)
+
+
+def test_a_long_pdf_of_steps_has_room_for_500_and_stays_plain_enough_to_publish():
+    pages = [document.page(str(n), "Put it together. " * 12, [(trimesh.creation.icosphere(radius=n).export(file_type="glb"), "iso", "Ball")] * 6, ("Tote", f"{n} / 2")) for n in (1, 2)]
+    short, long = document.pdf(pages), document.pdf(iter(pages), published_plan.STEPS)
+    published.look("steps", "files/building-steps.pdf", long)
+    assert len(long) < 0.75 * len(short) and len(long) / 2 * published_plan.STEPS < published.FILE
+    with pypdfium2.PdfDocument(long) as doc:
+        assert next(doc[0].get_objects()).get_px_size() == document.PAGE
 
 
 @pytest.mark.parametrize("make", [lambda: cutlist.pdf(plan("Side"), "Tote"), steps, on_paper], ids=["cut list", "steps", "true size"])

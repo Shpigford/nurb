@@ -324,7 +324,10 @@ def plate():
 
 
 def gadget():
-    from nurb import circuit, programs, project_files, published
+    from nurb import board_files, circuit, programs, project_files, published
+
+    sys.path.insert(0, str(ROOT / "engine" / "tests"))
+    from test_own_board import record
 
     ready = ROOT / "engine/src/nurb/ready"
     code = [("room_air", ROOM_AIR), ("air", (ready / "air/air.py").read_text(encoding="utf-8")), ("chain", (ready / "shared/chain.py").read_text(encoding="utf-8")), ("words", (ready / "shared/words.py").read_text(encoding="utf-8"))]
@@ -339,7 +342,8 @@ def gadget():
     }
     # The programs as they are in the design, without their comments. The wiring says itself who wrote it.
     save("gadget", "Room air", built, said, [({"path": f"code/{name}.py", "kind": "code"}, (text if name in (programs.WIRING, "code") else published.quiet(text)).encode()) for name, text in files] + [
-        ({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses"}, b"room_air.py\n\nMIT No Attribution\n\nCopyright 2026 Ordinary Systems LLC\n")
+        ({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses"}, b"room_air.py\n\nMIT No Attribution\n\nCopyright 2026 Ordinary Systems LLC\n"),
+        ({"path": "files/circuit-board.zip", "kind": "board", "label": "Circuit board", "note": "60 × 46 mm, 2 layers, 1.6 mm thick.", "unit": "mm"}, board_files.saved(record(size=(60, 46)), "Room air", 1)),
     ], plan=True)
 
 

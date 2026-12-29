@@ -7,10 +7,12 @@ import type { Publication } from "./publishing"
 const asked: string[] = []
 let kept: Record<string, unknown> = {}
 let asks: { where: string; what: string }[] = []
+let lost: { what: string; why: string; in_make: boolean }[] = []
 beforeEach(() => {
   asked.length = 0
   kept = {}
   asks = []
+  lost = []
   Element.prototype.scrollIntoView = () => {}
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} })
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -22,7 +24,7 @@ beforeEach(() => {
       return say({ found: /555/.test(String(kept.about)) ? [{ what: "phone", text: "555-0134", where: "about" }] : [] })
     }
     if (path === "/words") return say({ title: "Hall bench", words: {}, found: [] })
-    if (path === "") return say({ run_id: "r1", kind: "whole", size_mm: [700, 280, 420], pieces: [], files: [], lost: [], design: [], notes: [], exposed: [], fixed: null, buy: [], sources: [], asks })
+    if (path === "") return say({ run_id: "r1", kind: "whole", size_mm: [700, 280, 420], pieces: [], files: [], lost, design: [], notes: [], exposed: [], fixed: null, buy: [], sources: [], asks })
     if (path === "/r1/plan") return say({ pictures: {} })
     if (path === "/r1/pack") return say({ mark: `mark of ${kept.title}` })
     return new Response("{}", { status: 404 })
@@ -154,4 +156,12 @@ test("a design that can't go says why under the button, with what to do", async 
   expect([publish().textContent, publish().disabled]).toEqual(["Publish…", true])
   fireEvent.click(screen.getByRole("button", { name: "Ask nurb to make it smaller" }))
   expect(onAgent).toHaveBeenCalledWith("Make it smaller")
+})
+
+test("a project whose steps can't go along says so at the button, and other missing files in the list", async () => {
+  lost = [{ what: "Building steps", why: "It’s 48 MB, and nurb.app takes files of up to 40 MB.", in_make: false }, { what: "Laser files", why: "No laser yet.", in_make: false }]
+  open(async () => {})
+  const said = await screen.findByText("The PDF with the building steps doesn’t go along. It’s 48 MB, and nurb.app takes files of up to 40 MB.")
+  expect(said.closest("footer")).toBe(publish().closest("footer"))
+  expect(screen.getByText("There’s no file for").parentElement!.textContent).toBe("There’s no file forLaser files: No laser yet. ")
 })

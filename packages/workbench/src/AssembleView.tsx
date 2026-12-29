@@ -5,6 +5,7 @@ import { Button, duration, EmptyProject, HardwareList, plainRow, StageBuilding, 
 import { circuitOf, fetchSteps, type AssemblyPlan, type AssemblyStep, type LooseWires, type Needed, type Part } from "./api"
 import AssemblySteps from "./AssemblySteps"
 import type { Desk } from "./board"
+import { TakeOff, usePlaces } from "./onHand"
 import { withClosing, type ShownStep } from "./closing"
 import CodeStep, { CodeButton } from "./CodeStep"
 import { whichOne } from "./WhichOne"
@@ -79,7 +80,7 @@ export function stepsBuilt(steps: ShownStep[], stayed: string[]): number {
   return real.filter((step) => stayed.includes(words(step))).length * 2 >= real.length ? real.length : 0
 }
 
-function Rows({ items, using }: { items: Needed[]; using: string[] }) {
+function Rows({ items, using, places = {} }: { items: Needed[]; using: string[]; /** Where somebody keeps each, by its name. */ places?: Record<string, string> }) {
   return (
     <ul className="flex flex-col">
       {items.map(({ name, count, letter }) => {
@@ -87,7 +88,7 @@ function Rows({ items, using }: { items: Needed[]; using: string[] }) {
         return (
           <li key={name} aria-current={used ? "step" : undefined} className={plainRow(used)}>
             {letter ? <span className="text-label w-4 shrink-0 font-bold text-ink">{letter}</span> : null}
-            <span className="min-w-0 flex-1 text-[13px] leading-[18px]">{name}</span>
+            <span className="min-w-0 flex-1 text-[13px] leading-[18px]">{name}{places[name] ? <span className="block text-[12px] leading-4 font-normal text-muted">{places[name]}</span> : null}</span>
             {count ? <span className={clsx("text-label shrink-0 text-ink", used && "font-semibold")}>×{count}</span> : null}
           </li>
         )
@@ -206,6 +207,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
   for (const { part: of } of expected) if (of) counts.set(of, (counts.get(of) ?? 0) + 1)
   const pieces = plan?.needs.pieces ?? [...counts].map(([name, count]) => ({ name: named(name), count }))
   const things = plan?.needs.things ?? []
+  const takes = [...things.map(({ name, count }) => ({ name, count, have: false })), ...hardware.map((item) => ({ name: item.name, count: item.count, have: false, item }))]
+  const places = usePlaces(takes, `${part.id} assemble`)
   // While somebody wires it, the list is the wires: which are in, and which is this one.
   const wire = steps[at]?.wire
   const these = steps[at]?.wires ?? wire
@@ -263,7 +266,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
                   onSilent={onAsk && (() => onAsk("The motor still doesn’t run. I tugged its wires, and they are tight. What else can it be?"))}
                 />
               ) : (
-              <AssemblySteps steps={steps} at={at} end={closing} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || (desk.board.state === "which" && (desk.board.step === "yes" || !(step.try || step.feels || step.watch)))) && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.feels ? { body: <DryAndWet desk={desk} value={step.feels} picture={draw(0)} onAsk={onAsk} /> } : step.code && circuit ? {
+              <AssemblySteps steps={steps} at={at} end={<><TakeOff rows={takes} of={`${part.id} assemble`} />{closing}</>} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || (desk.board.state === "which" && (desk.board.step === "yes" || !(step.try || step.feels || step.watch)))) && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.feels ? { body: <DryAndWet desk={desk} value={step.feels} picture={draw(0)} onAsk={onAsk} /> } : step.code && circuit ? {
                 body: <CodeStep desk={desk} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />,
                 button: <CodeButton ref={button} desk={desk} circuit={circuit} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
@@ -298,8 +301,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
           {!wiring && !fault && (things.length || hardware.length) ? (
             <div className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>You’ll also need</h2>
-              <Rows items={things} using={using} />
-              {hardware.length ? <HardwareList plain items={hardware} using={using} saved={savedHardware} onManage={onManageHardware} /> : null}
+              <Rows items={things} using={using} places={places} />
+              {hardware.length ? <HardwareList plain items={hardware} places={places} using={using} saved={savedHardware} onManage={onManageHardware} /> : null}
             </div>
           ) : null}
         </div>

@@ -1166,7 +1166,7 @@ def is_piece(conn, part):
 
 def of_part(conn, part, stats):
     """The circuit of one build of this part, or None for a design without one."""
-    from . import db, needed, owned, pages, reach, weeks
+    from . import db, message_offer, needed, owned, pages, reach, weeks
 
     record = (stats or {}).get("_circuit")
     if not record:
@@ -1179,6 +1179,8 @@ def of_part(conn, part, stats):
         if week := weeks.looked(conn, part, record, row["device"], row["code"], row["signals"]):
             said["findings"] = sorted([*said["findings"], *week.pop("findings")], key=lambda one: ORDER[one["severity"]])
             row["week"] = week
+    if sentences := message_offer.sentences(record):
+        said["messages"] = sentences
     lost = needed.lost(conn, part, stats, record)
     if (lost or any(f["rule"] in FROM_THE_WHOLE for f in said["findings"])) and is_piece(conn, part):
         lost, said["findings"] = [], [f for f in said["findings"] if f["rule"] not in FROM_THE_WHOLE]

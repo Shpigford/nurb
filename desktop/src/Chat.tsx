@@ -71,6 +71,8 @@ import {
 import { AttachmentDraft, foldDrafts, restoreDraftText, stashDraft, unstashDraft, type Draft } from "./chatDraft";
 import { useModelPicker, type ConfigRow } from "./useModelPicker";
 import { LIBRARY, isWorking, librarySide, useTurn, type Turn as Runner, type TurnMessage, type TurnStatus } from "./turns";
+import { about as aboutOnHand, Offer } from "@nurb/workbench/onHand";
+import { connect as connectOnHand } from "./onHand";
 import { SPEAKER, entryOf, isListed, span, steps as stepCount, tell, type Entry } from "@nurb/workbench/notes";
 import { titleCase } from "./parts";
 import { pathName } from "./paths";
@@ -483,6 +485,7 @@ function Chat({
   onAgent,
   onPrinters,
   onSignIn,
+  offer = null,
   parts,
   onStage,
   onOpenPart,
@@ -529,6 +532,8 @@ function Chat({
   /** Opens the printers in Settings. */
   onPrinters: () => void;
   onSignIn: (agent: string) => Promise<boolean>;
+  /** Another app that could keep the parts they just told of, by its name. */
+  offer?: string | null;
   // The project's parts, so a card for another part can show its name and picture.
   parts?: ChatPart[];
   // The part on screen, which needs no card: a one-part project talks in its project column.
@@ -1780,6 +1785,9 @@ function Chat({
             {cardsAfter(at)}
           </Fragment>
         ))}
+        {offer && !busy && !restoring ? (
+          <Offer title={`${offer} can remember these`} onConnect={connectOnHand}>And which drawer they’re in. {aboutOnHand(offer)}</Offer>
+        ) : null}
         {current && (
           <Turn mine n={nextTurn()} text={current.text}>
             <Said text={current.text} />

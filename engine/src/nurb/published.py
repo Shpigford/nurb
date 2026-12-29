@@ -36,24 +36,28 @@ FILES = {
     "picture": (r"picture\.png", 1),
     "social": (r"social\.png", 1),
     "photo": (r"photos/[1-8]\.jpg", 8),
-    "stl": (r"files/{name}\.stl", 60),
-    "3mf": (r"files/{name}\.3mf", 60),
-    "dxf": (r"files/{name}\.dxf", 60),
-    "svg": (r"files/{name}\.svg", 60),
-    "cut-list": (r"files/{name}\.pdf", 60),
-    "steps": (r"files/{name}\.pdf", 60),
-    "true-size": (r"files/{name}\.pdf", 60),
-    "shopping": (r"files/{name}\.(pdf|txt)", 60),
-    "wiring": (r"files/{name}\.(pdf|png)", 60),
+    "stl": (r"files/{name}\.stl", 1000),
+    "3mf": (r"files/{name}\.3mf", 1000),
+    "dxf": (r"files/{name}\.dxf", 1000),
+    "svg": (r"files/{name}\.svg", 1000),
+    "cut-list": (r"files/{name}\.pdf", 1000),
+    "steps": (r"files/{name}\.pdf", 1000),
+    "true-size": (r"files/{name}\.pdf", 1000),
+    "shopping": (r"files/{name}\.(pdf|txt)", 1000),
+    "wiring": (r"files/{name}\.(pdf|png)", 1000),
+    "board": (r"files/{name}\.zip", 1),
     "licenses": (r"code/LICENSES\.txt", 1),
     "plan": (r"plan\.json", 1),
-    "step": (r"steps/[a-z0-9][a-z0-9-]{0,64}\.png", 250),
-    "code": (r"code/[a-z][a-z0-9_]{0,79}\.py", 60),
+    "step": (r"steps/[a-z0-9][a-z0-9-]{0,64}\.png", 500),
+    "code": (r"code/[a-z][a-z0-9_]{0,79}\.py", 1000),
 }
 NEEDED = ("design", "view", "picture", "social")
 NAME = r"[a-z0-9][a-z0-9_-]{0,79}"
-LIST, FILE, DESIGN, PHOTO, WHOLE, MOST = 256 * 1024, 40 * MB, 20 * MB, 5 * MB, 250 * MB, 60
+LIST, FILE, DESIGN, PHOTO, WHOLE, MOST = MB, 40 * MB, 20 * MB, 5 * MB, 250 * MB, 1000
+ROWS = 1000  # pieces, things to buy, and pieces a file is for
 MESHES = {"stl", "step", "stp", "obj", "ply", "3mf", "glb"}
+# The files of a circuit board: packed, and unpacked.
+BOARD, BOARD_OPEN = MB, 8 * MB
 # A mesh of the design in a file of its own: packed, unpacked, and all of them unpacked.
 MESH, MESH_OPEN, MESHES_OPEN = 90 * MB, 200 * MB, 300 * MB
 # What a 3MF or a list inside a file may grow to once it is unpacked.
@@ -234,9 +238,9 @@ def _read(raw, sent):
     if len({(one["id"], one["version"]) for one in said["from"]}) != len(said["from"]):
         raise Refused("source", "from")
     said["tools"] = [_text(one, f"tools[{n}]", 60) for n, one in enumerate(take.list(said.get("tools"), "tools", 30))]
-    said["pieces"] = [_piece(take, one, f"pieces[{n}]", sent) for n, one in enumerate(take.list(said.get("pieces"), "pieces", 300))]
-    said["buy"] = [_bought(take, one, f"buy[{n}]") for n, one in enumerate(take.list(said.get("buy"), "buy", 300))]
-    entries = [_entry(take, one, f"files[{n}]", sent) for n, one in enumerate(take.list(said.get("files"), "files", MOST + 1 + FILES["step"][1]))]
+    said["pieces"] = [_piece(take, one, f"pieces[{n}]", sent) for n, one in enumerate(take.list(said.get("pieces"), "pieces", ROWS))]
+    said["buy"] = [_bought(take, one, f"buy[{n}]") for n, one in enumerate(take.list(said.get("buy"), "buy", ROWS))]
+    entries = [_entry(take, one, f"files[{n}]", sent) for n, one in enumerate(take.list(said.get("files"), "files", MOST + 1 + FILES["step"][1] + FILES["mesh"][1]))]
     said["files"] = [one for one in entries if one is not None]
     _together(said, sent)
     return Read(said, tuple(take.ignored), fingerprint(raw))
@@ -287,13 +291,13 @@ def _entry(take, value, where, sent):
     if not isinstance(one.get("sha256"), str) or not SHA.fullmatch(one["sha256"]):
         raise Refused("field", f"{where}.sha256")
     one["bytes"] = _number(one.get("bytes"), f"{where}.bytes", 1, 2**53 - 1, whole=True)
-    if one["bytes"] > {"photo": PHOTO, "design": DESIGN, "plan": published_plan.MOST, "step": published_plan.PICTURE}.get(one["kind"], MESH if one["path"].endswith(".gz") else FILE):
+    if one["bytes"] > {"photo": PHOTO, "design": DESIGN, "plan": published_plan.MOST, "step": published_plan.PICTURE, "board": BOARD}.get(one["kind"], MESH if one["path"].endswith(".gz") else FILE):
         raise Refused("big", one["path"])
     for key, most in (("label", 100), ("note", 400)):
         if key in one:
             one[key] = _text(one[key], f"{where}.{key}", most)
     if "for" in one:
-        one["for"] = [_text(name, f"{where}.for", 100) for name in take.list(one["for"], f"{where}.for", 300)]
+        one["for"] = [_text(name, f"{where}.for", 100) for name in take.list(one["for"], f"{where}.for", ROWS)]
     for key in ("number", "of", "copies"):
         if key in one:
             one[key] = _number(one[key], f"{where}.{key}", 1, 10_000, whole=True)
@@ -311,7 +315,7 @@ def _together(said, sent):
     from . import published_plan
 
     files = said["files"]
-    if sum(one["kind"] not in ("plan", "step", "mesh") for one in files) > MOST or any(sum(one["kind"] == kind for one in files) > FILES[kind][1] for kind in ("step", "mesh")):
+    if sum(one["kind"] not in ("plan", "step", "mesh") for one in files) > MOST or any(sum(one["kind"] == kind for one in files) > FILES[kind][1] for kind in ("step", "mesh", "board")):
         raise Refused("many", "files")
     if sum(one["bytes"] for one in files if one["kind"] == "step") > published_plan.ALL:
         raise Refused("big", "steps")
@@ -922,6 +926,33 @@ def _3mf(data, path):
         raise Refused("3mf" if data[:4] == b"PK\x03\x04" else "type", path) from None
 
 
+# What a manufacturer makes a circuit board from, as `board_files` writes it: shapes, holes and which layer it is. No comment
+# and no text of anybody's, because nobody would see it.
+GERBER = re.compile(r"%(?:TF\.(?:GenerationSoftware,nurb,nurb|Part,Single|FileFunction,[A-Za-z0-9,]{1,40}|FilePolarity,(?:Positive|Negative))|FSLAX46Y46|MOMM|LPD|ADD[0-9]{2,4}C,[0-9]{1,3}\.[0-9]{3})\*%|G01\*|G3[67]\*|D[0-9]{2,4}\*|X-?[0-9]{1,10}Y-?[0-9]{1,10}D0[123]\*|M02\*")
+DRILL = re.compile(r"M48|; #@! TF\.FileFunction,Plated,1,2,PTH|FMAT,2|METRIC|T[0-9]{1,2}(?:C[0-9]{1,2}\.[0-9]{3})?|%|G90|G05|X-?[0-9]{1,4}\.[0-9]{3}Y-?[0-9]{1,4}\.[0-9]{3}|M30")
+LAYERS = {f"board.{one}" for one in ("GTL", "GBL", "GTS", "GBS", "GTO", "GBO", "GKO")}
+HOLES = "board.drl"
+
+
+def _board(data, path):
+    """The eight files of a board with two layers, and nothing beside them."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            rows = archive.infolist()
+            if sorted(row.filename for row in rows) != sorted({*LAYERS, HOLES}) or sum(row.file_size for row in rows) > BOARD_OPEN:
+                raise ValueError
+            if any(row.flag_bits & 1 or row.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for row in rows):
+                raise ValueError
+            _tight(data, archive)
+            for row in rows:
+                known, end = (DRILL, "M30") if row.filename == HOLES else (GERBER, "M02*")
+                *lines, last = archive.read(row).decode("ascii").split("\n")
+                if last or not lines or lines[-1] != end or not all(known.fullmatch(line) for line in lines):
+                    raise ValueError
+    except (ValueError, zipfile.BadZipFile, zlib.error, EOFError, OSError, NotImplementedError, RuntimeError, struct.error):
+        raise Refused("type", path) from None
+
+
 def _tight(data, archive):
     """One file right after the other and then the directory, each called the same in both places, so that no two programs
     find different things in it."""
@@ -1117,6 +1148,6 @@ def _pdf_words(data):
     return words, starts
 
 
-LOOKS = {"stl": _stl, "3mf": _3mf, "dxf": _dxf, "svg": _svg, "pdf": _pdf, "png": _png, "glb": _glb, "txt": _txt}
+LOOKS = {"stl": _stl, "3mf": _3mf, "dxf": _dxf, "svg": _svg, "pdf": _pdf, "png": _png, "glb": _glb, "txt": _txt, "zip": _board}
 
 

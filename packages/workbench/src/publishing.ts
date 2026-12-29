@@ -144,14 +144,23 @@ const ROWS: { id: string; title: string; kinds: PublishFile["kind"][]; note?: (f
   { id: "true", title: "Patterns at true size", kinds: ["true-size"] },
   { id: "shop", title: "Shopping list", kinds: ["shopping"] },
   { id: "wires", title: "Wiring", kinds: ["wiring"] },
+  { id: "board", title: "Circuit board", kinds: ["board"] },
   { id: "code", title: "Code", kinds: ["code", "licenses"], note: () => "What runs on the board" },
 ]
 const firstSentence = (note = "") => (/^.*?[.!?](?=\s|$)/.exec(note)?.[0] ?? note).replace(/\.$/, "")
+/** From this many on, the pages of nurb.app show files of one kind as one row, with these same words. */
+const MANY = 6
 export function fileRows(files: PublishFile[]): FileRow[] {
+  const pieces = files.filter((file) => file.kind === "stl")
   return ROWS.flatMap(({ id, title, kinds, note }) => {
     const mine = files.filter((file) => kinds.includes(file.kind))
     // The first sentence says what it is for, the rest stands beside the file itself.
-    return mine.length ? [{ id, title, note: note?.(mine) ?? firstSentence(mine[0].note), files: mine }] : []
+    if (id !== "print" || pieces.length < MANY) return mine.length ? [{ id, title, note: note?.(mine) ?? firstSentence(mine[0].note), files: mine }] : []
+    const plates = mine.filter((file) => file.kind === "3mf")
+    return [
+      ...(plates.length ? [{ id, title: plates.length < MANY ? title : `${title}, ${plates.length} plates`, note: "All the pieces, laid out on plates", files: plates }] : []),
+      { id: "pieces", title: `Every piece by itself, ${pieces.length} files`, note: "For any printer program, or to send to a print service", files: pieces },
+    ]
   })
 }
 

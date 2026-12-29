@@ -10,6 +10,6 @@ if ! load "${APT_SECONDS:-120}" "$@"; then
   echo  # apt may have stopped in the middle of a line
   echo "::warning::Ubuntu's packages took too long or failed. Trying once more, from Ubuntu's own server."
   { grep -rlZ azure.archive.ubuntu.com /etc/apt || true; } | sudo xargs -0r sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/g'
-  load 480 "$@"
+  load 240 "$@"
 fi
 sudo apt-get install -y "$@"

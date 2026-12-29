@@ -40,6 +40,7 @@ ASKED = "NURB_PRIVATE_LINE"  # set by an app that holds the other end
 MARK = "\x1enurb"  # begins each answer, so the app keeps it out of the log
 LONGEST = 4 * 1024 * 1024  # characters of one request: what the site says comes this way too
 VALID = 600  # seconds from the look to the press
+PARTS = "parts"  # what the engine asks under by itself: on_hand.rs in the app has two calls for it, which only read
 PATIENT = 3700  # seconds for one request to the site: a big file over a slow line. The app ends one that is stuck
 
 
@@ -153,7 +154,11 @@ class Line:
             said["key"] = thing.there
         self.write(f"{MARK} {back} {json.dumps(said)}\n")
 
-    def _ask(self, back, method, path, body, key):
+    def parts(self, method, path, body=None):
+        """(status, answer) of the app that lists what somebody owns, whenever nurb needs it. OSError without one."""
+        return self._ask(PARTS, method, path, body, None, patient=40)
+
+    def _ask(self, back, method, path, body, key, patient=PATIENT):
         n, waits = secrets.token_hex(8), queue.Queue()
         with self.lock:
             self.asked[n] = waits
@@ -167,7 +172,7 @@ class Line:
                 sends["json"] = body
             try:
                 self.write(f"{MARK} {back} {json.dumps({'ask': sends, 'n': n})}\n")
-                said = waits.get(timeout=PATIENT)
+                said = waits.get(timeout=patient)
             except queue.Empty:
                 raise OSError("no answer") from None
             finally:

@@ -401,3 +401,29 @@ def test_the_whole_shadow_is_on_the_picture():
     glb = trimesh.Scene(trimesh.creation.box(extents=(20, 2000, 2))).export(file_type="glb")
     alpha = raster.frame(glb, "iso", 1200, 630, ghost=False)[..., 3]
     assert not (alpha[0].any() or alpha[-1].any() or alpha[:, 0].any() or alpha[:, -1].any())
+
+
+def test_each_piece_has_edges_of_its_own_and_the_darker_line_wins_where_two_meet():
+    def box(x, name):
+        mesh = trimesh.creation.box((20, 20, 20))
+        mesh.apply_translation((x, 0, 0))
+        return name, mesh
+
+    drawn = lambda *names: _tones(raster.frame(raster.Shot([box(20 * i, name) for i, name in enumerate(names)]), width=240, height=160, shadow=None))  # noqa: E731
+    white, green, black = "color-f2f1ec-0", "color-2fb463-0", "color-1b1c1f-0"
+    assert (0x79, 0x78, 0x76) in drawn(white) and (0x17, 0x5A, 0x31) in drawn(green)
+    assert raster.EDGE not in drawn(white, green, black) and raster.EDGE in drawn(white, "part")
+    # A darker line on black would not be seen.
+    lighter = (88, 89, 91)
+    assert lighter in drawn(black)
+    edges, kind, lines = raster._strokes(mesh := raster._split(raster.Shot([box(0, white), box(20, black)]))[0], mesh.face_normals @ raster.VIEW > 0, mesh.metadata["paint"])
+    assert lines == [(0x79, 0x78, 0x76), lighter] and set(kind) == {0, 1} and len(edges) == len(kind)
+
+
+def test_lines_are_quieter_where_they_crowd_and_not_at_the_outline():
+    ribs = [("color-f2f1ec-0", trimesh.creation.box((0.5, 20, 20 + i % 2), trimesh.transformations.translation_matrix((i * 0.5, 0, 0)))) for i in range(60)]
+    image = raster.frame(raster.Shot(ribs), "top", width=240, height=160, shadow=None)
+    row = image[80, image[80, :, 3] > 250, :3].astype(int)
+    line = np.array((0x79, 0x78, 0x76))
+    assert np.abs(row[:2] - line).sum(axis=1).min() < 60
+    assert np.abs(row[20:-20] - line).sum(axis=1).min() > 60
