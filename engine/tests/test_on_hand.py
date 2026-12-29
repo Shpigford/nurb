@@ -24,6 +24,7 @@ def theirs(conn, monkeypatch):  # noqa: F811
     yield pretend
     on_hand._kept.clear()
     on_hand._asked.clear()
+    on_hand._failed.clear()
 
 
 def call(conn, tool, **args):  # noqa: F811
@@ -83,11 +84,15 @@ def test_the_shopping_list_says_what_to_buy_and_what_to_look_for(conn, theirs, m
     ticked = on_hand.shopping("b", rows, {}, {rows[1]["name"]: "1"})["rows"][1]
     assert (ticked["group"], ticked["ticked"]) == ("have", True)
     # A part that was picked and is gone is looked for by its name, and the row stays to be checked.
-    assert on_hand.shopping("c", rows[:1], {rows[0]["name"]: "gone"}, {})["rows"][0]["group"] == "check"
+    lost = on_hand.shopping("c", rows[:3], {rows[0]["name"]: "was-one", rows[2]["name"]: "s16"}, {})
+    assert [row["group"] for row in lost["rows"]] == ["check", "check", "have"] and lost["gone"] == [rows[0]["name"]]
+    before = len(theirs.asked)
+    assert on_hand.shopping("f", rows[:1], {rows[0]["name"]: on_hand.GONE}, {})["rows"][0]["group"] == "check" and len(theirs.asked) == before + 1
 
     theirs.status = 429
     silent = on_hand.shopping("d", rows, {}, {})
     assert {row["group"] for row in silent["rows"]} == {"buy"} and "can't reach" in silent["quiet"]
+    assert on_hand.shopping("d", rows, {}, {}) == silent, "asked again at once it says the same"
     before, theirs.status = len(theirs.asked), 200
     assert on_hand.shopping("e", rows, {}, {})["quiet"] and len(theirs.asked) == before, "it waits as long as it was told"
 
@@ -99,7 +104,7 @@ def test_an_answer_that_comes_after_disconnecting_is_thrown_away(conn, theirs, m
 
 @pytest.mark.parametrize("name, wants", [
     ("#8 × 2 in wood screw, Phillips", ("#8", 50.8, "wood")), ("#8 × 1-3/4 in (4 × 45 mm) wall screw, Phillips", ("#8", 44.45, "wood")),
-    ("M3 × 8 mm Phillips pan-head self-tapping screw", ("M3", 8, "tapping")), ("#6-32 × 12.7 mm pan-head screw, Phillips", ("#6-32", 12.7, "pan")),
+    ("#8 × 2 in exterior flat-head screw", ("#8", 50.8, "wood")), ("M3 × 8 mm Phillips pan-head self-tapping screw", ("M3", 8, "tapping")), ("#6-32 × 12.7 mm pan-head screw, Phillips", ("#6-32", 12.7, "pan")),
 ])
 def test_a_screw_that_is_only_named_is_asked_for_by_its_size(name, wants):
     found = on_hand.fields({"name": name, "count": 1})

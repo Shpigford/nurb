@@ -56,8 +56,8 @@ class Pretend:
         assert (method, path) == ("POST", "/match")
         if "look_for" in body:
             return 200, {"results": [{"query": query, **self.loose(query)} for query in body["look_for"]]}
-        if any(need.get("part_id") and not any(one["id"] == need["part_id"] for one in self.parts) for need in body["needs"]):
-            return 404, {"error": "gone"}
+        if gone := [need["part_id"] for need in body["needs"] if need.get("part_id") and not any(one["id"] == need["part_id"] for one in self.parts)]:
+            return 404, {"error": "not_found", "part_ids": gone}
         return 200, {"results": [{"key": need["key"], **self.need(need)} for need in body["needs"]]}
 
     def loose(self, query):

@@ -5342,7 +5342,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return on_hand.noted(conn, project_id, "pick"), on_hand.noted(conn, project_id, "have")
 
         picks, ticks = await query(noted)
-        return JSONResponse(await anyio.to_thread.run_sync(lambda: on_hand.shopping(project_id, rows, picks, ticks)))
+        said = await anyio.to_thread.run_sync(lambda: on_hand.shopping(project_id, rows, picks, ticks, str(sent.get("list"))[:80]))
+        if gone := said.pop("gone", None):
+            await query(lambda conn: [on_hand.note(conn, project_id, "pick", name, on_hand.GONE) for name in gone])
+        return JSONResponse(said)
 
     async def hardware_add(request):
         """Save one piece of hardware, or replace the saved one with the same name."""

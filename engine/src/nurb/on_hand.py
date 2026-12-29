@@ -30,17 +30,25 @@ NAME, SITE = "Partstash", "https://partstash.com"
 SHARE = "https://nurb.app/offers.json"  # how many of a hundred people see an offer; nothing about the person goes along
 
 ON, OFF, LOST = "on", "off", "lost"  # LOST: the other app ended it, and the person hasn't said yet what to go by
-KEEP, AGAIN, PATIENT = 600, 30, 2  # seconds: an answer is good for, between two questions of one project, an agent waits
+KEEP, AGAIN, PATIENT = 600, 30, 2  # seconds: an answer is good for, between two questions about one list, an agent waits
 MOST, MOST_LOOSE = 100, 10
 
 ask = None  # (method, path, body) -> (status, answer), which gives up by itself after 8 seconds; the serve sets it
 
 _lock = threading.RLock()
 _kept = {}  # what was asked -> (when, answer)
-_asked = {}  # project -> when
+_asked = {}  # (project, which of its lists) -> when
+_failed = {}  # the same list -> why nobody answered last time
 _era = 0  # another one with every connecting and disconnecting, so an answer that comes too late is thrown away
 _silent = 0.0  # until then nothing is asked
 _reading = None  # the thread that reads the hardware
+
+
+class Gone(LookupError):
+    """These parts aren't on the list any more."""
+
+    def __init__(self, ids):
+        self.ids = ids
 
 
 class Nobody(Exception):
@@ -91,6 +99,7 @@ def told(conn, new):
         _silent = 0.0
         _kept.clear()
         _asked.clear()
+        _failed.clear()
     conn.execute("DELETE FROM on_hand")
     conn.commit()
     _write(state=new)
@@ -134,7 +143,8 @@ def _get(method, path, body=None):
     if status == 403:
         raise Nobody(f"{NAME} doesn't let nurb look things up. You can turn that on there.")
     if status == 404:
-        raise LookupError
+        gone = answer.get("part_ids") if isinstance(answer, dict) else None
+        raise Gone([one for one in gone if isinstance(one, str)] if isinstance(gone, list) else [])
     if status != 200 or not isinstance(answer, dict):
         raise Nobody(_quiet())
     return answer
@@ -228,13 +238,13 @@ def _results(said, asked):
     return [{
         "state": row.get("state") if row.get("state") in ("have", "maybe", "out") else "not_on_list",
         "enough": row.get("enough") if isinstance(row.get("enough"), bool) else None,
-        "short_by": _number(row.get("short_by")), "why": _text(row.get("why"), 160), "more": _number(row.get("more")) or 0, "parts": _parts(row.get("parts")),
+        "short_by": _number(row.get("short_by")), "why": (_text(row.get("why"), 160) or "").removesuffix(".") or None, "more": _number(row.get("more")) or 0, "parts": _parts(row.get("parts")),
     } for row in rows]
 
 
 # ---------------------------------------------------------------- the shopping list
 
-WOOD = re.compile(r"(#\d{1,2}) × (?:(\d+)(?:-(\d+)/(\d+))?|(\d+)/(\d+)) in\b.*\b(?:wood|wall) screw", re.I)
+WOOD = re.compile(r"(#\d{1,2}) × (?:(\d+)(?:-(\d+)/(\d+))?|(\d+)/(\d+)) in\b.*\bscrew\b", re.I)  # a gauge without a thread
 SCREW = re.compile(r"(\S+) × ([\d.]+) mm (.+?)[ -]?screw\b", re.I)
 
 
@@ -287,36 +297,38 @@ def note(conn, project_id, what, name, value="1"):
     conn.commit()
 
 
-def shopping(project_id, rows, picks, ticks):
+def shopping(project_id, rows, picks, ticks, which=""):
     """{"rows": each with its group, how many to buy and what to say beside it, "quiet": why nobody answered, "again": seconds}
 
     `rows` are {"name", "count", ...} as the list has them, where a count of 0 is "some". It waits for the answer, so it never
     holds the library."""
     rows = rows[:MOST]
-    needs = [{"key": f"r{n}", "name": row["name"][:200], "quantity": max(1, row["count"]), "part_id": picks.get(row["name"]), "hardware": fields(row)} for n, row in enumerate(rows) if not step_tools.IS.search(row["name"])]
-    lost = set()
+    needs = [{"key": f"r{n}", "name": row["name"][:200], "quantity": max(1, row["count"]), "part_id": None if picks.get(row["name"]) == GONE else picks.get(row["name"]), "hardware": fields(row)} for n, row in enumerate(rows) if not step_tools.IS.search(row["name"])]
+    now_gone, lost = set(), {name for name, id in picks.items() if id == GONE}
     try:
-        found = _match(project_id, needs) if needs else []
-        if found is None:  # one of the parts that were picked is gone, so all go by their names
-            lost = {need["name"] for need in needs if need["part_id"]}
-            found = _match(project_id, [{**need, "part_id": None} for need in needs], now=True)
-        if found is None:
-            raise Nobody(_quiet())
+        try:
+            found = _match(project_id, which, needs) if needs else []
+        except Gone as gone:  # those go by their names
+            now_gone = {rows[int(need["key"][1:])]["name"] for need in needs if need["part_id"] and (need["part_id"] in gone.ids or not gone.ids)}
+            lost |= now_gone
+            needs = [{**need, "part_id": None if rows[int(need["key"][1:])]["name"] in lost else need["part_id"]} for need in needs]
+            found = _match(project_id, which, needs, now=True)
     except Soon as soon:
         return {"again": soon.seconds}
-    except Nobody as why:
-        return {"rows": [_ticked(row, ticks) or {"name": row["name"], "group": "buy", "count": row["count"]} for row in rows], "quiet": str(why)}
+    except (Nobody, Gone) as why:
+        return {"rows": [_ticked(row, ticks) or {"name": row["name"], "group": "buy", "count": row["count"]} for row in rows], "quiet": str(why) if isinstance(why, Nobody) else _quiet()}
     out, by = [], {need["key"]: one for need, one in zip(needs, found)}
     for n, row in enumerate(rows):
         one = by.get(f"r{n}", NOT_ASKED)  # a tool isn't on a list of parts
         group, count, says = _placed(row, one)
-        if row["name"] in lost and group == "have":
-            group, says = "check", "This isn't the part that was picked, which is gone"
+        if row["name"] in lost and group != "check":
+            group, count, says = "check", row["count"], "The part that was picked isn't on your list any more"
         said = {"name": row["name"], "group": group, "count": count, **({"says": says} if says else {})}
         out.append(_ticked(row, ticks, one) or said if group != "have" else said)
-    return {"rows": out}
+    return {"rows": out, **({"gone": sorted(now_gone)} if now_gone else {})}
 
 
+GONE = "gone"  # stands for a part that was picked and isn't there any more
 NOT_ASKED = {"state": "not_on_list", "parts": []}
 
 
@@ -325,24 +337,26 @@ class Soon(Exception):
         self.seconds = seconds
 
 
-def _match(project_id, needs, now=False):
+def _match(project_id, which, needs, now=False):
     body = {"project": project_id, "needs": [{key: value for key, value in need.items() if key != "hardware" or value} for need in needs]}
     key = json.dumps(body, sort_keys=True)
-    kept, last = _kept.get(key), _asked.get(project_id)
+    kept, last = _kept.get(key), _asked.get((project_id, which))
     since = time.monotonic() - last if last is not None else AGAIN
     if since < AGAIN and not now:
         if kept:
             return kept[1]
+        if why := _failed.get((project_id, which)):
+            raise Nobody(why)
         raise Soon(max(1, round(AGAIN - since)))
     with _lock:
-        _asked[project_id] = time.monotonic()
+        _asked[project_id, which] = time.monotonic()
+        _failed.pop((project_id, which), None)
     try:
         return _remembered(key, 0, lambda: _results(_get("POST", "/match", body), len(needs)))
-    except LookupError:
-        return None
-    except Nobody:
+    except Nobody as why:
         if kept and time.monotonic() - kept[0] < KEEP and connected():
             return kept[1]
+        _failed[project_id, which] = str(why)
         raise
 
 
@@ -423,8 +437,9 @@ def lines(parts):
         if part["free"] == 0 and part["held_for"]:
             held.append(f"{part['name']} for {part['held_for'][0]}")
         else:
-            rows.setdefault(title, []).append(f"{name} ({_amount(part)})")
-    return [f"{title}: {', '.join(found)}" for title, found in rows.items()] + ([f"Held for their other projects: {', '.join(held)}"] if held else [])
+            rows.setdefault(title, set()).add(f"{name} ({_amount(part)})")
+    by_size = lambda said: [(0, float(bit), "") if re.fullmatch(r"[\d.]*\d", bit) else (1, 0, bit) for bit in re.split(r"(\d+(?:\.\d+)?)", said) if bit]  # noqa: E731
+    return [f"{title}: {', '.join(sorted(found, key=by_size))}" for title, found in rows.items()] + ([f"Held for their other projects: {', '.join(held)}"] if held else [])
 
 
 TOOL = types.Tool.model_validate({
