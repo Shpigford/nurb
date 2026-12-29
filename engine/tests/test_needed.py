@@ -6,7 +6,7 @@ import json
 import pytest
 from PIL import Image
 
-from nurb import db, electronics, known_parts, mcp_server, needed, part_face, sketch
+from nurb import db, electronics, footprints, known_parts, mcp_server, needed, part_face, sketch
 
 BASE = "http://127.0.0.1:0"
 SCREEN = {"name": "Screen", "size": [27, 27], "color": "blue", "pieces": [{"piece": "pins", "names": ["GND", "VCC"], "from": [10, 2], "to": [17, 2]}]}
@@ -172,6 +172,16 @@ def test_the_agent_hears_of_it_with_the_build(conn, basil, monkeypatch):
     monkeypatch.setattr(mcp_server.circuit, "brief", lambda *_: {"findings": []})
     said = mcp_server._wiring(conn, db.draft_of(conn, basil), {"making": {"rows": [{"how": "bought", "name": "Buzzer", "count": 1}]}})
     assert said["list_changed"]["only_on_the_first_list"] == ["Double-sided tape"] and "plainly" in said["list_changed"]["note"]
+
+
+def test_the_rows_of_sockets_a_board_needs_are_never_not_needed():
+    """"10 rows of 20 sockets" of the first list are the "Female header, 1 × 20" of the design. nurb said that they had no
+    place in it, the agent declared them not needed any more, and the page repeated it beside the list that has them."""
+    names = [footprints.SOCKETS, "Pin header, 1 × 40, 2.54 mm", "Circuit board, 60 × 47 mm"]
+    for one in ("10 rows of 20 sockets", "2 rows of 20 sockets", "1 strip of 40 pins"):
+        assert any(needed._alike({"name": one, "note": ""}, name) for name in names)
+    left = [{"name": "10 rows of 20 sockets", "why": "In the board."}, {"name": "Kit buzzer, 12 mm", "why": "The light is enough."}]
+    assert needed.not_needed({"left_out": left}, names) == left[1:]
 
 
 def test_nothing_is_said_when_the_design_keeps_to_the_list_or_has_none():
