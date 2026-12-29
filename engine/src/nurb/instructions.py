@@ -1445,6 +1445,8 @@ def _along(far, blocks, ids, there):
                 post, rung = (new, old) if tall(new[0]) > tall(old[0]) else (old, new)
                 if tall(post[0]) < 2.5 * tall(rung[0]) or not all(any(_gap_between(blocks[a]["meshes"], blocks[b]["meshes"]) < TOUCH for b in post) for a in rung):
                     continue
+                if post is old and _caps(blocks, new, there):
+                    continue  # a lid finds its height by itself
                 foot = min(span[i][0][2] for i in post)
                 rung = sorted(rung, key=lambda i: span[i][0][2])  # noqa: B023
                 up = sorted({round(float(span[i][0][2] - foot), 1) for i in rung})
@@ -2091,6 +2093,13 @@ def _share_inside(one, meshes):
     return float(np.prod(np.clip(np.minimum(high, its_high) - np.maximum(low, its_low), 0, None) / np.maximum(high - low, 1e-6)))
 
 
+def _caps(blocks, ids, there):
+    """Is this a lid with a part that reaches down into its box? It ends above all that is there and covers it, and little of it goes in."""
+    (low, high), (its_low, its_high) = _span([m for i in ids for m in blocks[i]["meshes"]]), _span([m for q in there for m in blocks[q]["meshes"]])
+    return (high[2] > its_high[2] + TOUCH and low[2] > (its_low[2] + its_high[2]) / 2 and high[2] - its_high[2] > 0.4 * (high[2] - low[2])
+            and all(low[k] < its_low[k] + TOUCH and high[k] > its_high[k] - TOUCH for k in (0, 1)))
+
+
 def _rests(blocks, ids, there):
     """Where pieces go, "in the front", "on the legs", "under the seat" or "against the back", or None when they touch nothing yet."""
     on = [q for q in there if any(_touching(blocks, i, [q]) for i in ids)]
@@ -2098,7 +2107,7 @@ def _rests(blocks, ids, there):
         return None
     around = [m for q in on for m in blocks[q]["meshes"]]
     (low, high), (its_low, its_high) = _span([m for i in ids for m in blocks[i]["meshes"]]), _span(around)
-    how = ("in" if all(_share_inside(blocks[i], around) > 0.5 for i in ids) else "on" if low[2] > its_high[2] - TOUCH or all(_shop(blocks[i]) for i in ids)
+    how = ("in" if all(_share_inside(blocks[i], around) > 0.5 for i in ids) else "on" if low[2] > its_high[2] - TOUCH or all(_shop(blocks[i]) for i in ids) or _caps(blocks, ids, on)
            else "under" if high[2] < its_low[2] + TOUCH else "against")
     if how == "against" and all(_share_inside(blocks[i], [m for q in there for m in blocks[q]["meshes"]]) > 0.9 for i in ids):
         return None  # a drawer goes into its case, whichever side of it is the one it touches

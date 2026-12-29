@@ -207,3 +207,35 @@ def test_what_is_added_to_a_finished_assembly_comes_after_it(tmp_path, more, las
     steps = [step for step in instructions.assembly_plan(builder.to_glb(shape), "Stand", str.capitalize) if step["heading"].isdigit()]
     tray = [n for n, step in enumerate(steps) if "Plastic tray" in step["uses"]]
     assert tray == [len(steps) - 1 if last else 0], [step["text"] for step in steps]
+
+
+CHEST = """from nurb import *
+
+def panel(size, at, name):
+    return made(Pos(*at) * Box(*size), "laser", name, material="3 mm plywood")
+
+@assembly
+def chest():
+    parts = [panel((160, 100, 3), (0, 0, 1.5), "Bottom"), *(panel((3, 100, 117), (x, 0, 61.5), "Side") for x in (-78.5, 78.5)), *(panel((154, 3, 117), (0, y, 61.5), "Wall") for y in (-48.5, 48.5))]
+    glued(*parts)
+    return parts
+"""
+LID = """from nurb import *
+
+@assembly
+def lid():
+    parts = [made(Pos(0, 0, z) * Box(*size), "laser", name, material="3 mm plywood") for name, size, z in (("Lid liner", (153, 93, 3), -1.5), ("Lid top", (172, 112, 3), 1.5))]
+    glued(*parts)
+    return parts
+"""
+
+
+@pytest.mark.parametrize("lid, says", [("Pos(0, 0, 120) * use('lid')", "Put the lid on the chest."), ("made(Pos(0, 53, 60) * Box(160, 6, 80), 'laser', 'Lid', material='6 mm plywood')", "against the chest.")])
+def test_a_lid_with_a_lower_layer_goes_on_its_box(tmp_path, lid, says):
+    """Its lower layer reaches into the box, and it still goes on it, at a height nobody has to measure. A panel on the side of the box goes against it."""
+    (tmp_path / "parts").mkdir()
+    for name, source in (("chest", CHEST), ("lid", LID), ("whole", f"from nurb import *\n\n@assembly\ndef whole():\n    return [use('chest'), {lid}]\n")):
+        (tmp_path / "parts" / f"{name}.py").write_text(source)
+    shape, *_ = builder.build(tmp_path / "parts" / "whole.py")
+    texts = [step["text"] for step in instructions.assembly_plan(builder.to_glb(shape), "Whole", str.capitalize) if step["heading"].isdigit()]
+    assert says in texts[-1] and "measured up" not in texts[-1], texts
