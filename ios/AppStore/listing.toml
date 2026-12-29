@@ -49,7 +49,7 @@ Get a message from something you built. An alarm for a freezer that you made wit
 
 Your phone asks you first, for each thing, and shows every sentence it can send. If you say yes, it can send only those. If the thing goes quiet for 3 hours, nurb tells you that too.
 
-You find what it said in your library, under "Messages from your things". You can stop the messages there at any time, also without your computer.
+You find its last message at the top of Parts. Tap it to see the ones before, or to stop them. That works without your computer too.
 
 This needs nurb 1.52 or later on your computer, and a board with Wi-Fi in the thing you build.
 
