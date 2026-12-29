@@ -166,6 +166,13 @@ def test_one_thing_under_two_names_is_still_one():
     assert needed.changes(first, rows("6 AA batteries, alkaline"))["different"] == ["8 AA batteries, alkaline: the design takes 6, not 8"]
 
 
+def test_what_they_said_they_have_is_not_on_the_list_to_buy():
+    """Somebody who started from their own Uno was told to buy one, under the name the design has for it."""
+    first = [{"name": "Arduino Uno", "note": "Yours", "where": "have", "known": "uno"}, {"name": "Soil moisture sensor", "note": "", "where": "get", "known": "soil"}]
+    rows = [{"how": "bought", "name": electronics.known(one).record["name"], "count": 1} for one in ("uno", "soil")] + [{"how": "bought", "name": "Double-sided tape", "count": 2}]
+    assert [row.get("have") for row in needed.theirs(first, rows)] == [True, None, None]
+
+
 def test_the_agent_hears_of_it_with_the_build(conn, basil, monkeypatch):
     call(conn, "show_things_needed", project_id=basil, things=[thing("Double-sided tape")])
     monkeypatch.setattr(mcp_server.circuit, "of_part", lambda *_: {"findings": []})

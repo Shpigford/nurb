@@ -242,6 +242,16 @@ def _alike(one, name):
     return share + 0.1 * bool(_lengths(text) & _lengths(name)) if share >= 0.5 else 0.0
 
 
+def theirs(first, rows):
+    """Those bought rows with `have` on each that the list says somebody has already, under whatever name the design
+    has for it. Nobody is sent to buy the board they started from."""
+    def has(name):
+        one = max(first, key=lambda one: _alike(one, name))
+        return one["where"] == HAVE and _alike(one, name) > 0
+
+    return [{**row, "have": True} if row["how"] == "bought" and has(row["name"]) else row for row in rows]
+
+
 def changes(first, stats, tools=None):
     """What differs between the list somebody saw first and what the design takes now, in words, or None. A build
     without its own list of what to buy says nothing. `tools` are those of its steps, or None while nurb still works them out."""

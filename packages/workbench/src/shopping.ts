@@ -7,7 +7,7 @@ export interface ToBuy {
   /** 0 is "some", like glue. */
   count: number
   note?: string
-  /** It is in the hardware saved in Settings. */
+  /** They said so in the chat, or it is in the hardware saved in Settings. */
   have: boolean
 }
 
@@ -46,7 +46,7 @@ export function shopping(designs: Part[], saved: HardwareItem[] | null, many = 1
   const once = /^solder\b|\bsoldering iron|\bscrewdriver|\bwire (cutter|stripper)|\bhex key|\bwrench|\bdrill/i
   for (const design of designs) for (const row of makingOf(design)?.rows ?? []) if (row.how === "bought" && !row.board) {
     const snap = row.snap && Array.from({ length: many }, () => row.snap!).flat()
-    add(row.name, some.test(row.name) ? 0 : snap ? strips(snap) : row.count * (once.test(row.name) ? 1 : many), { have: mine.has(same(row.name)), note: snap && snapped(snap) })
+    add(row.name, some.test(row.name) ? 0 : snap ? strips(snap) : row.count * (once.test(row.name) ? 1 : many), { have: !!row.have || mine.has(same(row.name)), note: snap && snapped(snap) })
   }
   for (const item of totalHardware(designs.map((design) => design.build?.stats?.hardware))) add(item.name, item.count * many, { have: !!saved && owned(item, saved), note: item.note })
   // What is still to buy comes first, and glue, which has no number, after what does.
