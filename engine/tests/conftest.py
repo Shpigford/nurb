@@ -129,6 +129,13 @@ def no_real_boards(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def a_pretend_drive_has_nothing_to_wait_for(monkeypatch):
+    """nurb waits until each file is really on a board's drive. In a test that drive is a folder, and the disk of a busy machine of
+    GitHub's once took so long over hundreds of them that the test was ended after four minutes."""
+    monkeypatch.setattr(os, "fsync", lambda file: None)
+
+
+@pytest.fixture(autouse=True)
 def no_board_runs_on():
     """What a pretend board runs can go on until somebody stops it, like a real one that waits for its computer. Those of a test
     that is over took the time of all the others, until a round on Windows never came to its end."""
