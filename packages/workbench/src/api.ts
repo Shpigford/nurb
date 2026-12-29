@@ -2587,7 +2587,7 @@ export interface Exposed {
 
 export interface PublishFile {
   path: string
-  kind: "design" | "view" | "picture" | "stl" | "3mf" | "dxf" | "svg" | "cut-list" | "steps" | "true-size" | "shopping" | "wiring" | "code" | "licenses"
+  kind: "design" | "view" | "picture" | "stl" | "3mf" | "dxf" | "svg" | "cut-list" | "steps" | "true-size" | "shopping" | "wiring" | "board" | "code" | "licenses"
   label?: string
   note?: string
   paper?: "letter" | "a4"

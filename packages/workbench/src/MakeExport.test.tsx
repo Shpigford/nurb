@@ -57,7 +57,7 @@ it("saves every kind of file into a folder named for what it is for", async () =
   fireEvent.change(screen.getByLabelText("Paper for the cut list"), { target: { value: "a4" } })
   press("Save 3 files")
   await screen.findByText("Saved to Den")
-  expect(written()).toEqual(["Cut with the saw/part-shelf cut list.pdf", "Print/Shelf.3mf", "Put together/part-shelf instructions.pdf"])
+  expect(written()).toEqual(["Cut/part-shelf cut list.pdf", "Print/Shelf.3mf", "Steps/part-shelf instructions.pdf"])
   expect(sent[0].body).toEqual({ values: {}, paper: "a4" })
   fireEvent.click(await box("3D files"))
   expect(screen.getByRole("button", { name: "Save 4 files" })).toBeEnabled()
@@ -76,7 +76,7 @@ it("says which design has no cutting file and why, and still saves the rest", as
   await screen.findByText("Saved to Den")
   // Asking for a design at other sizes than it shows would build it again.
   expect(sent.some(({ url }) => url.includes("part-crate/") || url.includes("part-rack/sheets"))).toBe(false)
-  expect(written()).toContain("Cut with the saw/part-shelf cut list.pdf")
+  expect(written()).toContain("Cut/part-shelf cut list.pdf")
 })
 
 it("doesn't wait for a design whose last change did not build", async () => {
@@ -96,7 +96,7 @@ it("lists a file that failed while saving, by name, after the rest is saved", as
   await screen.findByText(/for 2 designs/)
   press(/^Save/)
   await waitFor(() => expect(screen.getByText(/Broken cut list · The saw is gone\./)).toHaveTextContent("Saved to Den Not saved: Broken cut list"))
-  expect(written()).toContain("Cut with the saw/part-shelf cut list.pdf")
+  expect(written()).toContain("Cut/part-shelf cut list.pdf")
 })
 
 it("waits for a plan, unless its row is left out", async () => {
@@ -136,7 +136,7 @@ it.each([
   press(/^Save/)
   await screen.findByText("Saved to Den")
   expect(sent.some(({ url }) => url.endsWith(`${way}/file`))).toBe(false)
-  expect(written()).toContain("Cut with the saw/part-shelf cut list.pdf")
+  expect(written()).toContain("Cut/part-shelf cut list.pdf")
 })
 
 it("says whose an ordered piece is when two designs name theirs the same", async () => {
@@ -146,7 +146,7 @@ it("says whose an ordered piece is when two designs name theirs the same", async
   await waitFor(() => expect(screen.getByRole("button", { name: "Save 4 files" })).toBeEnabled())
   press("Save 4 files")
   await screen.findByText("Saved to Den")
-  expect(written().slice(0, 2)).toEqual(["Order/Bench, Vise plate, mild steel.dxf", "Order/Cart, Vise plate, mild steel.dxf"])
+  expect(written().slice(0, 2)).toEqual(["Cut/Bench, Vise plate, mild steel.dxf", "Cut/Cart, Vise plate, mild steel.dxf"])
 })
 
 it("picks parts and print settings as steps, which Escape leaves before it closes", async () => {
@@ -184,9 +184,9 @@ it("gives the focus back to the button that opened it", async () => {
 })
 
 it("never lets one file take the place of another", async () => {
-  const work = (design: string, filename: string): Work => ({ name: design, folder: "Order", design, history: {}, make: async () => ({ blob: new Blob(), filename }) })
+  const work = (design: string, filename: string): Work => ({ name: design, folder: "Cut", design, history: {}, make: async () => ({ blob: new Blob(), filename }) })
   await runWork([work("Bench", "Plate.dxf"), work("Cart", "plate.dxf"), work("Cart", "PLATE.dxf")], { write, finish: async () => "" }, new AbortController().signal, () => {}, () => {}, true)
-  expect(written()).toEqual(["Order/Plate.dxf", "Order/Cart, plate.dxf", "Order/Cart, PLATE 2.dxf"])
+  expect(written()).toEqual(["Cut/Plate.dxf", "Cut/Cart, plate.dxf", "Cut/Cart, PLATE 2.dxf"])
   expect(safeName("A/B: 3\" shelf cut list.pdf")).toBe("A-B- 3- shelf cut list.pdf")
   const long = safeName(`${"é".repeat(300)} cut list.pdf`)
   expect(new TextEncoder().encode(long).length).toBeLessThanOrEqual(220)
@@ -195,7 +195,7 @@ it("never lets one file take the place of another", async () => {
 
 it("numbers the files of two designs with one name", async () => {
   const write = vi.fn(async () => {})
-  const job = () => ({ name: "Birdhouse cut list", folder: "Cut with the saw", design: "Birdhouse", history: {}, make: async () => ({ blob: new Blob(["x"]), filename: "Birdhouse cut list.pdf" }) })
+  const job = () => ({ name: "Birdhouse cut list", folder: "Cut", design: "Birdhouse", history: {}, make: async () => ({ blob: new Blob(["x"]), filename: "Birdhouse cut list.pdf" }) })
   await runWork([job(), job()], { write, finish: async () => "" }, new AbortController().signal, () => {}, () => {}, true)
   expect(write.mock.calls.map((call) => (call as unknown[])[0])).toEqual(["Birdhouse cut list.pdf", "Birdhouse cut list 2.pdf"])
 })
@@ -207,5 +207,5 @@ it("saves the ZIP of a circuit board beside the prints", async () => {
   expect(await box("Circuit board")).toBeChecked()
   press("Save 3 files")
   await screen.findByText("Saved to Den")
-  expect(written()).toContain("Order/part-plant-board-1.zip")
+  expect(written()).toContain("Circuit board/part-plant-board-1.zip")
 })

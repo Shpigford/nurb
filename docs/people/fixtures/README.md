@@ -14,7 +14,7 @@ One folder each, with `list.json` as it is sent, byte for byte, and the files un
 | `riser` | a design with several pieces and a helper file, steps, and two sources |
 | `box` | cut on a laser |
 | `plate` | ordered as a DXF, with a page at true size |
-| `gadget` | a wired one with its programs |
+| `gadget` | a wired one with its programs, and the files of a circuit board, which is another design's |
 | `large` | the hook with its meshes beside the design, one of them under two names |
 
 `bench`, `hook` and `gadget` have a plan with its pictures, and `gadget` has dark ones, chapters and a note in a step. The others have none, which is fine too.

@@ -187,6 +187,35 @@ def test_files_that_failed_behind_the_question_go_with_the_yes(conn, app, monkey
     assert app.press(seen) == {"done": True}
 
 
+def test_a_site_that_does_not_know_circuit_boards_gets_the_rest(conn, app, monkeypatch):  # noqa: F811
+    part, run = opened(conn)
+    zipped = (pathlib.Path(__file__).parents[2] / "docs/people/fixtures/gadget/files/circuit-board.zip").read_bytes()
+    publish_desk.held(part, run).gathered.entries.append(({"path": "files/circuit-board.zip", "kind": "board", "label": "Circuit board"}, zipped))
+    ask, knows = app.site.ask, False
+
+    def older(who, what, body=b""):
+        if not knows and "/versions?" in what and b'"kind":"board"' in body:
+            return 422, {"error": "nurb doesn't know this kind of file.", "code": "kind", "where": "files[6]"}
+        return ask(who, what, body)
+
+    monkeypatch.setattr(app.site, "ask", older)
+    mark = publish_desk.pack(conn, part, run)
+    seen = app.look("publish", part=part, mark=mark)
+    assert any("circuit board’s files don’t go along" in line[0][0] for line in seen["shows"]["before"])
+    # Asked again about the same screen, it is the same question.
+    seen = app.look("publish", part=part, mark=mark)
+    assert any("circuit board’s files don’t go along" in line[0][0] for line in seen["shows"]["before"])
+    assert app.press(seen) == {"done": True}
+    version = app.site.projects[db.publication_of(conn, part, HOST)]["versions"][1]
+    assert version["state"] == "checking" and published.fingerprint(zipped) not in " ".join(app.files())
+    # Once the site knows them, they go along like any other file.
+    knows = True
+    app.site.look(db.publication_of(conn, part, HOST), 1, "fine")
+    seen = app.look("publish", part=part, mark=publish_desk.pack(conn, part, run))
+    assert not any("circuit board" in line[0][0] for line in seen["shows"]["before"])
+    assert app.press(seen) == {"done": True} and published.fingerprint(zipped) in " ".join(app.files())
+
+
 def test_an_update_and_taking_down(conn, app):  # noqa: F811
     part, run = opened(conn)
     app.press(app.look("publish", part=part, mark=publish_desk.pack(conn, part, run)))

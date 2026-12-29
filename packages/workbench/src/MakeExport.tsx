@@ -136,11 +136,11 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
     const machine = all.find((plan) => plan.machine)?.machine
     const cricut = !machine || /cricut/i.test(machine)
     const words = {
-      sheet: { name: all.length > 1 ? "Cut lists" : "Cut list", file: "cut list", folder: "Cut with the saw", tool: all.find((plan) => plan.saw)?.saw ?? "table-saw" },
-      cnc: { name: "CNC files", file: "CNC file", folder: "CNC files", tool: "cnc-machine" },
-      laser: { name: "Laser files", file: "laser file", folder: "Laser files", tool: "laser-cutter" },
-      cutter: { name: cricut ? "Cricut files" : "Cutting files", file: "cutting file", folder: cricut ? "Cricut files" : "Cutting files", tool: "cricut" },
-      ordered: { name: "Files for the cutting service", file: "file to order from", folder: "Order", tool: "cutting-service" },
+      sheet: { name: all.length > 1 ? "Cut lists" : "Cut list", file: "cut list", folder: "Cut", tool: all.find((plan) => plan.saw)?.saw ?? "table-saw" },
+      cnc: { name: "CNC files", file: "CNC file", folder: "Cut", tool: "cnc-machine" },
+      laser: { name: "Laser files", file: "laser file", folder: "Cut", tool: "laser-cutter" },
+      cutter: { name: cricut ? "Cricut files" : "Cutting files", file: "cutting file", folder: "Cut", tool: "cricut" },
+      ordered: { name: "Files for the cutting service", file: "file to order from", folder: "Cut", tool: "cutting-service" },
     }[way]
     const ready = all.filter((plan) => plan.state === "ready" && !plan.asks)
     // Make asks for the machine before it gives a file, and it is the same machine for every design.
@@ -205,9 +205,9 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
 
   const own = designs.filter((part) => makingOf(part)?.rows.some((row) => row.board))
   const boards: Row[] = own.length ? [{
-    kind: "board", name: own.length > 1 ? "Circuit boards" : "Circuit board", folder: "Order", about: "To upload to a company that makes it", picture: <img src={boardPicture(own[0], dark)} alt="" className="w-9" />, control: "ZIP",
+    kind: "board", name: own.length > 1 ? "Circuit boards" : "Circuit board", folder: "Circuit board", about: "To upload to a company that makes it", picture: <img src={boardPicture(own[0], dark)} alt="" className="w-9" />, control: "ZIP",
     works: fresh(own.filter((part) => builtNow(part) && part.build!.status === "ok" && !Object.keys(part.overrides).length).map((part): Work => ({
-      name: `${spokenName(part)} circuit board`, folder: "Order", design: spokenName(part), history: mark(part, "board"),
+      name: `${spokenName(part)} circuit board`, folder: "Circuit board", design: spokenName(part), history: mark(part, "board"),
       make: async () => saveOwnBoard(part.id, {}),
     }))),
     why: own.filter((part) => Object.keys(part.overrides).length).map((part) => `${spokenName(part)} has sizes you haven’t saved. Save or undo them to get its board.`),
@@ -219,10 +219,10 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
   const buying = guides.some((part) => part.build!.stats.hardware?.length || makingOf(part)?.rows.some((row) => row.how === "bought"))
   const unbuilt = together.filter((part) => !builtNow(part))
   const steps: Row[] = together.length ? [{
-    kind: "steps", name: "Assembly steps", folder: "Put together", picture: <Icon name="layers" className="size-[18px]!" />, control: "PDF",
+    kind: "steps", name: "Assembly steps", folder: "Steps", picture: <Icon name="layers" className="size-[18px]!" />, control: "PDF",
     about: guides.length > 1 ? `For ${guides.length} designs${buying ? ", with what to buy" : ""}` : guides.length ? `Step by step${buying ? ", with what to buy" : ""}` : "No steps yet",
     works: fresh(guides.map((part): Work => ({
-      name: `${spokenName(part)} assembly steps`, folder: "Put together", design: spokenName(part), history: mark(part, "steps"),
+      name: `${spokenName(part)} assembly steps`, folder: "Steps", design: spokenName(part), history: mark(part, "steps"),
       make: async () => {
         const { blob, filename } = await exportInstructions(part.id, {})
         return { blob, filename: safeName(filename) }

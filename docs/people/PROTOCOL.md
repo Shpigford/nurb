@@ -74,6 +74,7 @@ A field that may be left out may also be `null`.
 | `cut-list`, `steps`, `true-size` | `files/<name>.pdf` | |
 | `shopping` | `files/<name>.pdf` or `.txt` | |
 | `wiring` | `files/<name>.pdf` or `.png` | |
+| `board` | `files/<name>.zip` | at most one. What a manufacturer makes the design's circuit board from. Its `note` starts with the size, the layers and the thickness: `60 × 46 mm, 2 layers, 1.6 mm thick.` |
 | `code` | `code/<program>.py` | |
 | `licenses` | `code/LICENSES.txt` | at most one, and only together with `code`. The whole license texts of code somebody else wrote |
 | `plan` | `plan.json` | at most one. How to make it, for the project's page, see The plan |
@@ -85,7 +86,7 @@ Each entry has `path`, `kind`, `bytes` and `sha256`. It can say what it is for: 
 
 **A file that was sent for an earlier version** isn't sent again, and still is looked at again under its new path and kind. When the yes comes, the site looks at the whole version together, with every file in it.
 
-**Limits:** 40 MB for a file, 20 MB for `design.json`, 90 MB for a packed `mesh`, 200 MB for one unpacked and 300 MB for all of a version unpacked, 5 MB for a photo, 1 MB for `plan.json`, 300 KB for a picture of the plan and 60 MB for all of those, 250 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
+**Limits:** 40 MB for a file, 20 MB for `design.json`, 1 MB for a `board` and 8 MB for it unpacked, 90 MB for a packed `mesh`, 200 MB for one unpacked and 300 MB for all of a version unpacked, 5 MB for a photo, 1 MB for `plan.json`, 300 KB for a picture of the plan and 60 MB for all of those, 250 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
 
 No two entries share a path. Two entries may have the same bytes, and then they have the same kind.
 
@@ -102,6 +103,7 @@ No two entries share a path. Two entries may have the same bytes, and then they 
 | JPEG photo | at most 8,000 pixels a side. Before the picture only JFIF and a color profile: no EXIF, XMP, IPTC or comment. The app takes them off |
 | STL | binary, and exactly as long as its number of triangles says |
 | 3MF | stored or deflated, nothing encrypted, no name twice in any spelling of its capitals, at most 1,000 files and 200 MB unpacked. The files stand one right after the other and then the directory, with the same names in both places, no comment and nothing in between. All but the empty file below are clean XML in UTF-8, without a zero byte, DOCTYPE or ENTITY, and all but the models are at most 1 MB. A `.rels` has no `TargetMode` and no `Target` with a colon, so nothing leads out of the file. Only `[Content_Types].xml`, `_rels/.rels`, models and their relations under `3D/`, and `Metadata/model_settings.config`, whose elements are `config`, `object`, `part` and `metadata`, with the keys `name`, `extruder`, `wall_loops` and `sparse_infill_density`. No slicer project, because that holds the person's printer and its start commands. For a pause, PrusaSlicer's `Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml` together with an empty `Metadata/Slic3r_PE.config`, never one without the other: at least one `code` element, each with `type` 1 and `gcode` M601. XML is compared by what it means and not by how it is spelled |
+| ZIP of a `board` | packed as strictly as a 3MF, and exactly these eight files: `board.GTL`, `board.GBL`, `board.GTS`, `board.GBS`, `board.GTO`, `board.GBO`, `board.GKO` and `board.drl`. Each is ASCII with `\n` after every line, and each line is one of those that nurb writes: `GERBER` and `DRILL` in `published.py` are the whole list. The last line is `M02*`, in `board.drl` `M30`. So there is no comment and no name of anybody in it. Otherwise `type` |
 | SVG | only `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`, `tspan`, `title` and `desc`. No `style`, no attribute that starts with `on`, no address other than `#…`, no DOCTYPE, CDATA or processing instruction, `xmlns` once, at most 100,000 elements |
 | DXF | text in pairs from `SECTION` to `EOF`. What is drawn is `LINE`, `ARC`, `CIRCLE` and `LWPOLYLINE`. Blocks are empty. A comment (999) is skipped before anything is judged |
 | PDF | one table of objects that points only at objects found by reading the file from front to back. Every stream has its length as a number. No packed objects, no encryption, no attached files (`/EF`, `/FS`, `/AF`, `/Filespec`, `/EmbeddedFile`, `/FileAttachment`), no forms, no `#` in a name. `/S` is followed by `/URI` or `/Transparency` and nothing else, so the only action there is goes to an address, and the only address is `https://nurb.app` |
@@ -259,7 +261,7 @@ The site answers 422 with `{"error": "a sentence for the person", "code": "…",
 | | What happens |
 | :-- | :-- |
 | A field the reader doesn't know | It is left out. The site never hands out a field it doesn't know, because nobody looked at it, and tells the app in `ignored`, as JSON Pointers like `/files/4/color`. So the app can say what won't show before the person says yes. What was left out when the version was made stays left out, also when the site learns the field before the yes |
-| A kind of file the site doesn't know | Refused with `kind`: nobody could look at it |
+| A kind of file the site doesn't know | Refused with `kind`: nobody could look at it. When the list has a `board`, the app then sends it once more without that file, and says so in its question before the yes. The yes is to the second list |
 | A kind of file or a `how` the app doesn't know, in a list from the site | The file is left out, the piece is shown without its `how`. The rest opens |
 | `nurb` higher than the reader knows | "Update nurb, then open it again." This number goes up only when leaving something out would be wrong |
 | `design.json` in a format the nurb doesn't know | The same sentence. The page and its files work without nurb |
