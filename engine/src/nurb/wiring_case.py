@@ -780,10 +780,12 @@ class _Case:
             said = f"Put {name} into {self.name(i)}."  # a bowl in its cradle
         elif taped:
             said = f"Stick {what} on {name}."
+        elif self.device(i) and EARTH.search(self.things[t]["name"]):  # its own sensor is what it stands on
+            said = f"Push {self.name(i)} into {name}."
         elif l[2] < tl[2] - 1 and h[2] > th[2] + 1:
             said = f"Clip {what} onto the edge of {name}."
         elif l[2] < th[2] - 2:
-            said = f"Hang {what} on {f'the rim of {name}' if re.search(r'pot', name) else name}."
+            said = f"Hang {what} on {f'the rim of {name}' if re.search(r'\bpot\b', name) else name}."
         else:
             said = f"Put {what} on {name}."
         listed = lambda t: {"uses": [self.things[t]["label"]]} if "label" in self.things[t] else {}  # noqa: E731, its name on the list of what to get
