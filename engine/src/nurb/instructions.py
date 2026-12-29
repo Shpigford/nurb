@@ -988,7 +988,11 @@ def drawn(plan, title, number=1):
 
     # Threads for the reason raster.turntable has them: a page is mostly numpy on whole images.
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
-        return list(pool.map(draw, enumerate(plan, 1)))
+        pages = []
+        for one in pool.map(draw, enumerate(plan, 1)):
+            pages.append(one)
+            progress.say("picturing", None, len(pages), len(plan))
+        return pages
 
 
 def picture(step, n, width, height, dark=False, bare=False):
