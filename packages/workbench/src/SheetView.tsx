@@ -383,7 +383,7 @@ export default function SheetView({ ref, part, making, values, building, sheets,
             {elsewhere}
           </section>
         ) : null}
-        <AlsoNeeded making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} about={about} />
+        <AlsoNeeded part={part} making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} about={about} />
       </MakeAside>
     </>
   )

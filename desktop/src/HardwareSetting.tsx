@@ -23,9 +23,11 @@ function Field({ label, children, width = "w-24" }: { label: string; children: R
 type Props = Pick<ComponentProps<typeof HardwareScan>, "agents" | "checking" | "onAgents"> & {
   items: HardwareItem[] | null;
   take: (items: HardwareItem[]) => void;
+  /** Only the inserts somebody measured, while another app lists what they own. */
+  onlyInserts?: boolean;
 };
 
-export default function HardwareSetting({ items, take, ...scan }: Props) {
+export default function HardwareSetting({ items, take, onlyInserts = false, ...scan }: Props) {
   const [adding, setAdding] = useState(false);
   const scanner = useRef<() => void>(null);
   const byHand = useRef<HTMLButtonElement>(null);
@@ -156,13 +158,14 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
   };
 
   return (
-    <Group title="Hardware" action={
+    <Group title={onlyInserts ? "Insert sizes you measured" : "Hardware"} action={
       <span className="flex gap-2">
-        <Button ref={byHand} disabled={busy || !items || adding} onClick={openForm}>Add by hand</Button>
-        <Button icon="image" title="Choose photos that show the size labels" disabled={busy || !items || scan.checking} onClick={() => scanner.current?.()}>Scan photos</Button>
+        <Button ref={byHand} disabled={busy || !items || adding} onClick={openForm}>{onlyInserts ? "Add a size" : "Add by hand"}</Button>
+        {onlyInserts ? null : <Button icon="image" title="Choose photos that show the size labels" disabled={busy || !items || scan.checking} onClick={() => scanner.current?.()}>Scan photos</Button>}
       </span>
     }>
-      {items && <HardwareScan {...scan} start={scanner} complete={complete} take={take} busy={busy} setBusy={setBusy} />}
+      {onlyInserts ? <p className="pb-1 text-[13px] leading-[18px] text-ink-soft">nurb cuts the holes for your inserts by these, so they stay here.</p> : null}
+      {items && !onlyInserts && <HardwareScan {...scan} start={scanner} complete={complete} take={take} busy={busy} setBusy={setBusy} />}
       {adding ? (
         <form ref={form} aria-label="Add hardware by hand" onKeyDown={leaving(leave)}
           className="mt-2 mb-1 flex flex-col gap-3 rounded-[6px] border border-line p-3.5"
@@ -173,7 +176,7 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
         >
           {question && <p className="text-[13px] leading-[18px] text-ink-soft"><strong className="font-medium text-ink">{question.label}</strong> {question.reason}</p>}
           <div className="flex flex-wrap items-end gap-2.5">
-            <Field label="Hardware type" width="w-44">
+            {onlyInserts ? null : <Field label="Hardware type" width="w-44">
               <Select value={kind} onChange={(e) => {
                 setKind(e.target.value as Kind);
                 setStyle(e.target.value === "washer" ? "flat" : "hex");
@@ -182,7 +185,7 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
               }}>
                 {types.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
               </Select>
-            </Field>
+            </Field>}
             {component ? (
               <Field label={kind === "other" ? "Part name and size" : "Size or model"} width="min-w-48 flex-1">
                 <input className={field} required maxLength={72} value={model} placeholder={component[2]} onChange={(e) => setModel(e.target.value)} />
@@ -298,7 +301,7 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
         </form>
       ) : null}
       {error && !adding ? <p className="py-1 text-[13px] leading-[18px] text-fail" role="alert">{error}</p> : null}
-      {items && <HardwareDrawer items={items} busy={busy} remove={(name) => void act(() => removeHardware(name))} />}
+      {items && <HardwareDrawer onlyInserts={onlyInserts} items={onlyInserts ? items.filter((item) => item.kind === "insert") : items} busy={busy} remove={(name) => void act(() => removeHardware(name))} />}
     </Group>
   );
 }

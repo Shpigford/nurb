@@ -48,6 +48,7 @@ import EngineStarting from "./EngineStarting";
 import { engineFailure, type EngineFailure } from "./engineFailure";
 import { setTextSize, stepTextSize } from "./textSize";
 import { createLatestRequestGate } from "./latestRequest";
+import { door as onHandDoor } from "./onHand";
 import Library from "./Library";
 import LibraryChat, { LIBRARY } from "./LibraryChat";
 import ProjectPanel from "./ProjectPanel";
@@ -1486,6 +1487,7 @@ function App() {
           onPartRenamed={(was, name) => projectId && partRenamed(projectId, was, name)}
           onManagePrinters={() => setSettingsSection("tools")}
           onManageHardware={() => setSettingsSection("hardware")}
+          onHandDoor={ownEngine ? onHandDoor : undefined}
           onSaveFile={saveToDownloads}
           onKeepFile={writeDownload}
           onChooseExportFolder={chooseExportFolder}
@@ -1535,6 +1537,7 @@ function App() {
                 onAgent={chooseAgent}
                 onPrinters={() => setSettingsSection("tools")}
               onSignIn={signInAgent}
+                offer={ownEngine && project?.on_hand?.offer === "chat" ? project.on_hand.name : null}
                 parts={chatParts}
                 onStage={stagePart}
                 onOpenPart={showPart}
