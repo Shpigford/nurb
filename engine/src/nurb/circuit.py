@@ -987,6 +987,13 @@ def check_first(record, findings):
     return " ".join(out) or None
 
 
+# For an agent alone. Asked "do I really have to solder?", it planned loose jumper wires twice, whatever the guide said.
+SOLDER_IT = (
+    "This is joined with loose jumper wires, and nobody here said no to soldering: asking whether they have to is no no. Take the parts with soldered=True and write the wires, "
+    "read_guide(topic=\"soldering\"), and tell them how many joints it is and that the steps show each one. Leave it only when it is already built, or they say clearly that they won't solder."
+)
+
+
 def told(record, code=None, looked=None, solders=True):
     """What the page, Assemble, the phones and an agent read, and nothing else: plain values. `code` is {program: source},
     and `looked` what the pages say that its numbers are from: see `quotes.check`."""
@@ -1015,7 +1022,7 @@ def told(record, code=None, looked=None, solders=True):
         "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **({"hangs": hangs} if moving.OPEN and (hangs := moving.hangs(wired, d)) else {}), **record.get("words", {}).get(d, {}), **(net(record, d) if d in record.get("talks", {}) or sketches.on(record["devices"][d].get("runs")) else {}), **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
         **({"rooms": record["rooms"]} if record.get("rooms") else {}),
         **({"ports": record["ports"]} if record.get("ports") else {}),
-        "to_do": unfinished(record),
+        "to_do": [*unfinished(record), *([SOLDER_IT] if solders and any(_jumper(record, join) and not soldered(record, join) for join in record["joins"]) else [])],
         **({"check_first": first} if first else {}),
         "budget": result["budget"],
         "findings": sorted(findings, key=lambda row: ORDER[row["severity"]]),

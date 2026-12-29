@@ -373,3 +373,10 @@ def test_jumper_wires_on_an_uno_have_the_ends_that_the_list_says():
     assert circuit.jumpers(record) == {"Jumper wire, pin to pin": 1}
     step = Table(record).before({})[-1]
     assert step["text"].endswith("into the hole marked 5V.") and "a pin at both ends" in step["more"] and "socket" not in step["more"].replace("USB socket", "")
+
+
+def test_an_agent_hears_that_loose_jumper_wires_are_not_what_was_asked_for():
+    wires = ["probe.VCC > uno.5V", "probe.GND > uno.GND", "probe.AOUT > uno.A0"]
+    loose = table({"uno": known("uno"), "probe": known("soil")}, wires)
+    assert circuit.SOLDER_IT in circuit.brief(circuit.told(loose))["not_ready"] and circuit.SOLDER_IT not in circuit.told(loose, solders=False)["to_do"]
+    assert circuit.SOLDER_IT not in circuit.told(table({"uno": known("uno"), "probe": known("soil", soldered=True)}, wires))["to_do"]
