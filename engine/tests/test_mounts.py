@@ -187,3 +187,22 @@ def hook():
     plan = instructions.assembly_plan(builder.to_glb(builder.build(tmp_path / "hook.py")[0]), "Hook", str)
     (step,) = [one["text"] for one in plan if one["heading"].isdigit()]
     assert step.startswith("The heads sit 21 mm (0.8 in) below its top edge. Mark the 2 spots, 80 mm (3.1 in) apart and level with each other.")
+
+
+def test_keyholes_at_different_heights_are_not_called_level(tmp_path):
+    """Seven planters in a honeycomb said to put their screws in one row."""
+    from nurb import instructions
+
+    (tmp_path / "wall.py").write_text('''from nurb import *
+
+@part
+def wall():
+    body = Pos(0, 0, 6) * Box(160, 160, 12)
+    for x, y in ((-50, 0), (0, -40), (50, 30)):
+        body -= keyhole(Pos(x, y, 0), into="wood")
+    return body
+''')
+    plan = instructions.assembly_plan(builder.to_glb(builder.build(tmp_path / "wall.py")[0]), "Wall", str)
+    (step,) = [one["text"] for one in plan if one["heading"].isdigit()]
+    assert "level with" not in step and step.startswith("The highest head sits ")
+    assert "Begin with the lowest one. Seen from the front, the others are, from left to right: 50 mm (2.0 in) to the left and 40 mm (1.6 in) up; 50 mm (2.0 in) to the right and 70 mm (2.8 in) up." in step
