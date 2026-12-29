@@ -16,18 +16,6 @@ import pathlib
 from dataclasses import dataclass, field, replace
 from math import asin, atan2, cos, degrees, pi, sin, sqrt
 
-from build123d import TOLERANCE, Axis, CenterOf, Compound, Face, GeomType, Plane, Vector
-from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
-from nanocct.BRepClass3d import BRepClass3d, BRepClass3d_SolidClassifier
-from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
-from nanocct.BRepGProp import BRepGProp_Face
-from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
-from nanocct.BRepTools import BRepTools
-from nanocct.Geom import Geom_Line
-from nanocct.GeomAdaptor import GeomAdaptor_Curve
-from nanocct.Standard import Standard_ConstructionError
-from nanocct.TopAbs import TopAbs, TopAbs_IN
-from nanocct.gp import gp_Pnt, gp_Vec
 
 from . import making, progress
 
@@ -547,6 +535,8 @@ def orientation(shape, blank, ctx, found):
     because those are what a person can picture and an agent can write exactly. Snaps
     and springs settle their own orientation, so a part carrying them is left alone.
     """
+    from build123d import Vector
+
     if tuple(ctx.up) != (0.0, 0.0, 1.0) or getattr(shape, "_nurb_snaps", None) or getattr(shape, "_nurb_springs", None):
         return []
     now = sum(1 for f in found if f.rule in ("overhang", "floating") and f.severity == FAIL)
@@ -752,6 +742,10 @@ def is_convex(edge, f1, f2):
     them is where the faces go, not where they face, which is why this uses a
     direction along the face and not the normal.
     """
+    from build123d import GeomType
+    from nanocct.BRepTools import BRepTools
+    from nanocct.TopAbs import TopAbs
+
     tangent = edge.tangent_at(0.5)
     if f1.geom_type == GeomType.PLANE and f2.geom_type == GeomType.PLANE:
         # In the face's traversal direction, material lies to the left even
@@ -783,6 +777,8 @@ def concave_edges(shape):
 @rule("sealed_cavity")
 def sealed_cavity(shape, ctx):
     """Each inner shell bounds a sealed void. Open pockets share the outside shell."""
+    from nanocct.BRepClass3d import BRepClass3d
+
     from .magnets import pauses
 
     pockets = []
@@ -876,6 +872,8 @@ def text(shape, ctx):
     the finding says which, and names the font, since a script's hairlines need far
     larger letters than a block face's.
     """
+    from build123d import Vector
+
     from .text import lettering
 
     lettered = lettering(shape)
@@ -1031,6 +1029,8 @@ def sliver(shape, ctx):
 @rule("build_volume")
 def build_volume(shape, ctx):
     """Does it fit on the printer at all."""
+    from build123d import Vector
+
     size = _box(shape).size
     up = Vector(*ctx.up).normalized()
     if _standing(shape, up) is None:
@@ -1077,6 +1077,8 @@ def _sample_normals(face, grid=5):
 
 
 def _unit_normal(face, point, normal):
+    from build123d import Face, Vector
+
     # At a cone's tip the direction is ambiguous. Keep the kernel's
     # choice of normal at that point.
     if normal.SquareMagnitude() < 1e-20:
@@ -1096,6 +1098,11 @@ def _normals(face, grid):
     Still an approximation on a curved face, bounded by the grid spacing. Planar
     faces, which is nearly all of this library, are exact.
     """
+    from build123d import GeomType
+    from nanocct.BRepGProp import BRepGProp_Face
+    from nanocct.BRepTools import BRepTools
+    from nanocct.gp import gp_Pnt, gp_Vec
+
     if face.geom_type == GeomType.PLANE:
         return [face.normal_at()]
     if grid < 2:
@@ -1214,6 +1221,8 @@ def _measure_span(shape, up):
     Z bounds are then the exact projection rather than the conservative projection of
     the world-axis box.
     """
+    from build123d import Plane, Vector
+
     if max(abs(up.X), abs(up.Y), abs(up.Z)) < 1.0 - 1e-9:
         local = Plane(origin=(0, 0, 0), z_dir=up).to_local_coords(shape)
         box = local.bounding_box()
@@ -1233,6 +1242,8 @@ def _measure_span(shape, up):
 
 def _bed_axes(up):
     """Two perpendicular directions across the build plate."""
+    from build123d import Vector
+
     guide = Vector(1, 0, 0) if abs(up.X) < 0.9 else Vector(0, 1, 0)
     first = up.cross(guide).normalized()
     return first, up.cross(first).normalized()
@@ -1330,6 +1341,8 @@ def _fits_rotated(shape, bed, up=None):
     footprint is the hull of a tessellation rather than of the B-rep's own
     vertices, because a curved outline has vertices only at its seams.
     """
+    from build123d import Vector
+
     from . import builder
 
     verts = builder.to_mesh(shape, 0.1).vertices
@@ -1363,6 +1376,8 @@ def _reach(face, up):
     #295). A strip of width w and length L has area wL and perimeter 2(L + w), which
     solves for w, exactly for a rectangle and for a strip bent any way.
     """
+    from build123d import Vector
+
     across = [
         _span(face, axis)[1] - _span(face, axis)[0]
         for axis in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1))
@@ -1465,6 +1480,9 @@ def _standing(shape, up):
 
 
 def _inside(solid, point):
+    from nanocct.BRepClass3d import BRepClass3d_SolidClassifier
+    from nanocct.TopAbs import TopAbs_IN
+
     # is_inside loads every face for each point. Keep one classifier per oriented
     # solid for the duration of this check pass, including the probes on its skin.
     key = ("classifier", solid.wrapped.Orientation())
@@ -1487,6 +1505,8 @@ def _bridged(solid, face, up, ctx):
     material sits just above the face's top there: a rounded slot's roof runs on into
     its arches, so past the roof's end is air below and the arch above (issue #295).
     """
+    from build123d import Vector
+
     below = face.center() - up * PROBE
     over = up * (_span(face, up)[1] + PROBE - below.dot(up))
     best = None
@@ -1522,6 +1542,8 @@ def overhang(shape, ctx, bed=None, carried=None):
     A piece that prints among others stands on their `bed`, and `carried` says whether what
     is below a face holds it up.
     """
+    from build123d import Vector
+
     up = Vector(*ctx.up).normalized()
     bed = _span(shape, up)[0] if bed is None else bed
     solid = shape.solids()[0] if shape.solids() else None
@@ -1596,6 +1618,8 @@ def floating(shape, ctx, bed=None, carried=None):
     all chamfer-band strips is a polish artifact, not a region. `bed` and `carried` are as
     for the overhang rule, `carried` for a point.
     """
+    from build123d import Vector
+
     up = Vector(*ctx.up).normalized()
     bed = _span(shape, up)[0] if bed is None else bed
     droop = max(ctx.overhang_reach, 1.42 * 1.15 * ctx.cosmetic_chamfer)
@@ -1684,6 +1708,8 @@ def hole_ceiling(shape, ctx):
     which steps the transition so each layer bridges only what the one before it laid,
     and whose own stepped stack leaves no pierced ceiling for this rule to find.
     """
+    from build123d import GeomType, Vector
+
     up = Vector(*ctx.up).normalized()
     bed, _ = _span(shape, up)
     solid = shape.solids()[0] if shape.solids() else None
@@ -1739,6 +1765,8 @@ def hole_ceiling(shape, ctx):
 @rule("stability")
 def stability(shape, ctx):
     """Will it stand on the bed, or tip while printing."""
+    from build123d import CenterOf, Vector
+
     up = Vector(*ctx.up).normalized()
     bed, top = _span(shape, up)
     footing = [f for f in shape.faces() if _span(f, up)[1] <= bed + 1e-4]
@@ -1871,6 +1899,8 @@ def warp_risk(shape, ctx):
     under a properly ribbed floor are skinny rectangles full of sharp corners, and
     each pulls far too little to peel.
     """
+    from build123d import Vector
+
     up = Vector(*ctx.up).normalized()
     bed, _ = _span(shape, up)
     footing = [f for f in shape.faces() if _span(f, up)[1] <= bed + 1e-4]
@@ -1916,6 +1946,7 @@ def _pins(shape, up):
     fillet or a rounded corner never had it. A hole is the same surface with its
     normal pointing inward, so a group with any inward face is not a pin either.
     """
+    from build123d import GeomType, Vector
     from nanocct.BRepAdaptor import BRepAdaptor_Surface
 
     groups = {}
@@ -1984,6 +2015,8 @@ def pin(shape, ctx):
     problem: a stub no taller than twice its diameter has nothing to lever with,
     which is why a chamfered boss or a locating nub never fires this.
     """
+    from build123d import Vector
+
     up = Vector(*ctx.up).normalized()
     found = []
     for dia, height, top in _pins(shape, up):
@@ -2502,6 +2535,8 @@ def projection(shape, ctx):
     Public because the card prints this number and the rule judges it. Computing it twice
     would leave a card and a check that agree today and drift later.
     """
+    from build123d import Vector
+
     if ctx.forward is None:
         return None
     low, high = _span(shape, Vector(*ctx.forward).normalized())
@@ -2561,6 +2596,8 @@ def bed_bevel(shape, ctx):
     largest chamfer this doctrine puts anywhere is the 3mm structural relief, and the
     smallest corbel starts with a 4 to 6mm vertical tip.
     """
+    from build123d import Vector
+
     up = Vector(*ctx.up).normalized()
     bed, _ = _span(shape, up)
     if _standing(shape, up) is not None:
@@ -2628,6 +2665,8 @@ def concave_cosmetic(shape, ctx):
     this rule is the backstop for a part that rolls its own selector, and a backstop
     that cries wolf at correct geometry gets switched off.
     """
+    from build123d import GeomType
+
     neighbours = edge_faces(shape)
     limit = ctx.cosmetic_chamfer * 1.42 * 1.15
     found = []
@@ -2679,6 +2718,12 @@ def concave_cosmetic(shape, ctx):
 
 def _probes(face, grid=2):
     """Points across a face with the outward normal at each."""
+    from build123d import GeomType, Vector
+    from nanocct.BRepClass3d import BRepClass3d_SolidClassifier
+    from nanocct.BRepGProp import BRepGProp_Face
+    from nanocct.BRepTools import BRepTools
+    from nanocct.gp import gp_Pnt, gp_Vec
+
     # The centre of a ring, or a grid point inside its hole, is not on the face.
     classifier = BRepClass3d_SolidClassifier(face.wrapped)
     out = []
@@ -2716,6 +2761,9 @@ WALL_EXIT_COSINE = 0.3
 
 def _wall_query(shape):
     """Nearest boundary point inside a probe sphere, or None if it fits."""
+    from build123d import Compound, GeomType, Vector
+    from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
     import numpy as np
     from nanocct.Bnd import Bnd_Box
     from nanocct.BRepAdaptor import BRepAdaptor_Surface
@@ -2805,6 +2853,12 @@ def _sphere_at(nearest, point, outward, chord):
 
 
 def _wall_hits(intersector, axis, reach):
+    from build123d import Vector
+    from nanocct.BRepGProp import BRepGProp_Face
+    from nanocct.Geom import Geom_Line
+    from nanocct.GeomAdaptor import GeomAdaptor_Curve
+    from nanocct.gp import gp_Pnt, gp_Vec
+
     # The same OCCT query as find_intersection_points, with one shape load per
     # part. Both consumers take a minimum, so no plane transform or sort per hit.
     line = Geom_Line(axis.wrapped)
@@ -2849,6 +2903,10 @@ def min_wall(shape, ctx, probe_shape=None):
     Probes sample faces, so a pinch nothing lands near is still missed. Treat a clean
     result as "no thin walls found", not as "no thin walls".
     """
+    from build123d import Axis, TOLERANCE
+    from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
+    from nanocct.Standard import Standard_ConstructionError
+
     if ctx.min_wall <= 0:
         return []
     thinnest, spot = None, None

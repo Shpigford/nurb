@@ -27,7 +27,6 @@ import struct
 import zlib
 
 import numpy as np
-import trimesh
 
 from . import facing
 
@@ -263,6 +262,8 @@ def _slice_half(mesh, origin, normal):
     trimesh's own capping wants shapely, which nurb does not depend on, so the
     cut is clipped face by face and never capped here.
     """
+    import trimesh
+
     verts, faces = trimesh.intersections.slice_faces_plane(
         np.asarray(mesh.vertices), np.asarray(mesh.faces), normal, origin
     )[:2]
@@ -422,6 +423,8 @@ def _within_budget(mesh, ghost, view, w, h, framed=None):
 def _coarsened(mesh, cell):
     """The mesh with all the vertices in each `cell`-sized cube merged at their mean, and
     the triangles that collapsed to a line or a point dropped. Paint follows its faces."""
+    import trimesh
+
     verts = np.asarray(mesh.vertices, dtype=np.float64)
     keys = np.floor((verts - verts.min(axis=0)) / cell).astype(np.int64)
     span = keys.max(axis=0) + 1
@@ -718,6 +721,8 @@ class _Picture:
 
 def sheet(pixels, corners):
     """("picture", mesh) of an RGBA image on a flat sheet, to draw beside other meshes. `corners` go round from its left top one."""
+    import trimesh
+
     return "picture", trimesh.Trimesh(np.array(corners), [(0, 2, 1), (0, 3, 2)], process=False, metadata={"picture": _Picture(pixels)})
 
 
@@ -757,6 +762,8 @@ def _mesh(glb_bytes):
 def _split(glb_bytes, scene=False):
     """(the part, the `context` scenery or None), each welded for edge finding. With `scene`, scenery whose colors the
     design gives is drawn like the part (or only what `scene` says yes to, by its name), and what it calls clear is in the part's `glass` as [(mesh, color)]."""
+    import trimesh
+
     parts, context, paint, sculpted, cut, glass, sheets, around = [], [], [], [], [], [], [], []
     loaded = None if isinstance(glb_bytes, Shot) else trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
     if loaded is None:

@@ -369,6 +369,8 @@ def best_side(whole, ctx):
     """The build direction it prints in: as drawn, unless that needs support and another side
     needs none. Fewer is no reason to turn it, because support between moving pieces never
     comes out, and somebody may have drawn it for this side."""
+    from build123d import Vector
+
     from . import checks
     from .orient import fixed
     from .sides import Z_UP
@@ -380,7 +382,7 @@ def best_side(whole, ctx):
         return Z_UP
     for down, *_ in checks.SIDES:
         up = tuple(-v + 0.0 for v in down)
-        turned, along = replace(ctx, up=up), checks.Vector(*up)
+        turned, along = replace(ctx, up=up), Vector(*up)
         low, high = checks._span(whole, along)
         if high - low <= ctx.bed[2] and not checks.stability(whole, turned) and clean(turned) and checks._fits_rotated(whole, ctx.bed, along):
             return up
@@ -476,10 +478,12 @@ def _unsupported(shape, ctx):
     """What would print over nothing, piece by piece, with the tops of the other pieces to land on."""
     from functools import partial
 
+    from build123d import Vector
+
     from . import checks
 
     parts = pieces_of(shape).bodies()
-    up = checks.Vector(*ctx.up).normalized()
+    up = Vector(*ctx.up).normalized()
     bed = checks._span(shape, up)[0]
     beneath = _Beneath([body for _, body in parts], up, ctx)
     for name, body in parts:

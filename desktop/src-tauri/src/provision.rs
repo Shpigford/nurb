@@ -40,7 +40,8 @@ const TRANSLATED_TIMEOUT: Duration = Duration::from_secs(300);
 const NPM_CI_ARGS: &[&str] = &["ci", "--include=optional", "--no-fund", "--no-audit"];
 // Import `nurb` before `build123d` so its Windows font guard runs before
 // build123d 0.11.1 scans the system font folders at import time.
-const WARMUP_IMPORT: &str = "import nurb, build123d, nurb.serve";
+// `nurb.vocabulary` is what brings the kernel: `nurb.serve` starts without it.
+const WARMUP_IMPORT: &str = "import nurb.vocabulary, build123d, nurb.serve";
 static PROBE_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Published SHASUMS256 entries for the pinned Node archives.
@@ -241,7 +242,7 @@ fn parts_ok(paths: &Paths, res: &Resources, stamp: &Stamp) -> bool {
 /// The slow proof, for when the engine has already failed or setup is deciding
 /// what to redo: damage inside the venv only shows up as a failed import.
 fn parts_import(paths: &Paths, res: &Resources, stamp: &Stamp) -> bool {
-    stamp_matches(res, stamp) && venv_runs(paths, "import nurb.serve")
+    stamp_matches(res, stamp) && venv_runs(paths, "import nurb.vocabulary, nurb.serve")
 }
 
 /// Whether the environment holds what this app wants apart from nurb itself.
@@ -843,7 +844,7 @@ fn warmup(
     let mut warmup = paths.python_command();
     // The first OCCT import is the slow one; do it here, never on the first
     // project open.
-    // `nurb.serve` is what the engine runs, so it is what this proves.
+    // `nurb.serve` is what the engine runs and `nurb.vocabulary` what a design does, so they are what this proves.
     // On Windows it also takes seconds to let a walled build read all of this, so that is done here too.
     let walls = if cfg!(windows) { "; from nurb import appcontainer; appcontainer.prepare()" } else { "" };
     warmup.args(["-c", &format!("{WARMUP_IMPORT}{walls}")]);
@@ -1330,6 +1331,7 @@ mod tests {
         std::fs::create_dir_all(site.join("nurb")).unwrap();
         std::fs::write(site.join("nurb/__init__.py"), init).unwrap();
         std::fs::write(site.join("nurb/serve.py"), "").unwrap();
+        std::fs::write(site.join("nurb/vocabulary.py"), "").unwrap();
         site
     }
 
@@ -1396,6 +1398,7 @@ info = "{name}-{version}.dist-info"
 with zipfile.ZipFile(sys.argv[1], "w") as z:
     z.writestr("{name}/__init__.py", {body:?})
     z.writestr("{name}/serve.py", "")
+    z.writestr("{name}/vocabulary.py", "")
     z.writestr(info + "/METADATA", "Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n")
     z.writestr(info + "/WHEEL", "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
     z.writestr(info + "/RECORD", "")
