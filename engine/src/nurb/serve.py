@@ -5876,8 +5876,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
     PRIVATE_NOW.update(others.questions(library))
 
     def list_told(about):
-        with library() as conn:
-            on_hand.told(conn, about["state"])
+        on_hand.told(about["state"])
+
+        def forget():  # a build can hold the library for long, and the app waits for this answer
+            with library() as conn:
+                on_hand.forget(conn)
+
+        threading.Thread(target=forget, name="nurb-on-hand-forget", daemon=True).start()
 
     PRIVATE_NOW["on_hand"] = list_told
 
@@ -6501,7 +6506,9 @@ def run(port=None):
     _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url, "app": app_pid})
     print(f"  serving {url}", flush=True)
     if line is not None:
-        private_line.Line(PRIVATE, now=PRIVATE_NOW).listen(line, lambda: _end_with(app_pid))
+        app_line = private_line.Line(PRIVATE, now=PRIVATE_NOW)
+        on_hand.ask = app_line.parts
+        app_line.listen(line, lambda: _end_with(app_pid))
     try:
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit
