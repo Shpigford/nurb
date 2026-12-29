@@ -1,4 +1,5 @@
 import json
+import locale
 import os
 import shutil
 import sys
@@ -66,6 +67,14 @@ def pytest_runtest_logreport(report):
     if file and "PYTEST_XDIST_WORKER" not in os.environ:
         with open(file, "a", encoding="utf-8") as out:
             out.write(json.dumps([report.nodeid, report.when, round(report.duration, 3), getattr(report, "worker_id", ""), round(report.start, 2), report.outcome]) + "\n")
+
+
+@pytest.fixture(autouse=True)
+def the_language_stays():
+    """A test that writes a 3MF with lib3mf itself leaves the process in "C", where files are ASCII. See `builder.write_3mf`."""
+    language = locale.setlocale(locale.LC_ALL)
+    yield
+    locale.setlocale(locale.LC_ALL, language)
 
 
 @pytest.fixture(autouse=True)
