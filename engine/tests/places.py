@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-MOST = 6  # for one run; more finish hardly sooner, because the longest test takes as long as before
+MOST = 4  # for one run; more finish hardly sooner, because the longest test takes as long as before
 _held = []
 
 
