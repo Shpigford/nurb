@@ -503,7 +503,7 @@ def bill(placed, bed=None):
         hold = "it" if count == 1 else "each nut"
         note = f"Slide {what} in from the side after printing. Hold {hold} against the stop while starting the screw."
         row["note"] = f"{row['note']}. {note}" if row.get("note") else note
-    from .mounts import mount_note
+    from .mounts import mount_note, plugs
 
     from .lamps import lamp_note
 
@@ -514,8 +514,8 @@ def bill(placed, bed=None):
             note = mount_note([(spec, at) for spec, at in placed if spec["kind"] == "wall_screw" and spec["size"] == row["size"]])
             if note:
                 row["note"] = note
-    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "weight": 4, "nfc_tag": 4, "bumper": 5, "zip_tie": 6, "oring": 7, "bearing": 8, "pin": 9, "wall_screw": 10, "strip": 11, "lamp_socket": 12, "bulb": 13, "lamp_puck": 14}
-    return sorted(rows.values(), key=lambda r: (order[r["kind"]], r["name"]))
+    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "weight": 4, "nfc_tag": 4, "bumper": 5, "zip_tie": 6, "oring": 7, "bearing": 8, "pin": 9, "wall_screw": 10, "wall_plug": 10.5, "strip": 11, "lamp_socket": 12, "bulb": 13, "lamp_puck": 14}
+    return sorted([*rows.values(), *plugs(placed)], key=lambda r: (order[r["kind"]], r["name"]))
 
 
 # Screw lengths a hardware shop stocks, for the length a finding suggests instead.

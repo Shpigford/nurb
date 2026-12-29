@@ -344,7 +344,7 @@ def hardware_nodes(shape, tolerance, up):
             to_mesh(at * hardware_solid(spec), tolerance, up),
             kind=spec["kind"], name=hardware_name(spec), piece=piece,
             mouth=[round(v, 4) for v in mouth], way=[round(v, 4) for v in way],
-            **{k: spec[k] for k in ("method", "seat", "lip", "listed") if k in spec},
+            **{k: spec[k] for k in ("method", "seat", "lip", "listed", "into", "length", "depth") if k in spec and (k in ("method", "seat", "lip", "listed") or spec["kind"] == "wall_screw")},
         ))
     return nodes
 
