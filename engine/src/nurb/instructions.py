@@ -1266,8 +1266,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
                     group["title"], group["each"] = "Have these at hand", True
         if wired and wired.record.get("check_first"):
             plan[0]["groups"].append({"title": "Check before you buy", "text": wired.record["check_first"]})
-        if wired and wired.record.get("left_out"):
-            plan[0]["groups"].append({"title": "Not needed any more", "text": " ".join(f"{one['name']}: {one['why']}" for one in wired.record["left_out"])})
+        if wired and (left := needed.not_needed(wired.record, [row["name"] for row in needs["things"]])):
+            plan[0]["groups"].append({"title": "Not needed any more", "text": " ".join(f"{one['name']}: {one['why']}" for one in left)})
         for step in plan:
             if step["heading"].isdigit() and not wired and (use := step.get("use") or tools_for((name for *_, name in step["hardware"]), printed)):
                 step["use"] = use
