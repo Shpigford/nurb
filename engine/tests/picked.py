@@ -157,6 +157,12 @@ def fit(score, known, before=(), seconds=None):
     # For its time: one that takes a minute has to say more than sixty that take a second.
     worth = {test: how / max(takes(test), 0.2) ** 0.5 if "::" in test else float("inf") for test, how in each.items()}
     worth |= {test: float("inf") for test in worth if score.get(test, 0) >= ALWAYS_RUNS}
+    # And each further one of the same file less, and of the same test with other values even less, because they mostly notice the same.
+    nth = collections.Counter()
+    for test in sorted(worth, key=worth.get, reverse=True):
+        for alike, how in ((test.split("::")[0], 0.5), (test.split("[")[0] + "[", 0.5)):
+            nth[alike] += 1
+            worth[test] /= nth[alike] ** how
     order = [*before, *(test for test in sorted(worth, key=worth.get, reverse=True) if test not in before)]
     order = [test for test in order if (ROOT / test.split("::")[0]).exists() and ("::" not in test or test.split("::")[0] not in whole)]
     if seconds is None:
