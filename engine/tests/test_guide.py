@@ -159,3 +159,15 @@ def test_a_refusal_comes_before_every_call_for_a_sketch():
     acp = (pathlib.Path(__file__).parents[2] / "desktop/src-tauri/src/acp.rs").read_text(encoding="utf-8")
     first = next(line for line in acp.splitlines() if "const FIRST_WORD" in line)
     assert 0 <= first.index("baby's bed") < first.index("call sketch_part")
+
+
+def test_the_buttons_an_agent_sends_somebody_to_are_there():
+    """Two people looked for a "camera menu". A button that is renamed or gone has to change in the topic too."""
+    root = pathlib.Path(guide.__file__).parents[3]
+    pages = " ".join(p.read_text(encoding="utf-8") for folder in ("packages/ui/src", "packages/workbench/src", "desktop/src") for p in (root / folder).rglob("*.ts*") if ".test." not in p.name)
+    said = re.findall(r"\*\*([^*]+)\*\*", (guide.TOPICS / "in-the-app.md").read_text(encoding="utf-8"))
+    names = {name for name in said if len(name) < 20}
+    assert {"Assemble", "Home", "Add a printer"} <= names
+    # The cube writes its sides in capitals by its style.
+    assert [name for name in sorted(names) if not re.search(rf"[\">`]{re.escape(name.capitalize() if name.isupper() else name)}[\"<`.… ]", pages)] == []
+
