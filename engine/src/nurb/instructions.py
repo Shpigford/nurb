@@ -869,6 +869,7 @@ def _noun(name):
         if not number and word.lower() not in ("x", "by", "-") and not (after and UNITS.fullmatch(word) and n + 1 < len(words)):
             out.append(word)
         after = bool(re.fullmatch(rf"#?[\d{PARTS_OF_ONE}][\d{PARTS_OF_ONE}./-]*", word))
+    out = [word for word in out if word not in ("DIN", "ISO", "EN")] or out
     return " ".join(out) or plain(name)
 
 
