@@ -59,11 +59,15 @@ jobs:
           PYTHONUTF8: "1"
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ]; then
+            since=${{ github.event.before }}
             files=$(gh api "repos/$GITHUB_REPOSITORY/compare/${{ github.event.before }}...$GITHUB_SHA" --jq '.files[].filename')
           else
+            since=${{ github.event.pull_request.base.sha }}
             files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')
           fi
-          tests=$(python3 .github/scripts/quick_tests.py <<<"$files")
+          git fetch -q --depth=1 origin "$since"
+          export NURB_TEST_ONLY="$RUNNER_TEMP/only.json"
+          tests=$(python3 .github/scripts/quick_tests.py "$since" "$NURB_TEST_ONLY" <<<"$files")
           echo "$tests"
           cd engine && uv run pytest -q -n logical --dist worksteal $tests
 

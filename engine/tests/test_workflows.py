@@ -1,5 +1,6 @@
 """GitHub's machines are shared with the owner's other projects, so every workflow keeps to the same few rules."""
 
+import json
 import re
 import subprocess
 import sys
@@ -51,6 +52,15 @@ def test_quick_tests_follow_the_change():
     assert "tests/test_can_do.py" in picked, "a new guide needs a place on the list of what nurb can do"
     assert {"tests/test_typed_size.py", "tests/test_gears.py", "tests/test_version.py"} <= set(picked)
     assert len(picked) < 14
+
+
+def test_quick_tests_also_bring_what_ran_the_change(tmp_path):
+    only = tmp_path / "only.json"
+    ask = [sys.executable, ".github/scripts/quick_tests.py", "HEAD", str(only)]
+    files = subprocess.run(ask, cwd=ROOT, input="engine/src/nurb/printers.toml\n", capture_output=True, text=True, check=True).stdout.split()
+    runs, known = json.loads(only.read_text("utf-8"))
+    assert any("::" in test for test in runs), "no name leads from this file to a test"
+    assert {test.split("::")[0].removeprefix("engine/") for test in runs} == set(files) and len(known) > 1000
 
 
 def test_every_test_runs_on_one_machine():
