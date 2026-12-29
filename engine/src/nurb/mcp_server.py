@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, inside, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, inside, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -3440,7 +3440,7 @@ def _ready(conn, project, name):
     wanted = {one for path in own for one in programs.imports(path.read_text(encoding="utf-8"))}
     files = [path for path in sorted((folder.parent / "shared").glob("*.py")) if path.stem in wanted] + [folder.parent / one / f"{one}.py" for one in sorted(moving.READY & wanted)] + own
     # Nobody changes the piece that goes online or the one that drives, so another text there is an older one or a mistake, and stays in its history.
-    if held := [path.stem for path in files if path.stem not in (going_online.PIECE, moving.PIECE) and (row := _program(conn, project["id"], path.stem)) and row["source"] != path.read_text(encoding="utf-8")]:
+    if held := [path.stem for path in files if path.stem not in (going_online.PIECE, moving.PIECE) and (row := _program(conn, project["id"], path.stem)) and not own_pieces.same(row["source"], path.read_text(encoding="utf-8"))]:
         raise Refused(f"This project has its own {' and '.join(held)}, and nurb doesn't write over it. Change it with edit_code.")
     for path in files:
         said = _save_code(conn, project, path.stem, path.read_text(encoding="utf-8"), None, "save_code")
