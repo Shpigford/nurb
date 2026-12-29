@@ -218,7 +218,8 @@ class Line:
         if look(about)[1] != exactly:
             raise No("Something has changed since you saw this. Close this and start again.")
         words, wanted = asked.get("words"), {field["name"] for field in shows.get("fields", ())}
-        if not isinstance(words, dict) or set(words) != wanted or not all(isinstance(word, str) and (word or button.get("empty")) for word in words.values()):
+        may_be_empty = {field["name"] for field in shows.get("fields", ()) if field.get("optional")}
+        if not isinstance(words, dict) or set(words) != wanted or not all(isinstance(word, str) and (word or button.get("empty") or name in may_be_empty) for name, word in words.items()):
             raise No("Something is still empty.")
         then = do(exactly, button["act"], words, stop, asked["thing"])
         return {"done": True} if then is None else self._shown(kind, about, then, exactly)

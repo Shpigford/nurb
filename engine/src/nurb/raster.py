@@ -131,7 +131,7 @@ def along(shot, view, width, height, points):
     mesh, ghost = _split(shot)
     framed = np.vstack([np.asarray(m.vertices, dtype=np.float64) for m in (mesh, ghost, *(clear for clear, _ in mesh.metadata.get("glass", ()))) if m is not None])
     view = _direction(view) / np.linalg.norm(_direction(view))
-    pool = _pool(mesh.vertices.min(axis=0), mesh.vertices.max(axis=0), (framed.min(axis=0) + framed.max(axis=0)) / 2, view)
+    pool = _pool(np.asarray(mesh.vertices, dtype=np.float64), (framed.min(axis=0) + framed.max(axis=0)) / 2, view)
     return _camera(framed, view, width, height, pool)[0](points)[0]
 
 
@@ -269,20 +269,24 @@ def _slice_half(mesh, origin, normal):
     return trimesh.Trimesh(vertices=verts, faces=faces, process=False)
 
 
-def _pool(lo, hi, center, view):
+def _pool(verts, center, view):
     """Points around the shadow, an ellipse drawn ON the floor (the part's lowest z) around its footprint, so it lies at the
     floor's angle under the part instead of hanging flat below its lowest pixel. It is a touch wider than the footprint and
-    slides towards the eye, so it shows past the near edges the way a pool of shade does under a lit part. None for a camera
+    slides towards the eye, so it shows past the near edges the way a pool of shade does under a lit part. What is round or has
+    three corners doesn't fill its box, and gets a smaller one. None for a camera
     under the floor or straight above it: there is no near edge for it to show past."""
     if not (view[2] > 1e-6 and np.linalg.norm(view[:2]) > 1e-6):
         return None
+    lo, hi = verts.min(axis=0), verts.max(axis=0)
     ex, ey = (hi - lo)[:2] / 2
     grow = 0.12 * max(ex, ey, 1e-9)
     towards_eye = view[:2] / np.linalg.norm(view[:2]) * 0.16 * max(ex, ey)
+    # How far out its corners are: 1 for a box, and 0.71 for a cylinder.
+    fills = np.sqrt((((verts[:, :2] - (lo + hi)[:2] / 2) / np.maximum((ex, ey), 1e-9)) ** 2).sum(axis=1).max() / 2)
     t = np.linspace(0.0, 2 * np.pi, 96, endpoint=False)
     return np.stack([
-        center[0] + towards_eye[0] + (ex * 1.2 + grow) * np.cos(t),
-        center[1] + towards_eye[1] + (ey * 1.2 + grow) * np.sin(t),
+        center[0] + towards_eye[0] + (ex * 1.2 + grow) * fills * np.cos(t),
+        center[1] + towards_eye[1] + (ey * 1.2 + grow) * fills * np.sin(t),
         np.full_like(t, lo[2]),
     ], axis=1)
 
@@ -338,7 +342,7 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     if bounds is not None:  # a frame of a sequence, framed the same as the rest of it
         framed = bounds
     center = (framed.min(axis=0) + framed.max(axis=0)) / 2
-    pool = None if shadow is None else _pool(lo, hi, center, view)
+    pool = None if shadow is None else _pool(verts, center, view)
     project, scale = _camera(framed, view, w, h, pool if bounds is None else None)
 
     pts, depth = project(verts)

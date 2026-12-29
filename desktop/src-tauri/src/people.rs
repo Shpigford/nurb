@@ -67,12 +67,18 @@ struct Kept {
 
 /// Why the site didn't do it.
 #[derive(Debug)]
-struct No {
+pub struct No {
     /// Empty when nothing came back.
     code: String,
     /// For the person.
-    says: String,
+    pub says: String,
     more: Value,
+}
+
+impl No {
+    fn ours(says: String) -> Self {
+        Self { code: "other".into(), says, more: Value::Null }
+    }
 }
 
 pub struct People {
@@ -111,6 +117,10 @@ pub enum Why {
     SignIn,
     /// A design waits to be published: its `title` and `picture` as the engine has them, or null.
     Publish(Value),
+    /// They built a project of somebody else's and want to say how it went.
+    Made(Value),
+    /// Whom they want to follow.
+    Follow(Value),
 }
 
 /// Why a press led nowhere.
@@ -324,6 +334,15 @@ impl People {
         Ok(seen_of(&me))
     }
 
+    /// Follows somebody, or no longer. Nobody else sees that.
+    pub async fn follow(&self, name: &str, on: bool) -> Result<(), No> {
+        let kept = self.kept().map_err(No::ours)?.ok_or_else(|| No::ours("You’re signed out.".into()))?;
+        if !could_be_a_name(name) {
+            return Err(No::ours("There’s no such person.".into()));
+        }
+        self.ask(if on { Method::PUT } else { Method::DELETE }, &format!("/people/{name}/follow"), Some(&kept.session), None).await.map(|_| ())
+    }
+
     /// Their picture as the bytes of a photo, or None to take it off.
     async fn picture(&self, photo: Option<Vec<u8>>) -> Result<Value, String> {
         let kept = self.kept()?.ok_or("You’re signed out.")?;
@@ -419,7 +438,7 @@ impl People {
     async fn call(&self, shown: String, wants: String) -> Result<Next, Trouble> {
         let Some(kept) = self.kept()? else { return Ok(Some((email(&Why::SignIn, "", None), Step::Email(Why::SignIn)))) };
         // The line beside the button is the yes to the terms, and those say that one has to be 16.
-        let asked = json!({ "shown": shown, "name": wants, "agree": true, "is_16": true });
+        let asked = json!({ "shown": shown, "name": wants, "agree": true });
         let no = match self.ask(Method::PATCH, "/me", Some(&kept.session), Some(asked)).await {
             Ok(me) => {
                 self.learn(&kept.session, &me)?;
@@ -507,7 +526,9 @@ fn short(text: &str) -> String {
 /// changed, because the same address ends it.
 fn may_ask(method: &str, path: &str) -> bool {
     let reads = method == "GET" && (path == "/me" || path == "/me/projects" || matches!(path.split('?').next(), Some("/me/builds" | "/me/made")));
-    (reads || path == "/projects" || path.starts_with("/projects/")) && !path.contains("..") && !path.contains('#')
+    // The photo beside what they say of somebody's project.
+    let photo = method == "PUT" && path.starts_with("/builds/") && path.contains("/files/");
+    (reads || photo || path == "/projects" || path.starts_with("/projects/")) && !path.contains("..") && !path.contains('#')
 }
 
 /// An address the site named, so that nothing else can hide in the link made of it.
@@ -535,13 +556,22 @@ fn email(why: &Why, had: &str, no: Option<No>) -> Value {
         Some(no) => (None, Some(no.says)),
         None => (None, None),
     };
+    let follows;
     let (title, says) = match why {
+        Why::Made(_) => ("First, create your profile", "What you say goes on their page and on your profile, with your name. We send a code to your email address, then you pick that name. There’s no password."),
+        Why::Follow(who) => {
+            let first = first_name(who);
+            follows = (format!("To follow {first}, create your profile"), format!("We send a code to your email address. There’s no password. Then you pick a name, and you follow {first}. Nobody sees that, and your profile stays empty."));
+            (follows.0.as_str(), follows.1.as_str())
+        }
         Why::Create => ("Create your profile", "We send a code to your email address. There’s no password. If you already have a profile, this signs you in."),
         Why::SignIn => ("Sign in to your profile", "We send a code to your email address. There’s no password."),
         Why::Publish(_) => ("First, create your profile", "Your name goes on what you publish. We send a code to your email address, then you pick that name. There’s no password."),
     };
     let about = match why {
         Why::Publish(design) if design.is_object() => json!({ "title": design["title"], "address": "Still only on this computer", "picture": design["picture"] }),
+        Why::Made(project) => project.clone(),
+        Why::Follow(who) => json!({ "title": who["shown"], "address": "One email a week at most, when there’s something new", "letter": true }),
         _ => Value::Null,
     };
     json!({
@@ -553,6 +583,10 @@ fn email(why: &Why, had: &str, no: Option<No>) -> Value {
         "problem": problem,
         "buttons": [{ "act": "leave", "label": "Not now", "look": "plain" }, { "act": "send", "label": "Send me a code", "look": "accent" }],
     })
+}
+
+fn first_name(who: &Value) -> &str {
+    who["shown"].as_str().unwrap_or_default().split(' ').next().unwrap_or_default()
 }
 
 fn offline(step: &Step) -> Value {
@@ -683,6 +717,30 @@ pub async fn people_sign_in(app: AppHandle, door: State<'_, Door>, create: Optio
     }
 }
 
+/// Follows whoever made this project, or no longer. Somebody without a profile creates one first,
+/// and the page hears `followed` once it is so.
+#[tauri::command]
+pub async fn people_follow(app: AppHandle, door: State<'_, Door>, id: String, on: bool) -> Result<(), String> {
+    let people = door.open()?;
+    let asks = (line(&app, &people)?, json!({ "what": "now", "kind": "maker", "about": { "id": id, "host": people.host } }));
+    let who = tauri::async_runtime::spawn_blocking(move || asks.0.ask(asks.1, PATIENCE * 3)).await.map_err(|_| "That didn’t work. Try again.".to_string())??["said"].clone();
+    if let Some((shows, step)) = people.start(Why::Follow(who.clone()))? {
+        return crate::private_window::open_people(&app, shows, step, Some(("follow".into(), who)));
+    }
+    followed(&app, &people, &who, on).await
+}
+
+pub async fn followed(app: &AppHandle, people: &People, who: &Value, on: bool) -> Result<(), String> {
+    let name = who["name"].as_str().unwrap_or_default();
+    let done = people.follow(name, on).await;
+    if done.as_ref().is_err_and(|no| no.code == "signed_out") {
+        changed(app);
+    }
+    done.map_err(|no| no.says)?;
+    let _ = app.emit_to("main", "followed", json!({ "name": name, "on": on }));
+    Ok(())
+}
+
 /// What a person says about themselves on their profile. Only the shell can change it, never the engine.
 #[tauri::command]
 pub async fn people_say(app: AppHandle, door: State<'_, Door>, shown: Option<String>, about: Option<String>) -> Result<Value, String> {
@@ -726,7 +784,7 @@ fn tell_apart(said: Result<Value, String>) -> Result<Value, Value> {
 pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, about: Value) -> Result<Value, Value> {
     let people = door.open().map_err(|why| json!({ "code": "closed", "says": why }))?;
     // Other people's projects are for everybody. The engine asks for them without a session.
-    let for_all = matches!(kind.as_str(), "find" | "found" | "take" | "where");
+    let for_all = matches!(kind.as_str(), "find" | "found" | "take" | "where" | "maker");
     if !for_all && people.kept().map_err(|why| json!({ "code": "other", "says": why }))?.is_none() {
         return Err(json!({ "code": "signed_out", "says": "You’re signed out." }));
     }
@@ -745,7 +803,7 @@ pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, abo
 #[tauri::command]
 pub async fn people_ask(app: AppHandle, door: State<'_, Door>, kind: String, about: Value) -> Result<(), Value> {
     let other = |why: String| json!({ "code": "other", "says": why });
-    if !["publish", "take-down"].contains(&kind.as_str()) {
+    if !["publish", "take-down", "made"].contains(&kind.as_str()) {
         return Err(other("There is no such question.".into()));
     }
     let people = door.open().map_err(other)?;
@@ -757,6 +815,13 @@ pub async fn people_ask(app: AppHandle, door: State<'_, Door>, kind: String, abo
             Why::Publish(card.ok().and_then(Result::ok).map_or(Value::Null, |card| card["said"].clone()))
         }
         "publish" => Why::Publish(Value::Null),
+        "made" if people.kept().map_err(other)?.is_none_or(|one| one.name.is_none()) => {
+            let (app, people, mut about) = (app.clone(), people.clone(), about.clone());
+            about["host"] = json!(people.host);
+            let card = tauri::async_runtime::spawn_blocking(move || line(&app, &people)?.ask(json!({ "what": "now", "kind": "other", "about": about }), PATIENCE)).await;
+            Why::Made(card.ok().and_then(Result::ok).map_or(Value::Null, |card| card["said"].clone()))
+        }
+        "made" => Why::Made(Value::Null),
         _ => Why::SignIn,
     };
     if let Some((shows, step)) = people.start(came.clone()).map_err(other)? {

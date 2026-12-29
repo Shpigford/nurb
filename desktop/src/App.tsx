@@ -1544,6 +1544,8 @@ function App() {
             }}
             onTools={() => setSettingsSection("tools")}
             onDesign={(word) => void askNew(word)}
+            me={person.email === null ? null : person.name}
+            onPick={person.offers ? (person.email && person.name ? goPage : goHome) : undefined}
           />
         </div>
       ) : null}

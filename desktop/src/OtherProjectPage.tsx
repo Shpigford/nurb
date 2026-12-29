@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Icon, StageWaiting, useIsDark } from "@nurb/ui";
 import { PlanSections, Rows, Section } from "@nurb/workbench/PublishedPage";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { link } from "@nurb/workbench/ToolFields";
 import Letter from "./Letter";
-import { lookAtOther, otherPicture, takeOther, whyNot, type OtherDetails, type OtherProject } from "./others";
+import { follow, follows, lookAtOther, onFollowed, otherPicture, rememberFollow, sayHowItWent, takeOther, whyNot, type OtherDetails, type OtherProject } from "./others";
 
 /** Somebody else's project before it is opened: what it is, and everything it takes. */
-export default function OtherProjectPage({ project, onBack, onTaken }: {
+export default function OtherProjectPage({ project, me, onBack, onTaken }: {
   project: OtherProject;
+  /** The person's own name on nurb.app, once they have one. */
+  me: string | null;
   onBack: () => void;
   onTaken: (projectId: string, part: string) => Promise<void>;
 }) {
@@ -20,6 +22,29 @@ export default function OtherProjectPage({ project, onBack, onTaken }: {
     lookAtOther(project.id).then(setSeen, (e) => setError(whyNot(e)));
   }, [project.id]);
   useEffect(load, [load]);
+  const by = project.by;
+  const [following, setFollowing] = useState(false);
+  const [asking, setAsking] = useState(false);
+  // Whoever follows somebody first gets a name on the way, so this looks again once they have one.
+  const heard = useRef<{ name: string; on: boolean } | null>(null);
+  useEffect(() => {
+    if (me && heard.current) rememberFollow(me, heard.current.name, heard.current.on);
+    if (me) heard.current = null;
+    setFollowing(Boolean(me && follows(me, by.name)));
+  }, [me, by.name]);
+  useEffect(() => {
+    const off = onFollowed((now) => {
+      if (me) rememberFollow(me, now.name, now.on);
+      else heard.current = now;
+      if (now.name === by.name) setFollowing(now.on);
+    });
+    return () => void off.then((stop) => stop());
+  }, [me, by.name]);
+  const ask = (work: Promise<void>) => {
+    setAsking(true);
+    setError("");
+    work.catch((e) => setError(whyNot(e))).finally(() => setAsking(false));
+  };
 
   const open = async () => {
     if (!seen) return;
@@ -49,14 +74,19 @@ export default function OtherProjectPage({ project, onBack, onTaken }: {
       <div className="flex min-h-0 flex-1">
         <div className="flex w-[350px] shrink-0 flex-col border-r border-line px-7 pt-6 pb-7 min-[1300px]:w-[440px]">
           <h1 className="line-clamp-3 shrink-0 font-display text-[36px] leading-10 font-bold tracking-[-0.03em] wrap-anywhere text-ink">{project.title}</h1>
-          <p className="mt-2.5 flex shrink-0 items-center gap-2 text-[15px] leading-[22px] text-ink-soft">
+          <div className="mt-2.5 flex shrink-0 items-center gap-2 text-[15px] leading-[22px] text-ink-soft">
             <Letter name={project.by.shown} className="size-7 rounded-[4px] bg-raised" />
             <span className="min-w-0 truncate pb-0.5">Designed by{" "}
               {seen?.page ? (
                 <button type="button" title="Opens their page in your browser" className={`${link} text-[15px]! leading-[22px]! font-semibold! text-ink!`} onClick={() => void openUrl(seen.page!).catch(() => {})}>{project.by.shown}</button>
               ) : <span className="font-semibold text-ink">{project.by.shown}</span>}
             </span>
-          </p>
+            {by.name && by.name !== me ? (
+              <button type="button" aria-pressed={following} disabled={asking} title={following ? "Stops the emails about their new projects" : "An email once a week at most, when there’s something new. Nobody sees that you follow them"} onClick={() => ask(follow(project.id, !following))} className={`chrome ml-auto flex h-8 shrink-0 items-center gap-[7px] rounded-[4px] px-3 text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${following ? "bg-raised" : "border border-panel-edge hover:border-ink"}`}>
+                {following ? <><Icon name="check" className="size-[11px]!" />Following</> : "Follow"}
+              </button>
+            ) : null}
+          </div>
           <div className="my-4 flex min-h-0 flex-1 items-center justify-center overflow-hidden">
             {picture ? <img src={picture} alt="" draggable={false} className={photo ? "max-h-full max-w-full rounded-[6px] object-contain" : "h-full max-h-[300px] w-full object-contain"} /> : null}
           </div>
@@ -67,6 +97,7 @@ export default function OtherProjectPage({ project, onBack, onTaken }: {
           ) : (
             <Button variant="accent" size="lg" className="h-[52px]! w-full shrink-0" disabled={!seen || opening} onClick={() => void open()}>{opening ? "Opening…" : "Open"}</Button>
           )}
+          {seen ? <p className="mt-4 shrink-0 text-center text-[14px] leading-5 text-ink-soft">Built it already? <button type="button" disabled={asking} className={`${link} text-[14px]! leading-5! font-semibold! text-ink! decoration-ink!`} onClick={() => ask(sayHowItWent(project.id))}>Say how it went</button></p> : null}
         </div>
         <div tabIndex={0} aria-label="How to make it" className="min-w-0 flex-1 overflow-y-auto px-8 pt-6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
           {seen ? <Takes seen={seen} /> : error ? null : <StageWaiting title="Getting the plan" doing="What it takes, and how it goes together" />}

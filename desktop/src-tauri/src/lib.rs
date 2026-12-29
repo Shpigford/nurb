@@ -730,6 +730,7 @@ pub fn run() {
             private_window::wifi_window,
             people::people_state,
             people::people_sign_in,
+            people::people_follow,
             people::people_say,
             people::people_picture,
             people::people_sign_out,
