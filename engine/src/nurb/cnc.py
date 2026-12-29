@@ -78,12 +78,18 @@ def _model(name):
     return {**model, "sure": model["sure"] and not several, "several": several}
 
 
+def routers(have):
+    return [t for t in have.get("tools", ()) if _model(t["name"]) or MACHINE.search(t["name"]) and not laser.LASER.search(t["name"])]
+
+
 def machine_of(have):
-    """The person's router: {name, area, said, guess, bit, bit_guess, room}, or None when none is on their list."""
-    rows = [t for t in have.get("tools", ()) if _model(t["name"]) or MACHINE.search(t["name"]) and not laser.LASER.search(t["name"])]
+    """The person's router: {name, area, said, guess, bit, bit_guess, room}, or None when none is on their list. With
+    several, the one they last picked in Make, and `choice` has the names of all."""
+    rows = routers(have)
     if not rows:
         return None
-    return _machine(max(rows, key=lambda t: (bool(t.get("takes")), bool(_model(t["name"])), bool(t.get("bit")))))
+    picked = max(rows, key=lambda t: (t["name"] == have.get("router"), bool(t.get("takes")), bool(_model(t["name"])), bool(t.get("bit"))))
+    return {**_machine(picked), "choice": [t["name"] for t in rows] if len(rows) > 1 else None}
 
 
 def _machine(row):
@@ -780,7 +786,7 @@ def sizes_shown(unit, machine, stocks):
     return {
         "unit": unit,
         "machine": {"name": machine["name"], "area": machine["said"], "guess": machine["guess"], "bit": _bit_said(machine["bit"], unit), "bit_guess": machine["bit_guess"], "room": sheets.measured(machine["room"], unit),
-                    "program": sheets.program_of(known(), machine["name"]), **({"origin": True} if machine["origin"] else {}), "models": owned.models_of("CNC machine") if ask else None},
+                    "program": sheets.program_of(known(), machine["name"]), **({"origin": True} if machine["origin"] else {}), **({"choice": machine["choice"]} if machine.get("choice") else {}), "models": owned.models_of("CNC machine") if ask else None},
         "stocks": [{
             "material": s["material"], "thick": s["thick"], "said": sheets.measured(s["thick"], unit),
             "measured": s.get("measured_said") and sheets.measured(s["measured"], unit), "differs": bool(s.get("differs")), "sheet": s["sheet_said"], "sheet_guess": s["sheet_guess"],

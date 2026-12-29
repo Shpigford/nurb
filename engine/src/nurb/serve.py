@@ -4305,7 +4305,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         kind = sent.get("kind")
         size = word(sent, "size", "size must be text, like 0.703 in", most=40)
-        if kind not in ("blade", "saw", "rip", "thickness", "sheet", "kerf", "area", "mat", "bit", "room", "reach", "model") or not size:
+        if kind not in ("blade", "saw", "rip", "thickness", "sheet", "kerf", "area", "mat", "bit", "room", "reach", "model", "router") or not size:
             raise _Refused(400, "Send blade, saw, rip, thickness, sheet, kerf, area, mat, bit, room or reach, and its size, or model and its name.")
 
         def work(conn):
@@ -4340,6 +4340,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     if not way or size not in owned.models_of(name):
                         raise _Refused(400, "Choose a model from the list.")
                     owned.pick_model((way.machine_of(have) or {}).get("name"), size, shown_in(sent))
+                    db.changed("tools", "tools", None)
+                    return {"saved": True}
+                if kind == "router":
+                    owned.cut_with(size)
                     db.changed("tools", "tools", None)
                     return {"saved": True}
                 if kind == "area":

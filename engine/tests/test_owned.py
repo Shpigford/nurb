@@ -155,7 +155,7 @@ def test_a_bad_row_saves_nothing(conn, project):
     for bad in ({"name": "Table saw", "blade": "10 in"}, {"name": "3D printer"}, {"name": " "}, {"name": "Saw", "takes": "big"}):
         result = mcp_server.dispatch(conn, "save_tools", {"project_id": project, "tools": [{"name": "Drill"}, bad]}, "")
         assert result.is_error
-    assert owned.read() == {"tools": [], "materials": [], "asked": False, "dismissed": False, "printer": None, "units": None, "shown_in": None}
+    assert owned.read() == {"tools": [], "materials": [], "asked": False, "dismissed": False, "printer": None, "units": None, "shown_in": None, "router": None}
 
 
 @pytest.mark.parametrize("text", ["{ not json", "[]", '{"tools": [{"name": "Saw", "blade": "wide"}]}'])
