@@ -217,7 +217,7 @@ function App() {
   }, [defaultAgent]);
 
   const { publish, person, stands, preview, isOpen } = usePublishing();
-  const { marks, face, faceWaits, look: lookAtMine } = useMine(person, libraryKnown, stands);
+  const { marks, face, faceWaits, follows, look: lookAtMine } = useMine(person, libraryKnown, stands);
   // Whoever closes the site takes Find and Profile with it.
   useEffect(() => { if ((screen === "find" || screen === "page") && !person) setScreen("library"); }, [screen, person]);
   const [about, setAbout] = useState<AboutInfo | null>(null);
@@ -1545,6 +1545,7 @@ function App() {
             onTools={() => setSettingsSection("tools")}
             onDesign={(word) => void askNew(word)}
             me={person.email === null ? null : person.name}
+            follows={follows}
             onPick={person.offers ? (person.email && person.name ? goPage : goHome) : undefined}
           />
         </div>

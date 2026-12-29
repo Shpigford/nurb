@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button, Icon, StageWaiting, useIsDark } from "@nurb/ui";
 import { PlanSections, Rows, Section } from "@nurb/workbench/PublishedPage";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { link } from "@nurb/workbench/ToolFields";
 import Letter from "./Letter";
-import { follow, follows, lookAtOther, onFollowed, otherPicture, rememberFollow, sayHowItWent, takeOther, whyNot, type OtherDetails, type OtherProject } from "./others";
+import { follow, lookAtOther, otherPicture, sayHowItWent, takeOther, whyNot, type OtherDetails, type OtherProject } from "./others";
 
 /** Somebody else's project before it is opened: what it is, and everything it takes. */
-export default function OtherProjectPage({ project, me, onBack, onTaken }: {
+export default function OtherProjectPage({ project, me, follows, onBack, onTaken }: {
   project: OtherProject;
   /** The person's own name on nurb.app, once they have one. */
   me: string | null;
+  /** Whom they follow, and null until nurb.app has said it. */
+  follows: string[] | null;
   onBack: () => void;
   onTaken: (projectId: string, part: string) => Promise<void>;
 }) {
@@ -23,23 +25,8 @@ export default function OtherProjectPage({ project, me, onBack, onTaken }: {
   }, [project.id]);
   useEffect(load, [load]);
   const by = project.by;
-  const [following, setFollowing] = useState(false);
+  const following = Boolean(follows?.includes(by.name));
   const [asking, setAsking] = useState(false);
-  // Whoever follows somebody first gets a name on the way, so this looks again once they have one.
-  const heard = useRef<{ name: string; on: boolean } | null>(null);
-  useEffect(() => {
-    if (me && heard.current) rememberFollow(me, heard.current.name, heard.current.on);
-    if (me) heard.current = null;
-    setFollowing(Boolean(me && follows(me, by.name)));
-  }, [me, by.name]);
-  useEffect(() => {
-    const off = onFollowed((now) => {
-      if (me) rememberFollow(me, now.name, now.on);
-      else heard.current = now;
-      if (now.name === by.name) setFollowing(now.on);
-    });
-    return () => void off.then((stop) => stop());
-  }, [me, by.name]);
   const ask = (work: Promise<void>) => {
     setAsking(true);
     setError("");
@@ -81,7 +68,7 @@ export default function OtherProjectPage({ project, me, onBack, onTaken }: {
                 <button type="button" title="Opens their page in your browser" className={`${link} text-[15px]! leading-[22px]! font-semibold! text-ink!`} onClick={() => void openUrl(seen.page!).catch(() => {})}>{project.by.shown}</button>
               ) : <span className="font-semibold text-ink">{project.by.shown}</span>}
             </span>
-            {by.name && by.name !== me ? (
+            {by.name && by.name !== me && (!me || follows) ? (
               <button type="button" aria-pressed={following} disabled={asking} title={following ? "Stops the emails about their new projects" : "An email once a week at most, when there’s something new. Nobody sees that you follow them"} onClick={() => ask(follow(project.id, !following))} className={`chrome ml-auto flex h-8 shrink-0 items-center gap-[7px] rounded-[4px] px-3 text-[14px] leading-5 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${following ? "bg-raised" : "border border-panel-edge hover:border-ink"}`}>
                 {following ? <><Icon name="check" className="size-[11px]!" />Following</> : "Follow"}
               </button>

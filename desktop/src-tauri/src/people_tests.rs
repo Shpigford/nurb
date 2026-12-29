@@ -212,7 +212,7 @@ async fn the_engine_reads_what_a_page_shows_and_never_reaches_the_account() {
     for (method, path) in [("DELETE", "/me"), ("PATCH", "/me"), ("GET", "/me/everything"), ("DELETE", "/me/picture"), ("GET", "/me/builds/x"), ("GET", "/projects/../me")] {
         assert!(!may_ask(method, path), "{method} {path}");
     }
-    let (people, _, _) = site(vec![(200, json!({ "email": "maya@example.com", "name": "maya", "about": "Benches.", "picture": null, "email_change": null }))]);
+    let (people, _, _) = site(vec![(200, json!({ "email": "maya@example.com", "name": "maya", "about": "Benches.", "picture": null, "email_change": null, "follows": ["theo"] }))]);
     signed_in(&people, Some("maya"));
-    assert_eq!(people.relay(&json!({ "method": "GET", "path": "/me" })).await, Some((200, json!({ "about": "Benches.", "picture": null, "picture_waiting": null, "words_waiting": null }))));
+    assert_eq!(people.relay(&json!({ "method": "GET", "path": "/me" })).await, Some((200, json!({ "about": "Benches.", "picture": null, "picture_waiting": null, "words_waiting": null, "follows": ["theo"] }))));
 }

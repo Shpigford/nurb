@@ -515,7 +515,7 @@ async fn answered(request: reqwest::RequestBuilder) -> Option<(u16, Value)> {
 /// Of who somebody is, what stands on their profile, and what of it is still being looked at.
 fn seen_of(me: &Value) -> Value {
     let of = |field: &str| me[field].clone();
-    json!({ "about": of("about"), "picture": of("picture"), "picture_waiting": of("picture_waiting"), "words_waiting": of("words_waiting") })
+    json!({ "about": of("about"), "picture": of("picture"), "picture_waiting": of("picture_waiting"), "words_waiting": of("words_waiting"), "follows": of("follows") })
 }
 
 fn short(text: &str) -> String {
