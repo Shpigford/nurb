@@ -371,7 +371,8 @@ function howFar() {
     if (!form.querySelector("[type=submit]:disabled")) return clearInterval(timer);
     if (all < 5 * MB) return;
     const now = performance.now();
-    if (from.sent < 0) from.sent = sent;
+    // A file that broke off is sent anew, and the time before says nothing about it.
+    if (from.sent < 0 || sent < last || now - moved > 15_000) [from.at, from.sent] = [now, sent];
     if (sent !== last) [last, moved] = [sent, now];
     const left = ((all - sent) / Math.max(1, sent - from.sent)) * (now - from.at);
     const time = now - from.at < 5_000 || sent <= from.sent ? "" : left < 75_000 ? ", about a minute left" : `, about ${Math.round(left / 60_000)} minutes left`;
