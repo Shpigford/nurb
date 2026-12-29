@@ -149,3 +149,31 @@ def test_hundreds_of_pieces_are_put_in_order_in_seconds():
     steps = alike.joined(blocks, instructions._order(blocks, [], []), [], [])
     assert [i for step in steps for i in step["ids"]] == [str(n) for n in range(300)]
     assert time.process_time() - start < 30  # it takes about 3, and took 67
+
+
+HALF = """from nurb import *
+
+def unit(s, names=""):
+    floor, side = Pos(s * 50, 0, 6) * Box(100, 80, 12), Pos(s * 94, 0, 52) * Box(12, 80, 80)
+    back = Pos(s * 60, HIGH, 32) * Box(56, 12, 40) - Pos(s * 40, HIGH, 32) * Rot(90, 0, 0) * Cylinder(3, 20)
+    out = [made(one, "sheet", names + name, material="1/2 in plywood") for one, name in ((floor, "Floor"), (side, "Side"), (back, "Back"))]
+    glued(*out)
+    return out
+"""
+
+
+@pytest.mark.parametrize("second, high, same", [
+    ("Pos(-300, 0, 0) * use('right')", 34, True), ("Pos(-300, 0, 0) * Rot(0, 0, 180) * use('right')", 34, True), ("Pos(-300, 0, 0) * Rot(0, 0, 37) * use('right')", 34, True),
+    ("Pos(-300, 0, 0) * use('half', s=-1)", 34, False),  # its pieces are as far apart
+    ("Pos(-300, 0, 0) * use('left')", 34, False),
+    ("Pos(-300, 0, 0) * use('left')", 0, True),  # its own mirror image, so somebody only has to turn it
+])
+def test_a_left_half_is_never_built_the_same_way_as_a_right_one(tmp_path, second, high, same):
+    (tmp_path / "parts").mkdir()
+    first = "half', s=1" if "half" in second else "right'"
+    for name, source in {"half": "def half(s=1):\n    return unit(s)", "right": "def right():\n    return unit(1)", "left": "def left():\n    return unit(-1, 'Left ')",
+                         "pair": f"def pair():\n    return [use('{first}), {second}]"}.items():
+        (tmp_path / "parts" / f"{name}.py").write_text(HALF.replace("HIGH", str(high)) + "\n@assembly\n" + source + "\n")
+    shape, *_ = builder.build(tmp_path / "parts" / "pair.py")
+    said = " ".join(step["text"] for step in instructions.assembly_plan(builder.to_glb(shape), "Pair", str.capitalize))
+    assert ("the same way" in said) == same, said

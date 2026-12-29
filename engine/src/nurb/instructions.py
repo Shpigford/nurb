@@ -394,13 +394,15 @@ def _same_build(a, b):
         return sorted(zip((leaf["label"] + "".join(row["glue"] for row in leaf.get("glued", ()) if not row["to"] or set(row["to"]) & set(block["leaves"])) for leaf in block["leaves"].values()), far))
 
     one, other = makeup(a), makeup(b)
-    return [label for label, _ in one] == [label for label, _ in other] and np.allclose([far for _, far in one], [far for _, far in other], atol=0.5)
+    if [label for label, _ in one] != [label for label, _ in other] or not np.allclose([far for _, far in one], [far for _, far in other], atol=0.5):
+        return False
+    return alike.turns_into(*(alike.points(block, block["held"]) for block in (a, b)))  # as far apart in a mirror, and not the same
 
 
-def _blocks(leaves, things, named, boards=()):
+def _blocks(leaves, things, named, boards=(), bought=()):
     """What each step moves as one: a part, or a smaller assembly built before it. A thing
     the build was shown with is a block too, once it has a name a person could read. An assembly that holds the wired
-    `boards` is no step of its own: its pieces go together with their wires on, like in any case."""
+    `boards` is no step of its own: its pieces go together with their wires on, like in any case. `bought` is the hardware."""
     blocks, opened = {}, {board.split(".")[0] for board in boards if "." in board}
     for place, leaf in leaves.items():
         whole = place.split(".")[0]
@@ -410,6 +412,8 @@ def _blocks(leaves, things, named, boards=()):
         block["leaves"][place] = leaf
         if "within" in leaf and len(block["leaves"]) > 1:
             block["label"] = named(leaf["within"]) if leaf["within"] else "Set"
+    for block in blocks.values():
+        block["held"] = [item for item in bought if all(place in block["leaves"] for place in item["through"])]
     letter([block for block in blocks.values() if len(block["leaves"]) > 1], _same_build)
     for n, thing in enumerate(things):
         if thing["name"] not in ("", "an obstacle"):  # what obstacle() calls one nobody named
@@ -1104,7 +1108,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         # Nobody drills for a screw that ends in a hole the printer made. One of the same name in wood keeps its drill.
         ends = [(plain(item["name"]), any(_through(item, leaf["meshes"], end=True) for leaf in leaves.values() if "how" not in leaf)) for item in bought.values() if item["fastens"]]
         printed = {name for name, _ in ends} - {name for name, there in ends if not there}
-    blocks = _blocks(leaves, things, named, wired.boards if wired else ())
+    blocks = _blocks(leaves, things, named, wired.boards if wired else (), bought.values())
     eyes = _eyes(glb_bytes)
     if wired:
         wired.corners = eyes
