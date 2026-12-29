@@ -3,6 +3,7 @@
 import functools
 import pathlib
 
+import once
 import pytest
 
 from nurb import Box, Cylinder, Pos, Rot, answers, assembly, circuit, engine_run, footprints, mount_board, own_board as boards, reach
@@ -255,7 +256,7 @@ def cased():
     """The whole plant with the board in its box, built as the app does and read as the serve does."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(boards, "OPEN", True)
-        found = engine_run._build_in_process(pathlib.Path(__file__).parent / "wired" / "own_board", "waterer", {}, defer_render=True)
+        found = once.build(pathlib.Path(__file__).parent / "wired" / "own_board", "waterer")
         assert found["error"] is None, found["error"]
         return answers.checked(found, [])
 

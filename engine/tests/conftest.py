@@ -1,6 +1,8 @@
+import json
 import os
+import shutil
 import sys
-import zlib
+import tempfile
 
 import pytest
 
@@ -10,19 +12,38 @@ if os.name == "nt":
     import nurb  # noqa: F401
 
 
+def pytest_ignore_collect(collection_path):
+    """What Windows leaves out isn't even read there."""
+    if os.environ.get("NURB_TEST_SHARD") and sys.platform == "win32":
+        import shares
+
+        return collection_path.name in shares.SAME_ON_WINDOWS or None
+
+
 def pytest_collection_modifyitems(config, items):
-    """NURB_TEST_SHARD=i/n keeps only this runner's share of the suite, so CI can split it
-    across parallel jobs. A hash of the test id rather than a file split, because a few
-    files hold most of the time."""
-    shard = os.environ.get("NURB_TEST_SHARD")
-    if not shard:
-        return
-    i, n = map(int, shard.split("/"))
-    keep, drop = [], []
-    for item in items:
-        (keep if zlib.crc32(item.nodeid.encode()) % n == i else drop).append(item)
-    config.hook.pytest_deselected(items=drop)
-    items[:] = keep
+    """NURB_TEST_SHARD=i/n keeps one machine's share of the suite (tests/shares.py)."""
+    if shard := os.environ.get("NURB_TEST_SHARD"):
+        import shares
+
+        keep = shares.mine(items, shard)
+        left = set(map(id, keep))
+        config.hook.pytest_deselected(items=[item for item in items if id(item) not in left])
+        items[:] = keep
+
+
+def pytest_configure(config):
+    """A folder for the builds that all test processes share (tests/once.py)."""
+    if "NURB_TEST_ONCE" not in os.environ:  # the processes of xdist have it from the first one
+        os.environ["NURB_TEST_ONCE"] = tempfile.mkdtemp(prefix="nurb-once-")
+        config.add_cleanup(lambda: shutil.rmtree(os.environ.pop("NURB_TEST_ONCE"), ignore_errors=True))
+
+
+def pytest_runtest_logreport(report):
+    """NURB_TEST_TIMES=<file> keeps what each step of each test took."""
+    file = os.environ.get("NURB_TEST_TIMES")
+    if file and "PYTEST_XDIST_WORKER" not in os.environ:
+        with open(file, "a", encoding="utf-8") as out:
+            out.write(json.dumps([report.nodeid, report.when, round(report.duration, 3), getattr(report, "worker_id", ""), round(report.start, 2), report.outcome]) + "\n")
 
 
 @pytest.fixture(autouse=True)
@@ -32,6 +53,25 @@ def nothing_asks_before_building(monkeypatch):
     from nurb import engine_run
 
     monkeypatch.setattr(engine_run, "needs_approval", lambda conn, project_id: False)
+
+
+@pytest.fixture(autouse=True)
+def every_build_is_quick(monkeypatch):
+    """nurb makes a picture by itself only of a design that builds fast, and a slow machine of GitHub's takes longer than that for a tile."""
+    from nurb import saved_sizes
+
+    monkeypatch.setattr(saved_sizes, "QUICK", 120)
+
+
+@pytest.fixture(autouse=True)
+def workers_start_at_once(monkeypatch, request):
+    """See tests/forked.py."""
+    if sys.platform == "linux":
+        import forked
+        from nurb import engine_run
+
+        if request.module.__name__ not in forked.STARTED:
+            monkeypatch.setattr(engine_run, "_Alone", forked.Worker)
 
 
 @pytest.fixture(autouse=True)
@@ -54,7 +94,7 @@ def no_real_boards(monkeypatch):
     """A board on the developer's desk is theirs. No test may even look for one."""
     from nurb import board_finding
 
-    monkeypatch.setattr(board_finding, "ports", lambda: [])
+    monkeypatch.setattr(board_finding, "ports", list)
 
 
 @pytest.fixture(autouse=True)

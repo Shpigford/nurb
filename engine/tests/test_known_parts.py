@@ -567,7 +567,8 @@ def test_a_breadboard_takes_the_pico_and_leaves_two_holes_for_each_pin():
     assert {f["rule"] for f in circuit.check(record, solders=False)["findings"]} <= {"peak", "no_power"}
     from nurb.wiring_map import Map
 
-    said = [wiring_words.title(Map(record), n) for n in range(1, len(record["joins"]) + 1)]
+    laid = Map(record)
+    said = [wiring_words.title(laid, n) for n in range(1, len(record["joins"]) + 1)]
     assert said[0] == "Push the Pico onto the breadboard." and said[1] == "Red wire of the cable with four pins: into the hole marked i5."
     # By the drawing in its data sheet, from above and its port up: pin 5 is GP3, so 6 and 7 are GP4 and GP5 on the left, and 21 is GP16, the last on the right.
     holes = [line.rsplit(" ", 1)[1].rstrip(".") for line in said if "hole marked" in line]

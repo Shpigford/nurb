@@ -37,6 +37,7 @@ jobs:
   plan:
     if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
     runs-on: ubuntu-latest
+    timeout-minutes: 3  # it takes seconds, and everything waits for it
     permissions:
       contents: read
       pull-requests: read
@@ -52,11 +53,17 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           FULL: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round') }}
 
+  # A release is one job, because its installer holds the hash of its runtime. Without one, what doesn't need the other runs side by side.
   windows:
+    name: windows${{ matrix.part != 'all' && format(' ({0})', matrix.part) || '' }}
     needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.bundle == 'true' && '["all"]' || '["ui", "core", "runtime"]') }}
     # Main's checks one at a time, the newest next. A build for a release has a place of its own, so nothing replaces it.
     concurrency:
-      group: windows-${{ github.event_name == 'pull_request' && github.run_id || needs.plan.outputs.bundle == 'true' && github.sha || 'main' }}
+      group: windows-${{ github.event_name == 'pull_request' && github.run_id || needs.plan.outputs.bundle == 'true' && github.sha || 'main' }}-${{ matrix.part }}
       cancel-in-progress: false
     runs-on: windows-2022
     timeout-minutes: 60
@@ -77,45 +84,61 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
+        if: matrix.part == 'ui' || matrix.part == 'all'
         with:
           node-version: "24"
           cache: npm
       - uses: astral-sh/setup-uv@v5
+        if: matrix.part != 'ui'
         with:
           version: "0.12.1"
           enable-cache: true
       - uses: dtolnay/rust-toolchain@stable
+        if: matrix.part != 'ui'
         with:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+        if: matrix.part != 'ui'
         with:
           workspaces: desktop/src-tauri
           cache-on-failure: true
+      # Nobody debugs these builds, and without its debug information nurb compiles faster. Set after the cache, which has a name for each setting.
+      - run: echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
+        if: matrix.part == 'core' || matrix.part == 'runtime'
+        shell: bash
       - run: npm ci
+        if: matrix.part == 'ui' || matrix.part == 'all'
+      - run: npm run build --workspace packages/ui
+        if: matrix.part == 'ui' || matrix.part == 'all'
+      # The engine wheel of a release carries the page. The tests of the desktop core do without.
+      - run: npm run build --workspace packages/workbench
+        if: matrix.part == 'all'
       # Typechecks are the same on every OS, and ui.yml runs them.
       - name: Check staging and UI
+        if: matrix.part == 'ui' || matrix.part == 'all'
         shell: pwsh
         run: |
           npm run test:build --workspace desktop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm run build --workspace packages/ui
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm run build --workspace packages/workbench
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm test --workspace desktop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Install the locked Windows Python environment
+        if: matrix.part == 'core' || matrix.part == 'all'
         working-directory: engine
         run: uv sync --locked --dev --python 3.13
       - name: Stage the locked engine and verified uv sidecar
+        if: matrix.part != 'ui'
         run: npm run stage --workspace desktop
       - name: Test the native Rust desktop core
+        if: matrix.part == 'core' || matrix.part == 'all'
         working-directory: desktop/src-tauri
         run: cargo test --locked --target x86_64-pc-windows-msvc
       - name: Check fresh and upgraded Windows libraries with the real engine
+        if: matrix.part == 'core' || matrix.part == 'all'
         working-directory: desktop/src-tauri
         run: cargo test --locked --target x86_64-pc-windows-msvc supervisor::windows_home_tests::windows_library_startup -- --ignored --exact
       - name: Test an isolated Windows Credential Manager entry
+        if: matrix.part == 'core' || matrix.part == 'all'
         working-directory: desktop/src-tauri
         run: cargo test --locked --target x86_64-pc-windows-msvc credentials::tests::windows_credentials_round_trip_and_delete -- --ignored --exact
       - name: Prepare signing
@@ -127,10 +150,27 @@ jobs:
           $command = "artifact-signing-cli -e $env:AZURE_SIGNING_ENDPOINT -a $env:AZURE_SIGNING_ACCOUNT -c $env:AZURE_SIGNING_PROFILE -d nurb %1"
           @{ bundle = @{ windows = @{ signCommand = $command } } } | ConvertTo-Json -Depth 4 | Set-Content "$env:RUNNER_TEMP\signing.json"
           "NURB_SIGNING=$env:RUNNER_TEMP\signing.json" >> $env:GITHUB_ENV
+      # The next three steps in one, because what a step started ends with it: the test compiles while its archive is packed.
+      - name: Pack the CAD runtime and compile the test of its installer
+        if: matrix.part == 'runtime'
+        shell: pwsh
+        run: |
+          $log = "$env:RUNNER_TEMP/compile.txt"
+          $compile = Start-Process cargo -PassThru -NoNewWindow -WorkingDirectory desktop/src-tauri -RedirectStandardError $log -ArgumentList "test --locked --target x86_64-pc-windows-msvc --lib --test windows_process --no-run"
+          $handle = $compile.Handle  # without it there is no exit code later
+          ./desktop/scripts/windows-runtime.ps1 -OutputDir "$env:RUNNER_TEMP/cad"
+          ./desktop/scripts/signed-copy.test.ps1 -Signed "$env:RUNNER_TEMP/cad/pinned"
+          ./desktop/scripts/windows-runtime.ps1 -Step pack -OutputDir "$env:RUNNER_TEMP/cad"
+          "Packed at $(Get-Date -Format HH:mm:ss)"
+          $compile.WaitForExit()
+          "Compiled at $(Get-Date -Format HH:mm:ss)"
+          if ($compile.ExitCode) { Get-Content $log; exit $compile.ExitCode }
       - name: Assemble the portable CAD runtime
+        if: matrix.part == 'all'
         shell: pwsh
         run: ./desktop/scripts/windows-runtime.ps1 -OutputDir "$env:RUNNER_TEMP/cad"
       - name: Check that only our own signatures are reused
+        if: matrix.part == 'all'
         shell: pwsh
         run: ./desktop/scripts/signed-copy.test.ps1 -Signed "$env:RUNNER_TEMP/cad/pinned"
       # Nothing to sign is the usual case: the pinned release already signed the same files.
@@ -146,17 +186,25 @@ jobs:
           certificate-profile-name: ${{ env.AZURE_SIGNING_PROFILE }}
           files-catalog: ${{ runner.temp }}/cad/unsigned.txt
       - name: Verify and package the CAD runtime
+        if: matrix.part == 'all'
         shell: pwsh
         run: |
           $release = "${{ needs.plan.outputs.bundle }}" -eq "true"
           ./desktop/scripts/windows-runtime.ps1 -Step pack -OutputDir "$env:RUNNER_TEMP/cad" -RequireSignatures:$release
       - name: Exercise the desktop runtime installer
+        if: matrix.part == 'runtime' || matrix.part == 'all'
         working-directory: desktop/src-tauri
         shell: pwsh
         run: |
           $env:NURB_TEST_ARCHIVE = "$env:RUNNER_TEMP/cad/nurb-windows-x64-runtime.zip"
           $env:NURB_HOME = "$env:RUNNER_TEMP/cad/home"
-          cargo test --locked --target x86_64-pc-windows-msvc --lib provision::windows_runtime::tests::install_staged_runtime -- --ignored --exact
+          if ("${{ matrix.part }}" -eq "runtime") {
+            # Cargo would compile again for a hash it hasn't seen.
+            $env:NURB_TEST_SHA256 = $env:NURB_WINDOWS_RUNTIME_SHA256
+            Remove-Item Env:NURB_WINDOWS_RUNTIME_SHA256
+          }
+          # nurb starts other programs through nurb.exe, and that is only built for a test outside the library, like windows_process.
+          cargo test --locked --target x86_64-pc-windows-msvc --lib --test windows_process provision::windows_runtime::tests::install_staged_runtime -- --ignored --exact
       - name: Upload Windows CAD runtime
         if: needs.plan.outputs.bundle == 'true'
         uses: actions/upload-artifact@v4

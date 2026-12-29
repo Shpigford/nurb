@@ -41,6 +41,7 @@ jobs:
   plan:
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
+    timeout-minutes: 3  # it takes seconds, and everything waits for it
     permissions:
       contents: read
       pull-requests: read

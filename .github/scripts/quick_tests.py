@@ -1,7 +1,7 @@
 """The engine tests a small pull request runs: changed files on standard input, test files on standard output.
 
 A changed test runs. A changed module brings the tests named after it, or, when there are none, those that import it.
-A few that hold the package together always run. The whole suite is for main and for `full-round`."""
+A few that hold the package together always run. The whole suite is for `full-round`, which a release always has."""
 import pathlib, re, sys
 
 tests = pathlib.Path("engine/tests")

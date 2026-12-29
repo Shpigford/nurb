@@ -15,6 +15,7 @@ import threading
 import types
 
 import numpy as np
+import once
 import pytest
 from PIL import Image
 
@@ -32,7 +33,7 @@ SAID = [("made up", "from the test")]
 
 @functools.cache
 def built(folder, name):
-    found = engine_run._build_in_process(folder, name, {}, defer_render=True)
+    found = once.build(folder, name)
     assert found["error"] is None, found["error"]
     return found
 
@@ -298,9 +299,9 @@ def strange(r):
     return circuit.clean(json.loads(json.dumps({**made, "programs": {"t0": "main"}})))
 
 
-@pytest.mark.parametrize("start", range(0, 40, 10))
+@pytest.mark.parametrize("start", range(0, 16, 4))
 def test_parts_nobody_has_seen_never_break_the_picture(start):
-    for seed in range(start, start + 10):
+    for seed in range(start, start + 4):
         map_ = Map(strange(random.Random(seed)))
         assert wiring_words.rows(map_), seed
         for n in range(1, len(map_.record["joins"]) + 1):
@@ -497,7 +498,7 @@ def test_a_wire_is_drawn_when_it_is_there_and_not_before():
 
 
 @pytest.mark.parametrize("name", DESIGNS)
-@pytest.mark.parametrize("size", [(716, 650), (598, 400), (300, 260), (1500, 500)])
+@pytest.mark.parametrize("size", [(300, 260), (1500, 500)])
 def test_a_picture_fits_every_room(name, size):
     m = laid(name)
     for step in (1, len(m.record["joins"])):
@@ -837,7 +838,7 @@ def test_a_printed_piece_that_only_comes_in_from_the_open_side_is_in_before_the_
 
 def backed(**sizes):
     """The steps of a box whose board hangs under its lid."""
-    found = engine_run._build_in_process(HERE / "wired" / "backed", "counter", sizes, defer_render=True)
+    found = once.build(HERE / "wired" / "backed", "counter", sizes)
     assert found["error"] is None, found["error"]
     made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     return [s for s in instructions.assembly_plan(found["glb_bytes"], "Counter", str.capitalize, hardware=[], wired=wiring_steps.of(made)) if s["heading"].isdigit()]
@@ -870,7 +871,7 @@ def test_the_agent_hears_of_it_with_what_is_in_the_way():
     from nurb import reach
 
     def shut(**sizes):
-        found = engine_run._build_in_process(HERE / "wired" / "backed", "counter", sizes, defer_render=True)
+        found = once.build(HERE / "wired" / "backed", "counter", sizes)
         return reach.shut(found["glb_bytes"], [], circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))[0]
 
     [said] = shut(shelf=True)

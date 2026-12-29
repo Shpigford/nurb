@@ -645,6 +645,9 @@ def bite(wire, dog, reopen, say):
     return reopen(wire, 180)
 
 
+HEARS = 1.0  # seconds nurb goes on listening to code that has just started
+
+
 def start(wire, rev, dog, hard, reopen, say=lambda words, press=None, done=None: None, hear=lambda data: None):
     """Start the board anew and wait until it says that it runs this version."""
     if dog is not None:
@@ -663,7 +666,7 @@ def start(wire, rev, dog, hard, reopen, say=lambda words, press=None, done=None:
         got = (got + new)[-MOST:]
         if f"nurb rev={rev}\r\n".encode() in got:
             # One that fails does it at once, most often.
-            end = time.monotonic() + 1
+            end = time.monotonic() + HEARS
             while time.monotonic() < end:
                 hear(wire.read(0.1))
             return wire

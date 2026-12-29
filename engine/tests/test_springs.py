@@ -122,24 +122,21 @@ def test_it_refuses_a_spring_that_cannot_work(recorded, make, args, param):
     assert refused.value.param == param
 
 
-def test_the_examples_print_clean_and_carry_one_spring_each():
+def test_the_examples_print_clean_and_say_how_hard_each_spring_works():
     kinds = {}
     for path in sorted(PARTS.glob("*.py")):
         shape, _, _ = builder.build(path)
         assert len(shape.solids()) == 1, path.stem
         assert checks.run(shape) == [], path.stem
         kinds[path.stem] = [spec["kind"] for spec, _ in shape._nurb_springs]
+        if path.stem == "return_knob":
+            [row] = rows(shape, "petg")
     assert kinds == {
         "card_holder": ["leaf"],
         "centering_mount": ["centering"],
         "push_button": ["serpentine"],
         "return_knob": ["spiral"],
     }
-
-
-def test_the_rail_rows_say_how_hard_each_spring_works():
-    shape, _, _ = builder.build(PARTS / "return_knob.py")
-    [row] = rows(shape, "petg")
     assert row["kind"] == "spiral" and row["travel"] == 180 and row["often"]
     assert row["strain"] <= row["limit"] == pytest.approx(0.015)
     assert row["material"] == "PETG" and not row["stand_in"]

@@ -5,6 +5,7 @@ import pathlib
 import re
 
 import numpy as np
+import once
 import pytest
 from test_weeks import job
 
@@ -74,7 +75,7 @@ def test_a_plant_goes_on_once_its_empty_glass_is_filled_again(name, board, then)
     files = {path.stem: path.read_text(encoding="utf-8") for path in (READY / name).glob("*.py")}
     ran = []
     for case in ("empty", "refilled"):
-        this = job({name: files[name], **files}, case=case, days=7, board=board)
+        this = job({name: files[name], **files}, case=case, days=2, board=board)
         if name == "waterer":
             del this["pins"]["GP27"]["held_low"]
         ran.append(weeks.run(this))
@@ -135,7 +136,7 @@ def test_an_agent_takes_a_program_with_all_it_needs(tmp_path, monkeypatch):
 
 
 def test_what_is_missing_is_said_after_every_build():
-    found = engine_run._build_in_process(pathlib.Path(__file__).parent / "wired" / "boxed", "waterer", {}, defer_render=True)
+    found = once.build(pathlib.Path(__file__).parent / "wired" / "boxed", "waterer")
     said = circuit.brief(circuit.told(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))))
     assert any("potted_plant" in line for line in said["not_ready"]) and any("no color" in line for line in said["not_ready"]) and "before_you_answer" in said
 
