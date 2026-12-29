@@ -4,6 +4,7 @@ import atexit
 import contextlib
 import copy
 import functools
+import hashlib
 import importlib.util
 import pathlib
 import sys
@@ -527,6 +528,7 @@ class _Facets:
         self.points = points  # (n, 3), split at every B-rep face
         self.faces = faces  # (m, 3)
         self.flats = flats  # (first node, how many, outward normal) per flat B-rep face
+        self.of = None  # what it is the triangles of, said by its contents: see `_facets_of`
         self.manifold = None  # the same as a closed solid, once the motion check asks
         self.says = None  # and what `clashes` knows them by: (digest, low corner, high corner)
 
@@ -561,6 +563,8 @@ def _angle_decides(shape):
 
 def _facets_of(shape, tolerance, angular):
     from build123d import Location
+    from nanocct.BinTools import BinTools
+    from nanocct.BRepTools import BRepTools
 
     if tolerance < COARSE and angular == 0.1 and _angle_decides(shape):
         tolerance = COARSE  # the same triangles, which the page has drawn already
@@ -569,7 +573,12 @@ def _facets_of(shape, tolerance, angular):
     if held is None:
         still = copy.copy(shape)
         still.location = Location()
-        held = _facet(still, tolerance, angular)
+        # A design that draws a cable or a tube by itself makes a new shape at every build, and most often of the very same
+        # curves. The kernel makes the same triangles of those again, only slowly.
+        BRepTools.Clean_s(still.wrapped)
+        of = hashlib.blake2b(BinTools.Write_s(still.wrapped), digest_size=16).digest(), tolerance, angular
+        held = next((f for f in _facets.values() if f.of == of), None) or _facet(still, tolerance, angular)
+        held.of = of
         room = FACETS_KEPT - len(held.points)
         kept = sum(len(f.points) for f in _facets.values())
         while _facets and kept > room:
