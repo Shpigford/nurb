@@ -1325,7 +1325,7 @@ def _print_in_process(
         split = getattr(shape, "_nurb_pieces", None)
         prints = builder.printing(scene) if scene else []
         modeled = [(i.solid, builder.lies(i)) for i, _ in prints] if scene else [(s, ctx) for s in split or [shape]]
-        seen, rows, materials = {}, [], []
+        seen, rows, materials, wears = {}, [], [], builder.worn(shape)
         # Which of the pieces with its name each one is, counted the way the assembly steps count them.
         makes, made = {}, {}
         for place, name, leaf in builder.printed_parts(shape) if scene else ():
@@ -1358,6 +1358,7 @@ def _print_in_process(
                 called = {"make": made[place] if place in made else made.setdefault(alike, len(makes) + i)}
             else:
                 called = {"make": 0}
+            flat._nurb_wears = wears.get(str(i - 1) if split else prints[i - 1][1].split(".")[0] if scene else None)
             rows.append((flat, {**seen[alike], **called}))
             materials.append(its.material or ctx.material)
         _prints.clear()
@@ -1549,7 +1550,8 @@ def _bed_glb(placed, rows, tolerance):
                 nodes[f"body-{n}-{tint}"] = [builder.to_mesh(body, tolerance)]
             continue
         for n, (color, body) in enumerate(split or [(None, solid)]):
-            name = builder.node_name(color, n)
+            # In the color it has in the design. Alone on its plate, it wouldn't know which.
+            name = builder.node_name(color or getattr(solid, "_nurb_wears", None), n)
             nodes[name if alone else f"{name}@{rows[i][1]['name']}@{i}"] = [builder.to_mesh(body, tolerance)]
     return builder._nodes_glb(nodes)
 
