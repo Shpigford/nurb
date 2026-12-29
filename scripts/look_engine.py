@@ -19,8 +19,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "engine/tests"))
 
 from pretend_board import BUILT_IN, Board, fill  # noqa: E402
+from pretend_parts import Pretend  # noqa: E402
 
-from nurb import board_finding, board_link, board_wire, db, private_line, serve  # noqa: E402
+from nurb import board_finding, board_link, board_wire, db, on_hand, private_line, serve  # noqa: E402
 
 # What a Pico has besides, and the pretend one of the tests doesn't.
 BUILT_IN |= {"analogbufio", "audiobusio", "audiocore", "audiopwmio", "bitmaptools", "busdisplay", "countio", "fourwire", "fontio", "i2cdisplaybus", "keypad", "pulseio", "rotaryio", "vectorio"}
@@ -155,6 +156,12 @@ class Shell:
     def people_sign_out(self, everywhere=False):
         self.session = None
 
+    def on_hand_connect(self):
+        parts("on")
+
+    def on_hand_disconnect(self):
+        parts("off")
+
     def serve_info(self, asked=False):
         return {"url": self.page, "port": self.port, "pid": os.getpid(), "token": ""}
 
@@ -167,7 +174,7 @@ class Shell:
     def invoke(self, command, args):
         if command in self.QUIET:
             return self.QUIET[command]
-        if command not in ("people_now", "people_state", "people_say", "people_sign_out", "serve_info", "about_info", "platform_info"):
+        if command not in ("people_now", "people_state", "people_say", "people_sign_out", "on_hand_connect", "on_hand_disconnect", "serve_info", "about_info", "platform_info"):
             print(f"the page asked its shell for {command}, which npm run look doesn't have", file=sys.stderr, flush=True)
             raise private_line.No(f"npm run look has no {command}: that is the shell's own.")
         return getattr(self, command)(**args)
@@ -179,6 +186,14 @@ class Shell:
             with urllib.request.urlopen(f"{site}/codes/{email}", timeout=10) as said:
                 code = re.search(r"\d{6}", said.read().decode())[0]
             self.session = next(word for word in self.ask("POST", "/sign-in", {"email": email, "code": code})[1].values() if isinstance(word, str) and len(word) > 30)
+
+
+def parts(state):
+    """The pretend list of what somebody owns: "off" with nurb's offer of it, "on", "silent", "lost", or None for the nurb that people have."""
+    on_hand.OPEN, on_hand.ask, on_hand.share = state is not None, Pretend(), lambda: 100
+    on_hand.ask.status = None if state == "silent" else 200
+    serve.PRIVATE_NOW["on_hand"]({"state": "on" if state == "silent" else state or "off"})
+    on_hand._write(dismissed=False)
 
 
 def wanted(project):
@@ -204,6 +219,8 @@ class Handler(BaseHTTPRequestHandler):
             match self.path:
                 case "/look/board":
                     said = desk.stop() if asked.get("stop") else desk.cable(asked["cable"]) if "cable" in asked else desk.set(asked.get("project") and wanted(asked["project"]), asked.get("says", ""))
+                case "/look/parts":
+                    said = parts(asked["state"])
                 case "/look/site":
                     said = shell.sign_in(asked["site"], asked.get("email"))
                 case _:

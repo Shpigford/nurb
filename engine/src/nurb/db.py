@@ -327,6 +327,17 @@ MIGRATIONS = [
         coded INTEGER NOT NULL DEFAULT 0
     );
     """,
+    # What nurb found of the parts somebody owns, for one project: see on_hand.py. Never synced, and nothing that copies, exports,
+    # shares or publishes a design may read it.
+    """
+    CREATE TABLE on_hand (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        what TEXT NOT NULL,
+        name TEXT NOT NULL,
+        value TEXT NOT NULL,
+        PRIMARY KEY (project_id, what, name)
+    );
+    """,
 ]
 
 
