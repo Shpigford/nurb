@@ -277,7 +277,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `POST /me/email` | signed in | `{email, new_code, old_code?}`. With both codes the address changes now, answered with `{"changed": true}`. Without the old one it changes after a wait: `{"changed": false, "id": "…", "on": "2027-01-04"}`, and the old address is told |
 | `DELETE /me/email?change=<id>` | signed in | keeps the old address: calls off that change and no other |
 | `GET /names/{name}?shown=` | signed in | `{"state": "free"}`, `"taken"` or `"held"`. When it's taken, also `free`, up to three names that aren't. When it's held, `write_to`, an address for somebody it belongs to. `shown` is the name as the person typed it, for better ideas, and may be left out |
-| `GET`, `PATCH`, `DELETE /me` | signed in | own profile. The first `PATCH` with a `name` also needs `"agree": true`, the yes to the rules, and `"is_16": true`, the yes to being 16 or older. The site keeps when that was and no date of birth. `DELETE` ends the account |
+| `GET`, `PATCH`, `DELETE /me` | signed in | own profile. The first `PATCH` with a `name` also needs `"agree": true`: creating a profile is the yes to the terms, and the app says so at the button, with a link to `/terms`. The site keeps when that was and which terms they were. Nobody is asked for their age, because the terms say 16 or older. `is_16` from before is ignored. `DELETE` ends the account |
 | `PUT`, `DELETE /me/picture` | signed in | the picture beside one's name, see Your picture |
 | `GET /me/everything` | signed in | all that is one's own, with the addresses of the files. What one made is under `made`, each with `id`, `project` (its id) and `title`. What it says of other people's projects and of who designed them follows the rule of `GET /me/made`. The credits in one's own projects stay as they are |
 | `GET /me/everything.zip` | signed in | the same as one ZIP with every file in it, also what others can't see. A file that stayed the same is in it once, in the first version that had it. `everything.json` in it says which file belongs where. The two requests share one limit a day |
@@ -365,7 +365,7 @@ The site makes `address` from the first title. It never changes with a title, bu
 | 403 `wrong_code` | the code by email is wrong, used or too old. `tries` says how many are left. At 0 the app offers a new code |
 | 403 `not_listed` | only on a site for trying things out: it sends codes to a few addresses, and this isn't one of them. The app shows the sentence and lets the person type another address |
 | 403 `no_name` | publishing, "I made this" and a picture need a name first |
-| 422 `agree`, `is_16`, `name` | a yes is missing, or the name can't be used |
+| 422 `agree`, `name` | a yes is missing, or the name can't be used |
 | 409 `name_taken` | somebody was faster |
 | 409 `email_changed` | too late to keep the old address, or the change that waits is another one by now. `GET /me` says which |
 | 403 `stopped` | this person can't publish. Taking down still works |
