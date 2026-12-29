@@ -1939,9 +1939,9 @@ export interface OnHandSaid {
   built?: "undo" | "done"
 }
 
-/** What of a list somebody has. `again` is in how many seconds to ask anew. */
-export function fetchOnHand(projectId: string, list: string, rows: object[], tick?: { name: string; on: boolean }): Promise<OnHandSaid | { again: number }> {
-  return post(`/api/projects/${encodeURIComponent(projectId)}/on_hand`, { list, rows, ...(tick && { tick }) })
+/** What of a list somebody has. `again` is in how many seconds to ask anew, `back` that they just came back to nurb's window. */
+export function fetchOnHand(projectId: string, list: string, rows: object[], tick?: { name: string; on: boolean }, back = false): Promise<OnHandSaid | { again: number }> {
+  return post(`/api/projects/${encodeURIComponent(projectId)}/on_hand`, { list, rows, ...(tick && { tick }), ...(back && { back }) })
 }
 
 /** The same for Settings, or null while nurb has no such thing. `parts` is how many are listed there. */
