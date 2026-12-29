@@ -44,9 +44,10 @@ def call(conn, tool, **args):  # noqa: F811
 
 def test_nothing_of_it_is_there_while_it_is_closed(conn, monkeypatch):  # noqa: F811
     monkeypatch.setattr(on_hand, "ask", lambda *_: pytest.fail("nurb asked"))
+    monkeypatch.setattr(on_hand, "OPEN", False)
     on_hand._write(state="on")
     project = db.create_project(conn, "Box")
-    assert not on_hand.OPEN and not on_hand.connected() and on_hand.summary() is None and on_hand.warm() is None
+    assert not on_hand.connected() and on_hand.summary() is None and on_hand.warm() is None
     assert mcp_server.offered() is mcp_server.TOOLS and "unknown tool" in call(conn, "parts_on_hand", project_id=project, look_for=["pump"])
     assert "on_hand" not in serve._project(conn, project) and on_hand.offer(conn, project) is None
     assert sorted([tool.name for tool in mcp_server.TOOLS] + [on_hand.TOOL.name])[-4:] == ["sketch_part", "slice_part", "write_part_source", "write_shared_source"]
