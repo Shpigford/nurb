@@ -18,6 +18,7 @@ clears the shaft.
 """
 
 import contextvars
+import math
 
 from build123d import Align, Box, Circle, Cone, Cylinder, Pos, RegularPolygon, Vector, extrude
 
@@ -630,3 +631,37 @@ def insert_findings(shape, placed):
                 value=round(missing, 3), where=tuple(round(v, 2) for v in mouth),
             ))
     return _once(found, "inserts")
+
+
+def place_findings(shape, placed):
+    """Each screw, insert or nut that is recorded where the part has no hole for it. The record stays where the
+    call said, so moving the cutter afterwards leaves the hardware list, the pictures and the steps behind."""
+    from .checks import WARN, Finding
+    from .meshpart import Mesh
+    from .mounts import WALL_SCREWS
+
+    if isinstance(shape, Mesh):  # it can't be asked about one point
+        return []
+    bodies, lost = shape.solids(), []
+    filled = lambda at, *spot: any(body.is_inside((at * Pos(*spot)).position) for body in bodies)  # noqa: E731
+    for spec, at in placed:
+        if spec["kind"] == "wall_screw" and spec["seat"] == "countersink":
+            across = WALL_SCREWS[spec["size"]]["head"]
+        elif spec["kind"] in ("screw", "insert", "nut") and "cover" not in spec:
+            across = spec.get("od") or FASTENERS[spec["size"]]["nut_flats" if spec["kind"] == "nut" else "clearance"]
+        else:
+            continue
+        deep = (1.0, 2.0, 3.0)
+        ring = [(math.cos(a) * (across / 2 + 1.5), math.sin(a) * (across / 2 + 1.5)) for a in (k * math.pi / 4 for k in range(8))]
+        if all(filled(at, 0, 0, z) for z in deep) or not any(filled(at, x, y, z) for z in deep for x, y in ring):
+            lost.append((spec, at))
+    if not lost:
+        return []
+    many = len(lost) > 1
+    return [Finding(
+        "hole_moved", WARN,
+        f"{len(lost)} recorded {'fasteners sit' if many else 'fastener sits'} where the part has no hole. A cutter that is moved after it was made, like Pos(x, y, z) * wall_screw_hole((0, 0, 0)), "
+        "leaves its fastener behind, so the pictures and the steps show it in the wrong place. Give the whole place in the call instead: wall_screw_hole(Pos(x, y, z) * Rot(180, 0, 0)).",
+        plain=f"{'These screws are' if many else 'This screw is'} drawn where there is no hole, so the steps show {'them' if many else 'it'} in the wrong place.",
+        value=float(len(lost)), where=tuple(round(v, 2) for v in _axis(lost[0][1])[0]),
+    )]
