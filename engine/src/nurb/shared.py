@@ -159,9 +159,10 @@ def _reads(node, names, files, here=None):
     return out
 
 
+@functools.lru_cache(maxsize=1024)
 def linked(source, modules):
     """{size of the part: {"file", "name", "plain"}} for each default that comes from one shared setting. `plain` is a
-    default that is that setting and nothing else, so typing the size can only mean the setting."""
+    default that is that setting and nothing else, so typing the size can only mean the setting. Kept, so not to be changed."""
     from . import edit
 
     names, files = _brought(source, modules)
@@ -206,9 +207,25 @@ def _readers(parts, modules):
 def changed_by(parts, modules, file, name):
     """Which of `parts`, {name: source}, are drawn with that setting, in their order. One that only places others counts
     when nothing else does: a drawer of four trays is four trays."""
+    return _drawn_with(_readers(tuple(parts.items()), modules), modules, file, name)
+
+
+def _drawn_with(readers, modules, file, name):
     touched = _carried(modules, file, name)
-    using = [(part, places) for part, reads, places in _readers(tuple(parts.items()), modules) if not reads.isdisjoint(touched)]
+    using = [(part, places) for part, reads, places in readers if not reads.isdisjoint(touched)]
     return [part for part, places in using if not places] or [part for part, _ in using]
+
+
+def changes(parts, modules):
+    """`changed_by` for every setting there is, as {(file, setting): parts}. Kept for a project as it is now, because its
+    page asks for all of them for each of its parts. Not to be changed."""
+    return _changes(tuple(parts.items()), modules)
+
+
+@functools.lru_cache(maxsize=16)
+def _changes(parts, modules):
+    readers = _readers(parts, modules)
+    return {(file, s["name"]): _drawn_with(readers, modules, file, s["name"]) for file, text in modules.items for s in settings(text)}
 
 
 def pieces(source):
