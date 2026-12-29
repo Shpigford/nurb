@@ -277,10 +277,13 @@ def questions(library):
         if type(version) is not int:
             raise private_line.No(GONE, "gone")
         said, listed = _project(host, id, version)
-        data = _file(host, said, next(one for one in listed["files"] if one["kind"] == "design"))
         try:
-            published.look("design", "design.json", data)
-            design = json.loads(data)
+            files = {}
+            for one in listed["files"]:  # the meshes of a large design lie beside it
+                if one["kind"] in ("design", "mesh"):
+                    files[one["path"]] = data = _file(host, said, one)
+                    published.look(one["kind"], one["path"], data)
+            design = published.whole(files)
             if (design.get("fixed") is True) != (listed["kind"] == "fixed"):
                 raise published.Refused("design", "kind")
             by = said.get("by") if isinstance(said.get("by"), dict) else {}

@@ -157,7 +157,7 @@ class Line:
         n, waits = secrets.token_hex(8), queue.Queue()
         with self.lock:
             self.asked[n] = waits
-        # A file can have 40 MB, so it goes by its name, in a folder that only this account can open.
+        # A file can have 90 MB, so it goes by its name, in a folder that only this account can open.
         with tempfile.TemporaryDirectory(prefix="nurb-send-") if isinstance(body, bytes) else contextlib.nullcontext() as folder:
             sends = {"method": method, "path": path, "key": key}
             if folder:

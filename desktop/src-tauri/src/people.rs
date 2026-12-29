@@ -24,7 +24,7 @@ use crate::private_window::By;
 const OPEN: bool = true;
 const HOST: &str = "https://nurb.app";
 const PATIENCE: Duration = Duration::from_secs(20);
-/// For one file, which can have 40 MB.
+/// For one file, which can have 90 MB, and for a copy of a project with all of its meshes.
 const SENDING: Duration = Duration::from_secs(600);
 /// Characters of a sentence or a list from the site that are shown.
 const LONGEST: usize = 400;
@@ -792,7 +792,7 @@ pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, abo
         let mut about = about;
         about["host"] = json!(people.host);
         let line = line(&app, &people).map_err(|why| json!({ "code": "engine", "says": why }))?;
-        tell_apart(line.answer(json!({ "what": "now", "kind": kind, "about": about }), PATIENCE * 6)).map(|said| said["said"].clone())
+        tell_apart(line.answer(json!({ "what": "now", "kind": kind, "about": about }), if kind == "take" { SENDING } else { PATIENCE * 6 })).map(|said| said["said"].clone())
     })
     .await
     .map_err(|_| json!({ "code": "other", "says": "That didn’t work. Try again." }))?

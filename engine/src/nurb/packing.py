@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from . import (
     db,
     engine_run,
+    light_view,
     making,
     og,
     plain,
@@ -38,6 +39,7 @@ from .project_files import Refused
 # How long the longer side of a photo is, in pixels: sharp across a computer's screen.
 LONG = 2400
 PHOTOS, PHOTO = 8, 3 * published.MB  # how many, and how big one may be once it is small
+VIEW, ROOM = 25 * published.MB, 170 * published.MB  # what the 3D view and the meshes beside a design may take, so that the rest has room
 # What a photo may have in pixels before it is made small. A phone's biggest has 200 million.
 PIXELS = 250_000_000
 
@@ -155,11 +157,12 @@ class Gathered:
     exposed: list  # what somebody may not want to show in the design, see `exposed`
     fixed: str | None  # why it goes along as a shape only
     sources: list  # what it was made from, each owed its credit, see `sources_of`
+    glb: bytes = field(repr=False)  # as built, when what goes along is a lighter one
     plan: dict | None = field(default=None, repr=False)  # how to make it, as `plan.json` says it, once `add_plan` made it
 
     def asks(self):
         """Why this won't open with one click for others: [{"where", "what"}], see `plain`."""
-        return plain.problems(json.loads(next(data for entry, data in self.entries if entry["kind"] == "design")))
+        return plain.problems(published.whole({entry["path"]: data for entry, data in self.entries if entry["kind"] in ("design", "mesh")}))
 
     def told(self):
         """All of it for the page, without the files themselves."""
@@ -237,8 +240,8 @@ def pack(gathered, said, *, photos=(), sources=None, app):
     sources = [{"id": one["id"], "version": one["version"]} for one in (gathered.sources if sources is None else sources)]
     if said.get("license") == published.LICENSES[0] and any(one["license"] == published.LICENSES[1] for one in gathered.sources):
         raise Refused("You made this from a project that nobody may sell, so nobody may sell this either. Choose “Anything but selling it”.")
-    entries, view = list(gathered.entries), next(data for entry, data in gathered.entries if entry["kind"] == "view")
-    entries[3:3] = [({"path": "social.png", "kind": "social"}, og.card(view, said.get("title") or "", gathered.size)), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1))]
+    entries = list(gathered.entries)
+    entries[3:3] = [({"path": "social.png", "kind": "social"}, og.card(gathered.glb, said.get("title") or "", gathered.size)), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1))]
     words = {key: said[key] for key in ("title", "about", "news", "license", "built") if said.get(key) not in (None, "")}
     size = {"size_mm": gathered.size} if gathered.size else {}
     raw = published.write({**words, "from": sources, "kind": gathered.kind, **size, "tools": gathered.tools, "pieces": gathered.pieces, "buy": gathered.buy, "app": app}, entries)
@@ -295,18 +298,16 @@ def _gathered(design, whole, fixed, glb, sources):
         whole["files"][0]["content"] = base64.b64encode(engine_run.export_geometry(design.identity, "stl", overrides=design.values or None)[0]).decode()
     notes = published.notes(whole)
     whole = published.without_notes(whole)
-    data = json.dumps(whole, ensure_ascii=False, allow_nan=False).encode()
-    if len(data) > published.DESIGN:
-        raise TooBig(len(data), published.DESIGN, [(one["path"], len(one["content"])) for one in whole.get("files") or ()])
+    data, meshes = _beside(whole)
     made, lost = project_files.make(design)
     pieces, buy, tools = _lists(design, made)
     names = {one["name"] for one in pieces}
-    entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, glb), ({"path": "picture.png", "kind": "picture"}, share.cutout(glb))]
+    entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, light_view.lighter(glb, VIEW)), ({"path": "picture.png", "kind": "picture"}, share.cutout(glb)), *meshes]
     code = {f"code/{one['name']}.py": one["source"].encode() for one in whole.get("programs") or ()}
     if texts := _licenses(whole.get("programs") or ()):
         entries.append(({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses", "note": "For the code in here that somebody else wrote."}, texts.encode()))
     # The card for links, the photos and the plan come later, and there has to be room for them.
-    most, room = published.MOST - 1 - PHOTOS, published.WHOLE - 2 * published.MB - published_plan.ALL - PHOTOS * PHOTO - sum(len(data) for _, data in entries)
+    most, room = published.MOST - 1 - PHOTOS + len(meshes), published.WHOLE - 2 * published.MB - published_plan.ALL - PHOTOS * PHOTO - sum(len(data) for _, data in entries)
     for file in made:
         if fixed and file.kind in ("code", "wiring"):
             continue  # a shape has no boards
@@ -322,13 +323,50 @@ def _gathered(design, whole, fixed, glb, sources):
             lost.append((file.label, "This file didn't pass nurb's own check."))
             continue
         if len(entries) == most or len(data) > min(room, published.FILE):
-            lost.append((file.label, "There's no room for it. A project can have 60 files and 100 MB."))
+            lost.append((file.label, f"There's no room for it. A project can have {published.MOST} files, and one file {published.FILE // published.MB} MB."))
             continue
         room -= len(data)
         entries.append(({"path": file.path, "kind": file.kind, "label": file.label, "note": file.note, **about}, data))
     shown = _shown(whole)
     risks = [one for part in shown for one in (_exposed_code(part["text"], part["name"]) if part["what"] in ("part", "helper", "code") else exposed(part["text"], part["name"], prose=False))]
-    return Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources)
+    return Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources, glb)
+
+
+BESIDE = 256 * 1024  # a smaller mesh stays inside, also in a large design
+
+
+def _beside(whole):
+    """(`design.json`, [(entry, data)] of the meshes beside it). A design that fits has all of it inside, so that every nurb
+    can open it. Otherwise each mesh lies beside it once, packed, however many names it has."""
+    raw = lambda design: json.dumps(design, ensure_ascii=False, allow_nan=False).encode()  # noqa: E731
+    data = raw(whole)
+    if len(data) <= published.DESIGN:
+        return data, []
+    files = [dict(one) for one in whole["files"]]
+    sizes = [(one["path"], len(one["content"]) * 3 // 4) for one in files]
+    beside, entries = {}, []
+    for one in sorted(files, key=lambda one: -len(one["content"])):
+        ending = one["path"].rsplit(".", 1)[-1].lower()
+        if len(one["content"]) < BESIDE or ending not in published.MESHES:
+            continue
+        content = base64.b64decode(one.pop("content"))
+        known = ending, published.fingerprint(content)
+        if known not in beside:
+            packs = ending not in ("3mf", "glb")
+            beside[known] = f"design/{len(beside) + 1}.{ending}" + ".gz" * packs
+            sent = published.packed(content) if packs else content
+            if len(content) > published.MESH_OPEN or len(sent) > (most := published.MESH if packs else published.FILE):
+                # What it may have unpacked, as far as this one tells.
+                raise TooBig(len(content), min(published.MESH_OPEN, most * len(content) // len(sent)), sizes)
+            entries.append(({"path": beside[known], "kind": "mesh"}, sent))
+        one |= {"file": beside[known], "bytes": len(content)}
+    data = raw(whole | {"format": share.LARGE, "files": files})
+    once = {one["file"]: one["bytes"] for one in files if "file" in one}
+    if len(data) > published.DESIGN or len(entries) > published.FILES["mesh"][1]:
+        raise TooBig(len(data) + sum(once.values()), published.DESIGN + sum(once.values()), sizes)
+    if sum(once.values()) > published.MESHES_OPEN or sum(len(sent) for _, sent in entries) > ROOM:
+        raise TooBig(sum(once.values()), published.MESHES_OPEN, sizes)
+    return data, entries
 
 
 def _licenses(code):
