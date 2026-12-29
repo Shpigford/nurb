@@ -348,3 +348,15 @@ def test_an_old_link_goes_along(conn, site):
     part, _ = hook(conn)
     told = packing.project_of(conn, Line(site, "laptop"), HOST, part["id"], {"id": "oldLink234", "token": "secret"})
     assert site.projects[told["id"]]["old_link"] == "oldLink234"
+
+
+def test_a_design_that_is_too_big_says_how_big_and_what_takes_the_most(conn, monkeypatch):
+    monkeypatch.setattr(published, "DESIGN", 3 * published.MB)
+    part, run = hook(conn)
+    real = share.bundle
+    big = [("objects/mini-pc.stl", 4 * published.MB), ("small.csv", 100)]
+    monkeypatch.setattr(share, "bundle", lambda *of: real(*of) | {"files": [{"path": path, "content": "A" * size, "executable": False} for path, size in big]})
+    with pytest.raises(packing.TooBig) as why:
+        packing.gather(conn, part, run)
+    assert str(why.value) == "This design is 4 MB, and nurb.app takes up to 3 MB. The largest thing in it is the file “mini-pc.stl”, with 4 MB."
+    assert "- objects/mini-pc.stl: 4 MB" in why.value.ask

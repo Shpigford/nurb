@@ -6,7 +6,7 @@ import type { LibraryPart } from "@nurb/workbench/api";
 import { cardPicture, spokenName } from "@nurb/workbench/cards";
 import { dayOf, reasonSaid } from "@nurb/workbench/publishing";
 import { link } from "@nurb/workbench/ToolFields";
-import Letter from "./Letter";
+import Face from "./Face";
 import PlaceHeader from "./PlaceHeader";
 import ProfileStart, { Bare } from "./ProfileStart";
 import Tile from "./Tile";
@@ -238,12 +238,6 @@ function Who({ person, name, about, words, face, faceWaits, open, offline, alone
       </div>
     </div>
   );
-}
-
-/** The picture they chose, or the letter cut out of wood. */
-export function Face({ name, face, className }: { name: string; /** For `otherPicture`, or a photo they have just picked. */ face: string | null; className: string }) {
-  const [failed, setFailed] = useState<string | null>(null);
-  return face && failed !== face ? <img src={face.startsWith("blob:") ? face : otherPicture("me", face)} alt="" draggable={false} onError={() => setFailed(face)} className={`shrink-0 object-cover ${className}`} /> : <Letter name={name} className={className} />;
 }
 
 const grid = "grid grid-cols-3 gap-x-6 gap-y-[26px] @min-[1000px]:grid-cols-4";

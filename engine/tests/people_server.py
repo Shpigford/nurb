@@ -177,7 +177,12 @@ class Accounts(Site):
         slug = first and "-".join(re.findall("[a-z0-9]+", first.lower()))
         shown = next((user["shown"] for user in self.users.values() if user["name"] == project["by"]), "")
         days = [{"version": n, "news": v["read"].said.get("news"), "on": time.strftime("%Y-%m-%d", time.gmtime())} for n, v in project["versions"].items() if v["state"] == "public"]
-        return {**said, **({"by": {"name": project["by"], "shown": shown}} if "by" in said else {}), **({"addresses": {one["sha256"]: f"http://127.0.0.1:{self.port}/p/{project['id']}/{one['sha256']}" for one in said["list"]["files"]}} if "list" in said else {}), "address": slug and f"http://127.0.0.1:{self.port}/@{project['by']}/{slug}", **({"versions": days} if "list" in said else {})}
+        return {**said, **({"by": {"name": project["by"], "shown": shown, "picture": self.picture_of(project["by"])["picture"]}} if "by" in said else {}), **({"addresses": {one["sha256"]: f"http://127.0.0.1:{self.port}/p/{project['id']}/{one['sha256']}" for one in said["list"]["files"]}} if "list" in said else {}), "address": slug and f"http://127.0.0.1:{self.port}/@{project['by']}/{slug}", **({"versions": days} if "list" in said else {})}
+
+    def give_photo(self, who, photo):
+        """Somebody's photo beside their name, which everybody can see."""
+        self.photos[f"f/{who}"] = photo
+        self.people[who]["pictures"].append({"state": "public", "reason": None, "address": f"http://127.0.0.1:{self.port}/b/f/{who}"})
 
     def look_alone(self):
         """What the machine's look would come to."""
@@ -295,6 +300,8 @@ if __name__ == "__main__":
         bench, box, hook = (Handler.site.put_up(folder, "maya", "Maya Okafor", clear=True, **more) for folder, more in (("bench", {}), ("box", {"title": "Tea chest"}), ("hook", {"title": "Bag hooks"})))
         Handler.site.users["maya@example.com"]["about"] = "I make things for our small apartment, mostly from one sheet of plywood."
         photo = (FIXTURES / "bench" / "photos" / "1.jpg").read_bytes()
+        for who in ("maya", "sam"):  # and nobody else has one
+            Handler.site.give_photo(who, photo)
         Handler.site.say_built("sam", box, "worked", "The second drawer sticks a little.")
         Handler.site.say_built("tom", hook, "didnt", "It broke at the bend.")
         Handler.site.say_built("ruth", bench, "changed", "One shelf instead of two, so the boots fit.", photo)

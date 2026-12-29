@@ -571,7 +571,7 @@ fn email(why: &Why, had: &str, no: Option<No>) -> Value {
     let about = match why {
         Why::Publish(design) if design.is_object() => json!({ "title": design["title"], "address": "Still only on this computer", "picture": design["picture"] }),
         Why::Made(project) => project.clone(),
-        Why::Follow(who) => json!({ "title": who["shown"], "address": "One email a week at most, when there’s something new", "letter": true }),
+        Why::Follow(who) => json!({ "title": who["shown"], "address": "One email a week at most, when there’s something new", "letter": true, "picture": who["picture"] }),
         _ => Value::Null,
     };
     json!({

@@ -304,7 +304,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 
 | | |
 | :-- | :-- |
-| `id`, `address`, `by` | `by` is `{"name", "shown"}`, the name and the shown name, which can be empty. It is the same wherever somebody is named |
+| `id`, `address`, `by` | `by` is `{"name", "shown", "picture"}`: the name, the shown name, which can be empty, and the address of the picture others see, or `null`. It is the same wherever somebody is named, and an app shows their letter where `picture` is `null` or missing |
 | `state` and `shown` | `shown` is true only when others can see it right now. The app says "Public" by `shown` and never by `state`: a stopped person's project is `public` and not shown |
 | `version` and `latest` | the version this answer is about, and the newest public one. `origins` and `from` take `version` |
 | `list` | that version's list, with only what the site knows |

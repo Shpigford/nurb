@@ -122,6 +122,22 @@ def _exposed_code(source, where):
 # --- packing ------------------------------------------------------------------
 
 
+class TooBig(Refused):
+    """Says how big it is, how big it may be and what takes the most. `ask` is what somebody can hand to nurb's agent."""
+
+    def __init__(self, bytes, most, files):
+        size = lambda n: f"{max(1, round(n / published.MB))} MB"  # noqa: E731
+        most_of_it = sorted(files, key=lambda one: -one[1])[:5]
+        largest = f" The largest thing in it is the file “{most_of_it[0][0].rsplit('/', 1)[-1]}”, with {size(most_of_it[0][1])}." if most_of_it else ""
+        super().__init__(f"This design is {size(bytes)}, and nurb.app takes up to {size(most)}.{largest}")
+        self.ask = (
+            f"I want to publish this design, but it is {size(bytes)} and nurb.app takes up to {size(most)}. These files in it take the most:\n"
+            + "".join(f"- {path}: {size(n)}\n" for path, n in most_of_it)
+            + "Make it small enough, and keep everything that gets made exactly the same. Where a file is only shown, or only there to check the fit, draw a simple shape of the same size in its place. "
+            "If one can't go without changing what gets made, tell me before you change anything."
+        )
+
+
 @dataclass
 class Gathered:
     """Everything of one build that would go along, before the person has said a word. Made once, since it takes seconds."""
@@ -281,7 +297,7 @@ def _gathered(design, whole, fixed, glb, sources):
     whole = published.without_notes(whole)
     data = json.dumps(whole, ensure_ascii=False, allow_nan=False).encode()
     if len(data) > published.DESIGN:
-        raise Refused("This design is too big to publish: with its meshes and pictures it can have 20 MB. A mesh with fewer triangles helps.")
+        raise TooBig(len(data), published.DESIGN, [(one["path"], len(one["content"])) for one in whole.get("files") or ()])
     made, lost = project_files.make(design)
     pieces, buy, tools = _lists(design, made)
     names = {one["name"] for one in pieces}

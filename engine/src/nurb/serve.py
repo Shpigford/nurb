@@ -639,10 +639,11 @@ def _message(conn, row, number=None):
 class _Refused(Exception):
     """What the page gets instead of an answer: a status and a sentence."""
 
-    def __init__(self, status, said):
+    def __init__(self, status, said, ask=None):
         super().__init__(said)
         self.status = status
         self.said = said
+        self.ask = ask  # what the agent can be asked to do about it
 
 
 class _Miswired(_Refused):
@@ -1726,7 +1727,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             try:
                 return await handler(request)
             except (_Refused, plate.PlateError) as refused:
-                return JSONResponse({"error": refused.said}, status_code=refused.status)
+                ask = getattr(refused, "ask", None)
+                return JSONResponse({"error": refused.said, **({"ask": ask} if ask else {})}, status_code=refused.status)
             except engine_run.NeedsApproval as asked:
                 # Not a failure: the page shows the question this answers.
                 return JSONResponse({"error": str(asked), "needs_approval": True}, status_code=409)
@@ -4379,7 +4381,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         try:
             return await query(work) if store else await anyio.to_thread.run_sync(work)
         except (project_files.Refused, published.Refused) as why:
-            raise _Refused(409, str(why)) from None
+            raise _Refused(409, str(why), getattr(why, "ask", None)) from None
 
     async def publishing(request):
         """What of this design would go along if it were published. Nothing leaves this computer here."""

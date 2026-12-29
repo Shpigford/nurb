@@ -59,7 +59,9 @@ textarea:focus { outline: none; border-color: var(--color-accent); box-shadow: 0
 .card b { font-size: 16px; line-height: 24px; }
 .card i { font-style: normal; font-size: 14px; line-height: 20px; color: var(--color-ink-soft); }
 .of { padding: 10px 14px 10px 8px; }
-.of img { flex: none; width: 120px; height: 72px; object-fit: contain; }
+.of > img { flex: none; width: 120px; height: 72px; object-fit: contain; }
+.card .face { flex: none; border-radius: 6px; object-fit: cover; }
+.card i > :is(img, svg) { display: inline-block; margin-right: 7px; border-radius: 3px; vertical-align: -5px; }
 .who i { white-space: normal; }
 .card.gone { display: none; }
 .ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -4px; }
