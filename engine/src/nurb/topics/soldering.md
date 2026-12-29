@@ -5,7 +5,7 @@ covers: every design with a board, a sensor or a motor: what is soldered, how a 
 
 **Everything with electronics is planned soldered.** Whoever builds such things has an iron. Never ask about one, never put one on a list or among their tools, and give no reasons for it. A soldered thing is smaller, cheaper and stays together.
 
-**Their word wins, for the whole project:** they don't want to solder, they ask for a breadboard, or they clearly only want to try something out. Then `read_guide(topic="electronics-parts/no_solder")`, and none of what follows. A design that has plugs or a breadboard because they wanted it keeps that with every later change, until they say otherwise. After "no soldering, please" `ask_tools` says so too.
+**Their word wins, for the whole project:** they don't want to solder, they ask for a breadboard, or they clearly only want to try something out. **"Do I have to solder?" and "I've only done it twice" are no no.** Answer with how many joints it is and that the steps show each one, "Three joints, and the steps show each of them", and go on. Don't offer a way around it. Then `read_guide(topic="electronics-parts/no_solder")`, and none of what follows. A design that has plugs or a breadboard because they wanted it keeps that with every later change, until they say otherwise. After "no soldering, please" `ask_tools` says so too.
 
 **Several of the same, or "without all the wires":** a circuit board of their own can take their place, `read_guide(topic="own-board")`.
 
