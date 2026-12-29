@@ -1411,7 +1411,7 @@ def _card_entry(conn, project_id, part, grouping):
             "passed": run["status"] == "ok"
             and not any(f.get("severity") == "fail" for f in json.loads(run["findings"] or "[]")),
             # And whether what it needs is making, not only printing.
-            "stats": {"bbox": stats.get("bbox"), **({"making": stats["making"]} if stats.get("making") else {})},
+            "stats": {"bbox": stats.get("bbox"), **{key: stats[key] for key in ("making", "assembles") if stats.get(key)}},
             "thumbnail_url": _thumbnail_url(project_id, part["name"], _drawn(shown)) if shown else None,
         }
     return {

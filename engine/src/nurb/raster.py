@@ -51,6 +51,7 @@ WIDTH, HEIGHT = 640, 400
 TILE = (640, 400)
 SUPERSAMPLE = 2
 PAD = 0.14
+POOL_PAD = 0.02  # of the picture stays free around the shadow
 
 TOP = (0xFF, 0x70, 0x50)
 CHAMFER = (0xFA, 0x64, 0x44)
@@ -129,7 +130,9 @@ def along(shot, view, width, height, points):
     """Where these points of the world lie on the picture that `frame` makes of the shot at this size."""
     mesh, ghost = _split(shot)
     framed = np.vstack([np.asarray(m.vertices, dtype=np.float64) for m in (mesh, ghost, *(clear for clear, _ in mesh.metadata.get("glass", ()))) if m is not None])
-    return _camera(framed, _direction(view), width, height)[0](points)[0]
+    view = _direction(view) / np.linalg.norm(_direction(view))
+    pool = _pool(mesh.vertices.min(axis=0), mesh.vertices.max(axis=0), (framed.min(axis=0) + framed.max(axis=0)) / 2, view)
+    return _camera(framed, view, width, height, pool)[0](points)[0]
 
 
 # How far towards white a picture goes behind what it points out.
@@ -266,8 +269,27 @@ def _slice_half(mesh, origin, normal):
     return trimesh.Trimesh(vertices=verts, faces=faces, process=False)
 
 
-def _camera(verts, view, width, height):
-    """(project, scale): world points to pixels and depth towards the eye."""
+def _pool(lo, hi, center, view):
+    """Points around the shadow, an ellipse drawn ON the floor (the part's lowest z) around its footprint, so it lies at the
+    floor's angle under the part instead of hanging flat below its lowest pixel. It is a touch wider than the footprint and
+    slides towards the eye, so it shows past the near edges the way a pool of shade does under a lit part. None for a camera
+    under the floor or straight above it: there is no near edge for it to show past."""
+    if not (view[2] > 1e-6 and np.linalg.norm(view[:2]) > 1e-6):
+        return None
+    ex, ey = (hi - lo)[:2] / 2
+    grow = 0.12 * max(ex, ey, 1e-9)
+    towards_eye = view[:2] / np.linalg.norm(view[:2]) * 0.16 * max(ex, ey)
+    t = np.linspace(0.0, 2 * np.pi, 96, endpoint=False)
+    return np.stack([
+        center[0] + towards_eye[0] + (ex * 1.2 + grow) * np.cos(t),
+        center[1] + towards_eye[1] + (ey * 1.2 + grow) * np.sin(t),
+        np.full_like(t, lo[2]),
+    ], axis=1)
+
+
+def _camera(verts, view, width, height, pool=None):
+    """(project, scale): world points to pixels and depth towards the eye. The part gets its margin all round, and its shadow,
+    `pool`, only has to be whole: the picture moves for it first, and the part gets smaller only when that isn't enough."""
     view = view / np.linalg.norm(view)
     right = np.cross((0.0, 0.0, 1.0), view)
     if np.linalg.norm(right) < 1e-6:
@@ -282,6 +304,12 @@ def _camera(verts, view, width, height):
     span_y = max(fy.max() - fy.min(), 1e-9)
     scale = min(width * (1 - 2 * PAD) / span_x, height * (1 - 2 * PAD) / span_y)
     mid_x, mid_y = (fx.min() + fx.max()) / 2, (fy.min() + fy.max()) / 2
+    if pool is not None:
+        px, py = (pool - center) @ right, (pool - center) @ up
+        room_x, room_y = width * (1 - 2 * POOL_PAD), height * (1 - 2 * POOL_PAD)
+        scale = min(scale, room_x / np.ptp(np.append(px, (fx.min(), fx.max()))), room_y / np.ptp(np.append(py, (fy.min(), fy.max()))))
+        mid_x = min(max(mid_x, px.max() - room_x / 2 / scale), px.min() + room_x / 2 / scale)
+        mid_y = min(max(mid_y, py.max() - room_y / 2 / scale), py.min() + room_y / 2 / scale)
 
     def project(points):
         r = np.asarray(points, dtype=np.float64) - center
@@ -310,7 +338,8 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     if bounds is not None:  # a frame of a sequence, framed the same as the rest of it
         framed = bounds
     center = (framed.min(axis=0) + framed.max(axis=0)) / 2
-    project, scale = _camera(framed, view, w, h)
+    pool = None if shadow is None else _pool(lo, hi, center, view)
+    project, scale = _camera(framed, view, w, h, pool if bounds is None else None)
 
     pts, depth = project(verts)
     visible = (normals @ view) > 1e-6
@@ -338,24 +367,8 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     if ghost is not None:
         color = _ghost_over(color, ghost, project, view, depth_px, stroke_width, scale, ghost_edge)
 
-    # The shadow is an ellipse drawn ON the floor (the part's lowest z) around
-    # its footprint, then sent through the same camera, so it lies at the
-    # floor's angle under the part instead of hanging flat below its lowest pixel.
-    # It is a touch wider than the footprint and slides towards the eye, so it
-    # shows past the near edges the way a pool of shade does under a lit part.
-    # A camera under the floor or straight above it gets no shadow: there is
-    # no near edge for it to show past.
-    if shadow is not None and view[2] > 1e-6 and np.linalg.norm(view[:2]) > 1e-6:
-        ex, ey = (hi - lo)[:2] / 2
-        grow = 0.12 * max(ex, ey, 1e-9)
-        towards_eye = view[:2] / np.linalg.norm(view[:2]) * 0.16 * max(ex, ey)
-        t = np.linspace(0.0, 2 * np.pi, 96, endpoint=False)
-        ground = np.stack([
-            center[0] + towards_eye[0] + (ex * 1.2 + grow) * np.cos(t),
-            center[1] + towards_eye[1] + (ey * 1.2 + grow) * np.sin(t),
-            np.full_like(t, lo[2]),
-        ], axis=1)
-        gpts, _ = project(ground)
+    if pool is not None:
+        gpts, _ = project(pool)
         under = np.zeros_like(color)
         _fill_polygon(under, gpts[:, 0], gpts[:, 1], shadow)
         if ghost is None:

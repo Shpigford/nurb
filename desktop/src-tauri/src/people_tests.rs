@@ -73,8 +73,8 @@ async fn somebody_new_goes_from_an_address_to_a_name() {
         (409, json!({ "code": "name_taken", "error": "Taken.", "free": ["maya-okafor", "../x"] })),
         (200, json!({ "email": "maya@example.com", "name": "maya-okafor", "shown": "Maya Okafor" })),
     ]);
-    let (screen, step) = people.start(true).unwrap().unwrap();
-    assert_eq!(screen["title"], "Your first page needs a name on it");
+    let (screen, step) = people.start(Why::Publish(json!({ "title": "Hall bench", "picture": "data:" }))).unwrap().unwrap();
+    assert_eq!((&screen["title"], &screen["about"]["title"]), (&json!("First, create your profile"), &json!("Hall bench")));
     let (screen, step) = press(&people, step, "send", json!({ "email": " maya@example.com " })).await.unwrap();
     assert!(screen["before"].to_string().contains("It went to maya@example.com"));
     let (screen, step) = press(&people, step, "go", json!({ "code": "407122" })).await.unwrap();
@@ -82,16 +82,16 @@ async fn somebody_new_goes_from_an_address_to_a_name() {
     assert_eq!(screen["fields"][0]["value"], "407122");
     assert!(people.kept().unwrap().is_none());
     let (screen, step) = press(&people, step, "go", json!({ "code": "407112" })).await.unwrap();
-    assert_eq!(screen["buttons"][0]["act"], "back");
-    let words = |name: &str| json!({ "shown": "Maya Okafor", "name": name, "is_16": "yes" });
-    let (screen, step) = press(&people, step, "me", words("maya")).await.unwrap();
+    assert!(screen["after"].to_string().contains("you agree to the") && people.link(&step, "terms").unwrap().ends_with("/terms"));
+    let words = |name: &str| json!({ "shown": "Maya Okafor", "name": name });
+    let (screen, step) = press(&people, step, "create", words("maya")).await.unwrap();
     assert_eq!(screen["fields"][1]["seen"]["ideas"], json!(["maya-okafor"]), "only what can be a name");
-    assert_eq!((&screen["fields"][0]["value"], &screen["fields"][2]["value"]), (&json!("Maya Okafor"), &json!("yes")), "nothing typed is lost");
-    assert!(press(&people, step, "me", words("maya-okafor")).await.is_none(), "the modal closes");
+    assert_eq!((&screen["fields"][0]["value"], &screen["fields"][1]["value"]), (&json!("Maya Okafor"), &json!("maya")), "nothing typed is lost");
+    assert!(press(&people, step, "create", words("maya-okafor")).await.is_none(), "the modal closes");
     let told = people.told().await.unwrap().unwrap();
     assert_eq!((&told["address"], &told["shown"]), (&json!("nurb.app/@maya-okafor"), &json!("Maya Okafor")));
     assert!(!told.to_string().contains("s3ss10n"), "the page never gets the session");
-    assert!(people.start(true).unwrap().is_none());
+    assert!(people.start(Why::Create).unwrap().is_none());
     let heard = heard.lock().unwrap();
     assert!(heard[0].starts_with("POST /api/v1/sign-in/code ") && !heard[0].to_lowercase().contains("authorization"));
     assert!(heard[4].starts_with("PATCH /api/v1/me ") && heard[4].contains("Bearer s3ss10n") && heard[4].contains("\"agree\":true") && heard[4].contains("\"is_16\":true"));
@@ -99,32 +99,16 @@ async fn somebody_new_goes_from_an_address_to_a_name() {
 }
 
 #[tokio::test]
-async fn nobody_under_16_leaves_anything_behind() {
-    let (people, heard, dir) = site(vec![(200, json!({ "email": "kid@example.com", "name": null })), (200, json!({})), (401, json!({ "code": "signed_out" }))]);
-    signed_in(&people, None);
-    let (screen, _) = press(&people, Step::Name { back: true }, "me", json!({ "shown": "Kid", "name": "kiddo", "is_16": "no" })).await.unwrap();
-    assert_eq!(screen["title"], "A page of your own comes at 16");
-    assert!(people.kept().unwrap().is_none() && !dir.join("key.json").exists());
-    assert!(heard.lock().unwrap()[1].starts_with("DELETE /api/v1/me "));
-
-    // It got a name on another computer meanwhile, so it is somebody's page and stays.
-    let (people, heard, _dir) = site(vec![(200, json!({ "email": "a@example.com", "name": "maya" })), (200, json!({}))]);
-    signed_in(&people, None);
-    press(&people, Step::Name { back: false }, "me", json!({ "shown": "A", "name": "abc", "is_16": "no" })).await.unwrap();
-    assert!(heard.lock().unwrap().iter().all(|asked| !asked.starts_with("DELETE")));
-}
-
-#[tokio::test]
 async fn a_name_kept_for_its_owner_leads_to_a_letter_and_back() {
     let (people, _, dir) = site(vec![(422, json!({ "code": "name", "state": "held", "write_to": "hello@nurb.app" }))]);
     signed_in(&people, None);
-    let (screen, step) = press(&people, Step::Name { back: true }, "me", json!({ "shown": "Buzz", "name": "NASA", "is_16": "yes" })).await.unwrap();
+    let (screen, step) = press(&people, Step::Name, "create", json!({ "shown": "Buzz", "name": "NASA" })).await.unwrap();
     assert_eq!(screen["title"], "“nasa” is kept for its owner");
     assert_eq!(people.link(&step, "write").unwrap(), "mailto:hello@nurb.app?subject=The%20name%20nasa");
     assert!(people.link(&step, "https://example.com").is_none());
     let (screen, _) = press(&people, step, "pick", json!({})).await.unwrap();
     assert_eq!((&screen["fields"][0]["value"], &screen["fields"][1]["value"]), (&json!("Buzz"), &Value::Null));
-    let odd = Step::Held { back: true, shown: String::new(), name: "nasa".into(), write_to: "a@b.c?bcc=d@e.f".into() };
+    let odd = Step::Held { shown: String::new(), name: "nasa".into(), write_to: "a@b.c?bcc=d@e.f".into() };
     assert!(people.link(&odd, "write").is_none(), "nothing else hides in the address");
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -132,7 +116,7 @@ async fn a_name_kept_for_its_owner_leads_to_a_letter_and_back() {
 #[tokio::test]
 async fn a_window_that_was_closed_keeps_nobody_signed_in() {
     let (people, heard, _dir) = site(vec![(200, json!({ "session": "s3ss10n", "name": "maya" })), (200, json!({}))]);
-    let step = Step::Code { email: "maya@example.com".into() };
+    let step = Step::Code { why: Why::Create, email: "maya@example.com".into() };
     assert!(people.press(step, "go", &json!({ "code": "407112" }), || false).await.is_err());
     assert!(people.kept().unwrap().is_none());
     assert!(heard.lock().unwrap()[1].starts_with("POST /api/v1/sign-out "));
@@ -142,9 +126,10 @@ async fn a_window_that_was_closed_keeps_nobody_signed_in() {
 async fn offline_is_said_where_they_are_and_signing_out_still_works_here() {
     let (people, _, _dir) = site(vec![]);
     std::thread::sleep(Duration::from_millis(50)); // its listener is gone
-    let (screen, _) = press(&people, Step::Email, "send", json!({ "email": "maya@example.com" })).await.unwrap();
-    assert!(screen["problem"].as_str().unwrap().contains("can’t reach nurb.app"));
-    assert_eq!(screen["fields"][0]["value"], "maya@example.com");
+    let (screen, step) = press(&people, Step::Email(Why::Create), "send", json!({ "email": "maya@example.com" })).await.unwrap();
+    assert_eq!(screen["title"], "You’re offline");
+    let (_, step) = press(&people, step, "retry", json!({})).await.unwrap();
+    assert!(matches!(step, Step::Offline { step, act, words } if matches!(*step, Step::Email(_)) && act == "send" && words["email"] == "maya@example.com"), "what was typed goes along again");
     assert!(people.told().await.unwrap().is_none(), "no answer counts as not open");
     signed_in(&people, Some("maya"));
     assert!(people.sign_out(true).await.is_err());
@@ -164,8 +149,8 @@ async fn only_a_clear_yes_counts_as_open() {
     let (people, _, _dir) = site(vec![(200, json!({ "open": true }))]);
     assert_eq!(people.told().await.unwrap(), Some(json!({ "email": null, "offers": true })));
     let (people, _, _dir) = site(vec![(200, json!("<!doctype html>"))]);
-    let (screen, _) = press(&people, Step::Email, "send", json!({ "email": "maya@example.com" })).await.unwrap();
-    assert_eq!(screen["fields"][0]["name"], "email", "no code is on its way");
+    let (screen, _) = press(&people, Step::Email(Why::Create), "send", json!({ "email": "maya@example.com" })).await.unwrap();
+    assert_eq!(screen["title"], "You’re offline", "no code is on its way");
 }
 
 /// An app that is too old opens projects and takes them down, and doesn't offer Publish.
@@ -202,9 +187,9 @@ async fn a_code_that_is_not_sent_says_why() {
     for (status, code, says) in sentences {
         let no = || (status, json!({ "code": code, "error": says }));
         let (people, _, _dir) = site(vec![no(), no()]);
-        let (screen, step) = press(&people, Step::Email, "send", json!({ "email": "maya@example.com" })).await.unwrap();
-        assert!(matches!(step, Step::Email) && screen["problem"] == says && screen["fields"][0]["value"] == "maya@example.com", "{code}");
-        let (screen, _) = press(&people, Step::Code { email: "maya@example.com".into() }, "again", json!({})).await.unwrap();
+        let (screen, step) = press(&people, Step::Email(Why::Create), "send", json!({ "email": "maya@example.com" })).await.unwrap();
+        assert!(matches!(step, Step::Email(_)) && screen["problem"] == says && screen["fields"][0]["value"] == "maya@example.com", "{code}");
+        let (screen, _) = press(&people, Step::Code { why: Why::Create, email: "maya@example.com".into() }, "again", json!({})).await.unwrap();
         assert_eq!(screen["problem"], says);
     }
 }
@@ -229,5 +214,5 @@ async fn the_engine_reads_what_a_page_shows_and_never_reaches_the_account() {
     }
     let (people, _, _) = site(vec![(200, json!({ "email": "maya@example.com", "name": "maya", "about": "Benches.", "picture": null, "email_change": null }))]);
     signed_in(&people, Some("maya"));
-    assert_eq!(people.relay(&json!({ "method": "GET", "path": "/me" })).await, Some((200, json!({ "about": "Benches.", "picture": null }))));
+    assert_eq!(people.relay(&json!({ "method": "GET", "path": "/me" })).await, Some((200, json!({ "about": "Benches.", "picture": null, "picture_waiting": null, "words_waiting": null }))));
 }

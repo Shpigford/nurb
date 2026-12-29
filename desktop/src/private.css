@@ -38,13 +38,6 @@ input:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 
 .digits > .here { border-color: var(--color-accent) !important; box-shadow: 0 0 0 1px var(--color-accent); }
 .digits.wrong > span { border-color: var(--color-fail); }
 .digits input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
-fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 8px; }
-legend { margin-bottom: 7px; font-weight: 600; line-height: 20px; }
-fieldset label { position: relative; font-weight: 400; }
-fieldset input { position: absolute; inset: 0; height: 100%; opacity: 0; }
-fieldset span { display: grid; place-items: center; height: 36px; border: 1px solid var(--color-panel-edge); border-radius: 4px; }
-fieldset :checked + span { border-color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-ink); font-weight: 500; }
-fieldset :focus-visible + span { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .card { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 6px; background: var(--color-stage); }
 .card svg { flex: none; border-radius: 6px; background: var(--color-ground); }
 .card div { min-width: 0; }
@@ -62,7 +55,6 @@ fieldset :focus-visible + span { outline: 2px solid var(--color-accent); outline
 .account h1 { line-height: 26px; }
 .account .lines { gap: 9px; }
 .account label { font-weight: 600; line-height: 20px; }
-.account fieldset label { font-weight: 400; }
 .account .hint { font-size: 13px; line-height: 19px; color: var(--color-muted); }
 .account .wrong .hint { color: var(--color-fail); }
 .account .after { font-size: 13px; line-height: 19px; color: var(--color-muted); }

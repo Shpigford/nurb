@@ -25,12 +25,11 @@ interface Field {
   /** Names the board hears. One that is missing says nothing. */
   heard?: { names: string[]; says: string };
   wrong?: string | boolean | null;
-  kind?: "email" | "code" | "name" | "choice";
+  kind?: "email" | "code" | "name";
   /** Stands in front of what is typed. */
   prefix?: string;
   note?: string;
   most?: number;
-  choices?: [value: string, label: string][];
   seen?: Seen;
 }
 interface Screen {
@@ -137,15 +136,6 @@ function digits(field: Field, typed: () => void) {
   return all;
 }
 
-function choice(field: Field, typed: () => void) {
-  const all = el("fieldset", {}, el("legend", {}, field.label));
-  for (const [value, label] of field.choices ?? []) {
-    const input = el("input", { type: "radio", name: field.name, value, checked: field.value === value, onchange: typed });
-    all.append(el("label", {}, input, el("span", {}, label)));
-  }
-  return all;
-}
-
 /** Fills in the address from the name until somebody types one, and asks the site whether it is free. */
 function named(form: HTMLFormElement, field: Field, hint: HTMLElement, all: HTMLElement) {
   const [shown, input] = ["shown", field.name].map((name) => form.elements.namedItem(name) as HTMLInputElement);
@@ -200,7 +190,6 @@ const who = () => el("div", { className: "card" }, draw("svg", { width: 52, heig
 
 function asked(field: Field, typed: () => void) {
   if (field.kind === "code") return digits(field, typed);
-  if (field.kind === "choice") return choice(field, typed);
   const input = el("input", { type: field.secret ? "password" : field.kind === "email" ? "email" : "text", name: field.name, value: field.value ?? "", autocomplete: "off", spellcheck: false });
   if (field.most) input.maxLength = field.most;
   input.setAttribute("autocapitalize", "off");
@@ -280,7 +269,7 @@ function show(shows: Shows) {
   });
   put(shows, buttons);
   const wrong = shows.fields?.find((field) => field.wrong || field.seen?.wrong)?.name;
-  const first = inputs().find((field) => field.name === wrong) ?? inputs().find((field) => field.type !== "radio" && !field.value) ?? inputs().find((field) => field.type !== "radio") ?? buttons.at(-1)!;
+  const first = inputs().find((field) => field.name === wrong) ?? inputs().find((field) => !field.value) ?? inputs()[0] ?? buttons.at(-1)!;
   first.focus();
 }
 

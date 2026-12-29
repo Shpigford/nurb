@@ -60,7 +60,8 @@ import StarterLinkDialog, { type Ticked } from "./StarterLinkDialog";
 import Setup from "./Setup";
 import { usePublishing } from "./usePublishing";
 import Find from "./Find";
-import MyPage, { Face } from "./MyPage";
+import Profile, { Face } from "./Profile";
+import { opened, wasOpened } from "./profileWas";
 import { useMine } from "./useMine";
 import { projectBehind, whyNot, type OtherProject } from "./others";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
@@ -155,6 +156,7 @@ function App() {
   // Built with the first visit, and kept from then on.
   const [findShown, setFindShown] = useState(false);
   const [pageShown, setPageShown] = useState(false);
+  const [profileNew, setProfileNew] = useState(() => !wasOpened());
   const [lookAt, setLookAt] = useState<OtherProject | null>(null);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -215,8 +217,8 @@ function App() {
   }, [defaultAgent]);
 
   const { publish, person, stands, preview, isOpen } = usePublishing();
-  const { marks, face } = useMine(person, libraryKnown, stands);
-  // Whoever closes the site takes Find and My page with it.
+  const { marks, face, faceWaits, look: lookAtMine } = useMine(person, libraryKnown, stands);
+  // Whoever closes the site takes Find and Profile with it.
   useEffect(() => { if ((screen === "find" || screen === "page") && !person) setScreen("library"); }, [screen, person]);
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsLink | null>(null);
@@ -1280,6 +1282,8 @@ function App() {
   const goPage = () => {
     leaveOverlays();
     setPageShown(true);
+    opened();
+    setProfileNew(false);
     setScreen("page");
   };
   const goFind = (project?: OtherProject) => {
@@ -1400,7 +1404,7 @@ function App() {
           ...(person
             ? [
                 { id: "find", label: "Find", icon: "search" as const, onGo: () => goFind() },
-                { id: "page", label: "My page", icon: "user" as const, picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-5 rounded-[4px]" : "size-9"} /> : undefined, onGo: goPage },
+                { id: "page", label: "Profile", icon: "user" as const, fresh: profileNew, picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-5 rounded-[4px]" : "size-9"} /> : undefined, onGo: goPage },
               ]
             : []),
         ]}
@@ -1546,15 +1550,18 @@ function App() {
 
       {pageShown && person ? (
         <div data-screen="page" hidden={screen !== "page"}>
-          <MyPage
+          <Profile
             hidden={screen !== "page"}
             person={person}
             face={face}
+            faceWaits={faceWaits}
             stands={stands}
             parts={allParts}
             tabs={headerTabs}
             onHome={goHome}
             onNewPart={() => void newPart()}
+            onFind={() => goFind()}
+            onFace={lookAtMine}
             onOpen={(part) => openPart(part.project_id, part.name)}
             onPreview={(part) => {
               preview(part.id);

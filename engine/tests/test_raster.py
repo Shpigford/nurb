@@ -384,3 +384,10 @@ def test_triangles_drawn_together_paint_what_each_would_alone(kind):
     want, face = alone(pts, depth, faces, w, h)
     assert (fbuf == face).all() and (fbuf >= 0).any()
     np.testing.assert_allclose(zbuf, want, atol=1e-9)
+
+
+def test_the_whole_shadow_is_on_the_picture():
+    """A long, narrow part throws one far past its own ends, and a picture for a link is wide and low."""
+    glb = trimesh.Scene(trimesh.creation.box(extents=(20, 2000, 2))).export(file_type="glb")
+    alpha = raster.frame(glb, "iso", 1200, 630, ghost=False)[..., 3]
+    assert not (alpha[0].any() or alpha[-1].any() or alpha[:, 0].any() or alpha[:, -1].any())

@@ -246,7 +246,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
               ? "Nothing is public yet. nurb asks once more."
               : open.length ? openSaid(open)
               : update ? (since ? `Until then, everybody keeps seeing the one from ${since}.` : "Until then, everybody keeps seeing the old one.")
-              : `nurb asks once more.${by ? "" : " It’s your first time, so you also pick a name then."}`)}
+              : `nurb asks once more.${by ? "" : " You also create your profile then."}`)}
           </p>
         </footer>
       </section>

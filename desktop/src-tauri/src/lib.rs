@@ -342,7 +342,7 @@ fn test_hook(app: AppHandle) {
                     // Opens the first screen of signing in, as the button in Settings does.
                     let app = app.clone();
                     tauri::async_runtime::spawn(async move {
-                        let opened = people::people_sign_in(app.clone(), app.state()).await;
+                        let opened = people::people_sign_in(app.clone(), app.state(), Some(true)).await;
                         diagnostic!("[people] {opened:?}");
                     });
                     Ok(())
@@ -730,6 +730,8 @@ pub fn run() {
             private_window::wifi_window,
             people::people_state,
             people::people_sign_in,
+            people::people_say,
+            people::people_picture,
             people::people_sign_out,
             people::people_now,
             people::people_ask,
