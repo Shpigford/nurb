@@ -59,14 +59,15 @@ export function usePublishing(): {
       setPerson(next);
       latest.current();
     });
-    // No answer counts as closed, and somebody can have been offline when nurb started. So it asks again until it knows.
+    // No answer counts as closed, and somebody can have been offline when nurb started. So it asks again until it knows, now and then
+    // and when they come back to nurb: every nurb that is open does, also before there is a site.
     let answered = false;
     const ask = () => {
       if (!answered) readPerson().then((next) => { if (live && next) { answered = next.offers !== null; setPerson(next); } }, () => {});
     };
     ask();
     window.addEventListener("focus", ask);
-    const again = setInterval(ask, 60_000);
+    const again = setInterval(ask, 600_000);
     return () => {
       live = false;
       clearInterval(again);
