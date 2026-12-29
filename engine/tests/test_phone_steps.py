@@ -51,7 +51,7 @@ def test_somebody_at_the_bench_hears_that_the_code_is_on(part):
     places.coded(conn, project)
     assert places.of(conn, clock)["coded"] and project not in places.WAITING
     assert "coded" not in places.move(conn, clock, {"step": "next", "n": 6, "of": 9})[0]
-    assert places.on_it({"state": "running"}) and not places.on_it({"state": "running", "last": {}}) and not places.on_it({"state": "running", "connects": True, "online": "no"})
+    assert places.on_it({"state": "running"}) and not places.on_it({"state": "running", "last": {"why": "gone"}}) and not places.on_it({"state": "running", "connects": True, "online": "no"})
 
 
 def test_the_same_steps_have_the_same_name_and_the_computer_its_own():
