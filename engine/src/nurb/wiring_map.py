@@ -76,6 +76,10 @@ class Place:
         kind = self.face.ends[pin]
         return ("screw" if self.screwed else "hole") if kind == "edge" else kind
 
+    def sunk(self, pin):
+        """Whether this is a hole in a row of black sockets, like an Uno has, where other boards have a pin."""
+        return self.kind(pin) == "post" and self.device["pins"].get(self.face.stands_for.get(pin, pin), {}).get("end") == "socket"
+
     def leaves(self, pin):
         return self.away(*self.face.outs[pin])
 

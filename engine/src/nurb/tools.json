@@ -490,6 +490,7 @@
          "plug_to_plug",
          "jumper_wires",
          "light_strip",
+         "resistor",
          "led",
          "button",
          "speaker",
