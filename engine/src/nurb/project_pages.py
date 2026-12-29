@@ -7,7 +7,7 @@ A finished file is opened again, and every name and number has to be on it, or t
 import math
 import re
 
-from . import cnc, cutlist, cutter, instructions, laser, letterhead, ordered, own_board, raster, sheets, step_tools, wiring_steps, wiring_words
+from . import cnc, cutlist, cutter, instructions, laser, letterhead, message_offer, ordered, own_board, raster, sheets, step_tools, wiring_steps, wiring_words
 from .cutlist import MARGIN, RULE, SOFT
 from .part_face import wire_colors
 from .wiring_picture import whole
@@ -166,8 +166,11 @@ def _tools(design, steps, named):
         add(tool, "For the screws that hold the wires" if tool == step_tools.FLAT else "For the screws" if re.search("screwdriver|hex key", tool) else "")
     if design.boards:
         add("Computer with a USB port", "Once, to put the code on, with a USB cable for the board that carries data and doesn’t only charge")
+    if sentences := message_offer.sentences(record := design.stats.get("_circuit") or {}):
+        beeps = any(message_offer.SOUNDS.search(device["name"]) for device in record["devices"].values())
+        add("Phone with the nurb app, and Wi-Fi", f"It messages your phone: “{sentences[0]}”{' Without a phone, it only beeps.' if beeps else ''}")
     # Together what is picked up together, and otherwise in the order it is used.
-    rank = lambda one: next((n for n, words in enumerate((r"^(3D|CNC|Laser|Cutting|Computer|Saw)", r"^Tape", r"^Drill$", r"drill bit", r"^Countersink")) if re.search(words, one[0])), 9)  # noqa: E731
+    rank = lambda one: next((n for n, words in enumerate((r"^(3D|CNC|Laser|Cutting|Computer|Phone|Saw)", r"^Tape", r"^Drill$", r"drill bit", r"^Countersink")) if re.search(words, one[0])), 9)  # noqa: E731
     return sorted(out.values(), key=rank)
 
 
