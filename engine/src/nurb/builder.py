@@ -5,6 +5,7 @@ import contextlib
 import copy
 import functools
 import importlib.util
+import locale
 import pathlib
 import sys
 import time
@@ -1389,7 +1390,13 @@ def write_3mf(shape, target, colors=None, pauses=None):
         for path, content in prusa_pause_files(pauses):
             attachment = model.AddAttachment(path, "https://nurb.app/3mf/print-settings")
             attachment.ReadFromBuffer(list(content.encode()))
-    mesher.write(str(target))
+    # lib3mf sets the whole process to the language "C" as it writes, and leaves it there. Every file that is read or
+    # written later without naming an encoding would then be ASCII.
+    language = locale.setlocale(locale.LC_ALL)
+    try:
+        mesher.write(str(target))
+    finally:
+        locale.setlocale(locale.LC_ALL, language)
 
 
 def _welded(shape):
