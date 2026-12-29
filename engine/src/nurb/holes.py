@@ -651,9 +651,10 @@ def place_findings(shape, placed):
             across = spec.get("od") or FASTENERS[spec["size"]]["nut_flats" if spec["kind"] == "nut" else "clearance"]
         else:
             continue
-        deep = (1.0, 2.0, 3.0)
-        ring = [(math.cos(a) * (across / 2 + 1.5), math.sin(a) * (across / 2 + 1.5)) for a in (k * math.pi / 4 for k in range(8))]
-        if all(filled(at, 0, 0, z) for z in deep) or not any(filled(at, x, y, z) for z in deep for x, y in ring):
+        # Close around the shaft, all the way down: a screw through a circuit board only reaches its post further on.
+        reach = max(3, int(spec.get("length") or spec.get("depth") or 0))
+        ring = [(math.cos(a) * (across / 2 + 0.7), math.sin(a) * (across / 2 + 0.7)) for a in (k * math.pi / 4 for k in range(8))]
+        if all(filled(at, 0, 0, z) for z in (1, 2, 3)) or not any(filled(at, x, y, z) for z in range(1, reach + 1) for x, y in ring):
             lost.append((spec, at))
     if not lost:
         return []
