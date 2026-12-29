@@ -71,7 +71,7 @@ def begun(place):
 def move(conn, part_id, says, ago=0):
     """(the place now, whether it moved). Somebody who went there before the last move is told where that was instead."""
     then, was = _now() - max(0, ago), conn.execute("SELECT * FROM places WHERE part_id = ?", (part_id,)).fetchone()
-    if was and (then < was["moved"] or json.loads(was["says"]) == says):
+    if was and (ago > 0 and then < was["moved"] or json.loads(was["says"]) == says):
         return _told(was), False
     if was is None and says.get("end") == "first":
         return None, False  # looking at the first page begins nothing

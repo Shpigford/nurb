@@ -207,9 +207,9 @@ def test_a_wired_thing_goes_together_without_nurb(shop):
 
 
 def test_a_step_says_once_where_a_pin_is():
-    assert project_plan._once("Hold it up. Push it onto the pin next to GP4.", "GP4, between GP3 and GP5") == "Hold it up. Push it onto the GP4 pin, between GP3 and GP5."
-    assert project_plan._once("Loosen the screw.", "GND, at the left end") == "Loosen the screw. GND, at the left end."
-    assert project_plan._once("Loosen the screw.", "GND") == "Loosen the screw."
+    assert project_plan.once("Hold it up. Push it onto the pin next to GP4.", "GP4, between GP3 and GP5") == "Hold it up. Push it onto the GP4 pin, between GP3 and GP5."
+    assert project_plan.once("Loosen the screw.", "GND, at the left end") == "Loosen the screw. GND, at the left end."
+    assert project_plan.once("Loosen the screw.", "GND") == "Loosen the screw."
 
 
 def test_a_page_without_one_of_its_lines_is_no_page():
