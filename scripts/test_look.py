@@ -26,6 +26,11 @@ class LookTests(unittest.TestCase):
         self.assertTrue(look.HERE.is_relative_to(look.ROOT))
         self.assertNotEqual(look.HERE, pathlib.Path(os.path.expanduser("~/.config/nurb")))
 
+    def test_a_click_can_be_said_many_times(self):
+        self.assertEqual(look.times("click", "Next x3"), ["Next"] * 3)
+        self.assertEqual(look.times("click", "4 x 8 ft"), ["4 x 8 ft"])
+        self.assertEqual(look.times("eval", "a x2"), ["a x2"])
+
 
 if __name__ == "__main__":
     unittest.main()

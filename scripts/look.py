@@ -3,10 +3,12 @@
     npm run look                                       the designs there are
     npm run look -- plant --click Assemble             after a click on what says that, or a CSS selector
     npm run look -- notch/bracket --eval "js" --size 900x700 --theme dark
+    npm run look -- plant --board running --click Assemble    with a pretend board plugged in: empty, running or error
+    npm run look -- --site maya --click Profile               the desktop app's page, signed in at a pretend nurb.app, or --site out
     npm run look -- stop
 
 The page comes from vite and @nurb/ui from its source, so a change is there at once. A changed engine starts again and builds the
-design anew. The library is a scratch one, no board, slicer or account is ever looked for, and all of it ends when nobody has
+design anew. The library is a scratch one, no real board, slicer or account is ever looked for, and all of it ends when nobody has
 looked for 20 minutes."""
 
 import argparse
@@ -28,23 +30,25 @@ STATE, ENGINE = HERE / "state.json", ROOT / "engine/src/nurb"
 SESSION = "look-" + re.sub(r"\W+", "-", str(ROOT))[-40:]
 IDLE = 20 * 60
 
-# The serve as it always is, but blind for boards: this computer may have a real one on its desk.
-SERVE = """
-import runpy, sys
-from nurb import board_finding, board_wire
-for name in ("ports", "mounts", "boards", "numberless"):
-    setattr(board_finding, name, lambda *a, **k: [])
-board_finding.mount_loaders = lambda *a, **k: None
-def shut(*a, **k):
-    raise OSError("npm run look opens no port")
-board_wire.Wire.__init__ = board_wire.knock = shut
-sys.argv = ["nurb.serve", "--port", sys.argv[1]]
-runpy.run_module("nurb.serve", run_name="__main__")
-"""
+# What a pretend board says of itself, by its design's program. --says is for any other.
+SAYS = {
+    "plant": "nurb soil=1.42 state=happy air=2.90 wet=1.20 thirsty=2.00 each=2.0 wait=10 most=6 drinks=1 drank=2.0 pump=off",
+    "pico_plant": "nurb soil=30100 state=happy air=52000 wet=21000 thirsty=39000 each=2.0 wait=10 most=6 drinks=1 drank=2.0 pump=off",
+}
 
+# Counts what the page still waits for, but not what it asks again and again of a board, and starts each look afresh: no open tab and no step from the one before.
+WAITS = "{ if (location.hostname === '127.0.0.1') localStorage.clear(); const ask = window.fetch; window.waits = 0; window.fetch = (...a) => { if (/\\/board(\\?|$)|messages/.test(a[0]?.url ?? a[0])) return ask(...a); window.waits++; return ask(...a).finally(() => window.waits--) } }"
 
-# Counts what the page still waits for.
-WAITS = "{ const ask = window.fetch; window.waits = 0; window.fetch = (...a) => { window.waits++; return ask(...a).finally(() => window.waits--) } }"
+# Clicks what says that, and gives it 20 seconds to be there and to be on: a step can wait for the board.
+CLICK = r"""(async () => { const said = %s, until = performance.now() + 20000;
+    const name = e => (e.getAttribute("aria-label") || e.innerText || "").trim();
+    for (;;) {
+        const all = [...document.querySelectorAll("button, a, [role=button], [role=tab], [role=radio], [role=menuitem], label, summary")].filter(e => e.offsetParent);
+        const it = all.find(e => name(e) === said) || all.find(e => e.innerText.trim() === said) || all.find(e => e.innerText.split("\n").some(line => line.trim() === said)) || all.find(e => name(e).startsWith(said));
+        if (it && !it.disabled) return void it.click();
+        if (performance.now() > until) throw new Error(it ? said + " can't be clicked here: " + document.body.innerText.slice(-250) : "nothing to click says that. There is: " + [...new Set(all.map(e => name(e).split(/\s*\n\s*/).at(-1)))].filter(Boolean).join(" | "));
+        await new Promise(done => setTimeout(done, 200));
+    } })()"""
 
 
 def designs():
@@ -95,7 +99,7 @@ def browser(*args, fails=True):
 
 def stop():
     state = load()
-    for name in ("watch", "vite", "serve"):
+    for name in ("watch", "vite", "app", "site", "serve"):
         if state.get(name) != os.getpid():
             end(state.pop(name, None))
     browser("close", fails=False)
@@ -108,8 +112,8 @@ def free():
         return s.getsockname()[1]
 
 
-def ask(state, path, body=None):
-    request = urllib.request.Request(f"http://127.0.0.1:{state['port']}{path}", None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
+def ask(state, path, body=None, port="port"):
+    request = urllib.request.Request(f"http://127.0.0.1:{state[port]}{path}", None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=600) as answer:
             return json.loads(answer.read() or "null")
@@ -117,13 +121,14 @@ def ask(state, path, body=None):
         sys.exit(f"{path}: {wrong.read().decode()[:500]}")
 
 
-def answers(url, seconds=90):
-    for _ in range(seconds * 5):
+def answers(url, pid, name):
+    until = time.monotonic() + 90
+    while time.monotonic() < until and ours(pid):
         try:
             return urllib.request.urlopen(url, timeout=5).status
         except OSError:
             time.sleep(0.2)
-    sys.exit(f"{url} doesn't answer. See {HERE}/*.log")
+    sys.exit(f"The {name} doesn't answer:\n{(HERE / f'{name}.log').read_text()[-1500:]}")
 
 
 def start(name, command, cwd, env):
@@ -136,11 +141,11 @@ def up():
     home = HERE / "home"
     (home / "no-slicers").mkdir(parents=True, exist_ok=True)
     (HERE / "waits.js").write_text(WAITS)
-    engine = newest(ENGINE)
+    engine = newest(ENGINE) + (ROOT / "scripts/look_engine.py").stat().st_mtime
     if not ours(state.get("serve")) or state.get("engine") != engine:
         end(state.get("serve"))
-        state |= {"port": state.get("port") if ours(state.get("vite")) else free(), "engine": engine}
-        state["serve"] = start("serve", [ROOT / "engine/.venv/bin/python", "-c", SERVE, str(state["port"])], home, {
+        state |= {"port": state.get("port") if ours(state.get("vite")) else free(), "look": state.get("look") if ours(state.get("app")) else free(), "engine": engine, "signed": None}
+        state["serve"] = start("serve", [ROOT / "engine/.venv/bin/python", ROOT / "scripts/look_engine.py", str(state["port"]), str(state["look"])], home, {
             "HOME": str(home), "NURB_HOME": str(home / "nurb"), "XDG_CONFIG_HOME": str(home / "config"), "NURB_SLICER_APPLICATIONS": str(home / "no-slicers"), "PYTHONPATH": str(ENGINE.parent)})
     if not ours(state.get("vite")):
         state["page"] = free()
@@ -148,9 +153,58 @@ def up():
     if not ours(state.get("watch")):
         state["watch"] = start("watch", [ROOT / "engine/.venv/bin/python", __file__, "watch"], ROOT, {})
     save(state)
-    answers(f"http://127.0.0.1:{state['port']}/health")
-    answers(f"http://127.0.0.1:{state['page']}/")
+    answers(f"http://127.0.0.1:{state['port']}/health", state["serve"], "serve")
+    answers(f"http://127.0.0.1:{state['page']}/", state["vite"], "vite")
     return state
+
+
+def app(state, who):
+    """The page of the desktop app, and the pretend nurb.app it is signed in at."""
+    if not ours(state.get("site")):
+        state |= {"site_port": free(), "signed": None}
+        state["site"] = start("site", [ROOT / "engine/.venv/bin/python", ROOT / "engine/tests/people_server.py", str(state["site_port"]), "full", "mine"], HERE, {"PYTHONPATH": str(ENGINE.parent)})
+    if not ours(state.get("app")):
+        state["app_port"] = free()
+        state["app"] = start("app", ["node", ROOT / "node_modules/vite/bin/vite.js", "--config", ROOT / "scripts/look_app.config.mts", "--host", "127.0.0.1", "--port", str(state["app_port"]), "--strictPort"], ROOT / "desktop", {"NURB_PORT": str(state["port"]), "NURB_LOOK_PORT": str(state["look"])})
+    save(state)
+    answers(f"http://127.0.0.1:{state['site_port']}/api/v1/hello", state["site"], "site")
+    answers(f"http://127.0.0.1:{state['app_port']}/", state["app"], "app")
+    if state.get("signed") != who:
+        ask(state, "/look/site", {"site": f"http://127.0.0.1:{state['site_port']}", "email": "maya@example.com" if who == "maya" else None}, "look")
+        state["signed"] = who
+        save(state)
+
+
+def plug(state, name, project_id, wanted, says):
+    """The pretend board in that state, brought there the way the page does it."""
+    if (HERE / "board").exists() or wanted:
+        ask(state, "/look/board", {}, "look")
+        (HERE / "board").unlink(missing_ok=True)
+    if not wanted:
+        return
+    (HERE / "board").touch()
+    at = f"/api/projects/{project_id}/board"
+    ask(state, "/look/board", {"project": project_id, "says": says or SAYS.get(name, "nurb state=ready")}, "look")
+
+    def until(*states):
+        for _ in range(150):
+            if (now := ask(state, at)["board"])["state"] in states:
+                return now
+            time.sleep(0.2)
+        sys.exit(f"The pretend board is {now['state']!r} and not {' or '.join(states)}: {now['says']}")
+
+    now = until("ready")
+    if wanted == "empty":
+        return
+    if now.get("ask") == "code":
+        ask(state, f"{at}/yes", {"hash": now["hash"]})
+    done = ask(state, f"{at}/load", {})
+    if done.get("stopped"):
+        sys.exit(f"The code didn't go onto the pretend board: {done}")
+    until("running")
+    if wanted == "error":
+        ask(state, "/look/board", {"stop": True}, "look")
+        until("stopped")
 
 
 def project(state, name):
@@ -197,7 +251,7 @@ def settled(seconds=60):
     # In pieces, because one call to the browser may take 30 seconds at most.
     while time.monotonic() < until:
         still = browser("eval", """new Promise(done => { let still = 0, last = "", tries = 0; const look = () => {
-            const moving = document.getAnimations().filter(a => a.playState === "running").length, now = performance.getEntriesByType("resource").length + "/" + document.body.innerHTML.length;
+            const moving = document.getAnimations().filter(a => a.playState === "running").length, now = performance.getEntriesByType("resource").filter(e => !/\\/board(\\?|$)|messages/.test(e.name)).length + "/" + document.body.innerHTML.length;
             still = now === last && !moving && !window.waits ? still + 1 : 0; last = now; still > 4 || ++tries > 60 ? done(still > 4) : setTimeout(look, 100) }; look() })""")
         if still == "true":
             return
@@ -209,27 +263,45 @@ def listed():
     return f"Designs: {', '.join(folders)}.\nStarters: {', '.join(starters)}.\nOr a folder with parts/ in it."
 
 
+def times(kind, what):
+    """"Next x6" is six clicks."""
+    many = kind == "click" and re.fullmatch(r"(.+) x(\d+)", what)
+    return [many[1]] * int(many[2]) if many else [what]
+
+
 def look(asked):
-    name, _, part = (asked.design, "", "") if pathlib.Path(asked.design, "parts").is_dir() else asked.design.partition("/")
     state = up()
-    project_id = project(state, name)
-    part = built(state, name, project_id, part)
+    heard = (HERE / "serve.log").stat().st_size
     width, height = asked.size.split("x")
     themes = [asked.theme] if asked.theme else ["light", "dark"]
+    page, project_id, part = f"http://127.0.0.1:{state['page']}/", None, None
+    if asked.design:
+        name, _, part = (asked.design, "", "") if pathlib.Path(asked.design, "parts").is_dir() else asked.design.partition("/")
+        project_id = project(state, name)
+        part = built(state, name, project_id, part)
+        plug(state, name, project_id, asked.board, asked.says)
+        page += f"?project={project_id}&part={part}"
+    if asked.site:
+        app(state, asked.site)
+        page = f"http://127.0.0.1:{state['app_port']}/"
     browser("set", "viewport", width, height, 2)
     browser("set", "media", themes[0])
     browser("errors", "--clear"), browser("console", "--clear")
-    browser("open", f"http://127.0.0.1:{state['page']}/?project={project_id}&part={part}")
+    browser("open", page)
     settled()
-    for kind, what in asked.do or []:
+    if asked.site and part:
+        browser("eval", f"window.__look('test-part', {json.dumps(part)})")
+    settled()
+    for kind, what in [(kind, one) for kind, what in asked.do or [] for one in times(kind, what)]:
         if kind == "eval":
             print(browser("eval", what))
+        elif kind == "cable":
+            ask(state, "/look/board", {"cable": what == "in"}, "look")
+            time.sleep(3)  # the page asks for the board every two seconds or so
         elif re.match(r"[.#\[]", what):
             browser("click", what)
         else:
-            browser("eval", f"""(() => {{ const said = {json.dumps(what)}, all = [...document.querySelectorAll("button, a, [role=button], [role=tab], [role=radio], [role=menuitem], label, summary")].filter(e => e.offsetParent),
-                name = e => (e.getAttribute("aria-label") || e.innerText || "").trim(), it = all.find(e => name(e) === said) || all.find(e => e.innerText.trim() === said) || all.find(e => name(e).startsWith(said));
-                if (!it) throw new Error("nothing to click says that. There is: " + [...new Set(all.map(name))].filter(Boolean).join(" | ")); it.click() }})()""")
+            browser("eval", CLICK % json.dumps(what))
         settled()
     shots = []
     for theme in themes:
@@ -248,9 +320,13 @@ def look(asked):
     out = pathlib.Path(asked.out) if asked.out else HERE / "look.png"
     both.save(out)
     print(out.resolve())
-    print("Page:", f"http://127.0.0.1:{state['page']}/?project={project_id}&part={part}", f"(agent-browser --session {SESSION})")
+    print("Page:", page, f"(agent-browser --session {SESSION})")
+    with open(HERE / "serve.log") as log:
+        log.seek(heard)
+        for line in dict.fromkeys(line.strip() for line in log if line.startswith("the page asked")):
+            print(line)
     for kind in ("errors", "console"):
-        said = [line for line in browser(kind, fails=False).splitlines() if line.strip() and not re.search(r"\[vite\]|React DevTools|^No |✓", line)]
+        said = [line for line in browser(kind, fails=False).splitlines() if line.strip(" ✗") and not re.search(r"%cnurb|PLA in|print this in PLA|\[vite\]|React DevTools|^No |✓", line)]
         if said:
             print(f"{kind}:", *said[:20], sep="\n  ")
 
@@ -267,18 +343,24 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("design", nargs="?", help="a design, design/part, or a folder with parts/ in it")
     keep = lambda kind: type(kind, (argparse.Action,), {"__call__": lambda self, p, to, value, option=None: setattr(to, "do", [*(to.do or []), (kind, value)])})  # noqa: E731
-    parser.add_argument("--click", dest="do", action=keep("click"), metavar="WORDS", help="what a button says, or a CSS selector; again for the next click")
+    parser.add_argument("--click", dest="do", action=keep("click"), metavar="WORDS", help="what a button says, or a CSS selector; again for the next click, or 'Next x6' for six")
     parser.add_argument("--eval", dest="do", action=keep("eval"), metavar="JS")
+    parser.add_argument("--board", choices=["empty", "running", "error"], help="a pretend board on the desk: with nothing of nurb's on it, running the design's code, or stopped by an error")
+    parser.add_argument("--cable", dest="do", action=keep("cable"), choices=["out", "in"], help="pull its cable or push it in again, in its turn between the clicks")
+    parser.add_argument("--says", metavar="LINE", help='what it says while it runs, like "nurb soil=2.20 state=thirsty"')
+    parser.add_argument("--site", choices=["maya", "out"], help="the desktop app's page at a pretend nurb.app, signed in as Maya or signed out. nurb's modal has no window there")
     parser.add_argument("--size", default="1440x900")
     parser.add_argument("--phone", dest="size", action="store_const", const="390x844")
     parser.add_argument("--theme", choices=["light", "dark"], help="only this one, at twice the size")
     parser.add_argument("--out", metavar="PNG")
     asked = parser.parse_args()
+    if (asked.board and asked.design in (None, "stop")) or (not asked.board and any(kind == "cable" for kind, _ in asked.do or [])):
+        parser.error("a pretend board needs --board and a design with a program, like plant")
     if asked.design == "stop":
         stop()
     elif asked.design == "watch":
         watch()
-    elif asked.design:
+    elif asked.design or asked.site:
         look(asked)
     else:
         print(listed())
