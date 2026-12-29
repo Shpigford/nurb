@@ -4,7 +4,7 @@ import pytest
 from test_circuit import HERE, table
 from test_electronics import build, project
 
-from nurb import circuit, footprints, inside, known_parts, needed, owned, part_face
+from nurb import circuit, footprints, inside, known_parts, needed, owned, part_face, wiring_words
 from nurb.known_parts import known
 from nurb.electronics import back, component, ground, io, need, pad, supply
 from nurb.wiring_steps import Table
@@ -391,3 +391,12 @@ def test_an_uno_with_a_breadboard_has_holes_at_both_ends():
     steps = [f"{s['text']} {s.get('more', '')}" for s in Table(record).before({}) if s.get("wire")]
     assert steps[0].startswith("Long leg of the LED: into the hole marked ") and "metal pin, as far" not in " ".join(steps)
     assert sum("a pin at both ends. Push one pin into" in one for one in steps) == 2
+
+
+def test_a_kit_sensor_with_pins_takes_jumper_wires_and_places_are_counted_across_the_gap():
+    sonar = component("HC-SR04", {"Vcc": need(5.0, takes=15, end="pin"), "Gnd": back(end="pin")}, [("x", "y")],
+                      face={"name": "HC-SR04", "size": [45, 20], "color": "blue", "pieces": [{"piece": "pins", "names": ["Vcc", "Gnd"], "from": [20, 18], "to": [22.54, 18], "header": True}]})
+    record = table({"uno": known("uno"), "sonar": sonar}, ["sonar.Vcc > uno.5V", "sonar.Gnd > uno.GND"])
+    assert not circuit.told(record)["to_do"] and "Solder" not in " ".join(step["text"] for step in Table(record).before({}))
+    place = Table(record).map
+    assert wiring_words._among(place, ("uno", "D6")) == ", between 7 and 5" and wiring_words._among(place, ("uno", "D7")) == ", the first after the gap"

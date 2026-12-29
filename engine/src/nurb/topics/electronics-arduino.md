@@ -76,11 +76,13 @@ void loop() {
 - A watchdog, `wdt_enable(WDTO_8S)` from `avr/wdt.h`, only on an Uno. Many Nanos never come out of its restart.
 - A name that two things could have, like `HIGH` or `B1`, is Arduino's own. Give yours lowercase names.
 
-**An LED from the kit** has two bare legs, and its resistor goes on the long one:
+**A part from the kit with metal pins on it,** like the distance sensor HC-SR04, has `end="pin"`, never `end="bare"`: it has no wires, and a jumper wire with a socket at one end goes straight onto it, without solder.
+
+**An LED from the kit** has two bare legs, and its resistor goes on the long one. With several, each gets the name of its color, or the steps say "the LED" for all of them:
 
 ```python
 LED = component("Red LED, 5 mm, with a 330 ohm resistor", pins={"long leg": need(5.0, low=4.5, high=5.5, takes=10, end="bare"), "short leg": back(end="bare")}, sources=[("5 V less 2 V over 330 ohms is 9 mA", "Ohm's law")],
-    face={"name": "LED", "size": [8, 8], "color": "red", "corner": 4, "thick": 8, "pieces": [{"piece": "lead", "names": ["long leg", "short leg"], "at": [0, 4], "side": "left", "around": "none"}]})
+    face={"name": "Red LED", "size": [8, 8], "color": "red", "corner": 4, "thick": 8, "pieces": [{"piece": "lead", "names": ["long leg", "short leg"], "at": [0, 4], "side": "left", "around": "none"}]})
 wire((lamp, "long leg"), (uno, "D7"), "red", signal="lamp", how="Solder the resistor with the stripes orange, orange, brown, gold to the long leg first")
 wire((lamp, "short leg"), (uno, "GND"), "black")
 ```

@@ -738,6 +738,11 @@ def _jumper(record, join):
     return None if None in ends else _wire_for(*ends)
 
 
+def _has_pins(record, join):
+    """Whether an end already is a metal pin, like on a sensor from a kit. A jumper wire goes onto that, and nobody solders to it."""
+    return any(record["devices"][d]["pins"][p].get("end") == "pin" for d, p in join["pairs"][0])
+
+
 def _drives(w, join):
     """Whether a wire turns something on, like the one to a pump's driver. The other signals bring in what a sensor reads."""
     ends = [tuple(end) for pair in join["pairs"] for end in pair]
@@ -1022,7 +1027,7 @@ def told(record, code=None, looked=None, solders=True):
         "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **({"hangs": hangs} if moving.OPEN and (hangs := moving.hangs(wired, d)) else {}), **record.get("words", {}).get(d, {}), **(net(record, d) if d in record.get("talks", {}) or sketches.on(record["devices"][d].get("runs")) else {}), **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
         **({"rooms": record["rooms"]} if record.get("rooms") else {}),
         **({"ports": record["ports"]} if record.get("ports") else {}),
-        "to_do": [*unfinished(record), *([SOLDER_IT] if solders and any(_jumper(record, join) and not soldered(record, join) for join in record["joins"]) else [])],
+        "to_do": [*unfinished(record), *([SOLDER_IT] if solders and any(_jumper(record, join) and not soldered(record, join) and not _has_pins(record, join) for join in record["joins"]) else [])],
         **({"check_first": first} if first else {}),
         "budget": result["budget"],
         "findings": sorted(findings, key=lambda row: ORDER[row["severity"]]),

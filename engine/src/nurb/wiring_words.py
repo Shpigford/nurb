@@ -403,7 +403,7 @@ def pins_on(map_, numbers, others=()):
     many = len(wires)
     if others:
         text = f"Join the {colors[0]} wires of {names} to one jumper wire."
-        take = "Take a jumper wire with a pin at both ends and cut one pin off. The other one goes into the board for all of them, because it has a single hole for that."
+        take = "Take a jumper wire with a pin at both ends and cut one pin off. The other one goes into the board for all of them, because more wires belong there than it has holes."
     else:
         text = f"Solder a metal pin to {f'the {colors[0]} wire' if many == 1 else f'the {_listed(colors)} wires'} of {names}."
         take = f"Take {number(many) if many > 1 else 'a'} jumper wire{'s' if many > 1 else ''} with a pin at both ends and cut one pin off{' each' if many > 1 else ''}. The other one goes into the board."
@@ -513,14 +513,15 @@ def _among(map_, end):
     if n % 2 and i == n // 2 and n < 6:
         return ", in the middle"
     near, side = (i, first) if i < n - 1 - i else (n - 1 - i, last)
+    # An Uno has two strips on one line, and what ends one of them isn't at the end for whoever looks.
+    here, along = place.pin(end[1]), 0 if across else 1
+    others = [place.pin(p) for p, strip in place.face.rows.items() if strip != place.face.rows[end[1]]]
+    goes_on = near < 3 and any(abs(at[1 - along] - here[1 - along]) < 1 and (at[along] < here[along]) == (i < n - 1 - i) for at in others)
+    if goes_on and near == 0:
+        return ", the first after the gap" if i == 0 else ", the last before the gap"
     if near == 0:
-        # An Uno has two strips on one line, and what ends one of them isn't at the end for whoever looks.
-        here, along = place.pin(end[1]), 0 if across else 1
-        others = [place.pin(p) for p, strip in place.face.rows.items() if strip != place.face.rows[end[1]]]
-        if any(abs(at[1 - along] - here[1 - along]) < 1 and (at[along] < here[along]) == (i == 0) for at in others):
-            return ", the first after the gap" if i == 0 else ", the last before the gap"
         return f", at the {side} end" if across else f", at the {side}"
-    if near < 3:
+    if near < 3 and not goes_on:
         return f", {ORDER[near]} from the {side}"
     beside = [printed(map_, (end[0], p)) if p else says for _, p, says in (row[i - 1], row[i + 1])]
     return f", between {beside[0]} and {beside[1]}" if all(beside) else f", number {near + 1} from the {side}"
