@@ -148,3 +148,17 @@ def test_a_wall_screw_has_a_length_and_its_plug_only_where_there_is_no_wood():
     assert row(into="wood", length=20) == [("#8 × 3/4 in (4 × 20 mm) wall screw", 2)]
     with pytest.raises(ValueError, match="16mm or longer"):
         row(into="wood", length=10)
+
+
+    assert [r["name"] for r in bill(builder.placed_hardware(shape))] == ["#8 (4 mm) wall screw"]
+
+
+def test_a_screw_left_behind_by_its_moved_hole_is_said():
+    """The hole is where it belongs, and the screw in the pictures and the steps isn't."""
+    spots = [Pos(x, 20, 8) * Rot(180, 0, 0) for x in (-25, 25)]
+    moved = recorded(lambda: plate() - [at * wall_screw_hole((0, 0, 0)) for at in spots])
+    (found,) = run(moved, only=["hole_moved"])
+    assert found.message.startswith("2 recorded fasteners sit") and "wall_screw_hole(Pos(x, y, z)" in found.message
+    assert run(recorded(lambda: plate() - [wall_screw_hole(at) for at in spots]), only=["hole_moved"]) == []
+    off = recorded(lambda: plate() - Pos(0, 20, 0) * wall_screw_hole(Pos(90, 0, 8) * Rot(180, 0, 0)))
+    assert [f.rule for f in run(off, only=["hole_moved"])] == ["hole_moved"]
