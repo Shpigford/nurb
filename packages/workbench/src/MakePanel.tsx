@@ -26,8 +26,9 @@ export interface Stock {
   said?: string
   measured?: string | null
   differs?: boolean
-  sheet: string
-  sheet_guess: boolean
+  /** None for a tool that cuts from any board. */
+  sheet?: string
+  sheet_guess?: boolean
   kerf?: string
   kerf_guess?: boolean
 }
@@ -54,9 +55,11 @@ export interface Tool {
   /** The file it takes, as in "Download laser file". */
   file: string
   sheet: "sheet" | "mat"
-  area: { kind: "area" | "reach" | "mat"; words: string; name: string; title: string; ask: string }
+  area?: { kind: "area" | "reach" | "mat"; words: string; name: string; title: string; ask: string }
   /** Where the file is opened, when nurb doesn't know the program's name. */
   elsewhere: string
+  /** The heading over what to do there, when it isn’t a program. */
+  place?: string
 }
 
 /** What to set in the other program: the words of a row, and what goes with them. */
@@ -157,7 +160,7 @@ function Material({ known, stock, silent, warning, busy, stale, writing, said, o
       rows.push(<Row key="thickness" label={stock.measured === null ? "Thickness, not measured" : "Thickness, measured"}><Value label="Thickness" value={stock.said} unit={unit} busy={busy} onSize={thickness} /></Row>)
     }
   }
-  rows.push(<Row key="sheet" label={stock.sheet_guess ? "Sheet size, a guess" : "Sheet size"}><Value label="Sheet" value={stock.sheet} busy={busy} onSize={(size) => onSize({ kind: "sheet", size, material })} /></Row>)
+  if (stock.sheet) rows.push(<Row key="sheet" label={stock.sheet_guess ? "Sheet size, a guess" : "Sheet size"}><Value label="Sheet" value={stock.sheet} busy={busy} onSize={(size) => onSize({ kind: "sheet", size, material })} /></Row>)
   if (stock.kerf !== undefined) {
     const kerf = (size: string) => onSize({ kind: "kerf", size, material })
     if (question === "kerf") {
@@ -205,7 +208,7 @@ function Material({ known, stock, silent, warning, busy, stale, writing, said, o
 
 /** Make, at a machine that cuts from a file: the pieces where they are cut, beside the machine, the pieces, the
  *  material and what to set in the other program. One pattern for the laser, the CNC router and the cutting machine. */
-export default function MachineMake<S extends Sheet>({ tool, known, listed, error, busy: loading, refresh, drawing, steps, safety, write, ref, part, making, values, building, shown, tabs, hardware, savedHardware, onManageHardware, about, notices, save, onApply, onAsk, onCopy, onDesign }: MakeProps & {
+export default function MachineMake<S extends Sheet>({ tool, known, listed, error, busy: loading, refresh, drawing, steps, safety, write, send, ref, part, making, values, building, shown, tabs, hardware, savedHardware, onManageHardware, about, notices, save, onApply, onAsk, onCopy, onDesign }: MakeProps & {
   tool: Tool
   known: Known<S> | null
   /** The pieces as the build lists them, for while there is no plan. */
@@ -218,6 +221,8 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
   safety: (sheet: S, program: string) => string | null
   /** The file of a sheet, or a fit test for a material. */
   write: (what: { sheet: number } | { test: string }) => Promise<{ blob: Blob; filename: string }>
+  /** What to press in place of the download, for a tool with a way of its own to take files. */
+  send?: (off: boolean) => ReactNode
 }) {
   const [picked, pick] = useState<string | null>(null)
   const [writing, setWriting] = useState<"file" | "test" | null>(null)
@@ -244,7 +249,7 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
   const others = plan ? known!.stocks.filter((stock) => !stocks.includes(stock) && sheetOf(stock) && (stock.differs || (stock.measured === null && plan.joined))) : []
   const elsewhere = others.length ? `Look at ${tool.sheet} ${sheetOf(others[0])!.number} before you cut. ${others[0].differs ? `Your ${others[0].material} isn’t as thick as the design.` : `Nobody has measured the ${others[0].material}.`}` : null
   const program = machine?.program ?? null
-  const place = program ? `In ${program}` : `In ${tool.elsewhere}`
+  const place = tool.place ?? (program ? `In ${program}` : `In ${tool.elsewhere}`)
   const caution = sheet ? safety(sheet, program ?? tool.elsewhere) : null
   const answer = <Said said={said} onAsk={onAsk} />
   // The question and the material each have a place for it.
@@ -302,22 +307,22 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
       <MakeAside failed={failed} picture={tool.picture}
         header={machine ? (
           <Named name={machine.name ?? tool.called}>
-            {unknown ? "Model not known" : <>{tool.area.words} <Value quiet={!machine.guess} label={tool.area.name} value={machine.area} busy={busy} onSize={(size) => setSize({ kind: tool.area.kind, size })} />{machine.guess ? ", a guess" : ""}</>}
+            {unknown ? "Model not known" : !tool.area ? "One file for each different piece" : <>{tool.area.words} <Value quiet={!machine.guess} label={tool.area.name} value={machine.area} busy={busy} onSize={(size) => setSize({ kind: tool.area!.kind, size })} />{machine.guess ? ", a guess" : ""}</>}
           </Named>
         ) : null}
         footer={failed ? (
           <Button variant="accent" size="md" onClick={onDesign}>Fix it in Design</Button>
-        ) : sheet ? (
+        ) : sheet && send ? send(!!unknown || busy) : sheet ? (
           <Button variant="accent" size="md" disabled={!!unknown || busy || writing !== null} onClick={() => void download({ sheet: sheet.number })}>
             {writing === "file" ? "Writing the file…" : many ? `Download ${tool.sheet} ${sheet.number}` : `Download ${tool.file}`}
           </Button>
         ) : null}>
-          {known && unknown && !failed ? (
+          {known && unknown && tool.area && !failed ? (
             <section aria-label={tool.called} className={section}>
               <Ask title={tool.area.title} controls={
                 <>
                   <ModelPicker wide listed label={tool.called} models={unknown.map((name) => ({ name, label: name }))} value="" disabled={busy} onChange={(model) => void setSize({ kind: "model", size: model, way: tool.way, shown_in: known.unit })} />
-                  <Area unit={tool.way === "cutter" ? "in" : known.unit} busy={busy} onSize={(size) => setSize({ kind: tool.area.kind, size })} />
+                  <Area unit={tool.way === "cutter" ? "in" : known.unit} busy={busy} onSize={(size) => setSize({ kind: tool.area!.kind, size })} />
                 </>
               }>{tool.area.ask}</Ask>
               {answer}

@@ -31,6 +31,9 @@ const TOOLS: Record<Way, { picture: string; button: string; many: string; none: 
   ordered: { picture: "cutting-service", button: "Order", many: "Order", none: "file to order it", sheet: "piece", act: (n) => `Order ${n}`, before: "ordering" },
 }
 
+/** The CNC row for somebody with a Shaper Origin. */
+const HELD: (typeof TOOLS)[Way] = { picture: "router", button: "Origin files", many: "Origin files", none: "Shaper Origin file", sheet: "file", act: (n) => `Cut ${n}`, before: "cutting" }
+
 /** What a design is short of, in a few words, or nothing. */
 const short = ({ state, way }: Plan) => ({ fix: "Needs a fix", unsaved: "Sizes not saved", refused: `No ${TOOLS[way].none} yet`, error: "Did not load", waiting: null, ready: null })[state]
 
@@ -82,7 +85,8 @@ const Careful = ({ name, children }: { name?: string; children: ReactNode }) => 
 
 /** One tool, for every design that needs it. */
 function WayRow({ way, plans, onOpen, onMake }: { way: Way; plans: Plan[]; onOpen: (part: Part) => void; onMake: (part: Part, way: Way) => void }) {
-  const tool = TOOLS[way]
+  const held = plans.some((plan) => plan.origin)
+  const tool = held ? HELD : TOOLS[way]
   const pieces = plans.reduce((sum, plan) => sum + plan.pieces, 0)
   const names = way === "sheet" || way === "cnc" ? [] : plans.flatMap((plan) => makingOf(plan.part)!.rows.filter((row) => row.how === way).map((row) => row.name))
   const title = tool.act(called(names, pieces, "piece"))

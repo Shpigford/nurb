@@ -31,6 +31,8 @@ engine/src/nurb/laser.py         which materials get no laser file, the pieces n
 engine/src/nurb/lasers.json      what laser makers publish: banned materials, colors and cutting areas, with sources and the day somebody read them; nurb never fetches them
 engine/src/nurb/cnc.py           pieces for a CNC router: the corners cleared for a round bit, the pieces on the sheet, the SVG of finished outlines, and that file cut in code with the bit and put together again
 engine/src/nurb/cnc.json         what makers of CNC routers publish: cutting areas and what they advise against; sources in docs/makers/CNC.md; nurb never fetches them
+engine/src/nurb/origin.py        the same pieces for a Shaper Origin, the router held in the hand: one SVG for each different piece, with the kind and depth of every cut, and the steps at the wood; sources in docs/makers/ORIGIN.md
+engine/src/nurb/sticks.py        the USB sticks that are plugged in, and files saved on one; nothing on a stick is read to list it
 engine/src/nurb/cutter_read.py   a piece for the person's cutting machine (a Cricut) read off its solid, letters and all, its front worked out from what it is stuck to; and score(), the folds of a card box
 engine/src/nurb/cutter.py        what each material needs, the pieces on the mat, one SVG for each mat, that file read back and held against the design, and where a second color goes on the first
 engine/src/nurb/cutters.json     what makers of cutting machines publish: mats, thickness, blades, and the materials nurb knows; sources in docs/makers/CUTTERS.md; nurb never fetches them

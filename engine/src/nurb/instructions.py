@@ -1185,7 +1185,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     needs = {"pieces": [{"name": label, "count": len(same)} for label, same in parts.items()],
              "things": [{"name": _spoken(label), "count": beside.count(label)} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
     if mixed:
-        overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed, routed, painted)
+        overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed, routed, painted, title)
         needs["things"] = buy + [{"name": name, "count": many} for name, many in (wired.unseen() if wired else ())] + needs["things"] + [{"name": name, "count": many} for name, many, _ in (wired.brought() if wired else ())]
         first, *more = _with_hardware((plan[0][0], " ".join(["Get these ready.", *said[1:]]), overview, (), ()), hardware, items, inside, shown, bring)
         plan = [first, *pages, *more]
@@ -1544,6 +1544,9 @@ def _grouped(leaves, cut=None, beam=None, blade=None, bit=None):
             boards = bool(cut) and any(stock.get("thing") == "board" for stock in cut["stocks"])
             title = f"Cut {n} {'piece' if boards else 'panel'}{'s' * (n > 1)}"
             words = f"From {_listed(kinds)}." + (f" Write each letter on its {'piece' if boards else 'panel'} as you cut it." if cut else " There is no cut list for it yet. Make says why." if cut is False else "")
+        elif how == "cnc" and bit and bit["machine"]["origin"]:
+            title = f"Cut {n} piece{'s' * (n > 1)} with your Shaper Origin"
+            words = f"From {_listed([_inside_a_sentence(stock['material']) for stock in bit['stocks']])}. Make puts the files on a USB stick or helps you upload them."
         elif how == "cnc":
             kinds = [_lasered(bit, stock) for stock in bit["stocks"]] if bit else list(dict.fromkeys(same[0]["material"] if bit is False else _stock(same[0]) for same in rows.values()))
             title = f"Cut {n} piece{'s' * (n > 1)} on your CNC router"
@@ -1600,7 +1603,7 @@ def _stock(leaf):
     return material if said else f"{material}, {leaf['thick']:g} mm thick"
 
 
-def _ways(leaves, cut=None, beam=None, blade=None, bit=None, painted=None):
+def _ways(leaves, cut=None, beam=None, blade=None, bit=None, painted=None, design=""):
     """What to get ready for a thing that is not all printed: (the pictures of the first page,
     a page for each way with every piece and its size, the rows for the pieces, and for what to buy)."""
     overview, pages, rows, buy = [], [], [], []
@@ -1610,8 +1613,17 @@ def _ways(leaves, cut=None, beam=None, blade=None, bit=None, painted=None):
         # Panels where they stand say what they make. Anything else is laid out, one of each.
         scene = [m for same in named.values() for leaf in same for m in leaf["meshes"]] if how in making.CUT else _laid(ones)
         overview.append((_scene(scene), CORNERS[0], title))
-        listed = [{"name": label, "count": len(same), "how": how or "printed", **({"material": same[0]["material"]} if "material" in same[0] else {}), **({"letter": same[0]["letter"]} if "letter" in same[0] else {})} for label, same in named.items()]
+        listed = [{"name": label, "count": len(same), "how": how or "printed", **({"material": same[0]["material"]} if "material" in same[0] else {}), **({"letter": same[0]["letter"]} if "letter" in same[0] else {}), **({"tool": "Shaper Origin"} if how == "cnc" and bit and bit["machine"]["origin"] else {})} for label, same in named.items()]
         (buy if how == "bought" else rows).extend(listed)
+        if how == "cnc" and bit and bit["machine"]["origin"]:
+            from . import origin
+
+            pages.append(("Shaper Origin", f"{title}. {words} {origin.set_up(bit)}", [(_scene(scene), CORNERS[0], "")], (), ()))
+            for sheet in bit["sheets"]:
+                row = sheet["pieces"][0]["row"]
+                same = named.get(row["name"]) or next(iter(named.values()))
+                pages.append((f"Cut {row['name']}", origin.step(sheet, design, bit["unit"]), [(_scene(same[0]["meshes"]), CORNERS[0], f"{len(row['pieces'])} x {row['name']}")], (), ()))
+            continue
         # The cut list itself goes in front of the steps, with its sizes checked. Without one, there is no size to cut to.
         if how in WAYS and not (how == "sheet" and cut is not None):
             size = {label: ", " + " x ".join(f"{v:g}" for v in same[0]["size"]) + " mm" if "size" in same[0] and not (how == "cnc" and bit is False) and not (how == "laser" and beam is False) and not (how == "cutter" and blade is False) else "" for label, same in named.items()}

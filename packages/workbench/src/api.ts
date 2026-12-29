@@ -951,14 +951,31 @@ export async function exportLaser(partId: string, values: Params, what: { sheet:
 export interface CncSizes {
   unit: "in" | "mm"
   /** How far the router reaches and how wide its bit is, and whether nurb guessed each. */
-  machine: OwnMachine & { area: string; bit: string; bit_guess: boolean; /** How much looser than drawn a joint is. */ room: string }
+  machine: OwnMachine & { area: string; bit: string; bit_guess: boolean; /** How much looser than drawn a joint is. */ room: string; /** A Shaper Origin, which is held in the hand: a file for each piece, and no sheets. */ origin?: true }
   stocks: { material: string; thick: number; said: string; measured: string | null; differs: boolean; sheet: string; sheet_guess: boolean }[]
 }
+
+/** What a Shaper Origin does in one file, in the order to cut it, with how deep each goes. */
+export interface OriginCut { kind: "pocket" | "groove" | "hole" | "drill" | "outline"; deep: string | null; count: number }
+
+/** A USB stick that is plugged in. */
+export interface Stick { path: string; name: string; /** FAT32, which is all that a Shaper Origin reads. */ fat: boolean; read_only: boolean }
+
+export async function fetchSticks(signal?: AbortSignal): Promise<Stick[]> {
+  const res = await fetch(`${base}/api/sticks`, { signal })
+  if (!res.ok) throw await refusal(res, "nurb could not look for USB sticks.")
+  return (await res.json()).sticks
+}
+
+/** Saves every file for a Shaper Origin on that stick. */
+export const saveOnStick = (partId: string, values: Params, stick: string): Promise<{ stick: string; files: number }> => post(partUrl(partId, "cnc/stick"), { values, stick })
 
 /** The pieces laid out for a CNC router. Paths are in mm, seen from above, with y down. */
 export interface CncPlan extends CncSizes {
   /** Does something fit into something, so that its corners are cleared? */
   joined: boolean
+  /** One for each different piece, only for a Shaper Origin. `sheets` are then the pieces of each material. */
+  files?: { number: number; /** The number of the one in `sheets` it is drawn in. */ sheet: number; letter: string; count: number; cuts: OriginCut[] }[]
   pieces: { letter: string; name: string; count: number; size: string; about: string; material: string }[]
   sheets: {
     number: number
@@ -967,7 +984,7 @@ export interface CncPlan extends CncSizes {
     size: [number, number]
     pieces: { letter: string; path: string; pocket: string; /** x, y, wide, tall. */ box: [number, number, number, number]; /** Where the letter goes, and the room there. */ label: [number, number, number] }[]
     /** The kinds of line in the file, in the order to cut them. */
-    kinds: ("pocket" | "drill" | "inside" | "outside")[]
+    kinds: ("pocket" | "drill" | "inside" | "outside" | "groove" | "hole" | "outline")[]
     deep: string | null
     /** What the CAM program says it all measures. */
     selected: string
@@ -1399,6 +1416,8 @@ export interface Needed {
   how?: MadeRow["how"] | "printed"
   material?: string
   letter?: string
+  /** What it is cut with, when that isn’t what others have for it. */
+  tool?: string
 }
 
 export interface AssemblyPlan {
