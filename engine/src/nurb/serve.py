@@ -394,7 +394,7 @@ def _render_url(project_id, name, run_id):
 
 
 def _thumbnail_url(project_id, name, run_id):
-    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=2"  # what `raster` draws changed: a page keeps a picture for a year by its address
+    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=3"  # what `raster` draws changed: a page keeps a picture for a year by its address
 
 
 # Run id to the library card's picture. A run's geometry never changes, so neither
@@ -1411,7 +1411,7 @@ def _card_entry(conn, project_id, part, grouping):
             "passed": run["status"] == "ok"
             and not any(f.get("severity") == "fail" for f in json.loads(run["findings"] or "[]")),
             # And whether what it needs is making, not only printing.
-            "stats": {"bbox": stats.get("bbox"), **({"making": stats["making"]} if stats.get("making") else {})},
+            "stats": {"bbox": stats.get("bbox"), **{key: stats[key] for key in ("making", "assembles") if stats.get(key)}},
             "thumbnail_url": _thumbnail_url(project_id, part["name"], _drawn(shown)) if shown else None,
         }
     return {
@@ -5735,6 +5735,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 db.add_message(conn, project_id, "assistant", words, {"scoped": True, "board": what}, part=told["part"])
 
     PRIVATE.update(publish_desk.questions(library))
+    PRIVATE.update(others.windows())
     PRIVATE_NOW.update(publish_desk.answers(library))
     PRIVATE_NOW.update(others.questions(library))
     desk = board_link.Desk(library, lambda project_id: fan_out("board", project_id, project_id), news=board_news)

@@ -67,12 +67,18 @@ struct Kept {
 
 /// Why the site didn't do it.
 #[derive(Debug)]
-struct No {
+pub struct No {
     /// Empty when nothing came back.
     code: String,
     /// For the person.
-    says: String,
+    pub says: String,
     more: Value,
+}
+
+impl No {
+    fn ours(says: String) -> Self {
+        Self { code: "other".into(), says, more: Value::Null }
+    }
 }
 
 pub struct People {
@@ -92,15 +98,41 @@ pub struct People {
     pub closed: Notify,
 }
 
-/// Where somebody is on the way to a name.
+/// Where somebody is on the way to a profile.
+#[derive(Clone)]
 pub enum Step {
-    Email,
-    Code { email: String },
-    /// `back` when they came here through the two steps before.
-    Name { back: bool },
+    Email(Why),
+    Code { why: Why, email: String },
+    Name,
     /// Their name belongs to somebody else. With what they had typed.
-    Held { back: bool, shown: String, name: String, write_to: String },
-    Young,
+    Held { shown: String, name: String, write_to: String },
+    /// The site can't be reached. With the press that didn't get through, to try once more.
+    Offline { step: Box<Step>, act: String, words: Value },
+}
+
+/// What brought somebody here, as the first screen says it.
+#[derive(Clone)]
+pub enum Why {
+    Create,
+    SignIn,
+    /// A design waits to be published: its `title` and `picture` as the engine has them, or null.
+    Publish(Value),
+    /// They built a project of somebody else's and want to say how it went.
+    Made(Value),
+    /// Whom they want to follow.
+    Follow(Value),
+}
+
+/// Why a press led nowhere.
+enum Trouble {
+    Offline,
+    Says(String),
+}
+
+impl From<String> for Trouble {
+    fn from(says: String) -> Self {
+        Self::Says(says)
+    }
 }
 
 /// A screen of the modal and what its buttons are about. None closes it.
@@ -217,7 +249,7 @@ impl People {
             let _ = self.forget(&kept.session);
         }
         if path == "/me" && said.0 == 200 {
-            return Some((200, json!({ "about": said.1["about"], "picture": said.1["picture"] })));
+            return Some((200, seen_of(&said.1)));
         }
         Some(said)
     }
@@ -275,54 +307,99 @@ impl People {
         }
     }
 
-    /// The first screen, or None for somebody who is signed in and has a name.
-    /// `publishing` when a project waits for it.
-    pub fn start(&self, publishing: bool) -> Result<Next, String> {
+    /// The first screen, or None for somebody who has a profile and is signed in.
+    pub fn start(&self, why: Why) -> Result<Next, String> {
         Ok(match self.kept()? {
-            None => Some((email(publishing, "", None), Step::Email)),
-            Some(one) if one.name.is_none() => Some((self.name(false, json!({ "shown": one.shown })), Step::Name { back: false })),
+            None => Some((email(&why, "", None), Step::Email(why))),
+            Some(one) if one.name.is_none() => Some((self.name(json!({ "shown": one.shown })), Step::Name)),
             Some(_) => None,
         })
     }
 
-    fn name(&self, back: bool, had: Value) -> Value {
-        name(self.site(), back, &had)
+    fn name(&self, had: Value) -> Value {
+        name(self.site(), &had)
+    }
+
+    /// New words about oneself, or None for what stays. What others see of it changes once the site has looked.
+    async fn say(&self, shown: Option<String>, about: Option<String>) -> Result<Value, String> {
+        let kept = self.kept()?.ok_or("You’re signed out.")?;
+        let mut asked = json!({});
+        for (field, text) in [("shown", shown), ("about", about)] {
+            if let Some(text) = text {
+                asked[field] = json!(text.trim());
+            }
+        }
+        let me = self.ask(Method::PATCH, "/me", Some(&kept.session), Some(asked)).await.map_err(|no| no.says)?;
+        self.learn(&kept.session, &me)?;
+        Ok(seen_of(&me))
+    }
+
+    /// Follows somebody, or no longer. Nobody else sees that.
+    pub async fn follow(&self, name: &str, on: bool) -> Result<(), No> {
+        let kept = self.kept().map_err(No::ours)?.ok_or_else(|| No::ours("You’re signed out.".into()))?;
+        if !could_be_a_name(name) {
+            return Err(No::ours("There’s no such person.".into()));
+        }
+        self.ask(if on { Method::PUT } else { Method::DELETE }, &format!("/people/{name}/follow"), Some(&kept.session), None).await.map(|_| ())
+    }
+
+    /// Their picture as the bytes of a photo, or None to take it off.
+    async fn picture(&self, photo: Option<Vec<u8>>) -> Result<Value, String> {
+        let kept = self.kept()?.ok_or("You’re signed out.")?;
+        let request = self.request(if photo.is_some() { Method::PUT } else { Method::DELETE }, "/me/picture", Some(&kept.session));
+        let (status, said) = answered(match photo {
+            Some(photo) => request.timeout(SENDING).body(photo),
+            None => request,
+        })
+        .await
+        .ok_or_else(|| format!("nurb can’t reach {}. Check your internet connection and try again.", self.site()))?;
+        match (status, said["code"].as_str()) {
+            (200..300, _) => Ok(json!({ "picture": said["picture"], "picture_waiting": said["picture_waiting"] })),
+            (_, Some("type")) => Err("That isn’t a photo nurb can use. Take a JPEG, PNG, WebP or HEIC.".into()),
+            (_, Some("big")) => Err("That photo is too big. It can have 15 MB.".into()),
+            _ => Err(said["error"].as_str().map_or_else(|| "That didn’t work. Try again in a few minutes.".into(), short)),
+        }
     }
 
     /// What a press on one of these screens leads to. A wrong word or a missing answer is
     /// said on the screen it is about, with everything typed still there. `wanted` is false
     /// once the modal was closed.
     pub async fn press(&self, step: Step, act: &str, words: &Value, wanted: impl Fn() -> bool) -> Result<Next, String> {
+        let (step, act, words) = match step {
+            Step::Offline { step, act: before, words } if act == "retry" => (*step, before, words),
+            step => (step, act.to_string(), words.clone()),
+        };
+        match self.pressed(step.clone(), &act, &words, wanted).await {
+            Err(Trouble::Offline) => Ok(Some((offline(&step), Step::Offline { step: Box::new(step), act, words }))),
+            Err(Trouble::Says(why)) => Err(why),
+            Ok(next) => Ok(next),
+        }
+    }
+
+    async fn pressed(&self, step: Step, act: &str, words: &Value, wanted: impl Fn() -> bool) -> Result<Next, Trouble> {
         let typed = |field: &str| words[field].as_str().unwrap_or_default().trim().to_string();
         match (step, act) {
-            (Step::Email, "send") => {
+            (Step::Email(why), "send") => {
                 let to = typed("email");
                 Ok(Some(match self.send(&to).await {
-                    Ok(()) => (code(&to, None, None), Step::Code { email: to }),
-                    Err(no) => (email(false, &to, Some(no)), Step::Email),
+                    Ok(()) => (code(&to, None, None), Step::Code { why, email: to }),
+                    Err(no) if no.code.is_empty() => return Err(Trouble::Offline),
+                    Err(no) => (email(&why, &to, Some(no)), Step::Email(why)),
                 }))
             }
-            (Step::Code { email: to }, "again") => {
+            (Step::Code { why, email: to }, "again") => {
                 let said = match self.send(&to).await {
                     Ok(()) => "A new code is on its way. Only the newest one works.".into(),
+                    Err(no) if no.code.is_empty() => return Err(Trouble::Offline),
                     Err(no) => no.says,
                 };
-                Ok(Some((code(&to, None, Some(said)), Step::Code { email: to })))
+                Ok(Some((code(&to, None, Some(said)), Step::Code { why, email: to })))
             }
-            (Step::Code { email: to }, "other") => Ok(Some((email(false, &to, None), Step::Email))),
-            (Step::Code { email: to }, "go") => self.sign_in(to, typed("code"), wanted).await,
-            (Step::Name { back: true }, "back") => {
-                let before = self.kept()?.map(|one| one.email).unwrap_or_default();
-                self.sign_out(false).await?;
-                Ok(Some((email(false, &before, None), Step::Email)))
-            }
-            (Step::Name { .. }, "me") if words["is_16"] == "no" => {
-                self.too_young().await?;
-                Ok(Some((young(), Step::Young)))
-            }
-            (Step::Name { back }, "me") => self.call(back, typed("shown"), typed("name").to_lowercase()).await,
-            (Step::Held { back, shown, .. }, "pick") => Ok(Some((self.name(back, json!({ "shown": shown, "is_16": "yes" })), Step::Name { back }))),
-            _ => Err("That didn’t work. Close this and try again.".into()),
+            (Step::Code { why, email: to }, "other") => Ok(Some((email(&why, &to, None), Step::Email(why)))),
+            (Step::Code { why, email: to }, "go") => self.sign_in(why, to, typed("code"), wanted).await,
+            (Step::Name, "create") => self.call(typed("shown"), typed("name").to_lowercase()).await,
+            (Step::Held { shown, .. }, "pick") => Ok(Some((self.name(json!({ "shown": shown })), Step::Name))),
+            _ => Err(Trouble::Says("That didn’t work. Close this and try again.".into())),
         }
     }
 
@@ -330,36 +407,38 @@ impl People {
         self.ask(Method::POST, "/sign-in/code", None, Some(json!({ "email": to }))).await.map(|_| ())
     }
 
-    async fn sign_in(&self, to: String, typed: String, wanted: impl Fn() -> bool) -> Result<Next, String> {
+    async fn sign_in(&self, why: Why, to: String, typed: String, wanted: impl Fn() -> bool) -> Result<Next, Trouble> {
         let said = match self.ask(Method::POST, "/sign-in", None, Some(json!({ "email": to, "code": typed }))).await {
             Ok(said) => said,
             Err(no) if no.code == "wrong_code" => {
                 let screen = wrong_code(&to, &typed, no.more["tries"].as_u64());
-                return Ok(Some((screen, Step::Code { email: to })));
+                return Ok(Some((screen, Step::Code { why, email: to })));
             }
-            Err(no) => return Ok(Some((code(&to, None, Some(no.says)), Step::Code { email: to }))),
+            Err(no) if no.code.is_empty() => return Err(Trouble::Offline),
+            Err(no) => return Ok(Some((code(&to, None, Some(no.says)), Step::Code { why, email: to }))),
         };
         // It goes into a header, so nothing else may be in it.
         let Some(session) = said["session"].as_str().filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic())) else {
-            return Ok(Some((code(&to, None, Some("That didn’t work. Ask for a new code.".into())), Step::Code { email: to })));
+            return Ok(Some((code(&to, None, Some("That didn’t work. Ask for a new code.".into())), Step::Code { why, email: to })));
         };
         let new = Kept { host: self.host.clone(), session: session.into(), email: to, name: said["name"].as_str().map(str::to_string), shown: String::new() };
         // Nobody is there any more, or it can't be kept: then it mustn't stay good either.
         let kept = if wanted() { self.keep(new.clone()) } else { Err("Stopped.".into()) };
         if let Err(why) = kept {
             let _ = self.ask(Method::POST, "/sign-out", Some(session), Some(json!({ "everywhere": false }))).await;
-            return Err(why);
+            return Err(why.into());
         }
         if new.name.is_none() {
-            return Ok(Some((self.name(true, json!({})), Step::Name { back: true })));
+            return Ok(Some((self.name(json!({})), Step::Name)));
         }
         self.look().await?;
         Ok(None)
     }
 
-    async fn call(&self, back: bool, shown: String, wants: String) -> Result<Next, String> {
-        let Some(kept) = self.kept()? else { return Ok(Some((email(false, "", None), Step::Email))) };
-        let asked = json!({ "shown": shown, "name": wants, "agree": true, "is_16": true });
+    async fn call(&self, shown: String, wants: String) -> Result<Next, Trouble> {
+        let Some(kept) = self.kept()? else { return Ok(Some((email(&Why::SignIn, "", None), Step::Email(Why::SignIn)))) };
+        // The line beside the button is the yes to the terms, and those say that one has to be 16.
+        let asked = json!({ "shown": shown, "name": wants, "agree": true });
         let no = match self.ask(Method::PATCH, "/me", Some(&kept.session), Some(asked)).await {
             Ok(me) => {
                 self.learn(&kept.session, &me)?;
@@ -367,34 +446,26 @@ impl People {
             }
             Err(no) => no,
         };
+        if no.code.is_empty() {
+            return Err(Trouble::Offline);
+        }
         if no.code == "signed_out" {
             self.forget(&kept.session)?;
             let why = No { says: "You were signed out. Ask for a new code.".into(), ..no };
-            return Ok(Some((email(false, &kept.email, Some(why)), Step::Email)));
+            return Ok(Some((email(&Why::SignIn, &kept.email, Some(why)), Step::Email(Why::SignIn))));
         }
         if no.code == "name" && no.more["state"] == "held" {
             let write_to = no.more["write_to"].as_str().unwrap_or_default().to_string();
-            return Ok(Some((held(&wants), Step::Held { back, shown, name: wants, write_to })));
+            return Ok(Some((held(&wants), Step::Held { shown, name: wants, write_to })));
         }
-        let mut had = json!({ "shown": shown, "name": wants, "is_16": "yes" });
+        let mut had = json!({ "shown": shown, "name": wants });
         match no.code.as_str() {
             "name_taken" => had["seen"] = taken(&no.more),
             "name" => had["seen"] = json!({ "wrong": no.says }),
             "shown" => had["wrong"] = json!(no.says),
             _ => had["problem"] = json!(no.says),
         }
-        Ok(Some((self.name(back, had), Step::Name { back })))
-    }
-
-    /// The site keeps nothing of somebody under 16, so the account they just made ends. One
-    /// that has a name by now is somebody's page, and only this computer signs out of it.
-    async fn too_young(&self) -> Result<(), String> {
-        let Some(kept) = self.kept()? else { return Ok(()) };
-        let me = self.ask(Method::GET, "/me", Some(&kept.session), None).await;
-        if me.is_ok_and(|me| me.get("name").is_some_and(Value::is_null)) {
-            let _ = self.ask(Method::DELETE, "/me", Some(&kept.session), None).await;
-        }
-        self.sign_out(false).await
+        Ok(Some((self.name(had), Step::Name)))
     }
 
     /// What stands under a name while it is typed: null when there is nothing to say.
@@ -408,7 +479,7 @@ impl People {
         path.query_pairs_mut().append_pair("shown", shown);
         let path = format!("{}?{}", path.path(), path.query().unwrap_or_default());
         match self.ask(Method::GET, &path, Some(&kept.session), None).await {
-            Ok(said) if said["state"] == "free" => json!({ "fine": "This address is available. You can change it once a year." }),
+            Ok(said) if said["state"] == "free" => json!({ "fine": "It’s available. You can change it once a year." }),
             Ok(said) if said["state"] == "taken" => taken(&said),
             Ok(said) if said["state"] == "held" => json!({ "wrong": format!("“{name}” is kept for its owner.") }),
             // The press says what is wrong, if it still is.
@@ -419,7 +490,7 @@ impl People {
     /// Where a link in one of these screens goes. The page only says which.
     pub fn link(&self, step: &Step, which: &str) -> Option<String> {
         match (which, step) {
-            ("rules" | "terms", _) => Some(format!("{}/{which}", self.host)),
+            ("terms", _) => Some(format!("{}/terms", self.host)),
             ("write", Step::Held { name, write_to, .. }) if is_address(write_to) => Some(format!("mailto:{write_to}?subject=The%20name%20{name}")),
             _ => None,
         }
@@ -441,6 +512,12 @@ async fn answered(request: reqwest::RequestBuilder) -> Option<(u16, Value)> {
     Some((answer.status().as_u16(), said))
 }
 
+/// Of who somebody is, what stands on their profile, and what of it is still being looked at.
+fn seen_of(me: &Value) -> Value {
+    let of = |field: &str| me[field].clone();
+    json!({ "about": of("about"), "picture": of("picture"), "picture_waiting": of("picture_waiting"), "words_waiting": of("words_waiting") })
+}
+
 fn short(text: &str) -> String {
     text.chars().take(LONGEST).collect()
 }
@@ -449,7 +526,9 @@ fn short(text: &str) -> String {
 /// changed, because the same address ends it.
 fn may_ask(method: &str, path: &str) -> bool {
     let reads = method == "GET" && (path == "/me" || path == "/me/projects" || matches!(path.split('?').next(), Some("/me/builds" | "/me/made")));
-    (reads || path == "/projects" || path.starts_with("/projects/")) && !path.contains("..") && !path.contains('#')
+    // The photo beside what they say of somebody's project.
+    let photo = method == "PUT" && path.starts_with("/builds/") && path.contains("/files/");
+    (reads || photo || path == "/projects" || path.starts_with("/projects/")) && !path.contains("..") && !path.contains('#')
 }
 
 /// An address the site named, so that nothing else can hide in the link made of it.
@@ -468,26 +547,55 @@ fn could_be_a_name(name: &str) -> bool {
 /// Somebody has it, and up to three that are free.
 fn taken(said: &Value) -> Value {
     let free: Vec<&str> = said["free"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|name| could_be_a_name(name)).take(3).collect();
-    json!({ "wrong": if free.is_empty() { "Somebody has this address. Try another one." } else { "Somebody has this address. These are available:" }, "ideas": free })
+    json!({ "wrong": if free.is_empty() { "Somebody has this one. Try another." } else { "Somebody has this one. These are available:" }, "ideas": free })
 }
 
-fn email(publishing: bool, had: &str, no: Option<No>) -> Value {
+fn email(why: &Why, had: &str, no: Option<No>) -> Value {
     let (wrong, problem) = match no {
         Some(no) if no.code == "email" => (Some(no.says), None),
         Some(no) => (None, Some(no.says)),
         None => (None, None),
     };
+    let follows;
+    let (title, says) = match why {
+        Why::Made(_) => ("First, create your profile", "What you say goes on their page and on your profile, with your name. We send a code to your email address, then you pick that name. There’s no password."),
+        Why::Follow(who) => {
+            let first = first_name(who);
+            follows = (format!("To follow {first}, create your profile"), format!("We send a code to your email address. There’s no password. Then you pick a name, and you follow {first}. Nobody sees that, and your profile stays empty."));
+            (follows.0.as_str(), follows.1.as_str())
+        }
+        Why::Create => ("Create your profile", "We send a code to your email address. There’s no password. If you already have a profile, this signs you in."),
+        Why::SignIn => ("Sign in to your profile", "We send a code to your email address. There’s no password."),
+        Why::Publish(_) => ("First, create your profile", "Your name goes on what you publish. We send a code to your email address, then you pick that name. There’s no password."),
+    };
+    let about = match why {
+        Why::Publish(design) if design.is_object() => json!({ "title": design["title"], "address": "Still only on this computer", "picture": design["picture"] }),
+        Why::Made(project) => project.clone(),
+        Why::Follow(who) => json!({ "title": who["shown"], "address": "One email a week at most, when there’s something new", "letter": true }),
+        _ => Value::Null,
+    };
     json!({
         "account": true,
-        "title": if publishing { "Your first page needs a name on it" } else { "Sign in to nurb" },
-        "before": [[[if publishing {
-            "You get a small public page with your name and what you publish. For that we send a code to your email address. There’s no password, and nobody else sees the address."
-        } else {
-            "We send a code to your email address. There’s no password, and nobody else sees the address."
-        }, false]]],
-        "fields": [{ "name": "email", "label": "Your email address", "kind": "email", "value": had, "wrong": wrong }],
+        "title": title,
+        "about": about,
+        "before": [[[says, false]]],
+        "fields": [{ "name": "email", "label": "Your email address", "kind": "email", "value": had, "wrong": wrong, "note": "It stays private." }],
         "problem": problem,
         "buttons": [{ "act": "leave", "label": "Not now", "look": "plain" }, { "act": "send", "label": "Send me a code", "look": "accent" }],
+    })
+}
+
+fn first_name(who: &Value) -> &str {
+    who["shown"].as_str().unwrap_or_default().split(' ').next().unwrap_or_default()
+}
+
+fn offline(step: &Step) -> Value {
+    let needs = if matches!(step, Step::Email(Why::SignIn)) { "Signing in" } else { "Creating a profile" };
+    json!({
+        "account": true,
+        "title": "You’re offline",
+        "before": [[[format!("{needs} needs the internet. Nothing you typed is lost."), false]]],
+        "buttons": [{ "act": "leave", "label": "Not now", "look": "plain" }, { "act": "retry", "label": "Try again", "look": "accent", "empty": true }],
     })
 }
 
@@ -527,24 +635,19 @@ fn wrong_code(to: &str, had: &str, tries: Option<u64>) -> Value {
 }
 
 /// `had` is what was typed before, `seen` what is known of the name, `wrong` is about the
-/// shown name and `problem` about neither. The line about the rules has to name the button
-/// that agrees to them, so the two change together.
-fn name(site: &str, back: bool, had: &Value) -> Value {
+/// shown name and `problem` about neither.
+fn name(site: &str, had: &Value) -> Value {
     json!({
         "account": true,
         "title": "What should people call you?",
         "card": true,
         "fields": [
-            { "name": "shown", "label": "Your name", "value": had["shown"], "note": "Your real one or any other.", "wrong": had["wrong"], "most": 50 },
-            { "name": "name", "label": "The address of your page", "kind": "name", "prefix": format!("{site}/@"), "value": had["name"], "seen": had["seen"], "most": 20 },
-            { "name": "is_16", "label": "Are you 16 or older?", "kind": "choice", "value": had["is_16"], "choices": [["yes", "Yes"], ["no", "No"]] },
+            { "name": "shown", "label": "Your name", "value": had["shown"], "note": "Your real one or any other. You can change it anytime.", "wrong": had["wrong"], "most": 50 },
+            { "name": "name", "label": "Address of your profile", "kind": "name", "prefix": format!("{site}/@"), "value": had["name"], "seen": had["seen"], "most": 20 },
         ],
-        "after": [[["By pressing ", false], ["“This is me”", true], [", you agree to the ", false], ["house rules", false, "open:rules"], [" and the\u{a0}", false], ["terms", false, "open:terms"], [".", false]]],
+        "after": [[["By creating a profile, you agree to the\u{a0}", false], ["terms", false, "open:terms"], [".", false]]],
         "problem": had["problem"],
-        "buttons": [
-            if back { json!({ "act": "back", "label": "Back", "look": "plain", "empty": true }) } else { json!({ "act": "leave", "label": "Not now", "look": "plain" }) },
-            { "act": "me", "label": "This is me", "look": "accent" },
-        ],
+        "buttons": [{ "act": "leave", "label": "Not now", "look": "plain" }, { "act": "create", "label": "Create profile", "look": "accent" }],
     })
 }
 
@@ -554,15 +657,6 @@ fn held(name: &str) -> Value {
         "title": format!("“{name}” is kept for its owner"),
         "before": [[["We hold the names of companies and well-known people, so nobody pretends to be them. Is it yours? Write to us and we’ll sort it out.", false]]],
         "buttons": [{ "act": "open:write", "label": "Write to us", "look": "plain", "empty": true }, { "act": "pick", "label": "Pick another", "look": "accent", "empty": true }],
-    })
-}
-
-fn young() -> Value {
-    json!({
-        "account": true,
-        "title": "A page of your own comes at 16",
-        "before": [[["Until then you can use everything else: design, build, look at other people’s projects and download them. Your designs are safe here.", false]]],
-        "buttons": [{ "act": "leave", "label": "Close", "look": "ink" }],
     })
 }
 
@@ -614,13 +708,55 @@ pub async fn people_state(app: AppHandle, door: State<'_, Door>) -> Result<Optio
     Ok(told)
 }
 
-/// Opens nurb's modal, where a person types who they are.
+/// Opens nurb's modal, where a person types who they are. `create` for somebody who has no profile yet.
 #[tauri::command]
-pub async fn people_sign_in(app: AppHandle, door: State<'_, Door>) -> Result<(), String> {
-    match door.open()?.start(false)? {
+pub async fn people_sign_in(app: AppHandle, door: State<'_, Door>, create: Option<bool>) -> Result<(), String> {
+    match door.open()?.start(if create == Some(true) { Why::Create } else { Why::SignIn })? {
         Some((shows, step)) => crate::private_window::open_people(&app, shows, step, None),
         None => Ok(()),
     }
+}
+
+/// Follows whoever made this project, or no longer. Somebody without a profile creates one first,
+/// and the page hears `followed` once it is so.
+#[tauri::command]
+pub async fn people_follow(app: AppHandle, door: State<'_, Door>, id: String, on: bool) -> Result<(), String> {
+    let people = door.open()?;
+    let asks = (line(&app, &people)?, json!({ "what": "now", "kind": "maker", "about": { "id": id, "host": people.host } }));
+    let who = tauri::async_runtime::spawn_blocking(move || asks.0.ask(asks.1, PATIENCE * 3)).await.map_err(|_| "That didn’t work. Try again.".to_string())??["said"].clone();
+    if let Some((shows, step)) = people.start(Why::Follow(who.clone()))? {
+        return crate::private_window::open_people(&app, shows, step, Some(("follow".into(), who)));
+    }
+    followed(&app, &people, &who, on).await
+}
+
+pub async fn followed(app: &AppHandle, people: &People, who: &Value, on: bool) -> Result<(), String> {
+    let name = who["name"].as_str().unwrap_or_default();
+    let done = people.follow(name, on).await;
+    if done.as_ref().is_err_and(|no| no.code == "signed_out") {
+        changed(app);
+    }
+    done.map_err(|no| no.says)?;
+    let _ = app.emit_to("main", "followed", json!({ "name": name, "on": on }));
+    Ok(())
+}
+
+/// What a person says about themselves on their profile. Only the shell can change it, never the engine.
+#[tauri::command]
+pub async fn people_say(app: AppHandle, door: State<'_, Door>, shown: Option<String>, about: Option<String>) -> Result<Value, String> {
+    let said = door.open()?.say(shown, about).await?;
+    changed(&app);
+    Ok(said)
+}
+
+/// Their picture: the bytes of a photo, or nothing to take it off.
+#[tauri::command]
+pub async fn people_picture(door: State<'_, Door>, request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+    let photo = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) if !bytes.is_empty() => Some(bytes.clone()),
+        _ => None,
+    };
+    door.open()?.picture(photo).await
 }
 
 /// The line to the engine, which may ask the site through it.
@@ -648,7 +784,7 @@ fn tell_apart(said: Result<Value, String>) -> Result<Value, Value> {
 pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, about: Value) -> Result<Value, Value> {
     let people = door.open().map_err(|why| json!({ "code": "closed", "says": why }))?;
     // Other people's projects are for everybody. The engine asks for them without a session.
-    let for_all = matches!(kind.as_str(), "find" | "found" | "take" | "where");
+    let for_all = matches!(kind.as_str(), "find" | "found" | "take" | "where" | "maker");
     if !for_all && people.kept().map_err(|why| json!({ "code": "other", "says": why }))?.is_none() {
         return Err(json!({ "code": "signed_out", "says": "You’re signed out." }));
     }
@@ -667,17 +803,34 @@ pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, abo
 #[tauri::command]
 pub async fn people_ask(app: AppHandle, door: State<'_, Door>, kind: String, about: Value) -> Result<(), Value> {
     let other = |why: String| json!({ "code": "other", "says": why });
-    if !["publish", "take-down"].contains(&kind.as_str()) {
+    if !["publish", "take-down", "made"].contains(&kind.as_str()) {
         return Err(other("There is no such question.".into()));
     }
     let people = door.open().map_err(other)?;
-    if let Some((shows, step)) = people.start(kind == "publish").map_err(other)? {
+    let came = match kind.as_str() {
+        // Who has no profile yet sees what waits for one, as the engine has it.
+        "publish" if people.kept().map_err(other)?.is_none_or(|one| one.name.is_none()) => {
+            let (app, people, about) = (app.clone(), people.clone(), about.clone());
+            let card = tauri::async_runtime::spawn_blocking(move || line(&app, &people)?.ask(json!({ "what": "now", "kind": "card", "about": about }), PATIENCE)).await;
+            Why::Publish(card.ok().and_then(Result::ok).map_or(Value::Null, |card| card["said"].clone()))
+        }
+        "publish" => Why::Publish(Value::Null),
+        "made" if people.kept().map_err(other)?.is_none_or(|one| one.name.is_none()) => {
+            let (app, people, mut about) = (app.clone(), people.clone(), about.clone());
+            about["host"] = json!(people.host);
+            let card = tauri::async_runtime::spawn_blocking(move || line(&app, &people)?.ask(json!({ "what": "now", "kind": "other", "about": about }), PATIENCE)).await;
+            Why::Made(card.ok().and_then(Result::ok).map_or(Value::Null, |card| card["said"].clone()))
+        }
+        "made" => Why::Made(Value::Null),
+        _ => Why::SignIn,
+    };
+    if let Some((shows, step)) = people.start(came.clone()).map_err(other)? {
         return crate::private_window::open_people(&app, shows, step, Some((kind, about))).map_err(other);
     }
     tauri::async_runtime::spawn_blocking(move || match question(&app, &kind, about.clone()) {
         Ok((shows, by)) => crate::private_window::put(&app, by, shows).map_err(other),
         // The session ended elsewhere, and is forgotten by now: they sign in, and the question follows.
-        Err(why) if why["code"] == "signed_out" => match people.start(kind == "publish").map_err(other)? {
+        Err(why) if why["code"] == "signed_out" => match people.start(came).map_err(other)? {
             Some((shows, step)) => crate::private_window::open_people(&app, shows, step, Some((kind, about))).map_err(other),
             None => Err(why),
         },

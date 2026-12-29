@@ -277,7 +277,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `POST /me/email` | signed in | `{email, new_code, old_code?}`. With both codes the address changes now, answered with `{"changed": true}`. Without the old one it changes after a wait: `{"changed": false, "id": "…", "on": "2027-01-04"}`, and the old address is told |
 | `DELETE /me/email?change=<id>` | signed in | keeps the old address: calls off that change and no other |
 | `GET /names/{name}?shown=` | signed in | `{"state": "free"}`, `"taken"` or `"held"`. When it's taken, also `free`, up to three names that aren't. When it's held, `write_to`, an address for somebody it belongs to. `shown` is the name as the person typed it, for better ideas, and may be left out |
-| `GET`, `PATCH`, `DELETE /me` | signed in | own profile. The first `PATCH` with a `name` also needs `"agree": true`, the yes to the rules, and `"is_16": true`, the yes to being 16 or older. The site keeps when that was and no date of birth. `DELETE` ends the account |
+| `GET`, `PATCH`, `DELETE /me` | signed in | own profile. The first `PATCH` with a `name` also needs `"agree": true`: creating a profile is the yes to the terms, and the app says so at the button, with a link to `/terms`. The site keeps when that was and which terms they were. Nobody is asked for their age, because the terms say 16 or older. `is_16` from before is ignored. `DELETE` ends the account |
 | `PUT`, `DELETE /me/picture` | signed in | the picture beside one's name, see Your picture |
 | `GET /me/everything` | signed in | all that is one's own, with the addresses of the files. What one made is under `made`, each with `id`, `project` (its id) and `title`. What it says of other people's projects and of who designed them follows the rule of `GET /me/made`. The credits in one's own projects stay as they are |
 | `GET /me/everything.zip` | signed in | the same as one ZIP with every file in it, also what others can't see. A file that stayed the same is in it once, in the first version that had it. `everything.json` in it says which file belongs where. The two requests share one limit a day |
@@ -295,7 +295,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `GET /projects/{id}/builds?next=` | all | what people made from it, see "I made this" |
 | `POST /projects/{id}/builds` | signed in | "I made this", see below. Needs an `Idempotency-Key` |
 | `PUT /builds/{id}?after=N`, `PUT /builds/{id}/files/{sha256}`, `DELETE /builds/{id}` | who made it | changes it, sends its photo, takes it down |
-| `PUT`, `DELETE /people/{name}/follow` | signed in | |
+| `PUT`, `DELETE /people/{name}/follow` | signed in | follows somebody, or no longer. `GET /me` and the answer of `PATCH /me` have **`follows`**, a list with the names of everybody one follows, `["maya", "theo"]`, empty for nobody. Only oneself gets it. Somebody whose account was stopped isn't in it |
 | `POST /reports` | all | see Reports. Needs an `Idempotency-Key` |
 
 **`design`** in `POST /projects` is the SHA-256 of `nurb-design-1:` and the part's id in the library, as hex. The library is the same on a person's computers, so both say the same, and the site gives them one project. It is never shown to anybody. A copy of a part has an id of its own and becomes a project of its own.
@@ -365,7 +365,7 @@ The site makes `address` from the first title. It never changes with a title, bu
 | 403 `wrong_code` | the code by email is wrong, used or too old. `tries` says how many are left. At 0 the app offers a new code |
 | 403 `not_listed` | only on a site for trying things out: it sends codes to a few addresses, and this isn't one of them. The app shows the sentence and lets the person type another address |
 | 403 `no_name` | publishing, "I made this" and a picture need a name first |
-| 422 `agree`, `is_16`, `name` | a yes is missing, or the name can't be used |
+| 422 `agree`, `name` | a yes is missing, or the name can't be used |
 | 409 `name_taken` | somebody was faster |
 | 409 `email_changed` | too late to keep the old address, or the change that waits is another one by now. `GET /me` says which |
 | 403 `stopped` | this person can't publish. Taking down still works |
@@ -461,6 +461,16 @@ Whoever published the project can report it, and can't change or remove it.
 | `project` | `{"id", "title", "address", "by"}`, with its designer in `by`. While others can't see the project, `address` is `null`, and so is `photo`. Once the designer's account has ended, `name` in `by` is `null` and `shown` is empty. The same goes for a designer who was stopped, and `title` is `null` while the site has hidden the project or once it has removed it, because either may have been the reason. When the designer took the project down, the title stays, unless the site had it hidden at that moment |
 
 What somebody made from their own project keeps its title and their name in this list, whatever happened to it: they are their own words.
+
+## Your words
+
+`shown` and `about` in `GET /me` are the person's own newest words. Others see new ones only once the look has passed them, and the old ones until then. **`words_waiting`** says so, `{"state", "reason"}` or `null`, and `PATCH /me` answers with it too:
+
+- `checking`: the look is still running, and `reason` is `null`. `held`: a person looks at them.
+- `refused`: they didn't pass. `shown` and `about` are the old words again, and `reason` says why. It stays until the person writes new words.
+- `null`: others see exactly what stands in `shown` and `about`.
+- `reason` has the form above. `where` is `shown`, `about` or `name`, and may be left out.
+- One look is for both together. New words take the place of those that wait, and taking a text away needs no look.
 
 ## Your picture
 

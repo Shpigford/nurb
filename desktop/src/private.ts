@@ -25,11 +25,13 @@ interface Field {
   /** Names the board hears. One that is missing says nothing. */
   heard?: { names: string[]; says: string };
   wrong?: string | boolean | null;
-  kind?: "email" | "code" | "name" | "choice";
+  kind?: "email" | "code" | "name" | "choice" | "area" | "photo";
   /** Stands in front of what is typed. */
   prefix?: string;
   note?: string;
   most?: number;
+  /** Nothing has to be there. */
+  optional?: boolean;
   choices?: [value: string, label: string][];
   seen?: Seen;
 }
@@ -43,8 +45,10 @@ interface Screen {
   before?: Line[];
   fields?: Field[];
   /** What a question is about, with its picture. */
-  about?: { title: string; address: string; picture: string } | null;
+  about?: { title: string; address: string | null; picture?: string; /** Of a person without a picture. */ letter?: boolean } | null;
   after?: Line[] | null;
+  /** The same question again: what it is about stays as it was. */
+  kept?: boolean;
   /** What went wrong, when it isn't about one field. */
   problem?: string | null;
 }
@@ -138,12 +142,66 @@ function digits(field: Field, typed: () => void) {
 }
 
 function choice(field: Field, typed: () => void) {
-  const all = el("fieldset", {}, el("legend", {}, field.label));
-  for (const [value, label] of field.choices ?? []) {
-    const input = el("input", { type: "radio", name: field.name, value, checked: field.value === value, onchange: typed });
-    all.append(el("label", {}, input, el("span", {}, label)));
-  }
+  const all = el("fieldset", {}, el("legend", { className: "unseen" }, field.label));
+  for (const [value, label] of field.choices ?? []) all.append(el("label", {}, el("input", { type: "radio", name: field.name, value, checked: field.value === value, onchange: typed }), el("span", {}, label)));
   return all;
+}
+
+const LONG = 2000;
+/** A photo as a small JPEG. Drawing it anew also leaves behind what a camera writes into one, and the engine does both once more. */
+async function small(photo: File): Promise<string> {
+  const shot = await createImageBitmap(photo, { imageOrientation: "from-image" });
+  const scale = Math.min(1, LONG / Math.max(shot.width, shot.height));
+  const canvas = el("canvas", { width: Math.round(shot.width * scale), height: Math.round(shot.height * scale) });
+  const pen = canvas.getContext("2d")!;
+  pen.fillStyle = "#fff";
+  pen.fillRect(0, 0, canvas.width, canvas.height);
+  pen.drawImage(shot, 0, 0, canvas.width, canvas.height);
+  // What goes to the engine in one piece can have four million characters.
+  for (const quality of [0.86, 0.7, 0.5]) {
+    const url = canvas.toDataURL("image/jpeg", quality);
+    if (url.length < 3_500_000) return url.slice(url.indexOf(",") + 1);
+  }
+  throw new Error("big");
+}
+
+function photo(field: Field) {
+  const kept = el("input", { type: "hidden", name: field.name, value: field.value ?? "" });
+  const file = el("input", { type: "file", accept: "image/*", hidden: true });
+  const shot = el("img", { alt: "Your photo" });
+  const pick = el("button", { type: "button", className: "plain" });
+  const hint = el("span", { className: "hint" });
+  const look = (wrong = "") => {
+    shot.hidden = !kept.value;
+    if (kept.value) shot.src = `data:image/jpeg;base64,${kept.value}`;
+    pick.textContent = kept.value ? "Take it off" : field.label;
+    hint.textContent = wrong || (field.note ?? "");
+    hint.classList.toggle("bad", !!wrong);
+  };
+  pick.addEventListener("click", () => {
+    if (!kept.value) return file.click();
+    kept.value = "";
+    look();
+  });
+  file.addEventListener("change", async () => {
+    const one = file.files?.[0];
+    file.value = "";
+    if (!one) return;
+    try {
+      kept.value = await small(one);
+      look();
+    } catch {
+      look("nurb can’t read this photo. Take a JPEG or PNG.");
+    }
+  });
+  look();
+  return el("div", { className: "photo" }, shot, pick, hint, kept, file);
+}
+
+function area(field: Field) {
+  const input = el("textarea", { name: field.name, value: field.value ?? "", rows: 3 });
+  if (field.most) input.maxLength = field.most;
+  return el("label", {}, field.label, input);
 }
 
 /** Fills in the address from the name until somebody types one, and asks the site whether it is free. */
@@ -201,6 +259,8 @@ const who = () => el("div", { className: "card" }, draw("svg", { width: 52, heig
 function asked(field: Field, typed: () => void) {
   if (field.kind === "code") return digits(field, typed);
   if (field.kind === "choice") return choice(field, typed);
+  if (field.kind === "area") return area(field);
+  if (field.kind === "photo") return photo(field);
   const input = el("input", { type: field.secret ? "password" : field.kind === "email" ? "email" : "text", name: field.name, value: field.value ?? "", autocomplete: "off", spellcheck: false });
   if (field.most) input.maxLength = field.most;
   input.setAttribute("autocapitalize", "off");
@@ -232,9 +292,13 @@ function asked(field: Field, typed: () => void) {
   return all;
 }
 
-const inputs = () => [...form.querySelectorAll("input")];
+/** What has to be filled in. A photo and an area never have to. */
+const inputs = () => [...form.querySelectorAll("input")].filter((input) => input.type !== "hidden" && input.type !== "file");
 /** What was typed and chosen, by its name. */
 const typed = () => Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, String(value)]));
+
+const of = (about: NonNullable<Screen["about"]>) =>
+  el("div", { className: about.letter ? "card who" : "card of" }, about.letter ? draw("svg", { width: 44, height: 44, viewBox: "0 0 52 52", "aria-hidden": "true" }, ...block(about.title)) : el("img", { src: about.picture ?? "", alt: "" }), el("div", {}, el("b", {}, about.title), el("i", {}, about.address ?? "")));
 
 /** Puts a screen up. The modal becomes as high as it is. */
 function put(screen: Screen, buttons: HTMLButtonElement[], moves = false) {
@@ -243,7 +307,7 @@ function put(screen: Screen, buttons: HTMLButtonElement[], moves = false) {
     el("h1", { id: "title" }, screen.title),
     ...(screen.picture ? [pictured(screen.picture, moves)] : []),
     ...(screen.card ? [who()] : []),
-    ...(screen.about ? [el("div", { className: "card of" }, el("img", { src: screen.about.picture, alt: "" }), el("div", {}, el("b", {}, screen.about.title), el("i", {}, screen.about.address)))] : []),
+    ...(screen.about ? [of(screen.about)] : []),
     ...(screen.before?.length ? [lines(screen.before)] : []),
     ...(screen.fields ?? []).map((field) => asked(field, ready)),
     ...(screen.after?.length ? [lines(screen.after, "lines after")] : []),
@@ -280,7 +344,7 @@ function show(shows: Shows) {
   });
   put(shows, buttons);
   const wrong = shows.fields?.find((field) => field.wrong || field.seen?.wrong)?.name;
-  const first = inputs().find((field) => field.name === wrong) ?? inputs().find((field) => field.type !== "radio" && !field.value) ?? inputs().find((field) => field.type !== "radio") ?? buttons.at(-1)!;
+  const first = inputs().find((field) => field.name === wrong) ?? inputs().find((field) => field.type !== "radio" && !field.value) ?? inputs()[0] ?? buttons.at(-1)!;
   first.focus();
 }
 
@@ -303,7 +367,7 @@ function press(shows: Shows, act: string) {
   // The fields go with their screen: this one can stay for minutes, and nothing needs them here any more.
   else put(shows.working ?? { title: "One moment…" }, [closing("Stop")], true);
   invoke<{ soon?: boolean; shows?: Shows | null }>("private_press", { act, words }).finally(() => clearTimeout(slow)).then((then) => {
-    if (then.shows) return show(then.shows);
+    if (then.shows) return show(then.shows.kept ? { ...then.shows, about: shows.about, after: shows.after } : then.shows);
     // It came too soon to be meant for this modal.
     if (then.soon) show({ ...shows, fields: shows.fields?.map((field) => ({ ...field, value: words[field.name] })) });
   }, over);

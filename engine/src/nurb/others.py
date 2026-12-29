@@ -7,6 +7,8 @@ for: this computer goes through the newest projects itself.
 The page can't load anything from another host. So the pictures come through here, and only ones a project named.
 """
 
+import base64
+import datetime
 import functools
 import hashlib
 import json
@@ -15,10 +17,12 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
-from . import cnc, cutter, db, laser, machines, owned, pages, plain, private_line, published, published_plan, share
+from . import cnc, cutter, db, laser, machines, owned, packing, pages, plain, private_line, project_files, published, published_plan, share
 
 TIMEOUT = 20
+NAME = r"[a-z][a-z0-9-]{2,19}"
 ENOUGH, PAGES = 12, 8  # projects that fit before one answer goes back, and pages of the site read for it at most
 KEPT = 400  # addresses of pictures known at a time
 OFFLINE = "nurb can’t reach nurb.app. Check your internet connection and try again."
@@ -210,7 +214,7 @@ def look(about):
         "id": _id(said.get("id")), "version": said.get("version"), "title": listed["title"], "about": listed.get("about") or "",
         "by": {"name": _text(by.get("name")), "shown": _text(by.get("shown")) or _text(by.get("name"))},
         # The page of whoever made it, for the browser. The name goes into an address, so nothing else may be in it.
-        "page": f"{host}/@{by['name']}" if re.fullmatch(r"[a-z][a-z0-9-]{2,19}", _text(by.get("name"))) else None,
+        "page": f"{host}/@{by['name']}" if re.fullmatch(NAME, _text(by.get("name"))) else None,
         "tools": listed.get("tools") or [], "pieces": listed.get("pieces") or [], "buy": listed.get("buy") or [], "plan": plan,
         "picture": shown and shown["sha256"], "photo": bool(shown and shown["kind"] == "photo"), "pictures": pictures,
         "have": [name for name, what in needs.items() if what in have],
@@ -277,4 +281,100 @@ def questions(library):
             raise private_line.No(GONE, "gone")
         return {"address": address}
 
-    return {"find": find, "found": look, "take": take, "where": where}
+    def maker(about):
+        """Who made a project, for somebody who wants to follow them."""
+        by = _ask(about["host"], f"/projects/{_id(about.get('id'))}").get("by")
+        by = by if isinstance(by, dict) else {}
+        if not re.fullmatch(NAME, _text(by.get("name"))):
+            raise private_line.No(GONE, "gone")
+        return {"name": by["name"], "shown": _text(by.get("shown")) or by["name"]}
+
+    def card(about):
+        """The same project for a window that asks something about it."""
+        said, listed = _project(about["host"], _id(about.get("id")))
+        return _about(about["host"], said, listed)
+
+    return {"find": find, "found": look, "take": take, "where": where, "maker": maker, "other": card}
+
+
+def _about(host, said, listed):
+    from . import publish_desk  # which needs this file
+
+    by = said.get("by") if isinstance(said.get("by"), dict) else {}
+    shown = _text(by.get("shown")) or _text(by.get("name"))
+    entry = next((one for one in listed["files"] if one["path"] == "picture.png"), None)
+    return publish_desk._card(listed["title"], f"Designed by {shown}" if shown else None, _file(host, said, entry))
+
+
+def first(shown):
+    return shown.split(" ")[0]
+
+
+# --- how it went --------------------------------------------------------------
+
+HOW = (("worked", "It worked"), ("changed", "With a change"), ("didnt", "It didn’t"))
+
+
+def windows():
+    """What somebody says of a project they built, for its page. A press there makes it public, so nurb's modal has it."""
+    from . import publish_desk
+
+    def made(about):
+        host, id = about["host"], _id(about.get("id"))
+        said, listed = _project(host, id)
+        by = said.get("by") if isinstance(said.get("by"), dict) else {}
+        mine, shown = by.get("name") == about["page"].rpartition("@")[2], _text(by.get("shown")) or _text(by.get("name"))
+        whose = "your" if mine else f"{first(shown)}’s"
+
+        def shows():
+            own = [*packing._asked(private_line.ask, "GET", "/me/projects")["projects"], *packing._asked(private_line.ask, "GET", "/me/made")["builds"]]
+            open_ = any(one.get("shown") is True or one.get("state") == "public" for one in own)
+            return _made(whose, _about(host, said, listed), open_)
+
+        def told():
+            with publish_desk._said():
+                return shows()
+
+        return told, {"id": id, "version": said["version"], "host": host, "whose": whose}
+
+    def say(that, act, words, stop, thing):
+        again = lambda problem: _made(that["whose"], None, True) | {"kept": True, "problem": problem, "fields": _fields(that["whose"], words)}  # noqa: E731
+        if words["how"] not in dict(HOW):
+            return again("Pick one of the three first.")
+        try:
+            photo = packing.photo(base64.b64decode(words["photo"])) if words["photo"] else None
+        except (published.Refused, project_files.Refused, ValueError) as why:
+            return again(str(why))
+        sha256 = photo and published.fingerprint(photo)
+        body = {"version": that["version"], "how": words["how"], "note": words["note"].strip(), "photo": {"bytes": len(photo), "sha256": sha256} if photo else None}
+        # The same words said twice, after an answer that got lost, are one thing said.
+        key = str(uuid.uuid5(uuid.NAMESPACE_URL, json.dumps([that["host"], that["id"], body, datetime.date.today().isoformat()], sort_keys=True)))
+        try:
+            with publish_desk._said():
+                told = packing._asked(private_line.ask, "POST", f"/projects/{that['id']}/builds", body, key)
+                if told.get("missing") and not stop.is_set():
+                    packing._asked(private_line.ask, "PUT", f"/builds/{told['id']}/files/{sha256}", photo)
+        except private_line.No as why:
+            return again(str(why))
+        return {
+            "account": True, "title": "Thank you!", "before": [[[f"A program checks it first. Then it’s on {that['whose']} page and on your profile. If it isn’t sure, a person looks, and you get an email.", False]]],
+            "buttons": [{"act": "leave", "label": "Close", "look": "ink"}],
+        }
+
+    return {"made": (made, say)}
+
+
+def _fields(whose, had):
+    return [
+        {"name": "how", "label": "How did it go?", "kind": "choice", "choices": HOW, "value": had.get("how")},
+        {"name": "note", "label": "In your words, if you like", "kind": "area", "most": 500, "value": had.get("note"), "optional": True},
+        {"name": "photo", "label": "Add a photo", "kind": "photo", "note": "No children’s faces, please.", "value": had.get("photo"), "optional": True},
+    ]
+
+
+def _made(whose, card, open_):
+    return {
+        "account": True, "title": "How did it go?", "about": card, "fields": _fields(whose, {}),
+        "after": [[[f"A program checks it first. Then everybody can see it on {whose} page, and on your profile{'' if open_ else ', which goes public with it'}.", False]]],
+        "buttons": [{"act": "leave", "label": "Not now", "look": "plain"}, {"act": "yes", "label": f"Put it on {whose} page", "busy": "Sending…", "look": "accent"}],
+    }

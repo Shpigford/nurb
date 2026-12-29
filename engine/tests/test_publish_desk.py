@@ -210,7 +210,7 @@ def test_an_update_and_taking_down(conn, app):  # noqa: F811
 
 
 def test_their_page_has_what_is_public_or_on_its_way_and_what_others_made(conn, app):  # noqa: F811
-    assert app.now("page")["said"] == {"about": "", "projects": []} and app.now("me")["said"] == {"picture": None}
+    assert app.now("page")["said"] == {"about": "", "words": None, "projects": []} and app.now("me")["said"] == {"picture": None, "waiting": None}
     part, run = opened(conn)
     app.press(app.look("publish", part=part, mark=publish_desk.pack(conn, part, run)))
     project = db.publication_of(conn, part, HOST)

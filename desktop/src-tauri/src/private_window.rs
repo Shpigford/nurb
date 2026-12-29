@@ -377,8 +377,10 @@ pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, a
         By::People(step, then) => match app.state::<people::Door>().open() {
             Ok(people) => match (people.press(step, &act, &words, wanted).await, then) {
                 (Ok(Some((shows, step))), then) => Ok(Some((with_working(shows, &then), By::People(step, then)))),
+                (Ok(None), Some((kind, who))) if kind == "follow" => people::followed(app, &people, &who, true).await.map(|()| None),
                 // They have a name now, so here is what they came for.
-                (Ok(None), Some((kind, about))) => {
+                (Ok(None), Some((kind, mut about))) => {
+                    about["new"] = json!(true);
                     let app = app.clone();
                     tauri::async_runtime::spawn_blocking(move || people::question(&app, &kind, about))
                         .await

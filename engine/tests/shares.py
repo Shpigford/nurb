@@ -31,6 +31,9 @@ SAME_ON_WINDOWS = {f"test_{name}.py" for name in """
 # programs and computers may ask of it. The rest is what a route answers.
 SERVE_ON_WINDOWS = re.compile("serve|server|port|token|engine|health|refusal_arrives|hangs_up|url|lock|held|file|folder|import|photo|attached|bytes|websocket|web_may|message_stored|deleting|connections|newer_nurb")
 
+# Files that stay on one machine, spread over its processes: they build the same designs, which `once` then makes only once.
+TOGETHER = {"test_robot_example.py"}
+
 # The first machine alone builds the page that the engine serves.
 FIRST = "test_serve_read_only.py"
 PAGE = 100.0  # what that takes, for four processes
@@ -46,7 +49,7 @@ def split(items, n, times, busy=0):
     units = collections.defaultdict(list)
     for item in items:
         group = item.get_closest_marker("xdist_group")
-        units[f"@{group.args[0]}" if group else item.nodeid].append(item)
+        units[f"@{group.args[0]}" if group else of(item) if of(item) in TOGETHER else item.nodeid].append(item)
     takes = lambda item: slow.get(item.nodeid.removeprefix("tests/"), files.get(of(item), NEW))  # noqa: E731
     shares, full = [[] for _ in range(n)], [busy] + [0.0] * (n - 1)
     for name, unit in sorted(units.items(), key=lambda u: (of(u[1][0]) != FIRST, -sum(map(takes, u[1])), u[0])):

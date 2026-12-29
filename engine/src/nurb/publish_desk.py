@@ -254,7 +254,7 @@ def questions(library):
             if after
             else [
                 [["A program checks it first,", True], [" usually in less than a minute. If it isn’t sure, a person looks.", False]],
-                [["If it’s fine, everybody can see it,", True], [f" with your name, {about['shown']}.", False]],
+                [["If it’s fine, everybody can see it,", True], [" and your new profile with it." if about.get("new") else f" with your name, {about['shown']}.", False]],
                 [["You can take it down any time.", True], [" Copies people already have stay with them.", False]],
             ]
         )
@@ -364,6 +364,13 @@ def answers(library):
             changed = _changed(conn, part_id, host, told)
         return {"project": told, "changed": changed, "down": told["state"] == "down"}
 
+    def card(about):
+        """What waits to be published, for somebody who creates their profile first."""
+        one = _held.get(about["part"])
+        if not one or not one.packed or one.packed.mark != about["mark"]:
+            return None
+        return _card(published.read(one.packed.raw).said["title"], None, one.packed.files["picture.png"])
+
     def call_off(about):
         with library() as conn, _said():
             packing.call_off(conn, private_line.ask, about["host"], about["part"], about["project"], about["version"])
@@ -393,12 +400,13 @@ def answers(library):
                 })
         # The newest first, as on the page itself. What has no day yet stands before it.
         projects.sort(key=lambda one: one["on"] or "9", reverse=True)
-        return {"about": me.get("about") or "", "projects": projects}
+        return {"about": me.get("about") or "", "words": me.get("words_waiting"), "projects": projects}
 
     def me(about):
         """The picture beside their name, when they have chosen one."""
         with library(), _said():
-            return {"picture": _shown(about["host"], "me", packing._asked(private_line.ask, "GET", "/me").get("picture"))}
+            me = packing._asked(private_line.ask, "GET", "/me")
+        return {"picture": _shown(about["host"], "me", me.get("picture")), "waiting": me.get("picture_waiting")}
 
     def builds(about):
         """What others made from all of their projects, the newest first. `next` leads on."""
@@ -417,7 +425,7 @@ def answers(library):
                 following = told.get("next")
         return {"builds": found}
 
-    return {"state": state, "call-off": call_off, "mine": mine, "me": me, "page": page, "builds": builds, "made": made}
+    return {"state": state, "card": card, "call-off": call_off, "mine": mine, "me": me, "page": page, "builds": builds, "made": made}
 
 
 def forget(part_id):
