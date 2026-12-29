@@ -51,7 +51,7 @@ def test_the_bolts_go_in_before_the_thing_hangs_on_the_wall(tmp_path):
     plan = instructions.assembly_plan(builder.to_glb(shape), "Holder", str)
     bolts, wall = [step for step in plan if step["heading"].isdigit()]
     assert bolts["text"] == "Fasten the Holder with 1 hex bolt and 1 nut." and any("from below" in label for *_, label in bolts["pictures"])
-    assert wall["text"].startswith("Hold the Holder against the wall and mark the 2 holes.") and wall["text"].endswith("fasten it there with 2 wall screws.")
+    assert wall["text"].startswith("Hold the Holder against the wall, level and as high as you want it, and mark the 2 holes.") and wall["text"].endswith("fasten it there with 2 wall screws.")
 
 
 def test_an_agent_is_told_before_it_answers(tmp_path, monkeypatch):
