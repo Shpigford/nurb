@@ -30,6 +30,8 @@ export type Why = { code: string; says: string };
 
 const ask = <T,>(kind: "find" | "found" | "take", about: object) => invoke<T>("people_now", { kind, about });
 export const findOthers = (about: { words?: string; mine?: boolean; next?: string | null }) => ask<{ projects: OtherProject[]; next: string | null }>("find", about);
+/** How much of a project that is being opened is here, in bytes. Null when none is. */
+export const howFar = (id: string) => invoke<{ got: number; all: number } | null>("people_now", { kind: "coming", about: { id } });
 export const lookAtOther = (id: string) => ask<OtherDetails>("found", { id });
 /** The project behind a link from a page, for Find to show with who made it. Null for a link from before there were projects: only the
  *  site's own "unknown" says that it is one. */

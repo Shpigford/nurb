@@ -1,5 +1,6 @@
 """A design packed as a published project, what the person is shown of it first, and the way to the pretend site and back."""
 
+import base64
 import contextlib
 import io
 import json
@@ -7,6 +8,7 @@ import pathlib
 import re
 import threading
 
+import numpy as np
 import people_site
 import pytest
 from PIL import Image
@@ -351,12 +353,83 @@ def test_an_old_link_goes_along(conn, site):
 
 
 def test_a_design_that_is_too_big_says_how_big_and_what_takes_the_most(conn, monkeypatch):
-    monkeypatch.setattr(published, "DESIGN", 3 * published.MB)
+    monkeypatch.setattr(published, "DESIGN", published.MB)
+    monkeypatch.setattr(published, "MESHES_OPEN", 2 * published.MB)
     part, run = hook(conn)
     real = share.bundle
     big = [("objects/mini-pc.stl", 4 * published.MB), ("small.csv", 100)]
     monkeypatch.setattr(share, "bundle", lambda *of: real(*of) | {"files": [{"path": path, "content": "A" * size, "executable": False} for path, size in big]})
     with pytest.raises(packing.TooBig) as why:
         packing.gather(conn, part, run)
-    assert str(why.value) == "This design is 4 MB, and nurb.app takes up to 3 MB. The largest thing in it is the file “mini-pc.stl”, with 4 MB."
-    assert "- objects/mini-pc.stl: 4 MB" in why.value.ask
+    assert str(why.value) == "This design is 3 MB, and nurb.app takes up to 2 MB. The largest thing in it is the file “mini-pc.stl”, with 3 MB."
+    assert "- objects/mini-pc.stl: 3 MB" in why.value.ask
+
+
+def test_the_meshes_of_a_large_design_lie_beside_it_once_and_come_back(conn, monkeypatch):
+    part, run = hook(conn)
+    real, step = share.bundle, b"ISO-10303-21;\n" + b"#1=CARTESIAN_POINT('',(0.,1.,2.));\n" * 9000 + b"END-ISO-10303-21;\n"
+    stl = bytes(80) + (8000).to_bytes(4, "little") + bytes(range(250)) * 1600
+    inside = {"objects/pc.stl": stl, "objects/pc_two.STL": stl, "meshes/switch.step": step, "small.csv": b"1,2"}
+    files = [{"path": path, "content": base64.b64encode(data).decode(), "executable": False} for path, data in inside.items()]
+    monkeypatch.setattr(share, "bundle", lambda *of: real(*of) | {"files": files})
+    small, _ = packed(conn, part, run)
+    assert not [path for path in small.files if path.startswith("design/")] and json.loads(small.files["design.json"])["format"] == 1, "as before, for every nurb"
+    monkeypatch.setattr(published, "DESIGN", 100_000)
+    out, told = packed(conn, part, run)
+    assert [path for path in out.files if path.startswith("design/")] == ["design/1.stl.gz", "design/2.step.gz"] and told["asks"] == []
+    design = json.loads(out.files["design.json"])
+    assert design["format"] == share.LARGE and design["files"][1] == {"path": "objects/pc_two.STL", "executable": False, "file": "design/1.stl.gz", "bytes": len(stl)}
+    # Whoever opens it has the very files.
+    project, _ = share.land(conn, published.whole(out.files))
+    assert {row["path"]: row["content"] for row in db.project_files_of(conn, project)} == inside
+    # One that is missing, another one than it says, and one that would fill the memory.
+    for path, data, code in (("design/2.step.gz", None, "design"), ("design/1.stl.gz", published.packed(stl[:-50]), "type"), ("design/2.step.gz", published.packed(step + b" "), "design")):
+        with pytest.raises(published.Refused) as why:
+            published.look("mesh", path, data) if data else None
+            published.whole({name: data if name == path else was for name, was in out.files.items() if name != path or data})
+        assert why.value.code == code
+    monkeypatch.setattr(published, "MESH_OPEN", 1000)
+    with pytest.raises(published.Refused, match="too big"):
+        published.unpacked("design/1.stl.gz", out.files["design/1.stl.gz"])
+
+
+def test_a_view_of_a_million_triangles_gets_lighter_and_looks_the_same():
+    import trimesh
+
+    from nurb import light_view, raster
+
+    ball = trimesh.creation.icosphere(subdivisions=7, radius=20)
+    glb = trimesh.Scene(ball).export(file_type="glb")
+    light = light_view.lighter(glb, len(glb) // 8)
+    assert len(light) < len(glb) // 8 and light_view.lighter(glb, len(glb)) is glb
+    published.look("view", "view.glb", light)
+    one, two = (np.asarray(Image.open(io.BytesIO(raster.render(data, 300, 300, view="iso"))).convert("RGB")).astype(int) for data in (glb, light))
+    assert np.abs(one - two).mean() < 3
+
+
+def test_a_file_that_broke_off_is_sent_again_until_nobody_waits(monkeypatch):
+    monkeypatch.setattr(packing, "PAUSE", 0)
+    data = {"a": b"one", "b": b"three"}
+    names, tries, told = {published.fingerprint(one): one for one in data.values()}, [], []
+
+    def ask(method, path, body, key):
+        if method == "GET":
+            return 200, {"waiting": {"version": 1, "state": "draft", "missing": [published.fingerprint(b"three")]}}
+        tries.append(path)
+        told.append(packing.private_line._asking.far)
+        if len(tries) < 4:
+            raise OSError("asleep")
+        return 200, {}
+
+    send = lambda stop: packing.send(ask, packing.Packed(b"", data), "p", 1, stop)  # noqa: E731
+    send(threading.Event())
+    assert len(tries) == 4 and len(set(tries)) == 1 and names
+    assert (told[0]["before"], told[0]["all"]) == (3, 8), "what was there before counts too"
+    tries.clear()
+    stop = threading.Event()
+    stop.set()
+    send(stop)
+    assert not tries
+    monkeypatch.setattr(packing, "TRIES", 3)
+    with pytest.raises(OSError):
+        send(threading.Event())

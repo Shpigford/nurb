@@ -47,7 +47,9 @@ def spoiled(case):
         said["files"].append({**said["files"][4], "path": f"files/more-{len(said['files'])}.stl"})
     new = {}
     for path, body in case.get("put", {}).items():
-        if "unpacks_to" in body:
+        if "unpacks_to" in body and path.endswith(".gz"):
+            new[path] = published.packed(b" " * body["unpacks_to"])
+        elif "unpacks_to" in body:
             out = io.BytesIO()
             with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr("3D/3dmodel.model", b" " * body["unpacks_to"])
@@ -84,7 +86,7 @@ def test_a_test_project_is_taken_and_opens(name, conn):
     said = {key: value for key, value in read.said.items() if key not in ("nurb", "files")}
     again = published.write(said, [({key: value for key, value in one.items() if key not in ("bytes", "sha256")}, files[one["path"]]) for one in read.said["files"]])
     assert published.read(again).said == read.said
-    project_id, part = share.land(conn, json.loads(files["design.json"]))
+    project_id, part = share.land(conn, published.whole(files))
     assert part in {row["name"] for row in db.parts_of(conn, project_id)}
 
 

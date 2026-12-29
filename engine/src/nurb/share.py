@@ -31,6 +31,8 @@ FORMAT = 1
 MIXED = 2
 # A design with electronics, and the programs its boards run. A nurb from before them says to update.
 WIRED = 3
+# One whose meshes lie in files beside it (see `published.whole`). Only a published project has those, never a link.
+LARGE = 4
 NEWER = "this link was shared from a newer nurb. Update nurb, then open it again."
 # The files a share carries, and nothing else: the site refuses any other name.
 FILES = ("part.json", "part.glb", "part.stl", "part.3mf", "part.png", "og.png")
@@ -273,6 +275,8 @@ def peek(link, projects=False):
     """What the app shows before opening a link: the part's name, its picture, and how
     many numbers come with it. Nothing is copied or built yet."""
     shared = fetch(link, projects)
+    if shared.get("format") == LARGE:
+        raise ShareError("this project is too large to open this way. Open it in the nurb app, under Find.")
     if shared.get("format") not in (FORMAT, MIXED, WIRED):
         raise ShareError(NEWER)
     png = _request("GET", f"{HOST}/s/{share_id(link)}/part.png", raw=True)
@@ -291,7 +295,7 @@ def peek(link, projects=False):
 def checked(shared):
     """What a shared bundle holds, once everything in it is something nurb knows: (name, modules, parts, programs,
     files, measurements). A ShareError says why it can't be opened. Nothing is written and nothing in it runs."""
-    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED):
+    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED, LARGE):
         raise ShareError(NEWER)
     name, source = shared.get("name"), shared.get("source")
     if not isinstance(name, str) or not db.PART_NAME.match(name) or not portable_component(name) or not isinstance(source, str):
@@ -345,7 +349,7 @@ def checked(shared):
     files = []
     paths = set()
     for entry in shared.get("files") or []:
-        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not isinstance(entry.get("content"), str):
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not isinstance(entry.get("content"), (str, bytes)):
             raise strange
         try:
             path = relative_file(entry["path"])
@@ -363,7 +367,7 @@ def checked(shared):
         ):
             raise strange
         try:
-            content = base64.b64decode(entry["content"], validate=True)
+            content = entry["content"] if isinstance(entry["content"], bytes) else base64.b64decode(entry["content"], validate=True)
         except ValueError:
             raise strange from None
         paths.add(path)
