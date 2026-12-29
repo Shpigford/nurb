@@ -9,7 +9,7 @@ Say only what is here, by the name it has here. When somebody doesn't see it, do
 
 At the top, on an open design:
 
-- **Design**, then **Print**, or **Make** when something in it is cut, ordered or bought, then **Assemble**: three words side by side at the top right. **Assemble** is there only when there is something to put together: several pieces, screws, or a board with wires. It has the steps with pictures, the wiring, "Put it on the board" for the code, and **Download PDF**.
+- **Design**, then **Print**, or **Make** when something in it is cut, ordered or bought, then **Assemble**: three words side by side at the top right. **Assemble** is there only when there is something to put together: several pieces, screws, or a board with wires. A single piece out of several has none: they first click the whole thing by its name in the strip over the design, then **Assemble**. It has the steps with pictures, the wiring, "Put it on the board" for the code, and **Download PDF**.
 - **History**, left of them: every saved version, to look at and to bring back.
 - **Share**, at the far right.
 
