@@ -4,7 +4,7 @@
 //! piece, and each operation becomes one fixed read of the local engine, one photo kept, or
 //! one thing the turn runner already does for this computer's own window.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -12,11 +12,11 @@ use super::book::{hex, Alerts};
 use super::channel::{Say, CHUNK};
 
 pub const PROTO: u32 = 1;
-pub const OPS: [&str; 32] = [
+pub const OPS: [&str; 34] = [
     "pair", "hello", "library.list", "printers.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
     "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "chat.size", "photo.begin", "photo.put",
     "alerts.set", "part.open", "part.file", "part.review", "part.link", "part.unlink", "scan.begin", "scan.put", "file.begin",
-    "file.put", "things.list", "things.answer", "http", "ws.open",
+    "file.put", "things.list", "things.answer", "steps.get", "steps.place", "http", "ws.open",
 ];
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -115,6 +115,16 @@ pub enum Op {
     Link { part: Id, digest: Option<String> },
     #[serde(rename = "part.unlink")]
     Unlink { part: Id },
+    /// The steps of putting a part together, with the name of every picture.
+    #[serde(rename = "steps.get")]
+    Steps { part: Id },
+    /// Where somebody is in them. With a step, that is where they went.
+    #[serde(rename = "steps.place")]
+    Place {
+        part: Id,
+        #[serde(flatten)]
+        to: Went,
+    },
     /// For a paired computer only: one request to the engine, its body sent ahead in
     /// pieces under the same id. The answer's body comes back the same way.
     #[serde(rename = "http")]
@@ -349,6 +359,27 @@ pub struct Sent {
     /// The part on the phone's screen, in a project that has several.
     #[serde(default)]
     pub part: Option<String>,
+}
+
+/// The step somebody went to on a phone.
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Went {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub step: String,
+    /// The number people read, and of how many.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub n: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub of: Option<u32>,
+    /// "first" or "last".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<String>,
+    /// It is done at this computer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub computer: Option<bool>,
+    /// How many milliseconds ago, for one without a signal at the time.
+    #[serde(default)]
+    pub ago: u64,
 }
 
 /// The answer to a card that asked for a size. With no size, the person does not know it,
@@ -665,6 +696,9 @@ fn entry(part: &Value) -> Value {
         // Some of it is cut, ordered or bought, so a card says "Ready to make". A phone from
         // before this reads past it.
         "mixed": build["stats"]["making"].is_object(),
+        // There is something to put together, so there are steps, and where somebody is who is at it.
+        "assembles": build["stats"]["assembles"] == true,
+        "place": part["place"],
         "size_mm": build["stats"]["bbox"],
         "built_at": build["finished_at"],
         "revision": part["revision"],
@@ -700,8 +734,33 @@ pub fn blob_path(blob: &str) -> Option<String> {
         "glb" => Some(format!("/glb/{project}/{slug}.glb?run={run}")),
         "picture" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}")),
         "picture_dark" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}&theme=dark")),
+        // Here they are the part's id, the name of its set of steps, and the picture in it.
+        "step" => Some(format!("/api/parts/{project}/steps/phone/{slug}/{run}.png")),
+        "step_dark" => Some(format!("/api/parts/{project}/steps/phone/{slug}/{run}.png?theme=dark")),
         _ => None,
     }
+}
+
+/// The engine's steps with every picture under the names a phone asks for them by.
+pub fn steps(mut read: Value, part: &str) -> Value {
+    fn name(value: &mut Value, part: &str, set: &str) {
+        match value {
+            Value::Array(all) => all.iter_mut().for_each(|one| name(one, part, set)),
+            Value::Object(all) => {
+                if let (Some(picture), true) = (all.get("name").and_then(Value::as_str).map(str::to_string), all.contains_key("size")) {
+                    all.remove("name");
+                    all.insert("light".into(), json!(format!("step.{part}.{set}.{picture}")));
+                    all.insert("dark".into(), json!(format!("step_dark.{part}.{set}.{picture}")));
+                } else {
+                    all.values_mut().for_each(|one| name(one, part, set));
+                }
+            }
+            _ => {}
+        }
+    }
+    let set = text(&read["set"]).to_string();
+    name(&mut read["steps"], part, &set);
+    read
 }
 
 /// Truncates `text` to at most `max_bytes` UTF-8 bytes on a character boundary.
@@ -920,6 +979,10 @@ mod tests {
     fn a_blob_name_reaches_only_a_part_s_shape_and_picture() {
         assert_eq!(blob_path("glb.a1.rail_bracket.r9").unwrap(), "/glb/a1/rail_bracket.glb?run=r9");
         assert_eq!(blob_path("picture_dark.a1.lid.r9").unwrap(), "/thumbnail/a1/lid.png?run=r9&theme=dark");
+        assert_eq!(blob_path("step_dark.p1.5c6d.3-0").unwrap(), "/api/parts/p1/steps/phone/5c6d/3-0.png?theme=dark");
+        // A screw has a name of its own beside its picture's.
+        let said = steps(json!({ "set": "5c6d", "steps": [{ "takes": [{ "name": "Screw", "count": 4, "picture": { "name": "3-0", "size": [80, 60] } }] }] }), "p1");
+        assert_eq!(said["steps"][0]["takes"][0], json!({ "name": "Screw", "count": 4, "picture": { "light": "step.p1.5c6d.3-0", "dark": "step_dark.p1.5c6d.3-0", "size": [80, 60] } }));
         for bad in [
             "", "glb", "glb.a.b", "glb.a.b.c.d", "api.a.b.c", "glb...", "glb.a/../../api.b.c", "glb.a.b.c&x=1",
             "glb.a.b.c\r\nHost: evil", "glb.a b.c.d", "glb.%2e.b.c",
@@ -933,6 +996,9 @@ mod tests {
         let ask = |op: &str, args: Value| parse(json!({ "id": 1, "op": op, "args": args })).unwrap().1;
         assert_eq!(ask("printers.list", json!({})), Ok(Op::Printers {}));
         assert_eq!(ask("library.list", json!({})), Ok(Op::Library {}));
+        let id = "0123456789abcdef0123456789abcdef";
+        assert_eq!(ask("steps.place", json!({ "part": id })), Ok(Op::Place { part: Id(id.into()), to: Went::default() }));
+        assert!(matches!(ask("steps.place", json!({ "part": id, "step": "code", "n": 7, "of": 16, "computer": true, "ago": 900 })), Ok(Op::Place { to: Went { n: Some(7), ago: 900, .. }, .. })));
         assert_eq!(ask("chat.sing", json!({})).unwrap_err().code, "unknown_op");
         let id = "0123456789abcdef0123456789abcdef";
         assert!(ask("chat.open", json!({ "chat": id })).is_ok());

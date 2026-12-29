@@ -67,6 +67,22 @@ def lid():
 def snap_pot():
     return [use("pot"), use("lid")]
 """,
+    # The catch is on an arm beside the lid, so both rails and the arm say that it slides.
+    "slide_box": """
+@part
+def slide_box(lid=False):
+    blank = Pos(0, 0, 35) * Box(80, 80, 70) - Pos(0, 0, 37.4) * Box(64, 64, 70)
+    base, slid = sliding_lid(blank, 8, 5)
+    seat = Plane(origin=(42.9, -40.6, 65), x_dir=(0, 1, 0), z_dir=(0, 0, 1))
+    arm, catch = snap_arm(36, 2.4, 5, depth=1.4, at=seat, often=True, release=True, taper=False, on_this_part=lid)
+    grip = Pos(2.3, -44.6, 67.5) * Box(84.6, 8, 5) + Pos(0, -37.6, 67.5) * Box(48, 8, 5)
+    return slid + grip + arm if lid else base - catch - Pos(0, -40, 65) * Rot(90, 0, 0) * Cylinder(14, 20)
+""",
+    "snap_slide": """
+@assembly
+def snap_slide():
+    return [use("slide_box"), use("slide_box", lid=True)]
+""",
     "case": """
 @part
 def case():
@@ -76,6 +92,28 @@ def case():
 @part
 def drawer(deep=70.0):
     return Pos(0, 0, 5) * Box(50, deep, 10)
+""",
+    "bracket": """
+@part
+def bracket():
+    return Box(30, 60, 6, align=(Align.CENTER, Align.CENTER, Align.MAX)) + Pos(0, 25, -60) * Box(30, 6, 114)
+""",
+    # The cup only stands on the desk: nothing goes up into it.
+    "under": """
+@assembly
+def under():
+    screws = [made(Pos(x, y, -6) * (Cylinder(2, 16, align=(Align.CENTER, Align.CENTER, Align.MIN)) + Cylinder(4, 3, align=(Align.CENTER, Align.CENTER, Align.MAX))), "bought", "4 × 16 mm wood screw") for x in (-80, 80) for y in (-20, 0)]
+    return [Pos(-80, 0, 0) * use("bracket"), Pos(80, 0, 0) * use("bracket"), *screws, obstacle(Pos(0, 0, 9) * Box(300, 200, 18), "Desk top"), obstacle(Pos(0, 0, 60) * Cylinder(30, 80), "Cup")]
+""",
+    "tab": """
+@part
+def tab():
+    return Box(40, 40, 6, align=(Align.CENTER, Align.CENTER, Align.MAX)) - wall_screw_hole(Pos(0, 0, -6), depth=6, into="wood", length=20)
+""",
+    "ceiling": """
+@assembly
+def ceiling():
+    return [use("tab"), obstacle(Pos(0, 0, 9) * Box(300, 200, 18), "Cabinet bottom")]
 """,
     # The player can only sit in the case once the drawer under it is in.
     "cabinet": """
@@ -361,6 +399,7 @@ def test_every_screw_and_insert_is_on_the_step_that_uses_it(told):
 @pytest.mark.parametrize("name, last", [
     ("screw_jar", "Screw the Cap into place."),
     ("snap_pot", "Push the Lid down until it clicks."),
+    ("snap_slide", "Slide the Slide box B in from the side until it clicks."),
     ("stack", "Put the two Pucks on the Post."),
     ("gearing", "Put the two Wheels on the Plate."),
 ])
@@ -386,7 +425,7 @@ def test_an_assembly_inside_one_is_built_first_and_once(told):
     assert steps(pages)[1:] == [
         "Build the two Stacks first, both the same way. Start with the Post.",
         "Put the two Pucks on the Post.",
-        "Start with the Board. Screw it to the wall with 2 wall screws.",
+        "Start with the Board. Hold it against the wall, level and as high as you want it, and mark the 2 holes. In wood, drill each one with a 7/64 in bit. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in. Behind drywall, only a stud holds something heavy. Then screw it to the wall with 2 wall screws.",
         "Put the two Stacks on the Board.",
     ]
 
@@ -461,8 +500,13 @@ def test_what_a_later_part_shuts_in_is_still_a_step(folder, told):
 
 def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):
     pages = told("hung")
-    assert [text.split(".")[0] for text in steps(pages)] == ["Start with the Holder", "Put the Puck in the Holder", "Drive 2 wall screws into the wall"]
+    assert [text.split(".")[0] for text in steps(pages)] == ["Start with the Holder", "Put the Puck in the Holder", "The heads sit 6 mm (0"]
     assert not any("The wall" in labels for _, _, labels, _ in pages)
+
+
+def test_what_hangs_under_something_says_so_and_how_far_apart_it_goes(told):
+    assert steps(told("under"))[-1].startswith("The two brackets go 160 mm (6.3 in) apart, from middle to middle. Hold each bracket under the desk top and fasten it there with 4 wood screws.")
+    assert steps(told("ceiling"))[-1] == "Hold the Ceiling under the cabinet bottom and mark the hole. Drill it with a 7/64 in bit, less than 14 mm deep. Then fasten it there with 1 wall screw."
 
 
 def test_prints_that_differ_at_all_are_told_apart(told):
@@ -478,7 +522,7 @@ def test_two_parts_with_one_title_are_told_apart(folder, monkeypatch):
 
 
 def test_smaller_assemblies_that_differ_are_each_built(told):
-    said = [text.split(" Screw")[0] for text in steps(told("rows"))]
+    said = [text.split(" Hold")[0] for text in steps(told("rows"))]
     assert said[:4] == ["Build 2 x Row A first, both the same way. Start with the Board.", "Put the two Pucks on the Board.", "Build Row B first. Start with the Board.", "Put the four Pucks on the Board."]
 
 
@@ -502,14 +546,14 @@ def test_each_kind_of_hardware_has_its_own_words(told):
     assert "These go in while the part prints: 6 x 2 mm round magnet." in pages[1][1]
     ready, hang = steps(pages)
     assert "Press 1 bearing into the Hook until it stops." in ready and "Press 1 O-ring into the groove in the Hook." in ready
-    assert hang == "Drive 1 wall screw into the wall. Leave the heads 2.5 mm out, and hang the Hook on it."
+    assert hang == "The head sits 21 mm (0.8 in) below its top edge. Mark the spot. In wood, drill it with a 7/64 in bit. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in. Behind drywall, only a stud holds something heavy. Drive 1 wall screw into the wall. Leave the heads 2.5 mm out, and hang the Hook on it, with the narrow end of the slot up."
 
 
 def test_every_kind_of_hardware_has_a_place():
     """A new kind with no words would be left out of the pages it is counted on."""
     listed = next(line for line in inspect.getsource(bill).splitlines() if "order = {" in line)
     kinds = set(re.findall(r'"(\w+)"', listed))
-    embedded_only = {"weight", "nfc_tag"}
+    embedded_only = {"weight", "nfc_tag", "wall_plug"}  # and what goes into the wall is in the words of its screw
     assert kinds == set(instructions.JOINS) | set(instructions.READY) | set(instructions.FINISH) | embedded_only
 
 

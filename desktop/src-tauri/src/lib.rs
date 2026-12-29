@@ -34,6 +34,8 @@ mod export_settings;
 mod hardware;
 mod gemini;
 mod own_model;
+#[cfg(debug_assertions)]
+mod page_folder;
 mod people;
 mod phone;
 mod prefs;
@@ -565,11 +567,15 @@ fn own_identity(identifier: &str) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let context = tauri::generate_context!();
+    #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+    let mut context = tauri::generate_context!();
     #[cfg(debug_assertions)]
-    if let Err(why) = own_identity(&context.config().identifier) {
-        eprintln!("{why}");
-        std::process::exit(1);
+    {
+        if let Err(why) = own_identity(&context.config().identifier) {
+            eprintln!("{why}");
+            std::process::exit(1);
+        }
+        page_folder::serve(&mut context);
     }
     // Before any thread starts, so no reader races the change.
     #[cfg(target_os = "linux")]
@@ -634,6 +640,7 @@ pub fn run() {
             // panics on the first connection unless the app has chosen.
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             phone::start_remote(app.handle(), &dir)?;
+            provision::start_engine_early(app.handle());
             app.manage(background::Background::default());
             phone::start(app.handle(), &dir);
             spacemouse::start(app.handle());

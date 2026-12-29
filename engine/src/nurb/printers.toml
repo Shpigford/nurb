@@ -196,6 +196,30 @@ slicer = "Creality Ender-3 S1"
 label = "Creality Ender-3 S1 / S1 Pro"
 brand = "Creality"
 
+[creality_ender_3]
+bed = [220.0, 220.0, 250.0]
+slicer = "Creality Ender-3"
+label = "Creality Ender-3"
+brand = "Creality"
+
+[creality_ender_3_pro]
+bed = [220.0, 220.0, 250.0]
+slicer = "Creality Ender-3 Pro"
+label = "Creality Ender-3 Pro"
+brand = "Creality"
+
+[creality_ender_3_neo]
+bed = [220.0, 220.0, 250.0]
+slicer = "Creality Ender-3 Neo"
+label = "Creality Ender-3 Neo"
+brand = "Creality"
+
+[creality_ender_3_v2_neo]
+bed = [220.0, 220.0, 250.0]
+slicer = "Creality Ender-3 V2 Neo"
+label = "Creality Ender-3 V2 Neo"
+brand = "Creality"
+
 [creality_ender_3_v2]
 bed = [220.0, 220.0, 250.0]
 slicer = "Creality Ender-3 V2"

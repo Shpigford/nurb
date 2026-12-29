@@ -430,6 +430,13 @@ def _hidden_note(glb):
     return {"hidden_note": "The person can't see the design: what obstacle() shows around it hides it from every side. Make that smaller or lower, leave a side open, or give it clear=True in add_color()."}
 
 
+# Asked only for 5 mm more width, an agent said "Done!" twice and nothing of six steel bolts that no step put in.
+NO_STEP = (
+    "Something that holds this together is drawn as scenery, so the steps leave it out, and it can be too late once the thing is up. Fix that now, also when it was there before and they asked for something small: "
+    "`inspect` says how, under hardware_shown. Then say in one sentence that the steps now have it. When you can't, say which bolts go in, from which side, and before what."
+)
+
+
 def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     """Build one part and shape the run into what the model reads back."""
     if saved:
@@ -445,6 +452,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         # Up here because some agents read only the start of a reply.
         "motion_note": _motion_note(result["stats"], part_row["source"], result["params"]),
         **_hidden_note(result["glb_bytes"]),
+        "before_you_answer": NO_STEP if any(f["rule"] == "hardware_shown" for f in findings) else None,
         "error": result.get("traceback") or result["error"],
         "findings": findings,
         "guides": guide.for_findings(findings) or None,
@@ -830,7 +838,7 @@ def show(conn, args, base_url):
         **({"build_found": measured} if measured else {}),
         "next": "It is on the person's screen, if they are looking at this part and following. "
                 + ("If your sentence says something else than build_found, correct it. " if measured else "")
-                + "Say what matters in your answer too.",
+                + "Say what matters in your answer too. The view goes back when your turn ends: to stay at one side they click FRONT, TOP or RIGHT on the small cube at the lower left.",
     })
 
 
@@ -1056,7 +1064,7 @@ def _cut_list(conn, run_id):
         elif stock["differs"]:
             check.append(f"their {stock['material']} measures {stock['measured']} and the design is for {stock['said']} {plan['unit']}: set the design to theirs")
         if stock["sheet_guess"]:
-            check.append(f"a {stock['sheet']} sheet is a guess")
+            check.append(f"a {stock['sheet']} {stock.get('thing', 'sheet')} is a guess")
     if plan["blade"]["guess"]:
         check.append(f"a {plan['blade']['said']} {plan['unit']} blade is a guess")
     check += [note for sheet in plan["sheets"] for note in sheet["notes"]]
@@ -1485,8 +1493,15 @@ def set_printer(conn, args, base_url):
     project = _project(conn, args["project_id"])
     if "part_name" in args:
         return _set_part_material(conn, project, args)
+    from . import checks
+
     changes = {k: args[k] for k in ("profile", "machine_id", "material", "nozzle", "process", "filament") if k in args}
+    if isinstance(said := changes.get("profile"), str) and said:
+        changes["profile"] = said if said in checks.profiles() else workshop.printer_called(said) or said
     printer_toml = choose_printer(conn, project["id"], changes)
+    if changes.get("profile") and not workshop.workshop_printers():
+        workshop.take_over(changes["profile"])  # the first one they name is theirs, also in the next project
+        db.changed("workshop", "workshop", None)
     summary = _printer_summary(printer_toml)
     if "machine_id" in changes:
         changes["printer"] = summary.get("name") if changes.pop("machine_id") else None
@@ -2002,6 +2017,7 @@ def create_project(conn, args, base_url):
         raise Refused(f"name can be at most {db.NAME_LIMIT} characters")
     project_id = db.create_project(conn, name)
     _record(conn, project_id, "create_project", args.get("note"), f"created project {name}")
+    engine_run.warm(project_id)  # its first build comes once the agent has thought of a design
     return _ok({
         "id": project_id,
         "name": name,
@@ -2795,6 +2811,7 @@ def save_tools(conn, args, base_url):
     if project:
         _record(conn, project["id"], "save_tools", args.get("note"), f"your tools: {', '.join(said)}", {})
     db.changed("tools", "tools", None)
+    db.changed("workshop", "workshop", None)
     reply = _can_use(have, project=project is not None, said=db.said_in(conn, project["id"]) if project else ())
     if project and not have["tools"] and not have["asked"]:
         reply["note"] = f"Saved. {PRINTER_NOTES[owned.has_printer(have)]} {NO_TOOLS_YET_NOTE}"
@@ -3108,6 +3125,13 @@ def write_part_source(conn, args, base_url, deadline=None):
         _keep_typed_sizes(conn, row, source)
         late = guard()
         with consent.from_here(conn, project["id"]):
+            if (new := args.get("new_name")) and new != name:
+                try:
+                    db.rename_part(conn, row["id"], new)
+                except ValueError as exc:
+                    raise Refused(f"Nothing was saved: {exc}.") from None
+                source, name = db.rename_function(source, name, new), new
+                row = _part(conn, project["id"], name)
             db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
     row = _part(conn, project["id"], name)
     if late:

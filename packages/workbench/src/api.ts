@@ -77,6 +77,8 @@ export interface MadeRow {
   thick?: number
   /** What to write on a panel, the same in Make, Assemble and the printed cut list. */
   letter?: string
+  /** They said that they have it already. */
+  have?: boolean
   /** A circuit board of their own: ordered from a file, and in no shop. */
   board?: boolean
   /** How many pins each row has that is snapped off this strip of 40, for one of the design. */
@@ -822,6 +824,8 @@ export interface SheetStock {
   /** The size of a whole sheet, and whether nurb guessed it. */
   sheet: string
   sheet_guess: boolean
+  /** A board like a 2×4 comes as wide as it is, so its size is how long it is. */
+  thing?: "sheet" | "board"
   /** What theirs measures, or null when nobody has. */
   measured: string | null
   differs: boolean
@@ -843,6 +847,7 @@ export interface SheetPlan extends SheetSizes {
     number: number
     material: string
     thick: number
+    thing?: "sheet" | "board"
     /** In mm: along the grain, and across it. */
     size: [number, number]
     pieces: { letter: string; u: number; v: number; along: number; across: number; size: string }[]
@@ -1264,7 +1269,24 @@ export function setPrintInPlace(partId: string, inPlace: boolean): Promise<{ in_
 }
 
 /** A step of putting a part together: what the PDF prints, for the page to show. */
+/** Where somebody is in the steps of a design, on this computer or on their phone. */
+export interface Place {
+  step: string
+  /** The number people read. The first pages have none. */
+  n?: number
+  of?: number
+  end?: "first" | "last"
+  /** It is done at the computer, and a phone went there. */
+  computer?: boolean
+  /** The code went on the board while they were at that step. */
+  coded?: boolean
+  /** When, by the engine's clock. */
+  moved: number
+}
+
 export interface AssemblyStep {
+  /** Its name, which stays while others come and go before it. */
+  id?: string
   /** The step's number, or what the page is: Parts, Hardware, Done. */
   heading: string
   text: string
@@ -1300,6 +1322,8 @@ export interface AssemblyStep {
   first?: FirstStep
   /** The step where somebody tries it, in the project’s own words: what to do, what happens then, and the state its board says for it. Empty when the design doesn’t say. */
   try?: string[]
+  /** The step where somebody holds a soil sensor in dry and in wet soil: the name its board says the number under. */
+  feels?: string
   hardware: { url: string; count: number; name: string }[]
   /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
   uses: string[]
@@ -1371,6 +1395,7 @@ export interface Needed {
 
 export interface AssemblyPlan {
   title: string
+  place?: Place | null
   steps: AssemblyStep[]
   needs: { pieces: Needed[]; things: Needed[] }
   /** Every wire of a thing with electronics, under the part it comes from. */
@@ -1437,6 +1462,11 @@ export function fetchLooseWires(partId: string, wires: number[], closed: boolean
 export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {
   return post(partUrl(partId, "steps"), { values }, signal)
 }
+
+export const fetchPlace = (partId: string): Promise<Place | null> => get<{ place: Place | null }>(partUrl(partId, "place")).then(({ place }) => place)
+
+/** Somebody went to this step. The answer is where they are, which is another one when somebody else moved later. */
+export const movePlace = (partId: string, place: Omit<Place, "moved" | "coded">): Promise<{ place: Place | null }> => post(partUrl(partId, "place"), place)
 
 /** What is inside the case, measured on the build with this id. */
 export interface Inside extends InsideLook {
@@ -2447,8 +2477,9 @@ export interface BoardPicture {
   url: string
   size: [number, number]
   boards: [number, number, number, number]
-  /** Where the cable goes in, at the top of the board with the code. */
+  /** Where the cable goes in, at the top of the board with the code, or at its left side. */
   plug: [number, number]
+  side?: "left"
   screen: [number, number, number, number] | null
 }
 

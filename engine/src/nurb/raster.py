@@ -27,7 +27,6 @@ import struct
 import zlib
 
 import numpy as np
-import trimesh
 
 from . import facing
 
@@ -172,14 +171,28 @@ def composite(glb_bytes, tile=TILE, cut=None):
     canvas = np.full((cell_h * 2 + 1, tw * 2 + 1, 3), PAPER, dtype=np.uint8)
     canvas[cell_h, :] = SHADOW
     canvas[:, tw] = SHADOW
-    for i, name in enumerate(VIEWS):
-        view = VIEWS[name]
-        picture = _flatten(_frame(*_sliced(mesh, cut, view), ghost, tw, th, view))
+    _ready_for_threads(mesh, ghost)
+
+    def draw(view):
+        return _flatten(_frame(*_sliced(mesh, cut, view), ghost, tw, th, view))
+
+    # Side by side, as `turntable` does it: every build of an agent waits for this picture.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(VIEWS)) as pool:
+        pictures = list(pool.map(draw, VIEWS.values()))
+    for i, (name, picture) in enumerate(zip(VIEWS, pictures)):
         y = (i // 2) * (cell_h + 1)
         x = (i % 2) * (tw + 1)
         _text(canvas[y : y + strip, x : x + tw], name.upper(), 4, 2)
         canvas[y + strip : y + strip + th, x : x + tw] = picture
     return encode_png(canvas)
+
+
+def _ready_for_threads(mesh, ghost):
+    """What every view asks of these meshes, computed once here rather than raced for by each. Too big a one is coarsened for each view by itself."""
+    if _face_count(mesh, ghost) <= MAX_FACES:
+        for one in (mesh, ghost, *(clear for clear, _ in mesh.metadata.get("glass", ()))):
+            if one is not None:
+                one.face_normals, one.face_adjacency_edges, one.face_adjacency_angles
 
 
 def turntable(glb_bytes, frames=36, width=480, height=360, ground=PAPER):
@@ -204,8 +217,7 @@ def turntable(glb_bytes, frames=36, width=480, height=360, ground=PAPER):
         mesh, _ = _within_budget(mesh, None, VIEW, width * SUPERSAMPLE, height * SUPERSAMPLE, framed=bounds)
     start = np.arctan2(VIEW[1], VIEW[0])
     across, rise = np.linalg.norm(VIEW[:2]), VIEW[2]
-    # Computed once here rather than raced for by every frame.
-    mesh.face_normals, mesh.face_adjacency_edges, mesh.face_adjacency_angles
+    _ready_for_threads(mesh, None)
 
     def draw(i):
         a = start + 2 * np.pi * i / frames
@@ -263,6 +275,8 @@ def _slice_half(mesh, origin, normal):
     trimesh's own capping wants shapely, which nurb does not depend on, so the
     cut is clipped face by face and never capped here.
     """
+    import trimesh
+
     verts, faces = trimesh.intersections.slice_faces_plane(
         np.asarray(mesh.vertices), np.asarray(mesh.faces), normal, origin
     )[:2]
@@ -422,6 +436,8 @@ def _within_budget(mesh, ghost, view, w, h, framed=None):
 def _coarsened(mesh, cell):
     """The mesh with all the vertices in each `cell`-sized cube merged at their mean, and
     the triangles that collapsed to a line or a point dropped. Paint follows its faces."""
+    import trimesh
+
     verts = np.asarray(mesh.vertices, dtype=np.float64)
     keys = np.floor((verts - verts.min(axis=0)) / cell).astype(np.int64)
     span = keys.max(axis=0) + 1
@@ -718,6 +734,8 @@ class _Picture:
 
 def sheet(pixels, corners):
     """("picture", mesh) of an RGBA image on a flat sheet, to draw beside other meshes. `corners` go round from its left top one."""
+    import trimesh
+
     return "picture", trimesh.Trimesh(np.array(corners), [(0, 2, 1), (0, 3, 2)], process=False, metadata={"picture": _Picture(pixels)})
 
 
@@ -757,6 +775,8 @@ def _mesh(glb_bytes):
 def _split(glb_bytes, scene=False):
     """(the part, the `context` scenery or None), each welded for edge finding. With `scene`, scenery whose colors the
     design gives is drawn like the part (or only what `scene` says yes to, by its name), and what it calls clear is in the part's `glass` as [(mesh, color)]."""
+    import trimesh
+
     parts, context, paint, sculpted, cut, glass, sheets, around = [], [], [], [], [], [], [], []
     loaded = None if isinstance(glb_bytes, Shot) else trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
     if loaded is None:

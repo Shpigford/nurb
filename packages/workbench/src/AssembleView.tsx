@@ -12,14 +12,16 @@ import { useFirstTry } from "./FirstTry"
 import { pressButtons, pressing, usePresses } from "./PressButtons"
 import FirstDrink from "./FirstDrink"
 import TryIt from "./TryIt"
+import DryAndWet from "./DryAndWet"
 import Fault from "./Fault"
 import LooseWire from "./LooseWire"
 import { useOwnBoard } from "./OwnBoard"
 import WireList from "./WireList"
+import { pageOf, placeBefore, usePlace } from "./place"
 import { progressLine, progressWords, type Progress } from "./progress"
 
 /** Whether nurb has to talk to the board at this step. */
-const needsBoard = (step: ShownStep) => !!(step.code || step.try || step.watch || step.turn || step.first?.is === "wheels" || (step.check && step.check.test !== "unplug"))
+const needsBoard = (step: ShownStep) => !!(step.code || step.try || step.feels || step.watch || step.turn || step.first?.is === "wheels" || (step.check && step.check.test !== "unplug"))
 
 /** The steps, worked out again whenever the part's build changes. The old ones stay until the new are here. */
 function usePlan(part: Part, values: Params, failed: boolean) {
@@ -48,30 +50,7 @@ function usePlan(part: Part, values: Params, failed: boolean) {
   return { plan, error, busy, refresh: () => setAgain((n) => n + 1) }
 }
 
-const placeKey = (partId: string) => `nurb.assemble.${partId}`
 const words = (step: AssemblyStep) => `${step.heading} ${step.text}`
-
-/**
- * Where the person left off, or the start when that step says something else now. A wire is known by its number: "mine
- * is blue" changes its words, and nobody wants to look for their place because of it.
- */
-export function placeIn(partId: string, steps: AssemblyStep[]): number {
-  try {
-    const { at, step, wire } = JSON.parse(localStorage.getItem(placeKey(partId)) ?? "{}") as { at?: number; step?: string; wire?: number }
-    if (at !== undefined && steps[at] && words(steps[at]) === step) return at
-    return wire === undefined ? 0 : Math.max(0, steps.findIndex((one) => one.wire === wire))
-  } catch {
-    return 0
-  }
-}
-
-function keepPlace(partId: string, at: number, step: AssemblyStep) {
-  try {
-    localStorage.setItem(placeKey(partId), JSON.stringify({ at, step: words(step), wire: step.wire }))
-  } catch {
-    // It opens at the start next time.
-  }
-}
 
 const stayedKey = (partId: string) => `nurb.assemble.stayed.${partId}`
 /** Somebody who builds it is on a step for longer than this. Somebody who looks ahead isn't. */
@@ -182,11 +161,13 @@ export default function AssembleView({ ref, part, named, values, building, progr
   const circuit = circuitOf(part)
   const steps = useMemo<ShownStep[]>(() => (plan && !plan.trouble ? withClosing(plan, hardware) : []), [plan, hardware])
   const [at, setAt] = useState(0)
+  const place = usePlace(part.id, (there) => steps.length && setAt(pageOf(there, steps)))
   const [placed, setPlaced] = useState<AssemblyPlan | null>(null)
   // Before the first of them is drawn, so the page never shows one step and jumps to another.
   if (plan && plan !== placed) {
     setPlaced(plan)
-    setAt(toCode || toBoard ? Math.max(0, steps.findIndex((step) => (toCode ? step.code : step.board))) : placeIn(part.id, steps))
+    const opened = place.open(plan.place)
+    setAt(toCode || toBoard ? Math.max(0, steps.findIndex((step) => (toCode ? step.code : step.board))) : opened ? pageOf(opened, steps) : placeBefore(part.id, steps))
   }
   const step = steps[at]
   useEffect(() => {
@@ -203,7 +184,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
   }, [part.id, step])
   const go = (to: number) => {
     setAt(to)
-    if (plan && steps[to]) keepPlace(part.id, to, steps[to])
+    if (steps[to]?.id) place.go(steps, to)
   }
   // Wires somebody is looking at because a motor stayed silent, in place of the step they came from.
   const [loose, setLoose] = useState<number[] | null>(null)
@@ -282,7 +263,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
                   onSilent={onAsk && (() => onAsk("The motor still doesn’t run. I tugged its wires, and they are tight. What else can it be?"))}
                 />
               ) : (
-              <AssemblySteps steps={steps} at={at} end={closing} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || desk.board.state === "which") && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.code && circuit ? {
+              <AssemblySteps steps={steps} at={at} end={closing} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || (desk.board.state === "which" && (desk.board.step === "yes" || !(step.try || step.feels || step.watch)))) && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.feels ? { body: <DryAndWet desk={desk} value={step.feels} picture={draw(0)} onAsk={onAsk} /> } : step.code && circuit ? {
                 body: <CodeStep desk={desk} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />,
                 button: <CodeButton ref={button} desk={desk} circuit={circuit} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />

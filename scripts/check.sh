@@ -41,7 +41,7 @@ if [ "$1" = fast ]; then
       shift 2
       cd engine
       if [ "$#" = 0 ]; then set -- tests/test_api.py; fi
-      exec uv run pytest -q "$@"
+      exec uv run pytest -q -n auto "$@"
       ;;
     *) echo 'usage: npm run check:fast -- ui|workbench|desktop|engine [test file]' >&2; exit 2 ;;
   esac
@@ -62,10 +62,11 @@ npm run build -w desktop
 frontend_tests desktop
 npm run test:build -w desktop
 NURB_BUILD_TARGET="$(rustc -vV | sed -n 's/^host: //p')" npm run stage -w desktop
+sh scripts/rust-start.sh
 (cd desktop/src-tauri && cargo test --locked)
 cd engine
 workers=${NURB_PYTEST_WORKERS:-${NURB_WORKERS:-}}
 if [ -n "$workers" ]; then
   exec uv run pytest -q -n "$workers" --dist loadfile
 fi
-exec uv run pytest -q
+exec uv run pytest -q -n auto --dist loadfile

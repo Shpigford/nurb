@@ -1,4 +1,5 @@
 import json
+import locale
 import os
 import shutil
 import sys
@@ -21,7 +22,15 @@ def pytest_ignore_collect(collection_path):
 
 
 def pytest_collection_modifyitems(config, items):
-    """NURB_TEST_SHARD=i/n keeps one machine's share of the suite (tests/shares.py)."""
+    """NURB_TEST_ONLY=<file> keeps the tests it names, in its order, and those nobody has written down yet (scripts/changed.py).
+    NURB_TEST_SHARD=i/n keeps one machine's share of the suite (tests/shares.py)."""
+    if file := os.environ.get("NURB_TEST_ONLY"):
+        with open(file, encoding="utf-8") as said:
+            only, known = json.load(said)
+        place, known = {test: i for i, test in enumerate(only)}, set(known)
+        rank = lambda item: place.get(f"engine/{item.nodeid}", place.get(f"engine/{item.nodeid.split('::')[0]}", None if f"engine/{item.nodeid}" in known else len(place)))  # noqa: E731
+        config.hook.pytest_deselected(items=[item for item in items if rank(item) is None])
+        items[:] = sorted((item for item in items if rank(item) is not None), key=rank)
     if shard := os.environ.get("NURB_TEST_SHARD"):
         import shares
 
@@ -36,6 +45,20 @@ def pytest_configure(config):
     if "NURB_TEST_ONCE" not in os.environ:  # the processes of xdist have it from the first one
         os.environ["NURB_TEST_ONCE"] = tempfile.mkdtemp(prefix="nurb-once-")
         config.add_cleanup(lambda: shutil.rmtree(os.environ.pop("NURB_TEST_ONCE"), ignore_errors=True))
+        import once
+
+        config.add_cleanup(once.tidy)
+    if (folder := os.environ.get("NURB_TEST_TOUCHED")) and (hasattr(config, "workerinput") or not config.getoption("numprocesses", None)):
+        import touched
+
+        config.pluginmanager.register(touched.Recorder(folder))
+
+
+def pytest_xdist_auto_num_workers(config):
+    """`-n auto` is what this computer has free (tests/places.py)."""
+    import places
+
+    return places.take()
 
 
 def pytest_runtest_logreport(report):
@@ -44,6 +67,14 @@ def pytest_runtest_logreport(report):
     if file and "PYTEST_XDIST_WORKER" not in os.environ:
         with open(file, "a", encoding="utf-8") as out:
             out.write(json.dumps([report.nodeid, report.when, round(report.duration, 3), getattr(report, "worker_id", ""), round(report.start, 2), report.outcome]) + "\n")
+
+
+@pytest.fixture(autouse=True)
+def the_language_stays():
+    """A test that writes a 3MF with lib3mf itself leaves the process in "C", where files are ASCII. See `builder.write_3mf`."""
+    language = locale.setlocale(locale.LC_ALL)
+    yield
+    locale.setlocale(locale.LC_ALL, language)
 
 
 @pytest.fixture(autouse=True)

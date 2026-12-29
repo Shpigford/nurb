@@ -36,6 +36,9 @@ struct LibraryScreen: View {
                     ForEach(state.printers) { printer in
                         if let status = printer.status { PrinterRow(name: printer.name, status: status) }
                     }
+                    ForEach(state.bench.jobs.filter { $0.place?.begun == true }) { job in
+                        if let part = state.library?.part(job.part) { GoOnCard(part: part, place: job.place) { state.bench.open(part) } }
+                    }
                     content
                 }
                 .padding(.horizontal, 16)
@@ -72,6 +75,13 @@ struct LibraryScreen: View {
             askingThing = thingToAsk
         }
         .asks($asking, then: send)
+        .fullScreenCover(item: building) { job in
+            StepScreen(part: job.id) { words in
+                state.asks = (job.id, words)
+                state.bench.shown = nil
+                if path.last != .part(job.id) { path = [.part(job.id)] }
+            }
+        }
         .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
         .fullScreenCover(isPresented: $scanning) { ObjectScanScreen(canAttach: state.attaches) { scan = $0 } }
         .picksFiles(files)
@@ -104,9 +114,17 @@ struct LibraryScreen: View {
         }
     }
 
+    private struct Building: Identifiable { let id: String }
+
+    /// The part whose steps are open, from here or from its own page.
+    private var building: Binding<Building?> {
+        let now = state.bench.shown
+        return Binding(get: { now.map(Building.init) }, set: { if $0 == nil { state.bench.shown = nil } })
+    }
+
     /// What to ask about, while nothing else is going on here.
     private var thingToAsk: Thing? {
-        let free = path.isEmpty && !writing && !showingComputer && !taking && !scanning && asking == nil && !files.picking && Alerts.shared.tapped == nil
+        let free = path.isEmpty && state.bench.shown == nil && !writing && !showingComputer && !taking && !scanning && asking == nil && !files.picking && Alerts.shared.tapped == nil
         return free ? state.askingThing : nil
     }
 
@@ -134,10 +152,12 @@ struct LibraryScreen: View {
             return
         case .library:
             path = []
+            state.bench.shown = nil
             writing = false
             scanning = false
         case .part(let ref):
             guard let place = state.place(of: ref, from: path.last) else { return }
+            state.bench.shown = nil
             if path.last != place { path = [place] }
         case nil: return
         }

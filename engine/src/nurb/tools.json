@@ -490,6 +490,7 @@
          "plug_to_plug",
          "jumper_wires",
          "light_strip",
+         "resistor",
          "led",
          "button",
          "speaker",
@@ -1725,6 +1726,11 @@
      "type": "string",
      "description": "Instead of source, the selected option from compare_designs. Expires after 15 minutes or a change to the part."
     },
+    "new_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "Always send this when the design becomes a different thing than its name says, like key_tray turned into a rack for the wall: key_rack. The person reads the name on every page and in the steps. Use it as part_name from then on."
+    },
     "remove_hand_edits": {
      "type": "array",
      "items": {
@@ -2334,7 +2340,7 @@
     },
     "profile": {
      "type": "string",
-     "description": "A printer profile name (built-in or custom), such as bambu_p1s or elegoo_centauri_carbon."
+     "description": "A printer profile name, such as bambu_p1s, or the model as they said it, like Ender 3."
     },
     "material": {
      "type": [
@@ -2575,7 +2581,7 @@
       "properties": {
        "name": {
         "type": "string",
-        "description": "Like Table saw, and never a soldering iron. For a laser, a cutting machine or a CNC router, its model when they said it, like xTool P2."
+        "description": "Like Table saw, and never a soldering iron or a 3D printer: that is set_printer. For a laser, a cutting machine or a CNC router, its model when they said it, like xTool P2."
        },
        "blade": {
         "type": "string",
@@ -3650,7 +3656,7 @@
  {
   "name": "save_view",
   "title": "Save a view of the part",
-  "description": "Save a named camera view with the part, so the person can jump to the detail you mean from the camera menu. Use it once a build passes and the part has a detail worth a close look, such as a latch, a hinge or a cable exit. A plain part needs none. Up to 3 of yours per part. An existing name of yours is moved. After an edit moves the detail, save the view again at its new place.",
+  "description": "Save a named camera view with the part, so the person can jump to the detail you mean: it is in the list behind the small arrow beside Home, at the lower left. Use it once a build passes and the part has a detail worth a close look, such as a latch, a hinge or a cable exit. A plain part needs none. Up to 3 of yours per part. An existing name of yours is moved. After an edit moves the detail, save the view again at its new place.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

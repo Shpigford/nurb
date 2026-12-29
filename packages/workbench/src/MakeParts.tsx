@@ -336,7 +336,7 @@ function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) =
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(wait.current), [])
   const copy = async () => {
-    const text = rows.map((one) => (one.count ? `${one.count} × ${one.name}` : one.name)).join("\n")
+    const text = rows.map((one) => `${one.count ? `${one.count} × ` : ""}${one.name}${one.have ? " (you have this)" : ""}`).join("\n")
     try {
       await (onCopy ? onCopy(text) : navigator.clipboard.writeText(text))
       setCopied("yes")
@@ -362,7 +362,7 @@ function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) =
         {seen.map((one) => (
           <li key={one.name} className="flex min-h-[26px] items-start gap-3 py-1 text-[13px] leading-[18px]">
             <span className="min-w-0 flex-1 wrap-break-word text-ink-soft">{one.name}</span>
-            {one.count ? <span className="shrink-0 font-medium text-ink">×{one.count}</span> : null}
+            {one.have ? <span className="shrink-0 text-muted">You have this</span> : one.count ? <span className="shrink-0 font-medium text-ink">×{one.count}</span> : null}
           </li>
         ))}
       </ul>

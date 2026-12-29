@@ -32,6 +32,7 @@ import {
   circuitOf,
 } from "@nurb/workbench/api";
 import { reconnect, useLive } from "@nurb/workbench/live";
+import { useComingOver } from "@nurb/workbench/place";
 import { useProject } from "@nurb/workbench/useProject";
 import PartView, { conversationHidden } from "@nurb/workbench/PartView";
 import AddAgent from "./AddAgent";
@@ -97,6 +98,8 @@ type AgentStatus = {
 };
 
 const PROJECT_KEY = "nurb.project";
+/** How long nobody has to touch this window before a phone may change what it shows. */
+const LEFT_ALONE = 30_000;
 
 // One empty list, so a project still loading does not look like a new transcript on
 // every render.
@@ -217,7 +220,7 @@ function App() {
   }, [defaultAgent]);
 
   const { publish, person, stands, preview, isOpen } = usePublishing();
-  const { marks, face, faceWaits, look: lookAtMine } = useMine(person, libraryKnown, stands);
+  const { marks, face, faceWaits, follows, look: lookAtMine } = useMine(person, libraryKnown, stands);
   // Whoever closes the site takes Find and Profile with it.
   useEffect(() => { if ((screen === "find" || screen === "page") && !person) setScreen("library"); }, [screen, person]);
   const [about, setAbout] = useState<AboutInfo | null>(null);
@@ -523,6 +526,19 @@ function App() {
     setPartName(name);
     setScreen("workspace");
   }, []);
+
+  // Somebody at the bench comes over for a step that takes this computer. Whoever works here at the moment is left alone.
+  const touched = useRef(0);
+  useEffect(() => {
+    const touch = () => { touched.current = Date.now(); };
+    const on = ["pointerdown", "keydown", "wheel"] as const;
+    on.forEach((kind) => window.addEventListener(kind, touch, { capture: true, passive: true }));
+    return () => on.forEach((kind) => window.removeEventListener(kind, touch, { capture: true }));
+  }, []);
+  useComingOver((part, project) => {
+    const it = allParts.find((one) => one.id === part);
+    if (it && Date.now() - touched.current > LEFT_ALONE) openPart(project, it.name);
+  });
 
   useEffect(() => {
     // A remembered id may name a project that is gone, and asking for its folder
@@ -1545,6 +1561,7 @@ function App() {
             onTools={() => setSettingsSection("tools")}
             onDesign={(word) => void askNew(word)}
             me={person.email === null ? null : person.name}
+            follows={follows}
             onPick={person.offers ? (person.email && person.name ? goPage : goHome) : undefined}
           />
         </div>

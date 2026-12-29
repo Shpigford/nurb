@@ -306,6 +306,8 @@ private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
             }
         }
     }
+    if (model.canBuild(part) && !model.busy) MainButton(if (model.bench.job(part.id)?.place?.begun == true) "Go on building" else "Start building",
+        Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), fill = palette.ink, label = palette.sheet) { model.bench.open(part) }
     HorizontalDivider(color = palette.line)
 }
 

@@ -1501,3 +1501,14 @@ def test_the_clock_gets_its_battery_first():
         seen = first["pictures"][0][0].pixels(*size, dark, 1.0)
         assert seen.shape[:2] == size[::-1] and np.ptp(seen[..., :3]) > 100
     assert not any("battery" in step["text"] for step in wiring_steps.of(DESIGNS["pico"]()).before({}))
+
+
+def test_a_board_pushed_onto_another_is_never_a_knot_of_wires():
+    """An expansion board drawn from its other side was shown as 18 single wires, right after "no wires to solder"."""
+    names = ["GP2", "GP3", "GP8", "GP9", "GP10", "GP11", "GND", "GP16"]
+    column = lambda some, x: {"piece": "pins", "names": some, "from": [x, 5], "to": [x, 5 + 2.54 * (len(some) - 1)]}  # noqa: E731
+    top = component("Expander", {p: pad(end="socket") for p in names}, SAID, face={"name": "Expander", "size": [50, 55], "color": "black", "pieces": [column(names[:4], 30), column(names[4:], 12)]})
+    record = circuit.clean(json.loads(json.dumps({"devices": {"p": {**electronics.known("pico").record, "piece": "0"}, "x": {**top.record, "piece": "1"}}, "joins": [{"kind": "plug", "pairs": [[["x", p], ["p", p]] for p in names]}], "programs": {}})))
+    (step,) = wiring_steps.Table(record).before({})
+    assert step["text"] == "Push the expander onto the Pico."
+    step["pictures"][0][0].pixels(300, 240)

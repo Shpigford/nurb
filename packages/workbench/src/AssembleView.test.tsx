@@ -1,16 +1,16 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { ComponentProps } from "react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import type { AssemblyStep, Part } from "./api"
+import type { AssemblyStep, Part, Place } from "./api"
 import AssembleView from "./AssembleView"
 import PartView from "./PartView"
 import { part as fixture, project } from "./fixtures"
-import { installSocket } from "./socket-stub"
+import { FakeSocket, installSocket } from "./socket-stub"
 
 vi.mock("@nurb/ui", async (original) => ({ ...(await original<object>()), ViewerIsland: () => <div data-testid="viewer" /> }))
 
-const step = (heading: string, text: string, uses: string[] = []): AssemblyStep => ({ heading, text, uses, pictures: [{ url: `/s/${heading}.png`, label: "" }], hardware: [] })
+const step = (heading: string, text: string, uses: string[] = []): AssemblyStep => ({ id: text, heading, text, uses, pictures: [{ url: `/s/${heading}.png`, label: "" }], hardware: [] })
 const STEPS = [
   step("Parts", "Print these first."),
   step("1", "Start with the Body.", ["Body"]),
@@ -20,16 +20,23 @@ const STEPS = [
 const screws = [{ kind: "screw" as const, size: "M3", length: 8, name: "M3 × 8 mm screw", count: 4 }]
 let steps: AssemblyStep[]
 let refused: string | null
+/** What the engine keeps. */
+let place: Place | null
 beforeEach(() => {
+  place = null
   const kept = new Map<string, string>()
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) })
   steps = STEPS
   refused = null
   installSocket()
-  vi.stubGlobal("fetch", async (url: string) => {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/place")) {
+      if (init?.method === "POST") place = { ...JSON.parse(String(init.body)), moved: (place?.moved ?? 0) + 1 }
+      return new Response(JSON.stringify({ place }))
+    }
     if (!url.endsWith("/steps")) return new Response("{}", { status: 404 })
     if (refused) return new Response(JSON.stringify({ error: refused }), { status: 409 })
-    return new Response(JSON.stringify({ title: "Box", steps, needs: { pieces: [{ name: "Body", count: 1 }, { name: "Lid", count: 1 }], things: [{ name: "AA battery", count: 8 }, { name: "Glue", count: 0 }] } }))
+    return new Response(JSON.stringify({ title: "Box", place, steps, needs: { pieces: [{ name: "Body", count: 1 }, { name: "Lid", count: 1 }], things: [{ name: "AA battery", count: 8 }, { name: "Glue", count: 0 }] } }))
   })
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -41,6 +48,20 @@ const view = (over: Partial<ComponentProps<typeof AssembleView>> = {}) => (
     onInstructions={onInstructions} onDesign={() => {}} {...over} />
 )
 const marked = () => screen.getAllByRole("listitem").filter((li) => li.getAttribute("aria-current") === "step").map((li) => li.textContent)
+
+// The step before had them plug it into a charger, and nurb still waited for the cable that it had told them to pull.
+it("lets somebody try it without the computer, and asks about a cable only when one comes in", async () => {
+  steps = [step("1", "Plug the USB charger into the Uno."), { ...step("2", "Try it."), try: ["Hold the probe in air.", "The light flashes."] }, step("Done", "That is the whole reminder.")]
+  const desk = (at: string) => ({ board: { state: "which", says: "", board: "Arduino Uno", things: 1, which: 3, step: at }, that: vi.fn() }) as unknown as ComponentProps<typeof AssembleView>["desk"]
+  const wired = { ...box, build: { ...box.build, stats: { hardware: screws, circuit: { programs: [{ own: true }], findings: [], joins: [], devices: [] } } } } as unknown as Part
+  const { rerender } = render(view({ desk: desk("push"), part: wired }))
+  await userEvent.click(await screen.findByRole("button", { name: "Next" }))
+  expect(await screen.findByText("Hold the probe in air.")).toBeInTheDocument()
+  expect(screen.queryByText("Which one is it?")).toBeNull()
+  expect(screen.getByRole("button", { name: "Next" })).toBeEnabled()
+  rerender(view({ desk: desk("yes"), part: wired }))
+  expect(await screen.findByRole("button", { name: "Yes, connect to it" })).toBeInTheDocument()
+})
 
 it("opens on the steps, marks what each one uses, and goes by arrow", async () => {
   render(view())
@@ -78,6 +99,20 @@ it("opens where the person left off, and at the start once that step is another 
   steps = [STEPS[0], STEPS[1], step("2", "Add 2 x Lid.", ["Lid"]), STEPS[3]]
   render(view())
   expect(await screen.findByText("Print these first.")).toBeInTheDocument()
+})
+
+it("follows a phone that went on, and never goes back by what it said itself", async () => {
+  render(view())
+  await screen.findByText("Print these first.")
+  await userEvent.keyboard("{ArrowRight}")
+  await waitFor(() => expect(place?.moved).toBe(1))
+  const says = (place: Place) => act(() => FakeSocket.instances.at(-1)!.emit({ kind: "place", id: "p-box", project_id: "p1", place }))
+  says({ step: STEPS[2].text, n: 2, of: 2, moved: 5 })
+  expect(screen.getByText("Step 2 of 2")).toBeInTheDocument()
+  says({ step: STEPS[1].text, n: 1, of: 2, moved: 4 })
+  expect(screen.getByText("Step 2 of 2")).toBeInTheDocument()
+  says({ step: "a last page with another name", end: "last", moved: 6 })
+  expect(screen.getByText("Now stand back and look at it.")).toBeInTheDocument()
 })
 
 it("never takes the keyboard from somebody who types", async () => {

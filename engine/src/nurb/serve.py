@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, others, own_board, owned, pages, pdfium, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
@@ -1045,8 +1045,10 @@ def _page_stats(conn, part, stats):
     if wired:  # each screw with what turns it, as the steps say it
         spelled = lambda rows: [{**row, "name": step_tools.spelled(row["name"])} for row in rows]  # noqa: E731
         stats = {**stats, **({"making": {**stats["making"], "rows": spelled(stats["making"]["rows"])}} if stats.get("making") else {}), **({"hardware": spelled(stats["hardware"])} if stats.get("hardware") else {})}
+    rows = [*stats["making"]["rows"], *tools] if stats.get("making") else []
+    first = rows and needed.last_shown(conn, part["project_id"])
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {}),
-            **({"making": {**stats["making"], "rows": [*stats["making"]["rows"], *tools], **({"check": check} if check else {})}} if check or tools else {}),
+            **({"making": {**stats["making"], "rows": needed.theirs(first, rows) if first else rows, **({"check": check} if check else {})}} if check or tools or first else {}),
             # Whether there is something to see in its case.
             **({"inside": True} if wired and any("front" in d for d in stats["_circuit"]["devices"].values()) else {})}
 
@@ -1308,6 +1310,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         "title": part["title"],
         "kind": part["kind"],
         "archived": bool(part["archived"]),
+        # Where somebody is who is building it.
+        **({"place": place} if places.begun(place := places.of(conn, part["id"])) else {}),
         "revision_id": part["current_revision_id"],
         "revision": revision,
         "can_compare_print": True,
@@ -3636,6 +3640,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def plan_of(request):
         """(run id, title, steps): how this goes together, read off its build at the values
         the page is holding. The page shows these steps and the PDF prints them."""
+        its, steps = await steps_of(request)
+        return its.run_id, its.title, steps
+
+    async def steps_of(request):
         sent = await body_of(request)
 
         def prepare(conn):
@@ -3657,7 +3665,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             kept = plans.get(its.run_id)
             if not kept or kept[0] != basis:
                 await make_plan(its, basis)
-            return its.run_id, its.title, plans[its.run_id][1]
+            return its, plans[its.run_id][1]
 
     async def make_plan(its, basis):
         from . import raster
@@ -3682,8 +3690,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run_id, title, steps = await plan_of(request)
         except _Miswired as why:
             return JSONResponse({"title": "", "needs": {"pieces": [], "things": []}, "steps": [], "trouble": why.said})
-        url = f"/api/parts/{request.path_params['part_id']}/steps/{run_id}"
-        return JSONResponse({"title": title, "needs": steps[0]["needs"], **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
+        url, names = f"/api/parts/{request.path_params['part_id']}/steps/{run_id}", places.ids(steps)
+        place = await query(lambda conn: places.of(conn, request.path_params["part_id"]))
+        return JSONResponse({"title": title, "place": place, "needs": steps[0]["needs"], **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
             {
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
@@ -3691,7 +3700,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare", "board", "arrived", "first") if step.get(k)},
                 **({"wires": step["wires"]} if "wires" in step else {}),
                 **({"try": step["try"]} if "try" in step else {}),
-                "heading": step["heading"], "text": step["text"], "uses": step["uses"],
+                **({"feels": step["feels"]} if "feels" in step else {}),
+                "id": names[n], "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],
                 "hardware": [
                     {"url": f"{url}/{n}/{k}.png", "count": count, "name": name}
@@ -3757,6 +3767,68 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 for old in list(step_pictures)[:-PICTURES_KEPT]:
                     step_pictures.pop(old)
         return Response(body, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+    # The last few sets of steps for phones, by the name of the set: {a picture's name: what draws it}.
+    phone_sets, one_for_a_phone = {}, asyncio.Lock()
+
+    async def part_phone_steps(request):
+        """The steps as a phone keeps them, with a name for the set that never means another one."""
+        from . import phone_steps
+
+        try:
+            its, steps = await steps_of(request)
+        except _Miswired as why:
+            raise _Refused(409, why.said) from None
+
+        def look(conn):
+            """How a board of their own is painted: with its number."""
+            own, number = next((shot for step in steps for shot, *_ in step["pictures"] if hasattr(shot, "painted")), None), 1
+            if own:
+                with contextlib.suppress(own_board.Refused):
+                    number = board_orders.state(conn, request.path_params["part_id"], own.record)["number"]
+            return ("green", its.title, number), places.of(conn, request.path_params["part_id"])
+
+        painted, place = await query(look)
+        told, draws = await anyio.to_thread.run_sync(lambda: phone_steps.told(steps, its.title, its.glb, painted))
+        phone_sets.pop(told["set"], None)
+        phone_sets[told["set"]] = draws
+        for old in list(phone_sets)[:-FILLS_KEPT]:
+            phone_sets.pop(old)
+        return JSONResponse({**told, "place": place})
+
+    async def part_phone_picture(request):
+        """One picture of such a set. After a restart the set has to be asked for again, and has the same name then."""
+        from . import phone_steps, raster
+
+        make = phone_sets.get(request.path_params["set"], {}).get(request.path_params["name"])
+        if make is None:
+            raise _Refused(404, "those steps are out of date")
+        try:
+            async with one_for_a_phone:  # a phone asks for all of them at once, and somebody may be at work here
+                body = await anyio.to_thread.run_sync(lambda: phone_steps.drawn(make, request.query_params.get("theme") == "dark"))
+        except raster.Unrenderable as exc:
+            raise _Refused(409, str(exc)) from None
+        return Response(body, media_type="image/png")
+
+    async def part_place(request):
+        """Where somebody is in the steps, and on POST where they went."""
+        sent = await body_of(request) if request.method == "POST" else None
+        if sent is not None:
+            says, ago = {key: sent[key] for key in places.SAYS if sent.get(key) is not None}, sent.get("ago", 0)
+            if any(type(value) is not places.SAYS[key] for key, value in says.items()) or not 0 < len(says.get("step", "")) <= 80 or says.get("end") not in (None, "first", "last") or type(ago) is not int:
+                raise _Refused(400, "Say which step it is.")
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            if sent is None:
+                return {"place": places.of(conn, part["id"])}
+            now, _ = places.move(conn, part["id"], says, ago)
+            if now and places.on_it(board_link.SENT.get(part["project_id"])):
+                places.coded(conn, part["project_id"])
+                now = places.of(conn, part["id"])
+            return {"place": now}
+
+        return await acted(work)
 
     def own_board_of(conn, request, sent=None):
         """(part, run, record) of a design with a circuit board of its own, or a refusal."""
@@ -5654,7 +5726,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def parts(request):
         cards = request.query_params.get("view") == "cards"
-        return JSONResponse({"parts": await query(lambda conn: _all_parts(conn, cards=cards))})
+        found = await query(lambda conn: _all_parts(conn, cards=cards))
+        LIBRARY_SHOWN.set()
+        return JSONResponse({"parts": found})
 
     async def project(request):
         project_id = request.path_params["project_id"]
@@ -5663,9 +5737,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def detail(conn):
             payload = _project(conn, project_id, part)
             # The GLB may already be in the webview's cache. The project read
-            # still happens, and gives the kernel a head start on the first edit.
-            if payload and any(entry["params"] for entry in payload["parts"]):
-                engine_run.warm()
+            # still happens, and gives the kernel a head start on the first edit,
+            # or on the first build of a part somebody is about to describe.
+            if payload:
+                engine_run.warm(project_id)
             return payload
 
         payload = await query(detail)
@@ -5716,6 +5791,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             event["progress"] = engine_run.PROGRESS.get((project_id, row_id))
         if kind == "board":
             event["board"] = board_link.SENT.get(row_id)
+        if kind == "place":
+            event["place"] = places.SENT.get(row_id)
         if kind == "show":
             event["show"] = showing.SENT.get(row_id)
         loop.call_soon_threadsafe(deliver, event)
@@ -5738,7 +5815,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
     PRIVATE.update(others.windows())
     PRIVATE_NOW.update(publish_desk.answers(library))
     PRIVATE_NOW.update(others.questions(library))
-    desk = board_link.Desk(library, lambda project_id: fan_out("board", project_id, project_id), news=board_news)
+    def board_told(project_id):
+        fan_out("board", project_id, project_id)
+        # Only for somebody who waits for it: a build can hold the library for long, and the board is listened to meanwhile.
+        if project_id in places.WAITING and places.on_it(board_link.SENT.get(project_id)):
+            with library() as conn:
+                places.coded(conn, project_id)
+
+    places.begin(conn)
+    desk = board_link.Desk(library, board_told, news=board_news)
     PRIVATE.update(board_online.Online(desk).kinds())
 
     async def on_desk(work, *args, **more):
@@ -6038,6 +6123,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/own-board/{run_id}/{which}.png", endpoint=answering(part_own_board_picture)),
         Route("/api/parts/{part_id}/wiring", endpoint=answering(part_loose_wires), methods=["POST"]),
         Route("/api/parts/{part_id}/wiring/{run_id}/{wires}.png", endpoint=answering(part_loose_picture)),
+        Route("/api/parts/{part_id}/steps/phone", endpoint=answering(part_phone_steps), methods=["POST"]),
+        Route("/api/parts/{part_id}/steps/phone/{set}/{name}.png", endpoint=answering(part_phone_picture)),
+        Route("/api/parts/{part_id}/place", endpoint=answering(part_place), methods=["GET", "POST"]),
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/way", endpoint=answering(part_step_way)),
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/{picture:int}.png", endpoint=answering(part_step_picture)),
         Route("/api/parts/{part_id}/instructions", endpoint=answering(part_instructions), methods=["POST"]),
@@ -6117,6 +6205,27 @@ def _routes(conn, lock, server, token, pid, lent=None):
     if lent is not None:
         lent.update(slice=lend(slice_part), export_part=lend(export_part), export_plate=lend(export_plate), board=desk)
     return manager, routes, events
+
+
+# Set once somebody has their library.
+LIBRARY_SHOWN = threading.Event()
+# In nurb's folder while the CAD kernel doesn't load.
+NO_KERNEL = "kernel-missing"
+
+
+def load_kernel(home):
+    """Load the CAD kernel once the library is on screen, so nothing asked for later waits for it. One that is broken ends
+    this serve, and the next one loads it first: then the app hears why the engine doesn't start, and repairs it."""
+    LIBRARY_SHOWN.wait(3)
+    try:
+        import trimesh  # noqa: F401
+
+        from . import vocabulary  # noqa: F401
+    except Exception:
+        traceback.print_exc()
+        with contextlib.suppress(OSError):
+            (home / NO_KERNEL).touch()
+        os._exit(1)
 
 
 def next_unbuilt(conn, skip=()):
@@ -6241,6 +6350,10 @@ def run(port=None):
     fd, existing = _acquire_lock_or_url(home)
     if fd is None:
         raise AlreadyServing(existing)
+    if (home / NO_KERNEL).exists():
+        from . import vocabulary  # noqa: F401
+
+        (home / NO_KERNEL).unlink(missing_ok=True)
     # Holding the lock proves any published state belongs to a dead predecessor.
     # Remove it before initialization so a racing second serve cannot report it.
     _withdraw(home)
@@ -6278,6 +6391,7 @@ def run(port=None):
     threading.Thread(target=build_unbuilt, args=(wake, stop), daemon=True).start()
     threading.Thread(target=engine_run.keep_warm, args=(stop,), daemon=True).start()
     threading.Thread(target=engine_run.ready_walls, daemon=True).start()
+    threading.Thread(target=load_kernel, args=(home,), daemon=True).start()
 
     @contextlib.asynccontextmanager
     async def lifespan(app):

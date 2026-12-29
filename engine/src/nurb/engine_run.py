@@ -29,9 +29,8 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox, wood
+from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, wood
 from .platform_support import PRIVATE
-from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
 # Where the build worker leaves its stack when the kernel crashes it, inside its work folder.
@@ -131,6 +130,9 @@ def _build_in_process(
     Exactly one of `glb_bytes` and `error` comes back set, so a caller never has to
     guess whether there is geometry to show.
     """
+    from . import orient, probe
+    from .polish import stats as polish_stats
+
     if not str(part_name).isidentifier() or str(part_name).startswith("_"):
         raise ValueError(f"not a part name: {part_name!r}")
     from .assembly import Interrupted
@@ -654,6 +656,8 @@ def _export_in_process(
     embedded, or what a bare file is missing, because a download that quietly lost its
     print settings teaches nobody. A slice gets raw geometry and any filament presets.
     """
+    from . import orient
+
     import tempfile
 
     from build123d import Compound, export_step
@@ -995,6 +999,8 @@ def _plate_in_process(
     `nozzle` with `plate="all"` is the whole set of that one. "slice" and "closeup" are those small
     pieces alone, as in `_print_in_process`, for the offer to print them that way.
     """
+    from . import orient
+
     import tempfile
 
     from . import fine, slicing
@@ -1151,6 +1157,8 @@ def _copies_in_process(
     same with what an estimate slices it with. Positions come in from the bed's middle
     and go out in the slicer's coordinates, because nothing may move them after this.
     """
+    from . import orient
+
     import tempfile
 
     import trimesh
@@ -1298,6 +1306,8 @@ def _print_in_process(
     way come out here: the whole part has its own export. As "files", every plate and every
     different piece at once, for somebody with another printer: see `_print_files`.
     """
+    from . import orient
+
     import tempfile
 
     from . import fine, slicing
@@ -1584,7 +1594,8 @@ def _worker_main(connection):
     says so.
     """
     global _say_early, _unwanted, _ask
-    from . import answers, built_parts
+    # All of it, before any part is known and before the walls go up.
+    from . import answers, built_parts, vocabulary  # noqa: F401
     from .assembly import Interrupted, _built
 
     building = False  # only a build has an answer for being called off
@@ -1698,6 +1709,7 @@ def _share_out(root, rec):
 
 def _piece(root, path, overrides, draft, hinged):
     """One part of an assembly, with everything about it that the assembly will ask for and that nothing around it changes."""
+    from . import probe
     from . import features
 
     assemblies = sys.modules["nurb.assembly"]
@@ -2406,12 +2418,19 @@ def _check_approved(request):
         conn.close()
 
 
-def warm():
+def warm(project_id=None):
     """Start importing the kernel as the viewer opens a stored part. Never run
-    part code or wait behind an active build just to show existing geometry."""
+    part code or wait behind an active build just to show existing geometry.
+    With `project_id`, a project that has no worker yet gets one to take even while the one in hand is another's."""
+    global _WORKER
     if not _WORKER_LOCK.acquire(blocking=False):
         return
     try:
+        here = getattr(_WORKER, "room", None) or getattr(_WORKER, "wanted", None)
+        room = project_id and str(_room(db.home() / "scratch" / project_id))
+        if room and here is not None and room not in (str(here), *_PARKED) and crew.memory()[1] >= crew.TIGHT:
+            _PARKED[str(here)], _USED[str(here)] = _WORKER, time.monotonic()
+            _WORKER = _EngineWorker()
         if _WORKER.process is None and not _busy(_WORKER):  # a busy one is about to start by itself
             _WORKER._start()
     except (OSError, RuntimeError) as exc:

@@ -13,6 +13,9 @@
     "incremental": true,
     "tsBuildInfoFile": "./node_modules/.cache/typecheck.tsbuildinfo",
     "jsx": "react-jsx",
+    "paths": {
+      "@nurb/ui": ["../ui/src/index.ts"]
+    },
 
     "strict": true,
     "noUnusedLocals": true,

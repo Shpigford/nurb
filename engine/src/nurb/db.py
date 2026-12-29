@@ -317,6 +317,16 @@ MIGRATIONS = [
     lambda conn: _add_publications(conn),
     # The circuit boards of a design that somebody saved a file of, and the one they ordered.
     lambda conn: _add_own_boards(conn),
+    # Where somebody is in the steps of a design, for this computer and the phones paired with it. Never synced: the thing
+    # itself lies on one bench. `moved` is in milliseconds, and `coded` says that its code went on while they waited.
+    """
+    CREATE TABLE places (
+        part_id TEXT PRIMARY KEY REFERENCES parts(id) ON DELETE CASCADE,
+        says TEXT NOT NULL,
+        moved INTEGER NOT NULL,
+        coded INTEGER NOT NULL DEFAULT 0
+    );
+    """,
 ]
 
 
@@ -1384,7 +1394,7 @@ def part_name_from(text):
     return re.sub(r"[^a-z0-9]+", "_", (text or "").strip().lower()).strip("_")
 
 
-def _rename_function(source, old, new):
+def rename_function(source, old, new):
     """The source with the function called `old` renamed to `new`, its first definition only."""
     return re.sub(rf"^def {re.escape(old)}\(", f"def {new}(", source, count=1, flags=re.M)
 
@@ -1444,7 +1454,7 @@ def rename_part(conn, part_id, name, title=None):
             (part_id,),
         ).fetchone()
     source = current["source"] if current else None
-    renamed = _rename_function(source or "", old, name)
+    renamed = rename_function(source or "", old, name)
     if source and renamed != source:
         add_revision(conn, part_id, renamed, card_md=current["card_md"], note=f"Renamed from {old}")
     else:
@@ -2271,7 +2281,7 @@ def restored_source(conn, part, old):
             source = programs.with_new_name(source, was, name, design=part["kind"] != CODE_KIND)
     if part["kind"] != "part":
         return source
-    source = _rename_function(source, then, now) if then != now else source
+    source = rename_function(source, then, now) if then != now else source
     return _rewire_uses(source, {was: name for was, name, kind in names.values() if was != name and kind != CODE_KIND})
 
 
