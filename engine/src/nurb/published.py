@@ -36,23 +36,24 @@ FILES = {
     "picture": (r"picture\.png", 1),
     "social": (r"social\.png", 1),
     "photo": (r"photos/[1-8]\.jpg", 8),
-    "stl": (r"files/{name}\.stl", 60),
-    "3mf": (r"files/{name}\.3mf", 60),
-    "dxf": (r"files/{name}\.dxf", 60),
-    "svg": (r"files/{name}\.svg", 60),
-    "cut-list": (r"files/{name}\.pdf", 60),
-    "steps": (r"files/{name}\.pdf", 60),
-    "true-size": (r"files/{name}\.pdf", 60),
-    "shopping": (r"files/{name}\.(pdf|txt)", 60),
-    "wiring": (r"files/{name}\.(pdf|png)", 60),
+    "stl": (r"files/{name}\.stl", 1000),
+    "3mf": (r"files/{name}\.3mf", 1000),
+    "dxf": (r"files/{name}\.dxf", 1000),
+    "svg": (r"files/{name}\.svg", 1000),
+    "cut-list": (r"files/{name}\.pdf", 1000),
+    "steps": (r"files/{name}\.pdf", 1000),
+    "true-size": (r"files/{name}\.pdf", 1000),
+    "shopping": (r"files/{name}\.(pdf|txt)", 1000),
+    "wiring": (r"files/{name}\.(pdf|png)", 1000),
     "licenses": (r"code/LICENSES\.txt", 1),
     "plan": (r"plan\.json", 1),
-    "step": (r"steps/[a-z0-9][a-z0-9-]{0,64}\.png", 250),
-    "code": (r"code/[a-z][a-z0-9_]{0,79}\.py", 60),
+    "step": (r"steps/[a-z0-9][a-z0-9-]{0,64}\.png", 500),
+    "code": (r"code/[a-z][a-z0-9_]{0,79}\.py", 1000),
 }
 NEEDED = ("design", "view", "picture", "social")
 NAME = r"[a-z0-9][a-z0-9_-]{0,79}"
-LIST, FILE, DESIGN, PHOTO, WHOLE, MOST = 256 * 1024, 40 * MB, 20 * MB, 5 * MB, 250 * MB, 60
+LIST, FILE, DESIGN, PHOTO, WHOLE, MOST = MB, 40 * MB, 20 * MB, 5 * MB, 250 * MB, 1000
+ROWS = 1000  # pieces, things to buy, and pieces a file is for
 MESHES = {"stl", "step", "stp", "obj", "ply", "3mf", "glb"}
 # A mesh of the design in a file of its own: packed, unpacked, and all of them unpacked.
 MESH, MESH_OPEN, MESHES_OPEN = 90 * MB, 200 * MB, 300 * MB
@@ -234,9 +235,9 @@ def _read(raw, sent):
     if len({(one["id"], one["version"]) for one in said["from"]}) != len(said["from"]):
         raise Refused("source", "from")
     said["tools"] = [_text(one, f"tools[{n}]", 60) for n, one in enumerate(take.list(said.get("tools"), "tools", 30))]
-    said["pieces"] = [_piece(take, one, f"pieces[{n}]", sent) for n, one in enumerate(take.list(said.get("pieces"), "pieces", 300))]
-    said["buy"] = [_bought(take, one, f"buy[{n}]") for n, one in enumerate(take.list(said.get("buy"), "buy", 300))]
-    entries = [_entry(take, one, f"files[{n}]", sent) for n, one in enumerate(take.list(said.get("files"), "files", MOST + 1 + FILES["step"][1]))]
+    said["pieces"] = [_piece(take, one, f"pieces[{n}]", sent) for n, one in enumerate(take.list(said.get("pieces"), "pieces", ROWS))]
+    said["buy"] = [_bought(take, one, f"buy[{n}]") for n, one in enumerate(take.list(said.get("buy"), "buy", ROWS))]
+    entries = [_entry(take, one, f"files[{n}]", sent) for n, one in enumerate(take.list(said.get("files"), "files", MOST + 1 + FILES["step"][1] + FILES["mesh"][1]))]
     said["files"] = [one for one in entries if one is not None]
     _together(said, sent)
     return Read(said, tuple(take.ignored), fingerprint(raw))
@@ -293,7 +294,7 @@ def _entry(take, value, where, sent):
         if key in one:
             one[key] = _text(one[key], f"{where}.{key}", most)
     if "for" in one:
-        one["for"] = [_text(name, f"{where}.for", 100) for name in take.list(one["for"], f"{where}.for", 300)]
+        one["for"] = [_text(name, f"{where}.for", 100) for name in take.list(one["for"], f"{where}.for", ROWS)]
     for key in ("number", "of", "copies"):
         if key in one:
             one[key] = _number(one[key], f"{where}.{key}", 1, 10_000, whole=True)
