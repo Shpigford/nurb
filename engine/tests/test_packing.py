@@ -2,6 +2,7 @@
 
 import base64
 import contextlib
+import dataclasses
 import io
 import json
 import pathlib
@@ -14,7 +15,7 @@ import pytest
 from PIL import Image
 from test_sync import both_ways, computers, folder, pair  # noqa: F401  -- two computers with one library
 
-from nurb import db, engine_run, owned, packing, published, share, starters
+from nurb import db, document, engine_run, owned, packing, published, published_plan, share, starters
 from nurb import folder as importing
 
 ENGINE = pathlib.Path(__file__).resolve().parents[1]
@@ -435,3 +436,38 @@ def test_a_file_that_broke_off_is_sent_again_until_nobody_waits(monkeypatch):
     monkeypatch.setattr(packing, "TRIES", 3)
     with pytest.raises(OSError):
         send(threading.Event())
+
+
+def test_what_is_worth_most_goes_first_and_what_has_no_room_is_said_once(conn, monkeypatch):
+    part, run = hook(conn)
+    real = packing._side_by_side
+
+    def many(design, glb):
+        picture, page, (made, lost) = real(design, glb)
+        piece = next(one for one in made if one.kind == "stl")
+        again = [dataclasses.replace(piece, path=f"files/key-{n}.stl", label=f"Key {n}") for n in range(20)]
+        steps = dataclasses.replace(piece, path="files/building-steps.pdf", kind="steps", label="Building steps", data=PDF)
+        return picture, page, ([*made, *again, steps], lost)
+
+    PDF = document.pdf([Image.new("RGB", document.PAGE, "white")])
+    monkeypatch.setattr(packing, "_side_by_side", many)
+    monkeypatch.setattr(published, "MOST", 20)
+    _, told = packed(conn, part, run)
+    kinds = [one["kind"] for one in told["files"]]
+    assert "steps" in kinds and "3mf" in kinds and 0 < kinds.count("stl") < 21
+    (lost,) = told["lost"]
+    assert lost["what"] == f"{21 - kinds.count('stl')} of the pieces by themselves" and lost["why"].endswith("All of them are in the print files.")
+
+
+def test_a_page_without_room_loses_dark_pictures_first_and_never_a_step(monkeypatch):
+    step = lambda n: {"title": f"{n}", "picture": f"step-{n}"}  # noqa: E731
+    plan = lambda: {"prints": {"rows": [{"name": "a", "count": 1, "picture": "print-1"}, {"name": "b", "count": 1, "picture": "print-2"}]}, "steps": [step(1), step(2)], "pictures": {name: {"size": [1, 1], "dark": True} for name in ("step-1", "step-2", "print-1", "print-2")}}  # noqa: E731
+    pictures = {f"{name}{end}": b"x" for name in plan()["pictures"] for end in ("", "-dark")}
+    monkeypatch.setattr(published_plan, "PICTURES", 8)
+    assert packing._with_room(plan(), pictures) == (plan(), 0)
+    monkeypatch.setattr(published_plan, "PICTURES", 4)
+    light, bare = packing._with_room(plan(), pictures)
+    assert bare == 0 and len(light["pictures"]) == 4 and not any("dark" in one for one in light["pictures"].values())
+    monkeypatch.setattr(published_plan, "PICTURES", 1)
+    less, bare = packing._with_room(plan(), pictures)
+    assert bare == 3 and set(less["pictures"]) == {"step-1"} and [one["title"] for one in less["steps"]] == ["1", "2"]

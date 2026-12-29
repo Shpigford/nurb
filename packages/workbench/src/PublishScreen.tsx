@@ -452,7 +452,7 @@ function Compared({ partId, before, words, ready, picture, size, onNews, childre
   const [changing, setChanging] = useState(false)
   const [old, setOld] = useState(true)
   const rows = ready ? changes(before, ready, size) : []
-  const files = ready ? fileRows(ready.files).filter((row) => !sameAs(row.files, before.files)).map((row) => row.title.toLowerCase()) : []
+  const files = ready ? fileRows(ready.files).filter((row) => !sameAs(row.files, before.files)).map((row) => row.title.split(",")[0].toLowerCase()) : []
   const reworded = [(words.title ?? "").trim() !== before.title ? "the name" : null, (words.about ?? "").trim() !== (before.about ?? "").trim() ? "the description" : null].filter(Boolean)
   return (
     <>
