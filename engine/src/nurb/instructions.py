@@ -1171,7 +1171,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         ways = [item["way"] for item in hung]
         eye = max(eyes, key=lambda c: sum(-way @ c > 0 for way in ways)) if on else None
         placed = [(_scene(standing + behind), eye, "Where it goes")] if on else []
-        plan.append((None, f"{(holes := _holes_for(hung, f'Hold the {title} {where}'))}{f'Then fasten it there with' if holes else f'Hold the {title} {where} and fasten it there with'} {_many(hung)}.{_apart_by(blocks, on)}", placed + _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
+        plan.append((None, f"{(holes := _holes_for(hung, f'Hold the {title} {where}', hung[0]['way'][2] > 0.7))}{f'Then fasten it there with' if holes else f'Hold the {title} {where} and fasten it there with'} {_many(hung)}.{_apart_by(blocks, on)}", placed + _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
         standing = standing + _of(hung)
     if wired:
         chapters[len(plan)] = "Water and power" if any("submersible" in device["name"].lower() for device in wired.record["devices"].values()) else "Power"
@@ -1269,15 +1269,15 @@ def _flowing(picture_, wired, leaves):
     return {"d": "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in line), "width": width, "height": height}
 
 
-def _holes_for(screws, hold="Hold it against the wall"):
+def _holes_for(screws, hold="Hold it against the wall", over=False):
     """What to do before screws go into a wall or into wood, once somebody has held the thing there: "Mark the 3 holes. Drill
-    them...", or nothing for a screw that doesn't say what it goes into."""
+    them...", or nothing for a screw that doesn't say what it goes into. With `over` it goes up into something."""
     screws = [item for item in screws if "into" in item]
     if not screws:
         return ""
     many, first = len(screws), screws[0]
     marks = f"Mark {f'the {many} spots' if many > 1 else 'the spot'}, level with each other. " if first["seat"] == "keyhole" and many > 1 else "Mark the spot. " if first["seat"] == "keyhole" else f"{hold} and mark {f'the {many} holes' if many > 1 else 'the hole'}. "
-    if first["into"] is None and first["way"][2] > 0.7:  # a cabinet, a desk or a ceiling, and the design doesn't say which
+    if first["into"] is None and over:  # a cabinet, a desk or a ceiling, and the design doesn't say which
         return f"{marks}In wood, drill {'each one' if many > 1 else 'it'} with a {PILOTS[int(first['name'][1:].split(' ')[0])]} bit, and take shorter screws if these would come through. In drywall or concrete, push a plug in first, the way its package says. "
     if first["into"] != "wood":
         return f"{marks}Drill {'each one' if many > 1 else 'it'} as wide and as deep as the package of the plugs says, and push a plug in. "
