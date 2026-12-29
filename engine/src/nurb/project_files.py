@@ -183,7 +183,7 @@ def steps_pdf(steps, title, cut, number=1):
     """The steps to print, after the cut list, because the cutting comes first."""
     from . import document, instructions
 
-    body = document.pdf(instructions.drawn(steps, title, number))
+    body = document.pdf(instructions.drawn(steps, title, number), len(steps))
     return cutlist.before(cutlist.pdf(cut, title, "letter"), body) if cut else body
 
 
@@ -628,9 +628,20 @@ def _own_board(design, add, lose):
 
 
 def _steps(design, add, lose):
-    if not (steps := design.steps()):
+    from . import instructions
+
+    try:
+        steps = design.steps()
+    except instructions.Nothing:
+        return  # it needs none, so none are missing
+    if not steps:
         return
-    add("building steps", "pdf", "steps", "Building steps", "Every step with a picture, and what it takes.", steps_pdf(steps, design.title, None), paper="letter")
+    try:
+        body = steps_pdf(steps, design.title, None)
+    except ValueError as why:  # said to an agent that writes a page, and says nothing to anybody else
+        print(f"a project without its steps to print: {why}", flush=True)
+        return lose("One of its steps can’t be drawn on a page.")
+    add("building steps", "pdf", "steps", "Building steps", "Every step with a picture, and what it takes.", body, paper="letter")
 
 
 def _shopping(design, add, lose):
