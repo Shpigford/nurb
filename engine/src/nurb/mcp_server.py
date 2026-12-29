@@ -648,7 +648,10 @@ def add_object(conn, args, base_url):
         f"brought in {found['name']} as an object",
         {"object": found["name"]},
     )
-    return _ok({**found, "note": objects.told(found)})
+    note = objects.told(found)
+    if found.get("exact"):
+        note += f' Here that is import_step("{objects.exact_path_for(found["name"])}").'
+    return _ok({**found, "note": note})
 
 
 def import_artwork(conn, args, base_url):
@@ -728,7 +731,8 @@ def recover_part(conn, args, base_url):
         result = recovery.from_bytes(data, suffix, units, capture=capture, reference_mm=reference)
         if "reason" in result and not capture and (suffix in scan.STEP or units):
             argument = f", units={units!r}" if units else ""
-            result["fallback"] = f"load_mesh({path!r}{argument})"
+            opened = "import_step" if suffix in scan.STEP else "load_mesh"
+            result["fallback"] = f"{opened}({path!r}{argument})"
         return _ok(dict(mesh=path, **result))
 
     return Later(work)
@@ -2006,7 +2010,7 @@ def get_project(conn, args, base_url):
         **_hardware(conn),
         "spec": pinned,
         "measurements": [_measurement(row) for row in db.measurements_of(conn, project["id"])],
-        # Files attached in chat and kept, which a part opens with load_mesh("meshes/...").
+        # Files attached in chat and kept, which a part opens with load_mesh("meshes/..."), or import_step for a STEP file.
         "meshes": db.mesh_paths(conn, project["id"]),
         "parts": parts,
     }

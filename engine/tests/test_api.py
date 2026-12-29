@@ -148,7 +148,7 @@ def test_shadowed_names_are_found_by_identity_not_by_a_list():
     """A part file calls this believing it is build123d's, and it is not."""
     import build123d
 
-    assert set(api.shadowed_names()) == {"chamfer", "import_stl"}
+    assert set(api.shadowed_names()) == {"chamfer", "import_stl", "import_step"}
     for name in api.shadowed_names():
         assert getattr(nurb, name) is not getattr(build123d, name)
 

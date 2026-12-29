@@ -153,7 +153,7 @@ A project whose design is plain opens with one click. Nearly every design needs 
 | | A plain design |
 | :-- | :-- |
 | Modules | `nurb`, `nurb.electronics`, `build123d`, `math` and the like, what computes in `numpy`, a few words of `typing`, `dataclasses`, `functools`, `collections` and `enum`, and the design's own files |
-| From nurb and build123d | their words for shapes. Not nurb's inner modules and nothing that writes a file. What reads one (`load_mesh`, `import_stl`) names a file of the design, right there in the code |
+| From nurb and build123d | their words for shapes. Not nurb's inner modules and nothing that writes a file. What reads one (`load_mesh`, `import_stl`, `import_step`) names a file of the design, right there in the code |
 | Never | `open`, `eval`, `exec`, `getattr` and other ways of Python out of the design, names with two underscores in front, texts that are filled in by following dots, what one file of the design only imported and hands on, types that would have to be run to be read, more code beside its parts. A name that could lead out of the design asks wherever it isn't certainly the design's own |
 | A program for a board | what the board is made of: pins, screens, sound, time. Not a keyboard, a drive or a radio, and nothing that changes how the board starts. nurb's own tried programs may do what they do |
 
