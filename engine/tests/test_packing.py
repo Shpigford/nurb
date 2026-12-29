@@ -405,3 +405,31 @@ def test_a_view_of_a_million_triangles_gets_lighter_and_looks_the_same():
     published.look("view", "view.glb", light)
     one, two = (np.asarray(Image.open(io.BytesIO(raster.render(data, 300, 300, view="iso"))).convert("RGB")).astype(int) for data in (glb, light))
     assert np.abs(one - two).mean() < 3
+
+
+def test_a_file_that_broke_off_is_sent_again_until_nobody_waits(monkeypatch):
+    monkeypatch.setattr(packing, "PAUSE", 0)
+    data = {"a": b"one", "b": b"three"}
+    names, tries, told = {published.fingerprint(one): one for one in data.values()}, [], []
+
+    def ask(method, path, body, key):
+        if method == "GET":
+            return 200, {"waiting": {"version": 1, "state": "draft", "missing": [published.fingerprint(b"three")]}}
+        tries.append(path)
+        told.append(packing.private_line._asking.far)
+        if len(tries) < 4:
+            raise OSError("asleep")
+        return 200, {}
+
+    send = lambda stop: packing.send(ask, packing.Packed(b"", data), "p", 1, stop)  # noqa: E731
+    send(threading.Event())
+    assert len(tries) == 4 and len(set(tries)) == 1 and names
+    assert (told[0]["before"], told[0]["all"]) == (3, 8), "what was there before counts too"
+    tries.clear()
+    stop = threading.Event()
+    stop.set()
+    send(stop)
+    assert not tries
+    monkeypatch.setattr(packing, "TRIES", 3)
+    with pytest.raises(OSError):
+        send(threading.Event())

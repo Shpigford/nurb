@@ -42,13 +42,17 @@ class _Stay(urllib.request.HTTPRedirectHandler):
 _open = urllib.request.build_opener(_Stay).open
 
 
-def _get(host, url, most):
-    """The bytes at an address. Only https, except when the site itself is one on this computer."""
+def _get(host, url, most, came=lambda bytes: None):
+    """The bytes at an address, and `came` hears of each piece. Only https, except when the site itself is one on this computer."""
     if not url.startswith("https://") and not (host.startswith("http://") and urllib.parse.urlsplit(url).hostname in ("127.0.0.1", "localhost")):
         raise private_line.No(BROKEN, "address")
     try:
         with _open(urllib.request.Request(url, headers={"User-Agent": "nurb"}), timeout=TIMEOUT) as answer:
-            data = answer.read(most + 1)
+            data = bytearray()
+            while len(data) <= most and (piece := answer.read(256 * 1024)):
+                data += piece
+                came(len(piece))
+            data = bytes(data)
     except urllib.error.HTTPError as why:
         if why.code in (404, 410):
             # A link from before projects has no project behind it, and only this answer says so.
@@ -205,11 +209,11 @@ def _project(host, id, version=None):
         raise private_line.No(NEWER if why.code == "newer" else BROKEN, why.code) from None
 
 
-def _file(host, said, entry):
+def _file(host, said, entry, came=lambda bytes: None):
     address = (said.get("addresses") or {}).get(entry["sha256"])
     if not isinstance(address, str):
         raise private_line.No(BROKEN, "missing")
-    data = _get(host, address, entry["bytes"])
+    data = _get(host, address, entry["bytes"], came)
     try:
         published.same(entry, data)
     except published.Refused:
@@ -270,6 +274,8 @@ def picture(project, sha256):
 def questions(library):
     """`library` gives the connection, with the store's lock held."""
 
+    coming = {}  # {a project: how much of it is here, of how much}
+
     def take(about):
         """A copy in the library, of the very version they looked at. It builds at once when its code is plain and this system
         opens such a one with a click. Otherwise the part asks "Trust and build" first, as after a link."""
@@ -278,11 +284,12 @@ def questions(library):
             raise private_line.No(GONE, "gone")
         said, listed = _project(host, id, version)
         try:
-            files = {}
-            for one in listed["files"]:  # the meshes of a large design lie beside it
-                if one["kind"] in ("design", "mesh"):
-                    files[one["path"]] = data = _file(host, said, one)
-                    published.look(one["kind"], one["path"], data)
+            # The meshes of a large design lie beside it.
+            files, wanted = {}, [one for one in listed["files"] if one["kind"] in ("design", "mesh")]
+            coming[id] = here = {"got": 0, "all": sum(one["bytes"] for one in wanted)}
+            for one in wanted:
+                files[one["path"]] = data = _file(host, said, one, lambda bytes: here.update(got=here["got"] + bytes))
+                published.look(one["kind"], one["path"], data)
             design = published.whole(files)
             if (design.get("fixed") is True) != (listed["kind"] == "fixed"):
                 raise published.Refused("design", "kind")
@@ -300,6 +307,8 @@ def questions(library):
             raise private_line.No(NEWER if why.code == "newer" else BROKEN, why.code) from None
         except share.ShareError as why:
             raise private_line.No(str(why), "refused") from None
+        finally:
+            coming.pop(id, None)
         return {"project_id": project_id, "part": name}
 
     def where(about):
@@ -323,7 +332,7 @@ def questions(library):
         said, listed = _project(about["host"], _id(about.get("id")))
         return _about(about["host"], said, listed)
 
-    return {"find": find, "found": look, "take": take, "where": where, "maker": maker, "other": card}
+    return {"find": find, "found": look, "take": take, "coming": lambda about: coming.get(about.get("id")), "where": where, "maker": maker, "other": card}
 
 
 def _about(host, said, listed):

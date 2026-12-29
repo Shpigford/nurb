@@ -357,6 +357,37 @@ function over(why: unknown) {
   form.querySelector("button")!.focus();
 }
 
+/** A large project takes minutes on a slow line. Until it is there, the modal says how far it is. */
+function howFar() {
+  const [words, bar] = [el("span"), el("i")];
+  const line = el("div", { className: "far" }, el("div", { className: "bar" }, bar), words);
+  line.setAttribute("role", "status");
+  const from = { at: performance.now(), sent: -1 };
+  let moved = from.at;
+  let last = -1;
+  const timer = setInterval(async () => {
+    const { sent, all } = await invoke<{ sent: number; all: number }>("private_far").catch(() => ({ sent: 0, all: 0 }));
+    // The screen it belongs to is gone.
+    if (!form.querySelector("[type=submit]:disabled")) return clearInterval(timer);
+    if (all < 5 * MB) return;
+    const now = performance.now();
+    if (from.sent < 0) from.sent = sent;
+    if (sent !== last) [last, moved] = [sent, now];
+    const left = ((all - sent) / Math.max(1, sent - from.sent)) * (now - from.at);
+    const time = now - from.at < 5_000 || sent <= from.sent ? "" : left < 75_000 ? ", about a minute left" : `, about ${Math.round(left / 60_000)} minutes left`;
+    words.textContent = sent >= all ? "All of it is there. One moment…"
+      : now - moved > 15_000 ? `Sent ${mb(sent)} of ${mb(all)} MB. There’s no connection right now, and it goes on by itself.`
+      : `Sent ${mb(sent)} of ${mb(all)} MB${time}. Keep nurb open. If this computer sleeps, it goes on afterwards.`;
+    bar.style.width = `${(sent / all) * 100}%`;
+    if (!line.isConnected) {
+      form.insertBefore(line, form.querySelector("footer"));
+      sized.observe(line);
+    }
+  }, 500);
+}
+const MB = 1024 * 1024;
+const mb = (bytes: number) => Math.round(bytes / MB);
+
 function press(shows: Shows, act: string) {
   const words = typed();
   // Signing in is a matter of a second, so its screen stays, and only takes no more.
@@ -364,7 +395,10 @@ function press(shows: Shows, act: string) {
   if (shows.account) {
     const busy = shows.buttons.find((button) => button.act === act)?.busy;
     for (const one of form.elements) (one as HTMLInputElement | HTMLButtonElement).disabled = !busy || (one as HTMLButtonElement).type === "submit";
-    if (busy) form.querySelector<HTMLButtonElement>("[type=submit]")!.textContent = busy;
+    if (busy) {
+      form.querySelector<HTMLButtonElement>("[type=submit]")!.textContent = busy;
+      howFar();
+    }
     if (shows.working) slow = window.setTimeout(() => put(shows.working!, [closing("Stop")]), 1500);
   }
   // The fields go with their screen: this one can stay for minutes, and nothing needs them here any more.

@@ -486,19 +486,31 @@ def offer(conn, ask, host, part_id, packed, project, after):
     return told
 
 
+TRIES, PAUSE = 20, 3  # for a file whose connection broke, and seconds between them: a laptop was closed, or the train went through a tunnel
+
+
 def send(ask, packed, project, version, stop):
-    """The files the site doesn't have yet for this version. Once `stop` is set, no other one begins."""
+    """The files the site doesn't have yet for this version. Once `stop` is set, no other one begins. One that broke off is
+    sent again: the site knows each by its bytes, so nothing is there twice, and nothing shows before the yes."""
     waits = _asked(ask, "GET", f"/projects/{project}").get("waiting") or {}
     if waits.get("version") != version or waits["state"] != "draft":
         return
     by = {published.fingerprint(data): data for data in packed.files.values()}
 
     def one(sha256):
-        if not stop.is_set():
-            _asked(ask, "PUT", f"/projects/{project}/files/{sha256}", by[sha256])
+        for left in reversed(range(TRIES)):
+            if stop.is_set():
+                return
+            try:
+                return _asked(ask, "PUT", f"/projects/{project}/files/{sha256}", by[sha256])
+            except OSError:
+                if not left:
+                    raise
+                stop.wait(PAUSE)
 
     # A wired project has more than forty files, and each takes the site most of a second.
-    private_line.together(one, waits["missing"])
+    everything, missing = sum(map(len, by.values())), sum(len(by[one]) for one in waits["missing"])
+    private_line.together(one, waits["missing"], {"round": uuid.uuid4().hex, "before": everything - missing, "all": everything})
 
 
 def publish(conn, ask, host, part_id, project, version, mark):

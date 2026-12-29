@@ -40,7 +40,7 @@ ASKED = "NURB_PRIVATE_LINE"  # set by an app that holds the other end
 MARK = "\x1enurb"  # begins each answer, so the app keeps it out of the log
 LONGEST = 4 * 1024 * 1024  # characters of one request: what the site says comes this way too
 VALID = 600  # seconds from the look to the press
-PATIENT = 660  # seconds for one request to the site: a big file over a slow line
+PATIENT = 3700  # seconds for one request to the site: a big file over a slow line. The app ends one that is stuck
 
 
 FAILED = "That didn't work. Close this and try again."
@@ -65,13 +65,13 @@ def ask(method, path, body=None, key=None):
     return line._ask(back, method, path, body, key)
 
 
-def together(work, each):
+def together(work, each, far=None):
     """`work` done with every one of `each`, eight at a time, all for the request that this thread runs. The first error ends it,
-    once what is on its way has come back."""
+    once what is on its way has come back. `far` tells the app of a project's files how much of it was there before, of how much."""
     on = getattr(_asking, "on", None)
 
     def one(it):
-        _asking.on = on
+        _asking.on, _asking.far = on, far
         return work(it)
 
     pool = ThreadPoolExecutor(8)
@@ -162,7 +162,7 @@ class Line:
             sends = {"method": method, "path": path, "key": key}
             if folder:
                 (file := pathlib.Path(folder) / "body").write_bytes(body)
-                sends["file"] = str(file)
+                sends |= {"file": str(file), "far": getattr(_asking, "far", None)}
             elif body is not None:
                 sends["json"] = body
             try:
