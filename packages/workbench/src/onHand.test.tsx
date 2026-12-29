@@ -5,7 +5,7 @@ import type { OnHand } from "./api"
 
 const list = (state: OnHand["state"], offer: OnHand["offer"] = null): OnHand => ({ name: "Drawers", site: "https://drawers.test", state, offer })
 const rows = ["Pico H", "M3 × 8 mm screw", "Pump"].map((name) => ({ name, count: 1, have: false }))
-const door = { connect: async () => {} }
+const door = { connect: async () => {}, keep: async () => {}, takeOff: async () => {}, undo: async () => {} }
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe("what somebody has of a list", () => {
