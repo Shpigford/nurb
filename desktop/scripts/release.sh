@@ -74,9 +74,11 @@ if ! shlock -p "$$" -f "$RELEASE_LOCK"; then
   exit 1
 fi
 ARTIFACTS=""
-WATCHERS=()
 cleanup() {
-  [ "${#WATCHERS[@]}" = 0 ] || kill "${WATCHERS[@]}" 2>/dev/null || true
+  # Only what still runs: the number of one that ended long ago may be somebody else's process by now.
+  local running
+  running=$(jobs -pr)
+  [ -z "$running" ] || kill $running 2>/dev/null || true
   [ -z "$ARTIFACTS" ] || rm -rf "$ARTIFACTS"
   rm -f "$RELEASE_LOCK"
 }
@@ -160,13 +162,16 @@ release_state() {
 # Waits for a run on GitHub and says whether it passed. GitHub's machines hang now and then, and then nobody has to look: a run
 # with a step that takes over 15 minutes (the slowest needs 11) is cancelled, and a cancelled one starts again, twice at most.
 finished() {
-  local run=$1 again=0 state
+  local run=$1 again=0 waited=0 state
   while true; do
     state=$(gh run view "$run" --repo "$REPO" --json status,conclusion,jobs -q 'if .status == "completed" then .conclusion
-      elif any(.jobs[].steps[]?; .status == "in_progress" and now - (.startedAt | fromdate) > 900) then "stuck" else "going" end' 2>/dev/null) || state=going
+      elif any(.jobs[].steps[]?; .status == "in_progress" and now - (.startedAt | fromdate) > 900) then "stuck"
+      elif any(.jobs[]; .status == "in_progress") then "going" else "waiting" end' 2>/dev/null) || state=going
+    [ "$state" = waiting ] && waited=$((waited + 1)) || waited=0
+    [ "$waited" != 30 ] || echo "⏳ Waiting for one of GitHub's machines for 15 minutes: https://github.com/$REPO/actions/runs/$run"
     case "$state" in
       success) return 0 ;;
-      going) ;;
+      going | waiting) ;;
       stuck)
         echo "⏱  A step stands still, so this run is cancelled: https://github.com/$REPO/actions/runs/$run"
         gh run cancel "$run" --repo "$REPO" >/dev/null 2>&1 || true ;;
@@ -320,7 +325,7 @@ fi
 # Watched from here on, so one that hangs has started again long before the Mac build is done.
 finished "$WINDOWS_RUN" & WINDOWS_DONE=$!
 finished "$LINUX_RUN" & LINUX_DONE=$!
-WATCHERS=("$WINDOWS_DONE" "$LINUX_DONE")
+echo "👀 Watching the Windows and Linux builds. To stop a release, stop this script first, because it starts a cancelled run again."
 
 echo "🔨 Building nurb desktop v$VERSION for Apple silicon and Intel (signed + notarized)..."
 ARTIFACTS="$(mktemp -d)"

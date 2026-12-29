@@ -395,6 +395,16 @@ def test_a_run_that_keeps_hanging_starts_again_twice_and_then_stops_the_release(
     assert not seen_by_people(logs)
 
 
+def test_a_run_that_gets_no_machine_is_named(tmp_path):
+    desktop, env, logs = release_fixture(tmp_path, linux="waiting " * 32 + "going success", intel="waiting " * 5 + "success")
+
+    result = run(desktop, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.count("Waiting for one of GitHub's machines") == 1
+    assert "stop this script first" in result.stdout
+
+
 def test_draft_release_is_resumed(tmp_path):
     desktop, env, logs = release_fixture(tmp_path, release="draft")
 
