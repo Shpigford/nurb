@@ -141,6 +141,7 @@ import AssembleView from "./AssembleView"
 import { drinking, screenOf, useBoard } from "./board"
 import type { WifiDoor } from "./wifi"
 import BoardCard, { isAlive } from "./BoardCard"
+import MessagesRow from "./MessagesRow"
 import MakeView from "./Making"
 import OrderView, { orderRows, useOrder } from "./Order"
 import PrintView from "./PrintView"
@@ -2676,6 +2677,7 @@ export default function PartView({
               )}
               {part?.fixed_copy && !viewing ? <p className="border-b border-line px-3.5 py-2 text-xs leading-4 text-muted">This is a fixed-size copy.</p> : null}
               <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine key={part?.id} fresh={currentBuild && !part?.archived} sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
+              <MessagesRow circuit={circuit} className="border-t border-line-soft px-3.5 py-2.5" />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}
               <div className="flex flex-col gap-3 border-t border-line-soft px-3 py-2.5 empty:hidden">
               {part && project && !viewing && !part.archived ? (
