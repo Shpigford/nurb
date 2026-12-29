@@ -238,7 +238,7 @@ function steps(sheet: SheetPlan["sheets"][number], unit: string): [string, React
     ...(sheet.across.length === 1 ? [["Cut across", <>{far(sheet.across[0])} from the left end</>] as [string, ReactNode]] : []),
     ...(sheet.across.length > 1 ? [["Cut across", sheet.across.map((size, i) => <span key={i} className="block">{i + 1}: {far(size)} from {i ? `cut ${i}` : "the left end"}</span>)] as [string, ReactNode]] : []),
     ...(sheet.rips ? [["Rip to width", "along the grain"] as [string, ReactNode]] : []),
-    ...(sheet.lengths ? [["Cut to length", sheet.trims.length ? "each piece" : "each piece, last"] as [string, ReactNode]] : []),
+    ...(sheet.lengths ? [["Cut to length", sheet.trims.length || sheet.thing === "board" ? "each piece" : "each piece, last"] as [string, ReactNode]] : []),
     ...(sheet.trims.length ? [["Trim to width", `${and(sheet.trims)}, last`] as [string, ReactNode]] : []),
   ]
 }
