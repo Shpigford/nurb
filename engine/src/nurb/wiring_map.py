@@ -112,6 +112,9 @@ class Place:
         return {"screw": top + 0.9, "clamp": top + 2.2, "terminal": top + 3.5, "socket": top + 2.4, "lead": 1.5, "post": top + 8, "cable": 6}.get(self.kind(pin), top + 1)
 
 
+BOARDS = 6  # this many pins that plug in at once are a board pushed onto another, and never so many wires
+
+
 def _left(way):
     """To the left of somebody who goes this way on the screen."""
     return way[1], -way[0]
@@ -221,7 +224,8 @@ class Map:
                 self.stacked[n] = self.docked[n] = plug, into  # the plug of a cable: it lies where it belongs, and its wires come out there
                 return
         if join["kind"] == "plug":
-            if len(ends) > 1 and a != b and not {k for pair in kinds for k in pair} & {*OWN, "port"} and self._fits(ends):
+            rows = {k for pair in kinds for k in pair} <= {"post", "hole"} and len(ends) >= BOARDS
+            if len(ends) > 1 and a != b and not {k for pair in kinds for k in pair} & {*OWN, "port"} and (self._fits(ends) or rows):
                 under = self._under(b)
                 if a not in under:
                     self.stacked[n] = a, b
@@ -324,6 +328,10 @@ class Map:
         while out[-1] in on:
             out.append(on[out[-1]])
         return out
+
+    def fits(self, n):
+        """Whether each pin lies over its hole on the picture. One of two boards may be drawn from its other side."""
+        return self._fits(self.pairs[n])
 
     def _fits(self, ends):
         """Do the pins of the one lie as the pins of the other, so that it sits on it?"""
