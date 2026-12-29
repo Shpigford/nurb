@@ -129,7 +129,7 @@ modal = lambda: hook("eval-private:document.body.innerText")  # noqa: E731
 
 
 def press(words, where="eval"):
-    js = "(()=>{const n=e=>(e.getAttribute('aria-label')||e.innerText||'').trim();const it=[...document.querySelectorAll('button')].find(e=>n(e)===%s);it?.click();return it?'yes':'no'})()" % json.dumps(words)
+    js = "(()=>{const n=e=>(e.getAttribute('aria-label')||e.innerText||'').trim();const it=[...document.querySelectorAll('button')].filter(e=>e.offsetParent).find(e=>n(e).split('\\n')[0].trim()===%s);it?.click();return it?'yes':'no'})()" % json.dumps(words)
     until(f"the button {words}", lambda: hook(f"{where}:{js}") == "yes", 40)
 
 
@@ -165,6 +165,7 @@ shutil.copytree(ROOT / "engine" / "examples" / "electronics" / "plant", work / "
 hook(f"import:{work / 'Thirsty plant'}")
 press("Trust and build")
 press("Settings")
+press("Materials and hardware")
 until("the box in Settings", lambda: "Know what’s in every drawer" in text())
 picture("1-settings")
 press("Connect Partstash")
@@ -195,6 +196,7 @@ stop(app)
 before = len(calls)
 app = start()
 press("Settings")
+press("Materials and hardware")
 until("still connected after a new start", lambda: "13 parts" in text())
 assert "GET /app/v1/hardware" in calls[before:] and "POST /oauth/token" not in calls[before:], calls[before:]
 picture("5-again")
