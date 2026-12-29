@@ -19,6 +19,7 @@ clears the shaft.
 
 import contextvars
 import math
+import re
 
 from build123d import Align, Box, Circle, Cone, Cylinder, Pos, RegularPolygon, Vector, extrude
 
@@ -666,3 +667,51 @@ def place_findings(shape, placed):
         plain=f"{'These screws are' if many else 'This screw is'} drawn where there is no hole, so the steps show {'them' if many else 'it'} in the wrong place.",
         value=float(len(lost)), where=tuple(round(v, 2) for v in _axis(lost[0][1])[0]),
     )]
+
+
+FASTENS = re.compile(r"\b(bolts?|screws?|threaded rods?|steel rods?|metal rods?|dowels?|dowel pins?|steel pins?|metal pins?|rivets?|axles?)\b|\bM\d+(\.\d)?\s*[x×]", re.I)
+THERE = re.compile(r"\b(existing|already|old|in the (wall|stud))\b", re.I)
+
+
+def shown_findings(parts, shown, accepted=0):
+    """Bolts, screws and pins that go through a piece but were drawn as scenery, with show_with() or obstacle(). Scenery has no
+    step and no place in the order, so somebody hangs the thing up with the bolts still in their hand. As a warning it was
+    passed over in silence, so the design doesn't pass."""
+    from .checks import FAIL, Finding
+
+    lost = [one for one in shown if FASTENS.search(label := getattr(one, "label", "") or "") and not THERE.search(label) and any(_goes_through(one, part) for part in parts)]
+    if len(lost) <= accepted:
+        return []
+    names = list(dict.fromkeys(" ".join(one.label.split()) for one in lost))
+    said = ", ".join(names)
+    return [Finding(
+        "hardware_shown", FAIL,
+        f"{said}: {len(lost)} of them go through the part and hold it together, but they are drawn as scenery, so no step puts them in. Return them from an @assembly instead, with their washers and nuts, each where it "
+        f'sits: [use("the_part"), *(made(at * bolt, "bought", "{names[0]}") for at in places)]. Take them out of show_with() and obstacle(). '
+        "Only when the part just stores them, accept it on the card: [accepted] hardware_shown.",
+        plain=f"Nothing says how to put in: {said}. The steps leave {'it' if len(lost) == 1 else 'them'} out.",
+        value=float(len(lost)), where=tuple(round(v, 2) for v in lost[0].center()),
+    )]
+
+
+def _goes_through(pin, part):
+    """Whether the material of `part` lies all around this along some of its length, like around a bolt in its hole."""
+    box = pin.bounding_box()
+    size = tuple(box.size)
+    along = max(range(3), key=lambda k: size[k])
+    a, b = (k for k in range(3) if k != along)
+    if size[along] < 1.5 * max(size[a], size[b]) or not hasattr(part, "solids"):
+        return False
+    bodies, mid = part.solids(), tuple(box.center())
+    for step in (0.2, 0.35, 0.5, 0.65, 0.8):
+        for wide in (0.3, 0.5):  # a bolt's head is as wide as its box, and its shaft about half of that
+            around = 0
+            for k in range(8):
+                at = list(mid)
+                at[along] = mid[along] + (step - 0.5) * size[along]
+                at[a] += math.cos(k * math.pi / 4) * (size[a] * wide + 0.8)
+                at[b] += math.sin(k * math.pi / 4) * (size[b] * wide + 0.8)
+                around += any(body.is_inside(tuple(at)) for body in bodies)
+            if around == 8:
+                return True
+    return False

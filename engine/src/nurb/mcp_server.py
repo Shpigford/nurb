@@ -430,6 +430,13 @@ def _hidden_note(glb):
     return {"hidden_note": "The person can't see the design: what obstacle() shows around it hides it from every side. Make that smaller or lower, leave a side open, or give it clear=True in add_color()."}
 
 
+# Asked only for 5 mm more width, an agent said "Done!" twice and nothing of six steel bolts that no step put in.
+NO_STEP = (
+    "Something that holds this together is drawn as scenery, so the steps leave it out, and it can be too late once the thing is up. Fix that now, also when it was there before and they asked for something small: "
+    "`inspect` says how, under hardware_shown. Then say in one sentence that the steps now have it. When you can't, say which bolts go in, from which side, and before what."
+)
+
+
 def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     """Build one part and shape the run into what the model reads back."""
     if saved:
@@ -445,6 +452,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         # Up here because some agents read only the start of a reply.
         "motion_note": _motion_note(result["stats"], part_row["source"], result["params"]),
         **_hidden_note(result["glb_bytes"]),
+        "before_you_answer": NO_STEP if any(f["rule"] == "hardware_shown" for f in findings) else None,
         "error": result.get("traceback") or result["error"],
         "findings": findings,
         "guides": guide.for_findings(findings) or None,
