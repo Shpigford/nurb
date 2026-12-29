@@ -307,6 +307,7 @@ opens thing-yes "Would Like to Send" || fail "iOS was not asked"
 sleep 1; axe tap --label Allow --udid "$sim" >/dev/null
 said_yes() { [ "$(state "len(d['ok'][0]['yes'])")" = 1 ]; }
 until_ok 20 said_yes || fail "the computer does not hear the yes"
+until_ok 10 sees "No messages yet" || fail "the thing has no row over the parts"
 pass "the phone asks with every sentence, and the computer hears the yes"
 
 thing "{\"do\":\"test\",\"thing\":\"$id\"}" | grep quiet >/dev/null || fail "a test goes out for a board nobody heard"
@@ -320,6 +321,15 @@ until_ok 10 got '"thing_says"' || fail "no sentence reached Apple"
 key=$(field "d['key']" <"$out/board-key")
 grep -rqF -- "$key" "$out/data" "$out/desktop.log" "$out/relay.log" && fail "the board's key is kept somewhere"
 got "freezer" && fail "Apple reads what it says"
+# Apple's part of the way, while the app is open.
+echo "{\"aps\":{\"alert\":\"Something you made has news\"},\"kind\":\"thing_says\",\"thing\":\"$id\",\"list\":\"$list\",\"say\":1,\"at\":$(date +%s)}" >"$out/push.json"
+xcrun simctl push "$sim" "$bundle" "$out/push.json" >/dev/null
+until_ok 20 sees "The freezer is getting warm." || fail "its row does not say the last message"
+sleep 1; shot thing-row
+opens "messages-Freezer alarm" "Stop its messages" || fail "its row does not open its messages"
+sleep 1; shot thing-messages
+tap BackButton
+until_ok 10 sees "messages-Freezer alarm" || fail "there is no way back to the parts"
 pass "the board gets a key, and its test message and its sentence go out with no word in them"
 
 said=$(offer '["The freezer is getting warm.","The freezer door is open."]')

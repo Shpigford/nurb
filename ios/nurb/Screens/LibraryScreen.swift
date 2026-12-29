@@ -6,6 +6,10 @@ enum Place: Hashable {
     case project(Part.Project)
     /// A part just asked for, by the project the computer will make for it.
     case new(String)
+    #if THINGS
+        /// The messages of something that sends them here.
+        case thing(String)
+    #endif
 }
 
 struct LibraryScreen: View {
@@ -35,6 +39,11 @@ struct LibraryScreen: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     ReachNote(pair: pair)
+                    #if THINGS
+                    ForEach(state.things.active, id: \.thing) { yes in
+                        NavigationLink(value: Place.thing(yes.thing)) { ThingRow(yes: yes) }.buttonStyle(.plain)
+                    }
+                    #endif
                     ForEach(state.printers) { printer in
                         if let status = printer.status { PrinterRow(name: printer.name, status: status) }
                     }
@@ -57,6 +66,9 @@ struct LibraryScreen: View {
                 case .part(let id): PartScreen(chat: state.library?.part(id)?.project.id ?? "", id: id, pair: pair)
                 case .new(let chat): PartScreen(chat: chat, pair: pair)
                 case .project(let project): ProjectScreen(project: project, pair: pair)
+                #if THINGS
+                case .thing(let id): ThingScreen(id: id)
+                #endif
                 }
             }
         }
