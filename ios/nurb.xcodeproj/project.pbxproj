@@ -229,6 +229,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = "";
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Configs/Share.entitlements;
+				CODE_SIGNING_ALLOWED = "$(NURB_SIGNS_NOTIFY_$(NURB_THINGS))";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Configs/Notify-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = nurb;
@@ -244,6 +245,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Configs/Share.entitlements;
+				CODE_SIGNING_ALLOWED = "$(NURB_SIGNS_NOTIFY_$(NURB_THINGS))";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Configs/Notify-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = nurb;

@@ -237,6 +237,7 @@ struct StepScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                 .padding(.horizontal, 20)
+                .padding(.top, 10)
                 .accessibilityIdentifier("step-need")
         }
     }

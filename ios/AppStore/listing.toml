@@ -66,8 +66,6 @@ The camera reads the pairing code, takes photos for a part, and on a device with
 
 Building steps: a part with pieces to put together has a "Start building" button on its page. The steps come from the person's own computer and are kept on the device until the thing is built. The screen stays on while a step shows. This needs nurb 1.51.0 or later on the computer and is not in the demo.
 
-Not available yet: the app also contains screens for messages from a gadget somebody built with nurb, such as a freezer alarm. Our server has this switched off, so nobody can reach these screens in this version and no such message is sent.
-
 nurb appears in the share sheet for one to three images, and on iOS 26 and later in Visual Intelligence as "Make a part for this". Either one opens the app with the pictures in a new part's message, and nothing is sent until the person presses send. Visual Intelligence offers nurb only on a phone paired with a computer. Pictures shared before pairing wait in the app and appear after pairing, so neither shows in the demo.
 """
 
