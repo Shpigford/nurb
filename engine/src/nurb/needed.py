@@ -338,6 +338,8 @@ def _drawing(thing):
     if "face" in thing:
         return None
     name = electronics.known(thing["known"]).record["name"] if thing.get("known") else thing["name"]
+    if RESISTOR.search(thing["name"]):
+        return _by_name(f"{thing['name']} {thing.get('note', '')}")
     return next((what for pattern, what in ENDS if re.search(pattern, name, re.I)), None) or DRAWINGS.get(thing.get("drawing")) or _by_name(name) or _by_name(thing["name"])
 
 
@@ -561,6 +563,33 @@ def _led(c, dark):
     c.fill(box(2.6, 15, 14.8, 3.2, 0.7), "#c42d22")
 
 
+STRIPES = ("#1b1b1b", "#7a4a21", "#d23a2a", "#ee8a1d", "#f0cf2f", "#3c9a4e", "#2f6fd0", "#8a4fb5", "#8d949c", "#f4f4f0")  # 0 to 9, black to white
+RESISTOR = re.compile(r"^(?!.*\bled\b).*\bresistors?\b", re.I)
+OHMS = re.compile(r"(\d+(?:\.\d+)?)\s*(k|m)?\s*(?:ohms?\b|Ω|Ω)", re.I)
+
+
+def stripes(name):
+    """The three colors that say how many ohms a resistor has, 330 as orange, orange, brown, or none when its name doesn't tell."""
+    if not (found := OHMS.search(name)):
+        return ()
+    ohms = float(found[1]) * {"k": 1e3, "m": 1e6}.get((found[2] or "").lower(), 1)
+    if not 10 <= ohms < 1e8:
+        return ()
+    zeros = len(str(int(ohms))) - 2
+    return tuple(STRIPES[n] for n in (*map(int, f"{round(ohms / 10 ** zeros):02d}"), zeros))
+
+
+def _resistor(c, dark, colors=()):
+    """With its stripes, which are how somebody finds the right one in a drawer: a gold one at the end stands a little apart."""
+    c.line(poly([(0, 10), (60, 10)], False), METAL_EDGE, 1.3, flat=True)
+    c.fill(box(16, 5, 28, 10, 4.4), "#dcc59a")
+    c.line(box(16, 5, 28, 10, 4.4), "#a88f5f", 0.4)
+    for x, color in zip((21, 25.5, 30), colors):
+        c.fill(box(x, 5.3, 2.4, 9.4), color)
+    if colors:
+        c.fill(box(37, 5.3, 2.4, 9.4), "#c39a3a")
+
+
 def _button(c, dark):
     for x in (2, 17):
         for y in (4.4, 15.6):
@@ -604,7 +633,7 @@ DRAWINGS = {  # what it is: (x, y, w, h of the drawing, how it is drawn). tools.
     "glass": ((2.5, 3, 37, 50), _glass), "saucer": ((1, 1, 74, 19), _dish), "charger": ((0.5, 0.5, 27, 35), _charger),
     "battery_box": ((0.5, 0.5, 78, 35), _battery_box), "power_bank": ((0.5, 0.5, 65, 35), _power_bank), "wires": ((1.5, 1.5, 63, 28), _wires),
     "plug_to_sockets": ((2, 2, 69, 20), _plug_to_sockets), "plug_to_plug": ((2, 5, 68, 19), _plug_to_plug), "jumper_wires": ((-4, 2, 75, 20), _jumper_wires),
-    "light_strip": ((0.5, 0.5, 101, 14), _light_strip), "led": ((2, 1, 16, 30), _led), "button": ((0, 2, 23, 19), _button),
+    "light_strip": ((0.5, 0.5, 101, 14), _light_strip), "led": ((2, 1, 16, 30), _led), "resistor": ((0, 2, 60, 16), _resistor), "button": ((0, 2, 23, 19), _button),
     "speaker": ((0.5, 0.5, 39, 39), _speaker), "magnets": ((1.5, 3, 45, 15.5), _magnets), "jar": ((2, 1.5, 38, 52), _jar), "tape": ((1.5, 1.5, 37, 37), _tape),
 }
 
@@ -761,6 +790,8 @@ BY_NAME = [
 
 
 def _by_name(name):
+    if RESISTOR.search(name):
+        return (0, 2, 60, 16), lambda c, dark: _resistor(c, dark, stripes(name))
     return next((what for pattern, what in BY_NAME if re.search(pattern, name, re.I)), None)
 
 
