@@ -75,6 +75,7 @@ TAPE = re.compile(r"\b(tape|velcro|(mounting|adhesive|sticky) (strip|pad|square)
 # And one that sits in the first it touches, however many are around it. Anything else that touches several,
 # like a circuit board shut in a box, holds nothing together: it is a piece with a step of its own.
 SITS = re.compile(r"\b(caster|castor|wheel|hinge|slide|bearing|magnet|foot|feet|insert|handle|knob|latch|spring)s?\b")
+HINGE = re.compile(r"\bhinges?\b", re.I)
 # Closer than this, in mm, two pieces touch: a drawn screw has its clearance hole around it. A bought
 # thing that touches nothing goes with the nearest piece this side of NEAR.
 TOUCH = 1.0
@@ -132,6 +133,22 @@ def _dishes(leaves, things, own):
     return {place: leaf for place, leaf in leaves.items() if place not in mine}, things + [{"name": f"Your {name.lower()}", "label": leaves[place]["label"], "meshes": leaves[place]["meshes"]} for place, name in mine.items()]
 
 
+def _whole_hinges(leaves):
+    """The parts with every moving leaf in the hinge it comes with. It is drawn by itself so that it turns with the door, and
+    in the shop and in somebody's hand the hinge is one thing."""
+    mine = {place: _span(leaf["meshes"]) for place, leaf in leaves.items() if leaf.get("how") == "bought" and HINGE.search(leaf["label"])}
+    along = [place for place in mine if making.ALONG.search(leaves[place]["label"])]
+    whole = [place for place in mine if place not in along]
+    if not along or not whole:
+        return leaves
+    out = {place: leaf for place, leaf in leaves.items() if place not in along}
+    for place in along:
+        low, high = mine[place]
+        hinge = min(whole, key=lambda p: np.linalg.norm(np.maximum(0, np.maximum(mine[p][0] - high, low - mine[p][1]))))
+        out[hinge] = {**out[hinge], "meshes": out[hinge]["meshes"] + leaves[place]["meshes"], "reaches": (*out[hinge].get("reaches", ()), place.split(".")[0] + ".")}
+    return out
+
+
 def _in_reach(leaves, own=()):
     """What is bought and goes on with something bigger, as hardware: {place: item}. A screw
     waits for the last piece it holds, and a caster goes on with the piece it is fixed to. A
@@ -157,13 +174,20 @@ def _in_reach(leaves, own=()):
             # A seat that lies over a screw's head touches it and isn't held by it: the screw is in before the seat covers it.
             over = lambda p: min(float((m.vertices @ -way).min()) for _, m in leaves[p]["meshes"]) > mouth @ -way - 0.3  # noqa: E731, B023
             on = [p for p in on if not over(p)] or on
+        # A hinge goes on one of the two pieces it joins with the screws of that side. The other piece waits for the hinge.
+        hinge = next((p for p in held[place] if p in out and HINGE.search(leaves[p]["label"])), None) if fastens else None
+        if hinge and (own_piece := [p for p in held[place] if p not in held]):
+            on = list(dict.fromkeys([*own_piece, out[hinge]["piece"]]))
         # The piece its head is in, which it comes out of and which comes off the same way.
         just = mouth + way * 2
         head = min(on, key=lambda p: min(np.linalg.norm(np.maximum(0, np.maximum(m.bounds[0] - just, just - m.bounds[1]))) for _, m in leaves[p]["meshes"]))
+        if not fastens and HINGE.search(leaf["label"]):
+            on = [head]
         out[place] = {
             "name": leaf["label"], "kind": "bought", "fastens": fastens, "piece": head, "through": on,
             "mouth": mouth, "way": way, "mesh": leaf["meshes"][0], "meshes": leaf["meshes"],
             **({"glued": leaf["glued"]} if "glued" in leaf else {}),
+            **({"hinge": out[hinge]} if hinge else {}),
         }
     return out
 
@@ -199,7 +223,7 @@ def _touched(leaves, sizes, own=()):
         low, high = boxes[place]
         # A screw drawn in a drawer holds the drawer together, however close the case it runs in comes.
         inside = place.split(".")[0] + "." if "." in place else ""
-        by = [p for p in leaves if p.startswith(inside) and (sizes[p] > sizes[place] * 1.05 or p in own and TAPE.search(leaves[place]["label"])) and (boxes[p][0] < high + NEAR).all() and (boxes[p][1] > low - NEAR).all()]
+        by = [p for p in leaves if (p.startswith(inside) or inside in leaves[p].get("reaches", ())) and (sizes[p] > sizes[place] * 1.05 or p in own and TAPE.search(leaves[place]["label"])) and (boxes[p][0] < high + NEAR).all() and (boxes[p][1] > low - NEAR).all()]
         touched = [p for p in by if gap(place, p, TOUCH) < TOUCH]
         if not touched and by:
             gaps = {p: gap(place, p, NEAR) for p in by}
@@ -1068,6 +1092,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         raise Nothing("there is nothing here to put together")
     painted = wired.painted(leaves) if wired else {}  # only drawn, and never measured with
     _called(list(leaves.values()), named, title)
+    leaves = _whole_hinges(leaves)
     every, bought = leaves, {}
     if wired:
         leaves, things = _magnets(*_dishes(leaves, things, wired.devices), wired)
@@ -1788,7 +1813,9 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         mine = [item for item in joins if when(item) == n]
         said, glues = _glued(blocks, ids, there)
         plainly = not first and "said" not in step and not step.get("joint") and not (place and there == place)
-        one, held = _in_one(blocks, step, there, mine, home, said) if plainly else (None, False)
+        # The screws of a hinge that goes on in this step are said with it.
+        its = [item for item in mine if any(item.get("hinge") is other for other in mine)] if plainly else []
+        one, held = _in_one(blocks, step, there, [item for item in mine if not any(item is other for other in its)], home, said) if plainly else (None, False)
         which = alike.where(blocks, ids) if len(step.get("was", ())) > 1 else ""
         # Drawers that only slide in between shelves need nothing marked.
         heights = _along(far, blocks, ids, there) if not which or mine or said or any(len(blocks[i]["leaves"]) == 1 for i in ids) else ()
@@ -1806,8 +1833,8 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             screws, pins, wall = ([i for i in mine if i["kind"] == kind] for kind in ("screw", "pin", "wall_screw"))
             it = _the(alone) if alone else them
             sits, holds = ([i for i in mine if i["kind"] == "bought" and i["fastens"] == fastens] for fastens in (False, True))
-            said = [f"{'Put' if alone or first else 'Then add'} {_many(sits)}{alike.each(step, sits)}{f' on {it}' if alone or first else ''}."] * bool(sits)
-            holds, screws = ([], []) if held else (holds, screws)
+            said = [f"{'Put' if alone or first else 'Then add'} {_many(sits)}{alike.each(step, sits)}{f' on {it}' if alone or first else ''}{f' with {_many(its)}' if its else ''}."] * bool(sits)
+            holds, screws = ([], []) if held else ([item for item in holds if not any(item is other for other in its)], screws)
             said += [f"Fasten {it if alone or not sits else 'everything' if not first else 'them'} with {_many(holds, bool(order))}{alike.each(step, holds)}."] * bool(holds)
             said += [f"Fasten {it} with {_many(screws, bool(order))}{alike.each(step, screws)}."] * bool(screws) + [f"Push in {_many(pins)}."] * bool(pins) + [f"{_holes_for(wall, f'Hold {it} against the wall, level and as high as you want it,')}{'Then screw' if _holes_for(wall) else 'Screw'} {'it' if _holes_for(wall) and it != 'them' else it} to the wall with {_many(wall)}."] * bool(wall)
             said = ["Do one after the other."] * bool(len(step.get("was", ())) > 1 and (holds or screws)) + said
@@ -1987,6 +2014,10 @@ def _path(blocks, screws, home, everyone):
         last |= ends
     if {blocks[i]["label"] for i in first} & {blocks[i]["label"] for i in last}:
         return None
+    if hinges := [item["hinge"] for item in screws if "hinge" in item]:
+        into = _some(blocks, [i for i in everyone if i in last], everyone)
+        noun = _noun(hinges[0]["name"])
+        return f"through the {_plural(noun) if len({id(one) for one in hinges}) > 1 else noun} into {into}" if len(hinges) == len(screws) else None
     return " ".join(f"{word} {_some(blocks, [i for i in everyone if i in some], everyone)}" for word, some in (("through", first), ("into", last)))
 
 
