@@ -317,6 +317,12 @@ def _agent_stats(stats):
     return {**stats, "polish": trimmed}
 
 
+STAND = (
+    "nurb adds one more printed piece to this design by itself: its stand, on which the wheels hang free for the first try. It counts among "
+    "the pieces on the plate. Tell the person to print it first, and never to leave it out."
+)
+
+
 def _wiring(conn, part, stats):
     """What a build's wires come to, or None for a design without electronics."""
     wired = circuit.of_part(conn, part, stats)
@@ -324,7 +330,7 @@ def _wiring(conn, part, stats):
         return None
     first = needed.list_of(conn, part)
     differs = needed.changes(first, stats, None if wired.get("looking") else wired.get("tools")) if first else None
-    return {**circuit.brief(wired, pages.waiting(part["project_id"])), **({"list_changed": differs} if differs else {})}
+    return {**circuit.brief(wired, pages.waiting(part["project_id"])), **({"list_changed": differs} if differs else {}), **({"stand": STAND} if (stats.get("_circuit") or {}).get("stand") else {})}
 
 
 def _controls(conn, project_id, part, params, stats=None):

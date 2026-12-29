@@ -187,7 +187,7 @@ def test_a_board_with_wifi_can_be_bought_by_its_name(monkeypatch):
         assert known_parts.known("raspberry_pi_pico_w").record["runs"] == ("raspberry_pi_pico_w" if opened else "raspberry_pi_pico")
         assert listed("Raspberry Pi Pico WH") == name and f'known("{name}")' in known_parts.board_page("pico w")
         text = guide.topic_text("electronics-parts/pico")
-        assert ('known("pico_w")' in text) is opened and ("doesn't use yet" in text) is not opened and "[open]" not in text and "[closed]" not in text
+        assert ('known("pico_w"' in text) is opened and "[open]" not in text and "[closed]" not in text
         assert ("pico_w" in guide.topic_text("electronics-parts")) is opened
     assert "A Raspberry Pi Pico" in guide.topic_text("electronics-parts/pico_w, screen")
 

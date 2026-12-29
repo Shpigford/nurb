@@ -122,22 +122,26 @@ def test_private_connection_status_and_removal():
 
 
 def test_sandbox_keeps_access_code_private(tmp_path):
-    import subprocess
-    import sys
+    """The real file, from a build of a design in the library and of one in a folder outside nurb's own."""
+    from nurb import db, engine_run, sandbox
 
-    from nurb import sandbox
-
-    if not sandbox.walled():
+    if not sandbox.walled(wait=True):
         pytest.skip("no walls on this system")
-    file = tmp_path / "printer-connections.toml"
-    file.write_text("example", encoding="utf-8")
-    result = subprocess.run([sys.executable, "-c", """
-import sys
-from nurb import sandbox
-sandbox.confine([], [])
-open(sys.argv[2]).read()
-""", str(tmp_path), str(file)], capture_output=True, text=True, env={**os.environ, "OPENBLAS_NUM_THREADS": "1"})
-    assert result.returncode and "PermissionError" in result.stderr and str(file) in result.stderr
+    workshop.add_workshop_printer("bambu_x1c")
+    workshop.set_connection(serve._workshop()["printers"][0]["id"], bambu.connection("192.168.0.2", "TEST", "PLANTED"))
+    file = workshop.connection_file()
+    assert "PLANTED" in file.read_text(encoding="utf-8")
+    source = f"from nurb import *\n\n@part\ndef nosy(width=10.0):\n    try:\n        said = open({str(file)!r}).read()\n    except OSError as exc:\n        said = type(exc).__name__\n    raise ValueError('heard ' + said)\n"
+    (tmp_path / "outside" / "parts").mkdir(parents=True)
+    (tmp_path / "outside" / "parts" / "nosy.py").write_text(source, encoding="utf-8")
+    conn = db.connect()
+    try:
+        part = db.create_part(conn, db.create_project(conn, "nosy"), "nosy", source)
+        for result in (engine_run.run_build(conn, part)[1], engine_run.build(tmp_path / "outside", "nosy")):
+            assert "heard PermissionError" in result["error"] and "PLANTED" not in str(result)
+    finally:
+        conn.close()
+        engine_run._stop_all()
 
 
 def test_unreadable_connections_do_not_block_the_library_or_get_overwritten():

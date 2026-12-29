@@ -8,7 +8,7 @@ import subprocess
 import kicad_board
 import pytest
 from test_board_traces import design
-from test_own_board import record
+from test_own_board import night_light, record
 
 from nurb import board_files, board_read, own_board
 
@@ -33,6 +33,7 @@ def waving():
 
 BOARDS = {
     "waving": waving,
+    "soldered in": night_light,
     "plant": lambda: record(size=(60, 46)),
     "four": lambda: design(("one", 30, ["GP2"]), ("two", 200, ["GP7"]), ("three", 20, ["GP22"]), ("four", 150, ["GP16"]), size=(80, 50)),
     "sensors": lambda: design(("a", 5, ["GP26"]), ("b", 5, ["GP27"]), ("c", 400, ["GP28"]), ("d", 5, ["GP0", "GP1"]), size=(90, 46)),
