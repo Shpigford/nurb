@@ -294,3 +294,10 @@ def box():
     leaves, _ = instructions._leaves(build(tmp_path, source=source)["glb_bytes"])
     instructions._called(leaves.values(), str, "Box")
     assert [item["way"].round(3).tolist() for item in instructions._in_reach(leaves).values()] == [[0, -0.966, -0.259]] * 2
+
+
+def test_a_name_of_two_words_keeps_its_capitals_in_a_sentence(tmp_path):
+    named = BOX.replace('"Bottom"', '"Earl Grey floor"').replace('"End"', '"Leg A"')
+    said = " ".join(words(build(tmp_path, source=named)))
+    assert "the Earl Grey floor" in said and "earl Grey" not in said
+    assert "leg A" in said, said  # a letter is no name
