@@ -990,11 +990,11 @@ def _the(label, thing=False):
 
 def assembly_pages(glb_bytes, title, named, hardware=()):
     """`assembly_plan` as pages to print."""
-    return drawn(assembly_plan(glb_bytes, title, named, hardware), title)
+    return list(drawn(assembly_plan(glb_bytes, title, named, hardware), title))
 
 
 def drawn(plan, title, number=1):
-    """Every step of a plan as a page. `number` is the one on a circuit board of their own, which is drawn for black ink here."""
+    """Every step of a plan as a page, one by one. `number` is the one on a circuit board of their own, which is drawn for black ink here."""
     onto = lambda shots: [(shot.painted("paper", title, number) if hasattr(shot, "painted") else shot, *rest) for shot, *rest in shots]  # noqa: E731
 
     def draw(at):
@@ -1003,11 +1003,9 @@ def drawn(plan, title, number=1):
 
     # Threads for the reason raster.turntable has them: a page is mostly numpy on whole images.
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
-        pages = []
-        for one in pool.map(draw, enumerate(plan, 1)):
-            pages.append(one)
-            progress.say("picturing", None, len(pages), len(plan))
-        return pages
+        for n, one in enumerate(pool.map(draw, enumerate(plan, 1)), 1):
+            progress.say("picturing", None, n, len(plan))
+            yield one
 
 
 def picture(step, n, width, height, dark=False, bare=False):

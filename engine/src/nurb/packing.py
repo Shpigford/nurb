@@ -185,6 +185,7 @@ class Gathered:
 class Packed:
     raw: bytes = field(repr=False)  # the list, to be sent exactly so
     files: dict = field(repr=False)  # {path: data}
+    seen: str | None = None  # the mark of the list with the board's files, when this is the one without them
 
     @property
     def mark(self):
@@ -264,6 +265,18 @@ def pack(gathered, said, *, photos=(), sources=None, app):
     return Packed(raw, {entry["path"]: data for entry, data in entries})
 
 
+def without_board(packed):
+    """The same without the files of its circuit board, for a site that doesn't know them yet. None when it has none."""
+    said = json.loads(packed.raw)
+    kept = [one for one in said["files"] if one["kind"] != "board"]
+    if len(kept) == len(said["files"]):
+        return None
+    raw = json.dumps({**said, "files": kept}, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+    files = {one["path"]: packed.files[one["path"]] for one in kept}
+    published.check(raw, files)
+    return Packed(raw, files, packed.mark)
+
+
 def _timeless(path, data):
     """The same design gives the same files, so an update can say what is new. And nobody has to know at what time, in which
     time zone, somebody made them."""
@@ -337,7 +350,7 @@ def _with_room(plan, pictures):
 
 
 # What is worth most to somebody who builds it. The single pieces come last, because the print files have all of them.
-WORTH = ("code", "licenses", "steps", "shopping", "cut-list", "wiring", "svg", "dxf", "true-size", "3mf", "stl")
+WORTH = ("code", "licenses", "board", "steps", "shopping", "cut-list", "wiring", "svg", "dxf", "true-size", "3mf", "stl")
 
 
 def _gathered(design, whole, fixed, help_, glb, sources):
@@ -363,7 +376,7 @@ def _gathered(design, whole, fixed, help_, glb, sources):
     room = published.WHOLE - 2 * published.MB - PHOTOS * PHOTO - sum(len(data) for _, data in entries)
     taken, bare = {}, []
     for at, file in sorted(enumerate(made), key=lambda one: (WORTH.index(one[1].kind), one[0])):
-        if fixed and file.kind in ("code", "wiring"):
+        if fixed and file.kind in ("code", "wiring", "board"):
             continue  # a shape has no boards
         about = {key: value for key, value in file.about.items() if key != "for"}
         if on := [name for name in file.about.get("for", ()) if name in names]:
