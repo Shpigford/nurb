@@ -649,6 +649,50 @@ def short_wires(record):
     return [(end, ns) for end, ns in shared(record) if record["devices"][end[0]]["pins"][end[1]].get("end") == "hole"]
 
 
+SAID_OHMS = re.compile(r"(\d+(?:\.\d+)?)\s*(k|m)?\s*(?:ohms?\b|Ω|Ω)", re.I)
+STRIPES = ("black", "brown", "red", "orange", "yellow", "green", "blue", "violet", "gray", "white")
+
+
+def stripes(name):
+    """The three digits a resistor wears as colors, 330 as (3, 3, 1), or none when its name doesn't say its ohms."""
+    if not (found := SAID_OHMS.search(name)):
+        return ()
+    ohms = float(found[1]) * {"k": 1e3, "m": 1e6}.get((found[2] or "").lower(), 1)
+    if not 10 <= ohms < 1e8:
+        return ()
+    zeros = len(str(int(ohms))) - 2
+    return (*map(int, f"{round(ohms / 10 ** zeros):02d}"), zeros)
+
+
+def led(record, called):
+    """(its leg to plus, its leg to ground, the resistor it needs or None) of a single LED with two legs, and None for
+    anything else, like one that comes with its wires on."""
+    kind = record["devices"][called]
+    legs = {p: pin for p, pin in kind["pins"].items() if pin.get("end") in ("bare", "pin", "hole")}
+    if not re.search(r"\bLED\b", kind["name"], re.I) or re.search(r"\b(strip|ring|stick|board|matrix|display|leads|wires|prewired|pre-wired|cable)\b", kind["name"], re.I) or len(kind["pins"]) != 2 or len(legs) != 2:
+        return None
+    minus = next((p for p, pin in legs.items() if pin["does"] in ("back", "ground")), None)
+    plus = next((p for p in legs if p != minus), None)
+    ohms = SAID_OHMS.search(kind["name"])
+    return (plus, minus, f"{ohms[1]}{(' ' + ohms[2]) if ohms[2] else ''} ohm resistor" if ohms else None) if minus else None
+
+
+def resistors(record):
+    """{name: count} of the resistors that sit on the legs of LEDs: named with the LED alone, nobody saw that it is a thing to get."""
+    out = {}
+    for called in record["devices"]:
+        if (one := led(record, called)) and one[2]:
+            name = f"{one[2]} for the {short(record, called)}" + (f", {', '.join(STRIPES[n] for n in digits)} and gold" if (digits := stripes(one[2])) else "")
+            out[name] = out.get(name, 0) + 1
+    return out
+
+
+def short(record, called):
+    """"red LED" for "Red LED, 5 mm, with a 330 ohm resistor"."""
+    name = re.split(r",| with ", record["devices"][called]["name"])[0].strip()
+    return name[:1].lower() + name[1:] if name[1:2].islower() else name
+
+
 def supplies(record):
     """{name: count} of what soldering uses up: the wire by its color and how much of it, the solder, and the tube over a joint in the open."""
     from . import own_board
@@ -662,7 +706,7 @@ def supplies(record):
         long.setdefault(record["joins"][ns[0] - 1]["color"], []).append(TAIL)
     out = {f"{HOOKUP}, {color}" + ("" if None in mm else f", {math.ceil(sum(mm) / 50) * 5} cm"): 1 for color, mm in long.items()}
     own = footprints.bought(own_board.pins(record)) if "own_board" in record else {}
-    return {**out, **own, **({SOLDER: 1} if joins or own else {}), **({SHRINK: 1} if shared(record) or any(spliced(record, join) for join in joins) else {})}
+    return {**out, **own, **resistors(record), **({SOLDER: 1} if joins or own else {}), **({SHRINK: 1} if shared(record) or any(spliced(record, join) for join in joins) else {})}
 
 
 def rows_to_buy(record):

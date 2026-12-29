@@ -1300,6 +1300,8 @@ export interface AssemblyStep {
   first?: FirstStep
   /** The step where somebody tries it, in the project’s own words: what to do, what happens then, and the state its board says for it. Empty when the design doesn’t say. */
   try?: string[]
+  /** The step where somebody holds a soil sensor in dry and in wet soil: the name its board says the number under. */
+  feels?: string
   hardware: { url: string; count: number; name: string }[]
   /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
   uses: string[]

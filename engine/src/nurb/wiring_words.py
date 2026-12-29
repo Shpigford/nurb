@@ -812,6 +812,14 @@ def tried(record):
     return {"text": "Try it.", **clock, **({"on_paper": how, "try": tries or []} if record["programs"] else {"more": how})}
 
 
+def feels(map_, called):
+    """Every sensor and every soil is a little different, and nobody can say from afar at which number a plant is thirsty."""
+    sensor, board = spoken(map_, called), spoken(map_, next(iter(map_.record["programs"])))
+    return {"text": "Find out when your soil is dry.",
+            "more": f"Push the {sensor} into dry soil{', up to its white line,' if marked(map_.places[called].face) else ''} and wait until the number stays the same. Then do it again in wet soil. nurb sets the code to your two numbers.",
+            "on_paper": f"Plug the {board} into your computer and open this step in nurb. It shows the number, and you send both to nurb in the chat."}
+
+
 def early(map_):
     """The same while the box is still open: a loose wire is found and pushed in again without a screwdriver."""
     said = tried(map_.record)

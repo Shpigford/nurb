@@ -12,6 +12,7 @@ import { useFirstTry } from "./FirstTry"
 import { pressButtons, pressing, usePresses } from "./PressButtons"
 import FirstDrink from "./FirstDrink"
 import TryIt from "./TryIt"
+import DryAndWet from "./DryAndWet"
 import Fault from "./Fault"
 import LooseWire from "./LooseWire"
 import { useOwnBoard } from "./OwnBoard"
@@ -19,7 +20,7 @@ import WireList from "./WireList"
 import { progressLine, progressWords, type Progress } from "./progress"
 
 /** Whether nurb has to talk to the board at this step. */
-const needsBoard = (step: ShownStep) => !!(step.code || step.try || step.watch || step.turn || step.first?.is === "wheels" || (step.check && step.check.test !== "unplug"))
+const needsBoard = (step: ShownStep) => !!(step.code || step.try || step.feels || step.watch || step.turn || step.first?.is === "wheels" || (step.check && step.check.test !== "unplug"))
 
 /** The steps, worked out again whenever the part's build changes. The old ones stay until the new are here. */
 function usePlan(part: Part, values: Params, failed: boolean) {
@@ -282,7 +283,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
                   onSilent={onAsk && (() => onAsk("The motor still doesn’t run. I tugged its wires, and they are tight. What else can it be?"))}
                 />
               ) : (
-              <AssemblySteps steps={steps} at={at} end={closing} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || (desk.board.state === "which" && (desk.board.step === "yes" || !(step.try || step.watch)))) && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.code && circuit ? {
+              <AssemblySteps steps={steps} at={at} end={closing} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || (desk.board.state === "which" && (desk.board.step === "yes" || !(step.try || step.feels || step.watch)))) && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.feels ? { body: <DryAndWet desk={desk} value={step.feels} picture={draw(0)} onAsk={onAsk} /> } : step.code && circuit ? {
                 body: <CodeStep desk={desk} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />,
                 button: <CodeButton ref={button} desk={desk} circuit={circuit} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />

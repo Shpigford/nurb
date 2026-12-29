@@ -3691,6 +3691,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare", "board", "arrived", "first") if step.get(k)},
                 **({"wires": step["wires"]} if "wires" in step else {}),
                 **({"try": step["try"]} if "try" in step else {}),
+                **({"feels": step["feels"]} if "feels" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],
                 "hardware": [

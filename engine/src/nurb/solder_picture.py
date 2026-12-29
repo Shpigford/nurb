@@ -637,3 +637,42 @@ def loose(map_, numbers, width, height, dark=False):
         _lens(c, look, at, R, _color(map_, ends[0][0]), inner, dark)
         c.text(at[0], at[1] + R + 21, said, min(13.0, (2 * R + 24) / wide(said, 13) * 13), look["ink"])
     return c
+
+
+def led(kind, legs, width, height, dark=False):
+    """Which leg of an LED is which, and what goes on it: `legs` is [(the color of its wire, where that goes)] for the long
+    one and the short one, and `kind` (the color it shines in, the name of its resistor or None)."""
+    from . import needed
+
+    c, look = Canvas(width, height), DARK if dark else LIGHT
+    shines, resistor = kind
+    k = min(width / 330, height / 300)
+    x0, y0 = width / 2, height / 2 - 150 * k
+    long, short, at = x0 - 14 * k, x0 + 14 * k, y0 + 84 * k
+    core = {"red": "#e0382b", "green": "#3c9a4e", "yellow": "#f0cf2f", "blue": "#2f6fd0", "orange": "#ee8a1d", "white": "#f4f4f0"}.get(shines, "#e0382b")
+    lead, rim = "#8f98a3", look["ink"]
+    c.fill(shape(f"M{x0 - 26 * k} {y0 + 70 * k}V{y0 + 34 * k}C{x0 - 26 * k} {y0} {x0 + 26 * k} {y0} {x0 + 26 * k} {y0 + 34 * k}V{y0 + 70 * k}Z"), core)
+    c.fill(box(x0 - 32 * k, y0 + 68 * k, 58 * k, 14 * k, 2 * k), core)  # its rim is flat on the side of the short leg
+    c.line(poly([(x0 + 26 * k, y0 + 66 * k), (x0 + 26 * k, y0 + 84 * k)], False), rim, 2.4)
+    ends = at + (92 if resistor else 60) * k, at + 44 * k
+    for x, end in zip((long, short), ends):
+        c.line(poly([(x, at), (x, end)], False), lead, 4.4 * k)
+    if resistor:
+        a, b = at + 34 * k, at + 78 * k
+        c.fill(box(long - 9 * k, a, 18 * k, b - a, 7 * k), "#dcc59a")
+        c.line(box(long - 9 * k, a, 18 * k, b - a, 7 * k), "#a88f5f", 1)
+        for n, color in enumerate((*needed.stripes(resistor), "#c39a3a")):
+            c.fill(box(long - 9 * k, a + (7 + 8 * n + 4 * (n == 3)) * k, 18 * k, 4 * k), color)
+    foot = y0 + 262 * k
+    for x, end, (color, _), out in zip((long, short), ends, legs, (-1, 1)):
+        ink, edge = wire_colors(color)
+        edge = look["wire"] if dark and color == "black" else edge
+        way = shape(f"M{x} {end}C{x} {end + 40 * k} {x + out * 34 * k} {foot - 50 * k} {x + out * 34 * k} {foot}")
+        c.line(way, edge, 11 * k)
+        c.line(way, ink, 8.6 * k)
+    size = max(11.0, min(14.0, 13 * k))
+    for x, y, words, side in ((long - 18 * k, at + 14 * k, "Long leg: plus", "right"), (long - 18 * k, at + 60 * k, resistor and resistor[:1].upper() + resistor[1:], "right"), (short + 18 * k, at + 14 * k, "Short leg, at the flat side", "left"),
+                              (long - 34 * k, foot + 20 * k, f"to {legs[0][1]}", "middle"), (short + 34 * k, foot + 20 * k, f"to {legs[1][1]}", "middle")):
+        if words:
+            c.text(x, y, words, size, look["ink"], anchor=side)
+    return c

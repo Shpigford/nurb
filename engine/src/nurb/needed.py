@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from . import board_book, electronics, learned, own_board, part_face, raster, step_tools
+from . import board_book, circuit, electronics, learned, own_board, part_face, raster, step_tools
 from .canvas import Canvas, bend, box, mix, poly, ring
 
 TOOL = "show_things_needed"
@@ -565,18 +565,11 @@ def _led(c, dark):
 
 STRIPES = ("#1b1b1b", "#7a4a21", "#d23a2a", "#ee8a1d", "#f0cf2f", "#3c9a4e", "#2f6fd0", "#8a4fb5", "#8d949c", "#f4f4f0")  # 0 to 9, black to white
 RESISTOR = re.compile(r"^(?!.*\bled\b).*\bresistors?\b", re.I)
-OHMS = re.compile(r"(\d+(?:\.\d+)?)\s*(k|m)?\s*(?:ohms?\b|Ω|Ω)", re.I)
 
 
 def stripes(name):
     """The three colors that say how many ohms a resistor has, 330 as orange, orange, brown, or none when its name doesn't tell."""
-    if not (found := OHMS.search(name)):
-        return ()
-    ohms = float(found[1]) * {"k": 1e3, "m": 1e6}.get((found[2] or "").lower(), 1)
-    if not 10 <= ohms < 1e8:
-        return ()
-    zeros = len(str(int(ohms))) - 2
-    return tuple(STRIPES[n] for n in (*map(int, f"{round(ohms / 10 ** zeros):02d}"), zeros))
+    return tuple(STRIPES[n] for n in circuit.stripes(name))
 
 
 def _resistor(c, dark, colors=()):

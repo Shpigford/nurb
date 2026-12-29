@@ -403,3 +403,32 @@ def test_a_kit_sensor_with_pins_takes_jumper_wires_and_places_are_counted_across
     assert not circuit.told(record)["to_do"] and "Solder" not in " ".join(step["text"] for step in Table(record).before({}))
     place = Table(record).map
     assert wiring_words._among(place, ("uno", "D6")) == ", between 7 and 5" and wiring_words._among(place, ("uno", "D7")) == ", the first after the gap"
+
+
+def lamp_of(name="Red LED, 5 mm, with a 330 ohm resistor", end="bare"):
+    return component(name, {"long leg": need(5.0, low=3.0, high=5.5, takes=10, end=end), "short leg": back(end=end)}, [("x", "y")],
+                     face={"name": "Red LED", "size": [8, 8], "color": "red", "pieces": [{"piece": "lead", "names": ["long leg", "short leg"], "at": [0, 4], "side": "left", "around": "none"}]})
+
+
+@pytest.mark.parametrize("board, plus, pins", [("uno", "D7", ("7", "GND")), ("pico", "GP15", ("GP15", "GND"))])
+def test_an_led_shows_its_legs_and_its_resistor_on_every_board(board, plus, pins):
+    """Its step showed two plain wires. The wrong way round is the most common mistake with one, and it only stays dark."""
+    kind = known(board) if board == "uno" else known(board, soldered=True)
+    record = table({"board": kind, "lamp": lamp_of()}, [f"lamp.long leg > board.{plus}", "lamp.short leg > board.GND"])
+    steps = [step for step in Table(record).before({}) if any("LED" in label for *_, label in step["pictures"])]
+    assert len(steps) == 1 and steps[0]["more"].startswith("The long leg is plus, and the 330 ohm resistor goes on it. The short leg sits at the flat side of the rim.")
+    steps[0]["pictures"][0][0].pixels(400, 300)
+    assert "330 ohm resistor for the red LED, orange, orange, brown and gold" in circuit.supplies(record)
+    assert circuit.led({"devices": {"lamp": {**record["devices"]["lamp"], "name": "3 mm red LED with resistor and leads"}}}, "lamp") is None
+    assert circuit.led(record, "board") is None and circuit.stripes("4.7k ohm") == (4, 7, 2)
+
+
+def test_somebody_finds_out_what_dry_is_with_the_board_on_the_computer():
+    wires = ["probe.VCC > uno.5V", "probe.GND > uno.GND", "probe.AOUT > uno.A0"]
+    record = table({"uno": known("uno"), "probe": known("soil", soldered=True)}, wires)
+    record["joins"][2]["signal"] = "soil"
+    for program, there in (("basil", True), ("waterer", False), (None, False)):
+        record["programs"] = {"uno": program} if program else {}
+        steps = Table(record).before({})
+        at = [n for n, step in enumerate(steps) if step.get("feels") == "soil"]
+        assert bool(at) == there and (not at or steps[at[0] - 1].get("code") and "up to its white line" in steps[at[0]]["more"])
