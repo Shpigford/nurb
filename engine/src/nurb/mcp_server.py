@@ -830,7 +830,7 @@ def show(conn, args, base_url):
         **({"build_found": measured} if measured else {}),
         "next": "It is on the person's screen, if they are looking at this part and following. "
                 + ("If your sentence says something else than build_found, correct it. " if measured else "")
-                + "Say what matters in your answer too.",
+                + "Say what matters in your answer too. The view goes back when your turn ends: to stay at one side they click FRONT, TOP or RIGHT on the small cube at the lower left.",
     })
 
 
