@@ -52,3 +52,19 @@ def test_the_bolts_go_in_before_the_thing_hangs_on_the_wall(tmp_path):
     bolts, wall = [step for step in plan if step["heading"].isdigit()]
     assert bolts["text"] == "Fasten the Holder with 1 hex bolt and 1 nut." and any("from below" in label for *_, label in bolts["pictures"])
     assert wall["text"].startswith("Hold the Holder against the wall, level and as high as you want it, and mark the 2 holes.") and wall["text"].endswith("fasten it there with 2 wall screws.")
+
+
+def test_an_agent_is_told_before_it_answers(tmp_path, monkeypatch):
+    import time
+
+    from nurb import db, mcp_server
+
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    scenery = ARM.format(name="arm", end='steel = bolt(Pos(0, 0, 0)); steel.label = "M8 bolt"; return show_with(body, steel)')
+    with db.connect() as conn:
+        project = db.create_project(conn, "Holder")
+        db.create_part(conn, project, "arm", scenery)
+        db.create_part(conn, project, "bare", ARM.format(name="bare", end="return body"))
+        told = {row["name"]: mcp_server._build(conn, project, row, "http://127.0.0.1", time.monotonic() + 60)[1].get("before_you_answer") for row in db.parts_of(conn, project)}
+    assert told == {"arm": mcp_server.NO_STEP, "bare": None}
