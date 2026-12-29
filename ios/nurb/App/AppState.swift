@@ -23,7 +23,13 @@ final class AppState {
 
     /// False until the Keychain was read, so nothing says there is no computer too soon.
     private(set) var begun = false
-    private(set) var computer: Computer? { didSet { things.computer = computer } }
+    private(set) var computer: Computer? {
+        didSet {
+            #if THINGS
+                things.computer = computer
+            #endif
+        }
+    }
     private(set) var reach: Reach {
         didSet {
             if reach != .connected { clearPrinters() }
@@ -55,8 +61,10 @@ final class AppState {
     /// The conversation on the screen.
     private(set) var conversation: Conversation?
     let outbox: Outbox
-    /// What somebody made that may send messages here.
-    let things: ThingBook
+    #if THINGS
+        /// What somebody made that may send messages here.
+        let things: ThingBook
+    #endif
     /// What somebody is building, step by step.
     let bench = Bench()
     /// Words for the message box of a part, from a question about its step.
@@ -86,7 +94,9 @@ final class AppState {
     init(relay: URL = AppState.relayURL, saved: Saved = Saved(), reach: Reach = .connecting, outbox: Outbox = Outbox(), computer: Computer? = nil) {
         self.computer = computer
         self.outbox = outbox
-        things = ThingBook(relay: relay, store: reach == .demo ? nil : Things.shared)
+        #if THINGS
+            things = ThingBook(relay: relay, store: reach == .demo ? nil : Things.shared)
+        #endif
         self.relay = relay
         self.saved = saved
         self.reach = reach
@@ -102,9 +112,13 @@ final class AppState {
         network.start(queue: .main)
         Alerts.shared.changed = { [weak self] in
             self?.tellAlerts()
-            self?.tellThings()
+            #if THINGS
+                self?.tellThings()
+            #endif
         }
-        Alerts.shared.came = { [weak self] in self?.things.read($0) }
+        #if THINGS
+            Alerts.shared.came = { [weak self] in self?.things.read($0) }
+        #endif
         Alerts.shared.shows = { [weak self] in self?.refs.contains($0) == true }
     }
 
@@ -137,7 +151,9 @@ final class AppState {
         agreed = Set(UserDefaults.standard.stringArray(forKey: Self.agreedKey) ?? [])
         agent = UserDefaults.standard.data(forKey: Self.agentKey).flatMap { try? JSONDecoder().decode(Agent.self, from: $0) }
         outbox.load()
-        things.load()
+        #if THINGS
+            things.load()
+        #endif
         bench.load()
     }
 
@@ -147,13 +163,17 @@ final class AppState {
     /// is in front and starts over each time.
     func appeared() {
         begin()
-        // Also without a computer, for what the relay hasn't heard yet of one that is gone.
-        tellThings()
+        #if THINGS
+            // Also without a computer, for what the relay hasn't heard yet of one that is gone.
+            tellThings()
+        #endif
         guard computer != nil else { return }
         bringIn()
         Task {
             await Alerts.shared.refresh()
-            things.read(await Alerts.shared.delivered())
+            #if THINGS
+                things.read(await Alerts.shared.delivered())
+            #endif
         }
         Alerts.shared.clear(refs)
         guard running == nil else { return }
@@ -207,7 +227,9 @@ final class AppState {
                 case .changed(let working):
                     heard(working)
                     refreshPrinters()
-                    refreshThings()
+                    #if THINGS
+                        refreshThings()
+                    #endif
                     refresh()
                     readConversation()
                 case .chat(let now): heard(now)
@@ -285,7 +307,9 @@ final class AppState {
             meetBench(fresh: true)
             refresh()
             tellAlerts()
-            refreshThings()
+            #if THINGS
+                refreshThings()
+            #endif
             if let conversation { Task { await open(conversation) } }
             Task { await reconcile() }
             // A computer that comes and goes is greeted each time, on the same socket.
@@ -309,9 +333,13 @@ final class AppState {
                 refresh()
                 readConversation()
             }
-            let had = ops.contains("things.list")
+            #if THINGS
+                let had = ops.contains("things.list")
+            #endif
             heard(answer)
-            if answer.reset || had != ops.contains("things.list") { refreshThings() }
+            #if THINGS
+                if answer.reset || had != ops.contains("things.list") { refreshThings() }
+            #endif
         }
     }
 
@@ -344,7 +372,9 @@ final class AppState {
         working = [:]
         await saved.forget()
         bench.forget()
-        if let token = Alerts.shared.token { await things.tidy(token: token, sure: Set(things.active.map(\.thing))) }
+        #if THINGS
+            if let token = Alerts.shared.token { await things.tidy(token: token, sure: Set(things.active.map(\.thing))) }
+        #endif
     }
 
     private func clearPrinters() {
@@ -542,6 +572,7 @@ final class AppState {
         return outbox.messages.first { Alerts.ref($0.chat) == ref }.map { .new($0.chat) }
     }
 
+#if THINGS
     // MARK: Things somebody made
 
     private var answered: (on: Connection?, told: [String: ThingBook.Answer]) = (nil, [:])
@@ -598,6 +629,7 @@ final class AppState {
         try await things.stop(yes)
         tellAnswers()
     }
+#endif
 
     // MARK: Conversations
 
@@ -989,7 +1021,9 @@ final class AppState {
             _ = try? await connection.ask("unpair", as: Connection.Nothing.self)
         }
         disappeared()
-        things.forget()
+        #if THINGS
+            things.forget()
+        #endif
         Alerts.shared.leave()
         Keychain.clear()
         computer = nil
