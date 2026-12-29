@@ -10,7 +10,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe("what somebody has of a list", () => {
   it("is sorted by the answer, and a tick is sent along", async () => {
-    const sent: { tick?: object }[] = []
+    const sent: { tick?: object; back?: boolean }[] = []
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
       const body = JSON.parse(init.body as string)
       sent.push(body)
@@ -28,6 +28,10 @@ describe("what somebody has of a list", () => {
     fireEvent.click(screen.getByRole("button", { name: "I have M3 × 8 mm screw" }))
     await waitFor(() => group("You have these").getByText("M3 × 8 mm screw"))
     expect(sent.at(-1)!.tick).toEqual({ name: "M3 × 8 mm screw", on: true })
+    // Whoever comes back to the window may have changed a count over there.
+    expect(sent.some((one) => one.back)).toBe(false)
+    fireEvent.focus(window)
+    await waitFor(() => expect(sent.at(-1)!.back).toBe(true))
   })
 
   it("is offered only where the app can connect, and only for a longer list", async () => {

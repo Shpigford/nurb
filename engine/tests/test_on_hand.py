@@ -132,6 +132,41 @@ def test_the_shopping_list_says_what_to_buy_and_what_to_look_for(conn, theirs, m
     assert on_hand.shopping("e", rows, {}, {})["quiet"] and len(theirs.asked) == before, "it waits as long as it was told"
 
 
+def test_a_server_in_trouble_is_left_alone_and_an_answer_is_kept(conn, theirs, monkeypatch):  # noqa: F811
+    clock = [1000.0]
+    monkeypatch.setattr(on_hand.time, "monotonic", lambda: clock[0])
+    told(conn, on_hand.ON)
+    rows = [{"name": "Raspberry Pi Pico H", "count": 1}]
+    said = on_hand.shopping("a", rows, {}, {})
+    clock[0] += on_hand.KEEP - 1
+    assert on_hand.shopping("a", rows, {}, {}) == said and len(theirs.asked) == 1, "opened again it asks nobody"
+    assert on_hand.shopping("a", rows, {}, {}, back=True) == said and len(theirs.asked) == 2, "back from the other app it does"
+    assert on_hand.shopping("a", rows, {}, {}, back=True) == said and len(theirs.asked) == 2, "but not twice in a row"
+    clock[0] += 31
+    theirs.status = 503
+    assert on_hand.shopping("a", rows, {}, {}, back=True) == said and on_hand.shopping("a", rows, {}, {}, back=True) == said and len(theirs.asked) == 3, "in a pause the answer from before stays"
+    theirs.status = 200
+    clock[0] += on_hand.KEEP
+    assert on_hand.shopping("a", rows, {}, {}) == said and len(theirs.asked) == 4
+    theirs.asked.clear()
+    clock[0] += on_hand.KEEP - 1
+    assert on_hand.shopping("a", rows, {}, {}) == said and not theirs.asked
+    clock[0] += 2
+    assert on_hand.shopping("a", rows, {}, {}) == said and len(theirs.asked) == 1
+
+    for status, wait in ((503, 60), (None, 120), (500, 240), (502, 300), (502, 300)):  # None: nobody answers
+        theirs.status, before = status, len(theirs.asked)
+        assert on_hand.shopping("b", rows, {}, {})["quiet"] and len(theirs.asked) == before + 1
+        with pytest.raises(on_hand.Nobody):
+            on_hand.look_for("0" * 32, ["pump"])
+        assert "quiet" in on_hand.summary() and len(theirs.asked) == before + 1, "nothing else asks meanwhile"
+        clock[0] += wait - 1
+        assert on_hand.shopping("c", rows, {}, {})["quiet"] and len(theirs.asked) == before + 1
+        clock[0] += 31
+    theirs.status = 200
+    assert "quiet" not in on_hand.shopping("b", rows, {}, {}) and on_hand._misses == 0
+
+
 def test_an_answer_that_comes_after_disconnecting_is_thrown_away(conn, theirs, monkeypatch):  # noqa: F811
     monkeypatch.setattr(on_hand, "ask", lambda *asked: (told(conn, on_hand.ON), theirs(*asked))[1])
     assert on_hand.shopping("a", [{"name": "Raspberry Pi Pico H", "count": 1}], {}, {})["quiet"] and not on_hand._kept
