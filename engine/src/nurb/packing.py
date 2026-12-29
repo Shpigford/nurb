@@ -296,7 +296,7 @@ def add_plan(gathered):
         files |= {path: pictures[_picture(path)] for path in sorted(published_plan.files(plan))}
         for path, data in files.items():
             published.look("plan" if path == "plan.json" else "step", path, data)
-    except (ValueError, KeyError) as why:
+    except Exception as why:  # whatever goes wrong there, everything else of the project is good
         print(f"a project without its plan: {type(why).__name__}: {why} {getattr(why, 'where', '')}", flush=True)
         gathered.lost.append(("The plan on the page", "This design has more in it than the page can show. It still shows the files, and what to buy." if isinstance(why, published.Refused) else "nurb couldn't make it for this design. The page still shows the files, and what to buy."))
         gathered.plan = {}
