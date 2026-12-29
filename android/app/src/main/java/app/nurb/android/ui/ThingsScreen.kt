@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.nurb.android.alerts.Alerts
 import app.nurb.android.alerts.Thing
+import app.nurb.android.alerts.Yes
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
 
@@ -78,7 +79,10 @@ fun ThingsScreen(ui: Ui) {
     val context = LocalContext.current
     val yes = model.things.all()
     val one = yes.find { it.thing.id == ui.things }
-    fun back() { if (one != null) ui.things = "" else { ui.things = null; ui.computerSheet = !model.demo && model.paired } }
+    // Forgotten when this screen goes, however it was left.
+    DisposableEffect(Unit) { onDispose { ui.thingFromLibrary = false } }
+    fun up() { ui.things = if (ui.thingFromLibrary) null else "" }
+    fun back() { if (one != null) up() else { ui.things = null; ui.computerSheet = !model.demo && model.paired } }
     BackHandler { back() }
     if (one == null) Page("Messages from your things", "Back", ::back) {
         // Those the person said no to stay in reach, because a no is easily pressed.
@@ -87,7 +91,7 @@ fun ThingsScreen(ui: Ui) {
         if (yes.isNotEmpty()) Group(yes.map { { Line(it.thing.name, it.said.firstOrNull()?.let { said -> "${said.words} ${short(context, said.at)}" } ?: "Nothing yet") { ui.things = it.thing.id } } })
         if (yes.isNotEmpty()) Quiet("They send messages by themselves, also when your computer is off. Tap one to see them, or to stop them.")
         if (others.isNotEmpty()) { Head("Doesn’t write to you"); Group(others.map { { Line(it.name, "Tap to see what it could send") { ui.thingAsked = it } } }) }
-    } else Page(one.thing.name, "Back to messages from your things", ::back) {
+    } else Page(one.thing.name, if (ui.thingFromLibrary) "Back to parts" else "Back to messages from your things", ::back) {
         Head("Last messages")
         // The way to stop it stays near, however much it wrote.
         var every by rememberSaveable(one.thing.id) { mutableStateOf(false) }
@@ -101,8 +105,23 @@ fun ThingsScreen(ui: Ui) {
             Group(listOf { Line("Its sentences have changed", "Tap to see the new ones and say yes to them") { ui.thingAsked = new } })
         }
         val palette = LocalPalette.current
-        MainButton("Stop its messages", Modifier.padding(top = 20.dp), fill = palette.tile, label = palette.fail) { model.stopThing(one.thing); ui.things = ""; ui.notice = "${one.thing.begins} no longer writes to you." }
+        MainButton("Stop its messages", Modifier.padding(top = 20.dp), fill = palette.tile, label = palette.fail) { model.stopThing(one.thing); up(); ui.notice = "${one.thing.begins} no longer writes to you." }
         Quiet("${one.thing.begins} itself goes on, it only stops writing to you. This works without your computer too.")
+    }
+}
+
+/** What a thing said last, at the top of the library, also without the computer. */
+@Composable
+fun ThingRow(one: Yes, open: () -> Unit) {
+    val palette = LocalPalette.current
+    val last = one.said.firstOrNull()
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.tile).clickable(onClickLabel = "Open its messages", onClick = open)
+        .semantics(mergeDescendants = true) {}.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(one.thing.name, Modifier.weight(1f).alignByBaseline(), style = MaterialTheme.typography.titleMedium, color = palette.ink)
+            last?.let { Text(short(LocalContext.current, it.at), Modifier.alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = palette.muted) }
+        }
+        Text(last?.words ?: "No messages yet", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = palette.inkSoft)
     }
 }
 

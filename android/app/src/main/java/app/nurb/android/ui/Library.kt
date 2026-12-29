@@ -70,6 +70,9 @@ fun LibraryScreen(ui: Ui) {
                     if (project == null && !model.demo) ComputerChip(ui) { ui.computerSheet = true }
                 }
             }
+            if (project == null && !model.demo) {
+                items(model.things.all(), key = { "thing:" + it.thing.id }, span = { GridItemSpan(maxLineSpan) }) { one -> ThingRow(one) { ui.thingFromLibrary = true; ui.things = one.thing.id } }
+            }
             if (project == null && !model.demo && model.ready) {
                 items(model.printers, key = { "printer:" + it.id }, span = { GridItemSpan(maxLineSpan) }) { PrinterRow(it) }
             }
