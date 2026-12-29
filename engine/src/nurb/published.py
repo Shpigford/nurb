@@ -45,6 +45,7 @@ FILES = {
     "true-size": (r"files/{name}\.pdf", 1000),
     "shopping": (r"files/{name}\.(pdf|txt)", 1000),
     "wiring": (r"files/{name}\.(pdf|png)", 1000),
+    "board": (r"files/{name}\.zip", 1),
     "licenses": (r"code/LICENSES\.txt", 1),
     "plan": (r"plan\.json", 1),
     "step": (r"steps/[a-z0-9][a-z0-9-]{0,64}\.png", 500),
@@ -55,6 +56,8 @@ NAME = r"[a-z0-9][a-z0-9_-]{0,79}"
 LIST, FILE, DESIGN, PHOTO, WHOLE, MOST = MB, 40 * MB, 20 * MB, 5 * MB, 250 * MB, 1000
 ROWS = 1000  # pieces, things to buy, and pieces a file is for
 MESHES = {"stl", "step", "stp", "obj", "ply", "3mf", "glb"}
+# The files of a circuit board: packed, and unpacked.
+BOARD, BOARD_OPEN = MB, 8 * MB
 # A mesh of the design in a file of its own: packed, unpacked, and all of them unpacked.
 MESH, MESH_OPEN, MESHES_OPEN = 90 * MB, 200 * MB, 300 * MB
 # What a 3MF or a list inside a file may grow to once it is unpacked.
@@ -288,7 +291,7 @@ def _entry(take, value, where, sent):
     if not isinstance(one.get("sha256"), str) or not SHA.fullmatch(one["sha256"]):
         raise Refused("field", f"{where}.sha256")
     one["bytes"] = _number(one.get("bytes"), f"{where}.bytes", 1, 2**53 - 1, whole=True)
-    if one["bytes"] > {"photo": PHOTO, "design": DESIGN, "plan": published_plan.MOST, "step": published_plan.PICTURE}.get(one["kind"], MESH if one["path"].endswith(".gz") else FILE):
+    if one["bytes"] > {"photo": PHOTO, "design": DESIGN, "plan": published_plan.MOST, "step": published_plan.PICTURE, "board": BOARD}.get(one["kind"], MESH if one["path"].endswith(".gz") else FILE):
         raise Refused("big", one["path"])
     for key, most in (("label", 100), ("note", 400)):
         if key in one:
@@ -312,7 +315,7 @@ def _together(said, sent):
     from . import published_plan
 
     files = said["files"]
-    if sum(one["kind"] not in ("plan", "step", "mesh") for one in files) > MOST or any(sum(one["kind"] == kind for one in files) > FILES[kind][1] for kind in ("step", "mesh")):
+    if sum(one["kind"] not in ("plan", "step", "mesh") for one in files) > MOST or any(sum(one["kind"] == kind for one in files) > FILES[kind][1] for kind in ("step", "mesh", "board")):
         raise Refused("many", "files")
     if sum(one["bytes"] for one in files if one["kind"] == "step") > published_plan.ALL:
         raise Refused("big", "steps")
@@ -923,6 +926,33 @@ def _3mf(data, path):
         raise Refused("3mf" if data[:4] == b"PK\x03\x04" else "type", path) from None
 
 
+# What a manufacturer makes a circuit board from, as `board_files` writes it: shapes, holes and which layer it is. No comment
+# and no text of anybody's, because nobody would see it.
+GERBER = re.compile(r"%(?:TF\.(?:GenerationSoftware,nurb,nurb|Part,Single|FileFunction,[A-Za-z0-9,]{1,40}|FilePolarity,(?:Positive|Negative))|FSLAX46Y46|MOMM|LPD|ADD[0-9]{2,4}C,[0-9]{1,3}\.[0-9]{3})\*%|G01\*|G3[67]\*|D[0-9]{2,4}\*|X-?[0-9]{1,10}Y-?[0-9]{1,10}D0[123]\*|M02\*")
+DRILL = re.compile(r"M48|; #@! TF\.FileFunction,Plated,1,2,PTH|FMAT,2|METRIC|T[0-9]{1,2}(?:C[0-9]{1,2}\.[0-9]{3})?|%|G90|G05|X-?[0-9]{1,4}\.[0-9]{3}Y-?[0-9]{1,4}\.[0-9]{3}|M30")
+LAYERS = {f"board.{one}" for one in ("GTL", "GBL", "GTS", "GBS", "GTO", "GBO", "GKO")}
+HOLES = "board.drl"
+
+
+def _board(data, path):
+    """The eight files of a board with two layers, and nothing beside them."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            rows = archive.infolist()
+            if sorted(row.filename for row in rows) != sorted({*LAYERS, HOLES}) or sum(row.file_size for row in rows) > BOARD_OPEN:
+                raise ValueError
+            if any(row.flag_bits & 1 or row.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for row in rows):
+                raise ValueError
+            _tight(data, archive)
+            for row in rows:
+                known, end = (DRILL, "M30") if row.filename == HOLES else (GERBER, "M02*")
+                *lines, last = archive.read(row).decode("ascii").split("\n")
+                if last or not lines or lines[-1] != end or not all(known.fullmatch(line) for line in lines):
+                    raise ValueError
+    except (ValueError, zipfile.BadZipFile, zlib.error, EOFError, OSError, NotImplementedError, RuntimeError, struct.error):
+        raise Refused("type", path) from None
+
+
 def _tight(data, archive):
     """One file right after the other and then the directory, each called the same in both places, so that no two programs
     find different things in it."""
@@ -1118,6 +1148,6 @@ def _pdf_words(data):
     return words, starts
 
 
-LOOKS = {"stl": _stl, "3mf": _3mf, "dxf": _dxf, "svg": _svg, "pdf": _pdf, "png": _png, "glb": _glb, "txt": _txt}
+LOOKS = {"stl": _stl, "3mf": _3mf, "dxf": _dxf, "svg": _svg, "pdf": _pdf, "png": _png, "glb": _glb, "txt": _txt, "zip": _board}
 
 

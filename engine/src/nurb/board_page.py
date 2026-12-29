@@ -124,12 +124,17 @@ def draw(page, board, width, height):
     board.draw(page, (width - board.w * scale) / 2, (height - board.h * scale) / 2, scale)
 
 
+# How somebody gets the files: with nurb, and from the files of a project. Those can lack them, so nurb stays the other way.
+IN_NURB = "Open this step in nurb. It saves the ZIP and leads you through the order."
+BY_HAND = "Upload circuit-board.zip from the project’s files to a company that makes circuit boards. If it isn’t there, open this step in nurb, which saves it."
+
+
 def on_paper(record):
     """What somebody checks on the company's page, for the page they print."""
     if _refused(record):
         return "This board can't be made as it is. nurb says why in this step."
     size, many = record["own_board"]["size"], sum(own_board.pins(record))
-    return (f"Open this step in nurb. It saves the ZIP and leads you through the order. On the company's page, compare the picture with this one and check {size[0]:g} × {size[1]:g} mm, 2 layers, "
+    return (f"{IN_NURB} On the company's page, compare the picture with this one and check {size[0]:g} × {size[1]:g} mm, 2 layers, "
             f"{len(board_picture.holes(_file(record, '', 1)))} holes and {own_board.THICK:g} mm thick. The board comes bare: you also need 2 rows of 20 sockets{f' and {many} pins' if many else ''}.")
 
 

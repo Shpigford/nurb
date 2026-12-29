@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, moving, ordered, progress, programs, sheets, sketches, true_size, typed, units, weeks
+from . import board_files, board_page, circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, moving, ordered, own_board, progress, programs, sheets, sketches, true_size, typed, units, weeks
 from .board_finding import called
 from .lettered import letter
 
@@ -197,6 +197,8 @@ def without_nurb(steps, boards):
             continue
         if "first" in step:  # which way its wheels turn is found out with nurb, and its code waits for that
             step["on_paper"] = step.get("on_paper", "")
+        elif step.get("board"):
+            step["on_paper"] = step["on_paper"].replace(board_page.IN_NURB, board_page.BY_HAND)
         elif step.get("code"):
             step["on_paper"], powered = " ".join(_by_hand(board, len(boards) > 1) for board in boards), True
         elif test == "unplug":
@@ -409,7 +411,7 @@ def make(design):
 
     for what, work in (
         ("Cut list", _cut_lists), ("CNC files", _cnc_files), ("Laser files", _laser_files), ("Cutting files", _cutter_files), ("Print files", _print_files),
-        ("Files for the cutting service", _order_files), ("Building steps", _steps), ("Shopping list", _shopping), ("Wiring", _wiring), ("Code", _code),
+        ("Files for the cutting service", _order_files), ("Circuit board", _own_board), ("Building steps", _steps), ("Shopping list", _shopping), ("Wiring", _wiring), ("Code", _code),
     ):
         try:
             work(design, add, lambda why, what=what: lost.append((what, _reason(why))))
@@ -611,6 +613,18 @@ def _order_files(design, add, lose):
         add(f"true size {paper}", "pdf", "true-size", f"True size, {words}", "Print it at 100% and lay it on the real thing before you order.", body, **{"for": names}, paper=paper)
     for why in left:
         lose(why)
+
+
+def _own_board(design, add, lose):
+    record = design.stats.get("_circuit") or {}
+    if not design.plans["wires"] or "own_board" not in record:
+        return
+    try:
+        data = board_files.saved(record, design.title, 1)  # the number that is on it in the steps, too
+    except own_board.Refused as no:
+        raise Refused(no.people) from None
+    w, h = record["own_board"]["size"]
+    add("circuit board", "zip", "board", "Circuit board", f"{w:g} × {h:g} mm, 2 layers, {own_board.THICK:g} mm thick. Upload the ZIP as it is to a company that makes circuit boards. It comes bare: what goes on it is on the shopping list.", data, unit="mm")
 
 
 def _steps(design, add, lose):
