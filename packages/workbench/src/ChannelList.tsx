@@ -1,3 +1,4 @@
+import { sizeIn, useSizeSaid } from "@nurb/ui"
 import type { ChannelRow } from "./api"
 
 const MOUNT: Record<ChannelRow["mount"], string> = {
@@ -8,13 +9,14 @@ const MOUNT: Record<ChannelRow["mount"], string> = {
 }
 
 /** The inside of the channel. */
-export function channelSize(rows: ChannelRow[]): string {
+export function channelSize(rows: ChannelRow[], unit?: "in"): string {
   const row = rows[0]
-  return row ? `${row.width} × ${row.height} mm` : ""
+  return row ? `${sizeIn(row.width, unit, 3).replace(/ \w+$/, "")} × ${sizeIn(row.height, unit, 3)}` : ""
 }
 
 // How many cables fit inside the channel, how it mounts, and how the lid comes off.
 export default function ChannelList({ channels }: { channels: ChannelRow[] }) {
+  const said = useSizeSaid()
   return (
     <div className="flex flex-col">
       {channels.map((channel, i) => (
@@ -25,7 +27,7 @@ export default function ChannelList({ channels }: { channels: ChannelRow[] }) {
           <ul className="flex flex-col">
             {channel.fits.map((fit) => (
               <li key={fit.diameter} className="flex items-center gap-2 py-1">
-                <span className="flex-1 text-[13px] leading-[18px] text-ink-soft">{fit.diameter} mm across</span>
+                <span className="flex-1 text-[13px] leading-[18px] text-ink-soft">{said(fit.diameter)} across</span>
                 <span className="w-10 shrink-0 text-right font-mono text-[11px] leading-[18px] text-ink">
                   {fit.count === 0 ? "None" : fit.count}
                 </span>

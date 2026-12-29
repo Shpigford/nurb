@@ -8,7 +8,7 @@ import re
 import numpy as np
 import pytest
 
-from nurb import cutter, cutter_read, engine_run, guide, instructions, making, outlines, sheets
+from nurb import cutter, cutter_read, engine_run, guide, inches, instructions, making, outlines, sheets
 from test_making import forget
 
 NOTHING = {"tools": [], "materials": []}
@@ -617,8 +617,8 @@ def test_script_letters_are_joined(build):
 
 @pytest.mark.parametrize("said, unit", [("a box 4 x 3 in", "in"), ('6" wide', "in"), ("90 mm wide", "mm"), ("make it blue", "mm"), ("put it in 3 boxes", "mm"), ("make 2 in white and 5 in black", "mm"), ("about 8 in wide", "in"), ("4 x 3 x 3 in, please", "in")])
 def test_sizes_come_in_the_units_they_write(said, unit):
-    assert sheets.unit_of(cutter.writing(NOTHING, [said])) == unit
-    assert sheets.unit_of(cutter.writing({**NOTHING, "units": "mm"}, [said])) == "mm"
+    assert sheets.unit_of(inches.having(NOTHING, [said])) == unit
+    assert sheets.unit_of(inches.having({**NOTHING, "units": "in"}, [said])) == ("in" if unit == "in" or "wide" not in said else "mm"), "their words here win over Settings"
 
 
 def test_each_material_has_a_color_of_its_own(build):

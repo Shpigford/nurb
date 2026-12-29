@@ -13,7 +13,7 @@ import hashlib
 import json
 import re
 
-from . import __version__, canvas, instructions, places, project_plan, raster, wiring_steps, wiring_words
+from . import __version__, canvas, inches, instructions, places, project_plan, raster, wiring_steps, wiring_words
 
 ROOM = 360, 380  # points, for a picture that has the step for itself
 SHARED = 360, 240  # one of several
@@ -22,7 +22,7 @@ SMALL = 80, 60  # a screw or a tool beside its name
 AT_THE_COMPUTER = "turn", "watch", "try", "feels", "first", "board", "arrived"
 
 
-def told(steps, title, glb, look):
+def told(steps, title, glb, look, unit=None):
     """What a phone gets, and its pictures as {name: what draws it}. `look` is how a board of their own is painted."""
     draws, out, ids = {}, [], places.ids(steps)
     of = sum(step["heading"].isdigit() for step in steps)
@@ -35,7 +35,7 @@ def told(steps, title, glb, look):
     for step, after in zip(out, out[1:]):
         if step["where"] == "code" and after["where"] != "here":
             step["done"]["say"] = "Leave the cable in. The next step is at your computer too."
-    said = {"title": title, "of": of, "steps": out}
+    said = {"title": title, "of": of, "steps": inches.told(out, unit, titles=True)}
     name = hashlib.sha256(json.dumps([__version__, said, look], sort_keys=True, default=str).encode() + glb).hexdigest()[:32]
     return {"set": name, **said}, draws
 

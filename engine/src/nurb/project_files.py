@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, moving, ordered, owned, progress, programs, sheets, sketches, true_size, typed, weeks
+from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, moving, ordered, progress, programs, sheets, sketches, true_size, typed, units, weeks
 from .board_finding import called
 from .lettered import letter
 
@@ -54,28 +54,26 @@ def _checked(run, how, made, say, what):
         return False
 
 
-def sheets_of(run, *, say=False, have=None):
+def sheets_of(run, have, *, say=False):
     """The cut plan of a build for the saw."""
-    return _checked(run, "sheet", lambda *build: sheets.made(*build, have or owned.read()), say, "cut list")
+    return _checked(run, "sheet", lambda *build: sheets.made(*build, have), say, "cut list")
 
 
-def laser_of(run, *, say=False, have=None):
-    return _checked(run, "laser", lambda *build: laser.made(*build, have or owned.read()), say, "laser file")
+def laser_of(run, have, *, say=False):
+    return _checked(run, "laser", lambda *build: laser.made(*build, have), say, "laser file")
 
 
-def cutter_of(conn, part_id, run, *, say=False, have=None):
-    """The files for a cutting machine, which also go by what the person said they write with."""
-    have = cutter.writing(have or owned.read(), db.said_by_person(conn, part_id)) if _uses(run, "cutter") else None
+def cutter_of(run, have, *, say=False):
     return _checked(run, "cutter", lambda *build: cutter.made(*build, have), say, "cutting file")
 
 
-def cnc_of(run, *, say=False, have=None):
-    return _checked(run, "cnc", lambda *build: cnc.made(*build, have or owned.read()), say, "CNC file")
+def cnc_of(run, have, *, say=False):
+    return _checked(run, "cnc", lambda *build: cnc.made(*build, have), say, "CNC file")
 
 
-def order_of(run, name=None, have=None):
+def order_of(run, have, name=None):
     """(unit, rows) of what a build orders, each checked. With `name`, that one row or a refusal."""
-    unit, rows = ordered.made(json.loads(run["stats"] or "{}"), json.loads(run["findings"] or "[]"), run["glb"], have or owned.read())
+    unit, rows = ordered.made(json.loads(run["stats"] or "{}"), json.loads(run["findings"] or "[]"), run["glb"], have)
     if name is not None:
         row = next((row for row in rows if row["name"] == name), None)
         if row is None:
@@ -172,7 +170,8 @@ def names_in(conn, project_id):
 
 def together(conn, part, run, **plans):
     """`plans` are the ones already worked out, by their names in `Together`."""
-    plans = plans or {"cut": sheets_of(run), "beam": laser_of(run), "blade": cutter_of(conn, part["id"], run), "bit": cnc_of(run), "wires": wires_of(conn, part, run)}
+    have = units.having(conn, part["project_id"])
+    plans = plans or {"cut": sheets_of(run, have), "beam": laser_of(run, have), "blade": cutter_of(run, have), "bit": cnc_of(run, have), "wires": wires_of(conn, part, run)}
     names = names_in(conn, part["project_id"])
     return Together(
         run["id"], names.get(part["name"], part["name"]), run["glb"], names, json.loads(run["stats"] or "{}").get("hardware") or [],
@@ -325,7 +324,7 @@ def read(conn, part, run):
         raise Refused(failures.said(run["error"]) if run is not None and run["error"] else "This isn't built yet, so there are no files.")
     if typed.not_saved(conn, part, run):
         raise Refused("This has sizes that aren't saved. Save or undo them first.")
-    values, stats, have = json.loads(run["overrides"] or "{}"), json.loads(run["stats"] or "{}"), owned.read()
+    values, stats, have = json.loads(run["overrides"] or "{}"), json.loads(run["stats"] or "{}"), units.having(conn, part["project_id"])
     key = _key(conn, part, values)
     if run["revision_id"] != part["current_revision_id"] or stats.get("_build_key", key) != key:
         raise Refused("The design changed since it was built. Build it again first.")
@@ -338,12 +337,12 @@ def read(conn, part, run):
             lost.append((what, _reason(why)))
             return False
 
-    plans["cut"] = tried("Cut list", lambda: sheets_of(run, say=True, have=have))
-    plans["bit"] = tried("CNC files", lambda: cnc_of(run, say=True, have=have))
-    plans["beam"] = tried("Laser files", lambda: laser_of(run, say=True, have=have))
-    plans["blade"] = tried("Cutting files", lambda: cutter_of(conn, part["id"], run, say=True, have=have))
+    plans["cut"] = tried("Cut list", lambda: sheets_of(run, have, say=True))
+    plans["bit"] = tried("CNC files", lambda: cnc_of(run, have, say=True))
+    plans["beam"] = tried("Laser files", lambda: laser_of(run, have, say=True))
+    plans["blade"] = tried("Cutting files", lambda: cutter_of(run, have, say=True))
     if _uses(run, "ordered"):
-        order = tried("Files for the cutting service", lambda: order_of(run, have=have)) or None
+        order = tried("Files for the cutting service", lambda: order_of(run, have)) or None
     wires = tried("Wiring, code and steps", lambda: wires_of(conn, part, run))
     plans["wires"] = wires or None
     boards = _boards(conn, part, stats, wires, lost) if wires else []

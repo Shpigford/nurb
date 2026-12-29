@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react"
 import clsx from "clsx"
-import { Icon } from "@nurb/ui"
+import { Icon, useUnit } from "@nurb/ui"
 import type { BendingReport, Part, Project } from "./api"
 import Bending, { bendingSaid } from "./Bending"
 import ChannelList, { channelSize } from "./ChannelList"
@@ -61,6 +61,7 @@ export default function AboutPart({ part, project, bending, open, onOpen, onShow
   onAsk?: (text: string) => void
   onError: (error: unknown) => void
 }) {
+  const unit = useUnit()
   const { snaps = [], springs = [], pegboard = [], channel = [], polish } = part.build?.stats ?? {}
   const fits = part.archived ? [] : fitGaps(project, part)
   const { asked = 0, kept = 0 } = (polish ?? {}) as { asked?: number; kept?: number }
@@ -79,10 +80,10 @@ export default function AboutPart({ part, project, bending, open, onOpen, onShow
         </div>
       ) : null}
       {pegboard.length ? <Fact label="Pegboard" said={placesUsed(pegboard)} {...fact("pegboard")}><PegboardList boards={pegboard} /></Fact> : null}
-      {channel.length ? <Fact label="Cable channel" said={channelSize(channel)} {...fact("channel")}><ChannelList channels={channel} /></Fact> : null}
+      {channel.length ? <Fact label="Cable channel" said={channelSize(channel, unit)} {...fact("channel")}><ChannelList channels={channel} /></Fact> : null}
       {snaps.length ? <Fact label="Snaps" {...bend(snaps, across("snap"))} {...fact("snaps")}>{across("snap") ? <Across what="snap" /> : null}<SnapList snaps={snaps} /></Fact> : null}
       {springs.length ? <Fact label="Springs" {...bend(springs, across("spring"))} {...fact("springs")}>{across("spring") ? <Across what="spring" /> : null}<SpringList springs={springs} /></Fact> : null}
-      {bending ? <Fact label="Bending" said={bendingSaid(bending)} {...fact("bending")}><Bending report={bending} onAsk={part.archived ? undefined : onAsk} /></Fact> : null}
+      {bending ? <Fact label="Bending" said={bendingSaid(bending, unit)} {...fact("bending")}><Bending report={bending} onAsk={part.archived ? undefined : onAsk} /></Fact> : null}
       {fits.length ? <Fact label="Fit gaps" said={String(fits.length)} {...fact("fits")}><FitMeasurements projectId={project.id} fits={fits} onError={onError} /></Fact> : null}
       {sharp > 0 ? (
         <div className={row}>
