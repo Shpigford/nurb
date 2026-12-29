@@ -1027,6 +1027,10 @@ export default function PartView({
   const canAssemble = canPrint && assembles(part)
   const circuit = viewing || part?.archived ? null : circuitOf(part)
   const desk = useBoard(projectId, !!circuit, circuit, wifiDoor)
+  const showCode = () => {
+    openAssemble()
+    setToCode(true)
+  }
   // In place of the print card while the board of this design is plugged in.
   const alive = !!circuit && !!desk && isAlive(desk.board)
   const making = makingOf(part)
@@ -2632,10 +2636,7 @@ export default function PartView({
         <BoardCard ref={printCard} desk={desk!} circuit={circuit!} onWire={(wires) => {
           setFault(wires)
           setOpen("assemble")
-        }} onLook={() => {
-          openAssemble()
-          setToCode(true)
-        }} onAsk={ask} />
+        }} onLook={showCode} onAsk={ask} />
       ) : part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
         <PartRail
           printRef={printCard}
@@ -2677,7 +2678,7 @@ export default function PartView({
               )}
               {part?.fixed_copy && !viewing ? <p className="border-b border-line px-3.5 py-2 text-xs leading-4 text-muted">This is a fixed-size copy.</p> : null}
               <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine key={part?.id} fresh={currentBuild && !part?.archived} sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
-              <MessagesRow circuit={circuit} className="border-t border-line-soft px-3.5 py-2.5" />
+              <MessagesRow circuit={circuit} onCode={desk && desk.board.state !== "no_board" && canAssemble ? showCode : undefined} className="border-t border-line-soft px-3.5 py-2.5" />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}
               <div className="flex flex-col gap-3 border-t border-line-soft px-3 py-2.5 empty:hidden">
               {part && project && !viewing && !part.archived ? (

@@ -11,11 +11,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import board_bench, board_finding, circuit, first_steps, solder_picture, step_tools, wiring_case, wiring_words
+from . import board_bench, board_finding, circuit, first_steps, message_offer, solder_picture, step_tools, wiring_case, wiring_words
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
 from .wiring_picture import check, coin, first_pin, loose, magnets, picture, under_usb, water, way
+
+ONLINE = " nurb also asks for your Wi-Fi and connects your phone, so it can message you."
 
 _kept = {}
 
@@ -415,7 +417,8 @@ class Table:
         wires = " It’s made for exactly these wires." if len(self.map.cords) < len(self.record["joins"]) else ""
         what = "when to water" if any("pump" in device["name"].lower() for device in self.record["devices"].values()) else "what to do"
         clock = " It also sets the clock. From then on it knows the time without power too. When the clocks change in spring or fall, put the code on again." if any(re.match(r"clock\b", device["name"], re.I) for device in self.record["devices"].values()) else ""
-        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}.{wires}{self._which()}{clock}", "pictures": [(Boards(self), None, "")], "code": True,
+        online = ONLINE if message_offer.sentences(self.record) else ""
+        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}.{wires}{self._which()}{clock}{online}", "pictures": [(Boards(self), None, "")], "code": True,
                 "on_paper": f"Plug the {name} into your computer and open this step in nurb. It has the button for that."}
 
     def _coin(self):

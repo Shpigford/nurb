@@ -3,7 +3,7 @@
 import pytest
 from test_needed import basil, call, conn, thing  # noqa: F401
 
-from nurb import db, going_online, guide, mcp_server, message_offer, project_pages, serve
+from nurb import db, going_online, guide, mcp_server, message_offer, project_files, project_pages, serve
 
 LIST = [thing("Pico W, without pins", known="pico_w_bare"), thing("Temperature sensor", known="air"), thing("Buzzer", known="beeper")]
 
@@ -55,3 +55,16 @@ def test_the_page_says_what_it_sends_and_that_it_takes_a_phone(opened, monkeypat
     assert project_pages._tools(Design, [], [])[-1] == phone
     monkeypatch.setattr(going_online, "OPEN", False)
     assert phone not in project_pages._tools(Design, [], []) and message_offer.sentences(Design.stats["_circuit"]) == []
+
+
+def test_the_step_with_the_code_leads_to_nurb_first_and_says_what_copying_leaves_out():
+    board = {"device": "pico", "runs": "raspberry_pi_pico_w", "code": "freezer", "files": {"freezer.py": "import wiring\n", "wiring.py": "# pico\n"}}
+    step = {"heading": "3", "text": "Put the code on the board.", "code": True}
+    [plain] = project_files.without_nurb([step], [board])
+    assert "CIRCUITPY" in plain["on_paper"] and "notes" not in plain
+    [sends] = project_files.without_nurb([step], [{**board, "messages": True}])
+    [note] = sends["notes"]
+    assert sends["on_paper"] == project_files.WITH_NURB and note["title"] == "Or without nurb." and note["text"].startswith("It does its work, only without messages") and "CIRCUITPY" in note["text"]
+    said = []
+    project_files._code(type("Design", (), {"boards": [{**board, "messages": True}]}), lambda called, end, kind, label, note, data: said.append(note), None)
+    assert all(project_files.MESSAGES in note and note.index(project_files.MESSAGES) < note.index("Copy code.py") for note in said)
