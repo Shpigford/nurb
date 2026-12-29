@@ -18,6 +18,7 @@ PARTS = [
     screw("s12", "M3", 12, count=40, free=36, held=["Bird feeder"], place="A-1-2"),
     screw("s16", "M3", 16, amount="plenty", place="A-1-3"),
     screw("s25", "M2.5", 8, amount="plenty", place="A-1-4"),
+    part("wood", "#8 x 2 in wood screws", count=50, place="A-3-1", hardware={"kind": "screw", "size": "#8", "length": 50.8, "head": "wood"}),
     part("nut", "M3 nuts", count=60, place="A-2-1", hardware={"kind": "nut", "size": "M3", "style": "hex"}),
     part("magnet", "6x3 mm magnets", count=3, place="B-1-1", hardware={"kind": "magnet", "shape": "round", "sizes": [6, 3]}),
     part("pico", "Raspberry Pi Pico H", count=3, place="C-1-1"),

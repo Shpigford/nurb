@@ -1927,13 +1927,25 @@ export interface OnHandRow {
   ticked?: boolean
 }
 
+export interface OnHandSaid {
+  rows: OnHandRow[]
+  /** Why nobody answered. */
+  quiet?: string
+  /** There are parts of theirs on it, which the other app can hold for this design. */
+  keep?: boolean
+  /** It holds them: these, or what the list was before. */
+  kept?: "same" | "changed"
+  /** They were taken off, and that can be taken back. "done" is built without a way back in nurb. */
+  built?: "undo" | "done"
+}
+
 /** What of a list somebody has. `again` is in how many seconds to ask anew. */
-export function fetchOnHand(projectId: string, list: string, rows: object[], tick?: { name: string; on: boolean }): Promise<{ rows: OnHandRow[]; quiet?: string } | { again: number }> {
+export function fetchOnHand(projectId: string, list: string, rows: object[], tick?: { name: string; on: boolean }): Promise<OnHandSaid | { again: number }> {
   return post(`/api/projects/${encodeURIComponent(projectId)}/on_hand`, { list, rows, ...(tick && { tick }) })
 }
 
 /** The same for Settings, or null while nurb has no such thing. `parts` is how many are listed there. */
-export function fetchOnHandList(): Promise<(Omit<OnHand, "offer"> & { dismissed: boolean; parts?: number | null; quiet?: string }) | null> {
+export function fetchOnHandList(): Promise<(Omit<OnHand, "offer"> & { dismissed: boolean; parts?: number | null; /** How much of nurb's own list was never sent there. */ bring?: number; /** Where the list that was sent waits. */ waits?: string; quiet?: string }) | null> {
   return get("/api/on_hand")
 }
 
@@ -2566,6 +2578,8 @@ export interface Circuit {
   devices: { called: string; name: string; piece?: string; runs?: string | null; /** Of its glass, in mm. */ screen?: [number, number]; pins: { pin: string; does: string }[] }[]
   joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string; /** It turns something on, and brings in nothing a sensor reads. */ drives?: boolean }[]
   programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek; /** The project’s own sentence for a state, with {names} of numbers in it. A stranger’s design brings a stranger’s: see `own`. */ says?: Record<string, string>; /** What a number in the program’s line is called, and its unit. */ numbers?: Record<string, string[]>; /** How somebody tries it: what to do, what happens, and the state that says so. */ tries?: string[]; /** The person’s own project, and no program in it came from somebody else. */ own?: boolean; /** What it can say on a phone. */ tells?: { called: string; says: [string, string][] } }[]
+  /** Every sentence it can send to a phone, for the row on the design. */
+  messages?: string[]
 }
 
 /** What the program does in a pretend week, which nurb runs on this computer in the background. */

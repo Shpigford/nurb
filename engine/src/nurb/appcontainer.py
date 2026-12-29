@@ -156,7 +156,8 @@ def share(folder, who, change=False):
     # A folder that was shut by itself takes nothing over from the one above. Older nurbs made such ones.
     for shut in os.scandir(folder):
         if shut.is_dir(follow_symlinks=False) and not shut.is_junction():
-            _name(shut.path, who.sid, 2, may, flags=4 | 0x20000000)
+            with contextlib.suppress(FileNotFoundError):  # a helper that is done takes its copy of the project away
+                _name(shut.path, who.sid, 2, may, flags=4 | 0x20000000)
 
 
 def unshare(folder, who):

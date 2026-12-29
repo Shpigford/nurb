@@ -1,13 +1,23 @@
 import clsx from "clsx"
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { Button } from "@nurb/ui"
-import { fetchOnHand, fetchOnHandOpen, sayNoThanks, type OnHand, type OnHandRow } from "./api"
+import { fetchOnHand, fetchOnHandOpen, sayNoThanks, type OnHand, type OnHandRow, type OnHandSaid } from "./api"
+import { useLive } from "./live"
 import { curly, heading, link, soft } from "./MakeParts"
 import { asText, type ToBuy } from "./shopping"
 
+/** One list: of a project, or of a design in it. */
+export interface ListOf { project: string; list: string }
+
 /** What only the app can do with the other list: sign in there, which a page in a browser can't. */
 export interface OnHandDoor {
-  connect: () => Promise<void>
+  /** Done once the person said yes in their browser, or no. */
+  connect: () => Promise<unknown>
+  /** Holds the parts of a list for its design. */
+  keep: (about: ListOf) => Promise<unknown>
+  /** Puts up the question, in nurb's own modal, which used parts go off the counts. */
+  takeOff: (about: ListOf) => Promise<unknown>
+  undo: (about: ListOf) => Promise<unknown>
 }
 
 /** The list of what somebody owns, for whatever shows what a design takes. Null while nurb's own counts and nothing is offered. */
@@ -24,7 +34,7 @@ function useAnswers(rows: ToBuy[], of: string) {
   const here = useContext(OnHandContext)
   const on = isConnected(here?.list)
   const asked = JSON.stringify(rows.map(({ name, count, item }) => ({ ...(item && { kind: item.kind, size: item.size, length: item.length, head: item.head, style: item.style }), name, count })))
-  const [said, setSaid] = useState<{ rows: OnHandRow[]; quiet?: string } | null>(null)
+  const [said, setSaid] = useState<OnHandSaid | null>(null)
   const latest = useRef(0)
   const ask = (tick?: { name: string; on: boolean }) => {
     if (!here || !on || asked === "[]") return
@@ -47,6 +57,8 @@ function useAnswers(rows: ToBuy[], of: string) {
     ask()
     return () => { latest.current++ }
   }, [here?.projectId, here?.list.state, on, of, asked])
+  // Something was held or taken off, also from another window.
+  useLive((event) => { if (event.kind === "workshop") ask() })
   return { on, name: here?.list.name ?? "", said: on ? said : null, tick: (name: string, on: boolean) => ask({ name, on }) }
 }
 
@@ -113,6 +125,7 @@ export function TheirParts({ rows, of: list, onCopy }: { rows: ToBuy[]; /** Whic
   }
   const action = <button type="button" className={clsx(link, "chrome")} onClick={() => void copy()}><span role="status">{copied ?? "Copy list"}</span></button>
   const quiet = open.length ? `Looking in ${name}…` : said?.quiet
+  const here = useContext(OnHandContext)
   return (
     <div className="border-b border-line-soft last:border-b-0">
       {quiet ? <p role="status" className={clsx(soft, "px-4 py-[13px]")}>{curly(quiet)}</p> : null}
@@ -120,17 +133,99 @@ export function TheirParts({ rows, of: list, onCopy }: { rows: ToBuy[]; /** Whic
       <Things title="Buy" rows={of("buy")} notes={notes} action={action} onTick={tick} />
       <Things title="Check first" rows={of("check")} notes={notes} action={of("buy").length ? undefined : action} onTick={tick} />
       <Things title="You have these" rows={of("have")} notes={notes} onTick={tick} />
+      {said && here?.door ? <Held said={said} name={name} door={here.door} about={{ project: here.projectId, list }} /> : null}
     </div>
   )
+}
+
+const why = (failure: unknown) => (failure as { says?: string })?.says ?? (failure instanceof Error ? failure.message : String(failure))
+/** One press at a time, with what went wrong. A permission that is off leads to where it is turned on. */
+function usePress(door: OnHandDoor) {
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<{ says: string; code?: string } | null>(null)
+  const run = (act: () => Promise<unknown>) => {
+    setBusy(true)
+    setFailed(null)
+    act().catch((failure) => setFailed({ says: why(failure), code: (failure as { code?: string })?.code })).finally(() => setBusy(false))
+  }
+  const says = failed ? (
+    <p role="alert" className={soft}>{failed.says} {failed.code === "not_allowed" ? <button type="button" className={link} onClick={() => run(door.connect)}>Turn it on</button> : null}</p>
+  ) : null
+  return { busy, run, says }
+}
+
+/** What can be done with the parts of a list: have them held for this design, and take them off once it's built. */
+function Held({ said, name, door, about }: { said: OnHandSaid; name: string; door: OnHandDoor; about: ListOf }) {
+  const { busy, run, says } = usePress(door)
+  if (said.quiet || !(said.keep || said.kept || said.built)) return null
+  return (
+    <section aria-label={`Your parts in ${name}`} className="flex flex-col gap-2 border-t border-line-soft px-4 py-[13px]">
+      {said.built ? (
+        <p className={clsx(soft, "flex justify-between gap-3")}>
+          {said.built === "undo" ? `Taken off your ${name} list` : `Marked as built in ${name}`}
+          {said.built === "undo" ? <button type="button" className={clsx(link, "chrome")} disabled={busy} onClick={() => run(() => door.undo(about))}>Undo</button> : null}
+        </p>
+      ) : (
+        <>
+          {said.kept === "same" ? <p className={soft}>Kept for this project in {name}.</p> : <Button disabled={busy} onClick={() => run(() => door.keep(about))}>{said.kept ? "Keep the new list" : "Keep these for this project"}</Button>}
+          {said.kept ? <button type="button" className={clsx(link, "chrome self-start")} disabled={busy} onClick={() => run(() => door.takeOff(about))}>Built it? Take the used parts off</button> : null}
+        </>
+      )}
+      {says}
+    </section>
+  )
+}
+
+/** After the last step: the parts that are in it now aren't in their drawers any more. */
+export function TakeOff({ rows, of: list }: { rows: ToBuy[]; of: string }) {
+  const here = useContext(OnHandContext)
+  const { name, said } = useAnswers(rows, list)
+  const door = here?.door
+  return door && said ? <TakeOffCard said={said} name={name} door={door} about={{ project: here.projectId, list }} /> : null
+}
+
+function TakeOffCard({ said, name, door, about }: { said: OnHandSaid; name: string; door: OnHandDoor; about: ListOf }) {
+  const { busy, run, says } = usePress(door)
+  if (said.quiet || said.built === "done" || !(said.keep || said.kept || said.built)) return null
+  const built = said.built === "undo"
+  return (
+    <section aria-label="Your parts" className="flex shrink-0 flex-col gap-3 rounded-[6px] bg-stage p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-[16px] leading-[22px] font-semibold text-ink">{built ? "Taken off" : "Take the used parts off"}</h2>
+          <p className="text-[14px] leading-5 text-pretty text-ink-soft">{built ? `Your counts in ${name} are right again.` : `So your counts in ${name} stay right. You see each part before anything changes.`}</p>
+        </div>
+        <Button variant={built ? undefined : "ink"} size="md" disabled={busy} onClick={() => run(() => (built ? door.undo(about) : door.takeOff(about)))}>{built ? "Undo" : "Take them off"}</Button>
+      </div>
+      {says}
+    </section>
+  )
+}
+
+/** Signing in happens in the browser and can take a while, so a second press starts it again. */
+export function useConnecting(connect: () => Promise<unknown>) {
+  const [waits, setWaits] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  const last = useRef(0)
+  const start = () => {
+    const mine = ++last.current
+    setWaits(true)
+    setFailed(null)
+    connect().catch((failure) => { if (mine === last.current) setFailed(why(failure)) }).finally(() => { if (mine === last.current) setWaits(false) })
+  }
+  return {
+    start,
+    label: (usual: string) => (waits ? "Open it again" : usual),
+    says: waits ? <p role="status" className={soft}>Go on in your browser. nurb waits for you there.</p> : failed ? <p role="alert" className="text-[13px] leading-[18px] text-fail">{failed}</p> : null,
+  }
 }
 
 /** The words under every offer. */
 export const about = (name: string) => `${name} is another app by the maker of nurb. Take photos of your drawers, and it knows what you have and where. Free while it’s being tested.`
 
 /** Offers the other app once, where it would help right now. "No thanks" ends it in every place but Settings. */
-export function Offer({ title, children, onConnect }: { title: string; children: ReactNode; onConnect: () => Promise<void> }) {
-  const [failed, setFailed] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+export function Offer({ title, children, onConnect }: { title: string; children: ReactNode; onConnect: () => Promise<unknown> }) {
+  const { start, label, says } = useConnecting(onConnect)
   // Asked only here, where the offer is about to be seen.
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -138,11 +233,6 @@ export function Offer({ title, children, onConnect }: { title: string; children:
     fetchOnHandOpen().then((said) => live && setOpen(said.open), () => {})
     return () => { live = false }
   }, [])
-  const run = (act: () => Promise<unknown>) => {
-    setBusy(true)
-    setFailed(null)
-    act().catch((why) => setFailed(why instanceof Error ? why.message : String(why))).finally(() => setBusy(false))
-  }
   if (!open) return null
   return (
     <section aria-label={title} className="flex flex-col gap-2.5 rounded-[6px] bg-stage p-3.5">
@@ -151,10 +241,10 @@ export function Offer({ title, children, onConnect }: { title: string; children:
         <p className={clsx(soft, "text-pretty")}>{children}</p>
       </div>
       <div className="flex gap-2">
-        <Button variant="ink" disabled={busy} onClick={() => run(onConnect)}>Connect</Button>
-        <Button disabled={busy} onClick={() => run(sayNoThanks)}>No thanks</Button>
+        <Button variant="ink" onClick={start}>{label("Connect")}</Button>
+        <Button onClick={() => void sayNoThanks().catch(() => {})}>No thanks</Button>
       </div>
-      {failed ? <p role="alert" className="text-[13px] leading-[18px] text-fail">{failed}</p> : null}
+      {says}
     </section>
   )
 }

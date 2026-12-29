@@ -25,7 +25,10 @@ interface Field {
   /** Names the board hears. One that is missing says nothing. */
   heard?: { names: string[]; says: string };
   wrong?: string | boolean | null;
-  kind?: "email" | "code" | "name" | "choice" | "area" | "photo";
+  kind?: "email" | "code" | "name" | "choice" | "area" | "photo" | "take" | "left";
+  /** Of a part that is taken off: how many there are, and how many stay. */
+  from?: number;
+  to?: number;
   /** Stands in front of what is typed. */
   prefix?: string;
   note?: string;
@@ -147,6 +150,18 @@ function choice(field: Field, typed: () => void) {
   return all;
 }
 
+/** A part that was used, ticked, with its count before and after. */
+function take(field: Field) {
+  const box = el("input", { type: "checkbox", name: field.name, value: "on", checked: field.value === "on" });
+  return el("label", { className: "row" }, box, el("span", {}, el("b", {}, field.label), el("i", {}, field.note ?? "")), el("span", { className: "counts" }, el("s", {}, `${field.from}`), " → ", el("b", {}, `${field.to}`)));
+}
+
+/** A part nobody counted: what is left of it, when the person says so. */
+function left(field: Field) {
+  const pick = el("select", { name: field.name }, ...(field.choices ?? []).map(([value, label]) => el("option", { value, selected: value === field.value }, label)));
+  return el("label", { className: "row" }, el("span", {}, el("b", {}, field.label), el("i", {}, field.note ?? "")), pick);
+}
+
 const LONG = 2000;
 /** A photo as a small JPEG. Drawing it anew also leaves behind what a camera writes into one, and the engine does both once more. */
 async function small(photo: File): Promise<string> {
@@ -261,6 +276,8 @@ function asked(field: Field, typed: () => void) {
   if (field.kind === "choice") return choice(field, typed);
   if (field.kind === "area") return area(field);
   if (field.kind === "photo") return photo(field);
+  if (field.kind === "take") return take(field);
+  if (field.kind === "left") return left(field);
   const input = el("input", { type: field.secret ? "password" : field.kind === "email" ? "email" : "text", name: field.name, value: field.value ?? "", autocomplete: "off", spellcheck: false });
   if (field.most) input.maxLength = field.most;
   input.setAttribute("autocapitalize", "off");
@@ -420,7 +437,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") return leave();
   if (event.key !== "Tab") return;
   // Tab goes round in here, as in every other modal.
-  const stops = [...form.querySelectorAll<HTMLElement>("input, button, [tabindex]")].filter((one) => !(one as HTMLInputElement).disabled && one.offsetParent);
+  const stops = [...form.querySelectorAll<HTMLElement>("input, select, button, [tabindex]")].filter((one) => !(one as HTMLInputElement).disabled && one.offsetParent);
   const at = stops.indexOf(document.activeElement as HTMLElement);
   const last = event.shiftKey ? 0 : stops.length - 1;
   if (stops.length && (at < 0 || at === last)) (event.preventDefault(), stops[event.shiftKey ? stops.length - 1 : 0].focus());

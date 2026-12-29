@@ -162,6 +162,19 @@ class Shell:
     def on_hand_disconnect(self):
         parts("off")
 
+    def on_hand_keep(self, about):
+        serve.PRIVATE_NOW["on_hand_did"]({**about, "did": "kept", "more": serve.PRIVATE_NOW["on_hand_parts"](about)["parts"]})
+
+    def on_hand_take_off(self, about):
+        """The app asks in its modal first. Here the yes is taken for granted, to see what comes after it."""
+        serve.PRIVATE_NOW["on_hand_did"]({**about, "did": "built", "more": "a-change"})
+
+    def on_hand_undo(self, about):
+        serve.PRIVATE_NOW["on_hand_did"]({**about, "did": "undone", "more": None})
+
+    def on_hand_bring(self):
+        serve.PRIVATE_NOW["on_hand_sent"]({"url": "https://partstash.com/from-nurb"})
+
     def serve_info(self, asked=False):
         return {"url": self.page, "port": self.port, "pid": os.getpid(), "token": ""}
 
@@ -174,7 +187,7 @@ class Shell:
     def invoke(self, command, args):
         if command in self.QUIET:
             return self.QUIET[command]
-        if command not in ("people_now", "people_state", "people_say", "people_sign_out", "on_hand_connect", "on_hand_disconnect", "serve_info", "about_info", "platform_info"):
+        if command not in ("people_now", "people_state", "people_say", "people_sign_out", "on_hand_connect", "on_hand_disconnect", "on_hand_keep", "on_hand_take_off", "on_hand_undo", "on_hand_bring", "serve_info", "about_info", "platform_info"):
             print(f"the page asked its shell for {command}, which npm run look doesn't have", file=sys.stderr, flush=True)
             raise private_line.No(f"npm run look has no {command}: that is the shell's own.")
         return getattr(self, command)(**args)

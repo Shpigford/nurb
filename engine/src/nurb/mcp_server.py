@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, inside, labels, learned, library_story, machines, moving, needed, objects, on_hand, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, inside, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -100,7 +100,8 @@ BY_NAME = {tool.name: tool for tool in TOOLS}
 
 def offered():
     """The tools an agent is told of. The one for somebody's parts is there only while their list is connected."""
-    return [*TOOLS, on_hand.TOOL] if on_hand.connected() else TOOLS
+    tools = message_offer.with_argument(TOOLS) if going_online.OPEN else TOOLS
+    return [*tools, on_hand.TOOL] if on_hand.connected() else tools
 
 
 
@@ -1560,7 +1561,7 @@ def parts_on_hand(conn, args, base_url):
             found = on_hand.look_for(project["id"], wanted)
     except on_hand.Nobody:
         raise Refused(on_hand.SILENT) from None
-    return _ok({"results": on_hand.told_agent(conn, project["id"], wanted, found), "about_these": on_hand.RULES})
+    return _ok({"results": on_hand.told_agent(conn, project["id"], wanted, found), "next": on_hand.PLAN})
 
 
 def _hardware(conn):
@@ -2132,13 +2133,16 @@ def show_things_needed(conn, args, base_url):
         things, wrong = needed.checked(args["things"], said, photos, saved)
     except needed.Refused as refused:
         raise Refused(str(refused)) from None
+    offers = bool(args.get(message_offer.OFFERS))
+    if offers and not message_offer.has_wifi(things):
+        raise Refused(message_offer.NO_WIFI)
     if on_hand.connected():
         for thing, kept in zip(args["things"], things):  # what nurb adds itself comes after these
             if kept["where"] == needed.HAVE and thing.get("known_from"):
                 on_hand.pick(conn, project["id"], kept["name"], thing["known_from"].strip())
     # Whatever outline was up gives way to it, and the next sketch or build takes its place.
     sketch.drop(row["id"])
-    _record(conn, project["id"], needed.TOOL, args.get("note"), "showed what it takes", {"things": things, "for_part": row["id"]})
+    _record(conn, project["id"], needed.TOOL, args.get("note"), "showed what it takes", {"things": things, "for_part": row["id"], **({message_offer.OFFERS: True} if offers else {})})
     db.changed("sketch", row["id"], project["id"])
     return _ok({
         "shown": [{"title": group["title"], "things": [one["name"] for _, one in group["things"]]} for group in needed.groups(things)],
@@ -2146,6 +2150,7 @@ def show_things_needed(conn, args, base_url):
         **({"faces_to_fix": wrong} if wrong else {}),
         "next": "It is on the person's screen, so don't list it in the chat. Say the total of under_it in your answer too, the same number and never one of your own, with what isn't counted, that they should wait with the screws when it says so, and that a computer is needed once. Now answer: what it will be, in two or three sentences, and at most one question. "
                 "With a question, end your turn. Without one, go on with sketch_part.",
+        **({"offer_messages": message_offer.SAY} if offers else {}),
     })
 
 
