@@ -10,7 +10,7 @@ Built on build123d (OCCT), so parts are real B-rep solids.
 - Stop and ask only when you are blocked, or before something outside this worktree: `desktop/scripts/release.sh` outside a `/release` run (it publishes a GitHub release), a merge, a force-push, or deleting data.
 - Run the full suite once. After it is green, verify later patches with focused tests. One adversarial review pass per task.
 - Watch processes, not agents. A subagent with no command running is stuck, so stop it.
-- Linux and Windows changes are testable: `ssh linux-dev` (Ubuntu, logged-in GNOME session) and `ssh win-dev` (Windows 11) are real machines with the toolchain installed. Build and run a platform-specific change there before calling it done, and never report it as unverifiable from the Mac. Work in a worktree of your own on the box, not in its `~/code/nurb` checkout.
+- Linux and Windows changes are testable, on GitHub's machines: see "Other systems and the study". Try a platform-specific change there before calling it done, and never report it as unverifiable from the Mac. Never build or run tests on `linux-dev` or `win-dev`.
 - When a run has more than a few steps, keep the checklist in `.context/TASKS.md` and tick items as they land. It survives the context summary; your memory of the plan does not.
 
 ## Work in progress: the iOS app
@@ -102,9 +102,11 @@ A project is rows in the local SQLite database, owned by the one serve process. 
 
 A release is a version bump merged to main: `python3 scripts/release_version.py X.Y.Z` writes it in all seven files (a test enforces that they agree), and `--probe X.Y.Z` says what of a release is live. `desktop/scripts/release.sh` builds the signed desktop app, uploads it to the `vX.Y.Z` GitHub release, and refreshes the updater feed the installed apps poll. The `/release` skill runs the whole ceremony end to end, changelog included.
 
-### Other machines and the study
+### Other systems and the study
 
-Linux and Windows have test machines: `ssh linux-dev` (Ubuntu with a logged-in GNOME session; `~/run-nurb.sh <cmd>` starts a GUI program in it from SSH, `~/shot.py <out.png>` screenshots it while an RDP client is connected, a non-interactive shell needs `. ~/.nvm/nvm.sh` and `~/.cargo/bin` on PATH, and a Tauri build needs `TMPDIR` in the home folder because the `/tmp` tmpfs fills up) and `ssh win-dev`. A Linux or Windows change is verified there, not reasoned about from the Mac. Build from a copy of the worktree in its own folder, never the box's own checkout, which other sessions use.
+A Linux or Windows change is tried on GitHub's machines, not reasoned about from the Mac. For the tests, set the label: `gh pr edit <number> --add-label full-round`. For anything else, like repeating one test or starting the real app and taking pictures of it, push a throwaway branch with a small workflow of its own (`on: {push: {branches: [<your branch>]}}`, `runs-on: windows-2022` or `ubuntu-22.04`), read it with `gh run view <id> --log`, fetch its pictures with `gh run download <id>`, and delete the branch afterwards. Pull request #1350 has one to copy that builds the app, clicks through it and takes pictures on Windows and a Mac: `git fetch origin refs/pull/1350/head`, then `git show FETCH_HEAD:.github/workflows/rehearsal.yml` and `.github/rehearsal/way.py` beside it.
+
+`ssh linux-dev` (Ubuntu with a GNOME session) and `ssh win-dev` (Windows 11) are the owner's own, with sessions of theirs on them. They are only for a short look that GitHub's machines can't give, never for a build or a round of tests, and only after you asked and got a yes.
 
 Models are compared in the blind design vote in `study/` ([study.nurb.app](https://study.nurb.app)), and `study/README.md` is the guide to it. A new version of a model gets its own key and replaces the version it supersedes on the ballot, whose designs are retired rather than deleted. The older leaderboard repo, Shpigford/nurb-benchmarks, is no longer updated.
 
