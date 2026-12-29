@@ -102,9 +102,13 @@ class Bench(context: Context, private val request: (String, JSONObject) -> Compl
         job.place = place; keep(); tidy()
     }
 
+    /** Parts whose steps were opened with nobody in the middle of them, so they begin at the front, also when they were done before. */
+    private val anew = mutableSetOf<String>()
+
     /** Opens the steps of a part, where somebody is. */
     fun open(part: Part) {
         trouble = null; shown = part.id
+        if ((job(part.id)?.place ?: part.place)?.begun != true) anew.add(part.id)
         if (job(part.id) == null) jobs = jobs + Job(part.id, place = part.place)
         read(part); changed()
     }
@@ -154,6 +158,7 @@ class Bench(context: Context, private val request: (String, JSONObject) -> Compl
             if (job.steps?.set != steps.set) job.whole = false
             job.steps = steps; job.shape = part.glb
             StepPlace.read(said.optJSONObject("place"))?.let { heard(part.id, it) }
+            if (anew.remove(part.id) && job.place?.begun != true) go(part.id, 0)
             keep()
             // The ones somebody needs next come first.
             val soon = steps.steps.drop(job.index).take(3).flatMap { it.shots }.flatMap { listOf(it.light, it.dark) }
