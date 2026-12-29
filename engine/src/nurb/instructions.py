@@ -1186,7 +1186,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         placed = [(_scene(standing + behind), eye, "Where it goes")] if on else []
         over = bool(on) and hung[0]["way"][2] > 0.7
         # What is built from boards is heavy before anything stands in it, and drywall alone doesn't hold that.
-        studs = _studs(hung, far) if not over and hung[0].get("into") != "wall" and any(leaf.get("how") == "sheet" for leaf in leaves.values()) else ""
+        studs = _studs(hung, far) if not over and (not on or re.search(r"\b(wall|stud)", onto[on[0]]["label"], re.I)) and hung[0].get("into") != "wall" and any(leaf.get("how") == "sheet" for leaf in leaves.values()) else ""
         many = len(_loose(blocks))  # each is held and marked by itself
         what, them = (f"each {_mid(next(b for b in blocks.values() if not b['thing']))}", "them") if many else (f"the {title}", "it")
         hold = f"Hold {what} {where}" + ("" if over else ", level and as high as you want it,")

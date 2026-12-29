@@ -721,7 +721,9 @@ def test_a_screw_into_the_wall_is_something_to_buy(wall, called, tmp_path_factor
     steps = instructions.assembly_plan(found["glb_bytes"], "Shelf", str, ())
     assert {"name": called, "count": 2, "how": "bought"} in steps[0]["needs"]["things"]
     # It goes in last, when the shelf is held up to the wall.
-    assert steps[-2]["uses"] == [called] and "in its place" in steps[-2]["text"]
+    assert steps[-2]["uses"] == [called] and "Hold the Shelf " in steps[-2]["text"] and "fasten it there" in steps[-2]["text"]
+    assert ("in the wall first" in steps[-2]["text"]) != ("Fence post" in wall), "a post has no studs in it"
+    assert "hardware_shown" not in rules(found), "drawn with the wall, it is on the list and has its step"
 
 
 def test_a_screw_that_holds_nothing_is_still_found_and_none_is_made_up(tmp_path_factory):
