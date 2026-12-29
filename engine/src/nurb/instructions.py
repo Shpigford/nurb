@@ -1337,7 +1337,24 @@ def _how_high(screws, standing):
     """Where the screws go that a thing is hung on, for somebody who knows how high its top should be and has only the wall in front of them."""
     up = _upright(screws)
     over = max(float((mesh.vertices @ up).max()) for _, mesh in standing) - max(float(item["mouth"] @ up) for item in screws)
+    if not _level(screws):
+        return f"The highest head sits {_far(over)} below the top edge. "
     return f"The {'heads sit' if len(screws) > 1 else 'head sits'} {_far(over)} below its top edge. "
+
+
+def _level(screws):
+    return float(np.ptp([item["mouth"] @ _upright(screws) for item in screws])) < 1
+
+
+def _spots(screws):
+    """Where to mark screws that sit at different heights, like those of planters in a honeycomb, each from the lowest one."""
+    up = _upright(screws)
+    right = np.cross(up, screws[0]["way"])  # a keyhole's way is out of the wall, towards whoever stands there
+    at = sorted((round(float(item["mouth"] @ right), 1), round(float(item["mouth"] @ up), 1)) for item in screws)
+    first = min(at, key=lambda one: (one[1], one[0]))
+    way = lambda mm, more, less: f"{_far(abs(mm))} {more if mm > 0 else less}" if abs(mm) >= 1 else ""  # noqa: E731
+    rest = [" and ".join(filter(None, (way(x - first[0], "to the right", "to the left"), way(y - first[1], "up", "down")))) for x, y in at if (x, y) != first]
+    return f"Mark the {len(at)} spots as in the picture. Begin with the lowest one. Seen from the front, the others are, from left to right: {'; '.join(rest)}. "
 
 
 def _studs(screws, far):
@@ -1386,7 +1403,8 @@ def _holes_for(screws, hold="Hold it against the wall", over=False, pieces=0):
     marks = f"{hold} and mark {'its' if pieces else 'the'} {f'{many // (pieces or 1)} holes' if many > (pieces or 1) else 'hole'}. "
     if first["seat"] == "keyhole":
         apart = f"{_far(np.linalg.norm(screws[1]['mouth'] - first['mouth']))} apart and " if many == 2 else ""
-        marks = f"Mark the {many} spots, {apart}level with each other. " if many > 1 else "Mark the spot. "
+        marks = f"Mark the {many} spots, {apart}level with each other. " if _level(screws) else _spots(screws)
+        marks = marks if many > 1 else "Mark the spot. "
     if first["into"] is None:  # the design doesn't say, so neither does nurb
         shorter = ", and take shorter screws if these would come through" if over else ""
         return f"{marks}In wood, drill {'each one' if many > 1 else 'it'} with a {PILOTS[int(first['name'][1:].split(' ')[0])]} bit{shorter}. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in.{'' if over else ' Behind drywall, only a stud holds something heavy.'} "
