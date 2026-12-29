@@ -1281,7 +1281,8 @@ def _apart_by(blocks, on):
     if not on or len(ones) != 2 or len({b["label"] for b in blocks.values()}) > 1 or _gap_between(*(b["meshes"] for b in blocks.values())) < TOUCH:
         return ""
     off = float(np.linalg.norm(np.mean(ones[1], axis=0) - np.mean(ones[0], axis=0)))
-    return f" Their middles are {off:.0f} mm ({off / 25.4:.1f} in) apart."
+    said = _several(next(iter(blocks.values())), 2)
+    return f" {said[0].upper()}{said[1:]} go {off:.0f} mm ({off / 25.4:.1f} in) apart, from middle to middle."
 
 
 def _try_it(title, leaves):

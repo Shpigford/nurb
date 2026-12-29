@@ -488,7 +488,7 @@ def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):
 
 
 def test_what_hangs_under_something_says_so_and_how_far_apart_it_goes(told):
-    assert steps(told("under"))[-1] == "Hold the under under the desk top and fasten it there with 4 wood screws. Their middles are 160 mm (6.3 in) apart."
+    assert steps(told("under"))[-1] == "Hold the under under the desk top and fasten it there with 4 wood screws. The two Brackets go 160 mm (6.3 in) apart, from middle to middle."
     assert steps(told("ceiling"))[-1] == "Hold the ceiling under the cabinet bottom and fasten it there with 1 wall screw."
 
 
