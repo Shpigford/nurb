@@ -153,6 +153,10 @@ def _in_reach(leaves, own=()):
         # A nut comes off the end of its bolt, whatever else is around it.
         bolt = next((out[p] for p in held[place] if p in out and out[p]["fastens"]), None)
         way, mouth = _way_in(leaf, [m for p in held[place] for m in leaves[p]["meshes"]], bolt and bolt["way"], fastens)
+        if fastens and bolt is None and len(on) > 1:
+            # A seat that lies over a screw's head touches it and isn't held by it: the screw is in before the seat covers it.
+            over = lambda p: min(float((m.vertices @ -way).min()) for _, m in leaves[p]["meshes"]) > mouth @ -way - 0.3  # noqa: E731, B023
+            on = [p for p in on if not over(p)] or on
         # The piece its head is in, which it comes out of and which comes off the same way.
         just = mouth + way * 2
         head = min(on, key=lambda p: min(np.linalg.norm(np.maximum(0, np.maximum(m.bounds[0] - just, just - m.bounds[1]))) for _, m in leaves[p]["meshes"]))
@@ -845,6 +849,9 @@ def _many(items, wired=False):
 UNITS = re.compile(r"in\.?|inch|mm|cm|m|ft|v|volts?|w|watts?|ma|a|amps?|m?ah|ohms?|kg|g|lbs?|oz|rpm|ml|l|tooth|teeth|pins?|ways?|ports?|channels?", re.I)
 
 
+PARTS_OF_ONE = "¼½¾⅛⅜⅝⅞⅓⅔"  # "2½ in" is one number
+
+
 def _noun(name):
     """"wood screw" for "#8 × 2 in wood screw", "fan" for "12 V fan" and "battery box" for "3 x AAA battery box":
     the box beside the words has the whole name. A number that stays without its unit would read as a count."""
@@ -858,10 +865,10 @@ def _noun(name):
             words = rest[1:]
     out, after = [], False
     for n, word in enumerate(words):
-        number = bool(re.search(r"\d", word))
+        number = bool(re.search(rf"[\d{PARTS_OF_ONE}]", word))
         if not number and word.lower() not in ("x", "by", "-") and not (after and UNITS.fullmatch(word) and n + 1 < len(words)):
             out.append(word)
-        after = bool(re.fullmatch(r"#?\d[\d./-]*", word))
+        after = bool(re.fullmatch(rf"#?[\d{PARTS_OF_ONE}][\d{PARTS_OF_ONE}./-]*", word))
     return " ".join(out) or plain(name)
 
 
@@ -869,7 +876,7 @@ ODD = {"foot": "feet", "shelf": "shelves", "half": "halves", "leaf": "leaves", "
 
 
 def _plural(noun):
-    if part := re.search(r" (with|of) ", noun):  # "casters with brake"
+    if part := re.search(r" (with|of) | \(", noun):  # "casters with brake"
         return _plural(noun[: part.start()]) + noun[part.start() :]
     if noun.endswith("s"):
         return noun
@@ -1336,8 +1343,9 @@ def _grouped(leaves, cut=None, beam=None, blade=None, bit=None):
         each = _listed([f"{len(same)} × {label}" for label, same in rows.items()]) + "."
         if how == "sheet":
             kinds = [_sheets_of(cut, stock) for stock in cut["stocks"]] if cut else list(dict.fromkeys(same[0]["material"] if cut is False else _stock(same[0]) for same in rows.values()))
-            title = f"Cut {n} panel{'s' * (n > 1)}"
-            words = f"From {_listed(kinds)}." + (" Write each letter on its panel as you cut it." if cut else " There is no cut list for it yet. Make says why." if cut is False else "")
+            boards = bool(cut) and any(stock.get("thing") == "board" for stock in cut["stocks"])
+            title = f"Cut {n} {'piece' if boards else 'panel'}{'s' * (n > 1)}"
+            words = f"From {_listed(kinds)}." + (f" Write each letter on its {'piece' if boards else 'panel'} as you cut it." if cut else " There is no cut list for it yet. Make says why." if cut is False else "")
         elif how == "cnc":
             kinds = [_lasered(bit, stock) for stock in bit["stocks"]] if bit else list(dict.fromkeys(same[0]["material"] if bit is False else _stock(same[0]) for same in rows.values()))
             title = f"Cut {n} piece{'s' * (n > 1)} on your CNC router"
@@ -1367,7 +1375,7 @@ def _sheets_of(cut, stock):
     """"one 4 × 8 ft sheet of 3/4 in plywood"."""
     many = sum(sheet["material"] == stock["material"] and abs(sheet["thick"] - stock["thick"]) < 0.1 for sheet in cut["sheets"])
     material = _inside_a_sentence(stock["material"])
-    return f"{ {1: 'one', 2: 'two', 3: 'three', 4: 'four'}.get(many, many)} {stock['sheet_said']} sheet{'s' * (many > 1)} of {material}"
+    return f"{ {1: 'one', 2: 'two', 3: 'three', 4: 'four'}.get(many, many)} {stock['sheet_said']} {stock.get('thing', 'sheet')}{'s' * (many > 1)} of {material}"
 
 
 def _lasered(beam, stock):
