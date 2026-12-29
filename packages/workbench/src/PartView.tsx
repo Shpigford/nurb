@@ -103,6 +103,7 @@ import { RevisionCompare } from "./RevisionCompare"
 import { HistoryMenu, RevisionBanner, restoreSaid, useRevisionHistory } from "./History"
 import { ShareMenu } from "./Share"
 import { useLive } from "./live"
+import { comesOver, useComingOver } from "./place"
 import type { Mark } from "./mine"
 import { progressLine, useProgress } from "./progress"
 import { ShowPointer, foundThere, useFollowing, useShownFrame } from "./following"
@@ -616,6 +617,10 @@ export default function PartView({
     setToBoard(false)
     setOpen("assemble")
   }
+  // Somebody at the bench comes over with the boards, so the step they come for is there already.
+  const cameOver = () => part && !libraryOpen && comesOver(part.id) && openAssemble()
+  useComingOver(cameOver)
+  useEffect(() => void cameOver(), [part?.id, libraryOpen])
   const stopShowing = useRef(() => {})
   const canCopy = (p: Part) => !p.archived && !unprinted(p) && !isFitTest(p.name) && !!p.build?.glb_url
 
