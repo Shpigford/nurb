@@ -15,6 +15,7 @@ One folder each, with `list.json` as it is sent, byte for byte, and the files un
 | `box` | cut on a laser |
 | `plate` | ordered as a DXF, with a page at true size |
 | `gadget` | a wired one with its programs |
+| `large` | the hook with its meshes beside the design, one of them under two names |
 
 `bench`, `hook` and `gadget` have a plan with its pictures, and `gadget` has dark ones, chapters and a note in a step. The others have none, which is fine too.
 
@@ -31,7 +32,7 @@ One case a line. `code` is the reason, or `null` when it has to be taken, with w
 | `drop` | takes fields out of the list |
 | `without` | takes this file and its entry out |
 | `repeat` | adds copies of the fifth entry under new paths, until there are this many |
-| `put` | other bytes for a file: `text`, `base64`, or a zip whose one entry `3D/3dmodel.model` has this many spaces. Its `bytes` and `sha256` in the list follow |
+| `put` | other bytes for a file: `text`, `base64`, or a zip whose one entry `3D/3dmodel.model` has this many spaces (`unpacks_to`). For a path that ends in `.gz` it is that many spaces packed as a mesh. Its `bytes` and `sha256` in the list follow |
 | `design` | sets fields inside `design.json`, whose `bytes` and `sha256` follow too |
 | `plan` | the same inside `plan.json` |
 

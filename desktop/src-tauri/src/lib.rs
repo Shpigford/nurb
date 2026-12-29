@@ -729,6 +729,7 @@ pub fn run() {
             private_window::private_shows,
             private_window::private_high,
             private_window::private_press,
+            private_window::private_far,
             private_window::private_check,
             private_window::private_link,
             private_window::private_leave,

@@ -121,7 +121,7 @@ def _file(path, content):
     if ending not in published.INSIDE:
         return "It brings a file nurb doesn't know."
     # A mesh as text can name another file, for its colors.
-    if ending in ("obj", "ply") and re.search(rb"mtllib|map_|TextureFile", base64.b64decode(content), re.IGNORECASE):
+    if ending in ("obj", "ply") and re.search(rb"mtllib|map_|TextureFile", content if isinstance(content, bytes) else base64.b64decode(content), re.IGNORECASE):
         return "It brings a mesh that takes its colors from another file."
     return None
 

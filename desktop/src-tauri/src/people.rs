@@ -6,6 +6,7 @@
 //! (`private_window.rs`), and `press` says which of its screens comes next.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -24,8 +25,12 @@ use crate::private_window::By;
 const OPEN: bool = true;
 const HOST: &str = "https://nurb.app";
 const PATIENCE: Duration = Duration::from_secs(20);
-/// For one file, which can have 40 MB.
-const SENDING: Duration = Duration::from_secs(600);
+/// For one file, which can have 90 MB, and for a copy of a project with all of its meshes.
+const SENDING: Duration = Duration::from_secs(60 * 60);
+/// A file that moves no further for this long has lost its connection, as after a sleep. The engine sends it again.
+const STUCK: Duration = Duration::from_secs(45);
+/// Once all of it is there, the site still looks into it.
+const LOOKING: Duration = Duration::from_secs(180);
 /// Characters of a sentence or a list from the site that are shown.
 const LONGEST: usize = 400;
 /// Bytes of an answer that are read.
@@ -96,6 +101,16 @@ pub struct People {
     kept: Mutex<Option<Option<Kept>>>,
     /// Told when the modal closes.
     pub closed: Notify,
+    /// How far a project's files are, for the modal.
+    far: Arc<Mutex<Far>>,
+}
+
+/// Bytes of a project that are at the site, of all it has. `round` is one time of sending what is still missing.
+#[derive(Default)]
+struct Far {
+    round: Value,
+    sent: u64,
+    all: u64,
 }
 
 /// Where somebody is on the way to a profile.
@@ -147,7 +162,7 @@ impl People {
             .user_agent("nurb")
             .build()
             .map_err(|error| error.to_string())?;
-        Ok(Self { host, http, vault, marker, version: version.into(), offers: Mutex::default(), kept: Mutex::default(), closed: Notify::new() })
+        Ok(Self { host, http, vault, marker, version: version.into(), offers: Mutex::default(), kept: Mutex::default(), closed: Notify::new(), far: Arc::default() })
     }
 
     /// The site as people read it. The pretend one on this computer stands for the real one.
@@ -236,14 +251,13 @@ impl People {
         if let Some(key) = asks["key"].as_str() {
             request = request.header("Idempotency-Key", key);
         }
-        if let Some(file) = asks["file"].as_str() {
-            request = request.timeout(SENDING).body(std::fs::read(file).ok()?);
-        } else if !asks["json"].is_null() {
-            request = request.json(&asks["json"]);
-        }
-        let said = tokio::select! {
-            said = answered(request) => said?,
-            () = self.closed.notified(), if asks["file"].is_string() => return None,
+        let said = if let Some(file) = asks["file"].as_str() {
+            self.send_file(request, std::fs::read(file).ok()?, &asks["far"]).await?
+        } else {
+            if !asks["json"].is_null() {
+                request = request.json(&asks["json"]);
+            }
+            answered(request).await?
         };
         if said.1["code"] == "signed_out" {
             let _ = self.forget(&kept.session);
@@ -252,6 +266,58 @@ impl People {
             return Some((200, seen_of(&said.1)));
         }
         Some(said)
+    }
+
+    /// Sends it piece by piece, so that the modal can say how far it is and a lost connection shows.
+    async fn send_file(&self, request: reqwest::RequestBuilder, data: Vec<u8>, about: &Value) -> Option<(u16, Value)> {
+        let (long, moved) = (data.len() as u64, Arc::new(AtomicU64::new(0)));
+        let counted = about["round"].is_string();
+        if counted {
+            let mut far = self.far.lock().unwrap();
+            if far.round != about["round"] {
+                *far = Far { round: about["round"].clone(), sent: about["before"].as_u64().unwrap_or(0), all: about["all"].as_u64().unwrap_or(0) };
+            }
+        }
+        let (counts, far) = (moved.clone(), self.far.clone());
+        let mut at = 0;
+        let pieces = futures_lite::stream::iter(std::iter::from_fn(move || {
+            let piece = data[at..data.len().min(at + 64 * 1024)].to_vec();
+            at += piece.len();
+            counts.fetch_add(piece.len() as u64, Ordering::Relaxed);
+            if counted {
+                far.lock().unwrap().sent += piece.len() as u64;
+            }
+            (!piece.is_empty()).then_some(Ok::<_, std::io::Error>(piece))
+        }));
+        let request = request.timeout(SENDING).header(reqwest::header::CONTENT_LENGTH, long).body(reqwest::Body::wrap_stream(pieces));
+        let stuck = async {
+            let (mut last, mut since) = (0, tokio::time::Instant::now());
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let now = moved.load(Ordering::Relaxed);
+                if now != last {
+                    (last, since) = (now, tokio::time::Instant::now());
+                } else if since.elapsed() > if now < long { STUCK } else { LOOKING } {
+                    return;
+                }
+            }
+        };
+        let said = tokio::select! {
+            said = answered(request) => said,
+            () = self.closed.notified() => None,
+            () = stuck => None,
+        };
+        if said.is_none() && counted {
+            let mut far = self.far.lock().unwrap();
+            far.sent = far.sent.saturating_sub(moved.load(Ordering::Relaxed));
+        }
+        said
+    }
+
+    /// For the modal: how much of a project is there, of how much.
+    pub fn far(&self) -> Value {
+        let far = self.far.lock().unwrap();
+        json!({ "sent": far.sent, "all": far.all })
     }
 
     /// Asks who they are now. A session that ended is forgotten. True when something changed.
@@ -784,7 +850,7 @@ fn tell_apart(said: Result<Value, String>) -> Result<Value, Value> {
 pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, about: Value) -> Result<Value, Value> {
     let people = door.open().map_err(|why| json!({ "code": "closed", "says": why }))?;
     // Other people's projects are for everybody. The engine asks for them without a session.
-    let for_all = matches!(kind.as_str(), "find" | "found" | "take" | "where" | "maker");
+    let for_all = matches!(kind.as_str(), "find" | "found" | "take" | "coming" | "where" | "maker");
     if !for_all && people.kept().map_err(|why| json!({ "code": "other", "says": why }))?.is_none() {
         return Err(json!({ "code": "signed_out", "says": "You’re signed out." }));
     }
@@ -792,7 +858,7 @@ pub async fn people_now(app: AppHandle, door: State<'_, Door>, kind: String, abo
         let mut about = about;
         about["host"] = json!(people.host);
         let line = line(&app, &people).map_err(|why| json!({ "code": "engine", "says": why }))?;
-        tell_apart(line.answer(json!({ "what": "now", "kind": kind, "about": about }), PATIENCE * 6)).map(|said| said["said"].clone())
+        tell_apart(line.answer(json!({ "what": "now", "kind": kind, "about": about }), if kind == "take" { SENDING } else { PATIENCE * 6 })).map(|said| said["said"].clone())
     })
     .await
     .map_err(|_| json!({ "code": "other", "says": "That didn’t work. Try again." }))?

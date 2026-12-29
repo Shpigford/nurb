@@ -1,6 +1,6 @@
 """Write docs/people/fixtures/ anew: the test projects that the app's tests and the site's tests both read.
 
-    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate gadget]
+    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate gadget large]
 
 Every design is made up here or one of engine/examples. Everything happens in a scratch library: no person's
 settings, tools or parts are read. The refused ones and the races are written by hand and stay as they are.
@@ -343,7 +343,30 @@ def gadget():
     ], plan=True)
 
 
-PROJECTS = {"bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "gadget": gadget}
+def large():
+    """The hook with two meshes beside its design, as a design too large to have them inside is sent. One has two names."""
+    import json
+
+    from nurb import published, share
+
+    hook = OUT / "hook"
+    listed, mesh = json.loads((hook / "list.json").read_text(encoding="utf-8")), (hook / "files/coat-hook.stl").read_bytes()
+    step = b"ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;\n"
+    beside = {"design/1.stl.gz": mesh, "design/2.step.gz": step}
+    names = {"objects/coat_hook.stl": "design/1.stl.gz", "objects/the_same.stl": "design/1.stl.gz", "objects/coat_hook.step": "design/2.step.gz"}
+    design = json.loads((hook / "design.json").read_text(encoding="utf-8")) | {"format": share.LARGE}
+    design["files"] = [{"path": path, "executable": False, "file": file, "bytes": len(beside[file])} for path, file in names.items()]
+    files = [({"path": "design.json", "kind": "design"}, json.dumps(design, ensure_ascii=False).encode())]
+    files += [({"path": path, "kind": kind}, (hook / path).read_bytes()) for path, kind in (("view.glb", "view"), ("picture.png", "picture"), ("social.png", "social"))]
+    files += [({"path": path, "kind": "mesh"}, published.packed(data)) for path, data in beside.items()]
+    raw = published.write({key: listed[key] for key in ("license", "from", "kind", "built", "size_mm", "app", "tools", "pieces", "buy")} | {"title": "Coat hook with its meshes"}, files)
+    for path, data in [("list.json", raw), *((entry["path"], data) for entry, data in files)]:
+        out = OUT / "large" / path
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(data)
+
+
+PROJECTS = {"large": large, "bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "gadget": gadget}
 
 
 if __name__ == "__main__":

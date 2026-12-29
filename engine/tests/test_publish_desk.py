@@ -166,7 +166,7 @@ def test_not_now_ends_the_sending_and_the_next_time_goes_on_from_there(conn, app
         return ask(who, request, body)
 
     monkeypatch.setattr(app.site, "ask", leaves)
-    monkeypatch.setattr(private_line, "together", lambda work, each: [work(one) for one in each])
+    monkeypatch.setattr(private_line, "together", lambda work, each, far: [work(one) for one in each])
     app.ask(what="behind", ticket=seen["ticket"])
     begun = app.files()
     assert len(begun) == 1, "only what was on its way"
@@ -177,7 +177,8 @@ def test_not_now_ends_the_sending_and_the_next_time_goes_on_from_there(conn, app
     assert list(app.site.projects[db.publication_of(conn, part, HOST)]["versions"]) == [1]
 
 
-def test_files_that_failed_behind_the_question_go_with_the_yes(conn, app):  # noqa: F811
+def test_files_that_failed_behind_the_question_go_with_the_yes(conn, app, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(publish_desk.packing, "PAUSE", 0)
     part, run = opened(conn)
     seen = app.look("publish", part=part, mark=publish_desk.pack(conn, part, run))
     app.offline = True

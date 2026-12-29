@@ -4,7 +4,7 @@ import { PlanSections, Rows, Section } from "@nurb/workbench/PublishedPage";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { link } from "@nurb/workbench/ToolFields";
 import Face, { MyFace } from "./Face";
-import { follow, lookAtOther, otherPicture, sayHowItWent, takeOther, whyNot, type OtherDetails, type OtherProject } from "./others";
+import { follow, howFar, lookAtOther, otherPicture, sayHowItWent, takeOther, whyNot, type OtherDetails, type OtherProject } from "./others";
 
 /** Somebody else's project before it is opened: what it is, and everything it takes. */
 export default function OtherProjectPage({ project, me, follows, onBack, onTaken }: {
@@ -19,6 +19,14 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
   const [seen, setSeen] = useState<OtherDetails | null>(null);
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
+  const [far, setFar] = useState("");
+  // One with large meshes takes a while to get here.
+  useEffect(() => {
+    if (!opening) return setFar("");
+    const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
+    const timer = setInterval(() => void howFar(project.id).then((now) => setFar(now && mb(now.all) > 4 && now.got < now.all ? ` ${mb(now.got)} of ${mb(now.all)} MB` : ""), () => {}), 500);
+    return () => clearInterval(timer);
+  }, [opening, project.id]);
   const load = useCallback(() => {
     setError("");
     lookAtOther(project.id).then(setSeen, (e) => setError(whyNot(e)));
@@ -82,7 +90,7 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
           {error && !seen ? (
             <Button size="lg" className="h-[52px]! w-full shrink-0" onClick={load}>Try again</Button>
           ) : (
-            <Button variant="accent" size="lg" className="h-[52px]! w-full shrink-0" disabled={!seen || opening} onClick={() => void open()}>{opening ? "Opening…" : "Open"}</Button>
+            <Button variant="accent" size="lg" className="h-[52px]! w-full shrink-0" disabled={!seen || opening} onClick={() => void open()}>{opening ? `Opening…${far}` : "Open"}</Button>
           )}
           {seen ? <p className="mt-4 shrink-0 text-center text-[14px] leading-5 text-ink-soft">Built it already? <button type="button" disabled={asking} className={`${link} text-[14px]! leading-5! font-semibold! text-ink! decoration-ink!`} onClick={() => ask(sayHowItWent(project.id))}>Say how it went</button></p> : null}
         </div>
