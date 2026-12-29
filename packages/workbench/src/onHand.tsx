@@ -36,11 +36,11 @@ function useAnswers(rows: ToBuy[], of: string) {
   const asked = JSON.stringify(rows.map(({ name, count, item }) => ({ ...(item && { kind: item.kind, size: item.size, length: item.length, head: item.head, style: item.style }), name, count })))
   const [said, setSaid] = useState<OnHandSaid | null>(null)
   const latest = useRef(0)
-  const ask = (tick?: { name: string; on: boolean }) => {
+  const ask = (tick?: { name: string; on: boolean }, back = false) => {
     if (!here || !on || asked === "[]") return
     const mine = ++latest.current
     const again = (seconds: number) => setTimeout(() => mine === latest.current && ask(), seconds * 1000)
-    fetchOnHand(here.projectId, of, JSON.parse(asked), tick).then(
+    fetchOnHand(here.projectId, of, JSON.parse(asked), tick, back).then(
       (next) => {
         if (mine !== latest.current) return
         // A design that changes again and again is asked about twice a minute at most.
@@ -59,6 +59,12 @@ function useAnswers(rows: ToBuy[], of: string) {
   }, [here?.projectId, here?.list.state, on, of, asked])
   // Something was held or taken off, also from another window.
   useLive((event) => { if (event.kind === "workshop") ask() })
+  // They may have changed a count over there.
+  useEffect(() => {
+    const back = () => ask(undefined, true)
+    window.addEventListener("focus", back)
+    return () => window.removeEventListener("focus", back)
+  })
   return { on, name: here?.list.name ?? "", said: on ? said : null, tick: (name: string, on: boolean) => ask({ name, on }) }
 }
 
