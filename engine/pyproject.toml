@@ -67,6 +67,7 @@ source-include = [
     "src/nurb/week_uno.cjs",
     "src/nurb/avr8js/**/*",
     "src/nurb/hardware.json",
+    "src/nurb/on_hand.json",
     "src/nurb/services.json",
     "src/nurb/lasers.json",
     "src/nurb/cutters.json",

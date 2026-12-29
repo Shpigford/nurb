@@ -5321,6 +5321,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """Whether the parts somebody owns are listed in another app, for Settings. Null while nurb has no such thing."""
         return JSONResponse(await anyio.to_thread.run_sync(on_hand.summary))
 
+    async def on_hand_welcome(request):
+        return JSONResponse({"open": on_hand.OPEN and await anyio.to_thread.run_sync(on_hand.welcome)})
+
     async def on_hand_no(request):
         on_hand.no_thanks()
         return JSONResponse({})
@@ -6145,6 +6148,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/tools", endpoint=answering(tools_read)),
         Route("/api/tools", endpoint=answering(tools_change), methods=["POST"]),
         Route("/api/on_hand", endpoint=answering(on_hand_read)),
+        Route("/api/on_hand/open", endpoint=answering(on_hand_welcome)),
         Route("/api/on_hand/no_thanks", endpoint=answering(on_hand_no), methods=["POST"]),
         Route("/api/projects/{project_id}/on_hand", endpoint=answering(on_hand_shopping), methods=["POST"]),
         Route("/api/hardware", endpoint=answering(hardware_read)),

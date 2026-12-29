@@ -54,11 +54,13 @@ def test_there_is_always_one_list(conn, theirs):  # noqa: F811
     said = call(conn, "get_project", project_id=project)
     assert "Socket head screws, lengths in mm" in said["hardware"][0].replace("-", " ") and "M3 × 12 (36)" in said["hardware"][0] and "M5" not in str(said["hardware"])
     assert "A-1-2" not in json.dumps(said), "the agent never hears where a part is"
-    assert said["insert_sizes"][0]["hole"] == 4.2 and workshop.saved_insert("M3")["hole"] == 4.2
-    assert serve._project(conn, project)["hardware"] == []
+    assert said["cut_by"][0]["hole"] == 4.2 and workshop.saved_insert("M3")["hole"] == 4.2
+    assert serve._project(conn, project)["hardware"] == [] and on_hand.summary()["parts"] == len(theirs.parts)
+    # An O-ring's size decides about a groove, so it stays in nurb like an insert's.
+    assert "O-ring" in str(call(conn, "save_hardware", project_id=project, kind="oring", size="AS568-030")["hardware"])
     # What they say in the chat counts for this project, and nurb's own list stays put away.
     assert "counts_here" in call(conn, "save_hardware", project_id=project, kind="screw", size="M4", length=10)
-    assert on_hand.noted(conn, project, "have") == {"M4 × 10 mm socket-head screw": "1"} and len(workshop.saved_hardware()) == 2
+    assert on_hand.noted(conn, project, "have") == {"M4 × 10 mm socket-head screw": "1"} and len(workshop.saved_hardware()) == 3
 
     # No answer isn't an empty list, and nurb's own doesn't step in.
     on_hand.told(conn, on_hand.ON)
@@ -66,7 +68,7 @@ def test_there_is_always_one_list(conn, theirs):  # noqa: F811
     silent = call(conn, "get_project", project_id=project)
     assert silent["hardware"] == [] and "hasn't answered" in silent["hardware_note"]
     on_hand.told(conn, on_hand.OFF)
-    assert len(serve._project(conn, project)["hardware"]) == 2 and not on_hand.noted(conn, project, "have")
+    assert len(serve._project(conn, project)["hardware"]) == 3 and not on_hand.noted(conn, project, "have")
 
 
 def test_the_shopping_list_says_what_to_buy_and_what_to_look_for(conn, theirs, monkeypatch):  # noqa: F811
@@ -109,6 +111,12 @@ def test_an_answer_that_comes_after_disconnecting_is_thrown_away(conn, theirs, m
 def test_a_screw_that_is_only_named_is_asked_for_by_its_size(name, wants):
     found = on_hand.fields({"name": name, "count": 1})
     assert (found["size"], found["length"], found["head"]) == wants
+
+
+@pytest.mark.parametrize("name, number", [("Light sensor, Adafruit VEML7700 (4162)", "4162"), ("Distance sensor, SparkFun Ultrasonic TCT40 Qwiic (SEN-24805)", "SEN-24805"), ("Servo adapter cable, to three single pins, Adafruit 5515", "5515"),
+    ("Capacitive soil sensor with its cable, DFRobot SEN0193", "SEN0193"), ("#8 × 1-3/4 in (4 × 45 mm) wall screw, Phillips", None), ("Raspberry Pi Pico H, with its pins already on", None)])
+def test_the_number_of_a_shop_goes_along_by_itself(name, number):
+    assert on_hand.shop_number(name) == number
 
 
 def test_nothing_that_leaves_this_computer_says_what_they_own(conn, theirs, tmp_path):  # noqa: F811

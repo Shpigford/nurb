@@ -1932,9 +1932,14 @@ export function fetchOnHand(projectId: string, list: string, rows: object[], tic
   return post(`/api/projects/${encodeURIComponent(projectId)}/on_hand`, { list, rows, ...(tick && { tick }) })
 }
 
-/** The same for Settings, or null while nurb has no such thing. `sizes` is how much hardware is listed there. */
-export function fetchOnHandList(): Promise<(Omit<OnHand, "offer"> & { dismissed: boolean; sizes?: number; quiet?: string }) | null> {
+/** The same for Settings, or null while nurb has no such thing. `parts` is how many are listed there. */
+export function fetchOnHandList(): Promise<(Omit<OnHand, "offer"> & { dismissed: boolean; parts?: number | null; quiet?: string }) | null> {
   return get("/api/on_hand")
+}
+
+/** Whether the other app takes new accounts today. */
+export function fetchOnHandOpen(): Promise<{ open: boolean }> {
+  return get("/api/on_hand/open")
 }
 
 /** No offers any more, in any project. */

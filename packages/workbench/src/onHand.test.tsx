@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { ListOffer, OnHandContext, TheirParts } from "./onHand"
 import type { OnHand } from "./api"
 
@@ -30,16 +30,21 @@ describe("what somebody has of a list", () => {
     expect(sent.at(-1)!.tick).toEqual({ name: "M3 × 8 mm screw", on: true })
   })
 
-  it("is offered only where the app can connect, and only for a longer list", () => {
-    const offered = (value: Parameters<typeof OnHandContext.Provider>[0]["value"], many = 3) => {
+  it("is offered only where the app can connect, and only for a longer list", async () => {
+    let open = true
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ open }))))
+    const offered = async (value: Parameters<typeof OnHandContext.Provider>[0]["value"], many = 3) => {
       cleanup()
       render(<OnHandContext.Provider value={value}><ListOffer rows={rows.slice(0, many)} /></OnHandContext.Provider>)
+      await act(async () => {})
       return screen.queryByText("Know what you already have?") !== null
     }
-    expect(offered({ projectId: "p", list: list("off", "list"), door })).toBe(true)
-    expect(offered({ projectId: "p", list: list("off", "list"), door }, 2)).toBe(false)
-    expect(offered({ projectId: "p", list: list("off", "list") })).toBe(false)
-    expect(offered({ projectId: "p", list: list("off", "chat"), door })).toBe(false)
-    expect(offered(null)).toBe(false)
+    expect(await offered({ projectId: "p", list: list("off", "list"), door })).toBe(true)
+    expect(await offered({ projectId: "p", list: list("off", "list"), door }, 2)).toBe(false)
+    expect(await offered({ projectId: "p", list: list("off", "list") })).toBe(false)
+    expect(await offered({ projectId: "p", list: list("off", "chat"), door })).toBe(false)
+    expect(await offered(null)).toBe(false)
+    open = false
+    expect(await offered({ projectId: "p", list: list("off", "list"), door })).toBe(false)
   })
 })

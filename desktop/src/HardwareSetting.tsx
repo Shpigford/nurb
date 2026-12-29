@@ -11,6 +11,8 @@ type Kind = HardwareItem["kind"];
 
 const SIZES = ["M1.6", "M2", "M2.5", "M3", "M4", "M5", "M6", "M8", "M10", "M12", "#4-40", "#6-32", "1/4-20"];
 const types = Object.entries(hardwareTypes).sort(([, a], [, b]) => a.localeCompare(b));
+/** As `CUT_BY` in on_hand.py. */
+const cutBy = (kind: string) => kind === "insert" || kind === "oring";
 const TIE_WIDTHS = ["2.5", "3.6", "4.8", "7.6"];
 
 const field = `${boxed} w-full`;
@@ -23,11 +25,11 @@ function Field({ label, children, width = "w-24" }: { label: string; children: R
 type Props = Pick<ComponentProps<typeof HardwareScan>, "agents" | "checking" | "onAgents"> & {
   items: HardwareItem[] | null;
   take: (items: HardwareItem[]) => void;
-  /** Only the inserts somebody measured, while another app lists what they own. */
-  onlyInserts?: boolean;
+  /** Only the sizes nurb cuts holes and grooves by, while another app lists what they own. */
+  onlyCuts?: boolean;
 };
 
-export default function HardwareSetting({ items, take, onlyInserts = false, ...scan }: Props) {
+export default function HardwareSetting({ items, take, onlyCuts = false, ...scan }: Props) {
   const [adding, setAdding] = useState(false);
   const scanner = useRef<() => void>(null);
   const byHand = useRef<HTMLButtonElement>(null);
@@ -158,14 +160,14 @@ export default function HardwareSetting({ items, take, onlyInserts = false, ...s
   };
 
   return (
-    <Group title={onlyInserts ? "Insert sizes you measured" : "Hardware"} action={
+    <Group title={onlyCuts ? "Sizes nurb cuts by" : "Hardware"} action={
       <span className="flex gap-2">
-        <Button ref={byHand} disabled={busy || !items || adding} onClick={openForm}>{onlyInserts ? "Add a size" : "Add by hand"}</Button>
-        {onlyInserts ? null : <Button icon="image" title="Choose photos that show the size labels" disabled={busy || !items || scan.checking} onClick={() => scanner.current?.()}>Scan photos</Button>}
+        <Button ref={byHand} disabled={busy || !items || adding} onClick={openForm}>{onlyCuts ? "Add a size" : "Add by hand"}</Button>
+        {onlyCuts ? null : <Button icon="image" title="Choose photos that show the size labels" disabled={busy || !items || scan.checking} onClick={() => scanner.current?.()}>Scan photos</Button>}
       </span>
     }>
-      {onlyInserts ? <p className="pb-1 text-[13px] leading-[18px] text-ink-soft">nurb cuts the holes for your inserts by these, so they stay here.</p> : null}
-      {items && !onlyInserts && <HardwareScan {...scan} start={scanner} complete={complete} take={take} busy={busy} setBusy={setBusy} />}
+      {onlyCuts ? <p className="pb-1 text-[13px] leading-[18px] text-ink-soft">They decide how big nurb makes the hole for an insert and the groove for an O-ring, so they stay here.</p> : null}
+      {items && !onlyCuts && <HardwareScan {...scan} start={scanner} complete={complete} take={take} busy={busy} setBusy={setBusy} />}
       {adding ? (
         <form ref={form} aria-label="Add hardware by hand" onKeyDown={leaving(leave)}
           className="mt-2 mb-1 flex flex-col gap-3 rounded-[6px] border border-line p-3.5"
@@ -176,16 +178,16 @@ export default function HardwareSetting({ items, take, onlyInserts = false, ...s
         >
           {question && <p className="text-[13px] leading-[18px] text-ink-soft"><strong className="font-medium text-ink">{question.label}</strong> {question.reason}</p>}
           <div className="flex flex-wrap items-end gap-2.5">
-            {onlyInserts ? null : <Field label="Hardware type" width="w-44">
+            <Field label="Hardware type" width="w-44">
               <Select value={kind} onChange={(e) => {
                 setKind(e.target.value as Kind);
                 setStyle(e.target.value === "washer" ? "flat" : "hex");
                 setModel("");
                 setError(null);
               }}>
-                {types.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+                {types.filter(([key]) => !onlyCuts || cutBy(key)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
               </Select>
-            </Field>}
+            </Field>
             {component ? (
               <Field label={kind === "other" ? "Part name and size" : "Size or model"} width="min-w-48 flex-1">
                 <input className={field} required maxLength={72} value={model} placeholder={component[2]} onChange={(e) => setModel(e.target.value)} />
@@ -301,7 +303,7 @@ export default function HardwareSetting({ items, take, onlyInserts = false, ...s
         </form>
       ) : null}
       {error && !adding ? <p className="py-1 text-[13px] leading-[18px] text-fail" role="alert">{error}</p> : null}
-      {items && <HardwareDrawer onlyInserts={onlyInserts} items={onlyInserts ? items.filter((item) => item.kind === "insert") : items} busy={busy} remove={(name) => void act(() => removeHardware(name))} />}
+      {items && <HardwareDrawer plain={onlyCuts} items={onlyCuts ? items.filter((item) => cutBy(item.kind)) : items} busy={busy} remove={(name) => void act(() => removeHardware(name))} />}
     </Group>
   );
 }
