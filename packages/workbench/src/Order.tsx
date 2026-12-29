@@ -260,7 +260,7 @@ export default function OrderView({ ref, part, making, values, building, order, 
             ) : null}
           </>
         )}
-        {alone ? <AlsoNeeded making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} about={about} /> : null}
+        {alone ? <AlsoNeeded part={part} making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} about={about} /> : null}
       </MakeAside>
     </>
   )

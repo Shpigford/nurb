@@ -375,6 +375,8 @@ export interface Project {
   printers: string[]
   /** The hardware the person saved in Settings, kept for the whole computer. */
   hardware?: HardwareItem[]
+  /** The other app that lists what the person owns, once nurb knows one. `hardware` is empty while it is connected. */
+  on_hand?: OnHand
   spec: Spec | null
   measurements: ProjectMeasurement[]
   /** How many of each plate row go on the print plate, by row key, and whether it is split. */
@@ -1903,6 +1905,41 @@ export function dismissTools(): Promise<Owned> {
 /** Shows sizes to cut in inches or mm, or in what the person writes in for null. */
 export function setUnits(units: "in" | "mm" | null): Promise<Owned> {
   return post("/api/tools", { kind: "units", units })
+}
+
+/** Another app's list of what somebody owns, which takes the place of the hardware saved in nurb while it is connected. */
+export interface OnHand {
+  name: string
+  site: string
+  /** "lost" is ended by the other app, until the person says what counts now. */
+  state: "on" | "off" | "lost"
+  /** Where this project offers it, or null for nowhere. */
+  offer: "chat" | "list" | null
+}
+
+export interface OnHandRow {
+  name: string
+  group: "buy" | "check" | "have"
+  count: number
+  /** Where it is, or why it has to be looked for. */
+  says?: string
+  /** They said themselves that they have it. */
+  ticked?: boolean
+}
+
+/** What of a list somebody has. `again` is in how many seconds to ask anew. */
+export function fetchOnHand(projectId: string, list: string, rows: object[], tick?: { name: string; on: boolean }): Promise<{ rows: OnHandRow[]; quiet?: string } | { again: number }> {
+  return post(`/api/projects/${encodeURIComponent(projectId)}/on_hand`, { list, rows, ...(tick && { tick }) })
+}
+
+/** The same for Settings, or null while nurb has no such thing. `sizes` is how much hardware is listed there. */
+export function fetchOnHandList(): Promise<(Omit<OnHand, "offer"> & { dismissed: boolean; sizes?: number; quiet?: string }) | null> {
+  return get("/api/on_hand")
+}
+
+/** No offers any more, in any project. */
+export function sayNoThanks(): Promise<unknown> {
+  return post("/api/on_hand/no_thanks", {})
 }
 
 /** The hardware saved for this computer, each named by the engine. */
