@@ -277,3 +277,6 @@ export async function onRequestGet({ params, env, request }) {
   }
   return html(page(params.id, meta, object.customMetadata?.shared_at, origin));
 }
+
+// _middleware.js leaves the body out.
+export { onRequestGet as onRequestHead };

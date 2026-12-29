@@ -7,3 +7,11 @@ export function onRequestGet({ request, env, next }) {
   if (!behind(env) || !id || (file && !(file in FILES))) return next();
   return linkFirst(request, env, id, next, !file);
 }
+
+// Chat apps and link checkers often ask for the headers first. It's asked as a GET, because the door takes every other
+// method for a change, and the answer goes out without its body.
+export async function onRequestHead({ request, env, next }) {
+  const answer = await onRequestGet({ request: new Request(request, { method: "GET" }), env, next });
+  await answer.body?.cancel();
+  return new Response(null, answer);
+}

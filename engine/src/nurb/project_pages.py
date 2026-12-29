@@ -385,6 +385,6 @@ def _verify(data, said):
                     found[words] = found.get(words, 0) + 1
     # A line can be in several fonts, and then it is in several pieces.
     whole = " ".join(found)
-    for words in dict.fromkeys(said):
+    for words in dict.fromkeys(map(letterhead.written, said)):
         if words not in found and not all(part in whole for part in words.split()):
             raise Refused(f"The page came out without “{words}”. Ask for a change in the chat, and nurb tries again.")

@@ -68,12 +68,16 @@ def has(ch):
     return any(ord(ch) in _characters(path) for path in (REGULAR, *SPARE))
 
 
+def written(text):
+    """`text` as it stands on a page: "1½" is 1-1/2, the way nurb writes it, and never 11/2."""
+    return re.sub(r"(\d?)([½¼¾])", lambda m: m[1] + ("-" if m[1] else "") + FRACTIONS[m[2]], unicodedata.normalize("NFC", text))
+
+
 @functools.lru_cache(4096)
 def runs(text, path):
     """`text` as [(font file, a stretch of it)], in the font at `path` wherever that has the letters. A stretch that no
     font here has comes with None."""
-    # "1½" is 1-1/2, the way nurb writes it, and never 11/2.
-    text = re.sub(r"(\d?)([½¼¾])", lambda m: m[1] + ("-" if m[1] else "") + FRACTIONS[m[2]], unicodedata.normalize("NFC", text))
+    text = written(text)
     fonts, out = (path, *SPARE), []
 
     def add(font, stretch):

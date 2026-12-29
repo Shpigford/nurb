@@ -774,6 +774,17 @@ def _shut_off(item, meshes):
     return False
 
 
+def _behind(blocks, joins, hung):
+    """The pieces that have to be on the wall before the others go on, or none: shelves that hang on a panel cover the
+    screws it is fastened to the wall with. What screws join to that panel is part of it."""
+    ones = {i: b for i, b in blocks.items() if not b["thing"]}
+    held = {i for i, b in ones.items() if any(_through(item, b["meshes"]) for item in hung)}
+    while more := {i for item in joins if len(own := {i for i, b in ones.items() if set(item["through"]) & set(b["leaves"])}) > 1 and own & held for i in own} - held:
+        held |= more
+    front = [b for i, b in ones.items() if i not in held and any(_shut_off(item, b["meshes"]) for item in hung)]
+    return [i for i in blocks if i in held] if held and front else []
+
+
 def _reaches(item, meshes):
     """Does this screw end inside these meshes' box? A bought thing is drawn as a plain
     shape, with no hole for it."""
@@ -884,7 +895,7 @@ ODD = {"foot": "feet", "shelf": "shelves", "half": "halves", "leaf": "leaves", "
 
 
 def _plural(noun):
-    if part := re.search(r" (with|of) | \(", noun):  # "casters with brake"
+    if part := re.search(r" (with|of) | \(|, ", noun):  # "casters with brake", "hex bars, 308 mm"
         return _plural(noun[: part.start()]) + noun[part.start() :]
     if noun.endswith("s"):
         return noun
@@ -967,7 +978,9 @@ def tools_for(names, printed):
 
 def _the(label, thing=False):
     """"the Lid", or a name that is already one: "Piece 2", "a full roll"."""
-    return label if re.fullmatch(r"(Piece|Row) \w+", label) or thing and label.split()[0].lower() in ("the", "a", "an", "your", "some") else f"the {label}"
+    if label[:4].lower() == "the ":
+        return f"the {label[4:]}"
+    return label if re.fullmatch(r"(Piece|Row) \w+", label) or thing and label.split()[0].lower() in ("a", "an", "your", "some") else f"the {label}"
 
 
 # ---- the pages ----
@@ -1169,6 +1182,30 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             if _shop(block):  # the list beside the steps has the shop's name
                 block["label"] = wired.called(block)
         order = wired.order(blocks, lambda rest: _order(rest, [], _driven(joins)), things, joins, glb_bytes)
+
+    def on_the_wall(standing, called=None):
+        """What the step says and shows that fastens it there."""
+        on = [i for i in wall if any(_reaches(item, onto[i]["meshes"]) for item in hung)]
+        where = f"{'under' if hung[0]['way'][2] > 0.7 else 'against'} the {_inside_a_sentence(onto[on[0]]['label'])}" if on else "against the wall" if any(one is item for one in into for item in hung) else "in its place"
+        behind = [m for i in on for m in onto[i]["meshes"]]
+        # Seen from the side the thing is on, and from below for one that hangs under something.
+        ways = [item["way"] for item in hung]
+        eye = max(eyes, key=lambda c: sum(-way @ c > 0 for way in ways)) if on else None
+        placed = [(_scene(standing + behind), eye, "Where it goes")] if on else []
+        over = bool(on) and hung[0]["way"][2] > 0.7
+        # What is built from boards is heavy before anything stands in it, and drywall alone doesn't hold that.
+        studs = _studs(hung, far) if not over and (not on or re.search(r"\b(wall|stud)", onto[on[0]]["label"], re.I)) and hung[0].get("into") != "wall" and any(leaf.get("how") == "sheet" for leaf in leaves.values()) else ""
+        many = len(_loose(blocks))  # each is held and marked by itself
+        what, them = (f"each {_mid(next(b for b in blocks.values() if not b['thing']))}", "them") if many else (_the(called) if called else f"the {title}", "it")
+        hold = f"Hold {what} {where}" + ("" if over else ", level and as high as you want it,")
+        return f"{studs}{_apart_by(blocks)}{(holes := _holes_for(hung, hold, over, many))}{f'Then fasten {them} there with' if holes else f'{hold} and fasten it there with'} {_many(hung)}.", placed + _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)
+
+    up_first = _behind(blocks, joins, hung) if not wired and not cut else ()
+    if up_first:
+        held, rest = {i: blocks[i] for i in up_first}, _order(blocks, up_first, _driven(joins))
+        text, pictures, boxed, uses = on_the_wall([m for b in held.values() for m in b["meshes"]], next(iter(held.values()))["label"] if len(held) == 1 else None)
+        rest[0]["also"] = _of(hung)
+        order = [*_order(held, [], [item for item in _driven(joins) if any(item["piece"] in b["leaves"] for b in held.values())]), {"ids": [], "ways": {}, "page": {"text": text, "pictures": pictures, "hardware": boxed, "uses": list(uses)}}, *rest]
     if wired and not joins and all(leaf.get("how") == "bought" for b in blocks.values() for leaf in b["leaves"].values()):
         wired_only = True
         standing = [m for meshes in fitted.values() for m in meshes]  # nothing to build: it is wired, and that is all
@@ -1188,21 +1225,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             text = (_how_high(mine, standing) if kind == "wall_screw" else "") + text
             plan.append((None, text, _labelled(_hardware_views(standing, mine, leaves, _size(standing), eyes), eyes[0]), _boxed(mine), _names(mine)))
             standing = standing + _of(mine)
-    if hung:
-        on = [i for i in wall if any(_reaches(item, onto[i]["meshes"]) for item in hung)]
-        where = f"{'under' if hung[0]['way'][2] > 0.7 else 'against'} the {_inside_a_sentence(onto[on[0]]['label'])}" if on else "against the wall" if any(one is item for one in into for item in hung) else "in its place"
-        behind = [m for i in on for m in onto[i]["meshes"]]
-        # Seen from the side the thing is on, and from below for one that hangs under something.
-        ways = [item["way"] for item in hung]
-        eye = max(eyes, key=lambda c: sum(-way @ c > 0 for way in ways)) if on else None
-        placed = [(_scene(standing + behind), eye, "Where it goes")] if on else []
-        over = bool(on) and hung[0]["way"][2] > 0.7
-        # What is built from boards is heavy before anything stands in it, and drywall alone doesn't hold that.
-        studs = _studs(hung, far) if not over and (not on or re.search(r"\b(wall|stud)", onto[on[0]]["label"], re.I)) and hung[0].get("into") != "wall" and any(leaf.get("how") == "sheet" for leaf in leaves.values()) else ""
-        many = len(_loose(blocks))  # each is held and marked by itself
-        what, them = (f"each {_mid(next(b for b in blocks.values() if not b['thing']))}", "them") if many else (f"the {title}", "it")
-        hold = f"Hold {what} {where}" + ("" if over else ", level and as high as you want it,")
-        plan.append((None, f"{studs}{_apart_by(blocks)}{(holes := _holes_for(hung, hold, over, many))}{f'Then fasten {them} there with' if holes else f'{hold} and fasten it there with'} {_many(hung)}.", placed + _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
+    if hung and not up_first:
+        plan.append((None, *on_the_wall(standing)))
         standing = standing + _of(hung)
     if wired:
         chapters[len(plan)] = "Water and power" if any("submersible" in device["name"].lower() for device in wired.record["devices"].values()) else "Power"
@@ -1313,7 +1337,24 @@ def _how_high(screws, standing):
     """Where the screws go that a thing is hung on, for somebody who knows how high its top should be and has only the wall in front of them."""
     up = _upright(screws)
     over = max(float((mesh.vertices @ up).max()) for _, mesh in standing) - max(float(item["mouth"] @ up) for item in screws)
+    if not _level(screws):
+        return f"The highest head sits {_far(over)} below the top edge. "
     return f"The {'heads sit' if len(screws) > 1 else 'head sits'} {_far(over)} below its top edge. "
+
+
+def _level(screws):
+    return float(np.ptp([item["mouth"] @ _upright(screws) for item in screws])) < 1
+
+
+def _spots(screws):
+    """Where to mark screws that sit at different heights, like those of planters in a honeycomb, each from the lowest one."""
+    up = _upright(screws)
+    right = np.cross(up, screws[0]["way"])  # a keyhole's way is out of the wall, towards whoever stands there
+    at = sorted((round(float(item["mouth"] @ right), 1), round(float(item["mouth"] @ up), 1)) for item in screws)
+    first = min(at, key=lambda one: (one[1], one[0]))
+    way = lambda mm, more, less: f"{_far(abs(mm))} {more if mm > 0 else less}" if abs(mm) >= 1 else ""  # noqa: E731
+    rest = [" and ".join(filter(None, (way(x - first[0], "to the right", "to the left"), way(y - first[1], "up", "down")))) for x, y in at if (x, y) != first]
+    return f"Mark the {len(at)} spots as in the picture. Begin with the lowest one. Seen from the front, the others are, from left to right: {'; '.join(rest)}. "
 
 
 def _studs(screws, far):
@@ -1362,7 +1403,8 @@ def _holes_for(screws, hold="Hold it against the wall", over=False, pieces=0):
     marks = f"{hold} and mark {'its' if pieces else 'the'} {f'{many // (pieces or 1)} holes' if many > (pieces or 1) else 'hole'}. "
     if first["seat"] == "keyhole":
         apart = f"{_far(np.linalg.norm(screws[1]['mouth'] - first['mouth']))} apart and " if many == 2 else ""
-        marks = f"Mark the {many} spots, {apart}level with each other. " if many > 1 else "Mark the spot. "
+        marks = f"Mark the {many} spots, {apart}level with each other. " if _level(screws) else _spots(screws)
+        marks = marks if many > 1 else "Mark the spot. "
     if first["into"] is None:  # the design doesn't say, so neither does nurb
         shorter = ", and take shorter screws if these would come through" if over else ""
         return f"{marks}In wood, drill {'each one' if many > 1 else 'it'} with a {PILOTS[int(first['name'][1:].split(' ')[0])]} bit{shorter}. In drywall, brick or concrete, drill for a wall plug the way its package says, and push it in.{'' if over else ' Behind drywall, only a stud holds something heavy.'} "
