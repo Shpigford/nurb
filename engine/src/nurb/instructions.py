@@ -1266,6 +1266,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             step["watch"] = {**step["watch"], "flow": flow}
         plan.append(step)
     careful = _try_it(title, every) if mixed else ""
+    if any(row for leaf in leaves.values() for row in leaf.get("glued", ()) if not row["to"]) and (folded := [m for thing in things if thing["name"].lower().startswith("folded ") for m in thing["meshes"]]):
+        standing = folded  # its pieces lie flat, as they are cut, and nobody ends with that
     plan.append(("Done", ("Compare your wires with this picture." if wired_only else "Compare yours with this picture.") + careful, [(wired.whole(), None, "")] if wired_only else [(_scene(standing), _corners(blocks, eyes)[0], "")], (), ()))
 
     # A crowded page is one nobody can tell the parts on.
@@ -1891,7 +1893,9 @@ def _glued(blocks, ids, there):
     said = []
     for name, pairs in _by_glue(rows).items():
         if folded := {i for i, to in pairs if to is None}:
-            said.append(f"Glue {'its tabs' if len(ids) == 1 else 'their tabs' if len(folded) == len(ids) else f'the tabs of {_some(blocks, folded, ids)}'}{name}.")
+            # Only a net is glued to itself, and it lies flat until somebody folds it.
+            one = "Fold it and glue its tabs" if len(ids) == 1 else "Fold them and glue their tabs" if len(folded) == len(ids) else f"Fold {_some(blocks, folded, ids)} and glue the tabs"
+            said.append(f"{one}{name}.")
         now, stands = [i for i in ids if any(i == one for one, to in pairs if to is not None)], [q for q in there if any(q == to for _, to in pairs)]
         if not now:
             continue
