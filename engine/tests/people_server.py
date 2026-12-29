@@ -75,7 +75,7 @@ class Accounts(Site):
                 if user["name"]:
                     self.sessions[new] = user["name"]
                 return 200, {"session": new, "name": user["name"]}
-        if not path.startswith(("/sign-out", "/names/", "/me")):
+        if not path.startswith(("/sign-out", "/names/", "/me", "/people/")):
             return None
         if not email:
             no(401, "signed_out", error="You're signed out.")
@@ -87,6 +87,12 @@ class Accounts(Site):
             return 200, {"ok": True}
         if method == "GET" and path.startswith("/names/"):
             return 200, self._name(path.removeprefix("/names/"), query.get("shown", ""))
+        if (one := re.fullmatch(r"/people/([a-z0-9-]+)/follow", path)) and method in ("PUT", "DELETE"):
+            if not user["name"]:
+                no(403, "no_name", error="Please pick a name first.")
+            if one[1] not in self.people:
+                no(404, "unknown", error="There's no such person.")
+            return 200, {"name": one[1], "following": method == "PUT"}
         if path == "/me/picture" and method in ("PUT", "DELETE"):
             if not user["name"] and method == "PUT":
                 no(403, "no_name", error="Please pick a name first.")
@@ -209,8 +215,6 @@ class Accounts(Site):
                 no(422, "name", error="We hold this name.", state="held", write_to=known["write_to"])
             if not user["name"] and body.get("agree") is not True:
                 no(422, "agree", error="Please agree to the rules first.")
-            if not user["name"] and body.get("is_16") is not True:
-                no(422, "is_16", error="Please answer: Are you 16 or older?")
             if known["state"] == "taken":
                 no(409, "name_taken", error="Somebody has this name.", free=known["free"])
             user["name"] = name

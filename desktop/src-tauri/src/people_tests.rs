@@ -94,7 +94,7 @@ async fn somebody_new_goes_from_an_address_to_a_name() {
     assert!(people.start(Why::Create).unwrap().is_none());
     let heard = heard.lock().unwrap();
     assert!(heard[0].starts_with("POST /api/v1/sign-in/code ") && !heard[0].to_lowercase().contains("authorization"));
-    assert!(heard[4].starts_with("PATCH /api/v1/me ") && heard[4].contains("Bearer s3ss10n") && heard[4].contains("\"agree\":true") && heard[4].contains("\"is_16\":true"));
+    assert!(heard[4].starts_with("PATCH /api/v1/me ") && heard[4].contains("Bearer s3ss10n") && heard[4].contains("\"agree\":true") && !heard[4].contains("is_16"));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
