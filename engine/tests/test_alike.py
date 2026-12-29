@@ -148,4 +148,4 @@ def test_hundreds_of_pieces_are_put_in_order_in_seconds():
     start = time.process_time()
     steps = alike.joined(blocks, instructions._order(blocks, [], []), [], [])
     assert [i for step in steps for i in step["ids"]] == [str(n) for n in range(300)]
-    assert time.process_time() - start < 60  # it takes about 5, and took 180
+    assert time.process_time() - start < 30  # it takes about 3, and took 67

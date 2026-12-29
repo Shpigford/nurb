@@ -1808,7 +1808,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             holds, screws = ([], []) if held else (holds, screws)
             said += [f"Fasten {it if alone or not sits else 'everything' if not first else 'them'} with {_many(holds, bool(order))}{alike.each(step, holds)}."] * bool(holds)
             said += [f"Fasten {it} with {_many(screws, bool(order))}{alike.each(step, screws)}."] * bool(screws) + [f"Push in {_many(pins)}."] * bool(pins) + [f"{_holes_for(wall, f'Hold {it} against the wall, level and as high as you want it,')}{'Then screw' if _holes_for(wall) else 'Screw'} {'it' if _holes_for(wall) and it != 'them' else it} to the wall with {_many(wall)}."] * bool(wall)
-            said += ["Do one after the other."] * bool(len(step.get("was", ())) > 1 and (holds or screws))
+            said = ["Do one after the other."] * bool(len(step.get("was", ())) > 1 and (holds or screws)) + said
             for name, them in _by_glue((row, item) for item in mine for row in item.get("glued") or ()).items():
                 nouns = [_noun(item["name"]) for item in them]
                 said.append(f"Glue the {_listed([_plural(noun) if nouns.count(noun) > 1 else noun for noun in dict.fromkeys(nouns)])} in place{name}.")
