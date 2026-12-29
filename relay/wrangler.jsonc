@@ -26,7 +26,7 @@
   // without them everything else works and no phone offers an alert.
   // THINGS keeps a phone's push token for things somebody made. It is "off" or the moment it
   // went on, like 2027-01-01T12:00:00Z, and goes on only after the privacy page says so.
-  "vars": { "RELAY": "on", "THINGS": "off", "APNS_TOPIC": "app.nurb.ios" },
+  "vars": { "RELAY": "on", "THINGS": "2026-12-29T21:00:00Z", "APNS_TOPIC": "app.nurb.ios" },
   // Invocation logs would carry request headers, and those hold the tokens.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } }
 }

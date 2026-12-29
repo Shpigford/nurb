@@ -18,6 +18,8 @@ const bindings = {
   }),
   GOOGLE_PUBLIC: google.publicKey.export({ type: "spki", format: "der" }).toString("base64"),
   REPORTS_KEY: "a key for this run",
+  // Each test that needs it switches it on, whatever wrangler.jsonc says.
+  THINGS: "off",
   TEST_PUBLIC: publicKey.export({ type: "spki", format: "der" }).toString("base64"),
 };
 
