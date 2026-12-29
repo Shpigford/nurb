@@ -34,6 +34,9 @@ Open the part in Bambu Studio, OrcaSlicer or PrusaSlicer on your computer from w
 BUILD IT STEP BY STEP
 When there's something to put together, follow the steps on your phone at the workbench, one large picture at a time. They're saved on your phone, so they work without a signal, and your computer stays at the same step. This needs nurb 1.51 on your computer.
 
+HEAR FROM WHAT YOU BUILT
+An alarm for a freezer that you made with nurb can send your phone a message, also when your computer is off. Your phone asks first and shows every sentence it can send, and you can stop it at any time. This needs nurb 1.52 on your computer and a board with Wi-Fi.
+
 YOURS
 You don't need an account. You connect by scanning a code on your computer, or typing its six letters, and what travels between the two is encrypted, so we can't read it. Before anything goes to an AI, the app says which one, and asks.
 
@@ -42,15 +45,15 @@ Your computer has to be awake with nurb open. While it isn't, you can still look
 
 # What's new, from the second version on. Apple takes none for the first.
 whats_new = """
-Build it with your phone beside you. Something with pieces to put together now has its building steps on your phone, one at a time: a large picture, what you need for it, and two big buttons. Tap "Start building" on its page.
+Get a message from something you built. An alarm for a freezer that you made with nurb can tell your phone that the freezer is getting warm, also when your computer is off.
 
-Your phone and your computer stay at the same step. For a step that needs your computer, your phone says what to take there. When nurb has put the code on your board, your phone shows it.
+Your phone asks you first, for each thing, and shows every sentence it can send. If you say yes, it can send only those. If the thing goes quiet for 3 hours, nurb tells you that too.
 
-No signal in the garage? All steps and pictures are saved on your phone a moment after you start. The next time you open the app, it takes you back to your step.
+You find what it said in your library, under "Messages from your things". You can stop the messages there at any time, also without your computer.
 
-The building steps need nurb 1.51 or later on your computer.
+This needs nurb 1.52 or later on your computer, and a board with Wi-Fi in the thing you build.
 
-Also fixed: on some hotel and school networks, the app could delete the parts it had saved on your phone. They stay now. The ones on your computer were never touched.
+Also new: parts that are nearly black have lighter edges in 3D, so you can tell them apart.
 """
 
 review_notes = """
@@ -65,6 +68,8 @@ This is not a remote desktop and shows no screen of the computer. Every screen i
 The camera reads the pairing code, takes photos for a part, and on a device with LiDAR scans an object in 3D with Apple's Object Capture, built on the device. While scanning, the app shows where to aim and which angles are still missing. After the scan, a size review shows estimates worked out on the device from the scan and its photos, such as a diameter or the spacing between holes, and lets the person enter measurements they know. A few photos from the scan go to their computer with the shape, and the screen says so before anything is sent. The scan button is next to the message field, so it is not in the demo. The app asks for notification permission when you tap "Enable part and print alerts". With older computers the button says "Tell me when it's ready" and covers part alerts only.
 
 Building steps: a part with pieces to put together has a "Start building" button on its page. The steps come from the person's own computer and are kept on the device until the thing is built. The screen stays on while a step shows. This needs nurb 1.51.0 or later on the computer and is not in the demo.
+
+Messages from things: with nurb on a computer, a person can build a small electronic device, like an alarm for a freezer, around a microcontroller board with Wi-Fi. The device can send this phone one of a few fixed sentences. The app first shows a sheet, "May the freezer alarm send you messages?", with every sentence, and nothing is sent without a yes, for each device. The device sends our server a number, and a notification service extension on the phone puts in the sentence the person agreed to. For this our server keeps the phone's push token until the person taps "Stop its messages" or removes the device. It isn't used for advertising or tracking. This needs such a board and nurb 1.52.0 or later on the computer, so it is not in the demo.
 
 nurb appears in the share sheet for one to three images, and on iOS 26 and later in Visual Intelligence as "Make a part for this". Either one opens the app with the pictures in a new part's message, and nothing is sent until the person presses send. Visual Intelligence offers nurb only on a phone paired with a computer. Pictures shared before pairing wait in the app and appear after pairing, so neither shows in the demo.
 """
