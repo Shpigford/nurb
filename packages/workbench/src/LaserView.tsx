@@ -34,7 +34,7 @@ export function lowered(room: HTMLElement, tall: number, middle: number) {
 }
 
 /** One sheet as it lies in the machine, drawn to scale in the room there is. */
-export function Layout({ plan, at, picked, onPick, called = "Laser", shade = 0.8 }: { plan: Laid; at: number; picked: string | null; onPick: (letter: string | null) => void; called?: string; shade?: number }) {
+export function Layout({ plan, at, picked, onPick, called = "Laser", shade = 0.8, loose = false }: { plan: Laid; at: number; picked: string | null; onPick: (letter: string | null) => void; called?: string; shade?: number; /** Lying about on their own, on no sheet. */ loose?: boolean }) {
   const sheet = plan.sheets[at]
   const names = new Map(plan.pieces.map((p) => [p.letter, p]))
   const room = useRef<HTMLDivElement>(null)
@@ -60,7 +60,7 @@ export function Layout({ plan, at, picked, onPick, called = "Laser", shade = 0.8
       <div className="shrink-0" style={{ marginTop: down }}>
         {width ? (
           <div role="img" aria-label={`${called} sheet ${sheet.number}: ${sheet.pieces.map((p) => `${p.letter}, ${names.get(p.letter)?.name}, ${names.get(p.letter)?.about}`).join("; ")}`}
-            className="relative box-content bg-ground" style={{ width, height: tall * scale, border: `1px solid ${color.rim}` }} onPointerLeave={() => onPick(null)}>
+            className={loose ? "relative box-content" : "relative box-content bg-ground"} style={{ width, height: tall * scale, border: `1px solid ${loose ? "transparent" : color.rim}` }} onPointerLeave={() => onPick(null)}>
             <svg aria-hidden width={width} height={tall * scale} viewBox={`0 0 ${across} ${tall}`} className="absolute inset-0">
               {sheet.pieces.map((p, i) => {
                 const on = picked === p.letter

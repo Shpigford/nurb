@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inches, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inches, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
@@ -4193,6 +4193,33 @@ def _routes(conn, lock, server, token, pid, lent=None):
         filename, body = await query(work)
         return Response(body, media_type="image/svg+xml", headers={"Content-Disposition": _named(filename), "Cache-Control": "no-store"})
 
+    async def usb_sticks(request):
+        """The USB sticks that are plugged in, for the page that offers to save on one."""
+        return JSONResponse({"sticks": [vars(one) for one in await asyncio.to_thread(sticks.sticks)]})
+
+    async def part_cnc_stick(request):
+        """Every file for a Shaper Origin, onto a stick that is plugged in."""
+        sent = await body_of(request)
+        path = word(sent, "stick", "Send which stick.")
+
+        def work(conn):
+            part, _, run = cut_run(conn, request, sent)
+            try:
+                plan = project_files.cnc_of(run, units.of_part(conn, request.path_params["part_id"]), say=True)
+            except sheets.Refused as why:
+                raise _Refused(409, str(why).replace("\n", " ")) from None
+            if not plan or not plan["machine"]["origin"]:
+                raise _Refused(409, "These files aren’t for a Shaper Origin.")
+            title = project_files.titled(part)
+            return [(cnc.filename(plan, sheet, title), sheet["file"]) for sheet in plan["sheets"]]
+
+        files = await query(work)
+        try:
+            name = await asyncio.to_thread(sticks.save, path, files)
+        except sticks.NotSaved as why:
+            raise _Refused(409, str(why)) from None
+        return JSONResponse({"stick": name, "files": len(files)})
+
     async def part_cut_list(request):
         """The cut list as a PDF, for US Letter or A4."""
         sent = await body_of(request)
@@ -6215,6 +6242,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/laser/file", endpoint=answering(part_laser_file), methods=["POST"]),
         Route("/api/parts/{part_id}/cnc", endpoint=answering(part_cnc), methods=["POST"]),
         Route("/api/parts/{part_id}/cnc/file", endpoint=answering(part_cnc_file), methods=["POST"]),
+        Route("/api/parts/{part_id}/cnc/stick", endpoint=answering(part_cnc_stick), methods=["POST"]),
+        Route("/api/sticks", endpoint=answering(usb_sticks), methods=["GET"]),
         Route("/api/parts/{part_id}/cutter", endpoint=answering(part_cutter), methods=["POST"]),
         Route("/api/parts/{part_id}/cutter/file", endpoint=answering(part_cutter_file), methods=["POST"]),
         Route("/api/parts/{part_id}/order", endpoint=answering(part_order), methods=["POST"]),

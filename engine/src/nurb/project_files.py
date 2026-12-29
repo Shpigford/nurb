@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import board_files, board_page, circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, moving, ordered, own_board, progress, programs, sheets, sketches, true_size, typed, units, weeks
+from . import board_files, board_page, circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, moving, ordered, origin, own_board, progress, programs, sheets, sketches, true_size, typed, units, weeks
 from .board_finding import called
 from .lettered import letter
 
@@ -510,6 +510,12 @@ def _cnc_files(design, add, lose):
         return
     unit = plan["unit"]
     shown = cnc.shown(plan)
+    if plan["machine"]["origin"]:
+        names = {p["letter"]: p["name"] for p in shown["pieces"]}
+        for sheet, told in zip(plan["sheets"], shown["files"]):
+            name = names[told["letter"]]
+            add(f"origin {told['letter']} {name}", "svg", "svg", f"Shaper Origin file, {name}", f"{origin.step(sheet, design.title, unit)} Drawn for {_an(shown['machine']['bit'])} {unit} bit.", sheet["file"], **{"for": [name]}, unit=unit)
+        return
     _unknown(shown["machine"], "CNC router")
 
     def says(sheet, told):
