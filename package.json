@@ -5,6 +5,7 @@
     "check:fast": "sh scripts/check.sh fast",
     "check": "sh scripts/check.sh full",
     "dev": "sh scripts/serve.sh",
+    "look": "engine/.venv/bin/python scripts/look.py",
     "stop": "python3 scripts/stop.py"
   },
   "workspaces": [
