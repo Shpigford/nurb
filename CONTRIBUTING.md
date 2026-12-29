@@ -175,7 +175,7 @@ A geometry trap worth knowing: `BRep_API: command not done` from a chamfer means
 
 A release is one version across the engine and the app:
 
-1. Bump the version in three places, and a test enforces they agree: `uv version X.Y.Z` in `engine/`, `version` in `desktop/src-tauri/tauri.conf.json` as semver, and `version` in `packages/ui/package.json` (plus the exact `@nurb/ui` pins in `desktop/package.json` and `packages/workbench/package.json`).
+1. Bump the version with `python3 scripts/release_version.py X.Y.Z`. It writes the engine's, the app's and `packages/ui`'s version, the exact `@nurb/ui` pins and both lockfiles, and a test enforces that they agree.
 2. Merge to main.
 3. Run `desktop/scripts/release.sh` from a Mac with the Developer ID certificate in the keychain and a `gh` login that can write to this repo. It builds the workbench and the wheel, bundles them into the app, builds, signs and notarizes it for Apple silicon and Intel, tags `vX.Y.Z`, uploads `nurb.dmg`, `nurb-intel.dmg` and the updater archives to that GitHub release, and refreshes `latest.json` on the rolling `desktop-latest` prerelease that installed apps poll for self-updates. It refuses to upload twice for one version.
 

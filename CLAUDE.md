@@ -95,7 +95,7 @@ Run from the repo root after setup. The check and dev scripts require a POSIX sh
 
 A project is rows in the local SQLite database, owned by the one serve process. A folder containing `parts/` is how a project comes in (Import) and goes back out (checkout), and there is no init step, and there never should be.
 
-A release is a version bump merged to main: `uv version X.Y.Z` in `engine/`, plus the matching semver `version` in `desktop/src-tauri/tauri.conf.json` and the matching `version` in `packages/ui/package.json` (a test enforces all three agree). `desktop/scripts/release.sh` builds the signed desktop app, uploads it to the `vX.Y.Z` GitHub release, and refreshes the updater feed the installed apps poll. The `/release` skill runs the whole ceremony end to end, changelog included.
+A release is a version bump merged to main: `python3 scripts/release_version.py X.Y.Z` writes it in all seven files (a test enforces that they agree), and `--probe X.Y.Z` says what of a release is live. `desktop/scripts/release.sh` builds the signed desktop app, uploads it to the `vX.Y.Z` GitHub release, and refreshes the updater feed the installed apps poll. The `/release` skill runs the whole ceremony end to end, changelog included.
 
 ## Layout
 
