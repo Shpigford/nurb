@@ -1754,7 +1754,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             # A wire that is fastened at both ends already hangs between what stands there and what comes.
             between = step["between"](_span(apart)[0] - _span(added)[0]) if "between" in step and not first else []
             scene = _scene(standing + apart + between + step.get("only", []))
-            if not first and "brings" not in step and (names := alike.tags(blocks, ids)):
+            if not first and len(step.get("was", ())) > 1 and (names := alike.tags(blocks, ids)):
                 if min(_size(now[i]) for i in ids) < 0.15 * size:  # key caps on a rack, where nobody could tell them apart
                     under = _touching(blocks, ids[0], there)
                     on = [m for q in under for m in meshes_of[q]] or standing
@@ -1769,7 +1769,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         said, glues = _glued(blocks, ids, there)
         plainly = not first and "said" not in step and not step.get("joint") and not (place and there == place)
         one, held = _in_one(blocks, step, there, mine, home, said) if plainly else (None, False)
-        which = "" if first else alike.where(blocks, ids)
+        which = alike.where(blocks, ids) if len(step.get("was", ())) > 1 else ""
         # Drawers that only slide in between shelves need nothing marked.
         heights = _along(far, blocks, ids, there) if not which or mine or said or any(len(blocks[i]["leaves"]) == 1 for i in ids) else ()
         text = " ".join(filter(None, [one or " ".join([text, *said]), which, *heights]))

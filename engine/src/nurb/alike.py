@@ -7,6 +7,7 @@ piece, put on the same way, held by the same things, and an order that allows it
 """
 
 import collections
+import functools
 import itertools
 import re
 
@@ -122,7 +123,7 @@ def joined(blocks, steps, place, joins):
     from . import instructions
 
     steps = [{**step, "was": [n]} for n, step in enumerate(steps)]
-    if any(set(step) - PLAIN - {"was", "page", "also"} for step in steps):
+    if len(steps) < 2 or any(set(step) - PLAIN - {"was", "page", "also"} for step in steps):
         return steps
     home = {p: i for i, block in blocks.items() for p in block["leaves"]}
     came = {i: n for n, step in enumerate(steps) for i in step["ids"]}
@@ -130,113 +131,130 @@ def joined(blocks, steps, place, joins):
     for item in joins:
         if at := [came[home[p]] for p in item["through"] if home.get(p) in came]:
             items[(max if item.get("fastens", True) else min)(at)].append(item)
-    before, there = {}, list(place)
-    for n, step in enumerate(steps):
-        before[n] = there
-        there = there + step["ids"]
+    order = {**dict.fromkeys(place, -1), **came}  # when each piece is there
 
-    def held(ids, others, mine):
-        """The pieces among `others` that these are fastened to."""
-        found = {q for i in ids for how in instructions.CATCHES for q in blocks[i].get(how, ())}
-        found |= {home[p] for i in ids for leaf in blocks[i]["leaves"].values() for row in leaf.get("glued", ()) for p in row["to"] if p in home}
-        found |= {q for q in others for leaf in blocks[q]["leaves"].values() for row in leaf.get("glued", ()) for p in row["to"] if home.get(p) in ids}
-        found |= {home[p] for item in mine if any(home.get(p) in ids for p in item["through"]) for p in item["through"] if p in home}
-        return found & set(others)
+    # Every pair is asked about again and again, so what two pieces are to each other is worked out once.
+    fast = {i: {q for how in instructions.CATCHES for q in block.get(how, ())} for i, block in blocks.items()}
+    for i, block in blocks.items():
+        for q in {home[p] for leaf in block["leaves"].values() for row in leaf.get("glued", ()) for p in row["to"] if p in home}:
+            fast[i].add(q)
+            fast[q].add(i)
+    for item in joins:
+        through = {home[p] for p in item["through"] if p in home}
+        for i in through:
+            fast[i] |= through
+    at = {i: n for n, i in enumerate(blocks)}
+    names = list(blocks)
+    lows, highs = (np.array(ends) for ends in zip(*(instructions._span(block["meshes"]) for block in blocks.values())))
+    size = {i: float(np.linalg.norm(highs[n] - lows[n])) for i, n in at.items()}
 
-    touching = lambda ids, others: {q for q in others if any(instructions._gap_between(blocks[i]["meshes"], blocks[q]["meshes"]) < instructions.TOUCH for i in ids)}  # noqa: E731
-    beside = lambda a, b: min(a[1][2], b[1][2]) - max(a[0][2], b[0][2]) > 0.5 * min(a[1][2] - a[0][2], b[1][2] - b[0][2])  # noqa: E731
+    @functools.cache
+    def near(i):
+        """The pieces this one touches."""
+        n = at[i]
+        close = np.flatnonzero(((lows < highs[n] + instructions.TOUCH) & (highs > lows[n] - instructions.TOUCH)).all(axis=1))
+        return {names[k] for k in close if k != n and instructions._gap_between(blocks[i]["meshes"], blocks[names[k]]["meshes"]) < instructions.TOUCH}
 
-    def act(step):
-        """How each piece is held: with what glue, and how many of which hardware."""
-        mine, many = [item for n in step["was"] for item in items[n]], len(step["ids"])
-        glue = {(row["glue"], row["named"], bool(row["to"])) for i in step["ids"] for leaf in blocks[i]["leaves"].values() for row in leaf.get("glued", ()) if not row["to"] or any(home.get(p) != i for p in row["to"])}
-        return glue, {name: count / many for name, count in collections.Counter(item["name"] for item in mine).items()}, {how for how in instructions.CATCHES if any(blocks[i].get(how) for i in step["ids"])}
+    same = functools.cache(lambda a, b: _same(blocks[a], blocks[b]))
+    held = lambda ids: set().union(*(fast[i] for i in ids))  # noqa: E731
+    touched = lambda ids: set().union(*(near(i) for i in ids))  # noqa: E731
+    screws = lambda *some: [item for step in some for n in step["was"] for item in items[n]]  # noqa: E731
 
-    def onto(step, others):
-        mine = [item for n in step["was"] for item in items[n]]
-        return held(step["ids"], others, mine) or touching(step["ids"], others)
+    def beside(a, b):
+        a, b = at[a], at[b]
+        return min(highs[a][2], highs[b][2]) - max(lows[a][2], lows[b][2]) > 0.5 * min(highs[a][2] - lows[a][2], highs[b][2] - lows[b][2])
+
+    @functools.cache
+    def held_by(was):
+        """How each piece of these steps is held: with what glue, how many of which hardware, and what catches."""
+        ids = [i for n in was for i in steps_of[n]]
+        glue = {(row["glue"], row["named"], bool(row["to"])) for i in ids for leaf in blocks[i]["leaves"].values() for row in leaf.get("glued", ()) if not row["to"] or any(home.get(p) != i for p in row["to"])}
+        return glue, {name: count / len(ids) for name, count in collections.Counter(item["name"] for n in was for item in items[n]).items()}, {how for how in instructions.CATCHES if any(blocks[i].get(how) for i in ids)}
+
+    steps_of = {n: step["ids"] for n, step in enumerate(steps)}
+    act = lambda step: held_by(tuple(step["was"]))  # noqa: E731
+
+    def onto(step, ids):
+        """What these go on, of what was there before them."""
+        there = lambda found: {q for q in found if q not in ids and order.get(q, len(steps)) < max(step["was"])}  # noqa: E731
+        return there(held(step["ids"])) or there(touched(step["ids"]))
 
     def free(moved, passed):
         """Can these pieces be there already, or not yet, while those steps are done?"""
-        for step in passed:
-            if "page" in step or "also" in step or held(moved["ids"], step["ids"], joins) or touching(moved["ids"], step["ids"]):
-                return False
-        return True
+        linked = held(moved["ids"]) | touched(moved["ids"])
+        return not any("page" in step or "also" in step or linked.intersection(step["ids"]) for step in passed)
 
-    def clears(comes, others, screws):
+    def clears(comes, others, driven):
         """Do these pieces still get to their place with the others there, and a screwdriver to their screws?"""
-        for i in comes["ids"]:
-            low, high = instructions._span(blocks[i]["meshes"])
-            way = comes["ways"][i]
-            far = 1e5 * way
-            low, high = np.minimum(low, low + far) + 0.5, np.maximum(high, high + far) - 0.5
-            for q in others:
-                its_low, its_high = instructions._span(blocks[q]["meshes"])
-                if (low < its_high).all() and (its_low < high).all():
-                    return False
-        return not any(instructions._shut_off(item, blocks[q]["meshes"]) for item in instructions._driven(screws) for q in others)
+        some = np.array([at[q] for q in others], dtype=int)
+        for i in comes["ids"] if len(some) else ():
+            far = 1e5 * comes["ways"][i]
+            low, high = np.minimum(lows[at[i]], lows[at[i]] + far) + 0.5, np.maximum(highs[at[i]], highs[at[i]] + far) - 0.5
+            if ((low < highs[some]) & (lows[some] < high)).all(axis=1).any():
+                return False
+        return not any(instructions._shut_off(item, blocks[q]["meshes"]) for item in instructions._driven(driven) for q in others)
 
-    def fit(one, two, mixed):
-        """Would somebody do these two in one go? `two` comes later, and small ones needn't be alike with `mixed`: 1 for
-        three knobs, 2 for whatever is only put there. What is glued on can have an angle of its own, like a cam on its axle."""
-        if any(set(step) - PLAIN - {"was"} or step["tilt"] for step in (one, two)) or not before[min(one["was"])]:
+    def kin(one, two, mixed):
+        """Is this the same work with pieces that belong together? Small ones needn't be alike with `mixed`: 1 for three
+        knobs, 2 for whatever is only put there. What is glued on can have an angle of its own, like a cam on its axle."""
+        if one["tilt"] or two["tilt"] or set(one) - PLAIN - {"was"} or set(two) - PLAIN - {"was"} or len(one["ids"]) + len(two["ids"]) > PIECES or act(one) != act(two):
             return False
+        if all(same(one["ids"][0], i) for i in two["ids"]):
+            return True
         ids = one["ids"] + two["ids"]
-        if len(ids) > PIECES or len({blocks[i]["label"] for i in ids}) > NAMES or len(_kinds(blocks, ids)) > SAID:
+        if not mixed or mixed == 2 and any(act(one)[:2]) or len({leaf.get("how") for i in ids for leaf in blocks[i]["leaves"].values()}) > 1:
             return False
-        alike = all(_same(blocks[one["ids"][0]], blocks[i]) for i in two["ids"])
-        if act(one) != act(two) or not alike and (not mixed or mixed == 1 and len({blocks[i]["label"].split(" ")[-1].lower() for i in ids}) > 1 or mixed == 2 and any(act(one)[:2])) or not alike and len({leaf.get("how") for i in ids for leaf in blocks[i]["leaves"].values()}) > 1:
+        return mixed == 2 or len({blocks[i]["label"].split(" ")[-1].lower() for i in ids}) < 2
+
+    def fit(one, two):
+        """Would somebody do these two in one go? `two` comes later."""
+        ids = one["ids"] + two["ids"]
+        if instructions._from(one) != instructions._from(two) or len({blocks[i]["label"] for i in ids}) > NAMES or len(_kinds(blocks, ids)) > SAID:
             return False
-        loose = not any(act(one))
-        if instructions._from(one) != instructions._from(two):
-            return False
-        mine = [item for step in (one, two) for n in step["was"] for item in items[n]]
-        if held(one["ids"], two["ids"], mine):
-            return False
-        spans = {i: instructions._span(blocks[i]["meshes"]) for i in ids}
-        if any(not beside(spans[i], spans[q]) for i in one["ids"] for q in touching([i], two["ids"])):
-            return False  # one stands on the other
-        sides = [onto(step, [q for q in before[max(step["was"])] if q not in ids]) for step in (one, two)]
-        if not alike and not (sides[0] and sides[0] == sides[1] and all(instructions._size(blocks[i]["meshes"]) < SMALL * max(instructions._size(blocks[q]["meshes"]) for q in sides[0]) for i in ids)):
+        if held(one["ids"]).intersection(two["ids"]) or any(not beside(i, q) for i in one["ids"] for q in near(i).intersection(two["ids"])):
+            return False  # one is held by the other, or stands on it
+        sides = [onto(step, ids) for step in (one, two)]
+        if not all(same(one["ids"][0], i) for i in two["ids"]) and not (sides[0] and sides[0] == sides[1] and all(size[i] < SMALL * max(size[q] for q in sides[0]) for i in ids)):
             return False
         # A drawer that slides in over a shelf and one that slides in over the floor are the same work. What is fastened isn't.
-        if bool(sides[0]) != bool(sides[1]) or not loose and not all(any(_same(blocks[p], blocks[q]) for q in other) for side, other in (sides, sides[::-1]) for p in side):
+        if bool(sides[0]) != bool(sides[1]) or any(act(one)) and not all(any(same(p, q) for q in other) for side, other in (sides, sides[::-1]) for p in side):
             return False
-        return clears({"ids": [], "ways": {}}, two["ids"], [item for n in one["was"] for item in items[n]])
+        return clears({"ids": [], "ways": {}}, two["ids"], screws(one))
 
     def turned(step, one):
         """This step with its loose pieces put in the way that one's are, when nothing is in that way either: the top drawer
         of a chest without its lid could drop in from above."""
-        if PLAIN.issuperset(set(step) - {"was"}) and one["ids"] and not any(act(step)) and instructions._from(step) != instructions._from(one):
-            for way in one["ways"].values():
+        if not any(act(step)) and instructions._from(step) != instructions._from(one):
+            there = [q for q, n in order.items() if n < max(step["was"]) and q not in step["ids"]]
+            for way in {tuple(way): way for way in one["ways"].values()}.values():
                 other = {**step, "ways": dict.fromkeys(step["ids"], way)}
-                if instructions._from(other) == instructions._from(one) and clears(other, [q for q in before[max(step["was"])] if q not in step["ids"]], []):
+                if instructions._from(other) == instructions._from(one) and clears(other, there, []):
                     return other
         return step
+
+    def last(out, was, mixed):
+        """`out` with this step in one that is there already, or behind them."""
+        for n in range(len(out) - 1, -1, -1):
+            one, passed = out[n], out[n + 1 :]
+            if "page" in one or n == 0 and not place:
+                break  # the wall, and what everything else begins with
+            if not kin(one, was, mixed) or not fit(one, step := turned(was, one)):
+                continue
+            both = {"ids": one["ids"] + step["ids"], "ways": {**one["ways"], **step["ways"]}, "tilt": False, "was": one["was"] + step["was"], **({"stack": True} if one.get("stack") or step.get("stack") else {})}
+            if free(step, passed) and all(clears(some, step["ids"], screws(some)) for some in passed):
+                return [*out[:n], both, *passed]
+            # What holds others together is never put off: the back of a chair would hang on its glue alone.
+            if not any(act(one)) and free(one, passed) and clears(one, [i for some in passed for i in some["ids"]], screws(one)):
+                return [*out[:n], *passed, both]
+        return [*out, was]
 
     # All that are alike first, or a knob that comes between them would take the place of the last key cap.
     for mixed in range(3):
         out = []
-        for was in steps:
-            for at in range(len(out) - 1, -1, -1):
-                one, passed = out[at], out[at + 1 :]
-                step = turned(was, one)
-                if not fit(one, step, mixed):
-                    continue
-                both = {"ids": one["ids"] + step["ids"], "ways": {**one["ways"], **step["ways"]}, "tilt": False, "was": one["was"] + step["was"], **({"stack": True} if one.get("stack") or step.get("stack") else {})}
-                screws = lambda steps: [item for some in steps for n in some["was"] for item in items[n]]  # noqa: E731
-                between = [i for some in passed for i in some["ids"]]
-                if free(step, passed) and all(clears(some, step["ids"], screws([some])) for some in passed):
-                    out[at] = both
-                    break
-                # What holds others together is never put off: the back of a chair would hang on its glue alone.
-                if not any(act(one)) and free(one, passed) and clears(one, between, screws([one])):
-                    out[at:] = [*passed, both]
-                    break
-            else:
-                out.append(was)
+        for step in steps:
+            out = last(out, step, mixed)
         steps = out
-    return out
+    return steps
 
 
 # ---- the same in words ----
