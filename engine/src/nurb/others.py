@@ -29,6 +29,8 @@ KEPT = 400  # addresses of pictures known at a time
 OFFLINE = "nurb can’t reach nurb.app. Check your internet connection and try again."
 GONE = "This project isn’t there any more. Whoever made it may have taken it down."
 NEWER = "This project was made with a newer nurb. Update nurb, then open it again."
+# Something larger than this nurb knows is from one that knows more.
+LARGER = ("newer", "many", "big")
 BROKEN = "This project didn’t arrive in one piece. Try again."
 
 _pictures, _lock = {}, threading.Lock()  # {(project, a file's fingerprint or that of its address): (site, address)}
@@ -206,7 +208,7 @@ def _project(host, id, version=None):
     try:
         return said, published.read(json.dumps(said["list"]).encode()).said
     except published.Refused as why:
-        raise private_line.No(NEWER if why.code == "newer" else BROKEN, why.code) from None
+        raise private_line.No(NEWER if why.code in LARGER else BROKEN, why.code) from None
 
 
 def _file(host, said, entry, came=lambda bytes: None):
@@ -304,7 +306,7 @@ def questions(library):
                     db.open_behind_walls(conn, project_id)
                     pages.allow_project(conn, project_id)
         except published.Refused as why:
-            raise private_line.No(NEWER if why.code == "newer" else BROKEN, why.code) from None
+            raise private_line.No(NEWER if why.code in LARGER else BROKEN, why.code) from None
         except share.ShareError as why:
             raise private_line.No(str(why), "refused") from None
         finally:

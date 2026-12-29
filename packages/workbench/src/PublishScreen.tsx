@@ -219,7 +219,8 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
           {stuck ? null : (
             <div className="flex flex-col gap-3">
               <h3 className="text-[14px] leading-5 font-semibold text-ink">Everybody can take these</h3>
-              <Row title={update ? "The new design" : "The design"} note={ready?.fixed ? `Only its shape. ${ready.fixed}` : "So they can change a copy of their own"} onLook={ready ? () => setLooking({ kind: "design", title: "The design" }) : undefined} />
+              <Row title={update ? "The new design" : "The design"} note={ready?.fixed ?? "So they can change a copy of their own"} onLook={ready ? () => setLooking({ kind: "design", title: "The design" }) : undefined} />
+              {ready?.help && onAgent ? <Button className="self-start" onClick={() => onAgent(ready.help!)}>Ask nurb to change that</Button> : null}
               {ready?.asks.length ? (
                 <p className="text-[13px] leading-5 text-pretty text-muted">
                   Others are asked before this opens, because its code can do more than draw a design.{" "}
@@ -451,7 +452,7 @@ function Compared({ partId, before, words, ready, picture, size, onNews, childre
   const [changing, setChanging] = useState(false)
   const [old, setOld] = useState(true)
   const rows = ready ? changes(before, ready, size) : []
-  const files = ready ? fileRows(ready.files).filter((row) => !sameAs(row.files, before.files)).map((row) => row.title.toLowerCase()) : []
+  const files = ready ? fileRows(ready.files).filter((row) => !sameAs(row.files, before.files)).map((row) => row.title.split(",")[0].toLowerCase()) : []
   const reworded = [(words.title ?? "").trim() !== before.title ? "the name" : null, (words.about ?? "").trim() !== (before.about ?? "").trim() ? "the description" : null].filter(Boolean)
   return (
     <>
