@@ -38,7 +38,7 @@ def test_every_page_is_checked():
 
 def test_every_page_is_on_the_sitemap():
     listed = set(re.findall(r"<loc>https://nurb\.app/(.*?)</loc>", (SITE / "sitemap.xml").read_text(encoding="utf-8")))
-    assert listed == {"" if page == "index" else page for page in PAGES}
+    assert listed == {"" if page == "index" else page for page in PAGES} | {"projects"}
 
 
 def test_every_local_file_and_anchor_a_page_names_is_there():
