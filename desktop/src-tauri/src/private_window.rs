@@ -26,7 +26,7 @@ pub const LABEL: &str = "private";
 const LOOK: Duration = Duration::from_secs(20);
 /// To do it. Putting a program on a board can wait for the person to press its button.
 /// So can the files of a big project on a slow line.
-const DO: Duration = Duration::from_secs(30 * 60);
+const DO: Duration = Duration::from_secs(3 * 60 * 60);
 const WIDE: f64 = 440.0;
 /// Around the card, for its shadow. `private.css` has the same.
 const ROOM: f64 = 16.0;
@@ -404,6 +404,13 @@ pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, a
     *private.open.lock().unwrap() = Some(Open { by, shows: shows.clone(), seen: Some(Instant::now()) });
     behind(&private);
     Ok(json!({ "shows": shows }))
+}
+
+/// How far a project's files are, once somebody said yes to it.
+#[tauri::command]
+pub fn private_far(window: WebviewWindow) -> Result<Value, String> {
+    own(&window)?;
+    Ok(window.state::<people::Door>().open()?.far())
 }
 
 /// What is known of a name while somebody types it. Null when there is nothing to say.

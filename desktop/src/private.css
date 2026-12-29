@@ -29,6 +29,9 @@ input:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 
 .show:hover { color: var(--color-ink); }
 .hint { display: flex; align-items: center; gap: 6px; margin-top: 5px; min-height: 16px; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--color-ink-soft); }
 .wrong .hint { color: var(--color-fail); }
+.far { display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 20px; color: var(--color-ink-soft); font-variant-numeric: tabular-nums; }
+.bar { height: 6px; overflow: hidden; border-radius: 3px; background: var(--color-raised); }
+.bar i { display: block; height: 100%; border-radius: 3px; background: var(--color-accent); transition: width 0.5s linear; }
 .problem { color: var(--color-fail); text-wrap: pretty; }
 .link { cursor: default; color: var(--color-ink); text-decoration: underline; text-underline-offset: 3px; }
 .tick { flex: none; color: var(--color-pass); }

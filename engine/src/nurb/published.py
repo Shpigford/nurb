@@ -7,6 +7,7 @@ what `share.checked` brings.
 
 import ast
 import base64
+import gzip
 import hashlib
 import inspect
 import io
@@ -30,6 +31,7 @@ HOWS = ("print", "sheet", "cnc", "laser", "cutter", "ordered")
 # {kind of file: (what its path looks like, how many there may be)}
 FILES = {
     "design": (r"design\.json", 1),
+    "mesh": (r"design/[1-9][0-9]{0,2}\.(?:(?:stl|step|stp|obj|ply)\.gz|3mf|glb)", 60),
     "view": (r"view\.glb", 1),
     "picture": (r"picture\.png", 1),
     "social": (r"social\.png", 1),
@@ -50,7 +52,10 @@ FILES = {
 }
 NEEDED = ("design", "view", "picture", "social")
 NAME = r"[a-z0-9][a-z0-9_-]{0,79}"
-LIST, FILE, DESIGN, PHOTO, WHOLE, MOST = 256 * 1024, 40 * MB, 20 * MB, 5 * MB, 100 * MB, 60
+LIST, FILE, DESIGN, PHOTO, WHOLE, MOST = 256 * 1024, 40 * MB, 20 * MB, 5 * MB, 250 * MB, 60
+MESHES = {"stl", "step", "stp", "obj", "ply", "3mf", "glb"}
+# A mesh of the design in a file of its own: packed, unpacked, and all of them unpacked.
+MESH, MESH_OPEN, MESHES_OPEN = 90 * MB, 200 * MB, 300 * MB
 # What a 3MF or a list inside a file may grow to once it is unpacked.
 UNPACKED = 200 * MB
 CODE = 200_000
@@ -282,7 +287,7 @@ def _entry(take, value, where, sent):
     if not isinstance(one.get("sha256"), str) or not SHA.fullmatch(one["sha256"]):
         raise Refused("field", f"{where}.sha256")
     one["bytes"] = _number(one.get("bytes"), f"{where}.bytes", 1, 2**53 - 1, whole=True)
-    if one["bytes"] > {"photo": PHOTO, "design": DESIGN, "plan": published_plan.MOST, "step": published_plan.PICTURE}.get(one["kind"], FILE):
+    if one["bytes"] > {"photo": PHOTO, "design": DESIGN, "plan": published_plan.MOST, "step": published_plan.PICTURE}.get(one["kind"], MESH if one["path"].endswith(".gz") else FILE):
         raise Refused("big", one["path"])
     for key, most in (("label", 100), ("note", 400)):
         if key in one:
@@ -306,7 +311,7 @@ def _together(said, sent):
     from . import published_plan
 
     files = said["files"]
-    if sum(one["kind"] not in ("plan", "step") for one in files) > MOST or sum(one["kind"] == "step" for one in files) > FILES["step"][1]:
+    if sum(one["kind"] not in ("plan", "step", "mesh") for one in files) > MOST or any(sum(one["kind"] == kind for one in files) > FILES[kind][1] for kind in ("step", "mesh")):
         raise Refused("many", "files")
     if sum(one["bytes"] for one in files if one["kind"] == "step") > published_plan.ALL:
         raise Refused("big", "steps")
@@ -361,6 +366,11 @@ def look(kind, path, data):
 
     if kind == "design":
         _design(data)
+    elif kind == "mesh":
+        try:
+            _inside(path.removesuffix(".gz"), unpacked(path, data))
+        except Refused as why:
+            raise Refused("type" if why.code == "inside" else why.code, path) from None
     elif kind == "photo":
         _photo(data, path)
     elif kind == "code":
@@ -377,7 +387,7 @@ def agree(said, files):
     """What only the whole says: the design is of the kind the list names, and the code is the code in the design."""
     from . import published_plan
 
-    design = json.loads(files["design.json"])
+    design = whole(files)
     if (design.get("fixed") is True) != (said["kind"] == "fixed"):
         raise Refused("design", "kind")
     programs = {f"code/{one['name']}.py": one["source"] for one in design.get("programs") or []}
@@ -392,6 +402,48 @@ def agree(said, files):
             raise Refused("code", one["path"])
     if "plan.json" in files:
         published_plan.agree(said, published_plan.check(files["plan.json"]), {one["path"]: struct.unpack(">II", files[one["path"]][16:24]) for one in said["files"] if one["kind"] == "step"})
+
+
+def packed(data):
+    """A mesh as it is sent. The same mesh gives the same bytes, and they say nothing about when they were made."""
+    return gzip.compress(data, mtime=0)
+
+
+def unpacked(path, data):
+    """What is in a file beside `design.json`. Refused for more than one thing in it, a name or a time, and for too much."""
+    if not path.endswith(".gz"):
+        return data
+    if data[:8] != b"\x1f\x8b\x08" + bytes(5):
+        raise Refused("type", path)
+    reader = zlib.decompressobj(31)
+    try:
+        out = reader.decompress(data, MESH_OPEN + 1)
+    except zlib.error:
+        raise Refused("type", path) from None
+    if len(out) > MESH_OPEN:
+        raise Refused("big", path)
+    if not reader.eof or reader.unused_data:
+        raise Refused("type", path)
+    return out
+
+
+def whole(files):
+    """The design in `design.json`, with the meshes that lie beside it back in their places, as bytes. `files` is {path: data}."""
+    design, open_ = json.loads(files["design.json"]), {}
+    named = {one["file"] for one in design.get("files") or () if "file" in one}
+    beside = {path for path in files if path.startswith("design/")}
+    if odd := named ^ beside:
+        raise Refused("design", min(odd))
+    for path in sorted(named):
+        open_[path] = unpacked(path, files[path])
+        if sum(map(len, open_.values())) > MESHES_OPEN:
+            raise Refused("big", path)
+    for one in design.get("files") or ():
+        if "file" in one:
+            one["content"] = open_[one.pop("file")]
+            if one.pop("bytes") != len(one["content"]):
+                raise Refused("design", one["path"])
+    return design
 
 
 # What `programs.wiring_py` writes: names for pins, and nothing that does anything.
@@ -414,7 +466,7 @@ FIELDS = {
     "modules": ("name", "kind", "source"),
     "parts": ("name", "title", "source", "card_md"),
     "programs": ("name", "source"),
-    "files": ("path", "content", "executable"),
+    "files": ("path", "content", "executable", "file", "bytes"),
     "measurements": ("name", "value", "unit", "how", "provisional"),
 }
 # More than this many values take far more memory than the file, and no design has them.
@@ -444,11 +496,11 @@ def _design(data):
     shared = _json(data, "design", "design.json")
     if not isinstance(shared, dict) or isinstance(shared.get("format"), bool):
         raise Refused("design", "design.json")
-    if type(shared.get("format")) in (int, float) and shared["format"] > share.WIRED:
+    if type(shared.get("format")) in (int, float) and shared["format"] > share.LARGE:
         raise Refused("newer", "design.json")
     try:
         json.dumps(shared, ensure_ascii=False).encode()  # half an emoji could not be saved
-        files = share.checked(shared)[4]
+        files = share.checked(_without_meshes(shared))[4]
     except (share.ShareError, TypeError, AttributeError, KeyError, ValueError):
         raise Refused("design", "design.json") from None
     strange = []
@@ -460,14 +512,35 @@ def _design(data):
         more = any(shared.get(key) for key in ("modules", "parts", "programs", "measurements"))
         if more or shared["source"] != share.fixed_source(shared["name"]) or [path for path, _ in files] != ["meshes/snapshot.stl"]:
             raise Refused("design", "design.json")
-        LOOKS["stl"](files[0][1], "design.json")
+        if files[0][1]:
+            LOOKS["stl"](files[0][1], "design.json")
+    beside = {one["path"] for one in shared.get("files") or () if "file" in one}
     for path, content in files:
+        if path in beside:
+            continue  # looked at as a file of its own
         try:
             _inside(path, content)
         except Refused:
             raise Refused("inside", path) from None
     if _noted(shared, files):
         raise Refused("notes", "design.json")
+
+
+def _without_meshes(shared):
+    """The design with nothing in place of each mesh that lies beside it, once what it says of them is right."""
+    from . import share
+
+    rows = []
+    for one in shared.get("files") or ():
+        if "file" in one:
+            fine = shared["format"] == share.LARGE and "content" not in one and isinstance(one["file"], str) and re.fullmatch(FILES["mesh"][0], one["file"])
+            if not fine or type(one.get("bytes")) is not int or one["bytes"] < 1 or one["file"].split(".")[1] != one["path"].rsplit(".", 1)[-1].lower():
+                raise ValueError("a mesh")
+            one = {"path": one["path"], "content": b"", "executable": one.get("executable", False)}
+        elif "bytes" in one:
+            raise ValueError("a mesh")
+        rows.append(one)
+    return shared | {"files": rows}
 
 
 def _inside(path, content):
