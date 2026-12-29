@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Reason } from "@nurb/workbench/publishing";
+import { forgetPhoto, keepPhoto } from "./ownPhoto";
 import { leave } from "./profileWas";
 
 /** Who is signed in at nurb.app on this computer. The session itself stays in the shell. `offers` is whether the site takes something new
@@ -12,7 +13,7 @@ export type Person = ({ email: string; name: string | null; shown: string; addre
 export const readPerson = () => invoke<Person | null>("people_state");
 /** Opens nurb's modal, where everything is typed. `create` for somebody who has no profile yet. */
 export const signIn = (create = false) => invoke<void>("people_sign_in", { create });
-export const signOut = (everywhere: boolean) => invoke<void>("people_sign_out", { everywhere }).then(leave);
+export const signOut = (everywhere: boolean) => invoke<void>("people_sign_out", { everywhere }).then(() => { leave(); forgetPhoto(); });
 
 /** Something new about oneself that others don't see yet, or never will when it was refused. */
 export type Waiting = { state: "checking" | "held" | "refused"; reason: Reason | null } | null;
@@ -33,6 +34,8 @@ export function usePhoto(who: string, face: string | null, onChange: () => void)
     try {
       const bytes = photo ? new Uint8Array(await photo.arrayBuffer()) : new Uint8Array();
       const said = await invoke<{ picture_waiting: Waiting }>("people_picture", bytes);
+      if (photo) await keepPhoto(who, photo);
+      else forgetPhoto();
       setPicked(photo && URL.createObjectURL(photo));
       setWaiting(said.picture_waiting);
       onChange();

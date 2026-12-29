@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Publication } from "@nurb/workbench/publishing";
 import { markOf, type Build, type Made, type Mark, type OwnProject } from "@nurb/workbench/mine";
 import { onFollowed } from "./others";
+import { ownPhoto } from "./ownPhoto";
 import type { Person, Waiting } from "./people";
 
 const ask = <T,>(kind: "mine" | "me" | "page" | "builds" | "made", about: object = {}) => invoke<T>("people_now", { kind, about });
@@ -55,5 +56,7 @@ export function useMine(person: Person | null, ready: boolean, at: unknown): { m
     const timer = setInterval(look, 5_000);
     return () => clearInterval(timer);
   }, [waits, look]);
-  return { marks, face, faceWaits, follows, look };
+  // One that is still being checked is theirs to see at once.
+  const own = who && (faceWaits?.state === "checking" || faceWaits?.state === "held") ? ownPhoto(who) : null;
+  return { marks, face: own ?? face, faceWaits, follows, look };
 }

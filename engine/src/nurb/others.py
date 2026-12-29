@@ -11,6 +11,7 @@ import base64
 import datetime
 import functools
 import hashlib
+import io
 import json
 import re
 import threading
@@ -95,6 +96,32 @@ def named(host, whose, address):
     return name
 
 
+def _maker(host, id, by):
+    """Whoever made a project, with a name for their photo that `picture` knows. Without a photo the page has their letter."""
+    by = by if isinstance(by, dict) else {}
+    return {"name": _text(by.get("name")), "shown": _text(by.get("shown")) or _text(by.get("name")), "picture": named(host, id, by["picture"]) if isinstance(by.get("picture"), str) else None}
+
+
+def _face(host, by):
+    """Their photo for nurb's modal, small and in the answer itself, or None."""
+    from PIL import Image
+
+    address = by.get("picture")
+    if not isinstance(address, str):
+        return None
+    try:
+        data, _ = _picture(host, address) or (None, None)
+        shot = data and Image.open(io.BytesIO(data)).convert("RGB")
+    except (private_line.No, OSError, ValueError, Image.DecompressionBombError):
+        return None
+    if not shot:
+        return None
+    shot.thumbnail((104, 104))
+    out = io.BytesIO()
+    shot.save(out, "JPEG", quality=88)
+    return f"data:image/jpeg;base64,{base64.b64encode(out.getvalue()).decode()}"
+
+
 def _text(value, most=200):
     return value[:most] if isinstance(value, str) else ""
 
@@ -143,10 +170,9 @@ def _means(project, words):
 def _card(host, one):
     if not isinstance(one, dict) or not re.fullmatch(r"[A-Za-z0-9]{10}", str(one.get("id"))) or not _text(one.get("title")):
         return None
-    by = one["by"] if isinstance(one.get("by"), dict) else {}
     tile = named(host, one["id"], one["picture"]) if isinstance(one.get("picture"), str) else None
     return {
-        "id": one["id"], "title": _text(one["title"]), "by": {"name": _text(by.get("name")), "shown": _text(by.get("shown")) or _text(by.get("name"))},
+        "id": one["id"], "title": _text(one["title"]), "by": _maker(host, one["id"], one.get("by")),
         "tools": [_text(tool) for tool in one.get("tools") or () if isinstance(tool, str)], "made_with": _text(one.get("made_with")),
         "picture": tile, "photo": one.get("is_photo") is True,
     }
@@ -212,7 +238,7 @@ def look(about):
     needs = {one["name"]: one.get("kind") for one in plan.get("need", ())} if plan else {name: kind(name) for name in listed.get("tools") or ()}
     return {
         "id": _id(said.get("id")), "version": said.get("version"), "title": listed["title"], "about": listed.get("about") or "",
-        "by": {"name": _text(by.get("name")), "shown": _text(by.get("shown")) or _text(by.get("name"))},
+        "by": _maker(host, _id(said.get("id")), by),
         # The page of whoever made it, for the browser. The name goes into an address, so nothing else may be in it.
         "page": f"{host}/@{by['name']}" if re.fullmatch(NAME, _text(by.get("name"))) else None,
         "tools": listed.get("tools") or [], "pieces": listed.get("pieces") or [], "buy": listed.get("buy") or [], "plan": plan,
@@ -287,7 +313,7 @@ def questions(library):
         by = by if isinstance(by, dict) else {}
         if not re.fullmatch(NAME, _text(by.get("name"))):
             raise private_line.No(GONE, "gone")
-        return {"name": by["name"], "shown": _text(by.get("shown")) or by["name"]}
+        return {"name": by["name"], "shown": _text(by.get("shown")) or by["name"], "picture": _face(about["host"], by)}
 
     def card(about):
         """The same project for a window that asks something about it."""
@@ -303,7 +329,7 @@ def _about(host, said, listed):
     by = said.get("by") if isinstance(said.get("by"), dict) else {}
     shown = _text(by.get("shown")) or _text(by.get("name"))
     entry = next((one for one in listed["files"] if one["path"] == "picture.png"), None)
-    return publish_desk._card(listed["title"], f"Designed by {shown}" if shown else None, _file(host, said, entry))
+    return publish_desk._card(listed["title"], f"Designed by {shown}" if shown else None, _file(host, said, entry)) | ({"by": {"shown": shown, "picture": _face(host, by)}} if shown else {})
 
 
 def first(shown):

@@ -570,8 +570,12 @@ export class ApiError extends Error {
   /** One word for what is wrong, where the server gives one: a board does. */
   why?: string
 
-  constructor(message: string, status: number, why?: string) {
+  /** What nurb's agent can be asked to do about it. */
+  ask?: string
+
+  constructor(message: string, status: number, why?: string, ask?: string) {
     super(message)
+    this.ask = ask
     this.name = "ApiError"
     this.status = status
     this.why = why
@@ -583,8 +587,8 @@ export class ApiError extends Error {
 async function refusal(res: Response, fallback: string): Promise<ApiError> {
   const text = (await res.text()).trim()
   try {
-    const said = JSON.parse(text) as { error?: string; why?: string }
-    if (said.error) return new ApiError(said.error, res.status, said.why)
+    const said = JSON.parse(text) as { error?: string; why?: string; ask?: string }
+    if (said.error) return new ApiError(said.error, res.status, said.why, said.ask)
   } catch {
     // Not every failure gets as far as the json writer.
   }

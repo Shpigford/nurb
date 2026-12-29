@@ -30,7 +30,7 @@ STATE, ENGINE = HERE / "state.json", ROOT / "engine/src/nurb"
 SESSION = "look-" + re.sub(r"\W+", "-", str(ROOT))[-40:]
 IDLE = 20 * 60
 
-# What a pretend board says of itself, by its design's program. --says is for any other.
+# What a pretend board says of itself, by its design's program. --says changes some of it, or is all of it for any other.
 SAYS = {
     "plant": "nurb soil=1.42 state=happy air=2.90 wet=1.20 thirsty=2.00 each=2.0 wait=10 most=6 drinks=1 drank=2.0 pump=off",
     "pico_plant": "nurb soil=30100 state=happy air=52000 wet=21000 thirsty=39000 each=2.0 wait=10 most=6 drinks=1 drank=2.0 pump=off",
@@ -175,6 +175,15 @@ def app(state, who):
         save(state)
 
 
+def line(name, says):
+    """What the board says: its design's values, with those of `says` in their place."""
+    pairs = [pair.split("=", 1) for pair in (says or "").removeprefix("nurb ").split()]
+    if any(len(pair) < 2 for pair in pairs):
+        sys.exit(f'--says takes values like "soil=2.20 state=thirsty", not {says!r}')
+    usual = dict(pair.split("=", 1) for pair in SAYS.get(name, "nurb state=ready").split()[1:])
+    return " ".join(["nurb", *(f"{key}={value}" for key, value in {**usual, **dict(pairs)}.items())])
+
+
 def plug(state, name, project_id, wanted, says):
     """The pretend board in that state, brought there the way the page does it."""
     if (HERE / "board").exists() or wanted:
@@ -184,7 +193,7 @@ def plug(state, name, project_id, wanted, says):
         return
     (HERE / "board").touch()
     at = f"/api/projects/{project_id}/board"
-    ask(state, "/look/board", {"project": project_id, "says": says or SAYS.get(name, "nurb state=ready")}, "look")
+    ask(state, "/look/board", {"project": project_id, "says": line(name, says)}, "look")
 
     def until(*states):
         for _ in range(150):
@@ -347,7 +356,7 @@ if __name__ == "__main__":
     parser.add_argument("--eval", dest="do", action=keep("eval"), metavar="JS")
     parser.add_argument("--board", choices=["empty", "running", "error"], help="a pretend board on the desk: with nothing of nurb's on it, running the design's code, or stopped by an error")
     parser.add_argument("--cable", dest="do", action=keep("cable"), choices=["out", "in"], help="pull its cable or push it in again, in its turn between the clicks")
-    parser.add_argument("--says", metavar="LINE", help='what it says while it runs, like "nurb soil=2.20 state=thirsty"')
+    parser.add_argument("--says", metavar="VALUES", help='what it says otherwise while it runs, like "soil=2.20 state=thirsty"')
     parser.add_argument("--site", choices=["maya", "out"], help="the desktop app's page at a pretend nurb.app, signed in as Maya or signed out. nurb's modal has no window there")
     parser.add_argument("--size", default="1440x900")
     parser.add_argument("--phone", dest="size", action="store_const", const="390x844")
