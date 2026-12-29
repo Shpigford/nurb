@@ -41,12 +41,20 @@ def plan(design):
         buy=[_full(name=row["name"], count=row["count"], note=row["note"] or re.sub(r"^https://(www\.)?", "", row["link"] or "").rstrip("/")) for title in ("Material", "Buy") for row in shop.get(title, ())],
         cuts=_cuts(design, draw), order=_order(design, shop.get("Have these made", ()), draw), prints=_prints(design, draw), steps=_steps(design, draw, [row["name"] for rows in shop.values() for row in rows]), wiring=_wiring(design, draw),
     )
-    chapters = [{"title": step.pop("chapter"), "from": n} for n, step in enumerate(said.get("steps", ()), 1) if "chapter" in step]
-    if len(chapters) > 1 and len(said["steps"]) >= LONG:
+    if chapters := _chapters(said.get("steps", ())):
         said["chapters"] = chapters
     pictures = _drawn(jobs)
     said["pictures"] = {name: _full(size=size, dark=f"{name}-dark" in pictures) for name, (_, size) in pictures.items() if not name.endswith("-dark")}
     return said, {name: data for name, (data, _) in pictures.items()}
+
+
+def _chapters(steps):
+    """Where each begins, for a long plan. What comes before the wires, like magnets that go in first, is one too: the first
+    chapter of a plan starts at its first step."""
+    starts = [{"title": step.pop("chapter"), "from": n} for n, step in enumerate(steps, 1) if "chapter" in step]
+    if len(starts) < 2 or len(steps) < LONG:
+        return []
+    return starts if starts[0]["from"] == 1 else [{"title": "First", "from": 1}, *starts]
 
 
 def _full(**said):
