@@ -36,6 +36,13 @@ def pytest_configure(config):
     if "NURB_TEST_ONCE" not in os.environ:  # the processes of xdist have it from the first one
         os.environ["NURB_TEST_ONCE"] = tempfile.mkdtemp(prefix="nurb-once-")
         config.add_cleanup(lambda: shutil.rmtree(os.environ.pop("NURB_TEST_ONCE"), ignore_errors=True))
+        import once
+
+        config.add_cleanup(once.tidy)
+    if (folder := os.environ.get("NURB_TEST_TOUCHED")) and (hasattr(config, "workerinput") or not config.getoption("numprocesses", None)):
+        import touched
+
+        config.pluginmanager.register(touched.Recorder(folder))
 
 
 def pytest_runtest_logreport(report):
