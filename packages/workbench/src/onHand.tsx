@@ -7,7 +7,8 @@ import { asText, type ToBuy } from "./shopping"
 
 /** What only the app can do with the other list: sign in there, which a page in a browser can't. */
 export interface OnHandDoor {
-  connect: () => Promise<void>
+  /** Done once the person said yes in their browser, or no. */
+  connect: () => Promise<unknown>
 }
 
 /** The list of what somebody owns, for whatever shows what a design takes. Null while nurb's own counts and nothing is offered. */
@@ -124,13 +125,30 @@ export function TheirParts({ rows, of: list, onCopy }: { rows: ToBuy[]; /** Whic
   )
 }
 
+/** Signing in happens in the browser and can take a while, so a second press starts it again. */
+export function useConnecting(connect: () => Promise<unknown>) {
+  const [waits, setWaits] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  const last = useRef(0)
+  const start = () => {
+    const mine = ++last.current
+    setWaits(true)
+    setFailed(null)
+    connect().catch((why) => { if (mine === last.current) setFailed(why instanceof Error ? why.message : String(why)) }).finally(() => { if (mine === last.current) setWaits(false) })
+  }
+  return {
+    start,
+    label: (usual: string) => (waits ? "Open it again" : usual),
+    says: waits ? <p role="status" className={soft}>Go on in your browser. nurb waits for you there.</p> : failed ? <p role="alert" className="text-[13px] leading-[18px] text-fail">{failed}</p> : null,
+  }
+}
+
 /** The words under every offer. */
 export const about = (name: string) => `${name} is another app by the maker of nurb. Take photos of your drawers, and it knows what you have and where. Free while it’s being tested.`
 
 /** Offers the other app once, where it would help right now. "No thanks" ends it in every place but Settings. */
-export function Offer({ title, children, onConnect }: { title: string; children: ReactNode; onConnect: () => Promise<void> }) {
-  const [failed, setFailed] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+export function Offer({ title, children, onConnect }: { title: string; children: ReactNode; onConnect: () => Promise<unknown> }) {
+  const { start, label, says } = useConnecting(onConnect)
   // Asked only here, where the offer is about to be seen.
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -138,11 +156,6 @@ export function Offer({ title, children, onConnect }: { title: string; children:
     fetchOnHandOpen().then((said) => live && setOpen(said.open), () => {})
     return () => { live = false }
   }, [])
-  const run = (act: () => Promise<unknown>) => {
-    setBusy(true)
-    setFailed(null)
-    act().catch((why) => setFailed(why instanceof Error ? why.message : String(why))).finally(() => setBusy(false))
-  }
   if (!open) return null
   return (
     <section aria-label={title} className="flex flex-col gap-2.5 rounded-[6px] bg-stage p-3.5">
@@ -151,10 +164,10 @@ export function Offer({ title, children, onConnect }: { title: string; children:
         <p className={clsx(soft, "text-pretty")}>{children}</p>
       </div>
       <div className="flex gap-2">
-        <Button variant="ink" disabled={busy} onClick={() => run(onConnect)}>Connect</Button>
-        <Button disabled={busy} onClick={() => run(sayNoThanks)}>No thanks</Button>
+        <Button variant="ink" onClick={start}>{label("Connect")}</Button>
+        <Button onClick={() => void sayNoThanks().catch(() => {})}>No thanks</Button>
       </div>
-      {failed ? <p role="alert" className="text-[13px] leading-[18px] text-fail">{failed}</p> : null}
+      {says}
     </section>
   )
 }

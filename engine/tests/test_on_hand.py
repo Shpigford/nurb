@@ -20,11 +20,16 @@ def theirs(conn, monkeypatch):  # noqa: F811
     monkeypatch.setattr(on_hand, "OPEN", True)
     monkeypatch.setattr(on_hand, "ask", pretend)
     monkeypatch.setattr(on_hand, "share", lambda: 100)
-    on_hand.told(conn, on_hand.ON)
+    told(conn, on_hand.ON)
     yield pretend
     on_hand._kept.clear()
     on_hand._asked.clear()
     on_hand._failed.clear()
+
+
+def told(conn, state):  # noqa: F811
+    on_hand.told(state)
+    on_hand.forget(conn)
 
 
 def call(conn, tool, **args):  # noqa: F811
@@ -44,13 +49,13 @@ def test_nothing_of_it_is_there_while_it_is_closed(conn, monkeypatch):  # noqa: 
 
 
 def test_there_is_always_one_list(conn, theirs):  # noqa: F811
-    on_hand.told(conn, on_hand.OFF)
+    told(conn, on_hand.OFF)
     workshop.save_hardware({"kind": "screw", "size": "M5", "length": 20})
     workshop.save_hardware({"kind": "insert", "size": "M3", "length": 5, "od": 4.6, "hole": 4.2})
     project = db.create_project(conn, "Box")
     assert [one["name"] for one in call(conn, "get_project", project_id=project)["hardware"]] == ["M5 × 20 mm socket-head screw", "M3 × 5 mm heat-set insert"]
 
-    on_hand.told(conn, on_hand.ON)
+    told(conn, on_hand.ON)
     said = call(conn, "get_project", project_id=project)
     assert "Socket head screws, lengths in mm" in said["hardware"][0].replace("-", " ") and "M3 × 12 (36)" in said["hardware"][0] and "M5" not in str(said["hardware"])
     assert "A-1-2" not in json.dumps(said), "the agent never hears where a part is"
@@ -63,11 +68,11 @@ def test_there_is_always_one_list(conn, theirs):  # noqa: F811
     assert on_hand.noted(conn, project, "have") == {"M4 × 10 mm socket-head screw": "1"} and len(workshop.saved_hardware()) == 3
 
     # No answer isn't an empty list, and nurb's own doesn't step in.
-    on_hand.told(conn, on_hand.ON)
+    told(conn, on_hand.ON)
     theirs.status = None
     silent = call(conn, "get_project", project_id=project)
     assert silent["hardware"] == [] and "hasn't answered" in silent["hardware_note"]
-    on_hand.told(conn, on_hand.OFF)
+    told(conn, on_hand.OFF)
     assert len(serve._project(conn, project)["hardware"]) == 3 and not on_hand.noted(conn, project, "have")
 
 
@@ -100,7 +105,7 @@ def test_the_shopping_list_says_what_to_buy_and_what_to_look_for(conn, theirs, m
 
 
 def test_an_answer_that_comes_after_disconnecting_is_thrown_away(conn, theirs, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(on_hand, "ask", lambda *asked: (on_hand.told(conn, on_hand.ON), theirs(*asked))[1])
+    monkeypatch.setattr(on_hand, "ask", lambda *asked: (told(conn, on_hand.ON), theirs(*asked))[1])
     assert on_hand.shopping("a", [{"name": "Raspberry Pi Pico H", "count": 1}], {}, {})["quiet"] and not on_hand._kept
 
 

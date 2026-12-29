@@ -94,20 +94,26 @@ def connected():
     return state() != OFF
 
 
-def told(conn, new):
-    """The app says that it is connected, is no longer, or was refused. What was found under the one before is forgotten."""
+def told(new):
+    """The app says that it is connected, is no longer, or was refused. Whoever calls this has `forget` follow."""
     global _era, _silent
     if new not in (ON, OFF, LOST):
         raise ValueError(f"no such state: {new!r}")
+    if new == LOST and state() != ON:
+        return  # they disconnected meanwhile
     with _lock:
         _era += 1
         _silent = 0.0
         _kept.clear()
         _asked.clear()
         _failed.clear()
+    _write(state=new)
+
+
+def forget(conn):
+    """Drops what was found for every project, which came from the connection before."""
     conn.execute("DELETE FROM on_hand")
     conn.commit()
-    _write(state=new)
 
 
 def summary():

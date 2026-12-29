@@ -30,6 +30,7 @@ mod kept;
 mod linux;
 mod login;
 mod naming;
+mod on_hand;
 mod export_settings;
 mod hardware;
 mod gemini;
@@ -632,6 +633,7 @@ pub fn run() {
             app.manage(launcher);
             app.manage(private_window::Private::default());
             app.manage(people::Door::at(&dir, &app.package_info().version.to_string()));
+            on_hand::begin(app.handle(), &dir);
             app.manage(sessions::SessionStore::load(&dir));
             app.manage(prefs::PrefStore::load(&dir));
             app.manage(AppData(dir.clone()));
@@ -744,6 +746,8 @@ pub fn run() {
             people::people_sign_out,
             people::people_now,
             people::people_ask,
+            on_hand::on_hand_connect,
+            on_hand::on_hand_disconnect,
             serve_info,
             serve_log,
             phone::open_in_slicer,

@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@nurb/ui";
 import { fetchOnHandList } from "@nurb/workbench/api";
 import { useLive } from "@nurb/workbench/live";
-import { about } from "@nurb/workbench/onHand";
+import { about, useConnecting } from "@nurb/workbench/onHand";
 import { connect, disconnect } from "./onHand";
 import { RowAction, said } from "./SettingRows";
 
@@ -31,15 +31,15 @@ function useAct() {
 
 /** Under nurb's own hardware: another app can keep the list instead. One line for somebody who said no. */
 export function OnHandOffer({ list }: { list: NonNullable<List> }) {
-  const { busy, act, error } = useAct();
+  const { start, label, says } = useConnecting(connect);
   if (list.dismissed) {
     return (
       <div className="flex flex-col gap-1 pt-3">
         <p className="flex items-baseline justify-between gap-3 text-[13px] leading-[18px] text-ink-soft">
           {list.name} knows what’s in every drawer.
-          <RowAction disabled={busy} onClick={() => act(connect)}>Connect {list.name}</RowAction>
+          <RowAction onClick={start}>{label(`Connect ${list.name}`)}</RowAction>
         </p>
-        {error}
+        {says}
       </div>
     );
   }
@@ -50,9 +50,9 @@ export function OnHandOffer({ list }: { list: NonNullable<List> }) {
           <h3 className="text-[14px] leading-5 font-semibold text-ink">Know what’s in every drawer</h3>
           <p className="text-[13px] leading-[18px] text-pretty text-ink-soft">{about(list.name)}</p>
         </div>
-        <Button disabled={busy} className="shrink-0" onClick={() => act(connect)}>Connect {list.name}</Button>
+        <Button className="shrink-0" onClick={start}>{label(`Connect ${list.name}`)}</Button>
       </div>
-      {error}
+      {says}
     </section>
   );
 }
@@ -60,6 +60,7 @@ export function OnHandOffer({ list }: { list: NonNullable<List> }) {
 /** In place of nurb's own hardware, while the other app's list counts. */
 export function OnHandList({ list }: { list: NonNullable<List> }) {
   const { busy, act, error } = useAct();
+  const { start, label, says } = useConnecting(connect);
   const [leaving, setLeaving] = useState(false);
   const lost = list.state === "lost";
   const title = leaving ? `Disconnect ${list.name}?` : lost ? `${list.name} isn’t connected any more` : `Your parts are in ${list.name}`;
@@ -76,11 +77,11 @@ export function OnHandList({ list }: { list: NonNullable<List> }) {
           <p className="text-[13px] leading-[18px] text-pretty text-ink-soft">{note}</p>
         </div>
         <div className="flex shrink-0 gap-2">
-          {leaving ? <Button onClick={() => setLeaving(false)}>Cancel</Button> : lost ? <Button variant="ink" disabled={busy} onClick={() => act(connect)}>Connect again</Button> : <Button variant="ink" onClick={() => act(() => openUrl(list.site))}>Open</Button>}
+          {leaving ? <Button onClick={() => setLeaving(false)}>Cancel</Button> : lost ? <Button variant="ink" onClick={start}>{label("Connect again")}</Button> : <Button variant="ink" onClick={() => act(() => openUrl(list.site))}>Open</Button>}
           <Button variant={leaving ? "ink" : undefined} disabled={busy} onClick={() => (lost || leaving ? act(disconnect) : setLeaving(true))}>{lost ? "Use nurb’s own list" : "Disconnect"}</Button>
         </div>
       </div>
-      {error}
+      {says ?? error}
     </section>
   );
 }
