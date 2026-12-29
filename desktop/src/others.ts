@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { absolute, type PagePlan } from "@nurb/workbench/api";
 
 /** Other people's projects. The engine asks nurb.app for them, and what somebody looks for or owns stays on this computer. */
-export type Maker = { name: string; shown: string };
+export type Maker = { name: string; shown: string; /** The name of their photo, for `otherPicture` with the project's id. */ picture: string | null };
 export type OtherProject = { id: string; title: string; by: Maker; tools: string[]; made_with: string; /** The name of its picture, for `otherPicture`. */ picture: string | null; photo: boolean };
 export type OtherDetails = {
   id: string;

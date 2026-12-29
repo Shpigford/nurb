@@ -18,11 +18,12 @@ const lower = (word: string) => (/^[A-Z][a-z]/.test(word) ? word[0].toLowerCase(
 
 /** The project's page on nurb.app, as others would see it: from the same build and the same words that would be sent. It is a
  *  picture of the page, so nothing on it can be pressed. */
-export default function PublishedPage({ partId, wide, words, by, ready, plan, picture, unit }: {
+export default function PublishedPage({ partId, wide, words, by, face, ready, plan, picture, unit }: {
   partId: string
   wide: boolean
   words: PublishWords
   by: string | null
+  face?: ReactNode
   ready: Publishable | null
   /** Null while it is drawn. */
   plan: PagePlan | null
@@ -45,7 +46,7 @@ export default function PublishedPage({ partId, wide, words, by, ready, plan, pi
     <div className={clsx("flex flex-col bg-stage", wide ? "w-[400px] shrink-0 px-12 pb-12" : "px-5 pb-8")}>
       <h1 className={clsx("font-display font-bold tracking-[-0.03em] break-words text-ink", wide ? "mt-4 text-[44px] leading-[50px]" : "mt-3 text-[42px] leading-[46px]")}>{words.title?.trim() || "Its name"}</h1>
       <p className="mt-3 flex items-center gap-2.5 text-[16px] leading-6 text-ink-soft">
-        <span className="grid size-8 place-items-center rounded-[4px] bg-raised text-muted"><Icon name="user" /></span>
+        {by && face ? face : <span className="grid size-8 place-items-center rounded-[4px] bg-raised text-muted"><Icon name="user" /></span>}
         Designed by <span className="font-semibold text-ink underline underline-offset-4">{by ?? "Your name"}</span>
       </p>
       {from.length ? <p className="mt-2 text-[15px] leading-[22px] text-ink-soft">Changed from {and(from)}</p> : null}

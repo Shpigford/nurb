@@ -61,7 +61,8 @@ import StarterLinkDialog, { type Ticked } from "./StarterLinkDialog";
 import Setup from "./Setup";
 import { usePublishing } from "./usePublishing";
 import Find from "./Find";
-import Profile, { Face } from "./Profile";
+import Profile from "./Profile";
+import Face, { OwnFace } from "./Face";
 import { opened, wasOpened } from "./profileWas";
 import { useMine } from "./useMine";
 import { projectBehind, whyNot, type OtherProject } from "./others";
@@ -1749,42 +1750,44 @@ function App() {
   // The next screen is there at once and fades in. It never waits for the last one to fade
   // out: a window nobody can see gets no animation frames, so that fade would never end.
   return (
-    <motion.div
-      key={gate}
-      initial={gate === firstGate.current || document.hidden ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: reduced ? 0 : duration.arrive, ease: OUT }}
-    >
-      {gate === "setup" ? (
-        <Setup
-          repair={repair}
-          onDone={() => setReady(true)}
-          picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
-        />
-      ) : gate === "connect" ? (
-        <ConnectAI
-          statuses={agentStatuses}
-          pending={picked}
-          onSignIn={signInAgent}
-          onRefresh={refreshAgents}
-          onConnected={(id) => {
-            if (id) chooseAgent(id);
-            setConnected(true);
-          }}
-        />
-      ) : gate === "engine" ? (
-        <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe(true)} />
-      ) : (
-        <>
-          <div className="contents" inert={engineLost}>{app}</div>
-          {engineLost ? (
-            <div className="fixed inset-0 z-50">
-              <EngineStarting error={serveError} onRetry={() => void startServe(true)} />
-            </div>
-          ) : null}
-        </>
-      )}
-    </motion.div>
+    <OwnFace.Provider value={face}>
+      <motion.div
+        key={gate}
+        initial={gate === firstGate.current || document.hidden ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: reduced ? 0 : duration.arrive, ease: OUT }}
+      >
+        {gate === "setup" ? (
+          <Setup
+            repair={repair}
+            onDone={() => setReady(true)}
+            picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
+          />
+        ) : gate === "connect" ? (
+          <ConnectAI
+            statuses={agentStatuses}
+            pending={picked}
+            onSignIn={signInAgent}
+            onRefresh={refreshAgents}
+            onConnected={(id) => {
+              if (id) chooseAgent(id);
+              setConnected(true);
+            }}
+          />
+        ) : gate === "engine" ? (
+          <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe(true)} />
+        ) : (
+          <>
+            <div className="contents" inert={engineLost}>{app}</div>
+            {engineLost ? (
+              <div className="fixed inset-0 z-50">
+                <EngineStarting error={serveError} onRetry={() => void startServe(true)} />
+              </div>
+            ) : null}
+          </>
+        )}
+      </motion.div>
+    </OwnFace.Provider>
   );
 }
 

@@ -8,6 +8,7 @@ import PublishButton from "@nurb/workbench/PublishButton";
 import PublishScreen from "@nurb/workbench/PublishScreen";
 import { onlyDown, standing, type Failure, type Publication } from "@nurb/workbench/publishing";
 import AfterMade from "./AfterMade";
+import { MyFace } from "./Face";
 import { onPerson, readPerson, type Person } from "./people";
 import { saveToDownloads } from "./downloads";
 
@@ -163,6 +164,7 @@ export function usePublishing(): {
           picture={design.picture}
           unit={design.unit}
           by={person.email !== null && person.name ? person.shown || person.name : null}
+          face={person.email !== null && person.name ? <MyFace name={person.shown || person.name} className="size-8 rounded-[4px] bg-raised" /> : undefined}
           publication={publication}
           doing={design.doing}
           onAsk={async (mark) => {
