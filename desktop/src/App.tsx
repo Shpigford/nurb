@@ -32,6 +32,7 @@ import {
   circuitOf,
 } from "@nurb/workbench/api";
 import { reconnect, useLive } from "@nurb/workbench/live";
+import { useComingOver } from "@nurb/workbench/place";
 import { useProject } from "@nurb/workbench/useProject";
 import PartView, { conversationHidden } from "@nurb/workbench/PartView";
 import AddAgent from "./AddAgent";
@@ -97,6 +98,8 @@ type AgentStatus = {
 };
 
 const PROJECT_KEY = "nurb.project";
+/** How long nobody has to touch this window before a phone may change what it shows. */
+const LEFT_ALONE = 30_000;
 
 // One empty list, so a project still loading does not look like a new transcript on
 // every render.
@@ -523,6 +526,19 @@ function App() {
     setPartName(name);
     setScreen("workspace");
   }, []);
+
+  // Somebody at the bench comes over for a step that takes this computer. Whoever works here at the moment is left alone.
+  const touched = useRef(0);
+  useEffect(() => {
+    const touch = () => { touched.current = Date.now(); };
+    const on = ["pointerdown", "keydown", "wheel"] as const;
+    on.forEach((kind) => window.addEventListener(kind, touch, { capture: true, passive: true }));
+    return () => on.forEach((kind) => window.removeEventListener(kind, touch, { capture: true }));
+  }, []);
+  useComingOver((part, project) => {
+    const it = allParts.find((one) => one.id === part);
+    if (it && Date.now() - touched.current > LEFT_ALONE) openPart(project, it.name);
+  });
 
   useEffect(() => {
     // A remembered id may name a project that is gone, and asking for its folder

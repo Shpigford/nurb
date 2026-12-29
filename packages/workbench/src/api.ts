@@ -1264,7 +1264,24 @@ export function setPrintInPlace(partId: string, inPlace: boolean): Promise<{ in_
 }
 
 /** A step of putting a part together: what the PDF prints, for the page to show. */
+/** Where somebody is in the steps of a design, on this computer or on their phone. */
+export interface Place {
+  step: string
+  /** The number people read. The first pages have none. */
+  n?: number
+  of?: number
+  end?: "first" | "last"
+  /** It is done at the computer, and a phone went there. */
+  computer?: boolean
+  /** The code went on the board while they were at that step. */
+  coded?: boolean
+  /** When, by the engine's clock. */
+  moved: number
+}
+
 export interface AssemblyStep {
+  /** Its name, which stays while others come and go before it. */
+  id?: string
   /** The step's number, or what the page is: Parts, Hardware, Done. */
   heading: string
   text: string
@@ -1371,6 +1388,7 @@ export interface Needed {
 
 export interface AssemblyPlan {
   title: string
+  place?: Place | null
   steps: AssemblyStep[]
   needs: { pieces: Needed[]; things: Needed[] }
   /** Every wire of a thing with electronics, under the part it comes from. */
@@ -1437,6 +1455,11 @@ export function fetchLooseWires(partId: string, wires: number[], closed: boolean
 export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {
   return post(partUrl(partId, "steps"), { values }, signal)
 }
+
+export const fetchPlace = (partId: string): Promise<Place | null> => get<{ place: Place | null }>(partUrl(partId, "place")).then(({ place }) => place)
+
+/** Somebody went to this step. The answer is where they are, which is another one when somebody else moved later. */
+export const movePlace = (partId: string, place: Omit<Place, "moved" | "coded">): Promise<{ place: Place | null }> => post(partUrl(partId, "place"), place)
 
 /** What is inside the case, measured on the build with this id. */
 export interface Inside extends InsideLook {

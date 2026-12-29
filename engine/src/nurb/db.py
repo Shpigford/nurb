@@ -317,6 +317,16 @@ MIGRATIONS = [
     lambda conn: _add_publications(conn),
     # The circuit boards of a design that somebody saved a file of, and the one they ordered.
     lambda conn: _add_own_boards(conn),
+    # Where somebody is in the steps of a design, for this computer and the phones paired with it. Never synced: the thing
+    # itself lies on one bench. `moved` is in milliseconds, and `coded` says that its code went on while they waited.
+    """
+    CREATE TABLE places (
+        part_id TEXT PRIMARY KEY REFERENCES parts(id) ON DELETE CASCADE,
+        says TEXT NOT NULL,
+        moved INTEGER NOT NULL,
+        coded INTEGER NOT NULL DEFAULT 0
+    );
+    """,
 ]
 
 

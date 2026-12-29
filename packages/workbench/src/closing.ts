@@ -33,5 +33,5 @@ export function withClosing({ title, steps, needs }: AssemblyPlan, hardware: Pic
   const done = steps.at(-1)
   if (done?.heading !== "Done") return steps
   const { careful, ...rest } = done
-  return [...(careful ? steps : steps.slice(0, -1)), { ...rest, heading: "Closing", text: `That is the whole ${title}.`, closing: { line: screwsLine(needs.things, hardware) } }]
+  return [...(careful ? steps : steps.slice(0, -1)), { ...rest, ...(careful ? { id: "closing" } : {}), heading: "Closing", text: `That is the whole ${title}.`, closing: { line: screwsLine(needs.things, hardware) } }]
 }

@@ -528,9 +528,10 @@ def _lens(c, look, at, R, color, draw, dark):
     c.line(ring(*at, R), "#7c8798" if dark else look["ink"], 2)
 
 
-def turn(map_, batch, before, width, height, dark=False):
+def turn(map_, batch, before, width, height, dark=False, alone=False):
     """The boards from the side with the names, and beside them turned over with the ends that get a joint now. `batch` are
-    the numbers of those wires in `map_`, and `before` the ends that are soldered already."""
+    the numbers of those wires in `map_`, and `before` the ends that are soldered already. `alone` leaves out the side with
+    the names, so that a phone has the other one twice as large."""
     c, scene = Canvas(width, height), Scene(map_, max(batch), dark)
     every = list(itertools.chain(*map_.wires.values()))
     scene.now, scene.done, scene.later, scene.cords, scene.strength = [], [w for w in every if w.n <= max(batch)], [], [], 1.0
@@ -545,6 +546,9 @@ def turn(map_, batch, before, width, height, dark=False):
     k = min(page / (x1 - x0), high / (y1 - y0), 8.0)
     page = min(page, max((x1 - x0) * k, 150.0))  # the two lie at the fold, however wide the room is
     away = (gap + page) / 2
+    if alone:
+        high = height - 2 * R - 34 - 12
+        k, away = min((width - 24) / (x1 - x0), high / (y1 - y0), 8.0), 0
     middle, y = ((x0 + x1) / 2, (y0 + y1) / 2), 6 + high / 2  # in the middle of its room, which a narrow page has more of than it needs
     front, over = View(k, middle, (width / 2 - away, y)), _Mirrored(k, middle, (width / 2 + away, y))
     mine = groups(map_, ends)
@@ -555,17 +559,19 @@ def turn(map_, batch, before, width, height, dark=False):
     spots = [over.at(*map_.places[d].pin(p)) for d, p in shown]
     at = tuple(sum(v) / len(spots) for v in zip(*spots))
     c.fill(poly(_hull([*flattened(ring(*at, 4 * k)), *flattened(ring(*big, R))])), look["ink"], look["cone"])
-    scene.draw(c, front)
+    if not alone:
+        scene.draw(c, front)
     back(c, over, scene, soldered=before, waiting=ends)
     for group in mine:
         mark(c, over, map_, group, look)
-    fold, below = width / 2, y + (y1 - y0) * k / 2
-    lift = y - (y1 - y0) * k / 2 - 6
-    c.line(poly([(fold, lift + 36), (fold, below)], False), look["soft"], 1.5, 0.35, dash=(3, 5))
-    r = min(gap, 46.0)
-    _arrow(c, [(fold + r * (2 * t - 1), lift + 28 - 20 * math.sin(math.pi * (0.12 + 0.76 * t))) for t in (i / 14 for i in range(15))], look, 112)
-    for x, said in zip((width / 2 - away, width / 2 + away), sides):
-        c.text(x, below + 20, said, min(13.0, page / wide(said, 13) * 13), look["ink"])
+    if not alone:
+        fold, below = width / 2, y + (y1 - y0) * k / 2
+        lift = y - (y1 - y0) * k / 2 - 6
+        c.line(poly([(fold, lift + 36), (fold, below)], False), look["soft"], 1.5, 0.35, dash=(3, 5))
+        r = min(gap, 46.0)
+        _arrow(c, [(fold + r * (2 * t - 1), lift + 28 - 20 * math.sin(math.pi * (0.12 + 0.76 * t))) for t in (i / 14 for i in range(15))], look, 112)
+        for x, said in zip((width / 2 - away, width / 2 + away), sides):
+            c.text(x, below + 20, said, min(13.0, page / wide(said, 13) * 13), look["ink"])
     color, many = _color(map_, shown[0][0]), min(4, len(shown))
 
     def busy():

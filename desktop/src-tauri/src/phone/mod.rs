@@ -182,8 +182,12 @@ async fn watch(desk: Arc<AppDesk>, phones: Arc<Phones>) {
                     continue;
                 };
                 let Ok(event) = serde_json::from_str::<Value>(&text) else { continue };
-                // How far a build has come changes nothing in the library, many times a second. Nor does what a board says.
-                moved |= event["kind"] != "progress" && event["kind"] != "board";
+                // How far a build has come changes nothing in the library, many times a second. Nor does what a board says,
+                // or a step of putting a part together, which the phones hear by itself.
+                moved |= event["kind"] != "progress" && event["kind"] != "board" && event["kind"] != "place";
+                if event["kind"] == "place" {
+                    phones.place(&event["id"], &event["place"]);
+                }
                 if let Some(name) = event["print_alert"].as_str() {
                     let finished = event["status"]["state"] == "finished";
                     if !using_remote(&desk.app) {

@@ -28,6 +28,7 @@ export {
   type SliceResult,
 } from "./api"
 export { reconnect, subscribe, useLive, type LiveEvent } from "./live"
+export { useComingOver } from "./place"
 export { useProject } from "./useProject"
 export { default as PartView } from "./PartView"
 export { default as PartList } from "./PartList"
