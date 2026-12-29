@@ -101,6 +101,10 @@ jobs:
         with:
           workspaces: desktop/src-tauri
           cache-on-failure: true
+      # Nobody debugs these builds, and without its debug information nurb compiles faster. Set after the cache, which has a name for each setting.
+      - run: echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
+        if: matrix.part == 'core' || matrix.part == 'runtime'
+        shell: bash
       - run: npm ci
         if: matrix.part == 'ui' || matrix.part == 'all'
       - run: npm run build --workspace packages/ui
