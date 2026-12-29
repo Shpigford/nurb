@@ -39,7 +39,7 @@ FINISH = {
     "bulb": "Screw in {what} before you plug the lamp in.",
     "zip_tie": "Thread {what} through, and pull tight around what {they} hold.",
     "strip": "Stick {what} on, then press the {whole} against the wall{tabs}. The package says how long to press, and how long to wait before you hang anything on it.",
-    "wall_screw": "Drive {what} into the wall. Leave the heads {lip} mm out, and hang the {whole} on {them}, with the narrow end of the slot{s} up.",
+    "wall_screw": "{holes}Drive {what} into {it}. Leave the heads {lip} mm out, and hang the {whole} on {them}, with the narrow end of the slot{s} up.",
 }
 NOUNS = {"insert": "heat-set insert", "nfc_tag": "NFC tag", "oring": "O-ring", "bumper": "rubber bumper",
          "lamp_puck": "LED puck", "strip": "adhesive strip", "bulb": "LED bulb"}
@@ -1158,6 +1158,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         if mine:
             one = len(mine) == 1
             text = words.format(what=_many(mine), whole=title, lip=f"{mine[0].get('lip', 2) + 0.5:g}", they="it" if one else "they", them="it" if one else "them", s="" if one else "s",
+                                 holes=_holes_for(mine), it="the plugs" if mine[0].get("into") == "wall" and not one else "the plug" if mine[0].get("into") == "wall" else "the wood" if mine[0].get("into") == "wood" else "the wall",
                                  # Side by side the tabs all hang down. Strips that lie across have theirs at both ends.
                                  tabs=f" with the pull tab{'' if one else 's'} at the bottom" if kind == "strip" and all(_tab(item) @ _tab(mine[0]) > 0.9 for item in mine) else "")
             plan.append((None, text, _labelled(_hardware_views(standing, mine, leaves, _size(standing), eyes), eyes[0]), _boxed(mine), _names(mine)))
@@ -1170,7 +1171,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         ways = [item["way"] for item in hung]
         eye = max(eyes, key=lambda c: sum(-way @ c > 0 for way in ways)) if on else None
         placed = [(_scene(standing + behind), eye, "Where it goes")] if on else []
-        plan.append((None, f"Hold the {title} {where} and fasten it there with {_many(hung)}.{_apart_by(blocks, on)}", placed + _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
+        plan.append((None, f"{(holes := _holes_for(hung, f'Hold the {title} {where}'))}{f'Then fasten it there with' if holes else f'Hold the {title} {where} and fasten it there with'} {_many(hung)}.{_apart_by(blocks, on)}", placed + _labelled(_hardware_views(standing, hung, leaves, _size(standing), eyes), eyes[0]), _boxed(hung), _names(hung)))
         standing = standing + _of(hung)
     if wired:
         chapters[len(plan)] = "Water and power" if any("submersible" in device["name"].lower() for device in wired.record["devices"].values()) else "Power"
@@ -1266,6 +1267,20 @@ def _flowing(picture_, wired, leaves):
     (width, height), (shot, view, _) = STEP_PICTURE, picture_
     line = raster.along(shot, view, width, height, points)
     return {"d": "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in line), "width": width, "height": height}
+
+
+def _holes_for(screws, hold="Hold it against the wall"):
+    """What to do before screws go into a wall or into wood, once somebody has held the thing there: "Mark the 3 holes. Drill
+    them...", or nothing for a screw that doesn't say what it goes into."""
+    screws = [item for item in screws if item.get("into")]
+    if not screws:
+        return ""
+    many, first = len(screws), screws[0]
+    marks = f"Mark {f'the {many} spots' if many > 1 else 'the spot'}, level with each other. " if first["seat"] == "keyhole" and many > 1 else "Mark the spot. " if first["seat"] == "keyhole" else f"{hold} and mark {f'the {many} holes' if many > 1 else 'the hole'}. "
+    if first["into"] == "wall":
+        return f"{marks}Drill {'each one' if many > 1 else 'it'} as wide and as deep as the package of the plugs says, and push a plug in. "
+    deep = first["length"] - (first["lip"] + 0.5 if first["seat"] == "keyhole" else first["depth"])
+    return f"{marks}Drill {'each one' if many > 1 else 'it'} with a {PILOTS[int(first['name'][1:].split(' ')[0])]} bit, less than {deep:.0f} mm deep. "
 
 
 def _tab(strip):
@@ -1612,7 +1627,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             said = [f"{'Put' if alone or first else 'Then add'} {_many(sits)}{f' on {it}' if alone or first else ''}."] * bool(sits)
             holds, screws = ([], []) if held else (holds, screws)
             said += [f"Fasten {it if alone or not sits else 'everything' if not first else 'them'} with {_many(holds, bool(order))}."] * bool(holds)
-            said += [f"Fasten {it} with {_many(screws, bool(order))}."] * bool(screws) + [f"Push in {_many(pins)}."] * bool(pins) + [f"Screw {it} to the wall with {_many(wall)}."] * bool(wall)
+            said += [f"Fasten {it} with {_many(screws, bool(order))}."] * bool(screws) + [f"Push in {_many(pins)}."] * bool(pins) + [f"{_holes_for(wall, f'Hold {it} against the wall')}{'Then screw' if _holes_for(wall) else 'Screw'} {'it' if _holes_for(wall) and it != 'them' else it} to the wall with {_many(wall)}."] * bool(wall)
             for name, them in _by_glue((row, item) for item in mine for row in item.get("glued") or ()).items():
                 nouns = [_noun(item["name"]) for item in them]
                 said.append(f"Glue the {_listed([_plural(noun) if nouns.count(noun) > 1 else noun for noun in dict.fromkeys(nouns)])} in place{name}.")
