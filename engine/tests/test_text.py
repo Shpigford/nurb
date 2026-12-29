@@ -2,6 +2,7 @@
 through to the viewer, the checks and the 3MF."""
 
 import io
+import locale
 import pathlib
 import zipfile
 
@@ -235,6 +236,12 @@ def test_the_3mf_puts_the_letters_on_filament_two_in_one_object(tmp_path):
     # A part without text is written exactly as before, with no settings file.
     builder.write_3mf(builder.by_filament([plate()])[0], target)
     assert "Metadata/model_settings.config" not in zipfile.ZipFile(target).namelist()
+
+
+def test_a_3mf_leaves_the_language_of_the_process_alone(tmp_path):
+    before = locale.setlocale(locale.LC_ALL)
+    builder.write_3mf(builder.by_filament([plate()])[0], tmp_path / "plate.3mf")
+    assert locale.setlocale(locale.LC_ALL) == before
 
 
 def test_a_literal_annotation_is_a_choice_and_a_plain_string_is_text():
