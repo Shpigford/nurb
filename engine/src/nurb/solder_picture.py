@@ -352,14 +352,23 @@ def compare(width, height, dark=False):
 # ---------------------------------------------------------------- two loose wires
 
 
-def join(colors, width, height, dark=False, onto=None):
-    """Two bare ends become one wire, for one pair of them or two: the tube goes on first. With `onto` all of them meet at one short wire of that color."""
+def join(colors, width, height, dark=False, onto=None, pin=False):
+    """Two bare ends become one wire, for one pair of them or two: the tube goes on first. With `onto` all of them meet at one short wire of that color.
+    With `pin` the wire they are joined to ends in the metal pin of a jumper wire."""
     look = DARK if dark else LIGHT
     tube, rim = "#23282f", "#97a3b1" if dark else "#000000"
 
     def draw(c, n, w, h):
         k, q = min(h / 150, w / 235) * 0.8, w / 2
-        joint, e = q * 0.42, 30 * k
+        joint, e = q * (0.1 if pin else 0.42), 30 * k
+        far_end = q - 44 * k if pin else q + 30
+
+        def tip(high):
+            if pin:
+                c.fill(box(q - 24 * k, high - 3 * k, 20 * k, 6 * k, 1 * k), "#e6cf97")
+                c.line(box(q - 24 * k, high - 3 * k, 20 * k, 6 * k, 1 * k), "#7c6a38", 1)
+                c.fill(box(q - 56 * k, high - 11 * k, 32 * k, 22 * k, 2 * k), "#15181c")
+                c.line(box(q - 56 * k, high - 11 * k, 32 * k, 22 * k, 2 * k), rim if dark else "#59626d", 1.2)
 
         def line(a, b, color, high):
             core, edge = wire_colors(color)
@@ -386,7 +395,8 @@ def join(colors, width, height, dark=False, onto=None):
             rows = [y + (i - (len(colors) - 1) / 2) * 30 * k for i in range(len(colors))]
 
             back = (joint + 52 * k, joint + 112 * k)
-            line(joint + (44 * k if n == 0 else e if n < 3 else 0), q + 30, onto, y)
+            line(joint + (44 * k if n == 0 else e if n < 3 else 0), far_end, onto, y)
+            tip(y)
             if n == 0:
                 bare(joint + 12 * k, joint + 46 * k, y)
             for i, high in enumerate(rows):
@@ -407,13 +417,14 @@ def join(colors, width, height, dark=False, onto=None):
                 bare(joint - 46 * k, joint - 20 * k, y)
                 line(-q - 20, joint - 44 * k, color, y)
                 bare(joint + 20 * k, joint + 46 * k, y)
-                line(joint + 44 * k, q + 30, color, y)
+                line(joint + 44 * k, far_end, color, y)
             elif n < 3:
                 twist(y, n == 2 and i < len(colors) - 1)
                 line(-q - 20, joint - e, color, y)
-                line(joint + e, q + 30, color, y)
+                line(joint + e, far_end, color, y)
             else:
-                line(-q - 20, q + 30, color, y)
+                line(-q - 20, far_end, color, y)
+            tip(y)
             sleeve(*(far if n < 3 else (joint - 48 * k, joint + 48 * k)), (25 if n < 3 else 19) * k, y)
         if n == 2:
             y = h / 2 + (0 if onto else (len(colors) - 1) / 2 * 60 * h / 150)
@@ -428,7 +439,7 @@ def join(colors, width, height, dark=False, onto=None):
 
     many = len(colors) > 1 and not onto
     tubes, joints = ("Tubes", "joints") if many else ("Tube", "joint")
-    return _panels(width, height, ("1. Tube on the short wire first" if onto else f"1. {tubes} on first, far from the ends", "2. Twist all of them together" if onto else "2. Twist the ends together", "3. Solder", f"4. {tubes} over the {joints}, then heat"), dark, draw, look["lens"])
+    return _panels(width, height, (f"1. Tube on the {'jumper' if pin else 'short'} wire first" if onto else f"1. {tubes} on first, far from the ends", "2. Twist all of them together" if onto else "2. Twist the ends together", "3. Solder", f"4. {tubes} over the {joints}, then heat"), dark, draw, look["lens"])
 
 
 # ---------------------------------------------------------------- the wires on the table

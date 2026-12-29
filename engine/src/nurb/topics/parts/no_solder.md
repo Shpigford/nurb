@@ -3,6 +3,8 @@ covers: the breadboard and the screw board, only for who asks for them or won't 
 
 ## Without solder
 
+Somebody who asks "do I have to solder?" hasn't said no: answer how many joints it is and go on with solder. Only "I don't want to", "no soldering" or "a breadboard, please" is a no.
+
 The parts then come without `soldered=True`, and the board is `known("pico")`, a "Pico H" with its pins on, $5.00.
 
 **A breadboard,** when they ask for one or want to try something out: `known("breadboard")` (Adafruit 64), $4.95. The Pico is pushed in over its middle, its USB port at row 1, and each pin then has two free holes beside it:

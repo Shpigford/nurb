@@ -587,17 +587,28 @@ def _heard(w, net, say):
             say(FAIL, "too_weak", f"{w.pin(weakest)} gives {pins[weakest]['volts']:g} V, and {w.pin(x)} needs {pins[x]['reads']:g} V to notice it.", weakest, x)
 
 
+def pinned(record, join):
+    """Whether a bare wire gets a metal pin first, because the socket of a board like the Uno holds no loose copper: half a
+    jumper wire is soldered to it."""
+    if join["kind"] != "wire":
+        return False
+    ends = {record["devices"][d]["pins"][p].get("end"): record["devices"][d] for d, p in join["pairs"][0]}
+    return set(ends) == {"bare", "socket"} and part_face.cable(ends["socket"]) is None
+
+
 def _wire_for(one, other):
     """What to buy so that a single wire joins two pins held like this: "" for nothing, None when no wire does."""
     ends = {one, other}
+    if ends == {"bare", "socket"}:
+        return "Jumper wire, pin to pin"  # `pinned`
     if "hole" in ends and ends & {"socket", "block"}:
         return "Jumper wire, pin to pin"  # one pin is soldered into the hole
     return "" if ends in DIRECT or "hole" in ends and ends <= set(LOOSE) else next((name for held, name in JUMPER if held == ends), None)
 
 
 def soldered(record, join):
-    """Whether this one takes a soldering iron: the design says so, or an end is a bare hole."""
-    return join.get("solder") or any(record["devices"][d]["pins"][p].get("end") == "hole" for pair in join["pairs"] for d, p in pair)
+    """Whether this one takes a soldering iron: the design says so, an end is a bare hole, or a bare wire needs a pin."""
+    return join.get("solder") or pinned(record, join) or any(record["devices"][d]["pins"][p].get("end") == "hole" for pair in join["pairs"] for d, p in pair)
 
 
 def cut_from_roll(record, join):
@@ -612,7 +623,7 @@ def cut_from_roll(record, join):
 
 def spliced(record, join):
     """Whether its joint lies in the open and needs a tube over it: no end of it is in a board's hole."""
-    return bool(join.get("solder")) and join["kind"] == "wire" and any(record["devices"][d]["pins"][p].get("end") != "hole" for d, p in join["pairs"][0])
+    return pinned(record, join) or bool(join.get("solder")) and join["kind"] == "wire" and any(record["devices"][d]["pins"][p].get("end") != "hole" for d, p in join["pairs"][0])
 
 
 TAIL, AT_MOST = 50.0, 4  # mm of the short wire that goes from a hole to a joint of several wires, and how many of them one tube holds
@@ -620,16 +631,22 @@ TAIL, AT_MOST = 50.0, 4  # mm of the short wire that goes from a hole to a joint
 
 def shared(record):
     """[(the hole, [the numbers of the joins that share it])]: more wires than a board has holes for that pin. They are
-    soldered to one short wire, and that one goes into the hole. The first of them is the one whose step puts it in."""
+    soldered to one short wire, and that one goes into the hole. The first of them is the one whose step puts it in.
+    The sockets of an Uno are such holes for wires that get a pin, and it has one for 5 V."""
     if "own_board" in record:
         return []
     at = {}
     for n, join in enumerate(record["joins"], 1):
         for d, p in join["pairs"][0] if join["kind"] == "wire" else ():
-            if record["devices"][d]["pins"][p].get("end") == "hole":
+            if (end := record["devices"][d]["pins"][p].get("end")) == "hole" or end == "socket" and pinned(record, join):
                 at.setdefault((d, p), []).append(n)
     room = lambda end: record["devices"][end[0]]["pins"][end[1]].get("count", 1)  # noqa: E731
     return [(end, [ns[0], *ns[room(end):]]) for end, ns in at.items() if len(ns) > room(end)]
+
+
+def short_wires(record):
+    """Those of `shared` whose short wire comes from the roll. In a socket it is the jumper wire with its pin."""
+    return [(end, ns) for end, ns in shared(record) if record["devices"][end[0]]["pins"][end[1]].get("end") == "hole"]
 
 
 def supplies(record):
@@ -641,7 +658,7 @@ def supplies(record):
     for join in joins:
         if cut_from_roll(record, join):
             long.setdefault(join["color"], []).append(join.get("long"))
-    for _, ns in shared(record):
+    for _, ns in short_wires(record):
         long.setdefault(record["joins"][ns[0] - 1]["color"], []).append(TAIL)
     out = {f"{HOOKUP}, {color}" + ("" if None in mm else f", {math.ceil(sum(mm) / 50) * 5} cm"): 1 for color, mm in long.items()}
     own = footprints.bought(own_board.pins(record)) if "own_board" in record else {}
@@ -675,7 +692,9 @@ def _held(w, say, solders=True):
             for x in (a, b):
                 taken[x] = taken.get(x, 0) + 1
             one, other = w.pins[a].get("end"), w.pins[b].get("end")
-            if join.get("solder"):
+            if pinned(w.record, join):
+                spliced_.append((a, b))
+            elif join.get("solder"):
                 if one and other and not {one, other} <= SOLDERS:
                     say(FAIL, "wont_fit", f"{w.pin(a)} and {w.pin(b)} can't be soldered to each other{'' if w.people else f': one is {one} and the other {other}, and only a hole, a bare end and a pin take solder'}.", a, b)
                 elif "hole" not in (one, other):
@@ -683,7 +702,7 @@ def _held(w, say, solders=True):
             if "hole" in (one, other):
                 x = a if one == "hole" else b
                 bare.setdefault(x[0], x)
-            elif one is None or other is None or join.get("solder"):
+            elif one is None or other is None or join.get("solder") or pinned(w.record, join):
                 continue
             elif join["kind"] == "plug" and not ({one, other} in [*DIRECT, {"block", "pin"}] or one == other and one not in LOOSE):
                 say(FAIL, "wont_fit", f"{w.pin(a)} and {w.pin(b)} don't plug into each other{'' if w.people else f': one is {one} and the other {other}'}.", a, b)
@@ -705,15 +724,15 @@ def _held(w, say, solders=True):
 
 def jumpers(record):
     """{name: count} of the single wires to buy, as the pins they go between ask for, and what soldering uses up."""
-    out = {}
-    for join in record["joins"]:
-        if name := _jumper(record, join):
+    out, hung = {}, {n for _, ns in shared(record) for n in ns[1:]}
+    for n, join in enumerate(record["joins"], 1):
+        if (name := _jumper(record, join)) and not (n in hung and pinned(record, join)):  # they share one pin
             out[name] = out.get(name, 0) + 1
     return {**out, **supplies(record)}
 
 
 def _jumper(record, join):
-    if join["kind"] != "wire" or join.get("solder"):
+    if join["kind"] != "wire" or join.get("solder") and not pinned(record, join):
         return None
     ends = [record["devices"][d]["pins"][p].get("end") for d, p in join["pairs"][0]]
     return None if None in ends else _wire_for(*ends)

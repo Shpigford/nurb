@@ -28,7 +28,7 @@ As with the others: the person presses "Put it on the board" at the step for the
 
 ## In the design
 
-`known("uno")` and `known("nano")`: `read_guide(topic="electronics-parts/uno")`. A signal of 3.3 V counts as on. What it sends to a part for 3.3 V breaks that part.
+`known("uno")` and `known("nano")`: `read_guide(topic="electronics-parts/uno")`. It is soldered like everything else, also for somebody who says that they never did much of it, and `uno` says what that means for its sockets. A signal of 3.3 V counts as on. What it sends to a part for 3.3 V breaks that part.
 
 `runs(uno, "watering", most={"pump": (3, 6)})` as on any board, with `says=`, `numbers=` and `tries=`.
 

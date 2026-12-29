@@ -2447,8 +2447,9 @@ export interface BoardPicture {
   url: string
   size: [number, number]
   boards: [number, number, number, number]
-  /** Where the cable goes in, at the top of the board with the code. */
+  /** Where the cable goes in, at the top of the board with the code, or at its left side. */
   plug: [number, number]
+  side?: "left"
   screen: [number, number, number, number] | null
 }
 
