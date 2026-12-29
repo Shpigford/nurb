@@ -89,7 +89,9 @@ def start():
     env = os.environ | {"NURB_DESKTOP_DATA": str(work / "data"), "XDG_CONFIG_HOME": str(work / "config"), "NURB_SLICER_APPLICATIONS": str(work / "no-slicers"),
                         "NURB_TEST_HOOK_PORT": str(HOOK), "NURB_ON_HAND_HOST": SITE}
     app = subprocess.Popen([str(APP)], stdout=subprocess.DEVNULL, stderr=log.open("ab"), env=env)
-    until("the page", lambda: "Settings" in text(), 240)
+    if "Look around first" in until("the page", lambda: (said := text()) and ("Settings" in said or "Look around first" in said) and said, 240):
+        press("Look around first")
+        until("the library", lambda: "Settings" in text(), 120)
     return app
 
 
