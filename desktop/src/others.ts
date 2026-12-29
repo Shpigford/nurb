@@ -47,16 +47,6 @@ export async function projectBehind(link: string): Promise<OtherProject | null> 
 /** Says how a build of it went, in nurb's modal. */
 export const sayHowItWent = (id: string) => invoke<void>("people_ask", { kind: "made", about: { id } });
 
-const FOLLOWS = "nurb-follows";
-const read = (): Record<string, true> => { try { return JSON.parse(localStorage.getItem(FOLLOWS) ?? "{}"); } catch { return {}; } };
-/** nurb.app doesn't say whom somebody follows, so this computer remembers what was pressed here, for each account. */
-export const follows = (me: string, name: string) => read()[`${me}>${name}`] === true;
-export function rememberFollow(me: string, name: string, on: boolean) {
-  const all = read();
-  if (on) all[`${me}>${name}`] = true;
-  else delete all[`${me}>${name}`];
-  try { localStorage.setItem(FOLLOWS, JSON.stringify(all)); } catch { /* The button only forgets it. */ }
-}
 /** Follows whoever made this project. Somebody without a profile creates one first, and `onFollowed` says when it is so. */
 export const follow = (id: string, on: boolean) => invoke<void>("people_follow", { id, on });
 export const onFollowed = (heard: (now: { name: string; on: boolean }) => void) => listen<{ name: string; on: boolean }>("followed", (event) => heard(event.payload));

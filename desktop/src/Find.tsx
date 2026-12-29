@@ -17,10 +17,11 @@ const FEW = 12;
 type Found = { projects: OtherProject[]; next: string | null };
 
 /** Other people's projects, newest first, and the page of each one before somebody opens it. */
-export default function Find({ hidden, me, look, onLooked, tabs, onHome, onNewPart, onTaken, onTools, onDesign, onPick }: {
+export default function Find({ hidden, me, follows, look, onLooked, tabs, onHome, onNewPart, onTaken, onTools, onDesign, onPick }: {
   hidden: boolean;
   /** The person's own name on nurb.app, once they have one. */
   me: string | null;
+  follows: string[] | null;
   /** A project somebody chose in the library, to look at first. */
   look: OtherProject | null;
   onLooked: () => void;
@@ -117,7 +118,7 @@ export default function Find({ hidden, me, look, onLooked, tabs, onHome, onNewPa
         <PlaceHeader tabs={tabs} onHome={onHome} onNewPart={onNewPart} quiet={open !== null} />
       }
     >
-      {open ? <OtherProjectPage key={open.id} project={open} me={me} onBack={() => setOpen(null)} onTaken={onTaken} /> : null}
+      {open ? <OtherProjectPage key={open.id} project={open} me={me} follows={follows} onBack={() => setOpen(null)} onTaken={onTaken} /> : null}
       {/* Kept while a project is looked at, so Back is where they were. */}
       <div hidden={open !== null} className={open ? undefined : "@container -mr-4 -mb-4 min-w-0 flex-1 overflow-y-auto pr-8 pb-8 pl-4"}>
         <div className="flex items-end justify-between gap-6 pt-4">

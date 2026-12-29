@@ -92,6 +92,8 @@ class Accounts(Site):
                 no(403, "no_name", error="Please pick a name first.")
             if one[1] not in self.people:
                 no(404, "unknown", error="There's no such person.")
+            others = [name for name in user.get("follows", ()) if name != one[1]]
+            user["follows"] = [*others, one[1]] if method == "PUT" else others
             return 200, {"name": one[1], "following": method == "PUT"}
         if path == "/me/picture" and method in ("PUT", "DELETE"):
             if not user["name"] and method == "PUT":
@@ -108,7 +110,7 @@ class Accounts(Site):
             del self.users[email]
             self.tokens = {t: whose for t, whose in self.tokens.items() if whose != email}
             return 200, {}
-        return 200, {"email": email, "email_change": None, **user, **self.picture_of(user["name"])}
+        return 200, {"email": email, "email_change": None, "follows": [], **user, **self.picture_of(user["name"])}
 
     def newest(self, before):
         """The projects others can see, newest first, a page at a time, as the real one lists them."""
