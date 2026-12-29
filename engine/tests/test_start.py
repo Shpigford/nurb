@@ -1,4 +1,4 @@
-"""What the engine loads before somebody sees their library. The CAD kernel takes longer than all the rest, and an import of it at
+"""What the engine loads before somebody sees their library and opens a design. The CAD kernel takes longer than all the rest, and an import of it at
 the top of one file would bring it back into every start without a word."""
 
 import json
@@ -44,7 +44,7 @@ def look():
                 break
             except OSError:
                 time.sleep(0.1)
-        said = dict(projects=len(get("/api/projects")["projects"]), cards=[p["name"] for p in get("/api/parts?view=cards")["parts"]], brought=brought)
+        said = dict(projects=len(get("/api/projects")["projects"]), cards=[p["name"] for p in get("/api/parts?view=cards")["parts"]], opened=len(get(f"/api/projects/{{project}}")["parts"]), brought=brought)
     except Exception as exc:
         said = dict(error=repr(exc))
     print("SAID" + json.dumps(said), flush=True)
@@ -60,11 +60,11 @@ def _python(code, tmp_path):
     return subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120)
 
 
-def test_the_library_is_there_before_the_kernel(tmp_path):
+def test_the_library_and_a_project_are_there_before_the_kernel(tmp_path):
     ran = _python(STARTS.format(kernel=KERNEL), tmp_path)
     line = next((line for line in ran.stdout.splitlines() if line.startswith("SAID")), None)
     assert line, ran.stderr
-    assert json.loads(line[4:]) == {"projects": 1, "cards": ["shelf"], "brought": []}
+    assert json.loads(line[4:]) == {"projects": 1, "cards": ["shelf"], "opened": 1, "brought": []}
 
 
 def test_a_kernel_that_is_broken_stops_the_next_start(tmp_path):
