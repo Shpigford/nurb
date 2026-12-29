@@ -151,6 +151,9 @@ def own_end(map_, wire):
     if place.kind(pin) not in OWN:
         return None
     end = place.device["pins"].get(map_.named(wire.tail[0], pin), {}).get("end") or "bare"
+    goes = map_.places[wire.head[0]].device
+    if end == "bare" and goes["pins"].get(map_.named(*wire.head), {}).get("end") == "socket" and part_face.cable(goes) is None:
+        return "pin"  # half a jumper wire is on it by then, see `circuit.pinned`
     if end in ("bare", "pin", "socket", "block"):
         return end
     return None if place.kind(pin) == "socket" else "plug"  # a socket on a board takes the plug of a cable, and has none itself
@@ -217,11 +220,13 @@ def title(map_, n):
     if len(wires) > 1:
         return f"Connect the {spoken(map_, wire.tail[0])} to the {spoken(map_, wire.head[0])}."
     into = _into(map_, wire) or (to if re.search(r"\w", to) else f"the hole marked {to}")
-    where = {"screw": f"under the screw marked {to}", "clamp": f"into {into}", "terminal": f"into {into}", "post": f"onto the pin marked {to}", "hole": f"into the hole marked {to}"}.get(head, f"to {to}")
+    where = {"screw": f"under the screw marked {to}", "clamp": f"into {into}", "terminal": f"into {into}", "post": f"into the hole marked {to}" if map_.places[wire.head[0]].sunk(wire.head[1]) else f"onto the pin marked {to}", "hole": f"into the hole marked {to}"}.get(head, f"to {to}")
     name = spoken(map_, wire.tail[0])
     if tail == head == "lead":
         where = f"to the {to} wire of the {spoken(map_, wire.head[0])}"
-    if tail in OWN and not _whose(map_, wire) and _alike(map_, wire):
+    if tail in OWN and wire.tail[1].endswith(" leg") and map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "pin":  # an LED has no wires, unless some get soldered on
+        return f"{_big(wire.tail[1])} of the {name}: {where}."
+    if tail in OWN and (not _whose(map_, wire) and _alike(map_, wire) or re.match(r"(red|green|yellow|blue|white|orange|black)\b", name)):  # never "Black red LED wire"
         return f"{_big(join.get('color') or wire.colors[0])} wire of the {name}: {where}."
     start = f"{_big(join.get('color') or wire.colors[0])} {_whose(map_, wire)}wire{f' of the {name}' if name.endswith('cable') else ''}: "
     if tail in OWN:
@@ -303,6 +308,12 @@ def sentence(map_, n):
         return f"{first}Press the tab, push the {end} in, let go." + same
     if head == "terminal":
         return f"{first}Loosen the screw, push the {end} in, tighten. {'The same at both ends. ' if tail == 'terminal' else ''}Then tug gently."
+    if head == "post" and map_.places[wire.head[0]].sunk(wire.head[1]) and tail in OWN:
+        if circuit.pinned(map_.record, join):  # what `how` says belongs to the step where it got its pin
+            return f"Push the metal pin at the end of the {wire.colors[0]} wire straight in, until no metal shows."
+        return " ".join(filter(None, [f"{first}Push the {end if end != 'bare end' else 'pin'} straight into the board, until no metal shows.", how]))
+    if not how and head == "post" and map_.places[wire.head[0]].sunk(wire.head[1]):
+        return f"Take a jumper wire with a pin at both ends. Push one pin into {printed(map_, wire.tail)} on the {spoken(map_, wire.tail[0])} and the other into this hole, until no metal shows."
     if not how and head == "post" and map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "block":
         return f"Take a jumper wire of any color: it has a pin at one end and a socket at the other. Push its pin into the {wire.colors[0]} wire’s hole, in the block at the end of the cable. Its other end goes onto the board."
     if not how and head == "post" and map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "socket":
@@ -356,7 +367,7 @@ def _colors(wires, joined=" and "):
 def cut_wires(map_):
     """The step before the first soldered wire: every piece from the roll, and [(its color, its length, how many)] for the picture."""
     rows = [(join["color"], join.get("long")) for join in map_.record["joins"] if circuit.cut_from_roll(map_.record, join)]
-    rows += [(map_.record["joins"][ns[0] - 1]["color"], circuit.TAIL) for _, ns in circuit.shared(map_.record)]
+    rows += [(map_.record["joins"][ns[0] - 1]["color"], circuit.TAIL) for _, ns in circuit.short_wires(map_.record)]
     each = [(color, mm, 1) for color, mm in rows] if len(rows) <= 12 else [(*row, rows.count(row)) for row in dict.fromkeys(rows)]
     return {"text": f"Cut {number(len(rows))} wire{'s' if len(rows) > 1 else ''}.", "more": "Bare 4 mm at both ends and twist the strands."}, each
 
@@ -379,6 +390,25 @@ def gather(map_, numbers):
     return {"text": f"Join the {color} wires of {said} to one short {color} wire.",
             "more": " ".join(filter(None, [f"All of them belong to {to}, and that is a single hole.", *cuts, "Bare 10 mm where they meet. Heat the tube tight, with a heat gun or the side of the hot iron."])),
             "says": "The tube goes on the short wire first. Twist all of them together, solder, push the tube over the joint, then heat it."}
+
+
+def pins_on(map_, numbers, others=()):
+    """The step in which bare wires get a metal pin, from jumper wires that somebody cuts. `others` are the wires of more
+    parts that share the pin of the first one."""
+    wires = [map_.wires[n][0] for n in numbers]
+    colors, called = list(dict.fromkeys(w.colors[0] for w in wires)), list(dict.fromkeys(w.tail[0] for w in (*wires, *(map_.wires[n][0] for n in others))))
+    names = _listed([f"the {spoken(map_, one)}" for one in called])
+    cuts = [f"Cut {cut} off the {_of(spoken(map_, one))} cable first." for one in called if (cut := map_.record["devices"][one].get("cut"))]
+    how = dict.fromkeys(_big(how.rstrip(".")) + "." for n in (*numbers, *others) if (how := map_.record["joins"][n - 1].get("how")))
+    many = len(wires)
+    if others:
+        text = f"Join the {colors[0]} wires of {names} to one jumper wire."
+        take = "Take a jumper wire with a pin at both ends and cut one pin off. The other one goes into the board for all of them, because more wires belong there than it has holes."
+    else:
+        text = f"Solder a metal pin to {f'the {colors[0]} wire' if many == 1 else f'the {_listed(colors)} wires'} of {names}."
+        take = f"Take {number(many) if many > 1 else 'a'} jumper wire{'s' if many > 1 else ''} with a pin at both ends and cut one pin off{' each' if many > 1 else ''}. The other one goes into the board."
+    return {"text": text, "more": " ".join(filter(None, [*cuts, *how, take, "Bare 10 mm where they meet. Heat the tube tight, with a heat gun or the side of the hot iron."])),
+            "says": "The tube goes on first, far from the ends. Twist, solder, push the tube over the joint, then heat it."}
 
 
 def wires_in(map_, numbers, short=()):
@@ -483,9 +513,15 @@ def _among(map_, end):
     if n % 2 and i == n // 2 and n < 6:
         return ", in the middle"
     near, side = (i, first) if i < n - 1 - i else (n - 1 - i, last)
+    # An Uno has two strips on one line, and what ends one of them isn't at the end for whoever looks.
+    here, along = place.pin(end[1]), 0 if across else 1
+    others = [place.pin(p) for p, strip in place.face.rows.items() if strip != place.face.rows[end[1]]]
+    goes_on = near < 3 and any(abs(at[1 - along] - here[1 - along]) < 1 and (at[along] < here[along]) == (i < n - 1 - i) for at in others)
+    if goes_on and near == 0:
+        return ", the first after the gap" if i == 0 else ", the last before the gap"
     if near == 0:
         return f", at the {side} end" if across else f", at the {side}"
-    if near < 3:
+    if near < 3 and not goes_on:
         return f", {ORDER[near]} from the {side}"
     beside = [printed(map_, (end[0], p)) if p else says for _, p, says in (row[i - 1], row[i + 1])]
     return f", between {beside[0]} and {beside[1]}" if all(beside) else f", number {near + 1} from the {side}"
@@ -502,8 +538,16 @@ def _which_row(map_, end):
         return ""
     spots = {n: list(zip(*(place.pin(p) for p in row))) for n, row in rows.items() if len(row) > 2}
     down = max(spots[place.face.rows[end[1]]][1]) - min(spots[place.face.rows[end[1]]][1]) > max(spots[place.face.rows[end[1]]][0]) - min(spots[place.face.rows[end[1]]][0])
-    order = sorted(spots, key=lambda n: float(np.mean(spots[n][0 if down else 1])))
-    i, many = order.index(place.face.rows[end[1]]), len(order)
+    # Two strips on one line, like at the edge of an Uno, are one row for whoever looks.
+    order = []
+    for n in sorted(spots, key=lambda n: float(np.mean(spots[n][0 if down else 1]))):
+        line = float(np.mean(spots[n][0 if down else 1]))
+        if not order or line - order[-1][0] > 1:
+            order.append((line, []))
+        order[-1][1].append(n)
+    i, many = next(i for i, (_, same) in enumerate(order) if place.face.rows[end[1]] in same), len(order)
+    if many == 1:
+        return ""
     first, last, line = ("left", "right", "column") if down else ("top", "bottom", "row")
     near, side = (i, first) if i <= many - 1 - i else (many - 1 - i, last)
     if near == 0:
@@ -557,8 +601,12 @@ def captions(map_, n):
     return there, here
 
 
-def first_pin(wire):
-    """The step before the first wire that goes onto a pin."""
+def first_pin(wire, sunk=False):
+    """The step before the first wire that goes onto a pin, or into one of the sockets that an Uno has instead."""
+    if sunk:
+        return {"text": "Get to know the holes: a pin goes in like this.",
+                "more": "The black strips along the edges of the board have a hole for each wire, with its name printed beside it. Hold the wire by its black end and push its metal pin straight in, about 6 mm (1/4 inch), until no metal shows. It may feel tight. The next steps say which hole.",
+                "says": "Apart, halfway in, and all the way in, where no metal shows."}
     one = len(wire.colors) == 1
     end = "socket at the end of the wire" if one else "plug at the end of the cable"
     return {"text": f"Get to know the pins: the {'socket' if one else 'plug'} goes on like this.",
@@ -731,7 +779,7 @@ def held(map_, n):
     place = map_.places[first.head[0]]
     side = next((piece.get("side") for piece in place.face.recipe["pieces"] if piece["piece"] == "usb"), None) if not place.turn else None
     way = {"top": "at the top", "bottom": "at the bottom", "left": "on the left", "right": "on the right"}.get(side)
-    return f"Hold the {spoken(map_, first.head[0])} as in the picture, its pins and their names towards you and its USB socket {way}." if way else ""
+    return f"Hold the {spoken(map_, first.head[0])} as in the picture, its {'holes' if map_.places[first.head[0]].sunk(first.head[1]) else 'pins'} and their names towards you and its USB socket {way}." if way else ""
 
 
 def _seconds(value):
@@ -782,7 +830,7 @@ def good_and_loose(kind):
     """The words under a good wire and under a loose one."""
     return {
         "screw": ("Good: copper under the screw", "Loose: copper beside it"), "post": ("Good: all the way on", "Loose: the pins show"),
-        "hole": ("Good: all the way in", "Loose: copper shows"),
+        "hole": ("Good: all the way in", "Loose: copper shows"), "sunk": ("Good: all the way in", "Loose: metal shows"),
     }.get(kind, ("Good: no copper to see", "Loose: copper shows"))
 
 
@@ -804,8 +852,8 @@ def tug(map_, steps, closed=True):
     fix = {
         "screw": f"Loosen its screw, {'wind the bare end round it clockwise' if end == 'bare end' else f'push the {end} under it'}, tighten.", "clamp": f"Press its tab, push the {end} in, let go.",
         "terminal": f"Loosen its screw, push the {end} in, tighten.", "post": "Push it back on, all the way.",
-    }.get(_kinds(map_, first)[1], "Push it back in, all the way.")
-    if circuit.soldered(map_.record, map_.record["joins"][first.n - 1]):
+    }.get("sunk" if map_.places[first.head[0]].sunk(first.head[1]) else _kinds(map_, first)[1], "Push it back in, all the way.")
+    if circuit.soldered(map_.record, map_.record["joins"][first.n - 1]) and not circuit.pinned(map_.record, map_.record["joins"][first.n - 1]):
         fix = "Solder it once more."
     return title, f"Unplug USB{f' and open the {through}' if through else ''} first. {'It' if one else 'One'} comes out? {fix}"
 

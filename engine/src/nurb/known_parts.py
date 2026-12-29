@@ -109,7 +109,7 @@ def _arduino(name, kind, face, link, board_file, *, usb, end, printed, fuse, ext
 def _uno():
     """Seen from above, its USB plug to the left, as its names are read."""
     row = lambda names, x, y, go: {"piece": "pins", "names": names, "pins": [f"D{p}" if p.isdigit() else "3V3" if p == "3.3V" else p if p in ("5V", "GND", *(f"A{n}" for n in range(6))) else "" for p in names],  # noqa: E731
-                                   "from": [x, y], "to": [round(x + 2.54 * (len(names) - 1), 2), y], "header": True, "names_go": go}
+                                   "from": [x, y], "to": [round(x + 2.54 * (len(names) - 1), 2), y], "header": True, "sunk": True, "names_go": go}
     return _arduino(
         "Arduino Uno R3, or a copy of it", "arduino_uno",
         {"name": "Uno", "size": [68.6, 53.3], "color": "blue", "corner": 1, "pieces": [
@@ -232,6 +232,22 @@ def _breadboard():
             *({"piece": "pins", "names": [""] * 10, "from": [x, down(20)], "to": [x, down(29)], "quiet": True} for x in (13.66, 16.2, 18.74, 21.28, 23.82, 31.18, 33.72, 36.26, 38.8, 41.34)),
             *({"piece": "word", "at": [x, down(n - 1) + 0.6], "says": str(n), "high": 1.6} for n in (1, 5, 10, 15, 20, 25, 30) for x in (10.6, 44.4)),
             *({"piece": "word", "at": [x, 2.4], "says": letter, "high": 1.6} for letter, x, _ in columns),
+        ]},
+    )
+
+
+def _breadboard_alone():
+    """The same one with nothing on it, for an Uno: every half row is a name, and its five holes are the places for wires."""
+    down = lambda n: round(4.47 + 2.54 * n, 2)  # noqa: E731
+    halves = {"left": [("a", 13.66), ("b", 16.2), ("c", 18.74), ("d", 21.28), ("e", 23.82)], "right": [("f", 31.18), ("g", 33.72), ("h", 36.26), ("i", 38.8), ("j", 41.34)]}
+    return component(
+        "Breadboard with 400 holes, Adafruit half size (64)",
+        pins={f"{n} {side}": pad(end="socket", count=5) for side in halves for n in range(1, 31)},
+        sources=_breadboard().record["sources"],
+        face={"name": "Breadboard", "size": [55, 82.6], "color": "white", "corner": 1, "thick": 9.3, "pieces": [
+            *({"piece": "pins", "names": [f"{letter}{n}" for n in range(1, 31)], "pins": [f"{n} {side}" for n in range(1, 31)], "from": [x, down(0)], "to": [x, down(29)], "quiet": True} for side, columns in halves.items() for letter, x in columns),
+            *({"piece": "word", "at": [x, down(n - 1) + 0.6], "says": str(n), "high": 1.6} for n in (1, 5, 10, 15, 20, 25, 30) for x in (10.6, 44.4)),
+            *({"piece": "word", "at": [x, 2.4], "says": letter, "high": 1.6} for columns in halves.values() for letter, x in columns),
         ]},
     )
 
@@ -774,7 +790,7 @@ KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.starts
 # What each costs, in US dollars without shipping, read in the shops on the day below. nurb never asks a shop.
 READ = "December 27, 2026"
 PRICES = {
-    "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "breadboard": 4.95, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
+    "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "breadboard": 4.95, "breadboard_alone": 4.95, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
     "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
     "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
     "robot_board": 31.25, "gear_motor": 12.50, "wheel": 1.95, "batteries_4": 4.34,
