@@ -57,6 +57,10 @@ final class AppState {
     let outbox: Outbox
     /// What somebody made that may send messages here.
     let things: ThingBook
+    /// What somebody is building, step by step.
+    let bench = Bench()
+    /// Words for the message box of a part, from a question about its step.
+    var asks: (part: String, text: String)?
     /// The agents the person agreed to send to.
     private var agreed: Set<String> = []
     private var delivering = false
@@ -88,8 +92,12 @@ final class AppState {
         self.reach = reach
         guard reach != .demo else { return }
         network.pathUpdateHandler = { [weak self] path in
-            let online = path.status == .satisfied
-            Task { @MainActor in self?.network(online) }
+            var online = path.status == .satisfied
+            #if DEBUG
+                // A simulator has no switch for its network.
+                if ProcessInfo.processInfo.environment["NURB_TEST_OFFLINE"] != nil { online = false }
+            #endif
+            Task { @MainActor [online] in self?.network(online) }
         }
         network.start(queue: .main)
         Alerts.shared.changed = { [weak self] in
@@ -130,6 +138,7 @@ final class AppState {
         agent = UserDefaults.standard.data(forKey: Self.agentKey).flatMap { try? JSONDecoder().decode(Agent.self, from: $0) }
         outbox.load()
         things.load()
+        bench.load()
     }
 
     // MARK: Staying connected
@@ -161,6 +170,7 @@ final class AppState {
         clearPrinters()
         let closing = connection
         connection = nil
+        bench.lost()
         Task { [saved] in
             await closing?.close()
             await saved.trim()
@@ -201,10 +211,14 @@ final class AppState {
                     refresh()
                     readConversation()
                 case .chat(let now): heard(now)
+                case .place(let part, let place):
+                    bench.heard(part, place)
+                    meetBench()
                 case .closed(let why): ending = why
                 }
             }
             await connection.close()
+            bench.lost()
             guard !Task.isCancelled else { return }
             self.connection = nil
             conversation?.lost()
@@ -268,6 +282,7 @@ final class AppState {
                 return false
             }
             heard(answer)
+            meetBench(fresh: true)
             refresh()
             tellAlerts()
             refreshThings()
@@ -328,6 +343,7 @@ final class AppState {
         library = nil
         working = [:]
         await saved.forget()
+        bench.forget()
         if let token = Alerts.shared.token { await things.tidy(token: token, sure: Set(things.active.map(\.thing))) }
     }
 
@@ -371,6 +387,7 @@ final class AppState {
                     // Removed a moment ago, and what was saved is already gone.
                     guard connection === self.connection else { break }
                     if library != self.library { self.library = library }
+                    meetBench()
                     await saved.keep(library)
                     await savePictures(library)
                 } catch is Connection.Refusal {
@@ -397,6 +414,16 @@ final class AppState {
             guard let name = dark ? part.pictureDark : part.picture else { continue }
             _ = try? await blob(name)
         }
+    }
+
+    // MARK: Building it
+
+    /// The computer has the steps of its parts for this phone.
+    var builds: Bool { ops.contains("steps.get") }
+
+    private func meetBench(fresh: Bool = false) {
+        guard builds, reach == .connected else { return }
+        bench.met(connection, library, fresh: fresh)
     }
 
     // MARK: Reading a part
@@ -945,7 +972,7 @@ final class AppState {
                 break events
             case .closed(.refused): throw PairingTrouble.used
             case .closed, .away: throw PairingTrouble.away
-            case .changed, .chat: break
+            case .changed, .chat, .place: break
             }
         }
         guard paired else { throw PairingTrouble.away }
@@ -980,6 +1007,7 @@ final class AppState {
         UserDefaults.standard.removeObject(forKey: Self.lastConnectedKey)
         try? FileManager.default.removeItem(at: Self.shared)
         await saved.forget()
+        bench.forget()
     }
 
     /// A pairing link that opened the app, or the share extension saying it left photos.

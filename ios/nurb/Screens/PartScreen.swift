@@ -92,6 +92,13 @@ struct PartScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .onAppear { state.show(chat, part: id) }
+        .onChange(of: state.asks?.text, initial: true) {
+            // From a step somebody has a question about.
+            guard let asks = state.asks, asks.part == id else { return }
+            state.asks = nil
+            text = text.isEmpty ? asks.text : text + "\n" + asks.text
+            writing = true
+        }
         .onDisappear { state.hide(chat) }
         .asks($asking) { agent in
             if let sized { answer(sized.ask, sized.given) } else if let message = resending { state.sendAgain(message, to: agent) } else { send(to: agent) }
@@ -420,6 +427,20 @@ struct PartScreen: View {
         Group {
             if offer {
                 TellMe()
+            } else if let part, builds, handoff.now == .idle, !busy, needed == 0 {
+                VStack(spacing: 10) {
+                    if ready, slicer != nil { HandoffRow(handoff: handoff, slicer: slicer, computer: state.computer?.name ?? "your computer", open: openInSlicer) }
+                    Button { state.bench.open(part) } label: {
+                        Text(state.bench.job(part.id)?.place?.begun == true ? "Go on building" : "Start building")
+                            .font(Theme.text().weight(.semibold))
+                            .foregroundStyle(Theme.ground)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(Theme.ink, in: .rect(cornerRadius: Theme.radius))
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("start-building")
+                }
             } else if (ready && slicer != nil) || handoff.now != .idle {
                 HandoffRow(handoff: handoff, slicer: ready ? slicer : nil, computer: state.computer?.name ?? "your computer", open: openInSlicer)
             }
@@ -427,6 +448,12 @@ struct PartScreen: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 20)
         .padding(.bottom, 14)
+    }
+
+    /// There is something to put together, and its steps are here or can come.
+    private var builds: Bool {
+        guard let part, part.assembles == true, part.state == .built, part.verdict != .fail else { return false }
+        return state.bench.job(part.id)?.steps != nil || (state.builds && state.reach == .connected)
     }
 
     private func openInSlicer() {
