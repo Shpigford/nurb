@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, inside, labels, learned, library_story, machines, moving, needed, objects, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, inside, labels, learned, library_story, machines, moving, needed, objects, on_hand, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -96,6 +96,12 @@ def load_tools():
 
 TOOLS = load_tools()
 BY_NAME = {tool.name: tool for tool in TOOLS}
+
+
+def offered():
+    """The tools an agent is told of. The one for somebody's parts is there only while their list is connected."""
+    return [*TOOLS, on_hand.TOOL] if on_hand.connected() else TOOLS
+
 
 
 def _text(payload):
@@ -1531,6 +1537,11 @@ def save_hardware(conn, args, base_url):
     project = _project(conn, args["project_id"])
     item = {k: args[k] for k in ("kind", "size", "length", "od", "hole", "head", "style") if k in args}
     try:
+        if on_hand.connected() and item["kind"] != "insert":  # nurb's own list is put away, and an insert's sizes are a measurement
+            name = hardware_name(workshop._clean(item))
+            on_hand.note(conn, project["id"], "have", name)
+            _record(conn, project["id"], "save_hardware", args.get("note"), f"counts on {name} in this project", {})
+            return _ok({"counts_here": name, "next": f"nurb goes by it in this project. Their list is in {on_hand.NAME}: if this isn't there yet, say so in one short sentence."})
         saved = workshop.save_hardware(item)
     except (ValueError, TypeError) as exc:
         raise Refused(str(exc)) from None
@@ -1539,6 +1550,27 @@ def save_hardware(conn, args, base_url):
     db.changed("workshop", "workshop", None)
     engine_run.rebuild_fastened(conn)
     return _ok({"hardware": [_saved(h) for h in saved]})
+
+
+def parts_on_hand(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    wanted = [" ".join(one.split()) for one in args["look_for"]]
+    try:
+        with engine_run.store_released():
+            found = on_hand.look_for(project["id"], wanted)
+    except on_hand.Nobody:
+        raise Refused(on_hand.SILENT) from None
+    return _ok({"results": on_hand.told_agent(conn, project["id"], wanted, found), "about_these": on_hand.RULES})
+
+
+def _hardware(conn):
+    """What they have for screws and the like, as get_project says it: nurb's own list, or the one that took its place."""
+    if not on_hand.connected():
+        return {"hardware": [_saved(h) for h in workshop.saved_hardware()]}
+    with engine_run.store_released():
+        lines, about = on_hand.for_agent()
+    inserts = [_saved(h) for h in workshop.saved_hardware() if h["kind"] == "insert"]
+    return {"hardware": lines, "hardware_note": about, **({"insert_sizes": inserts, "insert_sizes_note": "Measured by the person. fasten() cuts with these numbers. Not a sign that any are left."} if inserts else {})}
 
 
 def _saved(item):
@@ -1940,7 +1972,7 @@ def get_project(conn, args, base_url):
         "system": _system_summary(conn, project["id"], rows),
         "printer": _printer_summary(project["printer_toml"]),
         # Kept for the whole computer, not this project: what fasten() and the lists use.
-        "hardware": [_saved(h) for h in workshop.saved_hardware()],
+        **_hardware(conn),
         "spec": pinned,
         "measurements": [_measurement(row) for row in db.measurements_of(conn, project["id"])],
         # Files attached in chat and kept, which a part opens with load_mesh("meshes/...").
@@ -2094,11 +2126,16 @@ def show_things_needed(conn, args, base_url):
         said.append(asked["content"] or "")
         photos = photos or any(needed.PHOTO.search(str(name)) for name in json.loads(asked["payload"] or "{}").get("files") or ())
     have = owned.read()
-    saved = [(h[key], h["name"]) for h in workshop.saved_hardware() for key in ("name", "size")] + [(one["name"], one["name"]) for one in (*have["tools"], *have["materials"])]
+    theirs = on_hand.picked(conn, project["id"]) + [(name, name) for name in on_hand.noted(conn, project["id"], "have")] + [(name, name) for name in on_hand.names()] if on_hand.connected() else [(h[key], h["name"]) for h in workshop.saved_hardware() for key in ("name", "size")]
+    saved = theirs + [(one["name"], one["name"]) for one in (*have["tools"], *have["materials"])]
     try:
         things, wrong = needed.checked(args["things"], said, photos, saved)
     except needed.Refused as refused:
         raise Refused(str(refused)) from None
+    if on_hand.connected():
+        for thing, kept in zip(args["things"], things):  # what nurb adds itself comes after these
+            if kept["where"] == needed.HAVE and thing.get("known_from"):
+                on_hand.pick(conn, project["id"], kept["name"], thing["known_from"].strip())
     # Whatever outline was up gives way to it, and the next sketch or build takes its place.
     sketch.drop(row["id"])
     _record(conn, project["id"], needed.TOOL, args.get("note"), "showed what it takes", {"things": things, "for_part": row["id"]})
@@ -2146,6 +2183,9 @@ def save_component(conn, args, base_url):
         if record["theirs"]:
             for kind in (record["kind"], "electronics"):  # that list takes a name without a number only for the second
                 item = {"kind": kind, "size": name.replace(",", "")}
+                if on_hand.connected():
+                    on_hand.note(conn, project["id"], "have", name)
+                    break
                 try:
                     workshop.save_hardware(item)
                 except (ValueError, TypeError):
@@ -4163,6 +4203,7 @@ HANDLERS = {
     "list_printers": list_printers,
     "read_printer_status": read_printer_status,
     "set_printer": set_printer,
+    "parts_on_hand": parts_on_hand,
     "save_hardware": save_hardware,
     "ask_tools": ask_tools,
     "save_tools": save_tools,
@@ -4181,7 +4222,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
 
     `lent` is the serve's slice and export for the tools in LENT_TOOLS, and `unlocked`
     runs a Later's work with the caller's lock let go."""
-    tool = BY_NAME.get(name)
+    tool = next((one for one in offered() if one.name == name), None)
     if tool is None:
         return _error(f"unknown tool {name}")
     problem = _schema_error(tool, arguments)
@@ -4311,7 +4352,7 @@ def make_server(conn, base_url, lock=None, lent=None):
             return work()
 
     async def on_list_tools(ctx, params):
-        return types.ListToolsResult(tools=TOOLS)
+        return types.ListToolsResult(tools=offered())
 
     async def on_call_tool(ctx, params):
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS

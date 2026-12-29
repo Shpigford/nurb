@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inches, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inches, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
@@ -1522,8 +1522,9 @@ def _project(conn, project_id, part=None):
         "walled": sandbox.walled(),
         "printer": _printer(row["printer_toml"]),
         "printers": _printers(),
-        # The hardware saved in Settings, so a part's list marks what the person lacks.
-        "hardware": workshop.saved_hardware(),
+        # The hardware saved in Settings, so a part's list marks what the person lacks. With another list connected, the page asks for each thing.
+        "hardware": [] if on_hand.connected() else workshop.saved_hardware(),
+        **({"on_hand": {"name": on_hand.NAME, "site": on_hand.SITE, "state": on_hand.state(), "offer": on_hand.offer(conn, project_id)}} if on_hand.OPEN else {}),
         # The print plate's settings, so a page showing the plate hears the agent change them.
         "plate": db.plate_of(conn, project_id),
         "spec": next(iter(plans.values()), None),
@@ -5316,6 +5317,36 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """The screws, inserts, nuts, magnets and O-rings saved for this computer."""
         return JSONResponse({"hardware": workshop.saved_hardware()})
 
+    async def on_hand_read(request):
+        """Whether the parts somebody owns are listed in another app, for Settings. Null while nurb has no such thing."""
+        return JSONResponse(await anyio.to_thread.run_sync(on_hand.summary))
+
+    async def on_hand_no(request):
+        on_hand.no_thanks()
+        return JSONResponse({})
+
+    async def on_hand_shopping(request):
+        """What of a list somebody has, has to look for, or buys. It waits for another app, so it never holds the library."""
+        project_id, sent = request.path_params["project_id"], await body_of(request)
+        rows = sent.get("rows")
+        if not on_hand.connected():
+            raise _Refused(409, "No other list is connected.")
+        if not isinstance(rows, list) or not all(isinstance(row, dict) and isinstance(row.get("name"), str) and row["name"].strip() and type(row.get("count")) is int and row["count"] >= 0 for row in rows):
+            raise _Refused(400, "Send the rows of the list, each with a name and a count.")
+
+        def noted(conn):
+            if db.get_project(conn, project_id) is None:
+                raise _Refused(404, "no project")
+            if isinstance(tick := sent.get("tick"), dict) and isinstance(tick.get("name"), str):
+                on_hand.note(conn, project_id, "have", tick["name"][:200], "1" if tick.get("on") is True else None)
+            return on_hand.noted(conn, project_id, "pick"), on_hand.noted(conn, project_id, "have")
+
+        picks, ticks = await query(noted)
+        said = await anyio.to_thread.run_sync(lambda: on_hand.shopping(project_id, rows, picks, ticks, str(sent.get("list"))[:80]))
+        if gone := said.pop("gone", None):
+            await query(lambda conn: [on_hand.note(conn, project_id, "pick", name, on_hand.GONE) for name in gone])
+        return JSONResponse(said)
+
     async def hardware_add(request):
         """Save one piece of hardware, or replace the saved one with the same name."""
         sent = await body_of(request)
@@ -5764,6 +5795,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # or on the first build of a part somebody is about to describe.
             if payload:
                 engine_run.warm(project_id)
+                on_hand.warm()
             return payload
 
         payload = await query(detail)
@@ -5838,6 +5870,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
     PRIVATE.update(others.windows())
     PRIVATE_NOW.update(publish_desk.answers(library))
     PRIVATE_NOW.update(others.questions(library))
+
+    def list_told(about):
+        with library() as conn:
+            on_hand.told(conn, about["state"])
+
+    PRIVATE_NOW["on_hand"] = list_told
+
     def board_told(project_id):
         fan_out("board", project_id, project_id)
         # Only for somebody who waits for it: a build can hold the library for long, and the board is listened to meanwhile.
@@ -6105,6 +6144,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/slicers/{slicer_id}", endpoint=answering(slicers_remove), methods=["DELETE"]),
         Route("/api/tools", endpoint=answering(tools_read)),
         Route("/api/tools", endpoint=answering(tools_change), methods=["POST"]),
+        Route("/api/on_hand", endpoint=answering(on_hand_read)),
+        Route("/api/on_hand/no_thanks", endpoint=answering(on_hand_no), methods=["POST"]),
+        Route("/api/projects/{project_id}/on_hand", endpoint=answering(on_hand_shopping), methods=["POST"]),
         Route("/api/hardware", endpoint=answering(hardware_read)),
         Route("/api/hardware", endpoint=answering(hardware_add), methods=["POST"]),
         Route("/api/hardware/import", endpoint=answering(hardware_import), methods=["POST"]),
