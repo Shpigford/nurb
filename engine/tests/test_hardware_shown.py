@@ -68,3 +68,12 @@ def test_an_agent_is_told_before_it_answers(tmp_path, monkeypatch):
         db.create_part(conn, project, "bare", ARM.format(name="bare", end="return body"))
         told = {row["name"]: mcp_server._build(conn, project, row, "http://127.0.0.1", time.monotonic() + 60)[1].get("before_you_answer") for row in db.parts_of(conn, project)}
     assert told == {"arm": mcp_server.NO_STEP, "bare": None}
+
+
+def test_a_size_and_a_standard_alone_are_a_bolt():
+    from build123d import Box
+
+    from nurb import made
+
+    names = {name: made(Box(1, 1, 1), "bought", name).label for name in ("M8 x 150 DIN 931", "M3 × 8 mm", "M8 × 80 mm hex bolt", "M8 x 1000 DIN 975", "M8 nut")}
+    assert names == {"M8 x 150 DIN 931": "M8 x 150 DIN 931 bolt", "M3 × 8 mm": "M3 × 8 mm bolt", **{same: same for same in ("M8 × 80 mm hex bolt", "M8 x 1000 DIN 975", "M8 nut")}}
