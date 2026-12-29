@@ -5725,7 +5725,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def parts(request):
         cards = request.query_params.get("view") == "cards"
-        return JSONResponse({"parts": await query(lambda conn: _all_parts(conn, cards=cards))})
+        found = await query(lambda conn: _all_parts(conn, cards=cards))
+        LIBRARY_SHOWN.set()
+        return JSONResponse({"parts": found})
 
     async def project(request):
         project_id = request.path_params["project_id"]
@@ -6204,6 +6206,27 @@ def _routes(conn, lock, server, token, pid, lent=None):
     return manager, routes, events
 
 
+# Set once somebody has their library.
+LIBRARY_SHOWN = threading.Event()
+# In nurb's folder while the CAD kernel doesn't load.
+NO_KERNEL = "kernel-missing"
+
+
+def load_kernel(home):
+    """Load the CAD kernel once the library is on screen, so nothing asked for later waits for it. One that is broken ends
+    this serve, and the next one loads it first: then the app hears why the engine doesn't start, and repairs it."""
+    LIBRARY_SHOWN.wait(3)
+    try:
+        import trimesh  # noqa: F401
+
+        from . import vocabulary  # noqa: F401
+    except Exception:
+        traceback.print_exc()
+        with contextlib.suppress(OSError):
+            (home / NO_KERNEL).touch()
+        os._exit(1)
+
+
 def next_unbuilt(conn, skip=()):
     """(part id, revision id) of the next part whose current source has never been
     built, projects in the order they arrived and parts by name, or None."""
@@ -6326,6 +6349,10 @@ def run(port=None):
     fd, existing = _acquire_lock_or_url(home)
     if fd is None:
         raise AlreadyServing(existing)
+    if (home / NO_KERNEL).exists():
+        from . import vocabulary  # noqa: F401
+
+        (home / NO_KERNEL).unlink(missing_ok=True)
     # Holding the lock proves any published state belongs to a dead predecessor.
     # Remove it before initialization so a racing second serve cannot report it.
     _withdraw(home)
@@ -6363,6 +6390,7 @@ def run(port=None):
     threading.Thread(target=build_unbuilt, args=(wake, stop), daemon=True).start()
     threading.Thread(target=engine_run.keep_warm, args=(stop,), daemon=True).start()
     threading.Thread(target=engine_run.ready_walls, daemon=True).start()
+    threading.Thread(target=load_kernel, args=(home,), daemon=True).start()
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
