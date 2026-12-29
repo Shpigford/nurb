@@ -295,7 +295,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `GET /projects/{id}/builds?next=` | all | what people made from it, see "I made this" |
 | `POST /projects/{id}/builds` | signed in | "I made this", see below. Needs an `Idempotency-Key` |
 | `PUT /builds/{id}?after=N`, `PUT /builds/{id}/files/{sha256}`, `DELETE /builds/{id}` | who made it | changes it, sends its photo, takes it down |
-| `PUT`, `DELETE /people/{name}/follow` | signed in | |
+| `PUT`, `DELETE /people/{name}/follow` | signed in | follows somebody, or no longer. `GET /me` and the answer of `PATCH /me` have **`follows`**, a list with the names of everybody one follows, `["maya", "theo"]`, empty for nobody. Only oneself gets it. Somebody whose account was stopped isn't in it |
 | `POST /reports` | all | see Reports. Needs an `Idempotency-Key` |
 
 **`design`** in `POST /projects` is the SHA-256 of `nurb-design-1:` and the part's id in the library, as hex. The library is the same on a person's computers, so both say the same, and the site gives them one project. It is never shown to anybody. A copy of a part has an id of its own and becomes a project of its own.
