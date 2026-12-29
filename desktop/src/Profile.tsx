@@ -203,7 +203,7 @@ function Who({ person, name, about, words, face, faceWaits, open, offline, alone
           </form>
         ) : (
           <div className="min-w-0 flex-1">
-            <h1 className="truncate font-display text-[32px] leading-[38px] font-bold tracking-[-0.03em] text-ink">{shown}</h1>
+            <h1 className="line-clamp-2 wrap-anywhere font-display text-[32px] leading-[38px] font-bold tracking-[-0.03em] text-ink">{shown}</h1>
             {about ? <p className="line-clamp-2 text-[15px] leading-[22px] text-pretty wrap-anywhere text-ink-soft">{about}</p> : null}
             {open || offline ? <p className="truncate text-[14px] leading-[22px] text-on-stage-muted select-text">{person.address}</p> : (
               <p className="flex items-center gap-6 pt-1 text-ink">
@@ -215,7 +215,8 @@ function Who({ person, name, about, words, face, faceWaits, open, offline, alone
         )}
         {photo.input}
       </div>
-      <div className="flex max-w-[330px] shrink-0 flex-col gap-1 text-[14px] leading-5 text-pretty text-ink-soft">
+      {/* Only its sentences wrap. The buttons take the room they need. */}
+      <div className="flex shrink-0 flex-col gap-1 *:[p]:max-w-[330px] text-[14px] leading-5 text-pretty text-ink-soft">
         {offline ? <Button size="md" onClick={onAgain}>Try again</Button> : open ? (
           <div className="flex gap-2">
             {editing ? (
