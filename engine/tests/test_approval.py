@@ -20,7 +20,7 @@ SEATBELT = {"kind": "seatbelt", "filesystem": True, "network": True, "programs":
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(sandbox, "capabilities", lambda: SEATBELT)
+    monkeypatch.setattr(sandbox, "capabilities", lambda wait=False: SEATBELT)
     monkeypatch.setattr(engine_run, "needs_approval", REAL_NEEDS_APPROVAL)
     conn = db.connect(tmp_path / "x.db", check_same_thread=False)
     yield conn
@@ -53,7 +53,7 @@ def test_a_shared_link_and_an_imported_folder_ask_and_a_new_part_does_not(conn, 
 def test_a_sandboxed_build_still_asks(conn, monkeypatch):
     # The build sandbox keeps a part in; it is not a reason to skip the person's yes.
     shared, _ = landed(conn)
-    monkeypatch.setattr(sandbox, "capabilities", lambda: {**SEATBELT, "filesystem": False})
+    monkeypatch.setattr(sandbox, "capabilities", lambda wait=False: {**SEATBELT, "filesystem": False})
     assert engine_run.needs_approval(conn, shared)
 
 
@@ -98,7 +98,7 @@ def test_the_page_reads_the_question_and_answers_it(conn, client):
 
 def test_one_yes_covers_adding_a_shared_part_and_building_it(conn, client, monkeypatch):
     behind = {"format": share.FORMAT, "name": "slab", "source": SOURCE}
-    monkeypatch.setattr(share, "fetch", lambda link: json.loads(json.dumps(behind)))
+    monkeypatch.setattr(share, "fetch", lambda link, *_: json.loads(json.dumps(behind)))
     monkeypatch.setattr(share, "_request", lambda *_, **__: b"png")
     seen = client.post("/api/shares/peek", json={"link": "Abcde12345"}).json()
     waits = lambda sent: client.get("/api/projects/" + client.post("/api/shares/open", json={"link": "Abcde12345", **sent}).json()["project_id"]).json()["needs_approval"]  # noqa: E731
@@ -109,10 +109,34 @@ def test_one_yes_covers_adding_a_shared_part_and_building_it(conn, client, monke
     assert waits({"trusted": seen["mark"]}) is True
 
 
+def test_a_design_opened_with_one_click_asks_once_when_the_walls_are_gone(conn, client, monkeypatch):
+    project_id, part_id = landed(conn)
+    db.open_behind_walls(conn, project_id)
+    own = db.create_project(conn, "mine")
+    asks = lambda: client.get(f"/api/projects/{project_id}").json()["needs_approval"]  # noqa: E731
+    assert asks() is False and serve.next_unbuilt(conn)[0] == part_id
+    assert engine_run.run_build(conn, part_id)[1]["error"] is None
+    # The part is there, and what would run its code again has to ask.
+    gone = {"kind": "process", "filesystem": False, "network": False, "programs": False}
+    monkeypatch.setattr(sandbox, "capabilities", lambda wait=False: gone)
+    assert asks() is True and not engine_run.needs_approval(conn, own)
+    with pytest.raises(engine_run.NeedsApproval):
+        engine_run.run_build(conn, part_id, overrides={"width": 11.0})
+    edited = db.add_revision(conn, part_id, SOURCE.replace("10, 2", "10, 3"))
+    assert edited and serve.next_unbuilt(conn) is None
+    client.post(f"/api/projects/{project_id}/approve", json={})
+    assert asks() is False and serve.next_unbuilt(conn)[0] == part_id
+    # The yes is remembered, whatever becomes of the walls.
+    monkeypatch.setattr(sandbox, "capabilities", lambda wait=False: SEATBELT)
+    assert asks() is False
+    monkeypatch.setattr(sandbox, "capabilities", lambda wait=False: gone)
+    assert asks() is False
+
+
 @pytest.mark.parametrize("walls", [True, False])
 def test_the_page_hears_what_the_code_can_reach(conn, client, monkeypatch, walls):
     project_id, _ = landed(conn)
-    monkeypatch.setattr(sandbox, "capabilities", lambda: {**SEATBELT, "filesystem": walls, "network": walls})
+    monkeypatch.setattr(sandbox, "capabilities", lambda wait=False: {**SEATBELT, "filesystem": walls, "network": walls})
     assert client.get(f"/api/projects/{project_id}").json()["walled"] is walls
 
 

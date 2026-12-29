@@ -1,17 +1,17 @@
 import clsx from "clsx"
 import { useEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from "react"
-import { Button, Icon } from "@nurb/ui"
-import { assembles, exportCnc, exportCutList, exportCutter, exportInstructions, exportLaser, exportOptions, exportOrder, exportProjectFile, fetchOwned, makingOf, unprinted, type ExportOptions, type Owned, type Part } from "./api"
+import { Button, Icon, useIsDark, useModal } from "@nurb/ui"
+import { assembles, boardPicture, exportCnc, exportCutList, exportCutter, exportInstructions, exportLaser, exportOptions, exportOrder, exportProjectFile, fetchOwned, makingOf, saveOwnBoard, unprinted, type ExportOptions, type Owned, type Part } from "./api"
 import { spokenName } from "./cards"
 import { summary } from "./ExportSetup"
 import { PAPER, Warning, curly, focus, usePaper, type Paper } from "./MakeParts"
 import { builtNow, designsOf, useMade, type Plan, type Way } from "./made"
 import { printsSaid } from "./MakeProject"
-import { FileSettings, Suggest, useFocusBack, usePrintSetup, type Editing, type ExportProps } from "./ProjectExport"
+import { FileSettings, Suggest, usePrintSetup, type Editing, type ExportProps } from "./ProjectExport"
 import { browserDestination, filesFor, fileStem, noSlicer, runWork, safeName, signature, type Work } from "./projectFiles"
 import ToolPicture from "./ToolPicture"
 
-type Kind = Way | "print" | "steps" | "solid"
+type Kind = Way | "print" | "board" | "steps" | "solid"
 type Step = "files" | "parts" | "print"
 
 const title = "text-[14px] leading-5 font-medium text-ink"
@@ -40,7 +40,7 @@ function Pick({ children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
 }
 
 export default function MakeExport(props: ExportProps) {
-  const dialog = useRef<HTMLDialogElement>(null)
+  const dialog = useModal()
   const [options, setOptions] = useState<ExportOptions>()
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -51,9 +51,7 @@ export default function MakeExport(props: ExportProps) {
     if (step !== "files") from.current = step
     setStep(next)
   }
-  useFocusBack()
   useEffect(() => {
-    dialog.current?.showModal()
     exportOptions(props.id).then(setOptions).catch((e) => setError(e instanceof Error ? e.message : String(e)))
   }, [props.id])
   useEffect(() => {
@@ -68,7 +66,7 @@ export default function MakeExport(props: ExportProps) {
       if (busy) return
       if (step !== "files") go("files")
       else props.close()
-    }} className="panel m-auto max-h-[calc(100vh-48px)] w-[640px] max-w-[94vw] flex-col overflow-hidden p-0 text-ink backdrop:bg-scrim/50 open:flex">
+    }} className="modal panel m-auto max-h-[calc(100vh-48px)] w-[640px] max-w-[94vw] flex-col overflow-hidden p-0 text-ink backdrop:bg-scrim/50 open:flex">
       <header data-tauri-drag-region={props.dragRegion ? "deep" : undefined} className="mx-5 flex h-[53px] shrink-0 items-center gap-3 border-b border-line-soft">
         {step !== "files" ? (
           <button type="button" data-back disabled={busy} onClick={() => go("files")} className={clsx(quiet, "flex items-center gap-1.5")}>
@@ -113,6 +111,7 @@ function whyNot({ part, state, why }: Plan, file: string): string[] {
 }
 
 function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) => void }) {
+  const dark = useIsDark()
   const { id, folder, parts, options, choose, save, busy, setBusy } = props
   const x = usePrintSetup(props, true)
   const plans = useMade(parts)
@@ -204,6 +203,17 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
     ),
   }] : []
 
+  const own = designs.filter((part) => makingOf(part)?.rows.some((row) => row.board))
+  const boards: Row[] = own.length ? [{
+    kind: "board", name: own.length > 1 ? "Circuit boards" : "Circuit board", folder: "Order", about: "To upload to a company that makes it", picture: <img src={boardPicture(own[0], dark)} alt="" className="w-9" />, control: "ZIP",
+    works: fresh(own.filter((part) => builtNow(part) && part.build!.status === "ok" && !Object.keys(part.overrides).length).map((part): Work => ({
+      name: `${spokenName(part)} circuit board`, folder: "Order", design: spokenName(part), history: mark(part, "board"),
+      make: async () => saveOwnBoard(part.id, {}),
+    }))),
+    why: own.filter((part) => Object.keys(part.overrides).length).map((part) => `${spokenName(part)} has sizes you haven’t saved. Save or undo them to get its board.`),
+    held: own.some((part) => !builtNow(part)) ? "Waiting for it to build…" : undefined,
+  }] : []
+
   const together = designs.filter(assembles)
   const guides = together.filter((part) => builtNow(part) && part.build!.status === "ok" && !Object.keys(part.overrides).length)
   const buying = guides.some((part) => part.build!.stats.hardware?.length || makingOf(part)?.rows.some((row) => row.how === "bought"))
@@ -231,7 +241,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
       .map((job): Work => ({ name: job.name, folder: "3D files", history: job.history, make: async (signal) => ({ blob: await exportProjectFile(id, job.file, signal), filename: job.name }) })),
   }] : []
 
-  const rows = [...made("sheet"), ...made("cnc"), ...made("laser"), ...made("cutter"), ...prints, ...made("ordered"), ...steps, ...solid]
+  const rows = [...made("sheet"), ...made("cnc"), ...made("laser"), ...made("cutter"), ...prints, ...made("ordered"), ...boards, ...steps, ...solid]
   const on = rows.filter((row) => !off.includes(row.kind) && (row.works.length || row.held))
   const works = on.flatMap((row) => row.works)
   const ready = works.length > 0 && !on.some((row) => row.held)

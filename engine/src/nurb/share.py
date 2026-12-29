@@ -16,6 +16,7 @@ import math
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -30,6 +31,8 @@ FORMAT = 1
 MIXED = 2
 # A design with electronics, and the programs its boards run. A nurb from before them says to update.
 WIRED = 3
+# One whose meshes lie in files beside it (see `published.whole`). Only a published project has those, never a link.
+LARGE = 4
 NEWER = "this link was shared from a newer nurb. Update nurb, then open it again."
 # The files a share carries, and nothing else: the site refuses any other name.
 FILES = ("part.json", "part.glb", "part.stl", "part.3mf", "part.png", "og.png")
@@ -56,7 +59,9 @@ NOT_SHARED = "A fit test is for your own printer, so it can't be shared. Share t
 
 
 class Incomplete(ValueError):
-    """An editable copy would be missing a dependency."""
+    """An editable copy would be missing a dependency. `what` names it, as it stands in the code."""
+
+    what = None
 
 
 def fixed_source(name):
@@ -106,9 +111,11 @@ def bundle(conn, part, run, values):
     ]
     findings = json.loads(run["findings"])
     stats = json.loads(run["stats"])
-    modules, parts, files, reads, issues = share_dependencies.collect(conn, part, source)
+    modules, parts, files, reads, issues = share_dependencies.collect(conn, part, source, stats.get("_measurements_read") or ())
     if issues:
-        raise Incomplete(f"Cannot include {issues[0]}.")
+        why = Incomplete(f"Cannot include {issues[0]}.")
+        why.what = list(dict.fromkeys(issues))
+        raise why
     ways = stats.get("making")
     mixed = ways or any(making.says_so(one) for one in (source, *(m["source"] for m in modules), *(p["source"] for p in parts)))
     sources = [source, *(m["source"] for m in modules), *(p["source"] for p in parts)]
@@ -191,12 +198,18 @@ def cutout(glb):
     return raster.encode_png(drawn(round(400 * (LONG + 60) / max(drawn(400).shape[:2]))))
 
 
-def _request(method, url, body=None, headers=None, raw=False):
+MOVED = "This link has just become a page of its own. Open it once more."
+
+
+def _request(method, url, body=None, headers=None, raw=False, moved=False):
+    """`moved` asks for a link that has become a project to be refused."""
     request = urllib.request.Request(url, data=body, method=method, headers=headers or {})
     request.add_header("User-Agent", "nurb")
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             data = response.read()
+            if moved and response.headers.get("Nurb-Project"):
+                raise ShareError(MOVED)
             return data if raw else json.loads(data or b"{}")
     except urllib.error.HTTPError as exc:
         try:
@@ -244,13 +257,13 @@ def remove(existing):
             raise
 
 
-def fetch(link):
-    """The bundle behind a link someone was sent."""
+def fetch(link, projects=False):
+    """The bundle behind a link someone was sent. An app that knows `projects` opens those with their credit and not here."""
     found = share_id(link)
     if found is None:
         raise ShareError("that is not a nurb share link. It looks like nurb.app/s/ and ten letters and numbers.")
     try:
-        return _request("GET", f"{HOST}/s/{found}/part.json")
+        return _request("GET", f"{HOST}/s/{found}/part.json", moved=projects)
     except ShareError as exc:
         if "404" in str(exc) or "no shared part" in str(exc):
             raise ShareError("that link was taken down, or it was never shared.") from None
@@ -262,10 +275,12 @@ def mark(shared):
     return hashlib.sha256(json.dumps(shared, sort_keys=True).encode()).hexdigest()
 
 
-def peek(link):
+def peek(link, projects=False):
     """What the app shows before opening a link: the part's name, its picture, and how
     many numbers come with it. Nothing is copied or built yet."""
-    shared = fetch(link)
+    shared = fetch(link, projects)
+    if shared.get("format") == LARGE:
+        raise ShareError("this project is too large to open this way. Open it in the nurb app, under Find.")
     if shared.get("format") not in (FORMAT, MIXED, WIRED):
         raise ShareError(NEWER)
     png = _request("GET", f"{HOST}/s/{share_id(link)}/part.png", raw=True)
@@ -284,7 +299,7 @@ def peek(link):
 def checked(shared):
     """What a shared bundle holds, once everything in it is something nurb knows: (name, modules, parts, programs,
     files, measurements). A ShareError says why it can't be opened. Nothing is written and nothing in it runs."""
-    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED):
+    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED, LARGE):
         raise ShareError(NEWER)
     name, source = shared.get("name"), shared.get("source")
     if not isinstance(name, str) or not db.PART_NAME.match(name) or not portable_component(name) or not isinstance(source, str):
@@ -338,7 +353,7 @@ def checked(shared):
     files = []
     paths = set()
     for entry in shared.get("files") or []:
-        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not isinstance(entry.get("content"), str):
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not isinstance(entry.get("content"), (str, bytes)):
             raise strange
         try:
             path = relative_file(entry["path"])
@@ -356,7 +371,7 @@ def checked(shared):
         ):
             raise strange
         try:
-            content = base64.b64decode(entry["content"], validate=True)
+            content = entry["content"] if isinstance(entry["content"], bytes) else base64.b64decode(entry["content"], validate=True)
         except ValueError:
             raise strange from None
         paths.add(path)
@@ -377,8 +392,14 @@ def checked(shared):
     return name, modules, parts, code, files, rows
 
 
-def land(conn, shared):
-    """A shared bundle as a new part in this library. Returns (project id, part name)."""
+def host():
+    """Where links live. An id means something only together with it."""
+    return urllib.parse.urlsplit(HOST).netloc.lower()
+
+
+def land(conn, shared, origin=None):
+    """A shared bundle as a new part in this library. `origin` is what is known of where it is from (see
+    `db.add_origin`). Returns (project id, part name)."""
     name, modules, parts, code, files, rows = checked(shared)
     with db.transaction(conn):
         project_id = db.create_project(conn, name, needs_approval=True)
@@ -400,9 +421,9 @@ def land(conn, shared):
                 unit=str(row.get("unit") or "mm"),
                 provisional=provisional,
             )
-        for placed in parts:
-            _add_part(conn, project_id, placed)
-        _add_part(conn, project_id, shared)
+        source = {"title": shared.get("title") or name, **(origin or {})}
+        for entry in [*parts, shared]:
+            db.add_origin(conn, _add_part(conn, project_id, entry), source)
     return project_id, name
 
 
@@ -412,3 +433,4 @@ def _add_part(conn, project_id, entry):
     title = entry.get("title")
     if isinstance(title, str) and title.strip():
         conn.execute("UPDATE parts SET title = ? WHERE id = ?", (title.strip()[: db.NAME_LIMIT], part_id))
+    return part_id

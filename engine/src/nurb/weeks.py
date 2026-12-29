@@ -5,17 +5,22 @@ This is the one place where nurb runs a program that was written for a board. It
 (`week_run.py`), started and watched from here. That process gets the program and a few numbers, through a pipe, and
 gives back numbers, which are read like anything a stranger could have written.
 
-Whose program runs: never one of somebody else's before the person said yes to exactly these files (see consent.py). On
-Windows and Linux there are no walls around the process, so there only a program that was written on this computer runs.
+An Arduino's program runs as the bytes that go on its chip, on a pretend chip under the app's own Node (`week_uno.cjs`).
+
+Whose program runs: never one of somebody else's before the person said yes to exactly these files (see consent.py). Where
+there are no walls around the process (`sandbox.walled`), only a program that was written on this computer runs.
 """
 
+import base64
 import collections
+import contextlib
 import ctypes
 import functools
 import hashlib
 import json
 import os
 import pathlib
+import random
 import signal
 import subprocess
 import sys
@@ -23,12 +28,14 @@ import tempfile
 import threading
 import time
 
-from . import board_book, circuit, consent, crew, db, going_online, programs
-from .platform_support import patiently
-from .week_run import LEFT
+from . import board_arduino, board_book, board_tools, circuit, consent, crew, db, going_online, programs, rooms, sandbox, sketches
+from .board_finding import Trouble
+from .platform_support import kept_json, patiently
+from .week_run import DRIES, LEFT, MOST_RUNS, POT, plans
 
-VERSION = 4  # of what is pretended: another one runs everything again
+VERSION = 5  # of what is pretended: another one runs everything again
 RUNNER = pathlib.Path(__file__).with_name("week_run.py")
+CHIP = pathlib.Path(__file__).with_name("week_uno.cjs")
 WATCHER = pathlib.Path(__file__).with_name("week_watch.py")
 MOST_MEMORY = 400_000_000  # bytes; the plant's own takes 30 MB
 MOST_ANSWER = 1_000_000  # bytes
@@ -76,6 +83,14 @@ def _job(process):
     raise OSError("Windows would not hold the program to its limits")
 
 
+def _contained():
+    """The process inside Windows' walls, which hold it to its memory and its time as well."""
+    from . import appcontainer
+
+    python, _ = appcontainer.python()
+    return appcontainer.Program([python, "-P", "-S", "-E", str(RUNNER)], appcontainer.Identity(), {"SYSTEMROOT": os.environ["SYSTEMROOT"]}, RUNNER.parent, pipes=True, memory=MOST_MEMORY, seconds=600)
+
+
 def _python():
     """Python itself. In a virtual environment on Windows `sys.executable` starts another one, which would be outside the job."""
     return getattr(sys, "_base_executable", None) or sys.executable if sys.platform == "win32" else sys.executable
@@ -88,7 +103,10 @@ HOLDS = ("/usr/sbin/taskpolicy", "-m")  # in MB of 1024 * 1024
 
 @functools.cache
 def held():
-    """Whether this Mac really does that. Looked at once, with a program that takes 150 MB and may have 50."""
+    """Whether the system itself holds a program to its memory. On Linux (`week_run.limits`) and Windows (`_job`) it does. A Mac is looked at once,
+    with a program that takes 150 MB and may have 50."""
+    if sys.platform != "darwin":
+        return sys.platform in ("linux", "win32")
     try:
         return subprocess.run([*HOLDS, "50", sys.executable, "-S", "-E", "-c", "x = bytearray(b'x') * 150_000_000"], env={}, timeout=60,
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == -signal.SIGKILL
@@ -100,7 +118,16 @@ def run(job, stop=None):
     """One case. `job` is all the process gets. Returns what `clean` makes of its answer, or {"case", "ended": "stopped", "why"}.
     Only `week` may call this: it knows whose program it is."""
     gone = lambda why: {"case": job["case"], "ended": "stopped", "why": why}  # noqa: E731
-    said = json.dumps(job).encode() + b"\n"
+    if "arduino" in job:
+        try:
+            line, given = _on_the_chip(job)
+        except board_arduino.Mistake as wrong:
+            return {"case": job["case"], "ended": "broken", "why": str(wrong)[:300]}
+        except (Trouble, OSError) as wrong:
+            return gone(getattr(wrong, "plain", "nurb couldn't build it"))
+    else:
+        line, given = [_python(), "-P", "-S", "-E", str(RUNNER)], job
+    said = json.dumps(given).encode() + b"\n"
     if len(said) > MOST_JOB:
         return gone("the program is too long")
     if stop is not None and stop.is_set():
@@ -109,8 +136,13 @@ def run(job, stop=None):
     first = [*HOLDS, str(MOST_MEMORY >> 20)] if sys.platform == "darwin" and not watched else []
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     env = {"SYSTEMROOT": os.environ.get("SYSTEMROOT", "C:\\Windows")} if sys.platform == "win32" else {}
-    process = subprocess.Popen(
-        [*first, _python(), "-P", "-S", "-E", str(RUNNER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    contained = "arduino" not in job and sys.platform == "win32" and sandbox.walled(wait=True)
+    try:
+        process = _contained() if contained else None
+    except OSError:
+        return gone("nurb couldn't start it")
+    process = process or subprocess.Popen(
+        [*first, *line], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         env=env, cwd=RUNNER.parent, creationflags=flags, close_fds=True, bufsize=0)
     heard, holds = bytearray(), None
 
@@ -130,7 +162,7 @@ def run(job, stop=None):
     ends, blind, watcher = time.monotonic() + PATIENCE, 0, None
     try:
         crew.lower(process)
-        if sys.platform == "win32":
+        if sys.platform == "win32" and not contained:
             holds = _job(process)  # it waits for the job on its line until then
         if watched:  # and so it does here
             watcher = subprocess.Popen([sys.executable, "-P", "-S", "-E", str(WATCHER), str(process.pid), str(MOST_MEMORY)],
@@ -184,6 +216,36 @@ def run(job, stop=None):
                 pipe.close()
 
 
+def node():
+    """The app's own Node, beside the Python it gave this engine, or None for an engine without the app."""
+    home = pathlib.Path(sys.prefix).parent / "node"
+    there = home / "node.exe" if sys.platform == "win32" else home / "bin/node"
+    return there if there.is_file() else None
+
+
+_built, _building = collections.OrderedDict(), threading.Lock()
+
+
+def _on_the_chip(job):
+    """(what starts the pretend chip, all it gets) for one case of an Arduino's program. Builds it, once for all cases."""
+    asks = json.dumps([job["arduino"], job["main"], job["files"], job["signals"]], sort_keys=True)
+    with _building:
+        if asks not in _built:
+            made = board_arduino.build(job["arduino"], job["main"], job["files"][job["main"]], job["signals"], db.home() / "board-files", job["ours"], week=True)
+            _built[asks] = made
+            while len(_built) > 4:
+                _built.popitem(last=False)
+        made = _built[asks]
+    chance = random.Random(job["case"])
+    noise = [round(chance.gauss(0, 0.004), 5) for _ in range(4096)]
+    events = sorted(([at, what, about] for at, what, about in plans(job, chance)), key=lambda one: one[0])
+    line = [str(node()), "--permission", f"--allow-fs-read={CHIP.parent}", "--max-old-space-size=128", str(CHIP)]
+    return line, {
+        "case": job["case"], "days": job["days"], "image": base64.b64encode(made.image).decode(), "where": made.where, "events": events, "noise": noise, "glass": LEFT if job["case"] in ("empty", "refilled") else 300.0,
+        "dries": DRIES, "pot": POT, "most_runs": MOST_RUNS, **{key: job[key] for key in ("ports", "pins", "buttons", "motors")},
+    }
+
+
 def _once(pairs):
     held = dict(pairs)
     if len(held) < len(pairs):
@@ -232,8 +294,11 @@ def clean(said, job):
     need(isinstance(it.get("sounds"), list) and len(it["sounds"]) <= 5000 and all(isinstance(s, list) and len(s) == 2 for s in it["sounds"]))
     sounds = [number(at, longest) for at, long in it["sounds"] if number(long, 70)]
     need(sounds == sorted(sounds))
+    if "room" in job:
+        motors = {name: {**motors[name], "runs": [[round(at, 2), round(long, 2)] for at, long in runs]} for name, runs in it["motors"].items()}
     soil = it["soil"] if any(job["motors"].values()) else []  # without a pump's ml nothing is known of the water
     return {
+        **({"room": rooms.clean(it.get("room"), job, need, number)} if "room" in job else {}),
         "case": it["case"], "ended": it["ended"], "why": text(it.get("why")), "days": round(until / DAY, 2), "restarts": number(it.get("restarts"), 1e6),
         "motors": motors, "stops": [[number(at, longest), kind, text(why)] for at, kind, why in it["stops"]], "soil": [[number(wet, 1), number(glass, 1e4)] for wet, glass in soil],
         # When it began to beep: what comes within the hour is still the same alarm.
@@ -268,13 +333,15 @@ WITH = {
     "net_night": "a router that restarts at night",
 }
 NETS = tuple(case for case in WITH if case.startswith("net_"))
-KNOWN = {"AHT20": "air", "Qwiic Buzzer": "beeper", "Qwiic Button": "press"}  # what the pretend board can be, by what its maker calls it
+KNOWN = {"AHT20": "air", "OLED": "shows", "Qwiic Buzzer": "beeper", "Qwiic Button": "press"}  # what the pretend board can be, by what its maker calls it
 
 
 def plan(record, board):
     """(what the pretend board needs to know, the cases) for the program on this board, or None when it switches no motor
     and doesn't go online, so there is nothing to go wrong for a week. A ValueError says why nurb can't pretend it."""
     w = circuit._Wired(record)
+    if rooms.motors(w, board):
+        return rooms.plan(w, board, {**of_board(record["devices"][board]["runs"]), "board": record["devices"][board]["runs"]})
     pins, chips, motors, buttons, water, air = {}, {}, {}, set(), False, False
     online = going_online.OPEN and board in record.get("talks", {})
     runs = record["devices"][board].get("runs")
@@ -310,6 +377,8 @@ def plan(record, board):
                             motors[hung] = w.devices[hung].get("pumps", 0)
     if not motors and not online:
         return None
+    if sketches.on(runs):
+        return _arduino(w.devices[board]["name"], runs, pins, chips, motors, buttons, water)
     if "why_not" in board_book.BOARDS.get(runs, {"why_not": ""}):
         raise ValueError(f"nurb can't pretend to be {w.devices[board]['name']} yet")
     names = board_book.names(runs)
@@ -318,6 +387,17 @@ def plan(record, board):
     buttons = sorted({names[name] for name in buttons} | {names[name] for name in names if name.startswith("BUTTON_")})
     cases = ["dry", *(["wire"] if water or air else []), *(["fallen"] if water else []), *(["empty", "refilled"] if any(motors.values()) else []), "power", *(["buttons"] if buttons else []), *(NETS if online else [])]
     return {"board": runs, **of_board(runs), "pins": pins, "chips": chips, "motors": motors, "buttons": buttons}, cases
+
+
+def _arduino(name, runs, pins, chips, motors, buttons, water):
+    """The same for an Arduino. It has fewer things to pretend, and says what it can't before anything runs."""
+    known = board_book.BOARDS[runs]["pins"]
+    if gone := [pin for pin in pins if pin not in known]:
+        raise ValueError(f"{name} has no pin that its language calls {gone[0]}")
+    if others := [does["unknown"] for does in pins.values() if "unknown" in does] + [chip["name"] for chip in chips.values()]:
+        raise ValueError(f"nurb can't pretend to be the {others[0]} yet")
+    cases = ["dry", *(["wire", "fallen"] if water else []), *(["empty", "refilled"] if any(motors.values()) else []), "power", *(["buttons"] if buttons else [])]
+    return {"arduino": runs, "ports": {pin: its for pin, (its, *_) in known.items() if its.startswith("P")}, "pins": pins, "motors": motors, "buttons": sorted(buttons)}, cases
 
 
 def of_board(kind):
@@ -350,19 +430,16 @@ def _mark(program_id, source):
     return hashlib.sha256(json.dumps([program_id, source]).encode()).hexdigest()
 
 
-def _marks():
-    try:
-        held = json.loads(_written().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+def _marks(changing=False):
+    held = kept_json(_written(), [], changing)
     return held if isinstance(held, list) else []
 
 
 def wrote(program_id, source):
     """Somebody on this computer wrote this program, or their agent did. Kept here alone and never synced. It is about this
     program with this text: the same words in another one say nothing about who wrote that."""
-    with _lock:
-        held, said = _marks(), _mark(program_id, source)
+    with _lock, contextlib.suppress(OSError):  # then nurb asks before it runs it, which is all that is lost
+        held, said = _marks(changing=True), _mark(program_id, source)
         if said not in held:
             _write(_written(), [*held, said][-20000:])
 
@@ -382,12 +459,12 @@ def _ours(conn, project_id, files):
     return all(one in rows and not db.came_in(conn, rows[one]) and written_here(rows[one], text) for one, text in files.items())
 
 
-def may_run(conn, project_id, name, signals):
+def may_run(conn, project_id, name, signals, board=None):
     """(the files to run, None), or (None, why nurb doesn't): "yes" when the person has to say yes to them first, "elsewhere"
     when it was written on another computer and this one has no walls to run it in, or holds no program to its memory."""
-    said = consent.bundle(conn, project_id, name, signals)
-    files = {path.removesuffix(".py"): text for path, text in said["files"].items()}
-    if not _ours(conn, project_id, {one: text for one, text in files.items() if one != programs.WIRING}) and not (sys.platform == "darwin" and held()):
+    said = consent.bundle(conn, project_id, name, signals, board)
+    files = {path.rpartition(".")[0]: text for path, text in said["files"].items()}
+    if not _ours(conn, project_id, {one: text for one, text in files.items() if one != programs.WIRING}) and not (sandbox.walled("program") if sketches.on(board) else sandbox.walled() and held()):
         return None, "elsewhere"  # first, because no yes changes that
     if said["ask"]:
         return None, "yes"
@@ -461,6 +538,9 @@ def tell(ran, most):
     found, said = [], []
     broke, dried, longests = [], [], []  # for `short`
     fail = lambda rule, plain, severity="fail": found.append({"rule": rule, "severity": severity, "plain": plain, "where": []})  # noqa: E731
+    if broken := next((one for one in ran if one["ended"] == "broken"), None):
+        fail("code_broken", f"This code can't be built: {broken['why']}.")
+        return {"state": "cant", "say": found[0]["plain"], "short": found[0]["plain"], "cases": ran, "findings": found}
     if not done:
         why = not_done[0]["why"]
         say = f"I couldn't try this code: it {why.removeprefix('it ')}."
@@ -550,6 +630,8 @@ def ran_dry(ran, pumps):
 NOTE = "The soil, the glass and the water a pump gives are made up. This says what the code does, not that a plant will be fine."
 WAITS = {
     "yes": "Somebody else wrote this code, so I only try it once you say yes to it.",
+    "app": "I can only try an Arduino’s code in the nurb app, so nobody has tried it yet.",
+    "kit": "nurb gets what an Arduino’s code is built with when you put it on the board. It tries the code then, before anything goes on.",
     "elsewhere": "This code was written on another computer, so I don't run it on this one.",
 }
 
@@ -585,19 +667,27 @@ def _judged(conn, part, record, board, name, signals):
     if planned is None:
         return None, None, None
     try:
-        files, why = may_run(conn, part["project_id"], name, signals)
+        files, why = may_run(conn, part["project_id"], name, signals, record["devices"][board].get("runs"))
     except ValueError:
         return None, None, None  # not written yet, or a wire without a name
+    if files is not None and "arduino" in planned[0]:
+        why = "app" if node() is None else None if all(board_tools.have(kit, db.home() / "board-files") for kit in ("avr-gcc", "arduino-core")) else "kit"
+        files = None if why else files
     if files is None:
         return {"state": "waiting", "why": why, "say": WAITS[why], "short": WAITS[why], "findings": []}, None, None
     job, cases = planned
     if any(case in NETS for case in cases):
         files = {**files, **going_online.pretended(files.values(), circuit.net(record, board))}
-    job = {**job, "files": files, "main": name, "days": DAYS}
+    job = {"days": DAYS, **job, "files": files, "main": name}
+    if "arduino" in job:
+        ours = _ours(conn, part["project_id"], {one: text for one, text in files.items() if one != programs.WIRING})
+        job |= {"files": {name: files[name]}, "signals": signals, "ours": ours, "made_with": consent.made_with()}
     key = hashlib.sha256(json.dumps([VERSION, job, cases], sort_keys=True).encode()).hexdigest()[:32]
     most = record.get("most", {}).get(board, {})
-    jobs = [{**job, "case": case} for case in cases]
+    jobs = rooms.jobs(job, cases) if "room" in job else [{**job, "case": case} for case in cases]
     if ran := _kept(key, jobs):
+        if "room" in job:
+            return {**rooms.tell(ran, most), "note": rooms.NOTE}, key, jobs
         return {**tell(ran, most), "days": DAYS, "note": NOTE}, key, jobs
     return None, key, jobs
 
@@ -612,13 +702,15 @@ def _kept(key, jobs):
             return None
         ran = []
         for one, job in zip(held, jobs):
-            if one["ended"] == "stopped":
-                ran.append({"case": one["case"], "ended": "stopped", "why": str(one["why"])[:300]})
+            if one["ended"] in ("stopped", "broken"):
+                ran.append({"case": one["case"], "ended": one["ended"], "why": str(one["why"])[:300]})
                 continue
             row = {k: one[k] for k in ("case", "ended", "why", "days", "restarts", "stops", "soil", "beeps")}
             row["motors"] = {m: {k: one["motors"][m][k] for k in ("longest", "total", "most_seconds_a_day", "times", "most_times_a_day", "runs")} for m in job["motors"]}
+            if "room" in job:
+                row["room"] = one["room"]
             ran.append(row)
-        tell(ran, {})
+        (rooms.tell if "room" in jobs[0] else tell)(ran, {})
         return ran
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
         return None
@@ -634,7 +726,8 @@ def _want(who, project_id, key, jobs):
             _worker = threading.Thread(target=_work, name="weeks", daemon=True)
             _worker.start()
         done = len(now["ran"])
-    return {"state": "running", "done": done, "of": len(jobs), "say": f"I'm running the code through a pretend week. {done} of {len(jobs)} done.", "short": "I'm running the code through a pretend week.", "findings": []}
+    trying = "I'm trying the code in a pretend room" if "room" in jobs[0] else "I'm running the code through a pretend week"
+    return {"state": "running", "done": done, "of": len(jobs), "say": f"{trying}. {done} of {len(jobs)} done.", "short": f"{trying}.", "findings": []}
 
 
 def _work():

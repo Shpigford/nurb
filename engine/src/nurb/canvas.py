@@ -9,6 +9,7 @@ import contextlib
 import functools
 import io
 import math
+import threading
 
 import numpy as np
 
@@ -90,35 +91,40 @@ def _font(path):
     return font.getGlyphSet(), font.getBestCmap(), font["head"].unitsPerEm
 
 
+# A font unpacks a letter the first time somebody asks for it, and two threads at once find it half unpacked.
+_unpacking = threading.Lock()
+
+
 @functools.lru_cache(2048)
 def _letter(path, ch):
     """(its shape, how far the next one is), one unit high."""
     from fontTools.pens.basePen import decomposeQuadraticSegment
     from fontTools.pens.recordingPen import DecomposingRecordingPen
 
-    glyphs, names, em = _font(path)
-    glyph = glyphs[names[ord(ch)]]
-    pen = DecomposingRecordingPen(glyphs)
-    glyph.draw(pen)
-    out, at = [], (0, 0)
-    for what, pts in pen.value:
-        if what == "qCurveTo" and pts[-1] is None:  # a loop with no corner on it
-            pts = [*pts[:-1], ((pts[0][0] + pts[-2][0]) / 2, (pts[0][1] + pts[-2][1]) / 2)]
-            at = pts[-1]
-            out.append(("m", at))
-        if what in ("moveTo", "lineTo"):
-            at = pts[0]
-            out.append(("m" if what == "moveTo" else "l", at))
-        elif what == "qCurveTo":
-            for q, end in decomposeQuadraticSegment(pts):
-                out.append(("c", (at[0] + (q[0] - at[0]) * 2 / 3, at[1] + (q[1] - at[1]) * 2 / 3, end[0] + (q[0] - end[0]) * 2 / 3, end[1] + (q[1] - end[1]) * 2 / 3, *end)))
-                at = end
-        elif what == "curveTo":
-            out.append(("c", tuple(v for p in pts for v in p)))
-            at = pts[-1]
-        else:
-            out.append(("h", ()))
-    return [(what, tuple(v / em for v in at)) for what, at in out], glyph.width / em
+    with _unpacking:
+        glyphs, names, em = _font(path)
+        glyph = glyphs[names[ord(ch)]]
+        pen = DecomposingRecordingPen(glyphs)
+        glyph.draw(pen)
+        out, at = [], (0, 0)
+        for what, pts in pen.value:
+            if what == "qCurveTo" and pts[-1] is None:  # a loop with no corner on it
+                pts = [*pts[:-1], ((pts[0][0] + pts[-2][0]) / 2, (pts[0][1] + pts[-2][1]) / 2)]
+                at = pts[-1]
+                out.append(("m", at))
+            if what in ("moveTo", "lineTo"):
+                at = pts[0]
+                out.append(("m" if what == "moveTo" else "l", at))
+            elif what == "qCurveTo":
+                for q, end in decomposeQuadraticSegment(pts):
+                    out.append(("c", (at[0] + (q[0] - at[0]) * 2 / 3, at[1] + (q[1] - at[1]) * 2 / 3, end[0] + (q[0] - end[0]) * 2 / 3, end[1] + (q[1] - end[1]) * 2 / 3, *end)))
+                    at = end
+            elif what == "curveTo":
+                out.append(("c", tuple(v for p in pts for v in p)))
+                at = pts[-1]
+            else:
+                out.append(("h", ()))
+        return [(what, tuple(v / em for v in at)) for what, at in out], glyph.width / em
 
 
 def _runs(text, bold):

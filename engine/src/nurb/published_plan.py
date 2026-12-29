@@ -9,8 +9,9 @@ import re
 from . import published
 
 VERSION = 1
-MOST = 256 * 1024  # bytes of plan.json
-PICTURE, PICTURES, ALL = 300 * 1024, 250, 20 * published.MB  # bytes of one, how many, bytes of all
+STEPS = 500
+MOST = published.MB  # bytes of plan.json
+PICTURE, PICTURES, ALL = 300 * 1024, 500, 60 * published.MB  # bytes of one, how many files, dark ones too, bytes of all
 SIDE = 1000  # points
 SHARP = 3  # pixels a point
 KINDS = ("saw", "drill", "printer", "laser", "cnc", "cutter", "computer")
@@ -110,14 +111,14 @@ def _fields(r):
         "home": r.rows(text, 60),
         "cuts": r.rows(r.of(
             ("tool", "rows"), tool=r.one_of(CUTS), unit=r.one_of(("in", "mm")), say=say,
-            sheets=r.rows(r.of(("picture",), picture=picture, material=text, size=text, left=text, mirrored=r.yes, notes=r.rows(say, 20)), 60),
-            rows=r.rows(r.of(("name", "count"), letter=r.text(4), name=text, count=count, size=text, drawing=r.yes), 300),
+            sheets=r.rows(r.of(("picture",), picture=picture, material=text, size=text, left=text, mirrored=r.yes, notes=r.rows(say, 20)), 300),
+            rows=r.rows(r.of(("name", "count"), letter=r.text(4), name=text, count=count, size=text, drawing=r.yes), 1000),
         ), len(CUTS)),
-        "order": r.rows(r.of(("name", "count"), name=text, count=count, say=say, picture=picture), 100),
-        "prints": r.of(("rows",), bed=r.rows(r.number(1, 100_000, whole=False), 3), rows=r.rows(r.of(("name", "count"), name=text, count=count, say=say, picture=picture), 100)),
-        "steps": r.rows(r.of(("title",), title=text, say=say, picture=picture, takes=r.rows(r.of(("name", "count"), name=text, count=count), 60), use=text, careful=r.yes, notes=r.rows(r.of(("title", "text"), title=text, text=say), 10)), 200),
-        "chapters": r.rows(r.of(("title", "from"), **{"title": r.text(60), "from": r.number(1, 200)}), 40),
-        "wiring": r.of(("rows",), picture=picture, closer=picture, rows=r.rows(r.of(("text",), text=text, where=text, color=r.like(COLOR)), 300)),
+        "order": r.rows(r.of(("name", "count"), name=text, count=count, say=say, picture=picture), 1000),
+        "prints": r.of(("rows",), bed=r.rows(r.number(1, 100_000, whole=False), 3), rows=r.rows(r.of(("name", "count"), name=text, count=count, say=say, picture=picture), 1000)),
+        "steps": r.rows(r.of(("title",), title=text, say=say, picture=picture, takes=r.rows(r.of(("name", "count"), name=text, count=count), 200), use=text, careful=r.yes, notes=r.rows(r.of(("title", "text"), title=text, text=say), 10)), STEPS),
+        "chapters": r.rows(r.of(("title", "from"), **{"title": r.text(60), "from": r.number(1, STEPS)}), 100),
+        "wiring": r.of(("rows",), picture=picture, closer=picture, rows=r.rows(r.of(("text",), text=text, where=text, color=r.like(COLOR)), 1000)),
     }
 
 
@@ -172,6 +173,13 @@ def check(raw):
 def files(plan):
     """The paths of all pictures a plan needs."""
     return {f"steps/{name}{end}.png" for name, one in plan["pictures"].items() for end in (("", "-dark") if one.get("dark") else ("",))}
+
+
+def named(plan):
+    """The names of the pictures that are shown somewhere in it."""
+    r = _Reader(strict=False)
+    r.object({key: value for key, value in plan.items() if key != "pictures"}, "", _fields(r))
+    return r.used
 
 
 def picture(data, path):

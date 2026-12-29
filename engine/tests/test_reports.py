@@ -98,9 +98,13 @@ def test_a_library_that_rebuilt_on_a_new_kernel_is_counted_once(tmp_path, capfd)
         conn.execute("DROP TABLE kernel_rebuild")
         conn.execute("DROP TABLE unfinished_checks")
         conn.execute("DROP TABLE views")
-        # kernel_rebuild, unfinished_checks and views are the last three table migrations;
-        # one data-only migration trails them now, so roll back past all four.
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 4}")
+        conn.execute("DROP TABLE origins")
+        conn.execute("DROP TABLE publications")
+        conn.execute("DROP TABLE publish_presses")
+        conn.execute("DROP TABLE own_boards")
+        conn.execute("DROP TABLE places")
+        # Seven migrations that add tables and one that only changes data came since, so roll back past all eight.
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 8}")
         conn.commit()
     finally:
         conn.close()

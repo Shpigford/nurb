@@ -14,7 +14,7 @@ from starlette.applications import Starlette
 from starlette.testclient import TestClient
 from test_make_export import PLATE, same
 
-from nurb import consent, cutlist, db, engine_run, folder, programs, progress, project_files, project_pages, published, serve, share, starters, typed, wiring_picture, wiring_steps
+from nurb import consent, cutlist, db, engine_run, folder, owned, programs, progress, project_files, project_pages, project_plan, published, published_plan, serve, share, starters, typed, wiring_picture, wiring_steps
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 MIXED = '''from nurb import *
@@ -53,7 +53,8 @@ def publishable(files):
 def drawn(design):
     """The plan for a page, with every picture it names and no other, each clear round its edge and as the site takes it."""
     said, pictures = project_files.as_page(design)
-    json.dumps(said)
+    # What to buy goes into the project's own list.
+    published_plan.check(json.dumps({key: value for key, value in said.items() if key != "buy"}).encode())
     named = [one["picture"] for part in (said.get("steps", ()), said.get("order", ()), said.get("prints", {}).get("rows", ()), *(cut["sheets"] for cut in said.get("cuts", ()))) for one in part]
     named += [said["wiring"][key] for key in ("picture", "closer") if key in said.get("wiring", {})]
     assert sorted(named) == sorted(said["pictures"]) and len(set(named)) == len(named)
@@ -91,6 +92,9 @@ def test_a_bench_with_printed_feet_has_everything_for_saw_and_printer(shop):
     plan, size = drawn(design)
     assert [(r["letter"], r["size"], r["count"]) for r in plan["cuts"][0]["rows"]] == [(p["letter"], p["size"], p["count"]) for p in cutlist.shown(design.plans["cut"])["panels"]], "the sizes of the cut list and no others"
     assert [(b["count"], b["name"]) for b in plan["buy"]] == groups["Material"] + groups["Buy"]
+    assert "chapters" not in plan, "ten steps are one run"
+    each = int(re.search(r"roughly (\d+) g each", plan["prints"]["rows"][0]["say"])[1])
+    assert plan["buy"][1]["note"].startswith(f"Roughly {4 * each} g for 4 prints"), "the list is the sum of the prints"
     assert plan["prints"]["rows"][0]["count"] == 4 and "No supports." in plan["prints"]["rows"][0]["say"]
     assert len(plan["steps"]) == sum(s["heading"].isdigit() or s["heading"] == "Done" for s in design.steps()) and plan["steps"][-1]["careful"]
     assert size < 200_000
@@ -119,8 +123,8 @@ def test_no_file_for_a_machine_nobody_named_and_the_buttons_own_one_after(shop, 
     files, lost = project_files.collect(conn, part, run)
     assert "svg" not in {f.kind for f in files} and lost[0][1].endswith(project_files.NOT_PICKED)
     machine = {"cutter": "Cricut Maker 3", "cnc": "Shapeoko 4 XL", "laser": "xTool S1"}[tool]
-    have = {**project_files.owned.read(), "tools": [{"name": machine}]}
-    monkeypatch.setattr(project_files.owned, "read", lambda **_: have)
+    have = {**owned.read(), "tools": [{"name": machine}]}
+    monkeypatch.setattr(owned, "read", lambda **_: have)
     files, lost = project_files.collect(conn, part, run)
     (svg,) = [f for f in files if f.kind == "svg"]
     publishable(files)
@@ -192,9 +196,33 @@ def test_a_wired_thing_goes_together_without_nurb(shop):
     plugs = [("in" if step.get("code") else "out") for step in alone if step.get("code") or step.get("check")]
     assert plugs == ["in", "out"]
     plan, size = drawn(design)
+    starts = {one["title"]: plan["steps"][one["from"] - 1] for one in plan["chapters"]}
+    assert list(starts) == ["The wires", "The code", "Putting it together", "Water and power"] and plan["chapters"][0]["from"] == 1
+    assert starts["The code"]["title"] == "Put the code on the board" and starts["Water and power"]["title"].startswith("Fill ")
+    [know] = [step for step in plan["steps"] if "notes" in step]
+    assert know["notes"][0]["title"] == "What may get wet?" and "say" not in know, "the questions stand by themselves"
     assert "nurb" not in json.dumps({**plan, "nurb": 1}).replace('"nurb": 1', "") and size < 3_000_000
     assert all(its.get("dark") for name, its in plan["pictures"].items() if name.startswith("wiring")) and plan["home"]
     assert any("open this step in nurb" in step.get("on_paper", "") for step in steps), "the ones in nurb stay as they were"
+
+
+def test_magnets_that_go_in_before_the_wires_have_a_chapter():
+    plan = lambda first: [{"title": "Push 4 magnets into the box"}] * first + [{"title": "Red wire", "chapter": "The wires"}] + [{"title": "Lid", "chapter": "Putting it together"}] + [{"title": "Screw"}] * 10  # noqa: E731
+    assert [one["from"] for one in project_plan._chapters(plan(0))] == [1, 2]
+    assert project_plan._chapters(plan(1)) == [{"title": "First", "from": 1}, {"title": "The wires", "from": 2}, {"title": "Putting it together", "from": 3}]
+
+
+def test_a_step_with_too_many_names_for_a_heading_keeps_its_plan():
+    long = "Put the hanging rail in " + ", ".join(f"the ridge spacer {n}" for n in range(20))
+    title, rest = project_plan._headed(long, "Then add 2 hangers.")
+    assert len(title) <= published_plan.NAMED and title.endswith("…") and rest == f"{long}. Then add 2 hangers."
+    assert project_plan._headed("Add the lid", "Turn it.") == ("Add the lid", "Turn it.")
+
+
+def test_a_step_says_once_where_a_pin_is():
+    assert project_plan.once("Hold it up. Push it onto the pin next to GP4.", "GP4, between GP3 and GP5") == "Hold it up. Push it onto the GP4 pin, between GP3 and GP5."
+    assert project_plan.once("Loosen the screw.", "GND, at the left end") == "Loosen the screw. GND, at the left end."
+    assert project_plan.once("Loosen the screw.", "GND") == "Loosen the screw."
 
 
 def test_a_page_without_one_of_its_lines_is_no_page():
@@ -204,6 +232,12 @@ def test_a_page_without_one_of_its_lines_is_no_page():
         assert len(pages) == 2
     with pytest.raises(project_files.Refused, match="without “Bolt 7”"):
         project_pages._verify(data, ["Screw 7", "Bolt 7"])
+
+
+def test_a_fraction_in_a_name_is_on_the_page_as_nurb_writes_it():
+    groups = [{"title": "Buy", "rows": [{"count": 58, "name": "#8 × 2½ in flat head wood screw", "note": "", "link": None, "shot": None}]}]
+    with pypdfium2.PdfDocument(project_pages.shopping_pdf(groups, "Bench")) as doc:
+        assert "2-1/2 in" in doc[0].get_textpage().get_text_range()
 
 
 def test_work_inside_of_work_leaves_the_outer_one_heard():

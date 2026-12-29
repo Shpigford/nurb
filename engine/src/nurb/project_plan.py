@@ -14,12 +14,13 @@ import re
 
 import numpy as np
 
-from . import cnc, cutlist, cutter, instructions, laser, ordered, progress, project_pages, raster, sheets, wiring_picture, wiring_steps, wiring_words
+from . import cnc, cutlist, cutter, drawers, instructions, laser, ordered, progress, project_pages, published_plan, raster, sheets, wiring_picture, wiring_steps, wiring_words
 from .canvas import Canvas, box
 
 ROOM = 360, 252  # what a step's picture gets on a phone, in points
 TALL = 360, 300  # one of the wiring, with a map and two close-ups
 SHARP = 3
+LONG = 12  # steps, from which on a plan has chapters
 PAINT = {"ink": "#121821", "wood": "#e6cda5", "piece": "#d9b27c", "line": "#7a5a2c"}
 
 
@@ -38,11 +39,22 @@ def plan(design):
         home=[row["name"] for row in shop.get("Have at home", ())],
         # A count of 0 is "some".
         buy=[_full(name=row["name"], count=row["count"], note=row["note"] or re.sub(r"^https://(www\.)?", "", row["link"] or "").rstrip("/")) for title in ("Material", "Buy") for row in shop.get(title, ())],
-        cuts=_cuts(design, draw), order=_order(design, shop.get("Have these made", ()), draw), prints=_prints(design, draw), steps=_steps(design, draw), wiring=_wiring(design, draw),
+        cuts=_cuts(design, draw), order=_order(design, shop.get("Have these made", ()), draw), prints=_prints(design, draw), steps=_steps(design, draw, [row["name"] for rows in shop.values() for row in rows]), wiring=_wiring(design, draw),
     )
+    if chapters := _chapters(said.get("steps", ())):
+        said["chapters"] = chapters
     pictures = _drawn(jobs)
     said["pictures"] = {name: _full(size=size, dark=f"{name}-dark" in pictures) for name, (_, size) in pictures.items() if not name.endswith("-dark")}
     return said, {name: data for name, (data, _) in pictures.items()}
+
+
+def _chapters(steps):
+    """Where each begins, for a long plan. What comes before the wires, like magnets that go in first, is one too: the first
+    chapter of a plan starts at its first step."""
+    starts = [{"title": step.pop("chapter"), "from": n} for n, step in enumerate(steps, 1) if "chapter" in step]
+    if len(starts) < 2 or len(steps) < LONG:
+        return []
+    return starts if starts[0]["from"] == 1 else [{"title": "First", "from": 1}, *starts]
 
 
 def _full(**said):
@@ -54,7 +66,7 @@ def _drawn(makes):
     """{name: (its PNG, its size in points)}, a few at a time as `instructions.drawn` does it, and says how far it is."""
     def one(name):
         pixels = makes[name]()
-        return name, (_png(pixels), [round(pixels.shape[1] / SHARP), round(pixels.shape[0] / SHARP)])
+        return name, (png(pixels), [round(pixels.shape[1] / SHARP), round(pixels.shape[0] / SHARP)])
 
     out = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
@@ -65,7 +77,7 @@ def _drawn(makes):
     return {name: out[name] for name in makes}
 
 
-def _png(pixels):
+def png(pixels):
     """Flat colors take a quarter of the room with a palette, and nobody sees the difference."""
     from PIL import Image
 
@@ -74,16 +86,17 @@ def _png(pixels):
     return out.getvalue()
 
 
-def _seen(shot, view, dark):
-    """A picture of the steps, without the words and the pool of shade that belong to paper."""
-    size = [n * SHARP for n in ROOM]
+def seen(shot, view, dark, room=ROOM, tall=TALL, page=None):
+    """A picture of the steps, without the words and the pool of shade that belong to paper. `page` is the color it will lie
+    on, for one that isn't for every page."""
+    size = [n * SHARP for n in room]
     if isinstance(shot, wiring_steps.Drawn):
-        return wiring_picture.picture(shot.table.map, shot.n, *TALL, dark, words=False).pixels(SHARP)
+        return wiring_picture.picture(shot.table.map, shot.n, *tall, dark, words=False).pixels(SHARP)
     if hasattr(shot, "pixels"):
-        return shot.pixels(*TALL, dark, scale=SHARP)
+        return shot.pixels(*tall, dark, scale=SHARP)
     if hasattr(shot, "drawn"):
         return shot.drawn(*size, dark)
-    return raster.pointed_out(*shot, view, *size, clear=True) if isinstance(shot, tuple) else raster.frame(shot, view, *size, shadow=None)
+    return drawers.call("pointed_out", *shot, view, *size, dark=dark, clear=True) if isinstance(shot, tuple) else drawers.call("frame", shot, view, *size, shadow=None, page=page)
 
 
 # What a page can have a drawing of. Any other tool is named beside them.
@@ -165,7 +178,7 @@ def _path(text):
 
 def _order(design, rows, draw):
     made = {r["name"]: r for r in design.order[1]} if design.order else {}
-    return [{"name": r["name"], "count": r["count"], "say": r["note"], "picture": draw(f"order-{n}", functools.partial(_seen, ordered.laid([made[r["name"]]], design.together.glb), instructions.CORNERS[0]))} for n, r in enumerate(rows, 1)]
+    return [{"name": r["name"], "count": r["count"], "say": r["note"], "picture": draw(f"order-{n}", functools.partial(seen, ordered.laid([made[r["name"]]], design.together.glb), instructions.CORNERS[0]))} for n, r in enumerate(rows, 1)]
 
 
 def _prints(design, draw):
@@ -174,7 +187,7 @@ def _prints(design, draw):
     if not (made := design.prints()) or not made["pieces"]:
         return None
     return {"bed": [round(v) for v in made["bed"]], "rows": [
-        {"name": name, "count": solid["count"], "say": say, "picture": draw(f"print-{n}", functools.partial(_seen, solid["glb"], instructions.CORNERS[0]))}
+        {"name": name, "count": solid["count"], "say": say, "picture": draw(f"print-{n}", functools.partial(seen, solid["glb"], instructions.CORNERS[0]))}
         for n, (name, solid, say) in enumerate(on_the_bed(design), 1)
     ]}
 
@@ -182,22 +195,44 @@ def _prints(design, draw):
 # ---- the steps and the wires ----
 
 
-def _steps(design, draw):
-    out = []
+def _steps(design, draw, names):
+    # The steps write "#8 x 2 in" and the lists "#8 × 2 in". On one page a thing has one name.
+    listed, out = {instructions.plain(name): name for name in names}, []
     for step in design.steps():
         if not (step["heading"].isdigit() or step["heading"] == "Done"):
             continue
         title, rest = (re.split(r"(?<=[.!?]) (?=[A-Z])", step["text"], maxsplit=1) + [""])[:2]
-        say = " ".join(filter(None, [rest, step.get("more"), step.get("on_paper"), *(f"{note['title']} {note['text']}" for note in step.get("notes", ()))]))
+        title, rest = _headed(title.rstrip("."), rest)
+        say = " ".join(filter(None, [rest, step.get("more"), step.get("on_paper")]))
         shot, view, _ = step["pictures"][0]
         if isinstance(shot, wiring_steps.Drawn):  # what stands under its close-ups goes with the words, where a phone can wrap it
-            say = " ".join([say, *(f"{words}." for words in wiring_words.captions(shot.table.map, shot.n)[:1] if ", " in words)])
-        name = draw(f"step-{len(out) + 1}", functools.partial(_seen, shot, view), both=hasattr(shot, "pixels") or hasattr(shot, "drawn"))
+            say = once(say, wiring_words.captions(shot.table.map, shot.n)[0])
+        elif isinstance(shot, wiring_steps.Goes):
+            say = f"{say} {shot.under}"
+        name = draw(f"step-{len(out) + 1}", functools.partial(seen, shot, view), both=hasattr(shot, "pixels") or hasattr(shot, "drawn"))
         out.append(_full(
-            title=title.rstrip("."), say=say, picture=name, takes=[{"count": count, "name": what} for _, count, what in step["hardware"]],
-            use=step.get("use"), careful=step.get("careful"),
+            title=title, say=say, picture=name, takes=[{"count": count, "name": listed.get(what, what)} for _, count, what in step["hardware"]],
+            use=step.get("use"), careful=step.get("careful"), notes=step.get("notes"), chapter=step.get("chapter"),
         ))
     return out
+
+
+def _headed(title, rest):
+    """A step with many pieces can have a first sentence that is too long for a heading. It ends early there and stands whole
+    below, because a plan with one text over its limit would go out without any of its steps."""
+    if len(title) <= published_plan.NAMED:
+        return title, rest
+    return title[: published_plan.NAMED - 1].rsplit(" ", 1)[0].rstrip(",") + "…", f"{title}. {rest}".strip()
+
+
+def once(say, under):
+    """What a wire's step says together with the words under its close-up, "GP4, between GP3 and GP5". After "Push it onto
+    the pin next to GP4." those would name the same place twice."""
+    if ", " not in under:
+        return say
+    name, at = under.split(", ", 1)
+    said, found = re.subn(r"Push it onto the [^.]*\bpin\b[^.]*\.", lambda _: f"Push it onto the {name} pin, {at}.", say, count=1)
+    return said if found else f"{say} {under}.".strip()
 
 
 def _wiring(design, draw):

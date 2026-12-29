@@ -71,7 +71,8 @@ def reading(row, count):
                 tolerance_mm=round((tolerance or 0) * scale, 9))
 
 
-def resolve(rows, count):
+def resolve(rows, count, ask=True):
+    """The sizes to use, and what to ask first. Without `ask`, as for a datasheet, a size that is unclear is left out."""
     if not isinstance(rows, list) or not 1 <= len(rows) <= 16:
         raise ValueError
     groups = {}
@@ -88,7 +89,7 @@ def resolve(rows, count):
         tolerances = {comparable(x, "tolerance_mm") for x in sizes if x["tolerance"] is not None}
         conflict = len(labels) > 1 or len(tolerances) > 1
         if not sizes or conflict:
-            if any(x["critical"] for x in group):
+            if ask and any(x["critical"] for x in group):
                 if not question:
                     what = name.replace("_", " ")
                     choices = " or ".join(dict.fromkeys(label(x) for x in sizes))
@@ -119,13 +120,14 @@ def crop(encoded, box):
         return base64.b64encode(out.getvalue()).decode()
 
 
-def save(conn, project, message, pages, rows):
+def save(conn, project, message, pages, rows, ask=True, numbers=None):
+    """`numbers` are the pages' own in their PDF, for somebody who looks a size up there."""
     original = conn.execute("SELECT payload FROM messages WHERE project_id=? AND id=? AND role='user'",
                             (project, message)).fetchone()
     payload = json.loads(original["payload"] or "{}") if original else {}
     if not payload.get("files") or "drawing" in payload:
         raise ValueError
-    chosen, question = resolve(rows, len(pages))
+    chosen, question = resolve(rows, len(pages), ask)
     if question:
         payload["drawing_question"] = question
     payload["drawing"] = chosen
@@ -134,6 +136,8 @@ def save(conn, project, message, pages, rows):
         key = hashlib.sha256(f"{message}:{json.dumps(x)}".encode()).hexdigest()[:24]
         x.update(callout=key, label=label(x))
         payload["regions"][key] = crop(pages[x["page"]-1], x["box"])
+        if numbers:
+            x["page"] = numbers[x["page"]-1]
     response = {"sizes": chosen, "question": question}
     with db.transaction(conn):
         conn.execute("UPDATE messages SET payload=? WHERE id=?", (json.dumps(payload), message))

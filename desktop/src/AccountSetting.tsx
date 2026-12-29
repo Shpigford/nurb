@@ -1,20 +1,8 @@
 import { useState } from "react";
 import { Button, ConfirmDialog } from "@nurb/ui";
-import { CARVED, carved, EDGE, FRONT } from "./carved";
+import { MyFace } from "./Face";
 import { signIn, signOut, type Person } from "./people";
 import { said, Setting, SettingPage } from "./SettingRows";
-
-function Letter({ name }: { name: string }) {
-  return (
-    <svg viewBox="0 0 52 52" className="size-[52px] shrink-0 rounded-[6px] bg-ground" aria-hidden="true">
-      {carved().map(({ x, y, front }, n) => (
-        <text key={n} x={x} y={y} textAnchor={CARVED["text-anchor"]} fontSize={CARVED["font-size"]} fontWeight={CARVED["font-weight"]} strokeWidth={CARVED["stroke-width"]} strokeLinejoin={CARVED["stroke-linejoin"]} fill={front ? FRONT : EDGE} stroke={front ? "none" : EDGE}>
-          {[...(name.trim() || "?")][0].toUpperCase()}
-        </text>
-      ))}
-    </svg>
-  );
-}
 
 /** Settings > Your account: who is signed in at nurb.app, and the way out. */
 export default function AccountSetting({ person }: { person: Person }) {
@@ -32,25 +20,25 @@ export default function AccountSetting({ person }: { person: Person }) {
     return (
       <SettingPage title="Your account" note="You only need one to publish a project or to say that you made one. Everything else works without it.">
         <div className="flex flex-col items-start gap-3">
-          <Button variant="accent" disabled={busy} onClick={() => run(signIn)}>Sign in</Button>
+          <Button variant="accent" disabled={busy} onClick={() => run(() => signIn())}>Sign in</Button>
           {trouble}
         </div>
       </SettingPage>
     );
   }
   return (
-    <SettingPage title="Your account" note="Your page becomes public with the first thing you put on it. Nobody else sees your email address.">
+    <SettingPage title="Your account" note="Your profile becomes public with the first thing you put on it. Nobody else sees your email address.">
       {person.name ? (
         <div className="flex items-center gap-3.5 rounded-[6px] bg-stage p-3.5">
-          <Letter name={person.shown || person.name} />
+          <MyFace name={person.shown || person.name} className="size-[52px] rounded-[6px] bg-ground" />
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-[16px] leading-6 font-semibold text-ink">{person.shown || person.name}</span>
             <span className="truncate text-[14px] leading-5 text-ink-soft">{person.address}</span>
           </div>
         </div>
       ) : (
-        <Setting title="You have no name yet" note="Pick one before you publish. It’s also the address of your page.">
-          <Button variant="accent" disabled={busy} onClick={() => run(signIn)}>Pick a name</Button>
+        <Setting title="You have no name yet" note="Pick one before you publish. It’s also the address of your profile.">
+          <Button variant="accent" disabled={busy} onClick={() => run(() => signIn(true))}>Pick a name</Button>
         </Setting>
       )}
       <div className="flex flex-col">

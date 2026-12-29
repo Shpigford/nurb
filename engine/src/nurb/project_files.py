@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, ordered, owned, progress, programs, sheets, true_size, typed, weeks
+from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, moving, ordered, progress, programs, sheets, sketches, true_size, typed, units, weeks
 from .board_finding import called
 from .lettered import letter
 
@@ -54,28 +54,26 @@ def _checked(run, how, made, say, what):
         return False
 
 
-def sheets_of(run, *, say=False, have=None):
+def sheets_of(run, have, *, say=False):
     """The cut plan of a build for the saw."""
-    return _checked(run, "sheet", lambda *build: sheets.made(*build, have or owned.read()), say, "cut list")
+    return _checked(run, "sheet", lambda *build: sheets.made(*build, have), say, "cut list")
 
 
-def laser_of(run, *, say=False, have=None):
-    return _checked(run, "laser", lambda *build: laser.made(*build, have or owned.read()), say, "laser file")
+def laser_of(run, have, *, say=False):
+    return _checked(run, "laser", lambda *build: laser.made(*build, have), say, "laser file")
 
 
-def cutter_of(conn, part_id, run, *, say=False, have=None):
-    """The files for a cutting machine, which also go by what the person said they write with."""
-    have = cutter.writing(have or owned.read(), db.said_by_person(conn, part_id)) if _uses(run, "cutter") else None
+def cutter_of(run, have, *, say=False):
     return _checked(run, "cutter", lambda *build: cutter.made(*build, have), say, "cutting file")
 
 
-def cnc_of(run, *, say=False, have=None):
-    return _checked(run, "cnc", lambda *build: cnc.made(*build, have or owned.read()), say, "CNC file")
+def cnc_of(run, have, *, say=False):
+    return _checked(run, "cnc", lambda *build: cnc.made(*build, have), say, "CNC file")
 
 
-def order_of(run, name=None, have=None):
+def order_of(run, have, name=None):
     """(unit, rows) of what a build orders, each checked. With `name`, that one row or a refusal."""
-    unit, rows = ordered.made(json.loads(run["stats"] or "{}"), json.loads(run["findings"] or "[]"), run["glb"], have or owned.read())
+    unit, rows = ordered.made(json.loads(run["stats"] or "{}"), json.loads(run["findings"] or "[]"), run["glb"], have)
     if name is not None:
         row = next((row for row in rows if row["name"] == name), None)
         if row is None:
@@ -96,7 +94,7 @@ def wires_of(conn, part, run):
         return None
     bad = circuit.problems(stats["_circuit"])
     told = None if bad else circuit.of_part(conn, part, stats)
-    bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL]
+    bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL and f["rule"] != "no_board"]  # the step for the board says that one itself
     if bad:
         raise Miswired(bad[0]["message"])  # the words Design has for it
     return {**weeks.with_dry(told, stats["_circuit"]), "own": all(row["own"] for row in told["programs"]), **({"check_first": told["check_first"]} if told.get("check_first") else {})}
@@ -172,7 +170,8 @@ def names_in(conn, project_id):
 
 def together(conn, part, run, **plans):
     """`plans` are the ones already worked out, by their names in `Together`."""
-    plans = plans or {"cut": sheets_of(run), "beam": laser_of(run), "blade": cutter_of(conn, part["id"], run), "bit": cnc_of(run), "wires": wires_of(conn, part, run)}
+    have = units.having(conn, part["project_id"])
+    plans = plans or {"cut": sheets_of(run, have), "beam": laser_of(run, have), "blade": cutter_of(run, have), "bit": cnc_of(run, have), "wires": wires_of(conn, part, run)}
     names = names_in(conn, part["project_id"])
     return Together(
         run["id"], names.get(part["name"], part["name"]), run["glb"], names, json.loads(run["stats"] or "{}").get("hardware") or [],
@@ -180,11 +179,11 @@ def together(conn, part, run, **plans):
     )
 
 
-def steps_pdf(steps, title, cut):
+def steps_pdf(steps, title, cut, number=1):
     """The steps to print, after the cut list, because the cutting comes first."""
     from . import document, instructions
 
-    body = document.pdf(instructions.drawn(steps, title))
+    body = document.pdf(instructions.drawn(steps, title, number))
     return cutlist.before(cutlist.pdf(cut, title, "letter"), body) if cut else body
 
 
@@ -196,7 +195,9 @@ def without_nurb(steps, boards):
         step, test = dict(step), (step.get("check") or {}).get("test")
         if test and test != "unplug" or test == "unplug" and not powered:
             continue
-        if step.get("code"):
+        if "first" in step:  # which way its wheels turn is found out with nurb, and its code waits for that
+            step["on_paper"] = step.get("on_paper", "")
+        elif step.get("code"):
             step["on_paper"], powered = " ".join(_by_hand(board, len(boards) > 1) for board in boards), True
         elif test == "unplug":
             powered = False
@@ -214,17 +215,31 @@ def without_nurb(steps, boards):
 
 def _saved(name, board, several):
     """What a board's file is called beside the ones of the other boards: each has a code.py and a wiring.py of its own."""
-    return f"{name[:-3]}_{board['device']}.py" if several and name[:-3] in ("code", programs.WIRING) else name
+    stem, _, ends = name.rpartition(".")
+    return f"{stem}_{board['device']}.{ends}" if several and stem in ("code", programs.WIRING) else name
 
 
 def _by_hand(board, several):
     """How the code gets on a board without nurb, in a few sentences."""
+    if sketches.WIRING in board["files"]:
+        return _with_the_ide(board, several)
     kind, files = called(board["runs"]), [*board["files"], "code.py"]
     renamed = [f"{_saved(name, board, several)} there {name}" for name in files if _saved(name, board, several) != name]
     clock = " For the clock, also make a text file nurb_time.txt there with the time now, like 2027 01 31 18 05 00." if "clock.py" in files else ""
     return (
         f"Plug the {kind}{f' called {board['device']}' if several else ''} into your computer. If no drive called CIRCUITPY shows up, put CircuitPython on it first: circuitpython.org/board/{board['runs']}. "
         f"Then copy {_and([_saved(name, board, several) for name in files])} onto that drive, {_saved('code.py', board, several)} last.{f' Call {_and(renamed)}.' if renamed else ''}{_drivers(board)}{clock}"
+    )
+
+
+def _with_the_ide(board, several):
+    """The same for a board that takes its program from Arduino's own app, which wants both files in a folder of the program's name."""
+    kind, code = called(board["runs"]), board["code"]
+    which = f" called {board['device']}" if several else ""
+    renamed = f", and call {_saved(sketches.WIRING, board, several)} there {sketches.WIRING}" if several else ""
+    return (
+        f"Put {code}.ino and {_saved(sketches.WIRING, board, several)} into a folder called {code}{renamed}. Open {code}.ino in the Arduino IDE, from arduino.cc/en/software. "
+        f"Plug in the {kind}{which}, choose it under Tools, Board and its port under Tools, Port, and press Upload."
     )
 
 
@@ -309,7 +324,7 @@ def read(conn, part, run):
         raise Refused(failures.said(run["error"]) if run is not None and run["error"] else "This isn't built yet, so there are no files.")
     if typed.not_saved(conn, part, run):
         raise Refused("This has sizes that aren't saved. Save or undo them first.")
-    values, stats, have = json.loads(run["overrides"] or "{}"), json.loads(run["stats"] or "{}"), owned.read()
+    values, stats, have = json.loads(run["overrides"] or "{}"), json.loads(run["stats"] or "{}"), units.having(conn, part["project_id"])
     key = _key(conn, part, values)
     if run["revision_id"] != part["current_revision_id"] or stats.get("_build_key", key) != key:
         raise Refused("The design changed since it was built. Build it again first.")
@@ -322,12 +337,12 @@ def read(conn, part, run):
             lost.append((what, _reason(why)))
             return False
 
-    plans["cut"] = tried("Cut list", lambda: sheets_of(run, say=True, have=have))
-    plans["bit"] = tried("CNC files", lambda: cnc_of(run, say=True, have=have))
-    plans["beam"] = tried("Laser files", lambda: laser_of(run, say=True, have=have))
-    plans["blade"] = tried("Cutting files", lambda: cutter_of(conn, part["id"], run, say=True, have=have))
+    plans["cut"] = tried("Cut list", lambda: sheets_of(run, have, say=True))
+    plans["bit"] = tried("CNC files", lambda: cnc_of(run, have, say=True))
+    plans["beam"] = tried("Laser files", lambda: laser_of(run, have, say=True))
+    plans["blade"] = tried("Cutting files", lambda: cutter_of(run, have, say=True))
     if _uses(run, "ordered"):
-        order = tried("Files for the cutting service", lambda: order_of(run, have=have)) or None
+        order = tried("Files for the cutting service", lambda: order_of(run, have)) or None
     wires = tried("Wiring, code and steps", lambda: wires_of(conn, part, run))
     plans["wires"] = wires or None
     boards = _boards(conn, part, stats, wires, lost) if wires else []
@@ -346,7 +361,10 @@ def _boards(conn, part, stats, wires, lost):
         if row.get("missing"):
             lost.append(("Code", f"The program {row['code']} isn't written yet."))
             continue
-        given = consent.bundle(conn, part["project_id"], row["code"], row["signals"])
+        if moving.drives(row["signals"]):
+            lost.append(("Code", "What drives gets its code from nurb, in Assemble: on its stand it shows first which way each wheel turns, and a copy made by hand wouldn't know that."))
+            continue
+        given = consent.bundle(conn, part["project_id"], row["code"], row["signals"], row["runs"])
         if given["ask"] == "which":
             lost.append(("Code", consent.WHICH.format(row["code"])))
             continue
@@ -378,7 +396,7 @@ def make(design):
     def add(called, end, kind, label, note, data, **about):
         slug = _slug(called) or kind
         if kind == "code":
-            path = f"code/{called}.py"
+            path = f"code/{called}.{end}"
             if path in taken:
                 return  # two boards share it, and it is one file
         else:
@@ -400,12 +418,13 @@ def make(design):
     return files, lost
 
 
-def as_page(design):
-    """(what `plan.json` says, {the name of a picture: its PNG}): the same plan as in the files, for a page that shows it."""
+def as_page(design, tell=None):
+    """(what `plan.json` says, {the name of a picture: its PNG}): the same plan as in the files, for a page that shows it.
+    `tell` hears how far it is, when somebody counts it together with other work."""
     from . import project_plan
 
     waiting = {"project_id": design.part["project_id"], "part_name": design.part["name"]}
-    with progress.heard(engine_run._telling(waiting)):
+    with progress.heard(tell or engine_run._telling(waiting)):
         return project_plan.plan(design)
 
 
@@ -445,7 +464,7 @@ def _cut_lists(design, add, lose):
         return
     unit = plan["unit"]
     blade = plan["blade_said"] or f"{sheets.measured(plan['blade'], unit)} {unit}"
-    note = " ".join([f"For {_an(stock['sheet_said'])} sheet of {_thick(stock, unit)}." for stock in plan["stocks"]] + [f"The saw blade cuts {blade} wide.", "Measure yours before you cut: the page says where."])
+    note = " ".join([f"For {_an(stock['sheet_said'])} {stock.get('thing', 'sheet')} of {_thick(stock, unit)}." for stock in plan["stocks"]] + [f"The saw blade cuts {blade} wide.", "Measure yours before you cut: the page says where."])
     for paper, words in PAPERS.items():
         add(f"cut list {paper}", "pdf", "cut-list", f"Cut list, {words}", note, cutlist.pdf(plan, design.title, paper), **{"for": [p["name"] for p in plan["panels"]]}, unit=unit, paper=paper)
 
@@ -523,6 +542,8 @@ def _cutter_files(design, add, lose):
 
 def on_the_bed(design):
     """[(its name, the solid, how it prints)] for every different piece, in the words of a page about all of them."""
+    from .project_pages import whole_grams
+
     made, out = design.prints(), []
     pieces, called_ = made["pieces"], prints_called(made["pieces"], {**design.names, design.part["name"]: design.title})
     for solid in made["solids"]:
@@ -530,7 +551,7 @@ def on_the_bed(design):
         piece, pauses = pieces[i], sorted({at for plate in made["plates"] if i in plate["pieces"] for at in plate["pauses"]})
         name = called_[piece["make"], piece["name"]]["label"] if "make" in piece else piece["piece"] or f"Piece {i + 1}"
         out.append((name, solid, " ".join([
-            f"{(piece['material'] or 'pla').upper()}, roughly {max(1, round(piece['grams'])):g} g{' each' if solid['count'] > 1 else ''}.", "Turn on supports." if piece["supports"] else "No supports.",
+            f"{(piece['material'] or 'pla').upper()}, roughly {whole_grams(piece['grams'])} g{' each' if solid['count'] > 1 else ''}.", "Turn on supports." if piece["supports"] else "No supports.",
             *([f"Some plates pause at {_and([f'{at:g} mm' for at in pauses])}, to put in the hardware."] if pauses else []),
         ])))
     return out
@@ -621,6 +642,12 @@ def _code(design, add, lose):
     several = len(design.boards) > 1
     for board in design.boards:
         kind = called(board["runs"])
+        if sketches.WIRING in board["files"]:
+            for name, text in board["files"].items():
+                saved = _saved(name, board, several)
+                says = "Which pin each wire goes to." if name == sketches.WIRING else "The program."
+                add(saved.rpartition(".")[0], saved.rpartition(".")[2], "code", saved, f"{says} {_with_the_ide(board, several)}", text.encode())
+            continue
         files = {"code.py": STARTER.format(board["code"]), **board["files"]}
         note = f"For the {kind}{f' called {board['device']}' if several else ''}, with CircuitPython on it. Copy {_and(files)} onto its drive CIRCUITPY, code.py last.{_drivers(board)}"
         if "clock.py" in files:

@@ -76,7 +76,8 @@ def test_bytes_that_get_lost_are_sent_again(tmp_path, long):
     assert board.came > sent and board.ran[-1] == ONE and has(board, ONE, CODE)
 
 
-def test_the_power_gone_at_any_moment_never_leaves_a_mix(tmp_path):
+def test_the_power_gone_at_any_moment_never_leaves_a_mix(tmp_path, monkeypatch):
+    monkeypatch.setattr(board_copy, "HEARS", 0.05)  # dozens of times
     empty = 0
     go(bare(fill(tmp_path / "first")), tmp_path)
     for cut in range(1, 99):

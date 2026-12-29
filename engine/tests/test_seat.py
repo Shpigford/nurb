@@ -5,6 +5,7 @@ import pathlib
 
 import manifold3d
 import numpy as np
+import once
 import pytest
 import trimesh
 
@@ -125,7 +126,7 @@ def test_lights_that_look_to_the_side_shine_on_the_picture():
 
 
 def built(name, folder):
-    found = engine_run._build_in_process(WIRED / folder, name, {}, defer_render=True)
+    found = once.build(WIRED / folder, name)
     assert found["error"] is None, found["error"]
     return found, circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
 
@@ -151,7 +152,7 @@ def test_the_agent_hears_of_a_board_that_nothing_holds():
 
 
 def jar(folder="jar", name="cookie_jar_alarm", **values):
-    found = engine_run._build_in_process(WIRED / folder, name, values, defer_render=True)
+    found = once.build(WIRED / folder, name, values)
     assert found["error"] is None, found["error"]
     record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     plan = instructions.assembly_plan(found["glb_bytes"], "Cookie jar alarm", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))
@@ -208,6 +209,6 @@ def test_a_jar_stands_on_the_tray_and_the_tray_waits_for_what_is_under_it():
     plan = instructions.assembly_plan(found["glb_bytes"], "scale_tray", lambda name: name.replace("_", " "), hardware=[], wired=wiring_steps.of(record))
     said = [step["text"] for step in plan]
     at = lambda start: next(n for n, text in enumerate(said) if text.startswith(start))  # noqa: E731
-    order = [at("Put the box on your table"), at("Add the spacer"), at("Add the tray. Fasten it with 2"), at("Stand your cookie jar on the tray")]
+    order = [at("Put the box on your table"), at("Put the spacer on the load cell."), at("Screw the tray to the load cell and the spacer with 2"), at("Stand your cookie jar on the tray")]
     assert order == sorted(order) and not any("to the box" in text or "Hang the box" in text for text in said), said
     assert not [one for one in reach.shut(found["glb_bytes"], [], record)[0] if one["rule"] == "screw_shut"]

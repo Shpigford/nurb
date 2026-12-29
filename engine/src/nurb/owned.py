@@ -156,12 +156,24 @@ def _find(rows, name):
     return next((at for at, row in enumerate(rows) if row["name"].casefold() == wanted), None)
 
 
+MACHINES = ("Laser cutter", "Cricut", "CNC machine")
+
+
 def add(tools=(), materials=(), remove=(), printer=None, shown_in=None):
     """Add to the list, or say more about what is on it. Everything is checked before
     anything is saved. Whoever names a tool, or sends nothing because a printer is all they
     have, is not asked again."""
-    have = read(editing=True)
-    for kind, rows in (("tools", tools), ("materials", materials)):
+    from . import workshop
+
+    have, others, mine = read(editing=True), [], []
+    for row in tools:
+        name = row["name"] if isinstance(row, dict) else row
+        # A model that is a printer goes to the printers. A machine that also cuts stays a tool when it is called one.
+        if any(name in models_of(kind) for kind in MACHINES) or not workshop.printer_called(name):
+            others.append(row)
+        else:
+            mine.append(workshop.printer_called(name))
+    for kind, rows in (("tools", others), ("materials", materials)):
         for new in [_clean(kind, raw) for raw in rows]:
             at = _find(have[kind], new["name"])
             if at is None:
@@ -175,6 +187,9 @@ def add(tools=(), materials=(), remove=(), printer=None, shown_in=None):
         del have[kind][_find(have[kind], name)]
     # Plywood in the garage says nothing about a saw, and neither does having no printer, so those leave the question open.
     told = bool(tools) or not (materials or remove or printer is False)
+    for profile in filter(None, mine):
+        workshop.take_over(profile)
+    printer = True if mine else printer
     return _write({**have, "asked": have["asked"] or told, "printer": have["printer"] if printer is None else printer, "shown_in": shown_in or have["shown_in"]})
 
 
@@ -291,6 +306,31 @@ def told_printer(tools, other):
         return None
     typed = re.search(r"(\b(?:no|without|don.?t have|haven.?t)\b[^,;.]*)?\bprinter\b", other, re.I)
     return PRINTER in tools or bool(typed and not typed[1])
+
+
+SOLDER = r"[^.,;!?\n]{0,30}\bsolder"
+NO_SOLDERING = re.compile(rf"\b(no|not|never|without|avoid|skip|don.?t|do not|can.?t|cannot|won.?t|rather not|hate|instead of)\b{SOLDER}|\bsolder(ing)?[- ]?(free|less)\b", re.I)
+SOLDERING = re.compile(
+    rf"\b(don.?t|do not|wouldn.?t) mind{SOLDER}|\b(i|we)( can|.?ll| will| could| do| like to| love to| know how to| usually){SOLDER}"
+    rf"|\b(happy|able|fine|ok|okay|good){SOLDER}|\bsoldering is (fine|ok|okay|no problem|good)|\bsolder (it|them|that|the|everything)\b", re.I)
+BREADBOARD = re.compile(r"\b(on|onto|with|use|using|want|prefer|try|take)\b[^.,;!?\n]{0,20}\bbreadboards?\b|^\W*(please |just |maybe )*(a |the )?breadboard\b", re.I)
+TRYING = re.compile(r"\b(just|only|first|quickly)\b( want to| wanna| like to|)( be)? ?(try|test)(ing)? (it|this|that|something|things)\b|\bplug[- ]?in (build|version|one)\b", re.I)
+NO_BREADBOARD = re.compile(r"\b(no|not|never|without|don.?t|do not|instead of|rather than|off|from)\b[^.,;!?\n]{0,30}\bbreadboard", re.I)
+ASKS = re.compile(r"\bwhy\b|\b(do|must|should) (i|we)\b|\bwhat (is|are|does)\b", re.I)
+
+
+def solders(said=()):
+    """Whether joints are soldered. They always are, until the person says in `said`, their messages in this project, that
+    they don't want that, ask for a breadboard, or only want to try something out. What they said last counts, and owning an
+    iron says nothing."""
+    for clause in reversed([part for text in said for part in re.split(r"(?<=[.,;!?])\s+|\n", text)]):
+        if ASKS.search(clause):
+            continue  # "why no soldering?" asks for it, if anything
+        if "mind" not in clause.lower() and NO_SOLDERING.search(clause) or TRYING.search(clause) or BREADBOARD.search(clause) and not NO_BREADBOARD.search(clause):
+            return False
+        if SOLDERING.search(clause) or NO_BREADBOARD.search(clause):
+            return True
+    return True
 
 
 def has_printer(have):

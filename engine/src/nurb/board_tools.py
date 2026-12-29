@@ -48,10 +48,11 @@ _ARDUINO = "https://downloads.arduino.cc/"
 _GCC = _ARDUINO + "tools/avr-gcc-7.3.0-atmel3.6.1-arduino7-"
 KITS = {
     # What makes a program for an Arduino out of its text. Arduino's own, GPL 3 or later. For Macs with an Apple chip Arduino has
-    # none that runs without Rosetta. nurb builds the same one (scripts/avr-kit), and it isn't out yet, so it's missing here.
+    # none that runs without Rosetta, so nurb builds the same one (scripts/avr-kit). Its sources have to stay beside it for as long as it is there.
     "avr-gcc": {
-        "called": "what it needs for this board",
+        "called": "what it needs for this board", "version": "avr-gcc 7.3.0",
         "for": {
+            ("darwin", "arm64"): ("https://github.com/Shpigford/nurb/releases/download/avr-kit-7.3.0-nurb1/avr-kit-7.3.0-nurb1-macos-arm64.tar.xz", 10887264, "453ca3e20205357aa16c3b2a7861d2edcaf9a299e89f4979874705952c01e3f6"),
             ("darwin", "x86_64"): (_GCC + "x86_64-apple-darwin14.tar.bz2", 36684546, "f6ed2346953fcf88df223469088633eb86de997fa27ece117fd1ef170d69c1f8"),
             ("linux", "arm64"): (_GCC + "aarch64-pc-linux-gnu.tar.bz2", 38045723, "03d322b9df6da17289e9e7c6233c34a8535d9c645c19efc772ba19e56914f339"),
             ("linux", "x86_64"): (_GCC + "x86_64-pc-linux-gnu.tar.bz2", 37630618, "bd8c37f6952a2130ac9ee32c53f6a660feb79bee8353c8e289eb60fdcefed91e"),
@@ -67,7 +68,7 @@ KITS = {
     },
     # Arduino's own part of each program, and its small libraries. LGPL 2.1 or later, and the same file for every computer.
     "arduino-core": {
-        "called": "Arduino's part of the program",
+        "called": "Arduino's part of the program", "version": "arduino-core 1.8.8",
         "for": {None: (_ARDUINO + "cores/staging/avr-1.8.8.tar.bz2", 7162150, "a234c2a43dcd01ce54be665806f183b8e6ec4e966d2e3e0c3358b63023d6390c")},
         "takes": re.compile(r"cores/arduino/.+|variants/(standard|eightanaloginputs)/.+|libraries/(EEPROM|SPI|SoftwareSerial|Wire)/src/.+"),
     },
@@ -78,7 +79,7 @@ _whole, _unpacking = {}, threading.Lock()  # {folder: {program: its hash}} of th
 def fetch(it, folder, what):
     """One file, {url, size, sha256}, from this computer or from its maker. Never one that isn't exactly the known one.
     `what` is its name in a sentence."""
-    path = pathlib.Path(folder) / f"{it['sha256'][:16]}{pathlib.PurePosixPath(it['url']).suffix}"
+    path = _packed(it["url"], it["sha256"], folder)
     with contextlib.suppress(OSError):
         if hashlib.sha256(data := path.read_bytes()).hexdigest() == it["sha256"]:
             return data
@@ -91,6 +92,10 @@ def fetch(it, folder, what):
         raise Trouble("offline", f"What came from the maker of {what} isn't the file nurb knows, so nurb didn't use it. Try again later.")
     _put(path, data)
     return data
+
+
+def _packed(url, sha256, folder):
+    return pathlib.Path(folder) / f"{sha256[:16]}{pathlib.PurePosixPath(url).suffix}"
 
 
 def _put(path, data):
@@ -156,6 +161,20 @@ def _files(packed, takes):
         path = name.removeprefix("./").partition("/")[2]
         if takes.fullmatch(path) and not {"", ".", ".."} & set(path.split("/")) and "\\" not in path and ":" not in path:
             yield path, read(), runs
+
+
+def have(name, folder):
+    """Whether a kit is on this computer already, so that using it fetches nothing."""
+    its = KITS[name]["for"].get(None) or KITS[name]["for"].get(_here())
+    with contextlib.suppress(OSError):
+        return its is not None and _packed(its[0], its[2], folder).stat().st_size == its[1]
+    return False
+
+
+def missing(folder):
+    """How many MB still have to be fetched for an Arduino, or 0."""
+    sizes = [its[1] for name, it in KITS.items() if (its := it["for"].get(None) or it["for"].get(_here())) and not have(name, folder)]
+    return round(sum(sizes) / 1e6)
 
 
 def kit(name, folder):

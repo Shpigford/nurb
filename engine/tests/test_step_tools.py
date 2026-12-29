@@ -5,6 +5,7 @@ import pathlib
 import re
 import time
 
+import once
 import pytest
 
 from nurb import board_link, circuit, engine_run, instructions, needed, reach, step_tools, wiring_steps
@@ -49,7 +50,7 @@ def test_which_tool_on_a_list_will_do():
 
 @pytest.mark.parametrize("folder, name", [("street", "street_light"), ("magnet", "freezer_alarm"), ("bowl", "noon_feeder"), ("covered", "lamp"), ("clipped", "nudger"), ("front", "planter")])
 def test_every_tool_of_a_step_is_on_the_first_page(folder, name):
-    found = engine_run._build_in_process(WIRED / folder, name, {}, defer_render=True)
+    found = once.build(WIRED / folder, name)
     assert found["error"] is None, found["error"]
     record, hardware = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))), found["stats"].get("hardware") or []
     plan = instructions.assembly_plan(found["glb_bytes"], name, str, hardware=hardware, wired=wiring_steps.of(record))

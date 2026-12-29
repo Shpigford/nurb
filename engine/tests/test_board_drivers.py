@@ -110,7 +110,8 @@ def test_drivers_go_first_stay_for_the_next_version_and_go_with_the_last(tmp_pat
     assert go(CODE, None, 4) == [ONE, first] and not (tmp_path / "kept4").exists()
 
 
-def test_the_power_gone_at_any_moment_never_leaves_a_program_without_its_drivers(tmp_path):
+def test_the_power_gone_at_any_moment_never_leaves_a_program_without_its_drivers(tmp_path, monkeypatch):
+    monkeypatch.setattr(board_copy, "HEARS", 0.05)  # dozens of times
     lib = {"adafruit_bme280/__init__.py": b"", "adafruit_bme280/basic.mpy": b"basic" * 300}
     name = f"nurb_lib_{board_copy.revision(lib)}"
     for cut in range(1, 99):

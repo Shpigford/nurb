@@ -80,6 +80,7 @@ fun App(ui: Ui) {
     Surface(Modifier.fillMaxSize(), color = palette.stage, contentColor = palette.ink) { Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         when {
             ui.things != null -> ThingsScreen(ui)
+            model.bench.shown != null -> StepScreen(ui, model.bench.shown!!)
             model.chat != null -> key(model.chat, model.surfaceRevision, model.demo) { PartScreen(ui) }
             model.demo || model.paired -> LibraryScreen(ui)
             else -> WelcomeScreen(ui)
@@ -91,10 +92,10 @@ fun App(ui: Ui) {
     ui.pairing?.let { PairingSheet(ui, it) }
     if (ui.computerSheet) ComputerSheet(ui)
     // Asked where nothing else is going on, and never over a conversation.
-    val asked = ui.thingAsked ?: model.thingToAsk?.takeIf { model.chat == null && ui.things == null && ui.pairing == null && !ui.computerSheet }
+    val asked = ui.thingAsked ?: model.thingToAsk?.takeIf { model.chat == null && model.bench.shown == null && ui.things == null && ui.pairing == null && !ui.computerSheet }
     asked?.let { key(it) { ThingQuestion(ui, it) { ui.thingAsked = null } } }
     }
-    BackHandler(enabled = model.chat == null && (model.demo || ui.project != null)) {
+    BackHandler(enabled = model.chat == null && model.bench.shown == null && (model.demo || ui.project != null)) {
         if (ui.project != null) ui.project = null else model.leaveDemo()
     }
 }
@@ -102,7 +103,7 @@ fun App(ui: Ui) {
 /** Google's scanner runs in Play services, so the app needs no camera permission. On cancel, or without a camera, the six letters can be typed. */
 fun scanPairing(ui: Ui, activity: Activity) {
     val model = ui.model
-    if (model.paired && !model.demo) { ui.computerSheet = true; return }
+    if (!model.pairable) { ui.computerSheet = true; return }
     val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
     GmsBarcodeScanning.getClient(activity, options).startScan()
         .addOnSuccessListener { ui.pairing = Ui.Pairing(it.rawValue.orEmpty(), connectNow = true) }
@@ -123,7 +124,7 @@ private fun PairingSheet(ui: Ui, start: Ui.Pairing) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun connect(value: String = link.trim()) {
         if (value.isEmpty()) return
-        if (model.paired && !model.demo) { error = "Disconnect the computer you have first."; return }
+        if (!model.pairable) { error = "Disconnect the computer you have first."; return }
         connecting = true; error = null
         scope.launch {
             runCatching { model.pair(value).await() }
@@ -166,6 +167,7 @@ private fun ComputerSheet(ui: Ui) {
     val model = ui.model
     observe()
     val palette = LocalPalette.current
+    val activity = checkNotNull(LocalActivity.current)
     var asking by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = { ui.computerSheet = false }, containerColor = palette.sheet) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
@@ -179,7 +181,8 @@ private fun ComputerSheet(ui: Ui) {
             // Also with the computer gone, because stopping one has to work then.
             if (model.things.all().isNotEmpty() || (model.thingsPossible && model.offered.isNotEmpty()))
                 MainButton("Messages from your things", Modifier.padding(top = 20.dp), fill = palette.raised, label = palette.ink) { ui.computerSheet = false; ui.things = "" }
-            if (!model.ready) MainButton("Reconnect", Modifier.padding(top = 24.dp)) { model.retryConnection() }
+            if (model.refused) MainButton("Scan a new code", Modifier.padding(top = 24.dp), icon = Glyph.scan) { ui.computerSheet = false; scanPairing(ui, activity) }
+            else if (!model.ready) MainButton("Reconnect", Modifier.padding(top = 24.dp)) { model.retryConnection() }
             MainButton("Disconnect", Modifier.padding(top = if (model.ready) 24.dp else 10.dp), fill = palette.raised, label = palette.fail) { asking = true }
         }
     }

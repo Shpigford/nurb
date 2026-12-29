@@ -2,6 +2,7 @@ import clsx from "clsx"
 import Icon from "./Icon"
 import IsoBox from "./IsoBox"
 import Menu, { useContextMenu, type MenuItem } from "./Menu"
+import { markedFoot, SeenMark } from "./PartCard"
 import { relativeTime } from "./format"
 import { useIsDark } from "./theme"
 
@@ -16,6 +17,8 @@ export interface ProjectCardProject {
   pictures: { thumbnailUrl?: string | null; bbox?: number[] | null }[]
   /** A turn is running in the project's conversation. */
   designing?: boolean
+  /** Whether others can see it, or some of it, on nurb.app. */
+  mark?: { says: string; seen: boolean }
 }
 
 // A project in the library: one card for all its parts, the way an assembly's card
@@ -96,14 +99,14 @@ export default function ProjectCard({
             {project.parts} {project.parts === 1 ? "part" : "parts"}
           </p>
         </div>
-        <div className="text-caption flex items-center justify-between border-t border-line-soft px-[13px] py-2 text-muted">
+        <div className={clsx("text-caption flex items-center justify-between border-t border-line-soft px-[13px] text-muted", markedFoot(!!project.mark))}>
           <span className="flex items-center gap-2">
             {project.designing ? (
               <span aria-hidden="true" className="size-1.5 rounded-full bg-accent motion-safe:animate-pulse" />
             ) : null}
             {project.designing ? "Being designed" : built ? `Built ${built}` : project.parts ? "Not built yet" : "No parts yet"}
           </span>
-          <span>Project</span>
+          {project.mark ? <SeenMark {...project.mark} /> : <span>Project</span>}
         </div>
       </div>
     </div>

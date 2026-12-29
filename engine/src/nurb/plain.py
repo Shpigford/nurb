@@ -5,8 +5,11 @@ a design, and again when it opens one, because the site can't read Python.
 
 This reads the code without running it, and it is a list of what is allowed. A name that could lead out of the design always
 asks, unless it is a function's own: what a name means anywhere else is a guess, and each guess was a way through. It is no
-wall. The sandbox is one, on a Mac. When something common and harmless asks, add it here and never have people change their
+wall. The sandbox is one, where there is one (`sandbox.walled`). When something common and harmless asks, add it here and never have people change their
 designs.
+
+The answer never depends on what this process did before. So whatever asks Python what there is goes by the files, and not by
+what happens to be loaded: a module shows up inside its package only once somebody has loaded it.
 """
 
 import ast
@@ -14,18 +17,15 @@ import base64
 import builtins
 import functools
 import importlib
-import importlib.util
 import pathlib
+import pkgutil
 import re
 import string
 import sys
 import tokenize
 import types
 
-# Where a plain design opens with one click. Elsewhere it asks like a link does: this rule makes it hard to get out of a
-# design and not impossible, so a system belongs here once walls stand around its build (`sandbox.walled`), or once the
-# person who answers for nurb has decided so.
-ONE_CLICK = {"darwin": True, "win32": False, "linux": False}
+from . import sandbox
 
 # Modules a design may import, with everything they say is theirs.
 WHOLE = {"math", "cmath", "random", "itertools", "colorsys", "fractions", "decimal", "statistics", "bisect", "heapq", "copy", "numbers", "time"}
@@ -90,8 +90,9 @@ ORDINARY = {"array", "binascii", "collections", "errno", "json", "math", "random
 
 
 def one_click(design):
-    """Does this published design open without a question, here?"""
-    return ONE_CLICK.get(sys.platform, False) and not problems(design)
+    """Does this published design open without a question, here? Only where walls stand around its build. Elsewhere it asks
+    like a link does: this rule makes it hard to get out of a design and not impossible."""
+    return sandbox.walled("part") and not problems(design)
 
 
 def problems(design):
@@ -120,7 +121,7 @@ def _file(path, content):
     if ending not in published.INSIDE:
         return "It brings a file nurb doesn't know."
     # A mesh as text can name another file, for its colors.
-    if ending in ("obj", "ply") and re.search(rb"mtllib|map_|TextureFile", base64.b64decode(content), re.IGNORECASE):
+    if ending in ("obj", "ply") and re.search(rb"mtllib|map_|TextureFile", content if isinstance(content, bytes) else base64.b64decode(content), re.IGNORECASE):
         return "It brings a mesh that takes its colors from another file."
     return None
 
@@ -148,16 +149,22 @@ def _board(source, own):
 def _vocabulary(name):
     """What `from nurb import *` and the like may give a design: everything but modules, and what reads or writes by a path."""
     module = importlib.import_module(name)
-    said = list(vars(module)) if name == "nurb" else module.__all__
-    words = {one for one in said if not one.startswith(("_", "export_", "import_")) and one not in KEPT and not isinstance(getattr(module, one, None), types.ModuleType)}
+    words = {one for one in module.__all__ if not one.startswith(("_", "export_", "import_")) and one not in KEPT and not isinstance(getattr(module, one, None), types.ModuleType)}
     return words | ({"sdf", "import_stl"} if name == "nurb" else set())
 
 
 @functools.cache
+def _modules(name):
+    """The modules in a package, loaded or not."""
+    return {one.name for one in pkgutil.iter_modules(getattr(importlib.import_module(name), "__path__", ()))}
+
+
+@functools.cache
 def _inner():
-    """What a star import from nurb or build123d brings that is not for a design: nurb's own modules, and what writes files."""
-    brought = {*vars(importlib.import_module("nurb")), *importlib.import_module("build123d").__all__}
-    return {one for one in brought if not one.startswith("_")} - _vocabulary("nurb") - _vocabulary("build123d")
+    """What a star import from nurb or build123d brings that is not for a design: nurb's own modules, and what writes files.
+    `own_board` is a module's name too, and in a design always the word of `nurb.electronics`: a star import brings no module."""
+    brought = {*_modules("nurb"), *importlib.import_module("nurb").__all__, *importlib.import_module("build123d").__all__}
+    return {one for one in brought if not one.startswith("_")} - _vocabulary("nurb") - _vocabulary("build123d") - _vocabulary("nurb.electronics")
 
 
 @functools.cache
@@ -189,9 +196,15 @@ def _from_nurb(module, name):
 
 
 def _taken(name):
-    """Is there a real module of this name? Python would find that one, and not the design's."""
+    """Is there a real module of this name? Python would find that one, and not the design's. A file of some design that was
+    built here before can still be loaded under it, and is none."""
+    from . import builder
+
+    loaded = sys.modules.get(name)
+    if name in sys.stdlib_module_names or loaded is not None and not builder.of_a_project(loaded):
+        return True
     try:
-        return name in sys.stdlib_module_names or importlib.util.find_spec(name) is not None
+        return any(one.find_spec(name, None) for one in sys.meta_path)
     except (ImportError, ValueError):
         return True
 
@@ -374,7 +387,7 @@ class _Look(ast.NodeVisitor):
 
     def ordinary(self, module, name):
         """json also holds its helpers, and they hold theirs, on to everything."""
-        if module in ORDINARY and (name.startswith("_") or name == "*" or isinstance(getattr(importlib.import_module(module), name, None), types.ModuleType)):
+        if module in ORDINARY and (name.startswith("_") or name == "*" or name in _modules(module) or isinstance(getattr(importlib.import_module(module), name, None), types.ModuleType)):
             self.say(f"It uses {module}.{name}, which can do more than run a gadget.")
 
     # ---- names ----

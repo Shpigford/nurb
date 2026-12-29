@@ -10,12 +10,13 @@ import time
 
 import pytest
 
-from nurb import board_finding, circuit, consent, crew, db, folder, mcp_server, pages, programs, weeks
+from nurb import board_finding, circuit, consent, crew, db, folder, mcp_server, pages, programs, sandbox, weeks
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 CODE = {path.stem: path.read_text(encoding="utf-8") for path in (PLANT / "code").glob("*.py")}
 WIRING = "import board\nPUMP = board.P2\nSOIL = board.P1\n"
-MAC = pytest.mark.skipif(sys.platform != "darwin", reason="the walls are macOS's")
+MAC = pytest.mark.skipif(sys.platform != "darwin", reason="macOS's own")
+WALLED = pytest.mark.skipif(not sandbox.walled(), reason="no walls on this system")
 
 
 def job(source, case="dry", days=1, board="clue_nrf52840_express", **more):
@@ -291,7 +292,7 @@ raise Exception(str([there, l.mach_make_memory_entry_64(me, c.byref(got), at, 3,
     assert "[0, True]" in said["stops"][0][2], said
 
 
-@MAC
+@WALLED
 @pytest.mark.parametrize("size", [30, 300, 1000, 5000, 40000])
 def test_the_walls_leave_a_program_the_memory_it_may_have(size):
     said = attack(f"x = [bytearray(b'x') * {size} for _ in range(200_000_000 // ({size} + 60))]\nraise Exception('has it all')")
@@ -304,16 +305,26 @@ def test_it_gets_nothing_of_ours(monkeypatch):
     assert "SECRET" not in said["stops"][0][2]
 
 
-@MAC
+@WALLED
 @pytest.mark.parametrize("body", [
-    "g['open'](PATH, 0)", "g['listdir'](HOME)", "g['stat'](PATH)", "g['open'](PATH + 'x', 0x201)", "g['fork']()", "g['posix_spawn']('/bin/ls', ['ls'], {})", "g['kill'](g['getppid'](), 0)",
+    "g['open'](PATH, 0)", "g['listdir'](HOME)", "g['stat'](PATH)", *(["g['open'](PATH + 'x', 0x101)", "g['spawnv'](0, 'C:/Windows/System32/whoami.exe', ['whoami'])", "g['kill'](g['getppid'](), 9)"] if sys.platform == "win32" else ["g['open'](PATH + 'x', 0x201)", "g['fork']()", "g['posix_spawn']('/bin/ls', ['ls'], {})", "g['kill'](g['getppid'](), 0)"]),
 ])
 def test_the_walls_hold(tmp_path, body):
     if os.environ.get("CODEX_SANDBOX"):
         pytest.skip("inside other walls there is no week at all")
     (tmp_path / "mine.txt").write_text("s3cret")
     said = attack("g['close'](2)\n" + body.replace("PATH", repr(str(tmp_path / "mine.txt"))).replace("HOME", repr(str(tmp_path))))
-    assert "PermissionError" in said["stops"][0][2], said
+    assert re.match("PermissionError|OSError" if sys.platform == "win32" else "PermissionError", said["stops"][0][2]), said
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not sandbox.walled(), reason="Linux's own")
+def test_nothing_is_shared_with_other_programs_on_linux():
+    body = """
+g['close'](2)
+l = g['sys'].modules['ctypes'].CDLL(None)
+raise Exception(str([l.shmget(28951, 4096, 0o1600), l.semget(28952, 1, 0o1600), l.msgget(28953, 0o1600), l.socket(1, 1, 0), l.memfd_create(b'x', 0), l.syscall(425, 8, 0), l.prctl(1, 9)]))
+"""
+    assert str([-1] * 7) in attack(body)["stops"][0][2]
 
 
 @MAC
@@ -383,11 +394,13 @@ def save(conn, project_id, name, source, tool="save_code", **more):
     assert not said.is_error, said.content[0].text
 
 
-@pytest.mark.parametrize("platform, held", [("darwin", True), ("darwin", False), ("win32", False), ("linux", False)])
+@pytest.mark.parametrize("platform, held", [("darwin", True), ("darwin", False), ("win32", False), ("linux", True), ("linux", False)])
 def test_nobody_elses_program_runs_before_the_yes(conn, tmp_path, monkeypatch, platform, held):
     """And never where the system itself doesn't hold it. One's own runs everywhere."""
     monkeypatch.setattr(sys, "platform", platform)
-    monkeypatch.setattr(weeks, "held", lambda: held)
+    # What is missing is the hold on its memory on a Mac, and on Linux the walls, on an old kernel.
+    monkeypatch.setattr(weeks, "held", lambda: held or platform == "linux")
+    monkeypatch.setattr(sandbox, "walled", lambda kind="part": platform == "darwin" or platform == "linux" and held)
     may = lambda project_id: weeks.may_run(conn, project_id, "thirsty", SIGNALS)[1]  # noqa: E731
     theirs, _ = folder.import_folder(conn, PLANT)
     walls = held
@@ -443,7 +456,7 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
 
 
 def test_the_same_words_in_another_program_say_nothing_about_who_wrote_it(conn, monkeypatch):
-    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sandbox, "walled", lambda: False)
     ours, theirs = db.create_project(conn, "Ours"), db.create_project(conn, "By sync")
     for name in ("memory", "watering", "thirsty"):
         save(conn, ours, name, CODE[name])
@@ -513,6 +526,7 @@ def test_a_kept_week_that_isnt_one_runs_again(held, spoilt):
 
 
 def test_a_pipe_that_takes_a_little_at_a_time(monkeypatch):
+    weeks.held()  # looked up once in each process, with a program and a pipe of its own
     real = weeks.subprocess.Popen
 
     class Slow:
@@ -532,3 +546,21 @@ def test_a_pipe_that_takes_a_little_at_a_time(monkeypatch):
 
     monkeypatch.setattr(weeks.subprocess, "Popen", start)
     assert pump(ran("pump.value = True\ntime.sleep(5)\npump.value = False"))["longest"] == pytest.approx(5, abs=0.01)
+
+
+def test_the_time_a_program_computes_is_counted_in_fine_steps_and_without_its_waits():
+    """In steps of 16 ms, as Windows counts by default, two of them were too much for code that is fine."""
+    from nurb import week_run
+
+    clock, steps = week_run._fine(), []
+    began, end = clock(), time.perf_counter() + 0.05
+    last = began
+    while time.perf_counter() < end:
+        now = clock()
+        if now > last:
+            steps.append(now - last)
+        last = now
+    assert steps and sorted(steps)[len(steps) // 2] < 0.001 and last - began < 0.06
+    before = clock()
+    time.sleep(0.1)
+    assert clock() - before < 0.01

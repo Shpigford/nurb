@@ -1,6 +1,6 @@
-import { desktopPlatform, isMac, shortcut, shortcutAction, updates, type PlatformCapabilities } from "./platform";
+import { desktopPlatform, shortcut, shortcutAction, updates, type PlatformCapabilities } from "./platform";
 import { finished, seenNow, type Seen } from "./buildNews";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -10,7 +10,7 @@ import { ask, message } from "@tauri-apps/plugin-dialog";
 import { openFileDialog } from "./dialogs";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { cue, duration, ease, HeaderDivider, IconButton, LiveActivity, UpdateCard, useLiveActivity, type Message } from "@nurb/ui";
+import { cue, duration, ease, LiveActivity, UpdateCard, useLiveActivity, type Message } from "@nurb/ui";
 import {
   configure,
   createProject,
@@ -32,6 +32,7 @@ import {
   circuitOf,
 } from "@nurb/workbench/api";
 import { reconnect, useLive } from "@nurb/workbench/live";
+import { useComingOver } from "@nurb/workbench/place";
 import { useProject } from "@nurb/workbench/useProject";
 import PartView, { conversationHidden } from "@nurb/workbench/PartView";
 import AddAgent from "./AddAgent";
@@ -51,19 +52,28 @@ import Library from "./Library";
 import LibraryChat, { LIBRARY } from "./LibraryChat";
 import ProjectPanel from "./ProjectPanel";
 import { chooseExportFolder } from "./exportFolder";
-import { openInSlicer, saveToDownloads, showFolder } from "./downloads";
+import { openInSlicer, saveToDownloads, showFolder, writeDownload } from "./downloads";
 import { isDraft, moveTargets } from "./parts";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
 import { isStarterLink, starterNamed } from "./starterLink";
 import StarterLinkDialog, { type Ticked } from "./StarterLinkDialog";
 import Setup from "./Setup";
+import { usePublishing } from "./usePublishing";
+import Find from "./Find";
+import Profile from "./Profile";
+import Face, { OwnFace } from "./Face";
+import { opened, wasOpened } from "./profileWas";
+import { useMine } from "./useMine";
+import { projectBehind, whyNot, type OtherProject } from "./others";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
-import WindowControls from "./WindowControls";
+import SideBar from "./SideBar";
+import WindowControls, { TrafficLights } from "./WindowControls";
 import { addTab, closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
 import Settings, { lastSection, type AboutInfo, type SettingsLink } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
 import { readEngine } from "./phones";
+import { useWifiDoor } from "./wifiDoor";
 
 /** What the picker needs to know about the part it is placing. */
 type PickTarget = { id: string | null; name: string; title?: string | null; project_id: string; folder: boolean };
@@ -89,6 +99,8 @@ type AgentStatus = {
 };
 
 const PROJECT_KEY = "nurb.project";
+/** How long nobody has to touch this window before a phone may change what it shows. */
+const LEFT_ALONE = 30_000;
 
 // One empty list, so a project still loading does not look like a new transcript on
 // every render.
@@ -141,9 +153,15 @@ function App() {
   const [repair, setRepair] = useState(false);
   const [serveLog, setServeLog] = useState<string | null>(null);
 
-  // The app is two screens: the library it opens on, and the workspace a part
-  // card leads into. Settings takes the whole window over both.
-  const [screen, setScreen] = useState<"library" | "workspace">("library");
+  // The app is four screens: the library it opens on, other people's projects, the person's own page, and
+  // the workspace a part card leads into. Settings takes the whole window over both.
+  const [screen, setScreen] = useState<"library" | "find" | "page" | "workspace">("library");
+
+  // Built with the first visit, and kept from then on.
+  const [findShown, setFindShown] = useState(false);
+  const [pageShown, setPageShown] = useState(false);
+  const [profileNew, setProfileNew] = useState(() => !wasOpened());
+  const [lookAt, setLookAt] = useState<OtherProject | null>(null);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [allParts, setAllParts] = useState<LibraryPart[]>([]);
@@ -202,6 +220,10 @@ function App() {
     void invoke("set_default_agent", { agent: defaultAgent }).catch(() => {});
   }, [defaultAgent]);
 
+  const { publish, person, stands, preview, isOpen } = usePublishing();
+  const { marks, face, faceWaits, follows, look: lookAtMine } = useMine(person, libraryKnown, stands);
+  // Whoever closes the site takes Find and Profile with it.
+  useEffect(() => { if ((screen === "find" || screen === "page") && !person) setScreen("library"); }, [screen, person]);
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsLink | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -358,6 +380,7 @@ function App() {
   // Another computer's engine has its own folder and its own library, so nothing on
   // this computer's disk is read or written while this one uses it.
   const [ownEngine, setOwnEngine] = useState<boolean | null>(null);
+  const wifiDoor = useWifiDoor(ownEngine === true, () => setSettingsSection("phones"), () => setSettingsSection((section) => (section === "phones" ? null : section)));
   useEffect(() => {
     readEngine().then((engine) => setOwnEngine(!engine), () => setOwnEngine(true));
   }, []);
@@ -504,6 +527,19 @@ function App() {
     setPartName(name);
     setScreen("workspace");
   }, []);
+
+  // Somebody at the bench comes over for a step that takes this computer. Whoever works here at the moment is left alone.
+  const touched = useRef(0);
+  useEffect(() => {
+    const touch = () => { touched.current = Date.now(); };
+    const on = ["pointerdown", "keydown", "wheel"] as const;
+    on.forEach((kind) => window.addEventListener(kind, touch, { capture: true, passive: true }));
+    return () => on.forEach((kind) => window.removeEventListener(kind, touch, { capture: true }));
+  }, []);
+  useComingOver((part, project) => {
+    const it = allParts.find((one) => one.id === part);
+    if (it && Date.now() - touched.current > LEFT_ALONE) openPart(project, it.name);
+  });
 
   useEffect(() => {
     // A remembered id may name a project that is gone, and asking for its folder
@@ -990,11 +1026,14 @@ function App() {
     }
   }, [runImport]);
 
-  // "Open in nurb" on a share page arrives as nurb://open/<id>. Rust holds the link
-  // until the engine is up; the dialog shows the part before anything is copied. A starter,
+  // "Open in nurb" on a page arrives as nurb://open/<id>. Rust holds the link until the engine
+  // is up. A project opens in Find, which has who made it and keeps the credit. For a link from
+  // before projects, the dialog shows the part before anything is copied. A starter,
   // nurb://starter/<name>, takes its turn in the same dialog.
-  const [shared, setShared] = useState<{ link: string; peek: SharedPeek | null; error: string | null; busy: boolean } | null>(null);
+  const [shared, setShared] = useState<{ link: string; peek: SharedPeek | null; projects?: boolean; error: string | null; busy: boolean } | null>(null);
   const sharedQueue = useRef<string[]>([]);
+  // Set below, once everything it closes is there.
+  const goFindRef = useRef<(project: OtherProject) => void>(() => {});
   // The project whose code the person said yes to in that dialog.
   const [trusted, setTrusted] = useState<string | null>(null);
   // Set here rather than read off the last render: one link can be announced to two
@@ -1007,11 +1046,34 @@ function App() {
     if (!link) return setShared(null);
     setShared({ link, peek: null, error: null, busy: false });
     if (isStarterLink(link)) return;
-    peekSharedPart(link).then(
-      (peek) => setShared((now) => (now?.link === link ? { ...now, peek } : now)),
-      (e: unknown) => setShared((now) => (now?.link === link ? { ...now, error: e instanceof Error ? e.message : String(e) } : now)),
-    );
-  }, []);
+    void (async () => {
+      try {
+        const projects = await isOpen();
+        const project = projects ? await projectBehind(link) : null;
+        if (sharedOpen.current !== link) return;
+        if (project) {
+          goFindRef.current(project);
+          return showNextShared();
+        }
+        const peek = await peekSharedPart(link, projects);
+        setShared((now) => (now?.link === link ? { ...now, peek, projects } : now));
+      } catch (e) {
+        setShared((now) => (now?.link === link ? { ...now, error: e instanceof Error ? e.message : whyNot(e) } : now));
+      }
+    })();
+  }, [isOpen]);
+
+  /** A new part with a request in its chat box, for the person to send. */
+  const askNew = useCallback(
+    async (text: string) => {
+      const id = await newPart();
+      if (!id) return;
+      setProjectPanel(null);
+      setPartChatHidden(false);
+      setComposerSeed({ projectId: id, text });
+    },
+    [newPart],
+  );
 
   // "Ask nurb for this" on nurb.app/can-do arrives as nurb://ask?text=…: a new part with
   // the request in its chat box. Never sent from here: a web page does not speak for the person.
@@ -1024,14 +1086,9 @@ function App() {
       } catch {
         return;
       }
-      if (!text) return;
-      const id = await newPart();
-      if (!id) return;
-      setProjectPanel(null);
-      setPartChatHidden(false);
-      setComposerSeed({ projectId: id, text });
+      if (text) await askNew(text);
     },
-    [newPart],
+    [askNew],
   );
   const takeSharedLinks = useCallback(async () => {
     for (const link of await invoke<string[]>("take_open_links")) {
@@ -1047,7 +1104,7 @@ function App() {
     const { link, peek } = shared;
     setShared({ ...shared, busy: true });
     try {
-      const opened = await openSharedPart(link, peek.mark);
+      const opened = await openSharedPart(link, peek.mark, shared.projects);
       if (peek.mark) setTrusted(opened.project_id);
       await loadProjects();
       openPart(opened.project_id, opened.part);
@@ -1181,8 +1238,11 @@ function App() {
   // says the part is being designed.
   const closeTabAt = (index: number) => {
     const next = closeTab(tabs, index);
-    if (screen === "workspace" && index === tabs.active) showTabs(next);
-    else setTabs(next);
+    if (screen === "workspace" && index === tabs.active) {
+      // The settings of the project that was in it go too.
+      setProjectPanel(null);
+      showTabs(next);
+    } else setTabs(next);
   };
 
   const tabParts = tabs.open.map((tab) =>
@@ -1220,18 +1280,42 @@ function App() {
     setSettingsSection(null);
     setProjectPanel(null);
   };
+  // The tab whose part or project is on screen. Settings covers it, and so does a project opened from the library.
+  const shownTab = settingsSection || screen !== "workspace" ? null : tabs.active;
   const goHome = () => {
     leaveOverlays();
     setScreen("library");
     setShowArchived(false);
     setLibraryQuery("");
   };
-  // From the library, stepping starts at the first tab or the last.
+  const openSettings = () => setSettingsSection((section) => section ?? (syncStatus?.problems.length ? "general" : lastSection()));
+  const place = settingsSection ? "settings" : projectPanel || screen === "workspace" ? null : screen;
+  // Library again, while it is on screen, clears the search and leaves the archive.
+  const goLibrary = () => {
+    if (place === "library") return goHome();
+    leaveOverlays();
+    setScreen("library");
+  };
+  const goPage = () => {
+    leaveOverlays();
+    setPageShown(true);
+    opened();
+    setProfileNew(false);
+    setScreen("page");
+  };
+  const goFind = (project?: OtherProject) => {
+    leaveOverlays();
+    if (project) setLookAt(project);
+    setFindShown(true);
+    setScreen("find");
+  };
+  goFindRef.current = goFind;
+  // From the library or Settings, stepping starts at the first tab or the last.
   const stepTabs = (by: 1 | -1) => {
     leaveOverlays();
-    showTabs(stepTab(screen === "workspace" ? tabs : { ...tabs, active: null }, by));
+    showTabs(stepTab(shownTab === null ? { ...tabs, active: null } : tabs, by));
   };
-  const openFolder = screen === "workspace" && project?.folder ? project.id : undefined;
+  const openFolder = shownTab !== null && project?.folder ? project.id : undefined;
   shortcuts.current =
     gate !== "app" || engineLost
       ? {}
@@ -1256,11 +1340,11 @@ function App() {
             setScreen("library");
           },
           "close-tab": () => {
-            if (screen === "workspace" && tabs.active !== null) closeTabAt(tabs.active);
+            if (shownTab !== null) closeTabAt(shownTab);
           },
           "next-tab": () => stepTabs(1),
           "previous-tab": () => stepTabs(-1),
-          settings: () => setSettingsSection((section) => section ?? lastSection()),
+          settings: openSettings,
         };
 
   const chatAgents = agentStatuses
@@ -1294,24 +1378,28 @@ function App() {
           installing={updating}
           onLater={() => setUpdateDismissed(true)}
           onInstall={() => void installUpdate()}
-          className="absolute bottom-[68px] left-4 z-20"
+          className="absolute bottom-[68px] left-[calc(16px+var(--side-bar))] z-20"
         />
       ) : null}
     </AnimatePresence>
   );
 
-  // The same cells head the library and the workspace, so switching reads as one bar.
+  // The same cells head every screen, so switching reads as one bar.
   const headerTabs = (
     <HeaderTabs
       tabs={tabViews}
-      active={screen === "workspace" ? tabs.active : null}
-      onLibrary={() => setScreen("library")}
-      onSelect={(index) =>
+      active={shownTab}
+      onSelect={(index) => {
+        leaveOverlays();
         // A project's tab clicked again goes back to its overview.
-        screen === "workspace" && index === tabs.active && tabViews[index]?.folder ? goOverview() : showTabs({ ...tabs, active: index })
-      }
+        if (index === shownTab && tabViews[index]?.folder) goOverview();
+        else showTabs({ ...tabs, active: index });
+      }}
       onClose={closeTabAt}
-      onNewPart={() => void newPart(openFolder)}
+      onNewPart={() => {
+        leaveOverlays();
+        void newPart(openFolder);
+      }}
       onRename={(index, name) => {
         const part = tabParts[index];
         if (!part) return;
@@ -1323,7 +1411,29 @@ function App() {
   );
 
   const app = (
-    <>
+    // Its 40 px and the 12 beside it, which every page leaves free.
+    <div className="contents" style={{ "--side-bar": "52px" } as CSSProperties}>
+      <SideBar
+        at={place}
+        places={[
+          { id: "library", label: "Library", icon: "grid", keys: shortcut("["), onGo: goLibrary },
+          // Only once there is a site with projects on it.
+          ...(person
+            ? [
+                { id: "find", label: "Find", icon: "search" as const, onGo: () => goFind() },
+                { id: "page", label: "Profile", icon: "user" as const, fresh: profileNew && !(person.email && person.name), picture: person.email && person.name ? <Face name={person.shown || person.name} face={face} className={face ? "size-5 rounded-[4px]" : "size-9"} /> : undefined, onGo: goPage },
+              ]
+            : []),
+        ]}
+        last={{
+          id: "settings",
+          label: "Settings",
+          icon: "gear",
+          keys: shortcut(","),
+          problem: syncStatus?.problems.length ? "sync needs attention" : undefined,
+          onGo: openSettings,
+        }}
+      />
       <div data-screen="workspace" hidden={screen !== "workspace"}>
         {error ? (
           <div
@@ -1339,7 +1449,7 @@ function App() {
         <PartView
           project={project}
           earlierChats={conversation && "history" in conversation ? conversation.history : undefined}
-          libraryOpen={screen === "library"}
+          libraryOpen={screen !== "workspace"}
           chatReplies={conversation?.messages.filter((m) => m.role !== "user").length}
           chatHidden={partChatHidden}
           onMovePart={project?.folder ? (part) => {
@@ -1377,37 +1487,22 @@ function App() {
           onManagePrinters={() => setSettingsSection("tools")}
           onManageHardware={() => setSettingsSection("hardware")}
           onSaveFile={saveToDownloads}
+          onKeepFile={writeDownload}
           onChooseExportFolder={chooseExportFolder}
           onSuggestExportSettings={(input) => invoke("suggest_export_settings", { agent: defaultAgent, input })}
           onOpenInSlicer={ownEngine ? openInSlicer : undefined}
           onShowFolder={ownEngine ? showFolder : undefined}
+          wifiDoor={wifiDoor}
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
+          publish={publish}
+          marks={marks}
           dragRegion
           header={{
-            before: (
-              <>
-                {isMac ? <><div className="h-full w-[92px] shrink-0" data-tauri-drag-region /><HeaderDivider /></> : null}
-              </>
-            ),
+            before: <TrafficLights />,
             onHome: goHome,
             nav: headerTabs,
-            end: (
-              <>
-              <div className="relative">
-                <IconButton
-                  icon="gear"
-                  label={syncStatus?.problems.length ? "Settings, sync needs attention" : "Settings"}
-                  title={syncStatus?.problems.length ? `Sync needs attention (${shortcut(",")})` : `Settings (${shortcut(",")})`}
-                  onClick={() => setSettingsSection(syncStatus?.problems.length ? "general" : lastSection())}
-                />
-                {syncStatus?.problems.length ? (
-                  <span className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-fail" />
-                ) : null}
-              </div>
-              <WindowControls />
-              </>
-            ),
+            end: <WindowControls />,
           }}
           chat={
             projectId && activeDir && conversation ? (
@@ -1451,10 +1546,57 @@ function App() {
         />
       </div>
 
+      {findShown && person ? (
+        <div data-screen="find" hidden={screen !== "find"}>
+          <Find
+            hidden={screen !== "find"}
+            look={lookAt}
+            onLooked={() => setLookAt(null)}
+            tabs={headerTabs}
+            onHome={goHome}
+            onNewPart={() => void newPart()}
+            onTaken={async (projectId, part) => {
+              await loadProjects();
+              openPart(projectId, part);
+            }}
+            onTools={() => setSettingsSection("tools")}
+            onDesign={(word) => void askNew(word)}
+            me={person.email === null ? null : person.name}
+            follows={follows}
+            onPick={person.offers ? (person.email && person.name ? goPage : goHome) : undefined}
+          />
+        </div>
+      ) : null}
+
+      {pageShown && person ? (
+        <div data-screen="page" hidden={screen !== "page"}>
+          <Profile
+            hidden={screen !== "page"}
+            person={person}
+            face={face}
+            faceWaits={faceWaits}
+            stands={stands}
+            parts={allParts}
+            tabs={headerTabs}
+            onHome={goHome}
+            onNewPart={() => void newPart()}
+            onFind={() => goFind()}
+            onFace={lookAtMine}
+            onOpen={(part) => openPart(part.project_id, part.name)}
+            onPreview={(part) => {
+              preview(part.id);
+              openPart(part.project_id, part.name);
+            }}
+          />
+        </div>
+      ) : null}
+
       <div data-screen="library" hidden={screen !== "library"}>
         <Library
           hidden={screen !== "library"}
           tickedRef={tickedRef}
+          marks={marks}
+          onFind={person ? goFind : undefined}
           chat={(onClose, ideas, onSend, seed, onSeed) => served && (
             <LibraryChat
               ideas={ideas}
@@ -1501,8 +1643,6 @@ function App() {
             if (id === projectId) setProjectId(null);
             void loadProjects();
           }}
-          syncProblem={Boolean(syncStatus?.problems.length)}
-          onSettings={() => setSettingsSection(syncStatus?.problems.length ? "general" : lastSection())}
           onPrinters={() => setSettingsSection("tools")}
           onOpenProject={(id, name) => setProjectPanel({ id, name })}
           tabs={headerTabs}
@@ -1510,9 +1650,10 @@ function App() {
       </div>
 
       {projectPanel ? (
-        <div data-screen="project" className="fixed inset-0 z-30">
+        <div data-screen="project" className="fixed inset-0 z-10">
           <ProjectPanel
             onHome={goHome}
+            tabs={headerTabs}
             projectId={projectPanel.id}
             name={projectPanel.name}
             onClose={() => setProjectPanel(null)}
@@ -1527,9 +1668,10 @@ function App() {
       ) : null}
 
       {settingsSection ? (
-        <div data-screen="settings" className="fixed inset-0 z-30">
+        <div data-screen="settings" className="fixed inset-0 z-10">
           <Settings
             onHome={goHome}
+            tabs={headerTabs}
             agents={agentStatuses.filter((status) => status.installed || status.id === "antigravity")}
             agentStatusState={agentStatusState}
             signingIn={signingIn}
@@ -1552,7 +1694,6 @@ function App() {
               }
             }}
             onMoreAgents={() => setShowAddAgent(true)}
-            onClose={() => setSettingsSection(null)}
           />
         </div>
       ) : null}
@@ -1603,48 +1744,50 @@ function App() {
         onDismiss={dismissActivity}
         className="fixed inset-x-0 bottom-5 z-40"
       />
-    </>
+    </div>
   );
 
   // The next screen is there at once and fades in. It never waits for the last one to fade
   // out: a window nobody can see gets no animation frames, so that fade would never end.
   return (
-    <motion.div
-      key={gate}
-      initial={gate === firstGate.current || document.hidden ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: reduced ? 0 : duration.arrive, ease: OUT }}
-    >
-      {gate === "setup" ? (
-        <Setup
-          repair={repair}
-          onDone={() => setReady(true)}
-          picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
-        />
-      ) : gate === "connect" ? (
-        <ConnectAI
-          statuses={agentStatuses}
-          pending={picked}
-          onSignIn={signInAgent}
-          onRefresh={refreshAgents}
-          onConnected={(id) => {
-            if (id) chooseAgent(id);
-            setConnected(true);
-          }}
-        />
-      ) : gate === "engine" ? (
-        <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe(true)} />
-      ) : (
-        <>
-          <div className="contents" inert={engineLost}>{app}</div>
-          {engineLost ? (
-            <div className="fixed inset-0 z-50">
-              <EngineStarting error={serveError} onRetry={() => void startServe(true)} />
-            </div>
-          ) : null}
-        </>
-      )}
-    </motion.div>
+    <OwnFace.Provider value={face}>
+      <motion.div
+        key={gate}
+        initial={gate === firstGate.current || document.hidden ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: reduced ? 0 : duration.arrive, ease: OUT }}
+      >
+        {gate === "setup" ? (
+          <Setup
+            repair={repair}
+            onDone={() => setReady(true)}
+            picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
+          />
+        ) : gate === "connect" ? (
+          <ConnectAI
+            statuses={agentStatuses}
+            pending={picked}
+            onSignIn={signInAgent}
+            onRefresh={refreshAgents}
+            onConnected={(id) => {
+              if (id) chooseAgent(id);
+              setConnected(true);
+            }}
+          />
+        ) : gate === "engine" ? (
+          <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe(true)} />
+        ) : (
+          <>
+            <div className="contents" inert={engineLost}>{app}</div>
+            {engineLost ? (
+              <div className="fixed inset-0 z-50">
+                <EngineStarting error={serveError} onRetry={() => void startServe(true)} />
+              </div>
+            ) : null}
+          </>
+        )}
+      </motion.div>
+    </OwnFace.Provider>
   );
 }
 

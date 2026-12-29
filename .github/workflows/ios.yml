@@ -26,6 +26,11 @@ concurrency:
   group: ios-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A download of GitHub's goes silent now and then, and git would wait for hours. Like this it gives up, and the checkout tries again.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "15"
+
 jobs:
   ios:
     # Macs are few: main, other people's pull requests and the label full-round.
@@ -33,10 +38,22 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      # Usually takes seconds, 21 at most. When GitHub's server goes silent or slow, git may wait for hours, so it gets three tries of a minute.
+      - id: checkout
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - id: checkout2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.checkout2.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
       - name: Pick a simulator
         run: |
           udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone')))")
           echo "SIM=$udid" >>"$GITHUB_ENV"
       - name: Test
-        run: xcodebuild test -project ios/nurb.xcodeproj -scheme nurb -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO
+        run: xcodebuild test -project ios/nurb.xcodeproj -scheme nurb -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO NURB_THINGS=THINGS

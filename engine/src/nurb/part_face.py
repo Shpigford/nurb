@@ -54,7 +54,7 @@ def wire_colors(word):
 
 _NUMBER, _WORD, _PLACE, _PLACES, _NUMBERS, _WORDS, _YES = "a number", "a word", "a place, like [4.1, 35]", "a list of places, like [[2.2, 2.2], [24.8, 2.2]]", "a list of numbers", "a list of names", "true or false"
 PIECES = {  # what each needs, and what it may have
-    "pins": ({"names": _WORDS, "from": _PLACE, "to": _PLACE}, {"header": _YES, "names_go": ("above", "below", "left", "right"), "printed": _YES, "high": _NUMBER}),
+    "pins": ({"names": _WORDS, "from": _PLACE, "to": _PLACE}, {"header": _YES, "sunk": _YES, "names_go": ("above", "below", "left", "right"), "printed": _YES, "high": _NUMBER, "quiet": _YES}),  # quiet: found by its row and its column, like b5 on a breadboard
     "hole": ({"at": _PLACES, "across": _NUMBER}, {"ring": _YES}),
     "edge": ({"names": _WORDS, "x": _NUMBERS, "y": _NUMBER}, {"across": _NUMBER, "deep": _NUMBER}),
     "posts": ({"names": _WORDS, "x": _NUMBERS, "y": _NUMBER}, {"across": _NUMBER}),
@@ -64,7 +64,7 @@ PIECES = {  # what each needs, and what it may have
     "chip": ({"at": _PLACE, "size": _PLACE}, {"name": _WORD, "legs": _YES}),
     "shield": ({"at": _PLACE, "size": _PLACE}, {"name": _WORD}),
     "round": ({"at": _PLACE, "across": _NUMBER}, {"kind": ("can", "mesh", "lens", "plain"), "color": tuple(BODIES)}),
-    "usb": ({"at": _PLACE}, {"size": _PLACE, "side": tuple(SIDES)}),
+    "usb": ({"at": _PLACE}, {"size": _PLACE, "side": tuple(SIDES), "middle": _NUMBER}),
     "plug": ({"at": _PLACE, "size": _PLACE, "names": _WORDS}, {"wires": _NUMBER, "printed": _YES}),
     "terminal": ({"at": _PLACE, "size": _PLACE, "wires_from": tuple(SIDES)}, {"names": _WORDS, "wires": _NUMBER, "kind": ("screw", "spring"), "color": tuple(TERMINALS), "names_on": _YES}),
     "box": ({"at": _PLACE, "size": _PLACE}, {"color": tuple(BODIES), "name": _WORD, "corner": _NUMBER, "high": _NUMBER}),
@@ -143,6 +143,19 @@ def clean(recipe):
 
 
 # ---------------------------------------------------------------- a part nobody described
+
+
+def from_below(device, face):
+    """Whether this face is the side of a Pico without its USB port. By the drawing in its data sheet the board is "single
+    sided": its port and its chips on one side, its names on the other, and nurb mostly shows the one with the names. Then GP0
+    is at the right of VSYS as its port points up. By the maker's 3D model the port reaches 2.52 mm out of the board."""
+    if not device.get("runs", "").startswith("raspberry_pi_pico"):
+        return False
+    port = next((face.outs[p] for p, kind in face.ends.items() if kind == "port"), None)
+    if port is None or not {"GP0", "VSYS"} <= face.pins.keys():
+        return bool(face.pins) and any(device["pins"].get(p, {}).get("end") == "hole" for p in face.pins)
+    (a, b), (c, d) = face.pins["VSYS"], face.pins["GP0"]
+    return (d - b) * port[0] - (c - a) * port[1] > 0
 
 
 def short(name):
@@ -240,6 +253,7 @@ class Face:
         self.others = {}  # {row: [(place, what is printed there)]} of the pins that the design has no name for
         self.stands_for = {}  # {"GND 2": "GND"}, for a name that is there more than once
         self.taken = {p for piece in recipe["pieces"] for p in (piece.get("pins") or piece.get("names") or ())}
+        self.ports = {}  # {where a USB port opens: how high its middle is over the board, when its maker says it}
         self.boxes, self.words, self.wrong, self.outside, self.which = [], [], [], [], None
         self.around, self.housing = "black", None  # of its own cable: what is round the wires, and the color of the plug at their end
         self.flat, self.top, self.stand = [], [], []
@@ -321,8 +335,9 @@ class Face:
             way = (-way[0], way[1])  # a wire that left over the names would hide the one it goes to
         if header:
             strip = box(min(x0, x1) - 1.27, min(y0, y1) - 1.27, abs(x1 - x0) + 2.54, abs(y1 - y0) + 2.54, 0.25)
-            posts = list(spots)
-            self._on(strip, 2.5, "#090b0d", lambda c: (c.fill(strip, DARK), [c.fill(box(x - 0.42, y - 0.42, 0.84, 0.84, 0.1), "#e6cf97") for x, y in posts]), "post", names)
+            # An Uno has a row of sockets where other boards have pins.
+            posts, sunk = list(spots), p.get("sunk", False)
+            self._on(strip, 2.5, "#090b0d", lambda c: (c.fill(strip, DARK), [(c.fill(box(x - 0.78, y - 0.78, 1.56, 1.56, 0.15), "#59626d"), c.fill(box(x - 0.5, y - 0.5, 1.0, 1.0, 0.1), "#000000")) if sunk else c.fill(box(x - 0.42, y - 0.42, 0.84, 0.84, 0.1), "#e6cf97") for x, y in posts]), "post", names)
         for i, (name, (x, y)) in enumerate(zip(names, spots)):
             if name == "?":  # nobody could read it, and a guess there would be believed
                 self.top.append(lambda c, x=x, y=y: asked(c, x, y, min(1.6, step * 0.48), "#ffffff", "#15181c"))
@@ -330,13 +345,16 @@ class Face:
             self._pin(p, i, name, x, y, "post" if header else "hole", way)
             self._box("pin", x - 0.5, y - 0.5, 1, 1)
             if not header:
-                self.flat.append(lambda c, x=x, y=y: (c.fill(ring(x, y, 0.95), GOLD), c.fill(ring(x, y, 0.5), HOLE)))
+                self.flat.append(lambda c, x=x, y=y: c.fill(box(x - 0.6, y - 0.6, 1.2, 1.2, 0.2), HOLE) if p.get("quiet") else (c.fill(ring(x, y, 0.95), GOLD), c.fill(ring(x, y, 0.5), HOLE)))
             side = p.get("names_go") or (("right" if x < self.w / 2 else "left") if up else ("below" if y < self.h / 2 else "above"))
             gap = 1.75 if header else 1.45
-            if not name:  # nothing is printed there at all
+            if not name or p.get("quiet"):  # nothing is printed there at all
                 continue
             if not printed:  # it isn't on this side of the board, so it stands beside it
                 left = x < self.w / 2
+                if min(x, self.w - x) > 6:  # at the edge nobody would know which one it belongs to, so it stands at the hole, as a note
+                    self.top.append(lambda c, name=name, x=x, y=y, left=left: c.text(x + (gap if left else -gap), y + 0.6, name, 1.7, mix(self.color, self.ink, 0.6), bold=False, anchor="left" if left else "right"))
+                    continue
                 self.outside.append((name, -1.1 if left else self.w + 1.1, y + 0.6, "right" if left else "left"))
             elif tilt:
                 self._tilted(name, x + 0.45, y + (gap + 0.5 if side == "below" else -gap), 60 if side == "below" else -60)
@@ -489,13 +507,15 @@ class Face:
 
         self._on(ring(x, y, r), {"mesh": 12, "lens": 8}.get(kind, 4), {"mesh": "#aab2ba", "lens": "#0c0e11"}.get(kind, mix(color or "#4a5057", "#000000", 0.25)), paint)
 
-    def _draw_usb(self, p):
+    def _draw_usb(self, p):  # `middle` is how far the middle of its opening is over the board
         (x, y), (w, h), side = p["at"], p.get("size", (7.5, 5.6)), p.get("side", "top")
         self._box("usb", x, y, w, h, True)
         mouth = {"top": (x + w * 0.14, y + 0.5, w * 0.72, 0.9), "bottom": (x + w * 0.14, y + h - 1.4, w * 0.72, 0.9), "left": (x + 0.5, y + h * 0.14, 0.9, h * 0.72), "right": (x + w - 1.4, y + h * 0.14, 0.9, h * 0.72)}[side]
         ox, oy = SIDES[side]
         for i, name in enumerate(p.get("pins", ["USB"])):
-            self._pin({}, i, name, x + w / 2 + ox * w / 2, y + h / 2 + oy * h / 2, "port", (ox, oy))
+            at = x + w / 2 + ox * w / 2, y + h / 2 + oy * h / 2
+            self._pin({}, i, name, *at, "port", (ox, oy))
+            self.ports[at] = p.get("middle")
         path = box(x, y, w, h, 0.6)
         self._on(path, 2.7, "#99a2ab", lambda c: (c.fill(path, "#cdd3d9"), c.line(path, "#8b949c", 0.2), c.fill(box(*mouth, 0.3), "#8b949c")), "port")
 

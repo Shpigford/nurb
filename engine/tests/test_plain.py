@@ -2,12 +2,16 @@
 
 import base64
 import importlib
+import importlib.util
+import json
 import pathlib
 import re
+import sys
+import types
 
 import pytest
 
-from nurb import plain, published
+from nurb import builder, plain, published, sandbox
 
 ENGINE = pathlib.Path(__file__).resolve().parents[1]
 HEAD = "from nurb import *\n\n\n@part\ndef a(width=1.0):\n    return Box(width, 1, 1)\n\n\n"
@@ -16,9 +20,13 @@ HEAD = "from nurb import *\n\n\n@part\ndef a(width=1.0):\n    return Box(width, 
 def design(folder):
     """A folder of examples as one design, the way it would be published."""
     read = lambda path: {"name": path.stem, "source": published.quiet(path.read_text(encoding="utf-8"))}
+    code = [*(folder / "code").glob("*.py")]
+    # The ready pieces a program imports are in its project too.
+    wants = {name for path in code for name in re.findall(r"^import (\w+)$", path.read_text(encoding="utf-8"), re.MULTILINE)} - {path.stem for path in code}
+    code += [path for path in (ENGINE / "src/nurb/ready").rglob("*.py") if path.stem in wants]
     return {
         "name": "top", "source": "", "modules": [read(path) for path in folder.glob("*.py") if path.name != "calibrate.py"],
-        "parts": [read(path) for path in (folder / "parts").glob("*.py")], "programs": [read(path) for path in (folder / "code").glob("*.py")],
+        "parts": [read(path) for path in (folder / "parts").glob("*.py")], "programs": [read(path) for path in code],
     }
 
 
@@ -130,9 +138,35 @@ def test_a_board_that_types_or_sends_asks_and_an_ordinary_one_does_not():
     ask = lambda source: plain.problems({"name": "a", "source": "", "programs": [{"name": "main", "source": source}, {"name": "helper", "source": "X = 1\n"}]})
     assert not ask("import time\nimport board\nimport digitalio\nimport helper\nled = digitalio.DigitalInOut(board.LED)\nwhile True:\n    led.value = not led.value\n    time.sleep(1)\n")
     assert not ask("import board\nimport json\npin = getattr(board, 'LED', None)\njson.loads('1')\n")
-    for source in ("import usb_hid\n", "import storage\n", "import wifi\n", "import supervisor\n", "exec('x')\n", "open('/settings.toml')\n", "import os\n", "import sys\n", "import json\njson.codecs\n", "from json import codecs\n", "import random\nrandom._os\n", "import re\nx = re\n",
+    for source in ("import usb_hid\n", "import storage\n", "import wifi\n", "import supervisor\n", "exec('x')\n", "open('/settings.toml')\n", "import os\n", "import sys\n", "import json\njson.codecs\n", "from json import codecs\n", "import random\nrandom._os\n", "from json import tool\n", "import json\njson.tool\n", "import re\nx = re\n",
                    "import board\nx = 'a'\ngetattr(board, x)\n", "f = getattr\n", "getattr(print, '__self__')\n", "import gc\n"):
         assert ask(source), source
+
+
+def test_what_ran_before_changes_nothing(monkeypatch):
+    """What another test leaves behind, and what the app has done since it started: a file of a design that is still loaded, and
+    modules that show up in their package once somebody has loaded them."""
+    own = {"name": "a", "source": "from system import WALL\n", "modules": [{"name": "system", "source": "WALL = 2.0\n"}]}
+    inner = {"name": "a", "source": HEAD + "def g():\n    return crew\n"}
+    board = {"name": "a", "source": "", "programs": [{"name": "main", "source": "from json import tool\n"}]}
+    left, package = importlib.util.module_from_spec(importlib.util.spec_from_file_location("system", ENGINE / "examples/notch/system.py")), importlib.import_module("nurb")
+    monkeypatch.setattr(builder, "_roots", {ENGINE / "examples/notch"})
+    answers = []
+    for loaded in (False, True):
+        if loaded:
+            monkeypatch.setitem(sys.modules, "system", left)
+        else:
+            monkeypatch.delitem(sys.modules, "system", raising=False)
+        for where, name in ((json, "tool"), (package, "crew")):
+            if loaded:
+                monkeypatch.setattr(where, name, importlib.import_module(f"{where.__name__}.{name}"), raising=False)
+            else:
+                monkeypatch.delattr(where, name, raising=False)
+        for one in vars(plain).values():
+            if hasattr(one, "cache_clear"):
+                one.cache_clear()
+        answers.append([plain.problems(one) for one in (own, inner, board)])
+    assert answers[0] == answers[1] and answers[0][0] == [] and answers[0][1] and answers[0][2]
 
 
 def test_it_says_where_and_what_in_words():
@@ -141,7 +175,10 @@ def test_it_says_where_and_what_in_words():
     assert plain.problems({"name": "shelf", "source": "", "files": [{"path": "kit.pth", "content": ""}]}) and not plain.problems({"name": "shelf", "source": "", "files": [{"path": "meshes/a.stl", "content": ""}]})
 
 
-@pytest.mark.parametrize("system, opens", [("darwin", True), ("win32", False), ("linux", False), ("freebsd14", False)])
-def test_one_click_is_one_setting_for_each_system(system, opens, monkeypatch):
-    monkeypatch.setattr(plain.sys, "platform", system)
+@pytest.mark.parametrize("system, rules, opens", [("darwin", 0, True), ("win32", 0, False), ("win32", 1, True), ("linux", 6, True), ("linux", 0, False), ("freebsd14", 0, False)])
+def test_one_click_is_where_the_walls_are(system, rules, opens, monkeypatch):
+    """`rules` is the version of Landlock, which an old kernel hasn't got, or whether Windows let nurb set its walls up."""
+    monkeypatch.setattr(sandbox, "sys", types.SimpleNamespace(platform=system))
+    monkeypatch.setattr(sandbox, "_landlock", lambda: rules)
+    monkeypatch.setattr(sandbox, "_appcontainer", lambda wait: bool(rules))
     assert plain.one_click({"name": "a", "source": HEAD}) is opens and not plain.one_click({"name": "a", "source": "import os\n"})

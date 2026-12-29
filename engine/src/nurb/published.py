@@ -7,6 +7,7 @@ what `share.checked` brings.
 
 import ast
 import base64
+import gzip
 import hashlib
 import inspect
 import io
@@ -30,27 +31,32 @@ HOWS = ("print", "sheet", "cnc", "laser", "cutter", "ordered")
 # {kind of file: (what its path looks like, how many there may be)}
 FILES = {
     "design": (r"design\.json", 1),
+    "mesh": (r"design/[1-9][0-9]{0,2}\.(?:(?:stl|step|stp|obj|ply)\.gz|3mf|glb)", 60),
     "view": (r"view\.glb", 1),
     "picture": (r"picture\.png", 1),
     "social": (r"social\.png", 1),
     "photo": (r"photos/[1-8]\.jpg", 8),
-    "stl": (r"files/{name}\.stl", 60),
-    "3mf": (r"files/{name}\.3mf", 60),
-    "dxf": (r"files/{name}\.dxf", 60),
-    "svg": (r"files/{name}\.svg", 60),
-    "cut-list": (r"files/{name}\.pdf", 60),
-    "steps": (r"files/{name}\.pdf", 60),
-    "true-size": (r"files/{name}\.pdf", 60),
-    "shopping": (r"files/{name}\.(pdf|txt)", 60),
-    "wiring": (r"files/{name}\.(pdf|png)", 60),
+    "stl": (r"files/{name}\.stl", 1000),
+    "3mf": (r"files/{name}\.3mf", 1000),
+    "dxf": (r"files/{name}\.dxf", 1000),
+    "svg": (r"files/{name}\.svg", 1000),
+    "cut-list": (r"files/{name}\.pdf", 1000),
+    "steps": (r"files/{name}\.pdf", 1000),
+    "true-size": (r"files/{name}\.pdf", 1000),
+    "shopping": (r"files/{name}\.(pdf|txt)", 1000),
+    "wiring": (r"files/{name}\.(pdf|png)", 1000),
     "licenses": (r"code/LICENSES\.txt", 1),
     "plan": (r"plan\.json", 1),
-    "step": (r"steps/[a-z0-9][a-z0-9-]{0,64}\.png", 250),
-    "code": (r"code/[a-z][a-z0-9_]{0,79}\.py", 60),
+    "step": (r"steps/[a-z0-9][a-z0-9-]{0,64}\.png", 500),
+    "code": (r"code/[a-z][a-z0-9_]{0,79}\.py", 1000),
 }
 NEEDED = ("design", "view", "picture", "social")
 NAME = r"[a-z0-9][a-z0-9_-]{0,79}"
-LIST, FILE, DESIGN, PHOTO, WHOLE, MOST = 256 * 1024, 40 * MB, 20 * MB, 5 * MB, 100 * MB, 60
+LIST, FILE, DESIGN, PHOTO, WHOLE, MOST = MB, 40 * MB, 20 * MB, 5 * MB, 250 * MB, 1000
+ROWS = 1000  # pieces, things to buy, and pieces a file is for
+MESHES = {"stl", "step", "stp", "obj", "ply", "3mf", "glb"}
+# A mesh of the design in a file of its own: packed, unpacked, and all of them unpacked.
+MESH, MESH_OPEN, MESHES_OPEN = 90 * MB, 200 * MB, 300 * MB
 # What a 3MF or a list inside a file may grow to once it is unpacked.
 UNPACKED = 200 * MB
 CODE = 200_000
@@ -229,9 +235,9 @@ def _read(raw, sent):
     if len({(one["id"], one["version"]) for one in said["from"]}) != len(said["from"]):
         raise Refused("source", "from")
     said["tools"] = [_text(one, f"tools[{n}]", 60) for n, one in enumerate(take.list(said.get("tools"), "tools", 30))]
-    said["pieces"] = [_piece(take, one, f"pieces[{n}]", sent) for n, one in enumerate(take.list(said.get("pieces"), "pieces", 300))]
-    said["buy"] = [_bought(take, one, f"buy[{n}]") for n, one in enumerate(take.list(said.get("buy"), "buy", 300))]
-    entries = [_entry(take, one, f"files[{n}]", sent) for n, one in enumerate(take.list(said.get("files"), "files", MOST + 1 + FILES["step"][1]))]
+    said["pieces"] = [_piece(take, one, f"pieces[{n}]", sent) for n, one in enumerate(take.list(said.get("pieces"), "pieces", ROWS))]
+    said["buy"] = [_bought(take, one, f"buy[{n}]") for n, one in enumerate(take.list(said.get("buy"), "buy", ROWS))]
+    entries = [_entry(take, one, f"files[{n}]", sent) for n, one in enumerate(take.list(said.get("files"), "files", MOST + 1 + FILES["step"][1] + FILES["mesh"][1]))]
     said["files"] = [one for one in entries if one is not None]
     _together(said, sent)
     return Read(said, tuple(take.ignored), fingerprint(raw))
@@ -282,13 +288,13 @@ def _entry(take, value, where, sent):
     if not isinstance(one.get("sha256"), str) or not SHA.fullmatch(one["sha256"]):
         raise Refused("field", f"{where}.sha256")
     one["bytes"] = _number(one.get("bytes"), f"{where}.bytes", 1, 2**53 - 1, whole=True)
-    if one["bytes"] > {"photo": PHOTO, "design": DESIGN, "plan": published_plan.MOST, "step": published_plan.PICTURE}.get(one["kind"], FILE):
+    if one["bytes"] > {"photo": PHOTO, "design": DESIGN, "plan": published_plan.MOST, "step": published_plan.PICTURE}.get(one["kind"], MESH if one["path"].endswith(".gz") else FILE):
         raise Refused("big", one["path"])
     for key, most in (("label", 100), ("note", 400)):
         if key in one:
             one[key] = _text(one[key], f"{where}.{key}", most)
     if "for" in one:
-        one["for"] = [_text(name, f"{where}.for", 100) for name in take.list(one["for"], f"{where}.for", 300)]
+        one["for"] = [_text(name, f"{where}.for", 100) for name in take.list(one["for"], f"{where}.for", ROWS)]
     for key in ("number", "of", "copies"):
         if key in one:
             one[key] = _number(one[key], f"{where}.{key}", 1, 10_000, whole=True)
@@ -306,7 +312,7 @@ def _together(said, sent):
     from . import published_plan
 
     files = said["files"]
-    if sum(one["kind"] not in ("plan", "step") for one in files) > MOST or sum(one["kind"] == "step" for one in files) > FILES["step"][1]:
+    if sum(one["kind"] not in ("plan", "step", "mesh") for one in files) > MOST or any(sum(one["kind"] == kind for one in files) > FILES[kind][1] for kind in ("step", "mesh")):
         raise Refused("many", "files")
     if sum(one["bytes"] for one in files if one["kind"] == "step") > published_plan.ALL:
         raise Refused("big", "steps")
@@ -361,6 +367,11 @@ def look(kind, path, data):
 
     if kind == "design":
         _design(data)
+    elif kind == "mesh":
+        try:
+            _inside(path.removesuffix(".gz"), unpacked(path, data))
+        except Refused as why:
+            raise Refused("type" if why.code == "inside" else why.code, path) from None
     elif kind == "photo":
         _photo(data, path)
     elif kind == "code":
@@ -377,7 +388,7 @@ def agree(said, files):
     """What only the whole says: the design is of the kind the list names, and the code is the code in the design."""
     from . import published_plan
 
-    design = json.loads(files["design.json"])
+    design = whole(files)
     if (design.get("fixed") is True) != (said["kind"] == "fixed"):
         raise Refused("design", "kind")
     programs = {f"code/{one['name']}.py": one["source"] for one in design.get("programs") or []}
@@ -392,6 +403,48 @@ def agree(said, files):
             raise Refused("code", one["path"])
     if "plan.json" in files:
         published_plan.agree(said, published_plan.check(files["plan.json"]), {one["path"]: struct.unpack(">II", files[one["path"]][16:24]) for one in said["files"] if one["kind"] == "step"})
+
+
+def packed(data):
+    """A mesh as it is sent. The same mesh gives the same bytes, and they say nothing about when they were made."""
+    return gzip.compress(data, mtime=0)
+
+
+def unpacked(path, data):
+    """What is in a file beside `design.json`. Refused for more than one thing in it, a name or a time, and for too much."""
+    if not path.endswith(".gz"):
+        return data
+    if data[:8] != b"\x1f\x8b\x08" + bytes(5):
+        raise Refused("type", path)
+    reader = zlib.decompressobj(31)
+    try:
+        out = reader.decompress(data, MESH_OPEN + 1)
+    except zlib.error:
+        raise Refused("type", path) from None
+    if len(out) > MESH_OPEN:
+        raise Refused("big", path)
+    if not reader.eof or reader.unused_data:
+        raise Refused("type", path)
+    return out
+
+
+def whole(files):
+    """The design in `design.json`, with the meshes that lie beside it back in their places, as bytes. `files` is {path: data}."""
+    design, open_ = json.loads(files["design.json"]), {}
+    named = {one["file"] for one in design.get("files") or () if "file" in one}
+    beside = {path for path in files if path.startswith("design/")}
+    if odd := named ^ beside:
+        raise Refused("design", min(odd))
+    for path in sorted(named):
+        open_[path] = unpacked(path, files[path])
+        if sum(map(len, open_.values())) > MESHES_OPEN:
+            raise Refused("big", path)
+    for one in design.get("files") or ():
+        if "file" in one:
+            one["content"] = open_[one.pop("file")]
+            if one.pop("bytes") != len(one["content"]):
+                raise Refused("design", one["path"])
+    return design
 
 
 # What `programs.wiring_py` writes: names for pins, and nothing that does anything.
@@ -414,7 +467,7 @@ FIELDS = {
     "modules": ("name", "kind", "source"),
     "parts": ("name", "title", "source", "card_md"),
     "programs": ("name", "source"),
-    "files": ("path", "content", "executable"),
+    "files": ("path", "content", "executable", "file", "bytes"),
     "measurements": ("name", "value", "unit", "how", "provisional"),
 }
 # More than this many values take far more memory than the file, and no design has them.
@@ -444,11 +497,11 @@ def _design(data):
     shared = _json(data, "design", "design.json")
     if not isinstance(shared, dict) or isinstance(shared.get("format"), bool):
         raise Refused("design", "design.json")
-    if type(shared.get("format")) in (int, float) and shared["format"] > share.WIRED:
+    if type(shared.get("format")) in (int, float) and shared["format"] > share.LARGE:
         raise Refused("newer", "design.json")
     try:
         json.dumps(shared, ensure_ascii=False).encode()  # half an emoji could not be saved
-        files = share.checked(shared)[4]
+        files = share.checked(_without_meshes(shared))[4]
     except (share.ShareError, TypeError, AttributeError, KeyError, ValueError):
         raise Refused("design", "design.json") from None
     strange = []
@@ -460,14 +513,35 @@ def _design(data):
         more = any(shared.get(key) for key in ("modules", "parts", "programs", "measurements"))
         if more or shared["source"] != share.fixed_source(shared["name"]) or [path for path, _ in files] != ["meshes/snapshot.stl"]:
             raise Refused("design", "design.json")
-        LOOKS["stl"](files[0][1], "design.json")
+        if files[0][1]:
+            LOOKS["stl"](files[0][1], "design.json")
+    beside = {one["path"] for one in shared.get("files") or () if "file" in one}
     for path, content in files:
+        if path in beside:
+            continue  # looked at as a file of its own
         try:
             _inside(path, content)
         except Refused:
             raise Refused("inside", path) from None
     if _noted(shared, files):
         raise Refused("notes", "design.json")
+
+
+def _without_meshes(shared):
+    """The design with nothing in place of each mesh that lies beside it, once what it says of them is right."""
+    from . import share
+
+    rows = []
+    for one in shared.get("files") or ():
+        if "file" in one:
+            fine = shared["format"] == share.LARGE and "content" not in one and isinstance(one["file"], str) and re.fullmatch(FILES["mesh"][0], one["file"])
+            if not fine or type(one.get("bytes")) is not int or one["bytes"] < 1 or one["file"].split(".")[1] != one["path"].rsplit(".", 1)[-1].lower():
+                raise ValueError("a mesh")
+            one = {"path": one["path"], "content": b"", "executable": one.get("executable", False)}
+        elif "bytes" in one:
+            raise ValueError("a mesh")
+        rows.append(one)
+    return shared | {"files": rows}
 
 
 def _inside(path, content):
@@ -514,6 +588,53 @@ def without_notes(design):
     return out
 
 
+def notes(design):
+    """[{"what", "where", "text"}]: what `without_notes` leaves at home, for the person to see. `what` is "comment", "card",
+    "sizes" or "measured", and `where` the part or file it is in."""
+    from . import checks
+
+    out = []
+    for one in (design, *(design.get("modules") or ()), *(design.get("parts") or ()), *(design.get("programs") or ())):
+        out += [{"what": "comment", "where": one["name"], "text": text} for text in _taken(one["source"])]
+        card = one.get("card_md") or ""
+        said = re.sub(r"<!-- AUTO.*?<!-- /AUTO -->|```toml.*?```", "", card, flags=re.S)
+        if any(line.strip() and not line.startswith("#") for line in said.splitlines()):
+            out.append({"what": "card", "where": one["name"], "text": re.sub(r"\n{3,}", "\n\n", said).strip()})
+        try:
+            saved = checks.settings_of(card).get("variants")
+        except ValueError:
+            saved = None
+        if isinstance(saved, dict) and saved:
+            out.append({"what": "sizes", "where": one["name"], "text": ", ".join(name.replace("_", " ") for name in saved)})
+    for one in design.get("files") or ():
+        if one["path"].lower().endswith(".py"):
+            out += [{"what": "comment", "where": one["path"], "text": text} for text in _taken(base64.b64decode(one["content"]).decode())]
+    return out + [{"what": "measured", "where": row["name"], "text": row["how"]} for row in design.get("measurements") or () if row.get("how") not in (None, "", MEASURED)]
+
+
+def _taken(source):
+    """The notes in Python, as they stand there. Comments on lines right after each other are one note."""
+    source, spans = _marked(source)
+    out, end = [], None  # where the last comment ended
+    for first, last, kept in sorted(spans):
+        text = source[first:last]
+        if text.startswith("#"):
+            if end is not None and not source[end:first].strip() and source[end:first].count("\n") == 1:
+                out[-1] += "\n" + text
+            else:
+                out.append(text)
+            end = last
+            continue
+        end = None
+        if kept not in ("", "pass"):
+            # The lines about sizes go along, so only the others are a note.
+            stays = " ".join(kept.split())
+            text = "\n".join(line for line in inspect.cleandoc(ast.literal_eval(text)).splitlines() if " ".join(line.split()) not in stays).strip()
+        if text:
+            out.append(text)
+    return out
+
+
 def _noted(shared, files):
     rows = [shared, *(shared.get("modules") or ()), *(shared.get("parts") or ()), *(shared.get("programs") or ())]
     if any(one.get("card_md") is not None and _card(one["card_md"]) != one["card_md"] for one in rows):
@@ -525,6 +646,29 @@ def _noted(shared, files):
 
 def quiet(source):
     """Python without its comments and explanations, line by line as it was. Refused when that would change what it does."""
+    source, spans = _marked(source)
+    out = source
+    for first, last, kept in sorted(spans, reverse=True):
+        line, end = out.rfind("\n", 0, first) + 1, out.find("\n", last)
+        end = len(out) if end < 0 else end
+        if kept:
+            out = out[:first] + kept + out[last:]
+        elif not out[line:first].strip() and not out[last:end].strip():
+            out = out[:line] + out[end + 1 :]
+        else:
+            out = out[:first].rstrip(" \t") + out[last:]
+    out = out.lstrip("\n")
+    try:
+        same = _does(ast.parse(out)) == _does(ast.parse(source))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        same = False
+    if not same or out != source and READS_ITSELF.search(source):
+        raise Refused("notes")
+    return out
+
+
+def _marked(source):
+    """(the source with plain line ends, [(where a note starts, where it ends, what stays of it)])."""
     source = source.replace("\r\n", "\n").replace("\r", "\n")
     try:
         tree = ast.parse(source)
@@ -537,20 +681,7 @@ def quiet(source):
         stays = _notices(comments)
         spans = [(starts[one.start[0] - 1] + one.start[1], starts[one.end[0] - 1] + one.end[1], "") for one in comments if one.start[0] not in stays]
         spans += [(at(node.lineno, node.col_offset), at(node.end_lineno, node.end_col_offset), kept) for node, kept in _explained(tree)]
-        out = source
-        for first, last, kept in sorted(spans, reverse=True):
-            line, end = out.rfind("\n", 0, first) + 1, out.find("\n", last)
-            end = len(out) if end < 0 else end
-            if kept:
-                out = out[:first] + kept + out[last:]
-            elif not out[line:first].strip() and not out[last:end].strip():
-                out = out[:line] + out[end + 1 :]
-            else:
-                out = out[:first].rstrip(" \t") + out[last:]
-        out = out.lstrip("\n")
-        if out != source and READS_ITSELF.search(source) or _does(ast.parse(out)) != _does(tree):
-            raise ValueError
-        return out
+        return source, spans
     except (SyntaxError, ValueError, IndexError, tokenize.TokenError, RecursionError, MemoryError):
         raise Refused("notes") from None
 

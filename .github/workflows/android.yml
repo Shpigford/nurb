@@ -28,6 +28,11 @@ concurrency:
   group: android-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A download of GitHub's goes silent now and then, and git would wait for hours. Like this it gives up, and the checkout tries again.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "15"
+
 jobs:
   android:
     if: github.event.action != 'closed'
@@ -37,23 +42,56 @@ jobs:
       run:
         working-directory: android
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
+      # Usually takes seconds, 21 at most. When GitHub's server goes silent or slow, git may wait for hours, so it gets three tries of a minute.
+      - id: checkout
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - id: checkout2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.checkout2.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+      - id: java
+        uses: actions/setup-java@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &java
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
-        with:
+      - if: steps.java.outcome == 'failure'
+        uses: actions/setup-java@v4
+        timeout-minutes: 3
+        with: *java
+      - id: android
+        uses: android-actions/setup-android@v3
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &android
           # The default includes the retired "tools" SDK package.
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
-      - uses: gradle/actions/setup-gradle@v4
+      - if: steps.android.outcome == 'failure'
+        uses: android-actions/setup-android@v3
+        timeout-minutes: 3
+        with: *android
+      - id: gradle
+        uses: gradle/actions/setup-gradle@v4
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.gradle.outcome == 'failure'
+        uses: gradle/actions/setup-gradle@v4
+        timeout-minutes: 3
       - name: Install Android SDK
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+        run: python3 ../.github/scripts/again.py 90 sdkmanager "platforms;android-36" "build-tools;35.0.0"
       - name: Test, lint and build the APK
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
+        timeout-minutes: 3
         with:
           name: nurb-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
@@ -61,6 +99,7 @@ jobs:
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
+        timeout-minutes: 3
         with:
           name: nurb-android-test-reports
           path: |

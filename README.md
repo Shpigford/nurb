@@ -37,7 +37,7 @@ Each one started with a sentence like these.
 
 ## Electronics
 
-nurb designs small gadgets too. It lists the parts to buy, designs the case for your 3D printer, shows you where every wire goes and writes the code. You don’t have to solder or program anything. [See how it works](https://nurb.app/electronics).
+nurb designs small gadgets too. It lists the parts to buy, designs the case for your 3D printer, shows you where every wire goes and writes the code. You solder the wires, and nurb shows you each joint. If you’d rather not, ask for a breadboard. [See how it works](https://nurb.app/electronics).
 
 <table>
   <tr valign="top">
@@ -97,9 +97,9 @@ nurb works with ChatGPT, Claude, Antigravity, Cursor and Grok, on the account yo
 
 ## Your parts, and the code behind them
 
-Your parts stay on your computer, and there’s no nurb account. The AI you pick runs in the cloud, so designing needs an internet connection.
+Your parts stay on your computer, and you don’t need a nurb account. You only need one to publish a design on nurb.app, where you can also [find something to make](https://nurb.app/projects) that others have designed. The AI you pick runs in the cloud, so designing needs an internet connection.
 
-The AI writes each design as a small program, and nurb runs that program on your computer to draw the design. On a Mac, such a program can open only its own project, nurb itself, and your computer’s fonts and system files. It can’t use the internet, change your files or start other programs. On Windows and Linux nothing is blocked yet, so it can do anything you can on your computer, and what it reads can reach the AI. When somebody shares a design with you, nurb asks you before it runs it for the first time. Only open designs from people you trust.
+The AI writes each design as a small program, and nurb runs that program on your computer to draw the design. Such a program can open only its own project, nurb itself, and your computer’s fonts and system files. It can’t use the internet, change your files or start other programs. Where Windows or an older Linux doesn’t let nurb do that, nothing is blocked, so it can do anything you can on your computer, and what it reads can reach the AI. nurb asks you before it runs a design from a link somebody sent you. Only say yes if you trust them.
 
 ## More
 

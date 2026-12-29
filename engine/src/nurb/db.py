@@ -311,6 +311,22 @@ MIGRATIONS = [
     # that every platform asks before building someone else's code (not only the ones
     # with no build sandbox). A part that has run here already has nothing left to gate.
     lambda conn: _trust_built_projects(conn),
+    # What a part was opened from, for its credit.
+    lambda conn: _add_origins(conn),
+    # Which project on nurb.app a design is.
+    lambda conn: _add_publications(conn),
+    # The circuit boards of a design that somebody saved a file of, and the one they ordered.
+    lambda conn: _add_own_boards(conn),
+    # Where somebody is in the steps of a design, for this computer and the phones paired with it. Never synced: the thing
+    # itself lies on one bench. `moved` is in milliseconds, and `coded` says that its code went on while they waited.
+    """
+    CREATE TABLE places (
+        part_id TEXT PRIMARY KEY REFERENCES parts(id) ON DELETE CASCADE,
+        says TEXT NOT NULL,
+        moved INTEGER NOT NULL,
+        coded INTEGER NOT NULL DEFAULT 0
+    );
+    """,
 ]
 
 
@@ -338,6 +354,9 @@ SYNCED = {
     "labels": ("id", ("parts", "part_id")),
     "shares": ("part_id", ("parts", "part_id")),
     "views": ("id", ("parts", "part_id")),
+    "origins": ("part_id", ("parts", "part_id")),
+    "publications": ("id", ("parts", "part_id")),
+    "own_boards": ("id", ("parts", "part_id")),
 }
 
 # One format for every stamp, so comparing two of them as strings compares the times.
@@ -457,6 +476,19 @@ def _add_fit_history(conn):
     """)
 
 
+def _add_origins(conn):
+    # What to credit for a part that was opened from a link. It goes along when the part moves, and with it when it goes.
+    conn.execute("""
+        CREATE TABLE origins (
+            part_id TEXT PRIMARY KEY REFERENCES parts(id) ON DELETE CASCADE,
+            host TEXT NOT NULL, source_id TEXT NOT NULL,
+            version INTEGER, title TEXT, name TEXT, license TEXT,
+            created_at TEXT NOT NULL
+        )
+    """)
+    _stamp_table(conn, "origins")
+
+
 def _add_views(conn):
     # The spot looked at and the way from it to the camera, in the part's own coordinates,
     # and how many mm the picture spans. `by` is who saved it, "agent" or "person".
@@ -474,6 +506,52 @@ def _add_views(conn):
         )
     """)
     _stamp_table(conn, "views")
+
+
+def _add_publications(conn):
+    # Which project a design is, on which host. Only that: whether it is public is asked from the site each time. `id` is
+    # made of the other two, so two computers that both learn it have one row.
+    conn.execute("""
+        CREATE TABLE publications (
+            id TEXT PRIMARY KEY,
+            part_id TEXT NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+            host TEXT NOT NULL,
+            project TEXT NOT NULL
+        )
+    """)
+    _stamp_table(conn, "publications")
+    # One press of Publish on this computer, written down before the site is asked, so that asking again after a lost
+    # answer or a restart is the same press. Never synced: another computer's press is another one.
+    conn.execute("""
+        CREATE TABLE publish_presses (
+            part_id TEXT NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+            host TEXT NOT NULL,
+            key TEXT NOT NULL,
+            mark TEXT NOT NULL,
+            after INTEGER NOT NULL,
+            PRIMARY KEY (part_id, host)
+        )
+    """)
+
+
+def _add_own_boards(conn):
+    # `mark` says which board it is, whatever it is called: see board_orders.py. The file itself stays, because the one
+    # that comes by mail has to be shown when the design has changed since.
+    conn.execute("""
+        CREATE TABLE own_boards (
+            id TEXT PRIMARY KEY,
+            part_id TEXT NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+            number INTEGER NOT NULL,
+            mark TEXT NOT NULL,
+            revision_id TEXT NOT NULL,
+            file BLOB NOT NULL,
+            name TEXT NOT NULL,
+            saved_at TEXT NOT NULL,
+            ordered_at TEXT,
+            maker TEXT
+        )
+    """)
+    _stamp_table(conn, "own_boards")
 
 
 def _add_archived(conn):
@@ -1316,7 +1394,7 @@ def part_name_from(text):
     return re.sub(r"[^a-z0-9]+", "_", (text or "").strip().lower()).strip("_")
 
 
-def _rename_function(source, old, new):
+def rename_function(source, old, new):
     """The source with the function called `old` renamed to `new`, its first definition only."""
     return re.sub(rf"^def {re.escape(old)}\(", f"def {new}(", source, count=1, flags=re.M)
 
@@ -1376,7 +1454,7 @@ def rename_part(conn, part_id, name, title=None):
             (part_id,),
         ).fetchone()
     source = current["source"] if current else None
-    renamed = _rename_function(source or "", old, name)
+    renamed = rename_function(source or "", old, name)
     if source and renamed != source:
         add_revision(conn, part_id, renamed, card_md=current["card_md"], note=f"Renamed from {old}")
     else:
@@ -1599,6 +1677,79 @@ def delete_view(conn, part_id, name, by):
             raise ValueError(f"the person saved {name}, so only they can remove it")
         conn.execute("DELETE FROM views WHERE part_id = ? AND name = ?", (part_id, name))
     changed("part", part_id, found["project_id"])
+
+
+def add_origin(conn, part_id, source):
+    """Remember what this part was opened from: `host` and `id`, which mean nothing without each other, and as far as
+    it's known `version`, `title`, `name` (who made it) and `license`. All of it is somebody else's words."""
+
+    def said(key):
+        value = source.get(key)
+        return " ".join(value.split())[:NAME_LIMIT] or None if isinstance(value, str) else None
+
+    if not said("host") or not said("id"):
+        return
+    version = source.get("version")
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO origins (part_id, host, source_id, version, title, name, license, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (part_id, said("host"), said("id"), version if type(version) is int and 0 < version < 2**31 else None,
+             said("title"), said("name"), said("license"), now()),
+        )
+
+
+def origin_of(conn, part_id):
+    """What to credit for this part, or None."""
+    return conn.execute("SELECT host, source_id AS id, version, title, name, license FROM origins WHERE part_id = ?", (part_id,)).fetchone()
+
+
+def publication_of(conn, part_id, host):
+    """The id of the project this design is on that host, or None."""
+    row = conn.execute("SELECT project FROM publications WHERE part_id = ? AND host = ?", (part_id, host)).fetchone()
+    return row["project"] if row else None
+
+
+def set_publication(conn, part_id, host, project):
+    if publication_of(conn, part_id, host) == project:
+        return
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO publications (id, part_id, host, project) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (id) DO UPDATE SET project = excluded.project",
+            (f"{part_id} {host}", part_id, host, project),
+        )
+
+
+def drop_publication(conn, part_id, host):
+    with transaction(conn):
+        conn.execute("DELETE FROM publications WHERE part_id = ? AND host = ?", (part_id, host))
+
+
+def press_of(conn, part_id, host, mark, after, new):
+    """The key of the press that sends this list, `new` when it is another list than the one last sent."""
+    row = conn.execute("SELECT * FROM publish_presses WHERE part_id = ? AND host = ?", (part_id, host)).fetchone()
+    if row is not None and (row["mark"], row["after"]) == (mark, after):
+        return row["key"]
+    with transaction(conn):
+        conn.execute("INSERT OR REPLACE INTO publish_presses (part_id, host, key, mark, after) VALUES (?, ?, ?, ?, ?)", (part_id, host, new, mark, after))
+    return new
+
+
+def end_press(conn, part_id, host):
+    with transaction(conn):
+        conn.execute("DELETE FROM publish_presses WHERE part_id = ? AND host = ?", (part_id, host))
+
+
+# What `projects.needs_approval` holds: 0 for a project that never asks, 1 for one that waits for the person's yes, and this for
+# somebody else's that they opened with one click. It asks as well as soon as there are no walls around its build.
+ONLY_BEHIND_WALLS = 2
+
+
+def open_behind_walls(conn, project_id):
+    """Somebody else's project that builds without a question as long as there are walls."""
+    with transaction(conn):
+        conn.execute("UPDATE projects SET needs_approval = ? WHERE id = ?", (ONLY_BEHIND_WALLS, project_id))
+    changed("project", project_id, project_id)
 
 
 def approve_project(conn, project_id):
@@ -2130,7 +2281,7 @@ def restored_source(conn, part, old):
             source = programs.with_new_name(source, was, name, design=part["kind"] != CODE_KIND)
     if part["kind"] != "part":
         return source
-    source = _rename_function(source, then, now) if then != now else source
+    source = rename_function(source, then, now) if then != now else source
     return _rewire_uses(source, {was: name for was, name, kind in names.values() if was != name and kind != CODE_KIND})
 
 
@@ -2261,9 +2412,9 @@ class RevisionMoved(Exception):
     """The current revision is not the one the caller saw."""
 
 
-def said_by_person(conn, part_id):
-    """What the person wrote in the project this part is in."""
-    return [row["content"] for row in conn.execute("SELECT content FROM messages WHERE role = 'user' AND project_id = (SELECT project_id FROM parts WHERE id = ?)", (part_id,)) if row["content"]]
+def said_in(conn, project_id):
+    """What the person wrote in a project, the oldest first."""
+    return [row["content"] for row in conn.execute("SELECT content FROM messages WHERE role = 'user' AND project_id = ? ORDER BY sequence_number", (project_id,)) if row["content"]]
 
 
 def message_numbers(conn, project_id):

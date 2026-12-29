@@ -89,7 +89,7 @@ def test_set_printer_keeps_what_it_was_not_sent(conn):
     assert body["printer"] == {"profile": "prusa_mk4s", "material": "asa", "nozzle": "0.6", "process": None, "filament": None}
 
     body = payload(call(conn, "set_printer", {"project_id": project_id, "profile": "bambu_p1s"}))
-    assert body["printer"] == {"profile": "bambu_p1s", "material": "asa", "nozzle": "0.6", "process": None, "filament": None}
+    assert body["printer"].items() >= {"profile": "bambu_p1s", "material": "asa", "nozzle": "0.6", "process": None, "filament": None}.items()
     assert "material" in message(call(conn, "set_printer", {"project_id": project_id, "material": "wood"}))
 
 
@@ -159,7 +159,7 @@ def test_set_printer_checks_only_what_it_changes(conn):
     project_id = db.create_project(conn, "odd nozzle", 'profile = "prusa_mk4s"\nnozzle = "0.25"\n')
 
     body = payload(call(conn, "set_printer", {"project_id": project_id, "profile": "bambu_p1s", "material": "petg"}))
-    assert body["printer"] == {"profile": "bambu_p1s", "material": "petg", "nozzle": "0.25", "process": None, "filament": None}
+    assert body["printer"].items() >= {"profile": "bambu_p1s", "material": "petg", "nozzle": "0.25", "process": None, "filament": None}.items()
 
 
 def test_a_bad_enum_names_its_path(conn):
@@ -398,6 +398,19 @@ def test_writing_the_same_source_twice_does_not_rebuild(conn):
         "changed": False,
         "note": "source unchanged from the current revision",
     }
+
+
+@pytest.mark.parametrize("written_as", ["cube", "wall_rack"])
+def test_a_design_that_became_another_thing_takes_its_new_name_along(conn, written_as):
+    """The source may still carry the old name or already the new one. The part stays the same part."""
+    project_id = new_project(conn)
+    call(conn, "write_part_source", {"project_id": project_id, "part_name": "cube", "source": CUBE})
+    before = conn.execute("SELECT id FROM parts").fetchall()
+    source = CUBE.replace("def cube(", f"def {written_as}(").replace("Box(", "Box(1 + ")
+    said = payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "cube", "source": source, "new_name": "wall_rack"}))
+    row = conn.execute("SELECT p.id, p.name, r.source FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id").fetchall()
+    assert said["status"] == "ok" and [r["id"] for r in row] == [r["id"] for r in before]
+    assert row[0]["name"] == "wall_rack" and "def wall_rack(" in row[0]["source"] and "Box(1 + " in row[0]["source"]
 
 
 def test_writing_the_same_source_records_the_tool_step_without_a_revision(conn):

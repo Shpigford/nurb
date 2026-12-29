@@ -4,16 +4,17 @@ import atexit
 import contextlib
 import copy
 import functools
+import hashlib
 import importlib.util
+import locale
 import pathlib
 import sys
 import time
 from types import SimpleNamespace
 
 import numpy as np
-import trimesh
 
-from . import making, progress, sdf, text
+from . import making, progress, text
 
 
 class BuildError(Exception):
@@ -342,7 +343,7 @@ def hardware_nodes(shape, tolerance, up):
             to_mesh(at * hardware_solid(spec), tolerance, up),
             kind=spec["kind"], name=hardware_name(spec), piece=piece,
             mouth=[round(v, 4) for v in mouth], way=[round(v, 4) for v in way],
-            **{k: spec[k] for k in ("method", "seat", "lip", "listed") if k in spec},
+            **{k: spec[k] for k in ("method", "seat", "lip", "listed", "into", "length", "depth") if k in spec and (k in ("method", "seat", "lip", "listed") or spec["kind"] == "wall_screw")},
         ))
     return nodes
 
@@ -356,6 +357,8 @@ def _told(mesh, **what):
 
 def _merged(meshes):
     """The meshes as one, its `placed` rows in the order of its triangles."""
+    import trimesh
+
     rows = [row for mesh in meshes for row in mesh.metadata.get("placed") or [{"faces": len(mesh.faces)}]]
     out = trimesh.util.concatenate(meshes)
     if any("kind" in row for row in rows):
@@ -389,7 +392,7 @@ def printing(scene):
     """[(instance, place)] for what an assembly prints. A part that says it is cut, bought or
     ordered is placed like any other and never printed, so everything that lays out, prices or
     judges prints asks here. Pieces that print together, in place, are one thing to print."""
-    sets, out = in_place(scene), []
+    sets, out = in_place(scene), [(scene.stand, "stand")] if scene.stand else []  # it prints first
     if "" in sets:
         return [(sets[""], "")]
     for instance, place in zip(scene.instances, scene.places):
@@ -467,6 +470,9 @@ def _build(path, overrides, draft):
     from .inplace import JOINTS
 
     token = text.DRAWN.set([])
+    from . import reading, sdf
+
+    writing = reading.WRITTEN.set([])
     drafting = DRAFT.set(draft)
     hinged = JOINTS.set([])
     try:
@@ -491,6 +497,8 @@ def _build(path, overrides, draft):
                 found = text.recovered(shape)
                 if found is not None:
                     shape._nurb_text = found
+        if shape is not None and not hasattr(shape, "_nurb_scene"):
+            reading.settle(shape)
     except Exception as exc:
         # A refused or broken build still needs to describe the attempted values: they
         # are the controls the parameter panel offers to get back to a part that builds.
@@ -498,6 +506,7 @@ def _build(path, overrides, draft):
         raise
     finally:
         text.DRAWN.reset(token)
+        reading.WRITTEN.reset(writing)
         DRAFT.reset(drafting)
         JOINTS.reset(hinged)
     steps = STEPPED.get()
@@ -523,6 +532,7 @@ class _Facets:
         self.points = points  # (n, 3), split at every B-rep face
         self.faces = faces  # (m, 3)
         self.flats = flats  # (first node, how many, outward normal) per flat B-rep face
+        self.of = None  # what it is the triangles of, said by its contents: see `_facets_of`
         self.manifold = None  # the same as a closed solid, once the motion check asks
         self.says = None  # and what `clashes` knows them by: (digest, low corner, high corner)
 
@@ -557,6 +567,8 @@ def _angle_decides(shape):
 
 def _facets_of(shape, tolerance, angular):
     from build123d import Location
+    from nanocct.BinTools import BinTools
+    from nanocct.BRepTools import BRepTools
 
     if tolerance < COARSE and angular == 0.1 and _angle_decides(shape):
         tolerance = COARSE  # the same triangles, which the page has drawn already
@@ -565,7 +577,12 @@ def _facets_of(shape, tolerance, angular):
     if held is None:
         still = copy.copy(shape)
         still.location = Location()
-        held = _facet(still, tolerance, angular)
+        # A design that draws a cable or a tube by itself makes a new shape at every build, and most often of the very same
+        # curves. The kernel makes the same triangles of those again, only slowly.
+        BRepTools.Clean_s(still.wrapped)
+        of = hashlib.blake2b(BinTools.Write_s(still.wrapped), digest_size=16).digest(), tolerance, angular
+        held = next((f for f in _facets.values() if f.of == of), None) or _facet(still, tolerance, angular)
+        held.of = of
         room = FACETS_KEPT - len(held.points)
         kept = sum(len(f.points) for f in _facets.values())
         while _facets and kept > room:
@@ -708,6 +725,7 @@ def to_mesh(shape, tolerance=0.1, up=(0, 0, 1), angular=0.1):
     weld them merges the box corners and smears the normals across perpendicular
     faces, which renders as a shadeless blob.
     """
+    import trimesh
     from .meshpart import Mesh, shaded
 
     # A mesh part is triangles already: the viewer, the plate and the ghost read it as is.
@@ -765,6 +783,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     what lets the viewer open a piece when it is clicked and pull the pieces apart.
     A piece no use() placed has no part, and stays a piece without one.
     """
+    import trimesh
+
     scene = getattr(shape, "_nurb_scene", None)
     split = getattr(shape, "_nurb_pieces", None)
     if split:
@@ -852,6 +872,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         progress.say("drawing", piece or None, i + 1, len(placed))
         for place, name, leaf in _leaves(solid, str(i), piece):
             snaps = [[round(v, 3) for v in (at * Pos(*spec["mark"])).position] for spec, at in placed_snaps(leaf) if "mark" in spec]
+            # Which way each clicks in: an arm along itself, a ring along its axis.
+            clicks = [[round(v, 5) for v in ((at * Pos(*((1, 0, 0) if spec["kind"] == "arm" else (0, 0, 1)))).position - at.position)] for spec, at in placed_snaps(leaf) if "mark" in spec]
             # The assembly a nested part belongs to, so instructions can build it on its own first.
             whole = {"within": piece} if place != str(i) else {}
             if (at := next((at for at in sets if not at or place.startswith(f"{at}.")), None)) is not None:
@@ -867,7 +889,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
                     looks[key] = {"clear": True}
                 nodes.setdefault(key, []).append(_told(
                     to_mesh(body, tolerance, up), kind="part", name=name, piece=place,
-                    snaps=snaps, threads=getattr(leaf, "_nurb_threads", []), made=made, axes=stood,
+                    snaps=snaps, clicks=clicks, threads=getattr(leaf, "_nurb_threads", []), made=made, axes=stood,
                     teeth=bool(getattr(leaf, "_nurb_teeth", None)), split=hasattr(leaf, "_nurb_split"), **whole, **marked.get(place, {}), **({"glued": glued[place]} if place in glued else {}),
                 ))
     moving = scene.stand_ins()
@@ -936,6 +958,7 @@ def _looked(item, at):
 
 def _scenery(item, tolerance, up):
     """One thing shown beside the part, as a mesh: a solid tessellated, a scan thinned."""
+    import trimesh
     from .objects import Scan
 
     if not isinstance(item, Scan):
@@ -952,6 +975,8 @@ def _scenery(item, tolerance, up):
 
 def _nodes_glb(nodes, looks={}):
     """{node name: [meshes]} as a GLB, each node's meshes merged into one. `looks` is {node name: its `look`}."""
+    import trimesh
+
     out = trimesh.Scene()
     for name, meshes in nodes.items():
         mesh = _merged(meshes)
@@ -1385,11 +1410,18 @@ def write_3mf(shape, target, colors=None, pauses=None):
         for path, content in prusa_pause_files(pauses):
             attachment = model.AddAttachment(path, "https://nurb.app/3mf/print-settings")
             attachment.ReadFromBuffer(list(content.encode()))
-    mesher.write(str(target))
+    # lib3mf sets the whole process to the language "C" as it writes, and leaves it there. Every file that is read or
+    # written later without naming an encoding would then be ASCII.
+    language = locale.setlocale(locale.LC_ALL)
+    try:
+        mesher.write(str(target))
+    finally:
+        locale.setlocale(locale.LC_ALL, language)
 
 
 def _welded(shape):
     """The export tessellation with shared vertices, ready for lib3mf."""
+    import trimesh
     from .meshpart import Mesh
 
     if isinstance(shape, Mesh):

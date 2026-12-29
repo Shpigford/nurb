@@ -32,6 +32,10 @@ struct Part: Codable, Identifiable, Hashable, Sendable {
     let link: Link?
     /// Some of it is cut, ordered or bought instead of printed. Nil from an older computer.
     var mixed: Bool?
+    /// It has something to put together, so it has steps. Nil from an older computer.
+    var assembles: Bool?
+    /// Where somebody is who is building it.
+    var place: StepPlace?
 
     struct Link: Codable, Hashable, Sendable {
         let url: String

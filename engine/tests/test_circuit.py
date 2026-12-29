@@ -239,7 +239,7 @@ def held(a, b, wire=True):
 @pytest.mark.parametrize("a, b, found, wire", [
     ("pin", "socket", [], {}), ("bare", "clamp", [], {}), ("screw", "bare", [], {}), ("pin", "pin", [], {"Jumper wire, socket to socket": 1}),
     ("clamp", "pin", [], {"Jumper wire, socket to pin": 1}), ("socket", "screw", [], {"Jumper wire, pin to pin": 1}),
-    ("hole", "socket", ["needs_soldering"], {}), ("bare", "pin", ["wont_fit"], {}), ("bare", "bare", ["wont_fit"], {}), ("qt", "pin", ["wont_fit"], {}), ("usb-c", "usb-c", ["wont_fit"], {}),
+    ("hole", "socket", [], {"Jumper wire, pin to pin": 1, circuit.SOLDER: 1}), ("bare", "pin", ["wont_fit"], {}), ("bare", "bare", ["wont_fit"], {}), ("qt", "pin", ["wont_fit"], {}), ("usb-c", "usb-c", ["wont_fit"], {}),
 ])
 def test_what_joins_two_pins(a, b, found, wire):
     assert held(a, b) == held(b, a) == (found, wire)

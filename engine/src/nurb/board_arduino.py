@@ -2,9 +2,9 @@
 
 - What builds them comes from Arduino, or is the same built by nurb, and nurb knows each file by its hash (board_tools.py).
   nurb starts those programs itself, with the words Arduino's own tools use, so the same program comes out, to the last byte.
-- `#include` can name any file, and what is wrong with a file is printed. So on a Mac they run inside walls of their own: they
+- `#include` can name any file, and what is wrong with a file is printed. So they run inside walls of their own (`sandbox.behind`): they
   read the kit, the system's libraries and the program, write into one folder, start only each other and reach no network.
-  Where there are no such walls, only what was written on this computer is built without asking (`walled`).
+  Where there are no such walls, only what was written on this computer is built without asking (`sandbox.walled("program")`).
 - What comes back is the bytes, or the lines about the program itself, for whoever wrote it. Never a path of the person's.
 """
 
@@ -14,6 +14,7 @@ import os
 import pathlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -22,7 +23,7 @@ import threading
 from . import board_tools, sandbox
 from .board_finding import Trouble
 
-OPEN = False  # nobody is offered these boards until a program can also be tried and put on one
+OPEN = True  # the one switch for these boards
 
 # Pins as Arduino calls them, and the chip's own. From the ATmega328P's data sheet, and Arduino's for each board.
 _DIGITAL = {f"D{n}": (f"PD{n}" if n < 8 else f"PB{n - 8}",) for n in range(14)}
@@ -33,16 +34,21 @@ _CHIP = {
     "only_in": ("ADC6", "ADC7"),  # they read volts and do nothing else
     # After a reset each pin is let go. Left out: 0 and 1 are the cable, and what runs before the program blinks 13.
     "motor_ok": tuple(f"PD{n}" for n in range(2, 8)) + tuple(f"PB{n}" for n in range(5)) + tuple(f"PC{n}" for n in range(6)),
-    "install": "arduino", "carry": "build", "maker": "Arduino", "language": "arduino",
+    "install": "arduino", "carry": "serial", "maker": "Arduino", "language": "arduino",
+    # What the board book asks of every board. CircuitPython runs on none of these, so they have none of its modules.
+    "tried": False, "runs": (), "loader": (), "modules": frozenset(),
 }
+MARK = 128  # bytes
 BOARDS = {
-    # `room` is what the program that takes new ones leaves of the memory. `sketch` are Arduino's own numbers on USB. Copies have those of a USB chip.
-    "arduino_uno": {**_CHIP, "name": "Arduino Uno", "pins": {**_DIGITAL, **_ANALOG}, "room": 32256, "speed": 115200, "define": "AVR_UNO", "variant": "standard",
+    # `room` is what the program that takes new ones leaves of the memory, without the last page of it: nurb writes there which version is on it (board_uno.py). `sketch` are Arduino's own numbers on USB. Copies have those of a USB chip.
+    "arduino_uno": {**_CHIP, "name": "Arduino Uno", "pins": {**_DIGITAL, **_ANALOG}, "room": 32256 - MARK, "speed": 115200, "define": "AVR_UNO", "variant": "standard",
                     "sketch": ((0x2341, 0x0043), (0x2341, 0x0001), (0x2A03, 0x0043), (0x2341, 0x0243), (0x2341, 0x006A))},
-    "arduino_nano": {**_CHIP, "name": "Arduino Nano", "pins": {**_DIGITAL, **_ANALOG, "A6": ("ADC6",), "A7": ("ADC7",)}, "room": 30720, "speed": 115200, "define": "AVR_NANO", "variant": "eightanaloginputs",
+    "arduino_nano": {**_CHIP, "name": "Arduino Nano", "pins": {**_DIGITAL, **_ANALOG, "A6": ("ADC6",), "A7": ("ADC7",)}, "room": 30720 - MARK, "speed": 115200, "define": "AVR_NANO", "variant": "eightanaloginputs",
                      "sketch": ()},
 }
+PARTS = frozenset({"uno", "nano"})  # what known() calls them
 LIBRARIES = {"EEPROM.h": "EEPROM", "SPI.h": "SPI", "SoftwareSerial.h": "SoftwareSerial", "Wire.h": "Wire"}  # what Arduino's own part brings
+PIN = re.compile(r"board\.(D([0-9]|1[0-3])|A[0-7])")  # as a design names one
 NAME = re.compile(r"[a-z][a-z0-9_]{0,59}")
 MOST = 200_000  # characters of a program
 SECONDS = 60  # for one step. The whole takes one or two
@@ -67,32 +73,30 @@ class Built:
     image: bytes  # what goes into the chip's memory, from its start
     room: int  # how much of that there is
     memory: int  # what the program keeps for itself from the start, of the chip's 2048 bytes
-
-
-def walled():
-    """Whether these programs are built inside walls here. It goes with the walls around a part's code, and needs its own beside
-    them: a part starts no program, and this has to start several."""
-    return sys.platform == "darwin" and sandbox.walled()
+    where: dict = dataclasses.field(default_factory=dict)  # for a pretend week: where the clock and delay() are in it
 
 
 def wiring_h(signals):
     """The file nurb puts beside a program, so that it never has to name a pin. `signals` is {signal: "board.D9"}, as circuit.told says it."""
     lines = []
     for signal, pin in sorted(signals.items()):
-        name = pin.removeprefix("board.")
-        if not NAME.fullmatch(signal) or not re.fullmatch(r"D([0-9]|1[0-3])|A[0-7]", name):
+        if not NAME.fullmatch(signal) or not PIN.fullmatch(pin):
             raise ValueError(f"not a pin: {signal!r} {pin!r}")
-        lines.append(f"const uint8_t {signal.upper()}_PIN = {name.removeprefix('D')};\n")
+        lines.append(f"const uint8_t {signal.upper()}_PIN = {pin.removeprefix('board.').removeprefix('D')};\n")
     return "// Written by nurb from the wires in the design. A change here is lost.\n#pragma once\n#include <Arduino.h>\n\n" + "".join(lines)
 
 
-def build(board, name, source, signals, folder, ours):
-    """A program for one of BOARDS, as Built. `folder` is where nurb keeps what it fetched, `ours` whether the program was written
+# The compiler may dissolve delay() into the one place that calls it. With a second one it stays whole, and a pretend week can skip it.
+KEEPS = "\n__attribute__((used)) void nurb_keeps(unsigned long ms) { delay(ms); }\n"
+
+
+def build(board, name, source, signals, folder, ours, week=False):
+    """A program for one of BOARDS, as Built. `week` is for a pretend week and never for a board. `folder` is where nurb keeps what it fetched, `ours` whether the program was written
     on this computer by the person or their agent. Raises Mistake for one that can't be built."""
     known = BOARDS[board]
     if not NAME.fullmatch(name) or len(source) > MOST:
         raise ValueError(f"not a program nurb can build: {name[:60]!r}")
-    if not ours and not walled():
+    if not ours and not sandbox.walled("program"):
         raise PermissionError("somebody else's program is built here only after the person said yes")
     kit, core = board_tools.kit("avr-gcc", folder), board_tools.kit("arduino-core", folder)
     wanted = [LIBRARIES[one] for one in dict.fromkeys(re.findall(r'^[ \t]*#[ \t]*include[ \t]*[<"]([\w.]+)[>"]', source, re.M)) if one in LIBRARIES]
@@ -105,7 +109,7 @@ def build(board, name, source, signals, folder, ours):
             ready = _core(run, kept)
         # Arduino's tools put the same lines in front. The program's own lines keep their numbers.
         (work / "wiring.h").write_text(wiring_h(signals), encoding="utf-8", newline="\n")
-        (work / f"{name}.cpp").write_text(f'#include <Arduino.h>\nvoid setup();\nvoid loop();\n#line 1 "{name}.ino"\n{source}\n', encoding="utf-8", newline="\n")
+        (work / f"{name}.cpp").write_text(f'#include <Arduino.h>\nvoid setup();\nvoid loop();\n#line 1 "{name}.ino"\n{source}\n{KEEPS if week else ""}', encoding="utf-8", newline="\n")
         where = [f"-I{core / 'libraries' / one / 'src'}" for one in wanted]
         made = [run.compile(work / f"{name}.cpp", where, name)]
         for one in wanted:
@@ -115,6 +119,7 @@ def build(board, name, source, signals, folder, ours):
         run("avr-gcc", *_LINK, "-o", elf, *made, ready, "-lm", program=name)
         run("avr-objcopy", "-O", "ihex", "-R", ".eeprom", elf, text)
         image, sizes = _image(text.read_text("ascii")), run("avr-size", "-A", elf)
+        places = _places(elf.read_bytes()) if week else {}
     finally:
         shutil.rmtree(work, ignore_errors=True)
     memory = sum(int(n) for n in re.findall(r"^\.(?:data|bss|noinit)\s+(\d+)", sizes, re.M))
@@ -125,7 +130,7 @@ def build(board, name, source, signals, folder, ours):
         says.append((None, f"the program keeps {memory} bytes in memory, and an {known['name']} has {known['memory_bytes']}. Text for Serial.print can stay out of it: F(\"...\")"))
     if says:
         raise Mistake(says)
-    return Built(image, known["room"], memory)
+    return Built(image, known["room"], memory, places)
 
 
 def _core(run, kept):
@@ -157,8 +162,8 @@ class _Steps:
         env = {"TMPDIR": str(self.work), "TEMP": str(self.work), "TMP": str(self.work), "LC_ALL": "C", "PATH": str(self.kit / "bin")}
         if sys.platform == "win32":
             env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", "C:\\Windows")
-        if walled():
-            line = ["/usr/bin/sandbox-exec", "-p", _walls(self.kit, self.core, self.work), *line]
+        if sandbox.walled("program"):
+            line = sandbox.behind(line, self.kit, read=[self.core, self.work.parent], write=self.work)
         try:
             with tempfile.TemporaryFile() as heard:  # a file, because a pipe can stay open in a child that is left over
                 process = subprocess.Popen(line, cwd=self.work, env=env, stdin=subprocess.DEVNULL, stdout=heard, stderr=subprocess.STDOUT, start_new_session=sys.platform != "win32", creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
@@ -172,7 +177,7 @@ class _Steps:
         except OSError:
             raise Trouble("no_tool", "This computer didn't let nurb run what it needs for this board.") from None
         if code:
-            if program is None:
+            if program is None or code == sandbox.NOT_STARTED:
                 raise Trouble("no_tool", "nurb couldn't get ready what it needs for this board. Try again.")
             raise Mistake(_mistakes(said, program))
         return said
@@ -189,31 +194,6 @@ def _end(process):
     process.wait()
 
 
-def _walls(kit, core, work):
-    """What sandbox.py gives a part, without nurb's own code, and with the kit's programs to start."""
-    quoted = lambda path: '"' + str(path).replace("\\", "\\\\").replace('"', '\\"') + '"'  # noqa: E731
-    kit, core, work = (pathlib.Path(os.path.realpath(path)) for path in (kit, core, work))
-    above = " ".join(f"(literal {quoted(path)})" for path in sorted({*kit.parents, *core.parents, *work.parents, *map(pathlib.Path, ("/dev", "/etc", "/tmp", "/var"))}))
-    system = " ".join(f"(subpath {quoted(path)})" for path in sandbox.SYSTEM)
-    kit, core, kept, work = quoted(kit), quoted(core), quoted(work.parent), quoted(work)
-    return "\n".join([
-        "(version 1)",
-        "(deny default)",
-        f'(allow file-read* (subpath {kit}) (subpath {core}) (subpath {kept}) {system} (literal "/dev/null") (literal "/dev/urandom"))',
-        f"(allow file-read-metadata {above})",
-        '(allow file-read-data (literal "/"))',  # macOS reads the names in there as it starts any program
-        f"(allow file-map-executable (subpath {kit}) {system})",
-        f'(allow file-write* (require-all (subpath {work}) (require-not (literal {work}))) (literal "/dev/null"))',
-        "(allow process-fork)",
-        f"(allow process-exec* (subpath {kit}))",
-        "(allow sysctl-read)",
-        '(deny sysctl-read (sysctl-name-regex #"^kern[.]proc"))',
-        "(deny process-info*)",
-        "(allow process-info* (target self))",
-        "(allow signal (target same-sandbox))",
-    ])
-
-
 def _mistakes(said, program):
     """[(line, what)] out of what the kit's programs print, about this program alone."""
     found = [(int(line), what) for line, what in re.findall(rf"^{re.escape(program)}\.ino:(\d+):(?:\d+:)? (?:fatal )?error: (.+)$", said, re.M)]
@@ -223,6 +203,25 @@ def _mistakes(said, program):
     # A path is the person's folder, and says nothing about the program.
     clean = [(line, re.sub(r"(?:[A-Za-z]:)?[\\/][^\s'\"‘’]*[\\/]", "", "".join(c if c.isprintable() else " " for c in what))[:300]) for line, what in dict.fromkeys(found)]
     return clean[:SAYS] or [(None, "it can't be built, and nothing says which line is wrong")]
+
+
+def _places(elf):
+    """{what a pretend week looks for: its address}, out of the table of names in the built program."""
+    at, many = struct.unpack_from("<I", elf, 32)[0], struct.unpack_from("<H", elf, 48)[0]
+    parts, found = [struct.unpack_from("<10I", elf, at + 40 * n) for n in range(many)], {}
+    for part in parts:
+        if part[1] != 2:
+            continue
+        words = parts[part[6]][4]
+        for n in range(part[5] // 16):
+            word, value, size = struct.unpack_from("<3I", elf, part[4] + 16 * n)
+            found[elf[words + word:elf.index(b"\0", words + word)].decode("ascii", "replace")] = value, size
+    memory = lambda name: found[name][0] - 0x800000 if name in found else None  # noqa: E731
+    isr = found.get("__vector_16", (0, 0))
+    return {
+        "delay": found.get("delay", (None,))[0], "millis": memory("timer0_millis"), "overflows": memory("timer0_overflow_count"), "fract": memory("timer0_fract"),
+        "ticks": [isr[0], sum(isr)], "bottom": next(memory(name) for name in ("_end", "__bss_end", "_edata") if name in found),
+    }
 
 
 def _image(text):

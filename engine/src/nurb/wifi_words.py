@@ -1,4 +1,4 @@
-"""What the app's own window says when a thing somebody made goes on their Wi-Fi, one screen for each case.
+"""What nurb's modal says when a thing somebody made goes on their Wi-Fi, one screen for each case.
 
 Only what a board can know is said as known. CircuitPython tells three things apart: a password that was refused, a name it
 doesn't hear, and anything else, without a reason. A network that only works at 5 GHz looks like one that isn't there, so
@@ -12,7 +12,6 @@ import base64
 import re
 
 AGAIN = "nurb didn’t keep what you typed, so please type all of it again."
-UNPLUG = [["Unplug it when you’re done:", True], [" while it’s plugged in, other programs on this computer could read the password.", False]]
 OF = re.compile(r"\b(for|with|of|that|which|in|on|at|by|to|from|and)\b", re.I)
 SMALL = re.compile(r"[A-Z]?[a-z’'-]+")
 FAST = re.compile(r"[ _-]*\(?(5|5\s*g|5\s*ghz)\)?$", re.I)
@@ -29,7 +28,7 @@ def called(title):
 
 
 def pictured(device):
-    """The board as a picture for the window, or None for one that nurb can't draw as it looks."""
+    """The board as a picture for the modal, or None for one that nurb can't draw as it looks."""
     from . import needed
 
     if "face" not in device:
@@ -61,25 +60,38 @@ def _password(label, wrong=None):
     return {"name": "password", "label": label, "secret": True, **({"wrong": wrong} if wrong else {})}
 
 
+SECRET = re.compile(r"KEY|TOKEN|PASS|SECRET|PIN$")
+
+
+def _own(name, question, wrong=None):
+    """A word of the design's own, with the design's question for it."""
+    return {"name": name, "label": question, **({"secret": True} if SECRET.search(name) else {}), **({"wrong": wrong} if wrong else {})}
+
+
 def _trying(title, board):
     _, it = called(title)
     return {"title": "Going online…", "picture": _picture(title, "trying", board), "before": [_line(f"Your {it} is trying the password. This can take half a minute. Leave the cable in.")]}
 
 
-def ask(title, hosts, network="", heard=(), messages=False, stranger=False, board=None, wrong=None):
-    """Before the first try. `wrong` is {field: what no Wi-Fi has}, when that was typed. `heard` are the names the board hears right now: one that is missing there says nothing, because
+def ask(title, hosts, network="", heard=(), messages=False, stranger=False, board=None, wrong=None, asks=None):
+    """Before the first try. `asks` is {name: question} for what else the design asks for. `wrong` is {field: what no Wi-Fi has}, when that was typed. `heard` are the names the board hears right now: one that is missing there says nothing, because
     a board can miss some. `hosts` is whom the program talks to."""
     whole, it = called(title)
     name = {"name": "network", "label": "Name of your Wi-Fi", "value": network, "heard": {"names": sorted(set(heard)), "says": f"Your {it} can hear this network."}, **({"wrong": wrong["network"]} if wrong and "network" in wrong else {})}
     only = messages and tuple(hosts) == ("nurb.app",)
     return {
         "title": f"Connect your {whole} to your Wi-Fi", "picture": _picture(title, "to_board", board),
-        "fields": [name, _password("Its password", (wrong or {}).get("password"))],
+        "fields": [name, _password("Its password", (wrong or {}).get("password")), *(_own(word, question, (wrong or {}).get(word)) for word, question in (asks or {}).items())],
         "after": [
-            _line(_bold("Somebody else wrote its program."), " It can read the password and send it on.") if stranger else _line(_bold(f"The password stays on the {it},"), " not in nurb or the chat."),
-            _goes(it, hosts, only and not stranger),
-            UNPLUG],
+            *([_line(_bold("Somebody else wrote its program."), " It can read the password and send it on."), _goes(it, hosts, False)] if stranger else [_stays(it, hosts, only, asks)]),
+            _line(_bold(f"Unplug the {it} when you’re done,"), " so no other program here can read it.")],
         "buttons": [NOT_NOW, _button("connect", "Connect it to my Wi-Fi", "accent")], "working": _trying(title, board)}
+
+
+def _stays(it, hosts, only, asks):
+    """Where the password is and whom the thing talks to. What else it asks for, like a town for its weather, is there to be sent."""
+    more = f" and sends {'your answer' if len(asks) == 1 else 'your answers'} there" if asks else ""
+    return _line(_bold(f"The password stays on the {it},"), f" which {'only ' if only else ''}talks to {_listed(hosts)}{more}.")
 
 
 def _goes(it, hosts, only):

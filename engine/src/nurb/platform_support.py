@@ -1,11 +1,13 @@
 """Host services whose filesystem semantics differ between Windows and POSIX."""
 
 import errno
+import json
 import os
 import pathlib
 import re
 import struct
 import sys
+import tempfile
 import time
 
 
@@ -45,6 +47,20 @@ def migrate_windows_home():
         print(f"Could not move the nurb library to {roaming}: {exc}", file=sys.stderr, flush=True)
 
 
+# Only for its owner. On Windows Python shuts a folder made with 0o700 to everything but its owner, a walled worker of nurb's
+# too, and what nurb keeps is in the person's own part of the disk there, which other accounts can't open.
+PRIVATE = 0o777 if os.name == "nt" else 0o700
+
+
+def temporary_folder(within, prefix="tmp"):
+    """A `TemporaryDirectory` inside another folder, open to whoever may open that one."""
+    folder = tempfile.TemporaryDirectory(dir=within, prefix=prefix)
+    if os.name == "nt":  # made again, for the reason above
+        os.rmdir(folder.name)
+        os.mkdir(folder.name)
+    return folder
+
+
 class HeldOpen(PermissionError):
     """Another program still has the file open."""
 
@@ -62,6 +78,24 @@ def patiently(act, seconds=2.0):
             if time.monotonic() >= until:
                 raise HeldOpen(*exc.args) from exc
             time.sleep(0.05)
+
+
+def kept_json(file, otherwise, changing=False):
+    """What a small file of nurb's own holds, or `otherwise` while there is none. `changing` is for who writes it back: then one that
+    can't be read is an error and never an empty one, because what is written back would be all that is left. One that isn't JSON
+    any more is put aside first, as `<name>.broken`."""
+    try:
+        return json.loads(patiently(lambda: file.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        return otherwise
+    except ValueError:
+        if changing:
+            patiently(lambda: os.replace(file, file.with_name(f"{file.name}.broken")))
+        return otherwise
+    except OSError:
+        if changing:
+            raise
+        return otherwise
 
 
 def take_lock(path):

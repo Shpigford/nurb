@@ -21,7 +21,7 @@ function Restore-SignedCopies([string[]]$Files) {
     $zip = Join-Path $OutputDir pinned.zip
     $signed = Join-Path $OutputDir pinned
     # Quiet, or it would land in what this function returns.
-    curl.exe -fsSL --retry 5 --retry-all-errors -o $zip "https://github.com/Shpigford/nurb/releases/download/v$($pin.release)/nurb-windows-x64-runtime.zip" | Out-Host
+    curl.exe -fsSL --max-time 60 --retry 3 --retry-all-errors -o $zip "https://github.com/Shpigford/nurb/releases/download/v$($pin.release)/nurb-windows-x64-runtime.zip" | Out-Host
     if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $pin.sha256) {
         throw "The Windows runtime of $($pin.release) is not the file windows-signed-runtime.json pins."
     }

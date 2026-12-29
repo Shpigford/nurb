@@ -15,7 +15,7 @@ import pickle
 import re
 import zipfile
 
-from . import circuit, reports, slicing
+from . import circuit, footprints, reports, slicing
 from .nest import Bed
 from .printsettings import SUPPORTS, VASE
 
@@ -150,6 +150,17 @@ def checked(result, kits):
                 stats["_circuit"]["ports"] = ports
                 if isinstance(result.get("findings"), list):
                     result["findings"] = [f for f in result["findings"] if f.get("rule") != "plug_blocked"] + inside.blocked(stats["_circuit"])
+            before = circuit.supplies(stats["_circuit"])
+            if "own_board" in stats["_circuit"]:
+                for row in (stats.get("making") or {}).get("rows", ()):  # nobody finds this one in a shop
+                    if row["name"] == stats["_circuit"]["devices"]["board"]["name"]:
+                        row["board"] = True
+            for n, long in inside.lengths(stats["_circuit"], result["glb_bytes"]).items():
+                stats["_circuit"]["joins"][n - 1]["long"] = long
+            if before and isinstance(stats.get("making"), dict) and isinstance(rows := stats["making"].get("rows"), list):
+                more, own = circuit.rows_to_buy(stats["_circuit"]), (footprints.SOCKETS, footprints.PINS)
+                # What is soldered onto a circuit board of their own comes first: nobody expects it, and the company doesn't send it.
+                rows[:] = [row for row in more if row["name"] in own] + [row for row in rows if row["name"] not in before] + [row for row in more if row["name"] not in own]
     if result.get("tuned"):
         _settings(result["tuned"]["settings"])
     if finish := result.get("finish"):

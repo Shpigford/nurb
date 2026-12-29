@@ -24,6 +24,12 @@ describe("PartCard", () => {
     expect(seen).toEqual(["open"])
   })
 
+  it("says whether others can see it in place of the revision", () => {
+    render(<PartCard part={{ ...built, folder: "Hallway", mark: { says: "Public, older version", seen: true } }} onOpen={() => {}} />)
+    expect(screen.getByText("Public, older version")).toBeTruthy()
+    expect(screen.queryByText("Hallway")).toBeNull()
+  })
+
   it("says how many parts an assembly stands for", () => {
     render(<PartCard part={{ ...built, pieces: 2 }} onOpen={() => {}} />)
     expect(screen.getByText("80 × 40 × 20 mm · 2 parts")).toBeTruthy()

@@ -105,22 +105,40 @@ struct DemoBar: View {
 /// Which computer this is, and the way out.
 struct ComputerSheet: View {
     let pair: () -> Void
-    /// The thing whose message was tapped, which opens on its own page.
-    var thing: String?
+    #if THINGS
+        /// The thing whose message was tapped, which opens on its own page.
+        var thing: String?
+    #endif
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @State private var asking = false
-    @State private var path: [Page] = []
+    #if THINGS
+        @State private var path: [Page] = []
+    #endif
     @State private var size = PresentationDetent.medium
 
-    private enum Page: Hashable {
-        case things
-        case thing(String)
-    }
+    #if THINGS
+        private enum Page: Hashable {
+            case things
+            case thing(String)
+        }
+    #endif
 
     private var name: String { state.computer?.name ?? "your computer" }
 
     var body: some View {
+        pages
+        .tint(Theme.accentInk)
+        .presentationDetents([.medium, .large], selection: $size)
+        .presentationBackground(Theme.ground)
+        #if THINGS
+        .onChange(of: thing, initial: true) { if let thing { path = [.things, .thing(thing)] } }
+        .onChange(of: path.isEmpty, initial: true) { size = path.isEmpty ? .medium : .large }
+        #endif
+    }
+
+    #if THINGS
+    private var pages: some View {
         NavigationStack(path: $path) {
             page
                 .toolbar(.hidden, for: .navigationBar)
@@ -132,12 +150,10 @@ struct ComputerSheet: View {
                     }
                 }
         }
-        .tint(Theme.accentInk)
-        .presentationDetents([.medium, .large], selection: $size)
-        .presentationBackground(Theme.ground)
-        .onChange(of: thing, initial: true) { if let thing { path = [.things, .thing(thing)] } }
-        .onChange(of: path.isEmpty, initial: true) { size = path.isEmpty ? .medium : .large }
     }
+    #else
+    private var pages: some View { page }
+    #endif
 
     private var page: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -160,6 +176,7 @@ struct ComputerSheet: View {
                 .foregroundStyle(Theme.ink)
                 .buttonStyle(Roomy())
                 .accessibilityIdentifier("privacy")
+            #if THINGS
             if state.things.any {
                 Button { path = [.things] } label: {
                     HStack(spacing: 12) {
@@ -177,6 +194,7 @@ struct ComputerSheet: View {
                 .padding(.top, 10)
                 .accessibilityIdentifier("things")
             }
+            #endif
             if state.alertable, Alerts.shared.answer == .unasked, Alerts.shared.token != nil,
                state.printers.contains(where: { $0.status != nil }) {
                 TellMe().padding(.top, 10)

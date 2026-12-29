@@ -102,10 +102,15 @@ def _material(design):
     if (prints := design.prints()) and prints["pieces"]:
         by = {}
         for piece in prints["pieces"]:
-            by.setdefault((piece["material"] or "pla").upper(), []).append(piece["grams"])
+            by.setdefault((piece["material"] or "pla").upper(), []).append(whole_grams(piece["grams"]))
         colors = len({c for plate in prints["plates"] for c in plate["colors"] if c})
         for plastic, grams in by.items():
-            yield f"{plastic} filament", 0, f"Roughly {max(5, round(sum(grams), -1)):g} g for {said(len(grams), 'print')}{f', in {colors} colors' if colors > 1 and len(by) == 1 else ''}"
+            yield f"{plastic} filament", 0, f"Roughly {sum(grams)} g for {said(len(grams), 'print')}{f', in {colors} colors' if colors > 1 and len(by) == 1 else ''}"
+
+
+def whole_grams(grams):
+    """What one print takes, as every page says it, so that the list is the sum of what stands beside the prints."""
+    return max(1, round(grams))
 
 
 def _room(size, unit):
@@ -380,6 +385,6 @@ def _verify(data, said):
                     found[words] = found.get(words, 0) + 1
     # A line can be in several fonts, and then it is in several pieces.
     whole = " ".join(found)
-    for words in dict.fromkeys(said):
+    for words in dict.fromkeys(map(letterhead.written, said)):
         if words not in found and not all(part in whole for part in words.split()):
             raise Refused(f"The page came out without “{words}”. Ask for a change in the chat, and nurb tries again.")

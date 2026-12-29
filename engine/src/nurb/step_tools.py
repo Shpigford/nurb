@@ -7,11 +7,12 @@ what Make says to buy, and what the first list lacked.
 import re
 
 PHILLIPS, FLAT = "Small Phillips screwdriver", "Small flat screwdriver"
+IRON, STRIPPER, CUTTER = "Soldering iron", "Wire stripper", "Wire cutter"
 # mm across, for M screws with a hex socket: a cap by ISO 4762, a flat head by ISO 10642 and a button by ISO 7380, and the wrench for a nut by ISO 4032.
 CAP = {"1.6": "1.5", "2": "1.5", "2.5": "2", "3": "2.5", "4": "3", "5": "4", "6": "5", "8": "6"}
 LOW = {"2": "1.3", "2.5": "1.5", "3": "2", "4": "2.5", "5": "3", "6": "4", "8": "5"}
 NUT = {"2": "4", "2.5": "5", "3": "5.5", "4": "7", "5": "8", "6": "10", "8": "13"}
-IS = re.compile(r"\b(screwdriver|hex key|allen (key|wrench)|wrench|drill( bit)?|hammer|mallet)s?\b", re.I)
+IS = re.compile(r"\b(screwdriver|hex key|allen (key|wrench)|wrench|drill( bit)?|hammer|mallet|soldering iron|wire stripper|wire cutter)s?\b", re.I)
 
 
 DRIVE = re.compile(r"\b(phillips|cross|slotted|slot head|torx|hex|allen|socket)\b", re.I)

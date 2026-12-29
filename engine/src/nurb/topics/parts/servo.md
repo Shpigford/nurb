@@ -5,9 +5,9 @@ covers: an arm that turns to a place: a flag, a lid, a pointer
 
 `known("servo")`, micro servo SG92R (Adafruit 169), $5.95, with three arms and their screws. It moves a flag, a pointer, a light lid. It isn't made to hold weight or to run all day.
 
-**It needs 5 V, so only with a Pico in the screw board.** It has a cable of its own, 19 cm long, with a black plug at its end, and no socket. That plug goes into `known("servo_cable")` (Adafruit 5515), $0.95, brown to black, red to red, orange to white, and the three single pins at its other end go into screws:
+**It needs 5 V, so it takes a Pico.** It has a cable of its own, 19 cm long, with a black plug at its end, and no socket. That plug goes into `known("servo_cable")` (Adafruit 5515), $0.95, brown to black, red to red, orange to white, and the three single pins at its other end are soldered into the Pico's holes:
 
-`plug(servo_cable, servo, {"black plug": "brown", "red plug": "red", "white plug": "orange"})`, then `wire((servo_cable, "red"), (screws, "VSYS screw"), "red")`, `wire((servo_cable, "black"), (screws, "GND screw"), "black")`, `wire((servo_cable, "white"), (screws, "GP16 screw"), "white", signal="servo")`.
+`plug(servo_cable, servo, {"black plug": "brown", "red plug": "red", "white plug": "orange"})`, then `wire((servo_cable, "red"), (pico, "VSYS"), "red")`, `wire((servo_cable, "black"), (pico, "GND"), "black")`, `wire((servo_cable, "white"), (pico, "GP16"), "white", signal="servo")`.
 
 `save_code(name="servo", source="ready")`: `servo.turn(90)` from 0 to 180 degrees, in 0.6 seconds or as long as you say, `servo.turn(0, seconds=2)`. `servo.rest()` afterwards: it goes quiet and draws almost nothing, and a light arm stays where it is.
 

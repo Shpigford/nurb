@@ -11,10 +11,9 @@ import os
 import pathlib
 import re
 import shutil
-import tempfile
 
 from . import db
-from .platform_support import check_case_collisions, portable_component, relative_file
+from .platform_support import PRIVATE, check_case_collisions, portable_component, relative_file, temporary_folder
 
 
 def toml_string(value):
@@ -95,8 +94,8 @@ def digest(conn, project_id, cards=True):
 def trial_folder(project_id):
     """A throwaway folder for copies of one project, where that project's build worker can read them."""
     trials = db.home() / "scratch" / f"{project_id}.trials"
-    trials.mkdir(parents=True, exist_ok=True, mode=0o700)
-    return tempfile.TemporaryDirectory(dir=trials)
+    trials.mkdir(parents=True, exist_ok=True, mode=PRIVATE)
+    return temporary_folder(trials)
 
 
 def materialize(conn, project_id, into=None, revision_id=None):
@@ -107,7 +106,7 @@ def materialize(conn, project_id, into=None, revision_id=None):
     The project's programs are left out: a build has no use for them, and somebody's code for a
     board stays out of reach of the one place that runs code."""
     private = into is None and not os.environ.get("NURB_HOME")
-    directory_mode = 0o700 if private else 0o777
+    directory_mode = PRIVATE if private else 0o777
     if into:
         root = pathlib.Path(into)
     else:

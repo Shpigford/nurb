@@ -10,7 +10,7 @@ import WireList from "./WireList"
 
 vi.mock("motion/react", async (original) => ({ ...(await original<object>()) }))
 
-const step = (heading: string, text: string, more: Partial<AssemblyStep> = {}): AssemblyStep => ({ heading, text, uses: [], pictures: [{ url: `/s/${heading}.png`, label: "" }], hardware: [], ...more })
+const step = (heading: string, text: string, more: Partial<AssemblyStep> = {}): AssemblyStep => ({ id: more.wire ? `wire-${more.wire}` : text, heading, text, uses: [], pictures: [{ url: `/s/${heading}.png`, label: "" }], hardware: [], ...more })
 const wire = (n: number, heading: string, text: string) => step(heading, text, { wire: n, more: "Then tug gently.", says: "Under screw 1.", pictures: [{ url: `/s/${heading}.png`, label: "", fits: true }] })
 const PLAN: AssemblyPlan = {
   title: "Plant",
@@ -22,13 +22,19 @@ let plan: AssemblyPlan
 const asked: string[] = []
 let images: { src: string; onload: (() => void) | null; onerror: (() => void) | null }[]
 
+/** Answers with the steps, and keeps where somebody is in them. */
+const engine = async (url: string, init?: RequestInit) => {
+  if (url.endsWith("/place")) plan = { ...plan, place: { ...JSON.parse(String(init?.body)), moved: (plan.place?.moved ?? 0) + 1 } }
+  return new Response(JSON.stringify(plan))
+}
+
 beforeEach(() => {
   plan = PLAN
   asked.length = 0
   images = []
   const kept = new Map<string, string>()
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) })
-  vi.stubGlobal("fetch", async () => new Response(JSON.stringify(plan)))
+  vi.stubGlobal("fetch", engine)
   vi.stubGlobal("Image", class { onload = null; onerror = null; src = ""; constructor() { images.push(this) } })
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(716)
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(650)
@@ -58,6 +64,33 @@ it("shows the wires beside their steps, and the pieces beside the others", async
   expect(list()).toEqual(["GNDscrew GND in", "AOUTscrew 1 now"])
   await userEvent.keyboard("{ArrowRight}")
   expect(list()).toEqual(["Back×1"])
+})
+
+it("puts two soldered wires in at once, counts their joints, and holds one that looks different against three", async () => {
+  const fits = (...urls: string[]) => urls.map((url) => ({ url, label: "", fits: true }))
+  plan = {
+    ...PLAN,
+    steps: [
+      step("1", "Cut two wires.", { wires: [], pictures: fits("/s/1.png") }),
+      step("2", "Black and yellow wires: board to screen.", { wire: 1, wires: [1, 2], pictures: fits("/s/2.png") }),
+      step("3", "Turn both boards over and solder the 2 wires.", { more: "Every hole with a wire end in it gets a joint.", wires: [1, 2], joints: 4, compare: { text: "Compare it with these.", more: "Both can be done again." }, pictures: fits("/s/3.png", "/s/3b.png") }),
+      step("4", "Close it with the back."),
+    ],
+  }
+  render(view())
+  await screen.findByText(/Cut two wires/)
+  expect(list()).toEqual(["GNDscrew GND", "AOUTscrew 1"])
+  await userEvent.keyboard("{ArrowRight}")
+  expect(list()).toEqual(["GNDscrew GND now", "AOUTscrew 1 now"])
+  await userEvent.keyboard("{ArrowRight}")
+  expect(list()).toEqual(["GNDscrew GND now", "AOUTscrew 1 now"])
+  expect(screen.getByRole("button", { name: "All 4 look like that" })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "One looks different" }))
+  expect(screen.getByText("Compare it with these.")).toBeInTheDocument()
+  expect(screen.queryByText("Every hole with a wire end in it gets a joint.")).toBeNull()
+  await waitFor(() => expect(images.some((i) => i.src.startsWith("/s/3b.png"))).toBe(true))
+  await userEvent.click(screen.getByRole("button", { name: "Fixed, all 4 are good" }))
+  expect(screen.getByText("4. Close it with the back.")).toBeInTheDocument()
 })
 
 it("asks for a picture of its own size, and keeps the last one until the next is here", async () => {
@@ -114,7 +147,7 @@ it("stays at a wire whose color somebody corrected", async () => {
   await screen.findByText("Get these ready.")
   await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}")
   expect(screen.getByText(/Yellow wire/)).toBeInTheDocument()
-  plan = { ...PLAN, steps: PLAN.steps.map((s) => (s.wire === 2 ? { ...s, text: "Blue wire: under the screw marked 1." } : s)) }
+  plan = { ...plan, steps: PLAN.steps.map((s) => (s.wire === 2 ? { ...s, text: "Blue wire: under the screw marked 1." } : s)) }
   rerender(view({ part: { ...part, build: { ...part.build!, id: "r2" } } }))
   expect(await screen.findByText("3. Blue wire: under the screw marked 1.")).toBeInTheDocument()
 })
@@ -123,8 +156,8 @@ it("draws a wire once, and not for somebody who wants less motion", async () => 
   const quiet = vi.spyOn(motion, "useReducedMotion").mockReturnValue(false)
   const ways: string[] = []
   plan = { ...PLAN, steps: [step("Parts", "Get these ready."), { ...wire(1, "1", "Black wire."), draws: true }, { ...wire(2, "2", "Yellow wire."), draws: true }, step("Done", "That is it.")] }
-  vi.stubGlobal("fetch", async (url: string) => {
-    if (!url.includes("/way")) return new Response(JSON.stringify(plan))
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (!url.includes("/way")) return engine(url, init)
     ways.push(url)
     // The second one has no way to draw, and its picture is there all the same.
     return url.includes("w=") && ways.length === 1 ? new Response(JSON.stringify({ lines: [{ d: "M0 0L9 9", color: "#23282f" }], width: 5 })) : new Response("{}", { status: 404 })

@@ -75,8 +75,9 @@ def test_the_boards_say_what_their_pins_can_do():
     assert "A6" in BOARDS["arduino_nano"]["pins"] and "A6" not in BOARDS["arduino_uno"]["pins"]
 
 
-def test_nobody_is_offered_them_yet():
-    assert not board_arduino.OPEN and not set(BOARDS) & set(board_book.BOARDS)
+def test_each_computer_has_a_kit_and_the_book_has_the_boards():
+    assert board_arduino.OPEN and set(BOARDS) <= set(board_book.BOARDS)
+    assert set(board_tools.KITS["avr-gcc"]["for"]) == set(board_tools.TOOLS["espflash"]["for"])
 
 
 def test_the_wires_become_names_that_mean_nothing_else():
@@ -123,8 +124,8 @@ def test_nothing_lands_outside_the_kits_folder(monkeypatch, tmp_path):
     assert not list(tmp_path.rglob("out"))
 
 
-def test_a_mac_with_an_apple_chip_has_no_kit_yet(monkeypatch, tmp_path):
-    monkeypatch.setattr(board_tools, "_here", lambda: ("darwin", "arm64"))
+def test_a_computer_without_a_kit_is_told_so(monkeypatch, tmp_path):
+    monkeypatch.setattr(board_tools, "_here", lambda: ("plan9", "arm64"))
     with pytest.raises(Trouble, match="can't write programs for this board on this computer yet"):
         board_tools.kit("avr-gcc", tmp_path)
 
@@ -134,19 +135,9 @@ def test_a_mac_with_an_apple_chip_has_no_kit_yet(monkeypatch, tmp_path):
 
 def test_somebody_elses_program_is_built_only_inside_walls(monkeypatch, tmp_path):
     monkeypatch.setattr(board_tools, "kit", lambda *a: pytest.fail("nothing is fetched for it"))
-    monkeypatch.setattr(board_arduino, "walled", lambda: False)
+    monkeypatch.setattr(sandbox, "walled", lambda kind: False)
     with pytest.raises(PermissionError):
         build(tmp_path, ours=False)
-
-
-def test_the_walls_go_with_the_ones_around_a_part(monkeypatch):
-    assert board_arduino.walled() == (sys.platform == "darwin")
-    monkeypatch.setattr(sandbox, "walled", lambda: False)
-    assert not board_arduino.walled()
-    # Walls around a part alone aren't enough: this has to start programs, inside walls of its own.
-    monkeypatch.setattr(sandbox, "walled", lambda: True)
-    monkeypatch.setattr(sys, "platform", "linux")
-    assert not board_arduino.walled()
 
 
 def test_mistakes_come_with_their_line_and_without_a_path():
@@ -170,7 +161,7 @@ def test_the_same_bytes_as_arduinos_own_tools(folder):
     """What arduino-cli 1.6.1 makes of the same program, measured once on GitHub's Linux, Windows and Macs."""
     uno, nano = build(folder), build(folder, board="arduino_nano")
     assert (hashlib.sha256(uno.image).hexdigest(), hashlib.sha256(nano.image).hexdigest()) == SAME
-    assert uno.room == 32256 and nano.room == 30720 and 100 < uno.memory < 400
+    assert uno.room == 32128 and nano.room == 30592 and 100 < uno.memory < 400
 
 
 def test_it_uses_what_arduino_brings_along(folder):
@@ -183,7 +174,7 @@ def test_it_uses_what_arduino_brings_along(folder):
     ("#include <Adafruit_SSD1306.h>\nvoid setup() {}\nvoid loop() {}\n", 1, "Adafruit_SSD1306.h: No such file"),
     ("void setup() {}\n", None, "loop"),
     ("char big[3000];\nvoid setup() { Serial.begin(9600); }\nvoid loop() { big[millis() % 3000]++; Serial.println(big); }\n", None, "3... bytes in memory, and an Arduino Uno has 2048"),
-    ("#include <avr/pgmspace.h>\nconst char big[32000] PROGMEM = {1};\nvoid setup() { Serial.begin(9600); }\nvoid loop() { Serial.println(pgm_read_byte(&big[millis() % 32000])); }\n", None, "has room for 32256|too big"),
+    ("#include <avr/pgmspace.h>\nconst char big[32000] PROGMEM = {1};\nvoid setup() { Serial.begin(9600); }\nvoid loop() { Serial.println(pgm_read_byte(&big[millis() % 32000])); }\n", None, "has room for 32128|too big"),
 ])
 def test_what_is_wrong_is_said_with_its_line(folder, source, line, says):
     with pytest.raises(Mistake, match=says) as said:
@@ -191,7 +182,7 @@ def test_what_is_wrong_is_said_with_its_line(folder, source, line, says):
     assert said.value.says[0][0] == line and str(folder) not in str(said.value)
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac has these walls yet")
+@pytest.mark.skipif(not sandbox.walled("program"), reason="no walls on this system")
 def test_a_program_cant_read_the_persons_files(folder, tmp_path, monkeypatch):
     secret, rest = tmp_path / "secret.h", "\nvoid setup() {}\nvoid loop() {}\n"
     secret.write_text("// hunter2\n")
@@ -201,18 +192,21 @@ def test_a_program_cant_read_the_persons_files(folder, tmp_path, monkeypatch):
             build(folder, how + rest, ours=False)
         assert "hunter2" not in str(said.value) and str(tmp_path) not in str(said.value)
     # It is the walls that stop it, and nothing else that is wrong with these programs.
-    monkeypatch.setattr(board_arduino, "walled", lambda: False)
+    monkeypatch.setattr(sandbox, "walled", lambda kind: False)
     assert build(folder, ways[0] + rest).image and build(folder, ways[1] + rest).image
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac has these walls yet")
+@pytest.mark.skipif(not sandbox.walled("program"), reason="no walls on this system")
 def test_the_kit_starts_nothing_else_and_writes_nowhere_else(folder, tmp_path):
     kit, core = board_tools.kit("avr-gcc", folder), board_tools.kit("arduino-core", folder)
     work = tmp_path / "kept/work"
     work.mkdir(parents=True)
-    walls = ["/usr/bin/sandbox-exec", "-p", board_arduino._walls(kit, core, work)]
     (work / "a.c").write_text("int main(){}\n")
-    run = lambda *words: subprocess.run([*walls, *map(str, words)], cwd=work, capture_output=True, env={"TMPDIR": str(work)}).returncode  # noqa: E731
+    run = lambda *words: subprocess.run(sandbox.behind([*map(str, words)], kit, [core, work.parent], work), cwd=work, capture_output=True, env={"TMPDIR": str(work)}).returncode  # noqa: E731
     assert run(kit / "bin/avr-gcc", "-mmcu=atmega328p", "-c", "a.c", "-o", work / "a.o") == 0 and (work / "a.o").exists()
     assert run(kit / "bin/avr-gcc", "-mmcu=atmega328p", "-c", "a.c", "-o", tmp_path / "b.o") and not (tmp_path / "b.o").exists()
+    size = work / "avr-size"
+    size.write_bytes((kit / "bin/avr-size").read_bytes())
+    size.chmod(0o755)
+    assert run(kit / "bin/avr-size", work / "a.o") == 0 and run(size, work / "a.o"), "only from the kit"
     assert run("/bin/ls", "/") and run(kit / "bin/avr-objcopy", "-I", "binary", "-O", "ihex", "/etc/hosts", work / "hosts.hex")

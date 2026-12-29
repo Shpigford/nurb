@@ -14,6 +14,8 @@ actor Connection {
         case changed([Working])
         /// The open conversation moved on.
         case chat(ChatNow)
+        /// Somebody went to another step of putting this part together.
+        case place(String, StepPlace)
         case closed(Ending)
     }
 
@@ -247,7 +249,7 @@ actor Connection {
     /// Why the socket stopped, from how it stopped.
     private func ending() -> Ending {
         if socket.closeCode.rawValue == 4003 { return .refused }
-        guard let answer = socket.response as? HTTPURLResponse else { return .lost }
+        guard let answer = socket.response as? HTTPURLResponse, answer.isFromRelay else { return .lost }
         switch answer.statusCode {
         case 403: return .refused
         case 429, 503:
@@ -322,6 +324,9 @@ actor Connection {
                 }
             } else if head.ev == "library" {
                 say.yield(.changed(head.working ?? []))
+            } else if head.ev == "place" {
+                let said = try JSONDecoder.nurb.decode(PlaceEvent.self, from: data)
+                say.yield(.place(said.part, said.place))
             } else if head.ev == "chat" {
                 say.yield(.chat(try JSONDecoder.nurb.decode(ChatEvent.self, from: data).data))
             }
@@ -367,6 +372,11 @@ extension Connection {
         let working: [Working]?
     }
 
+    private struct PlaceEvent: Decodable {
+        let part: String
+        let place: StepPlace
+    }
+
     private struct ChatEvent: Decodable { let data: ChatNow }
 
     private struct Reply<Answer: Decodable>: Decodable {
@@ -394,4 +404,10 @@ extension JSONEncoder {
         encoder.keyEncodingStrategy = .convertToSnakeCase
         return encoder
     }
+}
+
+extension HTTPURLResponse {
+    /// The relay answers with a status and no page. One with a page is from something on the way,
+    /// like a hotel's or a school's firewall, which knows nothing of this phone.
+    var isFromRelay: Bool { value(forHTTPHeaderField: "Content-Type") == nil }
 }

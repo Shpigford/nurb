@@ -2,7 +2,7 @@ import clsx from "clsx"
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react"
 import { Button, EmptyProject, ExportMenu, HardwareList, Icon, StageBuilding, StageColumn, StageWaiting, ViewerIsland, type ExportFormat, type ExportStatus, type HardwareItem, type Params } from "@nurb/ui"
 import { activity } from "./activity"
-import { absolute, exportCopies, exportPrintFile, fetchPartFiner, fetchPrintBed, makingOf, setPrintInPlace, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type Purging, type SliceResult } from "./api"
+import { absolute, exportCopies, exportPrintFile, fetchPartFiner, fetchPrintBed, circuitOf, makingOf, setPrintInPlace, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type Purging, type SliceResult } from "./api"
 import { printTime, spokenName } from "./cards"
 import { CopiesOptions, CopiesStepper, FillingBar, useCopies, type CopiesPrinter } from "./Copies"
 import { FinerNozzleOffer, TwoNozzles, useFinerOffer } from "./FinerNozzle"
@@ -131,7 +131,7 @@ const section = "flex flex-col gap-2.5 border-b border-line-soft px-4 py-3.5"
  */
 export default function PrintView({
   ref, part, named, values, building, progress = null, expected = [], printer, slice, sliceStatus, hardware, savedHardware, onManageHardware,
-  about, projectId = "", plateKey = "", floorGrid, fill, beforePlates, notices, save, slicer, onOpenInSlicer, onExport, onDesign,
+  about, projectId = "", plateKey = "", floorGrid, fill, beforePlates, notices, save, slicer, onOpenInSlicer, onExport, onDesign, onHanded, after,
 }: {
   ref?: Ref<HTMLDivElement>
   save: (filename: string, blob: Blob) => Promise<string | void>
@@ -168,6 +168,10 @@ export default function PrintView({
   notices?: ReactNode
   slicer: Slicer | null
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
+  /** Everything there is to print went out as one file, by the name given or the design's own. */
+  onHanded?: (filename?: string) => void
+  /** What stands over the print, once it has been made. */
+  after?: ReactNode
   /** Saves the whole part as a file, or opens it in the slicer for null. */
   onExport: (format: ExportFormat | null) => Promise<void>
   onDesign: () => void
@@ -299,6 +303,7 @@ export default function PrintView({
   const files = nozzles.length || plates.length
   const fileAt = nozzles.length ? Math.max(0, nozzles.indexOf(bed?.plates[at]?.nozzle ?? "")) : at
   const times = (i: number) => (several ? copies.laid?.plates[i]?.times ?? 1 : 1)
+  const whole = files === 1 && plates.length === 1 && times(0) === 1 && !making
   const [working, setWorking] = useState(false)
   const run = async (title: string, opened: boolean, work: () => Promise<string>) => {
     setWorking(true)
@@ -317,6 +322,7 @@ export default function PrintView({
       for (let i = 0; i < files; i++) {
         const { blob, filename, note } = await plateFile(i)
         const where = await save(filename, blob)
+        if (whole) onHanded?.(filename)
         done.push(sentences(where ? `Saved to ${where}` : `Saved ${filename}`, note, times(i) > 1 && `Print it ${times(i)} times`))
       }
       return done.join(" ")
@@ -325,10 +331,12 @@ export default function PrintView({
     run(`Opening ${nozzles.length ? name : `a plate of ${name}`} in ${app.name}`, true, async () => {
       const { blob, filename, note } = await plateFile(fileAt)
       await onOpenInSlicer!(filename, blob, app.app)
+      if (whole) onHanded?.(filename)
       return sentences("Saved to Downloads", note, times(at) > 1 && `Print it ${times(at)} times`)
     })
   const exportWhole = async (format: ExportFormat | null) => {
     await onExport(format)
+    if (whole && (format === null || format === "3mf")) onHanded?.()
     if (format === null || format === "3mf" || format === "stl") setSent({ opened: format === null })
   }
   const opener = slicer && onOpenInSlicer ? slicer : null
@@ -408,6 +416,8 @@ export default function PrintView({
   const waiting = !glbUrl && !failed && busy && !several
   // The first tab has the list of what to buy.
   const beside = beforePlates ? [] : bed?.beside ?? []
+  // What they said they have already, by the names the design has for it.
+  const theirs = new Set(making?.rows.filter((row) => row.have).map((row) => row.name.toLowerCase()))
   const beforeTabs = beforePlates ? [...beforePlates.sheets, ...(plates.length ? plates : [{ label: "Plate 1" }])] : []
   const beforeShown = (beforePlates?.sheets.length ?? 0) + Math.max(0, at)
   const showBefore = (i: number) => (beforePlates && i < beforePlates.sheets.length ? beforePlates.onShow(i) : (several ? copies.show : show)(i - (beforePlates?.sheets.length ?? 0)))
@@ -496,6 +506,7 @@ export default function PrintView({
           </header>
         ) : null}
         <div className="min-h-0 overflow-y-auto">
+          {after}
           {failed ? (
             <p role="alert" className="flex items-start gap-2 border-b border-line-soft bg-fail-wash px-4 py-3 text-[13px] leading-[18px] text-ink">
               <Icon name="warning" className="mt-[3px] shrink-0 text-fail" />
@@ -515,6 +526,8 @@ export default function PrintView({
                 ))}
               </ul>
             )}
+            {/* What drives gets one from nurb itself. Nobody asked for it, so it says what it is for. */}
+            {circuitOf(part) && pieces.some((piece) => piece.name === "Stand") ? <p className="text-xs leading-4 text-pretty text-muted">Print the stand first. The robot sits on it for its first try.</p> : null}
             <div className="flex items-center gap-3">
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className={clsx("text-label truncate", one ? "font-medium text-ink" : "font-normal text-ink-soft")} title={name}>{one ? name : "Sets"}</span>
@@ -597,7 +610,7 @@ export default function PrintView({
                   {beside.map((thing) => (
                     <li key={thing.name} className="flex items-start gap-2 px-4 py-[3px]">
                       <span className="text-label min-w-0 flex-1 font-normal text-ink-soft">{thing.name}</span>
-                      {thing.count ? <span className="text-label shrink-0 text-ink">×{thing.count * count}</span> : null}
+                      {theirs.has(thing.name.toLowerCase()) ? <span className="text-label shrink-0 font-normal text-muted">You have this</span> : thing.count ? <span className="text-label shrink-0 text-ink">×{thing.count * count}</span> : null}
                     </li>
                   ))}
                 </ul>

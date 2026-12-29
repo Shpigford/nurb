@@ -25,6 +25,7 @@ export default function SegmentedControl({
   value,
   onValueChange,
   fit = false,
+  tall = false,
   className,
 }: {
   options: SegmentedOption[]
@@ -35,6 +36,8 @@ export default function SegmentedControl({
   onValueChange: (value: string) => void
   /** Each segment as wide as its own word, for where room is short. Otherwise they are all as wide as the widest. */
   fit?: boolean
+  /** As high as the buttons beside it in the header. */
+  tall?: boolean
   className?: string
 }) {
   const thumbId = useId()
@@ -94,8 +97,9 @@ export default function SegmentedControl({
             e.preventDefault()
           }}
           className={clsx(
-            "text-label relative flex h-6 items-center justify-center rounded-[3px] whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-            fit ? "px-2" : "px-2.5",
+            "text-label relative flex items-center justify-center rounded-[3px] whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+            tall ? "h-[30px]" : "h-6",
+            tall ? "px-[11px]" : fit ? "px-2" : "px-2.5",
             i === index ? "text-ink" : "text-muted hover:text-ink-soft",
           )}
         >

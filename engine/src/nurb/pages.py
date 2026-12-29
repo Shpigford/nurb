@@ -8,6 +8,7 @@ name of anybody. What it reads is kept on this computer for a month, so a maker'
 """
 
 import collections
+import contextlib
 import hashlib
 import http.client
 import ipaddress
@@ -22,7 +23,8 @@ import threading
 import time
 import urllib.parse
 
-from . import db, quotes
+from . import appcontainer, db, quotes, sandbox
+from .platform_support import kept_json, patiently
 
 MOST_BYTES = 40_000_000
 SECONDS = 60  # for all of it: a board's datasheet has 18 MB, and nobody waits for it
@@ -144,11 +146,15 @@ def read(url):
         raise
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     try:
-        done = subprocess.run([sys.executable, "-P", str(READER)], input=data, capture_output=True, timeout=SECONDS, creationflags=flags)
+        if sys.platform == "win32" and sandbox.walled(wait=True):
+            code, said = appcontainer.run([appcontainer.python()[0], "-P", str(READER)], data, SECONDS)
+        else:
+            done = subprocess.run([sys.executable, "-P", str(READER)], input=data, capture_output=True, timeout=SECONDS, creationflags=flags)
+            code, said = done.returncode, done.stdout
     except (subprocess.TimeoutExpired, OSError):
         raise Closed("it can't be read") from None
-    text = done.stdout.decode("utf-8", "replace")
-    if done.returncode or len(text.split()) < FEWEST_WORDS:
+    text = said.decode("utf-8", "replace")
+    if code or len(text.split()) < FEWEST_WORDS:
         raise Closed("it can't be read")
     return text
 
@@ -174,14 +180,11 @@ def _write(file, value):
     file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     scratch = file.with_suffix(".tmp")
     scratch.write_text(json.dumps(value), encoding="utf-8")
-    scratch.replace(file)
+    patiently(lambda: scratch.replace(file))
 
 
-def _load(file, otherwise):
-    try:
-        value = json.loads(file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return otherwise
+def _load(file, otherwise, changing=False):
+    value = kept_json(file, otherwise, changing)
     return value if isinstance(value, type(otherwise)) else otherwise
 
 
@@ -194,9 +197,9 @@ def allow(text):
     links = {_named(link.rstrip(".,;:")) for link in LINK.findall(text or "")}
     if not links:
         return
-    with _lock:
+    with _lock, contextlib.suppress(OSError):  # without it nurb only opens fewer links
         file = _folder() / "allowed.json"
-        allowed = _load(file, [])
+        allowed = _load(file, [], changing=True)
         if new := links - set(allowed):
             _write(file, [*allowed, *sorted(new)][-5000:])
 

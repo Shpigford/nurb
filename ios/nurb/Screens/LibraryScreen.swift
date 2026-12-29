@@ -15,9 +15,11 @@ struct LibraryScreen: View {
     @Environment(AppState.self) private var state
     @State private var path: [Place] = []
     @State private var showingComputer = false
-    /// The thing on the sheet that asks about its messages, and the one whose message was tapped.
-    @State private var askingThing: Thing?
-    @State private var tappedThing: String?
+    #if THINGS
+        /// The thing on the sheet that asks about its messages, and the one whose message was tapped.
+        @State private var askingThing: Thing?
+        @State private var tappedThing: String?
+    #endif
     @State private var text = ""
     @State private var photos: [Photo] = []
     @State private var files = FileDraft()
@@ -35,6 +37,9 @@ struct LibraryScreen: View {
                     ReachNote(pair: pair)
                     ForEach(state.printers) { printer in
                         if let status = printer.status { PrinterRow(name: printer.name, status: status) }
+                    }
+                    ForEach(state.bench.jobs.filter { $0.place?.begun == true }) { job in
+                        if let part = state.library?.part(job.part) { GoOnCard(part: part, place: job.place) { state.bench.open(part) } }
                     }
                     content
                 }
@@ -63,6 +68,7 @@ struct LibraryScreen: View {
             guard Alerts.shared.tapped != nil, (try? await Task.sleep(for: .seconds(30))) != nil else { return }
             Alerts.shared.tapped = nil
         }
+        #if THINGS
         .sheet(isPresented: $showingComputer, onDismiss: { tappedThing = nil }) { ComputerSheet(pair: pair, thing: tappedThing) }
         .sheet(item: question) { thing in ThingSheet(thing: thing) { askingThing = nil } }
         .task(id: thingToAsk) {
@@ -71,7 +77,17 @@ struct LibraryScreen: View {
             guard thingToAsk != nil, (try? await Task.sleep(for: .seconds(0.8))) != nil else { return }
             askingThing = thingToAsk
         }
+        #else
+        .sheet(isPresented: $showingComputer) { ComputerSheet(pair: pair) }
+        #endif
         .asks($asking, then: send)
+        .fullScreenCover(item: building) { job in
+            StepScreen(part: job.id) { words in
+                state.asks = (job.id, words)
+                state.bench.shown = nil
+                if path.last != .part(job.id) { path = [.part(job.id)] }
+            }
+        }
         .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
         .fullScreenCover(isPresented: $scanning) { ObjectScanScreen(canAttach: state.attaches) { scan = $0 } }
         .picksFiles(files)
@@ -104,9 +120,18 @@ struct LibraryScreen: View {
         }
     }
 
+    private struct Building: Identifiable { let id: String }
+
+    /// The part whose steps are open, from here or from its own page.
+    private var building: Binding<Building?> {
+        let now = state.bench.shown
+        return Binding(get: { now.map(Building.init) }, set: { if $0 == nil { state.bench.shown = nil } })
+    }
+
+    #if THINGS
     /// What to ask about, while nothing else is going on here.
     private var thingToAsk: Thing? {
-        let free = path.isEmpty && !writing && !showingComputer && !taking && !scanning && asking == nil && !files.picking && Alerts.shared.tapped == nil
+        let free = path.isEmpty && state.bench.shown == nil && !writing && !showingComputer && !taking && !scanning && asking == nil && !files.picking && Alerts.shared.tapped == nil
         return free ? state.askingThing : nil
     }
 
@@ -121,23 +146,28 @@ struct LibraryScreen: View {
         if let askingThing { state.decline(askingThing) }
         askingThing = nil
     }
+    #endif
 
     private func follow() {
         switch Alerts.shared.tapped {
-        case .thing(let id):
-            Alerts.shared.tapped = nil
-            files.picking = false
-            (taking, asking, scanning, writing, askingThing) = (false, nil, false, false, nil)
-            // One this phone has no yes for leads to the library, where the question is.
-            guard state.things.yes(to: id) != nil else { return }
-            (tappedThing, showingComputer) = (id, true)
-            return
+        #if THINGS
+            case .thing(let id):
+                Alerts.shared.tapped = nil
+                files.picking = false
+                (taking, asking, scanning, writing, askingThing) = (false, nil, false, false, nil)
+                // One this phone has no yes for leads to the library, where the question is.
+                guard state.things.yes(to: id) != nil else { return }
+                (tappedThing, showingComputer) = (id, true)
+                return
+        #endif
         case .library:
             path = []
+            state.bench.shown = nil
             writing = false
             scanning = false
         case .part(let ref):
             guard let place = state.place(of: ref, from: path.last) else { return }
+            state.bench.shown = nil
             if path.last != place { path = [place] }
         case nil: return
         }
@@ -152,7 +182,10 @@ struct LibraryScreen: View {
         photos += state.brought
         state.brought = []
         files.picking = false
-        (showingComputer, taking, scanning, askingThing) = (false, false, false, nil)
+        (showingComputer, taking, scanning) = (false, false, false)
+        #if THINGS
+            askingThing = nil
+        #endif
         path = []
         writing = true
     }

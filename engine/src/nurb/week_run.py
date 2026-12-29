@@ -3,9 +3,9 @@
 `weeks.py` starts it and hands it a line of JSON: the program's files, what is on each pin, and what
 goes wrong this time. It runs the program against a board, a pot and a glass that are only numbers,
 in full detail: every sleep moves one clock, and nothing is skipped. It answers with what the motors
-did, and nothing else.
+did, and nothing else. For something that drives it is ten minutes in a room instead (`Room`, and `rooms.py`).
 
-A program is somebody's code. So before it starts, this process gives up all it can: on a Mac the
+A program is somebody's code. So before it starts, this process gives up all it can: on a Mac and on Linux the
 walls of the build worker with no project folder in them, so no file of the person's, no network, no
 other program. It has no environment, a limit on its time and its memory, and it ends when nurb does.
 What the program itself is given, below, is a small board and not a wall: Python can always reach
@@ -21,6 +21,7 @@ import calendar
 import collections
 import ctypes
 import errno
+import functools
 import importlib.util
 import json
 import math
@@ -45,6 +46,30 @@ MOST_RUNS = 5000  # of one motor
 PAGE, SAVING, ADDING = 4096, 0.08, 0.002  # what a board erases at once, the seconds in which it does and writes it again, and those to write where nothing is
 WARMS = (1.3, 4.125)  # the days on which somebody leaves the door of the freezer open. The second time it is night, and the router starts anew
 THINKS = 0.02, 2e-5  # seconds of the computer's time a program may use while a motor runs, and more for each thing it does
+
+
+def _fine():
+    """A clock of the seconds that this thread computed, and never of those it waited. Windows counts Python's own in steps of
+    16 ms, two of which are over THINKS already, so there it is the thread's processor cycles, by how many go into a second."""
+    if sys.platform != "win32":
+        return time.thread_time
+    kernel, count = ctypes.WinDLL("kernel32"), ctypes.c_uint64()
+    kernel.GetCurrentThread.restype = ctypes.c_void_p
+    ask, me, there = kernel.QueryThreadCycleTime, ctypes.c_void_p(kernel.GetCurrentThread()), ctypes.byref(count)
+
+    def cycles():
+        if not ask(me, there):
+            raise OSError("Windows doesn't say how long this thread computed")
+        return count.value
+
+    def pace():
+        began, at = cycles(), time.perf_counter()
+        while (long := time.perf_counter() - at) < 0.002:
+            pass
+        return (cycles() - began) / long
+
+    fast = max(pace() for _ in range(5))  # another program can only take from it
+    return lambda: cycles() / fast
 
 
 class _End(BaseException):
@@ -110,12 +135,50 @@ def cant(why):
 WORLD = None
 
 
+def plans(job, chance):
+    """[(when, what, about what)]: the person sets the sensor up, and then this case's own trouble."""
+    buttons, case = job["buttons"], job["case"]
+    hold = lambda at, long, pin: [(at, "press", pin), (at + long, "release", pin)]  # noqa: E731
+    for n, pin in enumerate(buttons):  # once in the air, once in water
+        yield from hold(10 + 2 * n, 0.4, pin)
+        yield from hold(45 + 2 * n, 0.4, pin)
+    yield 30, "feels", "water"
+    yield 60 + 2 * len(buttons), "feels", "soil"
+    for n in range(job["days"] * 4):
+        yield n * DAY / 4 + 3600, "level", None
+    if case != "empty":
+        for n in range(job["days"]):  # somebody fills the glass every day
+            yield (n + 0.5) * DAY, "fill", None
+    if case == "wire":
+        yield 2 * DAY, "wire", None
+    elif case == "fallen":
+        yield 2 * DAY, "feels", "air"
+    elif case == "power":
+        yield DAY, "cut_running", 0.3
+        yield 1.5 * DAY, "cut_running", 0.3
+        yield 5 * DAY, "cut_saving", 0.5
+        for day in (2, 4, 6):
+            yield (day + chance.uniform(0.3, 0.7)) * DAY, "cut", None
+        for n in range(40):  # an evening on which it flickers
+            yield 3 * DAY + n * 1500, "cut", None
+    elif case == "refilled":  # half a day after the glass is full again, whoever stopped is started anew, and then asked
+        yield DAY, "cut", None
+        for n, pin in enumerate(buttons):
+            yield from hold(1.5 * DAY + 5 * n, 0.4, pin)
+    elif case == "buttons":
+        for n, pin in enumerate(buttons):
+            yield from hold(DAY + n * DAY / 4, 5 * 3600, pin)
+            for k in range(600):
+                yield from hold(3 * DAY + n * DAY / 4 + 5 * k, 0.4, pin)
+
+
 class World:
     def __init__(self, job):
         self.job, self.t, self.booted, self.dead = job, 0.0, 0.0, None
         self.end = job["days"] * DAY
         self.nvm = bytearray(b"\xff" * PAGE * job["pages"])
         self.invalid, self.hung = "", False
+        self.thought = _fine()
         self.motors = {name: {"on": False, "since": 0.0, "runs": [], "ml": ml, "by": set(), "used": (0.0, 0)} for name, ml in job["motors"].items()}
         self.taken = set()  # pins somebody holds
         self.soil, self.glass, self.at = 0.30, LEFT if job["case"] in ("empty", "refilled") else 300.0, 0.0
@@ -123,7 +186,7 @@ class World:
         self.wire = True
         self.pressed = set()
         self.cut_when_running = self.cut_when_saving = None
-        self.restarts, self.errors, self.level, self.ops = 0, [], [], 0
+        self.restarts, self.errors, self.level, self.ops, self.boots = 0, [], [], 0, [0.0]
         self.dog = None  # when the watchdog bites
         self.dog_mode, self.dog_timeout = None, 0.0
         chance = random.Random("dry" if job["case"].startswith("net_") else job["case"])
@@ -136,40 +199,13 @@ class World:
         self._next()
 
     def _plans(self, chance):
-        """[(when, what)]: the person sets the sensor up, and then this case's own trouble."""
-        buttons, case = self.job["buttons"], self.job["case"]
-        hold = lambda at, long, pin: [(at, lambda: self.pressed.add(pin)), (at + long, lambda: self.pressed.discard(pin))]  # noqa: E731
-        for n, pin in enumerate(buttons):  # once in the air, once in water
-            yield from hold(10 + 2 * n, 0.4, pin)
-            yield from hold(45 + 2 * n, 0.4, pin)
-        yield 30, lambda: setattr(self, "feels", "water")
-        yield 60 + 2 * len(buttons), lambda: setattr(self, "feels", "soil")
-        for n in range(self.job["days"] * 4):
-            yield n * DAY / 4 + 3600, self._write_down
-        if case != "empty":
-            for n in range(self.job["days"]):  # somebody fills the glass every day
-                yield (n + 0.5) * DAY, self._fill
-        if case == "wire":
-            yield 2 * DAY, lambda: setattr(self, "wire", False)
-        elif case == "fallen":
-            yield 2 * DAY, lambda: setattr(self, "feels", "air")
-        elif case == "power":
-            yield DAY, lambda: setattr(self, "cut_when_running", 0.3)
-            yield 1.5 * DAY, lambda: setattr(self, "cut_when_running", 0.3)
-            yield 5 * DAY, lambda: setattr(self, "cut_when_saving", 0.5)
-            for day in (2, 4, 6):
-                yield (day + chance.uniform(0.3, 0.7)) * DAY, self._cut
-            for n in range(40):  # an evening on which it flickers
-                yield 3 * DAY + n * 1500, self._cut
-        elif case == "refilled":  # half a day after the glass is full again, whoever stopped is started anew, and then asked
-            yield DAY, self._cut
-            for n, pin in enumerate(buttons):
-                yield from hold(1.5 * DAY + 5 * n, 0.4, pin)
-        elif case == "buttons":
-            for n, pin in enumerate(buttons):
-                yield from hold(DAY + n * DAY / 4, 5 * 3600, pin)
-                for k in range(600):
-                    yield from hold(3 * DAY + n * DAY / 4 + 5 * k, 0.4, pin)
+        """[(when, what)]: `plans`, as something to do."""
+        does = {
+            "press": self.pressed.add, "release": self.pressed.discard, "feels": lambda it: setattr(self, "feels", it), "level": lambda _: self._write_down(), "fill": lambda _: self._fill(),
+            "wire": lambda _: setattr(self, "wire", False), "cut": lambda _: self._cut(), "cut_running": lambda it: setattr(self, "cut_when_running", it), "cut_saving": lambda it: setattr(self, "cut_when_saving", it),
+        }
+        for at, what, about in plans(self.job, chance):
+            yield at, functools.partial(does[what], about)
 
     def _cut(self):
         raise PowerCut
@@ -245,7 +281,7 @@ class World:
         self.soil = min(1.0, max(0.0, self.soil - long / DAY * DRIES + came / POT))
 
     def drive(self, pin, on):
-        """A pin that switches motors goes on or off."""
+        """A pin that switches motors goes on or off, or so far on."""
         self.alive()
         for name in pin.does.get("switches", ()):
             motor = self.motors[name]
@@ -263,10 +299,10 @@ class World:
             if self.cut_when_running is not None:
                 soon, self.cut_when_running = self.cut_when_running, None
                 self.cut_in(soon)
-            motor["used"] = time.thread_time(), self.ops
+            motor["used"] = self.thought(), self.ops
         else:
             motor["runs"].append((motor["since"], self.t - motor["since"]))
-            thought, did = time.thread_time() - motor["used"][0], self.ops - motor["used"][1]
+            thought, did = self.thought() - motor["used"][0], self.ops - motor["used"][1]
             if thought > THINKS[0] + did * THINKS[1] and not self.hung:
                 self.invalid = self.invalid or "calculates while a motor runs, and nurb can't say how long that takes on the board"
             if len(motor["runs"]) > MOST_RUNS:
@@ -289,6 +325,139 @@ class World:
             self.fresh = self.t + 0.05  # soil doesn't get wetter faster than a sensor can tell
         self.n = n = (self.n + 1) & 4095
         return sensor["dry"] + (sensor["wet"] - sensor["dry"]) * (self.wet + self.noise[n])
+
+
+class Room(World):
+    """Ten minutes on a pretend floor, in meters. The thing has a wheel at each side, by what its motors are called, and a sensor
+    in front. It starts in the middle and looks along x. A motor's first end on turns it forward, and with less than the share
+    `starts` of the power it stands still and hums."""
+
+    FAST, WIDE, ROUND = 0.35, 0.12, 0.08  # `known("wheel")` on `known("gear_motor")` at full power in meters a second, how far the two are apart, and how far its body reaches
+    STEP, SEES, TABLE = 0.02, 4.0, 0.45  # seconds, how far the sensor reaches, and how far it is to the edge of a table
+    SAGS = 0.15  # seconds until weak batteries let the board go
+    CLAPS = tuple(at + k for at in (60.0, 180.0, 420.0) for k in (0, 0.5))
+
+    def __init__(self, job):
+        self.x = self.y = self.way = 0.0
+        self.power = {name: {} for name in job["motors"]}  # {motor: {pin: how far it is on, with a sign for the way it turns}}
+        self.wall = {"wall": (0.15 + self.ROUND, 2.0), "behind": (2.0, 0.02 + self.ROUND)}.get(job["case"], (2.0, 2.0))  # in front, behind
+        self.hand, self.clicked, self.frozen, self.quiet = None, False, None, None
+        self.moved = self.backed = self.pushed = 0.0
+        self.hums, self.hummed = dict.fromkeys(self.power, 0.0), 0.0  # seconds of too little power: now, and the longest
+        self.fell, self.top, self.slow, self.met, self.into = None, 0.0, None, None, 0.0  # slow: the most power before the second press
+        super().__init__(job)
+
+    def _plans(self, chance):
+        for at in self.job["presses"]:
+            for n, pin in enumerate(self.job["buttons"]):
+                yield at + n, lambda pin=pin: self.pressed.add(pin)
+                yield at + n + 0.3, lambda pin=pin: self.pressed.discard(pin)
+            yield at, lambda: setattr(self, "clicked", True)
+        for at in (30, 150, 300, 450):
+            yield at, self._comes
+            yield at + 45, lambda: setattr(self, "hand", None)
+
+    def _comes(self):
+        """A hand in front of it, 40 cm away or in the middle of what room there is."""
+        self.settle()
+        far = min(0.4, self._sees() / 2) + self.ROUND
+        self.hand = self.x + far * math.cos(self.way), self.y + far * math.sin(self.way)
+
+    def _speed(self, name):
+        if self.job["case"] == "hangs":
+            return 0.0
+        power = sum(self.power[name].values())
+        return 0.0 if self._weak(power) else power * self.FAST
+
+    def _weak(self, power):
+        return 1e-6 < abs(power) < self.job["starts"] - 0.01
+
+    def settle(self):
+        """Where it is by now."""
+        long, self.at = self.t - self.at, self.t
+        for name, power in self.power.items():
+            self.hums[name] = self.hums[name] + long if self._weak(sum(power.values())) else 0.0
+        self.hummed = max(self.hummed, *self.hums.values())
+        sides = {side: [self._speed(name) for name in self.power if side in name.split("_")] for side in ("left", "right")}
+        if not any(sides.values()):
+            sides = dict.fromkeys(sides, [self._speed(name) for name in self.power])
+        left, right = (sum(some) / len(some) if some else 0.0 for some in sides.values())
+        while long > 0 and (left or right) and self.fell is None:
+            step = min(long, self.STEP)
+            long -= step
+            ahead = (left + right) / 2 * step
+            self.way += (right - left) / self.WIDE * step
+            x, y = self.x + ahead * math.cos(self.way), self.y + ahead * math.sin(self.way)
+            free = max(self.ROUND - self.wall[1], min(self.wall[0] - self.ROUND, x)), max(self.ROUND - 1.5, min(1.5 - self.ROUND, y))
+            meets = self.hand is not None and math.dist(free, self.hand) < self.ROUND + 0.02 and math.dist(free, self.hand) < math.dist((self.x, self.y), self.hand)
+            if meets:
+                free = self.x, self.y
+            if ahead and math.dist(free, (x, y)) > 1e-9:
+                self.pushed += step
+                if ahead > 0 and not meets:
+                    self.into += step
+            went = math.dist(free, (self.x, self.y))
+            self.moved += went
+            if ahead < 0:
+                self.backed += went
+            self.x, self.y = free
+            if self.hand is not None:
+                near = max(0.0, math.dist(free, self.hand) - self.ROUND)
+                self.met = near if self.met is None else min(self.met, near)
+            if self.job["case"] == "edge" and math.hypot(self.x, self.y) > self.TABLE:
+                self.fell = self.t - long
+
+    def _sees(self):
+        """Meters to what is in front: the nearest of a wall and a hand."""
+        out = self.SEES
+        for turn in (-0.35, 0, 0.35):
+            dx, dy = math.cos(self.way + turn), math.sin(self.way + turn)
+            for d, low, high, at in ((dx, -self.wall[1], self.wall[0], self.x), (dy, -1.5, 1.5, self.y)):
+                if abs(d) > 1e-6:
+                    out = min(out, ((high if d > 0 else low) - at) / d)
+        if self.hand is not None and self.job["case"] != "edge":
+            off = math.atan2(self.hand[1] - self.y, self.hand[0] - self.x) - self.way
+            if abs(math.remainder(off, math.tau)) < 0.7:
+                out = min(out, math.dist((self.x, self.y), self.hand))
+        return max(0.0, out - self.ROUND)
+
+    def millimeters(self):
+        """What the sensor says, or None when it says nothing."""
+        self.settle()
+        late = self.quiet is not None and self.t >= self.quiet
+        if late and self.job["case"] == "quiet":
+            return None
+        return self.frozen if late and self.job["case"] == "lies" else int(1000 * self._sees())
+
+    def drive(self, pin, on):
+        self.alive()
+        self.settle()
+        for name, sign in pin.does.get("turns", ()):
+            self.power[name][pin.name] = sign * float(on)
+            now = sum(self.power[name].values())
+            self.top = max(self.top, abs(now))
+            if self.t < self.job["presses"][-1]:
+                self.slow = self.top
+            starts = abs(now) > 1e-6 and not self.motors[name]["on"]
+            self._turn(self.motors[name], abs(now) > 1e-6)
+            if starts and self.job["case"] == "weak":
+                self.cut_in(self.SAGS)
+            if starts and self.quiet is None and self.t >= 30 and self.job["case"] in ("quiet", "lies"):
+                self.quiet = round(self.t + 0.5, 2)  # while it drives
+                self.frozen = max(300, int(1000 * self._sees()))
+        self.pass_time(OPERATION)
+
+    def still(self):
+        self.settle()
+        for name in self.power:
+            self.power[name].clear()
+        super().still()
+
+    def told(self):
+        self.settle()
+        near = None if self.met is None else round(self.met * 100, 1)
+        return {"boots": [round(at, 2) for at in self.boots[:200]], "quiet": self.quiet, "fell": self.fell, "slow": None if self.slow is None else round(self.slow, 3), "top": round(self.top, 3), "met": near,
+                "moved": round(self.moved, 2), "backed": round(self.backed, 2), "pushed": round(self.pushed, 2), "into": round(self.into, 2), "hummed": round(self.hummed, 2)}
 
 
 # ---------------------------------------------------------------- the board
@@ -390,6 +559,9 @@ class Screen(Quiet):
     width = height = 240
     brightness = 1.0
 
+    def __init__(self, *_, width=240, height=240, **__):
+        self.width, self.height = width, height
+
 
 def board_modules(w):
     """{name: module} as a freshly started board has them."""
@@ -475,7 +647,7 @@ def board_modules(w):
             if not isinstance(duty, int) or not 0 <= duty <= 65535:
                 raise ValueError("PWM duty_cycle must be between 0 and 65535 inclusive (16 bit resolution)")
             self._duty = duty
-            w.drive(self._pin, duty > 0)
+            w.drive(self._pin, duty / 65535)
 
     class AnalogIn(Held):
         reference_voltage = 3.3
@@ -556,13 +728,15 @@ def board_modules(w):
                 cant("talks to a sensor on the board itself")
             if address not in self._chips or not w.wire and self._chips[address].keys() & {"water", "air"}:
                 raise OSError(errno.ENODEV, "No such device")
-            if not self._chips[address].keys() & {"water", "air", "beeper", "press"}:
+            if not self._chips[address].keys() & {"water", "air", "beeper", "press", "distance", "shows"}:
                 cant(f"talks to {self._chips[address]['name']}, which nurb can't pretend to be yet")
             return self._chips[address]
 
         def writeto(self, address, buffer, *, start=0, end=sys.maxsize):
             chip = self._chip(address)
             self._asked = said = bytes(buffer[start:end])
+            if "press" in chip and len(said) == 2 and said[0] == 3 and w.job.get("room"):
+                w.clicked = False
             if "beeper" in chip:
                 self._held.update(zip(range(said[0], 256), said[1:]))
                 if said == b"\x08\x01" and len(w.sounds) < 5000:
@@ -582,7 +756,13 @@ def board_modules(w):
                     for _ in range(8):
                         crc = (crc << 1 ^ 0x31 if crc & 0x80 else crc << 1) & 0xFF
                 said += bytes([crc])
-            elif chip.keys() & {"beeper", "press"}:
+            elif "distance" in chip:
+                if (far := w.millimeters()) is None:
+                    raise OSError(errno.ENODEV, "No such device")
+                said = struct.pack(">H", min(far, 65535))
+            elif "press" in chip and w.job.get("room") and asked == b"\x03":
+                said = bytes([2 * w.clicked + 4 * bool(w.pressed)])
+            elif chip.keys() & {"beeper", "press", "shows"}:
                 said = b"\0" * room
             elif asked == b"\x0f\x10":  # the soil sensor's own words, from its maker's driver
                 said = struct.pack(">H", int(min(max(w.water(chip["water"]), 0), 65535)))
@@ -699,6 +879,23 @@ def board_modules(w):
         def deinit(self):
             self.mode = None
 
+    class Ears(Held):
+        """A microphone in a quiet room, where somebody claps twice now and then."""
+
+        def __init__(self, clock, data, *, sample_rate=16000, bit_depth=8, mono=True, oversample=64, startup_delay=0.11):
+            self._hold(clock, data)
+            self.rate = self.sample_rate = sample_rate
+
+        def record(self, into, many):
+            self._there()
+            w.alive()
+            for n in range(many):
+                now = w.t + n / self.rate
+                loud = 9000 if any(at <= now < at + 0.08 for at in w.CLAPS) else 30
+                into[n] = int(32768 + loud * chance.uniform(-1, 1))
+            w.pass_time(many / self.rate)
+            return many
+
     clock = {"set": 0.0}  # what its own clock is ahead of the seconds since the week began
 
     class Radio:
@@ -786,6 +983,8 @@ def board_modules(w):
         first = said.split(b"\r\n")[0].decode().split(" ")
         if host == RELAY:
             text = {"every": 3600, "phones": 1}
+        elif host == "geocoding-api.open-meteo.com":
+            text = {"results": [{"name": "Springfield", "latitude": 52.5, "longitude": 13.4, "country": "Germany", "country_code": "DE", "timezone": "Europe/Berlin"}]}
         elif host == "api.open-meteo.com":
             asked = dict(one.split("=", 1) for one in first[1].partition("?")[2].split("&") if "=" in one)
             day = int(w.t // DAY)
@@ -838,16 +1037,17 @@ def board_modules(w):
         def __getattr__(self, name):
             if name.startswith("__"):
                 raise AttributeError(name)
-            return Quiet
+            return Screen if name == "BusDisplay" else Quiet
 
     enum = lambda *names: types.SimpleNamespace(**{name: name for name in names})  # noqa: E731
     chance = random.Random(7)
     return {
         "time": module("time", sleep=sleep, monotonic=monotonic, monotonic_ns=lambda: int(exact() * 1e9), time=lambda: int(exact() + clock["set"]) + 946684800,
-                       **({"struct_time": lambda parts: Moment(*parts), "localtime": lambda secs=None: Clock().datetime if secs is None else moment(secs)} if online else {})),
+                       **({"struct_time": lambda parts: Moment(*parts), "mktime": lambda parts: calendar.timegm((*tuple(parts)[:6], 0, 0, 0)), "localtime": lambda secs=None: Clock().datetime if secs is None else moment(secs)} if online else {})),
         # Only a thing that goes online has these: a week without its cases for the network would say nothing about them.
         **({"rtc": module("rtc", RTC=Clock), "wifi": module("wifi", radio=Radio()), "socketpool": module("socketpool", SocketPool=Pool),
             "ssl": module("ssl", create_default_context=lambda: types.SimpleNamespace(wrap_socket=lambda plain, server_hostname=None: Socket(plain.wait, server_hostname)))} if online else {}),
+        **({"audiobusio": module("audiobusio", PDMIn=Ears)} if job.get("room") else {}),
         "board": Board("board"),
         "digitalio": module("digitalio", DigitalInOut=DigitalInOut, Direction=enum("INPUT", "OUTPUT"), Pull=enum("UP", "DOWN"), DriveMode=enum("PUSH_PULL", "OPEN_DRAIN")),
         "analogio": module("analogio", AnalogIn=AnalogIn),
@@ -857,7 +1057,7 @@ def board_modules(w):
             "microcontroller", nvm=Memory(), watchdog=Dog(), reset=restart, delay_us=lambda us: sleep(us / 1e6),
             cpu=types.SimpleNamespace(temperature=24.0, frequency=64_000_000, uid=b"nurbnurb", voltage=3.3, reset_reason=None)),
         "watchdog": module("watchdog", WatchDogMode=enum("RAISE", "RESET"), WatchDogTimeout=WatchDogTimeout),
-        "supervisor": module("supervisor", ticks_ms=lambda: int(exact() * 1000 + 2**29 - 65536) % 2**29, reload=restart, runtime=types.SimpleNamespace(autoreload=True, usb_connected=False, serial_connected=False)),
+        "supervisor": module("supervisor", ticks_ms=lambda: int(exact() * 1000 + 2**29 - 65536) % 2**29, reload=restart, runtime=types.SimpleNamespace(autoreload=True, usb_connected=job["case"] == "cable", serial_connected=job["case"] == "cable")),
         "gc": module("gc", collect=lambda: None, mem_free=lambda: 100_000, mem_alloc=lambda: 50_000, enable=lambda: None, disable=lambda: None),
         "terminalio": module("terminalio", FONT=Font()),
         "random": module("random", **{name: getattr(chance, name) for name in ("random", "randint", "uniform", "choice", "randrange", "getrandbits", "seed")}),
@@ -987,6 +1187,7 @@ def live(w):
                 w.dead = None
                 w._next()
         w.booted = w.t
+        w.boots.append(w.t)
 
 
 def answer(w, how, why=""):
@@ -996,7 +1197,7 @@ def answer(w, how, why=""):
             w.hung = True  # what it thought is of no matter here
             w._turn(motor, False)
     said = {
-        "case": w.job["case"], "ended": "cant" if w.invalid else how, "why": (w.invalid or why)[:300], "days": min(w.t, w.end) / DAY, "restarts": w.restarts,
+        **({"room": w.told()} if w.job.get("room") else {}), "case": w.job["case"], "ended": "cant" if w.invalid else how, "why": (w.invalid or why)[:300], "days": min(w.t, w.end) / DAY, "restarts": w.restarts,
         "motors": {name: [[round(at, 4), round(long, 4)] for at, long in motor["runs"][:MOST_RUNS]] for name, motor in w.motors.items()},
         "stops": [[round(at), kind, text[:300]] for at, kind, text in w.errors[:20]], "soil": w.level[:200], "sounds": [[round(at, 1), round(long, 2)] for at, long in w.sounds],
     }
@@ -1045,7 +1246,7 @@ def main():
         said += piece
     job = json.loads(said)
     global WORLD
-    WORLD = w = World(job)
+    WORLD = w = (Room if job.get("room") else World)(job)
     # Everything that is needed later is loaded here, because behind the walls no file can be opened.
     json.dumps([0.5, "\u00e9"]), re.compile("a"), "a".encode("idna"), traceback.format_exc()
     go = threading.Event()

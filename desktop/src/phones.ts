@@ -23,6 +23,8 @@ export type PhonesState = {
   code: { code: string; rows: string[]; expiresAt: number; ready: boolean } | null;
   /** The phone that just used the code. */
   joined: string | null;
+  /** What somebody made that sends messages, and the phones whose person said yes or no to it. */
+  things?: { id: string; project: string; board: string; name: string; ready: boolean; yes: string[]; no: string[] }[];
 };
 
 /** Null until the shell has read its list of phones, so the page shows nothing about them. */

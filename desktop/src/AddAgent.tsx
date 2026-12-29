@@ -1,7 +1,7 @@
 import { desktopPlatform } from "./platform";
 import { useEffect, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Button, IconButton, PanelStrip } from "@nurb/ui";
+import { Button, IconButton, PanelStrip, useModal } from "@nurb/ui";
 import { AGENT_LABEL } from "./Chat";
 
 type MissingAgent = {
@@ -40,6 +40,7 @@ function AgentRow({
 
 /// The agents missing from this computer, each with its vendor's install line.
 export default function AddAgent({ missing, onClose }: Props) {
+  const over = useModal<HTMLDivElement>();
   const [shown, setShown] = useState<string | null>(null);
 
   useEffect(() => {
@@ -52,7 +53,8 @@ export default function AddAgent({ missing, onClose }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/30 p-6"
+      ref={over}
+      className="modal-over fixed inset-0 z-50 flex items-center justify-center bg-scrim/30 p-6"
       onClick={(event) => event.target === event.currentTarget && onClose()}
     >
       <div

@@ -203,6 +203,7 @@ final class ThingBook {
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue(room, forHTTPHeaderField: "X-Nurb-Room")
         request.httpBody = body.flatMap { try? JSONEncoder().encode($0) }
-        return ((try? await session.data(for: request))?.1 as? HTTPURLResponse)?.statusCode
+        guard let answer = (try? await session.data(for: request))?.1 as? HTTPURLResponse, answer.isFromRelay else { return nil }
+        return answer.statusCode
     }
 }
