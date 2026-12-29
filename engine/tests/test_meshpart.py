@@ -121,7 +121,7 @@ def test_a_mesh_part_is_judged_on_its_hardware_like_a_solid_one(tmp_path):
     # An insert 1.5mm from the edge: too little plastic around it, mesh or not.
     path.write_text(
         "from nurb import *\n\n\n@part\ndef grip(mesh=True):\n"
-        "    body = Box(40, 40, 10) - fasten(Pos(18.5, 0, 5), 'M3')\n"
+        "    body = Box(40, 40, 10) - fasten(Pos(18.5, 0, 5) * Rot(180, 0, 0), 'M3')\n"
         "    return Mesh(body) if mesh else body\n"
     )
     for mesh in (False, True):

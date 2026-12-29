@@ -153,7 +153,7 @@ def _in_reach(leaves, own=()):
         # A nut comes off the end of its bolt, whatever else is around it.
         bolt = next((out[p] for p in held[place] if p in out and out[p]["fastens"]), None)
         way, mouth = _way_in(leaf, [m for p in held[place] for m in leaves[p]["meshes"]], bolt and bolt["way"], fastens)
-        if fastens and bolt is None and len(on) > 1:
+        if fastens and bolt is None and len(on) > 1 and not TAPE.search(leaf["label"]):  # tape has no head, and both sides hold it
             # A seat that lies over a screw's head touches it and isn't held by it: the screw is in before the seat covers it.
             over = lambda p: min(float((m.vertices @ -way).min()) for _, m in leaves[p]["meshes"]) > mouth @ -way - 0.3  # noqa: E731, B023
             on = [p for p in on if not over(p)] or on
