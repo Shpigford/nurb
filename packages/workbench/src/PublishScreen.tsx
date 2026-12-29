@@ -6,6 +6,7 @@ import {
   addPublishPhoto, ApiError, fetchPagePlan, fetchPublishable, fetchPublishWords, keepPublishWords, lookInto, packPublication, publicPicture, publishPhoto,
   publishPicture, type Exposed, type PagePlan, type Publishable, type PublishFile, type PublishWords,
 } from "./api"
+import type { Doing } from "./progress"
 import PublishedPage from "./PublishedPage"
 import { askPlainer, changes, exposedSaid, fileRows, openSaid, publicSince, stillOpen, takeOut, type Failure, type Open, type Publication } from "./publishing"
 
@@ -13,6 +14,21 @@ const said = (failure: unknown) => (failure instanceof Error ? failure.message :
 const MOST_PHOTOS = 8
 const input = "w-full rounded-[4px] border border-panel-edge bg-ground px-3 text-[14px] leading-5 text-ink placeholder:text-muted focus:border-accent focus:shadow-[0_0_0_1px_var(--color-accent)] focus:outline-none"
 const link = "chrome shrink-0 rounded-[2px] text-[13px] leading-5 font-medium text-ink underline underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+
+/** The computer has no connection at all. A press still tries, because only the site's answer is sure. */
+function useOffline() {
+  const [offline, setOffline] = useState(!navigator.onLine)
+  useEffect(() => {
+    const look = () => setOffline(!navigator.onLine)
+    window.addEventListener("online", look)
+    window.addEventListener("offline", look)
+    return () => {
+      window.removeEventListener("online", look)
+      window.removeEventListener("offline", look)
+    }
+  }, [])
+  return offline
+}
 
 /**
  * Publishing a design, or a new version of it: what the person says about it, the page as others would see it, and
@@ -31,8 +47,8 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
   /** Their photo or letter, as it stands beside that name. */
   face?: ReactNode
   publication: Publication | null
-  /** What the engine is busy with, in a line. */
-  doing: string | null
+  /** What the engine is busy with. */
+  doing: Doing | null
   /** The last question about exactly this list. Rejects with a Failure. */
   onAsk: (mark: string) => Promise<void>
   /** Hands the agent something to change in the design. */
@@ -125,6 +141,12 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
     waits.current = { words: now, timer: window.setTimeout(() => void flush(), 350) }
   }
 
+  // Done is all of it: the files, and the page with its pictures.
+  const done = !!ready && !!plan
+  const making = !done && !stuck
+  // The engine doesn’t say everything it does, and some of it takes a while.
+  const now = doing ?? { what: ready ? "Drawing the page" : "Making the files", count: null }
+  const offline = useOffline()
   const open = useMemo(() => (words ? stillOpen(words, found, ready, update) : []), [words, found, ready, update])
   const left = new Set(words?.left)
   const leaveIn = (text: string) => change({ left: [...left, text] })
@@ -137,7 +159,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
     ;(at?.querySelector<HTMLElement>("input, textarea, button") ?? at)?.focus({ preventScroll: true })
   }
   const press = async () => {
-    if (!words || !ready || asking) return
+    if (!words || !done || asking) return
     if (open.length) return go(open[0])
     setAsking(true)
     setTrouble(null)
@@ -187,26 +209,14 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
           <h2 className="min-w-0 truncate text-[14px] leading-5 font-semibold text-ink">{update ? "Preview. Everybody still sees the old one." : "Preview. Nobody else sees this yet."}</h2>
           <SegmentedControl fit label="Preview as on" value={wide ? "computer" : "phone"} onValueChange={(value) => setWide(value === "computer")} options={[{ value: "phone", label: "Phone" }, { value: "computer", label: "Computer" }]} />
         </div>
-        {ready && plan ? null : (
-          <p role="status" className="flex h-7 shrink-0 items-center gap-2 text-[13px] leading-5 text-on-stage-muted">
-            {stuck ? null : <><Icon name="loader" className="motion-safe:animate-spin" />{ready ? doing ?? "Drawing the page" : doing ? `Getting it ready. ${doing}` : "Getting it ready"}. You can type meanwhile.</>}
-          </p>
-        )}
         <Preview wide={wide}>
-          <PublishedPage partId={partId} wide={wide} words={words ?? {}} by={by} face={face} ready={ready} plan={plan} unit={unit} picture={drawing ? <img src={drawing} alt="" className="max-h-[260px] max-w-full object-contain" /> : null} />
+          <PublishedPage partId={partId} wide={wide} words={words ?? {}} by={by} face={face} ready={ready} plan={plan} doing={making ? now : null} unit={unit} picture={drawing ? <img src={drawing} alt="" className="max-h-[260px] max-w-full object-contain" /> : null} />
         </Preview>
       </section>
 
       <section aria-label="What goes along" className="panel flex w-[256px] shrink-0 flex-col overflow-hidden xl:w-[288px]">
         <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
-          {stuck ? (
-            <div role="alert" className="flex flex-col items-start gap-2.5 text-[13px] leading-5 text-ink">
-              <p className="font-semibold">This can’t be published yet</p>
-              <p className="text-ink-soft">{stuck}</p>
-              {help && onAgent ? <Button variant="ink" onClick={() => onAgent(help)}>Ask nurb to make it smaller</Button> : null}
-              <Button onClick={() => setAgain(again + 1)}>Try again</Button>
-            </div>
-          ) : (
+          {stuck ? null : (
             <div className="flex flex-col gap-3">
               <h3 className="text-[14px] leading-5 font-semibold text-ink">Everybody can take these</h3>
               <Row title={update ? "The new design" : "The design"} note={ready?.fixed ? `Only its shape. ${ready.fixed}` : "So they can change a copy of their own"} onLook={ready ? () => setLooking({ kind: "design", title: "The design" }) : undefined} />
@@ -249,14 +259,28 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
           </div>
         </div>
         <footer className="flex shrink-0 flex-col gap-2.5 border-t border-line p-4">
-          <Button variant="accent" className="h-11! text-[14px]!" disabled={!ready || !words || asking} onClick={() => void press()}>{asking ? "Getting it ready…" : update ? "Update…" : "Publish…"}</Button>
-          <p role="status" className={clsx("text-[13px] leading-5 text-pretty", trouble ? "text-fail" : open.length ? "text-ink" : "text-muted")}>
+          {/* Whatever keeps them from publishing is said here, where they look for it. */}
+          <Button variant="accent" className={clsx("h-11! text-[14px]! tabular-nums", (making || asking) && "text-ink!")} disabled={!done || !words || asking} onClick={() => void press()}>
+            {asking || making ? <Icon name="loader" className="motion-safe:animate-spin" /> : null}
+            {asking ? "One moment…" : making ? `Getting it ready${now.count ? `, ${now.count}` : ""}` : update ? "Update…" : "Publish…"}
+          </Button>
+          {stuck ? (
+            <div role="alert" className="flex flex-col items-start gap-2.5 text-[13px] leading-5 text-pretty text-ink">
+              <p>{stuck}</p>
+              <div className="flex flex-wrap gap-2">
+                {help && onAgent ? <Button variant="ink" onClick={() => onAgent(help)}>Ask nurb to make it smaller</Button> : null}
+                <Button onClick={() => setAgain(again + 1)}>Try again</Button>
+              </div>
+            </div>
+          ) : <p role="status" className={clsx("text-[13px] leading-5 text-pretty", trouble ? "text-fail" : open.length || making || offline ? "text-ink" : "text-muted")}>
             {trouble ?? (asking
               ? "Nothing is public yet. nurb asks once more."
+              : making ? `${now.what}. ${open.length ? `Meanwhile, ${openSaid(open).replace(/^./, (first) => first.toLowerCase())}` : `You can ${update ? "update" : "publish"} it as soon as it’s done.`}`
               : open.length ? openSaid(open)
+              : offline ? `You’re offline. You can ${update ? "update" : "publish"} it once you’re back.`
               : update ? (since ? `Until then, everybody keeps seeing the one from ${since}.` : "Until then, everybody keeps seeing the old one.")
               : `nurb asks once more.${by ? "" : " You also create your profile then."}`)}
-          </p>
+          </p>}
         </footer>
       </section>
       {looking && ready ? <Looking partId={partId} ready={ready} look={looking} onClose={() => setLooking(null)} /> : null}

@@ -107,7 +107,7 @@ import { ShareMenu } from "./Share"
 import { useLive } from "./live"
 import { comesOver, useComingOver } from "./place"
 import type { Mark } from "./mine"
-import { progressLine, useProgress } from "./progress"
+import { doingOf, progressLine, useProgress, type Doing } from "./progress"
 import { ShowPointer, foundThere, useFollowing, useShownFrame } from "./following"
 import { activity } from "./activity"
 import { loadCamera, saveCamera } from "./camera"
@@ -207,8 +207,8 @@ export interface PublishDesign {
   buildId?: string
   picture: string | null
   unit: "in" | "mm"
-  /** What the engine is busy with, in a line. */
-  doing: string | null
+  /** What the engine is busy with. */
+  doing: Doing | null
   sendLink?: () => void
   /** It has a public link already. */
   shared: boolean
@@ -1901,7 +1901,7 @@ export default function PartView({
         picture: part.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
         // The site says a print in mm, whoever made it.
         unit: part.unit === "in" && part.build?.stats?.making?.rows.some((row) => row.how !== "bought") ? "in" : "mm",
-        doing: progress ? progressLine(progress, nameOf) : null,
+        doing: progress ? doingOf(progress, nameOf) : null,
         sendLink: () => setLinking(true),
         shared: !!part.share,
         onAgent: ask ? (text) => { publish.leave(); ask(text) } : undefined,
