@@ -1,6 +1,6 @@
 functions:
 rules:
-covers: flat pieces for somebody with a Shaper Origin, the handheld router that finds its place on the wood: joints, inlays, pockets in large panels, repeated parts
+covers: flat pieces for a handheld Shaper Origin
 
 ## Pieces for a Shaper Origin
 
