@@ -23,6 +23,30 @@ def _known(key):
     return have
 
 
+FILLER = re.compile(r"\b(my|an?|the|old|new|own|3d|printer|drucker|with|ams|lite|combo|lab)\b")
+
+
+def printer_called(said):
+    """The profile of the printer that somebody means with "Ender 3", "my Bambu A1" or "Bambu Lab X1 Carbon", or None when
+    nurb has no such model or more than one could be meant."""
+    plain = lambda text: re.sub(r"[^a-z0-9]", "", FILLER.sub(" ", re.sub(r"[_-]", " ", str(text).lower())))  # noqa: E731
+    wanted, found = plain(said), set()
+    for key, model in checks.profiles().items():
+        label, brand = model.get("label", key), model.get("brand", "")
+        first, *more = label.split(" / ")  # "Creality Ender-3 S1 / S1 Pro" is two
+        names = [key, label, first, *(f"{first.rsplit(' ', len(one.split()) - 1 or 1)[0]} {one}" for one in more), *([model["slicer"]] if model.get("slicer") else [])]
+        maker = plain(brand)
+        if wanted and any(wanted in (name, name.removeprefix(maker)) for name in map(plain, names)):
+            found.add(key)
+    return found.pop() if len(found) == 1 else None
+
+
+def take_over(profile):
+    """The printer somebody named is theirs from now on, unless it is on their list already."""
+    if profile not in workshop_printers():
+        add_workshop_printer(profile)
+
+
 def default_printer():
     return next(iter(workshop_printers()), None)
 

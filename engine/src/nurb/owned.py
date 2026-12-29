@@ -156,12 +156,24 @@ def _find(rows, name):
     return next((at for at, row in enumerate(rows) if row["name"].casefold() == wanted), None)
 
 
+MACHINES = ("Laser cutter", "Cricut", "CNC machine")
+
+
 def add(tools=(), materials=(), remove=(), printer=None, shown_in=None):
     """Add to the list, or say more about what is on it. Everything is checked before
     anything is saved. Whoever names a tool, or sends nothing because a printer is all they
     have, is not asked again."""
-    have = read(editing=True)
-    for kind, rows in (("tools", tools), ("materials", materials)):
+    from . import workshop
+
+    have, others, mine = read(editing=True), [], []
+    for row in tools:
+        name = row["name"] if isinstance(row, dict) else row
+        # A model that is a printer goes to the printers. A machine that also cuts stays a tool when it is called one.
+        if any(name in models_of(kind) for kind in MACHINES) or not workshop.printer_called(name):
+            others.append(row)
+        else:
+            mine.append(workshop.printer_called(name))
+    for kind, rows in (("tools", others), ("materials", materials)):
         for new in [_clean(kind, raw) for raw in rows]:
             at = _find(have[kind], new["name"])
             if at is None:
@@ -175,6 +187,9 @@ def add(tools=(), materials=(), remove=(), printer=None, shown_in=None):
         del have[kind][_find(have[kind], name)]
     # Plywood in the garage says nothing about a saw, and neither does having no printer, so those leave the question open.
     told = bool(tools) or not (materials or remove or printer is False)
+    for profile in filter(None, mine):
+        workshop.take_over(profile)
+    printer = True if mine else printer
     return _write({**have, "asked": have["asked"] or told, "printer": have["printer"] if printer is None else printer, "shown_in": shown_in or have["shown_in"]})
 
 

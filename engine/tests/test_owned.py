@@ -517,3 +517,22 @@ def test_the_library_chat_never_gets_a_card(conn, project):
     assert conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0 and not owned.read()["asked"]
     call(conn, "ask_tools", project_id=project, they_said="")
     assert len(cards(conn, project)) == 1
+
+
+@pytest.mark.parametrize("said, profile", [
+    ("Bambu Lab A1", "bambu_a1"), ("my Ender 3", "creality_ender_3"), ("Ender-3 S1 Pro", "creality_ender_3_s1"), ("Prusa MK4", "prusa_mk4s"), ("P1S with AMS", "bambu_p1s"),
+    ("Table saw", None), ("xTool S1", None), ("Prusa", None),
+])
+def test_a_printer_is_known_by_what_people_call_it(said, profile):
+    assert workshop.printer_called(said) == profile
+
+
+def test_a_printer_named_in_the_chat_is_taken_over_and_never_a_tool(conn, project):
+    """One was kept as a tool called "Bambu Lab A1", another refused as creality_ender_3, and Print said "No printer chosen"."""
+    call(conn, "save_tools", project_id=project, printer=True, tools=[{"name": "Bambu Lab A1"}, {"name": "Drill"}])
+    assert workshop.workshop_printers() == ["bambu_a1"] and [row["name"] for row in owned.read()["tools"]] == ["Drill"]
+    assert owned.has_printer(owned.read())
+    workshop.remove_workshop_printer("bambu_a1")
+    call(conn, "set_printer", project_id=project, profile="Ender 3")
+    assert workshop.workshop_printers() == ["creality_ender_3"]
+
