@@ -9,17 +9,21 @@ holds the session gives them, so nothing here ever sees a session, and no route 
 
 import ast
 import base64
+import concurrent.futures
+import contextlib
 import hashlib
 import io
 import json
 import pathlib
 import re
+import threading
 import uuid
 import zipfile
 from dataclasses import dataclass, field
 
 from . import (
     db,
+    drawers,
     engine_run,
     light_view,
     making,
@@ -27,6 +31,7 @@ from . import (
     plain,
     private_line,
     programs,
+    progress,
     project_files,
     project_pages,
     published,
@@ -158,6 +163,7 @@ class Gathered:
     fixed: str | None  # why it goes along as a shape only
     sources: list  # what it was made from, each owed its credit, see `sources_of`
     glb: bytes = field(repr=False)  # as built, when what goes along is a lighter one
+    page: object = field(default=None, repr=False)  # the plan and its pictures, or why there is none: see `_side_by_side`
     plan: dict | None = field(default=None, repr=False)  # how to make it, as `plan.json` says it, once `add_plan` made it
 
     def asks(self):
@@ -270,7 +276,8 @@ def add_plan(gathered):
     if gathered.plan is not None:
         return gathered.plan
     try:
-        plan, pictures = project_files.as_page(gathered.key)
+        plan, pictures = gathered.page.result()
+        gathered.page = None
         plan.pop("buy", None)  # it stands in the list
         if gathered.fixed:
             plan.pop("wiring", None)
@@ -299,10 +306,10 @@ def _gathered(design, whole, fixed, glb, sources):
     notes = published.notes(whole)
     whole = published.without_notes(whole)
     data, meshes = _beside(whole)
-    made, lost = project_files.make(design)
+    picture, page, (made, lost) = _side_by_side(design, glb)
     pieces, buy, tools = _lists(design, made)
     names = {one["name"] for one in pieces}
-    entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, light_view.lighter(glb, VIEW)), ({"path": "picture.png", "kind": "picture"}, share.cutout(glb)), *meshes]
+    entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, light_view.lighter(glb, VIEW)), ({"path": "picture.png", "kind": "picture"}, picture.result()), *meshes]
     code = {f"code/{one['name']}.py": one["source"].encode() for one in whole.get("programs") or ()}
     if texts := _licenses(whole.get("programs") or ()):
         entries.append(({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses", "note": "For the code in here that somebody else wrote."}, texts.encode()))
@@ -329,7 +336,35 @@ def _gathered(design, whole, fixed, glb, sources):
         entries.append(({"path": file.path, "kind": file.kind, "label": file.label, "note": file.note, **about}, data))
     shown = _shown(whole)
     risks = [one for part in shown for one in (_exposed_code(part["text"], part["name"]) if part["what"] in ("part", "helper", "code") else exposed(part["text"], part["name"], prose=False))]
-    return Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources, glb)
+    return Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources, glb, page)
+
+
+def _side_by_side(design, glb):
+    """(the design's own picture, the plan for the page, its files). The first two are futures that are done, because what is wrong
+    with the plan is said where the plan is used. The files and the page need the steps and the prints, which are made once for both."""
+    tell, counts, lock = engine_run._telling({"project_id": design.part["project_id"], "part_name": design.part["name"]}), {}, threading.Lock()
+
+    def counted(who):
+        """One number for the pictures of the files and of the page: two that take turns would jump."""
+        def hear(what):
+            with lock:
+                if what and what["doing"] == "picturing":
+                    counts[who] = what["done"], what["total"]
+                    what = what | {"done": sum(done for done, _ in counts.values()), "total": sum(total for _, total in counts.values())}
+                if what:
+                    tell(what)
+                elif sum(done for done, _ in counts.values()) == sum(total for _, total in counts.values()):
+                    tell(None)
+        return hear
+
+    # A design with steps has a hundred pictures, and any other a handful.
+    with drawers.hired() if design.stats.get("assembles") else contextlib.nullcontext(), concurrent.futures.ThreadPoolExecutor(3) as pool:
+        picture = pool.submit(drawers.call, "cutout", glb)
+        concurrent.futures.wait([pool.submit(design.steps), pool.submit(design.prints)])  # what is wrong with one is said where it's used
+        page = pool.submit(project_files.as_page, design, counted("page"))
+        with progress.heard(counted("files")):
+            made = project_files.make(design)
+    return picture, page, made
 
 
 BESIDE = 256 * 1024  # a smaller mesh stays inside, also in a large design

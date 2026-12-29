@@ -418,12 +418,13 @@ def make(design):
     return files, lost
 
 
-def as_page(design):
-    """(what `plan.json` says, {the name of a picture: its PNG}): the same plan as in the files, for a page that shows it."""
+def as_page(design, tell=None):
+    """(what `plan.json` says, {the name of a picture: its PNG}): the same plan as in the files, for a page that shows it.
+    `tell` hears how far it is, when somebody counts it together with other work."""
     from . import project_plan
 
     waiting = {"project_id": design.part["project_id"], "part_name": design.part["name"]}
-    with progress.heard(engine_run._telling(waiting)):
+    with progress.heard(tell or engine_run._telling(waiting)):
         return project_plan.plan(design)
 
 
