@@ -421,6 +421,7 @@ impl Supervisor {
             .spawn()
             .map_err(|e| format!("could not start the serve: {e}"))?;
         let line = Arc::new(end.line(&mut process));
+        crate::on_hand::attach(&line);
         if let Some(stdout) = process.stdout.take() {
             let line = line.clone();
             thread::spawn(move || line.hear(stdout, &mut std::io::stdout()));

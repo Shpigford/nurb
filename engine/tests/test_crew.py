@@ -50,7 +50,8 @@ def pieces(monkeypatch):
 def again(conn, part):
     """The same part built from nothing."""
     conn.execute("DELETE FROM build_runs")
-    engine_run.run_build(conn, part)
+    _, made = engine_run.run_build(conn, part)
+    assert made["error"] is None
     return result(conn, part)
 
 

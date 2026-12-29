@@ -35,6 +35,7 @@ engine/src/nurb/cutter_read.py   a piece for the person's cutting machine (a Cri
 engine/src/nurb/cutter.py        what each material needs, the pieces on the mat, one SVG for each mat, that file read back and held against the design, and where a second color goes on the first
 engine/src/nurb/cutters.json     what makers of cutting machines publish: mats, thickness, blades, and the materials nurb knows; sources in docs/makers/CUTTERS.md; nurb never fetches them
 engine/src/nurb/owned.py         the tools and sheet materials a person has, asked for once and handed to an agent only by ask_tools, and the one list of common tools and known models that the library, Settings and the chat card pick from; a build never reads it
+engine/src/nurb/on_hand.py       what somebody owns, the one place that answers it: nurb's own list, or the one of another app that took its place, asked only through the app that started the engine. Its table `on_hand` never leaves this computer. The switch for all of it is in on_hand.json, which the desktop app reads too, and it is closed
 engine/src/nurb/electronics.py   the words for electronics, an import of their own (`from nurb.electronics import *`): what a bought thing's pins are and can take, and what is wired to what
 engine/src/nurb/known_parts.py   the bought parts nurb knows by name, `known("motion")`: numbers in their makers' words, pictures, true shapes and the one cable most of them share; each has a page in topics/parts and a tried program in ready/ under the same name
 engine/src/nurb/circuit.py       that record read, checked and told, outside the build and without the kernel
@@ -47,6 +48,7 @@ engine/src/nurb/board_makers.py  who can make it: side by side and none marked b
 engine/src/nurb/board_orders.py  which of its boards somebody has a file of and which one they ordered, by revision, in the table `own_boards`
 engine/src/nurb/board_page.py    what the step "Order your board" of Assemble says and shows, for `OwnBoard.tsx`: the board, its numbers to compare on a company's page, the file of an older one, and why there is none
 engine/src/nurb/board_offer.py   the one time nurb offers such a board by itself: to somebody who makes several, with its price, its wait and its joints
+engine/src/nurb/message_offer.py  how somebody hears that a thing can message their phone: nurb's offer in the first answer with its two buttons, the step on a thing they have, and the sentences the design and its page show. All of it waits for going_online.OPEN
 engine/src/nurb/board_solder.py  the steps after the mail: the Pico into its sockets, the joints, the pins and the plugs, on pictures of that board in its company's color
 engine/src/nurb/footprints.py    where each pin of a module sits on a circuit board of the person's own, from above, with its source. Never take a place from a picture in known_parts: the Pico is drawn from below there
 engine/src/nurb/moving.py        things that drive: a motor between the two ends of a bridge, what may not be joined to it, and a supply that holds out when every motor is stuck. OPEN is the one switch for all of it, and only this file has it
@@ -166,6 +168,7 @@ engine/src/nurb/letterhead.py    what every printed page has in common: its type
 engine/src/nurb/document.py      pages with pictures of parts as a PDF, for export_document and for instructions.py
 engine/src/nurb/lettered.py      "Shelf A" and "Shelf B" for two prints with one name, the same in Print and Assemble
 engine/src/nurb/instructions.py  assembly steps from a build alone, for the Assemble view and its PDF: the order, the way each part goes on, what holds it
+engine/src/nurb/alike.py         alike pieces of those steps in one step, and small assemblies built alike told once; which steps somebody would do in one go is decided there and nowhere else
 engine/src/nurb/doctrine.md      the doctrine itself, shipped in the package
 engine/src/nurb/topics/          one feature's how-to per file, read with read_guide(topic=...)
 engine/src/nurb/serve.py         HTTP, websocket and MCP on one port, the one process that owns the database

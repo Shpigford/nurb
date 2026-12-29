@@ -101,6 +101,7 @@ import {
   type SliceResult,
 } from "./api"
 import { useFinished } from "./useFinished"
+import { isConnected, OnHandContext, type OnHandDoor } from "./onHand"
 import { RevisionCompare } from "./RevisionCompare"
 import { HistoryMenu, RevisionBanner, restoreSaid, useRevisionHistory } from "./History"
 import { ShareMenu } from "./Share"
@@ -140,6 +141,7 @@ import AssembleView from "./AssembleView"
 import { drinking, screenOf, useBoard } from "./board"
 import type { WifiDoor } from "./wifi"
 import BoardCard, { isAlive } from "./BoardCard"
+import MessagesRow from "./MessagesRow"
 import MakeView from "./Making"
 import OrderView, { orderRows, useOrder } from "./Order"
 import PrintView from "./PrintView"
@@ -330,6 +332,7 @@ export default function PartView({
   dragRegion,
   onManagePrinters,
   onManageHardware,
+  onHandDoor,
   onSaveFile,
   onKeepFile,
   onChooseExportFolder,
@@ -409,6 +412,8 @@ export default function PartView({
   onManagePrinters?: () => void
   /** Opens Settings at the saved hardware. */
   onManageHardware?: () => void
+  /** What the app has for another app's list of parts. A browser has none. */
+  onHandDoor?: OnHandDoor
   /** Puts a downloaded file somewhere and says where. The desktop writes it to
    * Downloads and shows it in Finder; without one the browser downloads it. */
   onSuggestExportSettings?: (input: unknown) => Promise<unknown>
@@ -579,6 +584,10 @@ export default function PartView({
   const pegboard = build?.stats?.pegboard ?? []
   const printSettings = build?.stats?.print_settings ?? []
   const savedHardware = project?.hardware ?? null
+  const listed = project?.on_hand
+  const ownedList = useMemo(() => (projectId && listed ? { projectId, list: listed, door: onHandDoor } : null), [projectId, listed, onHandDoor])
+  // There is always one list, so nurb's own can't be added to while the other one is connected.
+  const manageHardware = isConnected(listed) ? undefined : onManageHardware
   const runId = build?.id ?? null
   // The shape is new and the checks have not come back. Nothing on the page may judge it yet.
   const checking = !!build?.checking
@@ -2082,6 +2091,7 @@ export default function PartView({
 
   return (
     <UnitContext.Provider value={unit}>
+    <OnHandContext.Provider value={ownedList}>
     <Stage className={viewing && !history.comparing ? "max-md:[&>div:last-child]:flex-col max-md:[&_aside]:max-h-[35%] max-md:[&_aside]:w-full" : "max-md:[&>div:last-child]:overflow-x-auto"} header={headerEl} topInset={topInset} dragRegion={dragRegion}>
       {chat ? (
         <>
@@ -2153,7 +2163,7 @@ export default function PartView({
               onAsk={ask}
               onRenamed={onPartRenamed}
               saved={project.hardware ?? null}
-              onManageHardware={onManageHardware}
+              onManageHardware={manageHardware}
               onPlate={onSelectPart && (() => showFolderView({ kind: "plate" }))}
               onMake={onSelectPart && ((name, way) => {
                 cutFor.current = { part: name, cut: { way: way === "ordered" ? "order" : way, n: 0 } }
@@ -2186,7 +2196,7 @@ export default function PartView({
           expected={pieces}
           hardware={hardware}
           savedHardware={savedHardware}
-          onManageHardware={onManageHardware}
+          onManageHardware={manageHardware}
           notices={<>{working}{stageError ? <StageNotice>{stageError}</StageNotice> : null}{looseAway}</>}
           onInstructions={() => runInstructions(part.name)}
           onDesign={() => setOpen("design")}
@@ -2221,7 +2231,7 @@ export default function PartView({
           onSheets={setSheets}
           hardware={hardware}
           savedHardware={savedHardware}
-          onManageHardware={onManageHardware}
+          onManageHardware={manageHardware}
           about={making?.printed ? undefined : about}
           notices={
             <>
@@ -2248,7 +2258,7 @@ export default function PartView({
           floorGrid={!gridHidden}
           hardware={hardware}
           savedHardware={savedHardware}
-          onManageHardware={onManageHardware}
+          onManageHardware={manageHardware}
           about={making?.printed ? undefined : about}
           notices={
             <>
@@ -2273,7 +2283,7 @@ export default function PartView({
           sliceStatus={sliceStatus}
           hardware={hardware}
           savedHardware={savedHardware}
-          onManageHardware={onManageHardware}
+          onManageHardware={manageHardware}
           about={about}
           projectId={projectId ?? ""}
           plateKey={JSON.stringify(project?.plate ?? null)}
@@ -2667,6 +2677,7 @@ export default function PartView({
               )}
               {part?.fixed_copy && !viewing ? <p className="border-b border-line px-3.5 py-2 text-xs leading-4 text-muted">This is a fixed-size copy.</p> : null}
               <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine key={part?.id} fresh={currentBuild && !part?.archived} sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
+              <MessagesRow circuit={circuit} className="border-t border-line-soft px-3.5 py-2.5" />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}
               <div className="flex flex-col gap-3 border-t border-line-soft px-3 py-2.5 empty:hidden">
               {part && project && !viewing && !part.archived ? (
@@ -2742,6 +2753,7 @@ export default function PartView({
     </Stage>
     {/* Beside the stage, so every view has it and none loses it on the way to another. */}
     <WorkingFrame on={!!who && !viewing} />
+    </OnHandContext.Provider>
     </UnitContext.Provider>
   )
 }

@@ -12,15 +12,24 @@ export function HardwareName({ item }: { item: HardwareItem }) {
   );
 }
 
-export default function HardwareDrawer({ items, busy, remove }: {
+export default function HardwareDrawer({ items, busy, remove, plain = false }: {
   items: HardwareItem[];
   busy: boolean;
   remove: (name: string) => void;
+  /** A few rows, with nothing to search or open. */
+  plain?: boolean;
 }) {
   const dark = useIsDark();
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<string[]>([]);
   const { groups, searching } = groupHardware(items, query);
+  const row = (item: HardwareItem) => (
+    <div key={item.name} className="flex min-h-9 items-center gap-3 border-t border-line-soft py-1">
+      <HardwareName item={item} />
+      <RowAction disabled={busy} onClick={() => remove(item.name)} aria-label={`Remove ${item.name}`}>Remove</RowAction>
+    </div>
+  );
+  if (plain) return items.length ? <div>{items.map(row)}</div> : <p className="py-2 text-[13px] leading-[18px] text-muted">None yet. nurb uses common sizes.</p>;
   if (!items.length) return <p className="py-2 text-[13px] leading-[18px] text-ink-soft">No hardware saved yet. Add screws, inserts, magnets and the like by hand, or scan photos of their labels.</p>;
   const visible = groups.map(({ kind, title, rows, sizes }) => {
     const open = searching || expanded.includes(kind);
@@ -35,12 +44,7 @@ export default function HardwareDrawer({ items, busy, remove }: {
           {!searching && <Icon name={open ? "chevron-down" : "chevron-right"} className="ml-1 shrink-0 text-muted group-hover:text-ink" />}
         </button>
         {open && <div className="ml-[52px] pb-1.5">
-          {rows.map((item) => (
-            <div key={item.name} className="flex min-h-9 items-center gap-3 border-t border-line-soft py-1">
-              <HardwareName item={item} />
-              <RowAction disabled={busy} onClick={() => remove(item.name)} aria-label={`Remove ${item.name}`}>Remove</RowAction>
-            </div>
-          ))}
+          {rows.map(row)}
         </div>}
       </div>
     );
