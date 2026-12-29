@@ -32,6 +32,13 @@ SHORT = 6 * INCH
 # Less than this left across a section is worth a word before the first cut.
 SLIM = INCH / 4
 TRIES = 260
+# Boards are sold by a name that is more than they measure: a 2×4 is 1-1/2 by 3-1/2 in. How wide each really is, and the lengths shops have.
+LUMBER = re.compile(r"(?<![\d/.×x])\b([12456])\s*[×x]\s*(2|3|4|6|8|10|12)\b(?![\d/.]|\s*[×x]|\s*(?:ft|feet|foot|mm|cm|m|sheet)\b|')", re.I)
+REALLY = {"2": 1.5, "3": 2.5, "4": 3.5, "6": 5.5, "8": 7.25, "10": 9.25, "12": 11.25}
+LENGTHS = {"in": [feet * 12 * INCH for feet in (8, 10, 12, 16)], "mm": [2400.0, 3000.0, 3600.0, 4800.0]}
+# Sold by the length like boards, in widths nobody can list, so one is as wide as what is made of it.
+STRIP = re.compile(r"\b(mou?lding|lattice|trim|laths?|battens?|furring strips?|strip wood)\b", re.I)
+NO_BOARD = re.compile(r"plywood|\bply\b|mdf|osb|melamine|particle|hardboard|acrylic|sheet|panel", re.I)
 
 
 class Refused(ValueError):
@@ -57,7 +64,7 @@ def said_unit(have, materials=()):
         return have["units"]
     said = [row[key] for kind in ("tools", "materials") for row in have.get(kind, ()) for key in ("blade", "takes", "thickness", "sheet") if row.get(key)]
     for words in (said, [row["name"] for row in have.get("materials", ())], materials):
-        inches = sum(bool(re.search(r"\d[\s-]*(in|ft|inch|\"|″)\b|\d[\"″]", text)) for text in words)
+        inches = sum(bool(re.search(r"\d[\s-]*(in|ft|inch|\"|″)\b|\d[\"″]", text) or LUMBER.search(text)) for text in words)
         metric = sum(bool(re.search(r"\d[\s-]*(mm|cm|m)\b", text)) for text in words)
         if inches != metric:
             return "in" if inches > metric else "mm"
@@ -338,6 +345,60 @@ def _place(sections, sheet, blade, stock):
     return {**stock, "size": [length, across], "blade": blade, "pieces": pieces, "cuts": cuts + rips + lengths, "offcuts": offcuts}
 
 
+def _lengths(alongs, long, blade):
+    """Which pieces come from which board, [[index, ...], ...], on as few boards as a few hundred tries find.
+    A board that gives more than one piece keeps a little for squaring its end."""
+    rng, best = random.Random(7), None
+    order = sorted(range(len(alongs)), key=lambda i: -alongs[i])
+    for _ in range(TRIES):
+        boards = []
+        for i in order:
+            at = next((b for b in boards if b["room"] >= alongs[i]), None)
+            if at is None:
+                boards.append(at := {"room": long - SPARE, "on": []})
+            at["on"].append(i)
+            at["room"] -= alongs[i] + blade
+        if best is None or len(boards) < len(best):
+            best = [b["on"] for b in boards]
+        rng.shuffle(order)
+    return best
+
+
+def _boarded(items, sheet, blade):
+    """Pieces as wide as their boards, laid end to end, the way `_best` answers for a sheet."""
+    long, wide = sheet
+    out = []
+    for on in _lengths([i["ways"][0][0] for i in items], long, blade):
+        mine = sorted((items[k] for k in on), key=lambda i: (-i["ways"][0][0], i["letter"]))
+        out.append([{"long": long, "cut": long, "blade": blade, "strips": [{"width": wide, "items": [(*i["ways"][0], i) for i in mine]}]}])
+    return out
+
+
+def _board(stock, unit, blade, row=None):
+    """The board these pieces are cut from, {"mm", "said", "known"}, or None for a sheet. It is as wide as it
+    comes, so nothing is ripped, and of the lengths a shop has the one that wastes the least."""
+    if NO_BOARD.search(stock["material"]):
+        return None
+    named, strip = LUMBER.search(stock["material"]), STRIP.search(stock["material"])
+    if not (named or strip):
+        return None
+    pieces = [(size[1], size[0]) if p["grain"] == "short" else tuple(size) for p in stock["panels"] for size in [p["size"]] for _ in p["pieces"]]
+    widths = [across for _, across in pieces]
+    wide = REALLY[named[2]] * INCH if named else max(widths)
+    if max(widths) > wide + 1 or not named and max(widths) - min(widths) > 1:
+        return None
+
+    if row and row.get("sheet"):
+        size = _sheet_size(row, unit)
+        return {**size, "mm": (size["mm"][0], wide)}
+    fits = [long for long in LENGTHS[unit] if long >= max(along for along, _ in pieces)]
+    if not fits:
+        return None
+    # The longest ones go on no car, so only for a piece that needs one.
+    long = min(fits[:-1] or fits, key=lambda long: (round(len(_lengths([along for along, _ in pieces], long, blade)) * long), long))
+    return {"mm": (long, wide), "said": f"{long / INCH / 12:g} ft" if unit == "in" else f"{long / 1000:g} m", "known": False}
+
+
 def stocks_of(cut, have):
     """(unit, blade, the blade as they wrote it, its saw, [stock, ...]): what the panels are cut from and with,
     each stock with what the person has said about it. The one that is most of the job comes first."""
@@ -353,8 +414,9 @@ def stocks_of(cut, have):
     stocks.sort(key=lambda s: -sum(math.prod(p["size"]) * len(p["pieces"]) for p in s["panels"]))
     rows = [owned_sheet(have, stock) for stock in stocks]
     for stock, row in zip(stocks, rows):
-        size = _sheet_size(row, unit)
-        stock.update(sheet=list(size["mm"]), sheet_said=size["said"], sheet_known=size["known"], owned=row and row["name"])
+        board = _board(stock, unit, _blade(have, unit)[0], row)
+        size = board or _sheet_size(row, unit)
+        stock.update(thing="board" if board else "sheet", sheet=list(size["mm"]), sheet_said=size["said"], sheet_known=size["known"], owned=row and row["name"])
         # One row can't have measured two thicknesses: it is the one it is closest to.
         off = lambda s: abs((_thickness(row, s, unit)["measured"] or 0) - s["thick"])  # noqa: B023, E731
         mine = row is None or stock is min((s for s, r in zip(stocks, rows) if r is row), key=off)
@@ -376,6 +438,11 @@ def plan(cut, joined, have):
     for stock in stocks:
         size = {"mm": tuple(stock["sheet"]), "said": stock["sheet_said"]}
         items = []
+        if stock["thing"] == "board":
+            # Rounding may leave a hair of the board's width, and nobody rips that off.
+            most = max(rounded(p["size"][0 if p["grain"] == "short" else 1], step) for p in stock["panels"])
+            stock["sheet"][1] = most if abs(most - stock["sheet"][1]) < 1.5 else stock["sheet"][1]
+            size["mm"] = tuple(stock["sheet"])
         for p in stock["panels"]:
             along, across = (rounded(v, step) for v in p["size"])
             ways = {"long": [(along, across)], "short": [(across, along)], "any": [(along, across), (across, along)]}[p["grain"]]
@@ -383,16 +450,16 @@ def plan(cut, joined, have):
             if not fits:
                 turned = p["grain"] != "any" and along <= size["mm"][0] and across <= size["mm"][1] or p["grain"] == "long" and across <= size["mm"][0] and along <= size["mm"][1]
                 raise Refused(
-                    f"{p['name']} is {said(along, unit, step)} × {said(across, unit, step)} {unit}, and a {size['said']} sheet is too small for it"
+                    f"{p['name']} is {said(along, unit, step)} × {said(across, unit, step)} {unit}, and a {size['said']} {stock['thing']} is too small for it"
                     + (" with its grain that way. Turn the grain, or make it from two pieces." if turned else ". Make it smaller, or in two pieces.")
                 )
             p["ways"] = fits
             items += [{"letter": p["letter"], "ways": fits} for _ in p["pieces"]]
-        laid = _best(items, size["mm"], blade)
+        laid = (_boarded if stock["thing"] == "board" else _best)(items, size["mm"], blade)
         if laid is None:
-            raise Refused(f"nurb could not lay the {stock['material']} panels out on a {size['said']} sheet.")
+            raise Refused(f"nurb could not lay the {stock['material']} panels out on a {size['said']} {stock['thing']}.")
         for n, sections in enumerate(laid, 1):
-            sheets.append(_place(sections, size["mm"], blade, {"material": stock["material"], "thick": stock["thick"], "of": len(laid), "n": n}))
+            sheets.append(_place(sections, size["mm"], blade, {"material": stock["material"], "thick": stock["thick"], "thing": stock["thing"], "of": len(laid), "n": n}))
     placed = {}
     for n, sheet in enumerate(sheets, 1):
         sheet["number"] = n
@@ -509,7 +576,7 @@ def _hard(sheet, have, unit, step):
     slim = [(sheet["size"][1] - c["line"][1], c) for c in slim.values() if 0.01 < sheet["size"][1] - c["line"][1] < SLIM]
     if slim:
         left, c = min(slim, key=lambda row: row[0])
-        out.append({"cuts": [c["n"]], "text": f"{c['from'][0].upper()}{c['from'][1:]} uses almost the whole sheet, with {said(left, unit, INCH / 32 if unit == 'in' else 0.5)} {unit} to spare. Measure your sheet and your blade before you cut it."})
+        out.append({"cuts": [c["n"]], "text": f"{c['from'][0].upper()}{c['from'][1:]} uses almost the whole {sheet.get('thing', 'sheet')}, with {said(left, unit, INCH / 32 if unit == 'in' else 0.5)} {unit} to spare. Measure your sheet and your blade before you cut it."})
     narrow = [c for c in sheet["cuts"] if c["kind"] in ("rip", "trim") and c["at"] < NARROW - 1e-6]
     short = [c for c in sheet["cuts"] if c["kind"] == "length" and c["at"] < SHORT - 1e-6]
     size = lambda c: said(c["at"], unit, step)  # noqa: E731

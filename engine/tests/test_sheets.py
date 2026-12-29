@@ -116,6 +116,42 @@ def test_the_joints_follow_the_plywood(tmp_path_factory):
 # --- a number put in wrong ---
 
 
+BOARDS = """from nurb import *
+
+@assembly
+def low_bench(length=1066.8, thick=38.1, wide=88.9):
+    screw = lambda x, y: Pos(x, y, 88.9 + thick) * Rot(180, 0, 0) * (Cylinder(2.4, 63.5, align=(Align.CENTER, Align.CENTER, Align.MIN)) + Cone(4.7, 2.4, 3, align=(Align.CENTER, Align.CENTER, Align.MIN)))
+    spots = [(x, y) for x in (-400, 400) for y in (-120, 120)]
+    holes = [screw(x, y) for x, y in spots]
+    rails = [Pos(0, y, wide / 2) * Box(length, thick, wide) for y in (-120, 120)]
+    ties = [Pos(x, 0, wide + thick / 2) * Box(wide, 278.1, thick) for x in (-400, 400)]
+    seat = [Pos(0, y, wide + 1.5 * thick) * Box(1219.2, 184.15, thick) for y in (-93, 93)]
+    cut = lambda piece: piece - holes
+    return [*(made(cut(r), "sheet", "Rail", material="2×4 pine") for r in rails), *(made(cut(t), "sheet", "Tie", material="2×4 pine") for t in ties),
+            *(made(s, "sheet", "Seat board", material="2×8 pine") for s in seat), *(made(h, "bought", "#10 × 2½ in flat head wood screw") for h in holes)]
+"""
+
+
+def test_boards_are_bought_by_their_length_and_a_screw_goes_in_before_the_seat_covers_it(tmp_path_factory):
+    """A 2×4 was once laid out on a sheet of 2440 × 1220 mm, and the screws under a seat went in after it."""
+    found = build("low_bench", tmp_path_factory, source=BOARDS)
+    plan = plan_of(found)
+    assert plan["unit"] == "in" and [(s["material"], s["sheet_said"], s["thing"]) for s in plan["stocks"]] == [("2×8 pine", "10 ft", "board"), ("2×4 pine", "10 ft", "board")]
+    assert [{c["kind"] for c in sheet["cuts"]} for sheet in plan["sheets"]] == [{"length"}] * 2
+    said = [step["text"] for step in instructions.assembly_plan(found["glb_bytes"], "Low bench", str, sawn=plan) if step["heading"].isdigit()]
+    screwed, seat = (next(n for n, text in enumerate(said) if word in text) for word in ("4 flat head wood screws", "seat boards"))
+    assert screwed < seat and "screw" not in said[seat]
+
+
+def test_lattice_is_a_strip_by_its_length_and_never_a_sheet():
+    """Three lips of lattice moulding were to be cut from "one 4 × 8 ft sheet" of it, which nobody sells."""
+    lips = {"material": "Pine lattice moulding, 1/4 in × 1-1/2 in", "panels": [{"grain": None, "size": (508.0, 38.1), "pieces": [1, 2, 3]}]}
+    assert sheets._board(lips, "in", 3.2)["said"] == "8 ft"
+    lips["panels"].append({"grain": None, "size": (508.0, 60.0), "pieces": [4]})
+    assert sheets._board(lips, "in", 3.2) is None, "two widths are cut from something wider"
+    assert instructions._plural("Front lip (from one strip)") == "Front lips (from one strip)"
+
+
 def wrong_size(plan):
     plan["panels"][0]["size"][0] += 0.3
 
