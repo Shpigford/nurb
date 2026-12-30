@@ -12,7 +12,7 @@ import once
 import pytest
 import trimesh
 
-from nurb import builder, circuit, instructions, places, raster, step_moves, way_in, wiring_steps
+from nurb import builder, circuit, instructions, places, raster, ropes, step_moves, way_in, wiring_steps
 
 ENGINE = pathlib.Path(__file__).parents[1]
 MOST = 0.16  # mm: what `way_in` allows where something slides or springs, and the rounding of what is sent
@@ -294,6 +294,9 @@ def test_the_first_robot():
     eyes = {*told["laid"]} - {*wires("Put the left wheel on the left motor from the side")["after"]}
     assert len(eyes) == 4 and {*wires("Put the distance sensor in the face holder")["after"]} == {*told["laid"]}
     assert all(row["color"].startswith("#") and row["r"] > 0 and len(row["points"]) > 5 for row in told["wires"])
+    # They lie on the screws of the board too, and not in them.
+    screws = way_in.solid([m for step in plan if step["text"].startswith("Put the robot board into") for item in step["puts"].items for m in item.get("meshes") or [item["mesh"]]])
+    assert not screws.is_empty() and all(ropes.clear(np.array(told["wires"][n]["points"]), told["wires"][n]["r"], screws) for n in board["after"])
     assert by["Put the left wheel on the left motor from the side"]["parts"][0]["way"][0]["off"][0] > 10
     # What is taken with its underside up is laid down from above all the same, and not up through the table.
     deck, plate = by["Take the motor deck, the side for the wake pin towards you"], by["Take the battery plate, the side for the batteries towards you"]
