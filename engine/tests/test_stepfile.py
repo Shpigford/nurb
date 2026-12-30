@@ -178,6 +178,7 @@ def test_the_chat_hears_that_the_file_is_the_design(tmp_path):
     assert 'starts from import_step("meshes/thing.step")' in said and "Never draw it again" in said
     assert "2 separate bodies" in said and "2. knob: 12 x 12 x 16 mm" in said and "body=1" in said
     assert 'load_mesh("' not in said
+    assert "For a simple flat plate, offer a version with sizes to change" in said
 
 
 def test_a_plate_that_cannot_get_sizes_falls_back_to_the_exact_shape(conn, tmp_path):

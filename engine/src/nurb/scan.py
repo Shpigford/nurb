@@ -482,8 +482,8 @@ def _exact_said(kept, bodies):
         )
     lines.append(
         "A STEP file holds the finished shape and not how it was drawn, so it brings no sizes to change. Say that plainly. "
-        "Only when the person asks for a version with sizes to change, call recover_part, which makes one of a simple flat plate "
-        "and checks it against the file. When it refuses, keep the exact shape, say why, and offer to draw a new version that will differ."
+        "For a simple flat plate, offer a version with sizes to change next to the exact shape. When the person wants one, call "
+        "recover_part, which makes it and checks it against the file. When it refuses, keep the exact shape, say why, and offer to draw a new version that will differ."
     )
     return lines
 

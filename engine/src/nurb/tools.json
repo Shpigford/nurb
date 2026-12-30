@@ -72,7 +72,7 @@
  {
   "name": "recover_part",
   "title": "Find editable dimensions",
-  "description": "Recover an editable flat plate from a kept STEP or STL download. Use for changes to the plate itself, including hole diameter or pattern spacing. For a STEP file only when the person asks for sizes to change, otherwise start from import_step. Returns checked source for write_part_source or a reason to keep using the original. Saves nothing. For a scanned replacement use scan=true. Use the returned ask_measurement fields for missing scale, then retry after a confirmed answer. Record a new provisional bore before saving. Do not use for a holder made around an object.",
+  "description": "Recover an editable flat plate from a kept STEP or STL download. Use for changes to the plate itself, including hole diameter or pattern spacing. For a STEP file start from import_step, and use this when the person wants sizes to change. Returns checked source for write_part_source or a reason to keep using the original. Saves nothing. For a scanned replacement use scan=true. Use the returned ask_measurement fields for missing scale, then retry after a confirmed answer. Record a new provisional bore before saving. Do not use for a holder made around an object.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
