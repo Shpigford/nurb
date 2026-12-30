@@ -35,6 +35,8 @@ export declare class Thing {
     private glue;
     private lines;
     private gone;
+    /** Its film would be too fast to follow with a visit to every screw. */
+    short: boolean;
     constructor(told: Told, numbers: ArrayBuffer, order: string[]);
     get end(): number[];
     has(id: string | undefined): boolean;
@@ -42,6 +44,8 @@ export declare class Thing {
     after(step: Step): number[];
     private around;
     timeline(step: Step, film: boolean): Timeline;
+    /** From now on the film shows only the main things. */
+    shorten(): void;
     /** How it stands on the table in a phase: turned over or not, and its lowest point then. */
     stood(step: Step, timeline: Timeline, phase: Phase): Stood;
     lowest(objects: number[], over: boolean): number;

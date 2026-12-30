@@ -237,9 +237,9 @@ def _stuck_in(leaves, sizes, place, line):
     along = verts @ axis
     side = np.cross(axis, (1, 0, 0) if abs(axis[0]) < 0.9 else (0, 1, 0))
     side = side / np.linalg.norm(side)
-    # Its shaft: how wide it is in the middle half of the way, head or not.
-    middle = np.abs(along - (along.max() + along.min()) / 2) < np.ptp(along) / 2
-    wide = float(np.median(np.linalg.norm(verts - np.outer(along, axis), axis=1)[middle])) + 0.05
+    # Its shaft is the slim part. A plain dowel has corners at its two ends only.
+    far = np.linalg.norm(verts - np.outer(along, axis), axis=1)
+    wide = float(np.percentile(far[far > 0.2 * far.max()], 25)) + 0.05
     turns = np.arange(4) * np.pi / 2
     spots = np.array([at + axis * far + wide * (np.cos(turn) * side + np.sin(turn) * np.cross(axis, side)) for far in np.linspace(along.min(), along.max(), 14)[1:-1] for turn in turns])
     low, high = spots.min(axis=0) - TOUCH, spots.max(axis=0) + TOUCH
@@ -803,7 +803,7 @@ def _order(blocks, place, screws):
         for step in steps:
             step["ways"].update({i: out for i in step["ids"] if front is not None and i not in turns and not stopped[front, spot[i], [spot[j] for j in place]].any()})
     if steps:
-        steps = _held(steps, blocks, place, lambda i, there: next(((ways[d], rank) for rank, *_, d in best(i, [i, *there]) if rank < 1), None), screws)
+        steps = _held(steps, blocks, place, lambda i, there, under=False: next(((ways[d], rank) for rank, *_, d in best(i, [i, *there]) if (rank <= 1 and down[d] if under else rank < 1)), None), screws)
     return steps
 
 
@@ -836,20 +836,21 @@ def _held(steps, blocks, place, way_to, screws=()):
         steps = first
     for step in steps:
         later = [i for other in steps[steps.index(step) + 1 :] for i in other["ids"]]
-        rest = [i for i in step["ids"] if there]
+        rest = step["ids"]
 
-        def reached(some):
+        def reached(some, among):
             """These, and what holds on to them in this step."""
             for i in some:
-                some += [q for q in rest if q not in some and touch[i, q]]
+                some += [q for q in among if q not in some and touch[i, q]]
             return some
 
         # Alike pieces that hold each other stay together, as long as one of them is on something that is there.
-        held = reached([i for i in rest if any(touch[i, q] for q in there)])
+        held = reached([i for i in rest if any(touch[i, q] for q in there)] if there else [i for i in rest if low[i] < floor + TOUCH] or list(rest), rest)
+        soon = reached(list(held), [*rest, *waiting])  # once a piece is there that waits itself, and will have something to hold on to
         # One that touches nothing now or later, like a drawer on its slides, stays where it was.
-        loose = reached([i for i in rest if i not in held and any(touch[i, q] for q in later)])
+        loose = reached([i for i in rest if i not in held and (i in soon or any(touch[i, q] for q in later))], rest)
         # One that stands on the table is in no air, and what goes across it could keep it out later.
-        if any(low[i] < floor + TOUCH and way_to(i, there + [q for q in [*held, *later] if q != i]) is None for i in loose):
+        if any(low[i] < floor + TOUCH and way_to(i, there + [q for q in [*held, *later, *waiting] if q != i]) is None for i in loose):
             loose = [i for i in loose if low[i] >= floor + TOUCH]
         if loose:
             waiting += loose
@@ -891,7 +892,10 @@ def _begins(steps, blocks, touch, way_to, screws):
     rest = [i for i in blocks if i not in before]
     covers = any(_shut_off(item, blocks[q]["meshes"], whole=True) for item in screws if not any(item is one for one in own) for q in before)
     last = covers and not any(touch[i, q] for one in steps[n + 1 :] for i in one["ids"] for q in before) and not any(_shut_off(item, blocks[i]["meshes"]) for item in own for i in rest)
-    ways = {q: way_to(q, rest if last else step["ids"]) for q in before}
+    on = rest if last else step["ids"]
+    # What lies under it comes from below: nobody slides a caster in under a cart that stands on the floor.
+    floor = _span([m for i in on for m in blocks[i]["meshes"]])[0][2]
+    ways = {q: _span(blocks[q]["meshes"])[1][2] < floor + TOUCH and way_to(q, on, under=True) or way_to(q, on) for q in before}
     if any(way is None for way in ways.values()):
         return None
     on = [{"ids": one["ids"], "ways": {q: ways[q][0] for q in one["ids"]}, "tilt": False} for one in steps[:n]]

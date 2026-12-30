@@ -155,5 +155,5 @@ export declare function timelineOf(step: {
         way: Way;
     }[];
     first: boolean;
-}, whole: number, before: Look | null, film: boolean): Timeline;
+}, whole: number, before: Look | null, film: boolean, short?: boolean): Timeline;
 export {};
