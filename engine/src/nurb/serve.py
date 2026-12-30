@@ -2324,7 +2324,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 scratch.cleanup()
 
     async def _describe(file, project_id):
-        from . import scan
+        from . import attached
 
         kept, data = None, None
         # Keeping is a convenience on top of the description, so a file too large to
@@ -2334,7 +2334,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             data = await anyio.to_thread.run_sync(file.read_bytes)
             kept = await anyio.to_thread.run_sync(_keep_mesh, project_id, file.name, data)
         try:
-            text, picture = await anyio.to_thread.run_sync(scan.describe, file, kept and kept[0])
+            text, picture = await anyio.to_thread.run_sync(attached.describe, file, kept and kept[0])
         except ValueError as exc:
             if kept and kept[1]:
                 # Kept a moment ago and unreadable after all: not worth a project's room.

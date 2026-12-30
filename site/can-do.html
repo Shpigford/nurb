@@ -507,7 +507,7 @@
   else if (new URLSearchParams(location.search).get('q')) $('shelves').hidden = true;
   fetch('/can-do.json').then((r) => r.json()).then((data) => {
     // In the app from 1.53 on, and here once people can download it.
-    list = { ...data, items: data.items.filter((item) => item.name !== 'IKEA SKÅDIS T-clips') };
+    list = { ...data, items: data.items.filter((item) => !['IKEA SKÅDIS T-clips', 'Boards that stay put', 'Shaper Origin files', 'Message your phone'].includes(item.name)) };
     for (const item of list.items) item.hay = [item.name, item.line, ...item.words].flatMap(tokens);
     read();
     go();

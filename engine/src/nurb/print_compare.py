@@ -144,8 +144,12 @@ def message(row):
 
 
 def download_mesh(geometry, fmt):
-    from . import scan
+    from . import attached, scan
 
+    if fmt == "step":
+        import trimesh
+
+        return trimesh.Trimesh(*attached.read("mesh", geometry, "download.step"), process=False)
     with tempfile.TemporaryDirectory() as folder:
         path = pathlib.Path(folder) / ("download." + fmt)
         path.write_bytes(geometry)

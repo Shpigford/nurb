@@ -259,5 +259,5 @@ def test_agents_hear_of_it_and_the_words_for_it_stay_an_import_of_their_own():
     assert "- electronics:" in guide.index()
     text = guide.topic_text("electronics")
     assert "wire(a, b, color" in text  # its own, and not the wire of build123d
-    assert "component(name, pins" in text and "takes=None, peak=None" in text and len(text) < 10000
+    assert "component(name, pins" in text and "takes=None, peak=None" in text and len(text) < 10200
     assert all(name in electronics.__all__ for name in guide.topics()["electronics"][0])

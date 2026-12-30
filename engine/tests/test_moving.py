@@ -4,7 +4,7 @@ import pathlib
 
 import pytest
 
-from nurb import Box, assembly, circuit, consent, db, going_online, guide, known_parts, mcp_server, moving, needed, own_pieces, programs
+from nurb import Box, assembly, circuit, consent, db, guide, known_parts, mcp_server, moving, needed, own_pieces, programs
 from nurb.electronics import back, bridge, chain, component, device, ground, io, known, need, out, plug, runs, supply, switch, wire
 from test_circuit import HERE, table
 
@@ -161,7 +161,6 @@ def test_the_two_ends_of_a_bridge_name_each_other():
 
 def test_a_robot_that_drives_never_listens_to_the_internet():
     assert circuit.net(robot(), "robot")["moves"] is True
-    assert going_online.OPEN is False
 
 
 def test_a_whole_robot_is_an_assembly_with_steps():

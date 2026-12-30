@@ -1,4 +1,4 @@
-functions: rests, hold_board, snap_frame, slide_in, snap_cover
+functions: rests, hold_board, snap_frame, slide_in, snap_opening, snap_cover
 rules: held, dead_space
 covers: what holds a board, a battery or a phone in its place: ready-made holders that don't show
 
@@ -16,7 +16,7 @@ nurb pushes and tips each thing after every build and says `held` with every sid
 
 **Nothing of it shows on a face.** No screws, brackets, clamps or bars on the front of something: screws go to the back or underneath, where it's opened often or carries weight, or where the person asked for them. One idea that holds every side beats four that hold one each. **If it looks like a repair, it's wrong.** Take the first that fits:
 
-1. **The body is hollow: a cover from behind.** `hold_board(..., wall="front")` puts the board against the inside of the face, and `snap_cover()` closes the back with posts that press it there. The cable leaves through the cover, low.
+1. **The body is hollow: a cover from behind.** `hold_board(..., wall="front")` puts the board against the inside of the face, `snap_opening()` makes the opening in the back, and `snap_cover()` is what snaps into it, with posts that press the board there. The cable leaves under it, low. **On a wall it is the front that snaps off:** the tray hangs there, open to the room, and `snap_cover()` is its face, with the window and the opening for a switch cut into it.
 2. **The body is solid, with a face: `snap_frame()`.** The board goes in from the front, and a flush frame with openings for its screen and buttons snaps over it.
 3. **The face has to stay whole: `slide_in()`.** The board slides in from above, below or a side, and a stopper clicks in after it, flush.
 4. **It has holes for screws and lies inside:** `hold_board()` alone, posts and small screws nobody sees.
@@ -49,9 +49,24 @@ cable = power_cable(charger, clue, away="+Y")               # down inside, and o
 
 The body's face lies 4.2 mm before the board's back, and the pocket needs 10 mm behind that and 52 mm below the board for the plug and the bend of its cable, open at the back. What the program shows is turned with `clue_own.upside_down()`. Its A and B change sides, so say "the left button".
 
-### A Pico in a box
+### A hollow case with a cover at its back
 
-`hold_board(box, PICO, Pos(0, 0, 8), wall="behind")` in the box: posts between its rows of solder, a rim, and the way for its plug. `hold_board(lid, PICO, ..., wall="front", closes=True)` in the lid, or on `snap_cover(w, h)[2]`. Leave 6 mm under a board for solder and screws.
+```python
+AT = Pos(0, 9, 75) * Rot(90, 0, 0) * Rot(0, 0, 180)        # the board, behind the front, on its head
+BACK = Pos(0, 40, 56) * Rot(-90, 0, 0) * Rot(0, 0, 180)    # the middle of the back: +Z out of it, +Y up
+
+# in the case's file, a hollow body from Y 0 to 40, printed with its front down
+body = hold_board(body, CLUE, AT, wall="front")
+body = snap_opening(body, 56, 92, BACK, cable=(CLUE, AT))  # its frame finds the walls, and the cable gets a way under the cover
+
+# in the cover's file, printed outside down: Rot(180, 0, 0) * cover
+cover = snap_cover(56, 92, cable=(CLUE, AT), at=BACK)
+cover = hold_board(cover, CLUE, BACK.inverse() * AT, wall="behind", closes=True)
+```
+
+In the assembly `BACK * Rot(180, 0, 0) * use("cover")`, and `power_cable(charger, clue, away="+Y", via=[(0, 64, 4.4)])`: the cable lies on the floor of the case, 2 mm over it, until it is 24 mm behind it. The opening can be 11 mm narrower and lower than the case, no more. An opening in a front that prints face down takes `down=True`. Without a cable, leave `cable=` out. **A second board behind the first:** `hold_board(..., clear=[AT_2 * true_shape(PUMP_BOARD)])`, and the posts and the rim keep away from it.
+
+A Pico lies in a box the same way: `hold_board(box, PICO, Pos(0, 0, 8), wall="behind")`, and `hold_board(lid, PICO, ..., wall="front", closes=True)`. Leave 6 mm under a board for solder and screws.
 
 ### A battery holder
 

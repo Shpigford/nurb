@@ -64,7 +64,7 @@ _BINARY_IMPORT_MARKERS = (
 
 
 def _import_hint(exc):
-    """Actionable hint when a part imports a package nurb does not ship or a binary built for another Python."""
+    """Actionable hint when a part imports a package nurb does not ship or a binary built for another Python, or uses a word it never imported."""
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     available = (
         "nurb (build123d), numpy, PIL (Pillow), trimesh, the Python standard library, "
@@ -84,6 +84,11 @@ def _import_hint(exc):
                 f"extensions built for another Python version; only {available} are available. "
                 "Rewrite this part without external third-party packages."
             )
+    if isinstance(exc, NameError) and exc.name:
+        from . import electronics
+
+        if exc.name in electronics.__all__:
+            return f"{exc.name} comes with the words for electronics. Put this under the other import: from nurb.electronics import *"
     return None
 
 
@@ -1576,6 +1581,12 @@ def _project_file(**request):
     return project_export.build(**request)
 
 
+def _attached_in_process(**request):
+    from . import attached
+
+    return attached.run(**request)
+
+
 def _hand_in_process(**request):
     """A change made by hand on the part. See `hand_plan`."""
     from . import hand_plan
@@ -1583,7 +1594,7 @@ def _hand_in_process(**request):
     return hand_plan.run(**request, unwanted=_unwanted)
 
 
-OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process}
+OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process, "attached": _attached_in_process}
 
 
 # In the worker, the way to hand over a shape whose checks have not run yet.
