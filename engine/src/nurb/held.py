@@ -82,24 +82,24 @@ def findings(shape, name="", root=None):
     if _used(name, root):
         return [], []  # a piece of another design: what holds its boards may be in that one
     title = re.sub(r"[_\W]+", " ", name)
-    out, stay = [], []
-    for told in look(shape, True, title):
+    out, stay, pieces = [], [], _pieces(shape, title)
+    for told in look(shape, True, title, pieces):
         if not told["loose"]:
             stay.append(told["name"])
             continue
         plain, message = words(told)
         out.append(Finding("held", FAIL, message, value=told["most"], where=told["where"], plain=plain))
-    if (times := roomy(shape)) > ROOMY:
+    if (times := roomy(shape, pieces)) > ROOMY:
         plain = f"The case is about {times:.0f} times as big as what is in it needs"
         out.append(Finding("dead_space", WARN, f"{plain}, with room for wires and walls counted. Make it smaller and move the boards together, or leave it when its size has a reason you can name: its shape, a hand, its weight", value=round(times, 1), plain=plain))
     return out, [] if any(f.rule == "held" for f in out) else list(dict.fromkeys(stay))
 
 
-def roomy(shape):
+def roomy(shape, pieces=None):
     """How many times as big a case is as the things in it with 10 mm round them, or 0 when nothing is in one."""
     import manifold3d
 
-    pieces = [piece for piece in _pieces(shape) if not piece.solid.is_empty()]
+    pieces = [piece for piece in (_pieces(shape) if pieces is None else pieces) if not piece.solid.is_empty()]
     own = [p for p in pieces if p.kind == "still" and not p.place.startswith(("shown", "hardware"))]
     inside = lambda case, thing: ((case.box[0] < (at := thing.box.mean(axis=0))) & (case.box[1] > at)).all()  # noqa: E731
     things = [p for p in pieces if p.kind == "thing" and any(inside(case, p) for case in own)]
@@ -113,11 +113,11 @@ def roomy(shape):
     return hull / float(np.prod(size + 20))
 
 
-def look(shape, everything=False, title=""):
+def look(shape, everything=False, title="", pieces=None):
     """[{name, free: {way: mm}, tips: {end, way, mm} or None, open, holds, falls, most, where}] for what is loose, and with
     `everything` for each thing nurb looked at. `title` is the design's name: in a "phone stand" the thing without a name is
     the phone."""
-    pieces = _pieces(shape, title)
+    pieces = _pieces(shape, title) if pieces is None else pieces
     if not any(piece.kind in ("thing", "stood") for piece in pieces):
         return []
     turned = _closed(shape, pieces)
@@ -186,6 +186,8 @@ def _pieces(shape, title=""):
 
     scene = getattr(shape, "_nurb_scene", None)
     out = []
+    if scene is None and not getattr(shape, "_nurb_shown", None):
+        return out  # it holds nothing that nurb knows of
     if scene is not None:
         glued = _glued(shape)
         for place, called, solid in builder.printed_parts(shape):
