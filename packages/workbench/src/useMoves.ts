@@ -3,8 +3,8 @@ import { StepStage, Thing, handOn, type Shown, type StageState } from "@nurb/ui"
 import { fetchMoves, fetchShapes, type AssemblyPlan } from "./api"
 import type { ShownStep } from "./closing"
 
-/** The switch for steps that move. While it is off, Assemble shows its pictures as before and never asks the engine for moves. */
-export const MOVES_OPEN: boolean = import.meta.env.VITE_NURB_MOVES === "1"
+/** The switch for steps that move. `VITE_NURB_MOVES=0` closes it for one build. While it is off, Assemble shows its pictures as before and never asks the engine for moves. */
+export const MOVES_OPEN: boolean = import.meta.env.VITE_NURB_MOVES !== "0"
 
 const ASKS = 1500
 /** What a drawn picture of a step measures, alone on the page and beside others (`instructions.STEP_PICTURE`). */

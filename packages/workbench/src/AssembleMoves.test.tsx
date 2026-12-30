@@ -40,17 +40,17 @@ async function open(calm = false) {
 }
 
 it("asks for no moves while they are switched off, or for somebody who wants less motion", async () => {
-  vi.stubEnv("VITE_NURB_MOVES", "")
+  vi.stubEnv("VITE_NURB_MOVES", "0")
   await open()
   expect(asked.filter((url) => url === "/moves")).toEqual([])
   vi.resetModules()
-  vi.stubEnv("VITE_NURB_MOVES", "1")
+  vi.stubEnv("VITE_NURB_MOVES", "")
   await open(true)
   expect(asked.filter((url) => url === "/moves")).toEqual([])
 })
 
 it("keeps the picture where the page can't draw in 3D", async () => {
-  vi.stubEnv("VITE_NURB_MOVES", "1")
+  vi.stubEnv("VITE_NURB_MOVES", "")
   await open()
   expect(asked).toContain("/shapes")
   expect(screen.getByAltText("Step 1").closest("figure")).not.toHaveClass("opacity-0")
@@ -60,7 +60,7 @@ it("keeps the picture where the page can't draw in 3D", async () => {
 
 // After an update nurb builds the very same design again on its own, and a film that plays then has to go on.
 it("keeps its moves when the same design is built again, and gets others for another shape", async () => {
-  vi.stubEnv("VITE_NURB_MOVES", "1")
+  vi.stubEnv("VITE_NURB_MOVES", "")
   less = false
   const { default: AssemblySteps } = await import("./AssemblySteps")
   const page = (moves: string, moving: string) => <AssemblySteps projectId="p1" steps={steps.map((one) => ({ ...one }))} plan={{ ...plan, moves, moving }} at={0} onStep={() => {}} onRetry={() => {}} />
