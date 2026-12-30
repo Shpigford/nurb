@@ -437,6 +437,16 @@ def _build_in_process(
                     found.extend(standing.findings(shape, part_name, root, ctx.material))
                 except Exception as exc:  # an estimate keeps nobody from the rest
                     reports.report("helper_failed", helper="nurb.standing", error=type(exc).__name__)
+            if not any(f.rule == "solids" for f in found):
+                from . import held
+
+                try:
+                    loose, names = held.findings(shape, part_name, root)
+                    found.extend(loose)
+                    if names:
+                        stats["held"] = names
+                except Exception as exc:
+                    reports.report("helper_failed", helper="nurb.held", error=type(exc).__name__)
             rows = probe.finding_faces(shape, ctx, found) if found else []
             if any(row is not None for row in rows):
                 shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
@@ -540,7 +550,7 @@ def _build_in_process(
             # Slider runs display the GLB. The first look or render request makes
             # and stores the composite. Keep the thinned mesh path above eager.
             return result
-        result["render"] = raster.composite(glb)
+        result["render"] = raster.composite(glb, views=raster.views_of(result["stats"]))
     except Exception as exc:
         result["stats"] = {
             **result["stats"],

@@ -81,6 +81,8 @@ LABELS = {
     "hole_edge": "hole near edge",
     "tipping": "may tip over",
     "standing": "tips over",
+    "held": "not held",
+    "dead_space": "empty space",
     "screw_fit": "screw length",
     "insert_wall": "insert wall",
     "hole_moved": "screw is off",
@@ -218,6 +220,8 @@ ACROSS = (
     "bulb_clearance",
     "vase",
     "standing",  # Whether the finished thing stays up where it stands: `standing`.
+    "held",  # Whether a board, a battery or a phone stays in its place: `held`.
+    "dead_space",  # A case much larger than what is in it: `held.roomy`.
     "near_color",  # A color against the ones the project's other parts use.
 )
 

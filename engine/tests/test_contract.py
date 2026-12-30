@@ -78,7 +78,7 @@ async def test_the_renders_of_a_built_part_are_resources(conn):
             await client.read_resource(f"nurb://render/{project_id}/nope/iso")
 
     uris = [str(resource.uri) for resource in listed.resources]
-    assert uris == [f"nurb://render/{project_id}/cube/{view}" for view in ["iso", "back", "top", "under"]]
+    assert uris == [f"nurb://render/{project_id}/cube/{view}" for view in ["iso", "back", "top", "under", "front"]]
     assert len(templates.resource_templates) == 1
     assert templates.resource_templates[0].uri_template == "nurb://render/{project_id}/{part}/{view}"
     assert len(read.contents) == 1

@@ -188,7 +188,7 @@ class FourWire(Holds):
 
 
 class Screen:
-    group = None
+    group, rotation = None, 90
 
     def _show(self, group):
         if not isinstance(group, Group):

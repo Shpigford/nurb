@@ -268,7 +268,7 @@ def test_a_passing_build_carries_one_picture_and_a_render_link(conn):
     )
     body = payload(result)
     assert body["status"] == "ok"
-    assert set(body["views"]) == set(mcp_server.raster.VIEWS)
+    assert set(body["views"]) == set(mcp_server.raster.PART)
     assert body["look_note"]
     assert len(result.content) == 3
     _png(result.content[1])

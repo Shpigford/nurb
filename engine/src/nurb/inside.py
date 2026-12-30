@@ -324,8 +324,10 @@ def ports(record, glb):
             mine = {record["devices"][d].get("piece") for join in record["joins"] if join["kind"] == "plug" and any([called, pin] == list(end) for pair in join["pairs"] for end in pair) for pair in join["pairs"] for d, _ in pair}
             near = [p for place, p in placed.items() if place not in mine and not (p.how == "bought" and CABLE.search(p.name))]
             case = _case(placed, [f])
-            # The case has to let it out however far away its wall is. Anything else only counts right at the socket.
-            seen = [(p, np.inf if p.place in case else STRAIGHT) for p in near]
+            # The case has to let it out however far away its wall is. Anything else only counts right at the socket, and so does
+            # the case where the design draws the cable, which may turn inside: `cords.blocked` looks at the rest of its way.
+            turns = any(row["from"] == called for row in record.get("cords", ()))
+            seen = [(p, np.inf if p.place in case and not turns else STRAIGHT) for p in near]
             if "face" in f.device and f.face and pin in f.face.pins and f.face.ends[pin] == "port":
                 row.update(_at_socket(f, pin, seen))
                 if row.get("open") and called == record.get("own_board", {}).get("module"):

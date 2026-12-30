@@ -10,6 +10,7 @@ def back(draft=False):
     for x in (-26.5, 26.5):
         for y in (UNDER + 2.5, UNDER + BOARD_H - 2.5):
             body += Pos(x, y, 0) * Box(5, 5, WALL + TAILS - 0.2, align=SEAT)
+        body += Pos(x, UNDER - 1.6, 0) * Box(5, 2.4, WALL + TAILS + 1.2, align=SEAT)  # and a ledge that the board stands on
     for y in range(-3, 4):
         body -= Pos(0, MIDDLE + 9 * y, -1) * extrude(SlotOverall(34, 3.2), WALL + 2)
     for x, y in CORNERS:

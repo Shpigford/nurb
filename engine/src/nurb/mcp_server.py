@@ -459,6 +459,20 @@ NO_STEP = (
 )
 
 
+NOT_HELD = (
+    "Something in this design falls out, tips or wobbles: the finding `held` has all of its sides. Fix them in one change and build again before you answer. Until it is gone, never tell the person that it fits, "
+    "sits snugly, is held or was checked. When you can't fix it, say in one sentence what is loose."
+)
+
+
+def _stays(held):
+    """What the agent may say of how things sit, from what the check found, and what not."""
+    out = [f"nurb pushed and tipped {', '.join(held['stays'])}: held on every side. That is all you may say about how they sit."] if held.get("stays") else []
+    if held.get("unsure"):
+        out.append(f"nurb can't tell whether {', '.join(held['unsure'])} would stay, because it is drawn into the piece round it. Cut its room out, and until then never say that it fits or was checked.")
+    return " ".join(out) or None
+
+
 def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     """Build one part and shape the run into what the model reads back."""
     if saved:
@@ -476,7 +490,8 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         "motion_note": _motion_note(result["stats"], part_row["source"], result["params"]),
         **_hidden_note(result["glb_bytes"]),
         **_real_part_note(result["stats"]),
-        "before_you_answer": NO_STEP if any(f["rule"] == "hardware_shown" for f in findings) else None,
+        "before_you_answer": " ".join(note for rule, note in (("held", NOT_HELD), ("hardware_shown", NO_STEP)) if any(f["rule"] == rule for f in findings)) or None,
+        "stays_put": _stays(result["stats"].get("held") or {}) if status == "ok" else None,
         "error": result.get("traceback") or result["error"],
         "findings": findings,
         "guides": guide.for_findings(findings) or None,
@@ -493,8 +508,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     links, image = [], None
     if result["glb_bytes"] is not None:
         payload.update(_labels_of(conn, part_row["id"], {"id": run_id, "glb": result["glb_bytes"], "stats": result["stats"]}))
-        payload["views"] = raster.CAPTIONS
-        payload["look_note"] = raster.LOOK_NOTE
+        payload.update(_views_note(result["stats"]))
         if payload["passed"]:
             payload["save_view_note"] = _view_note(conn, part_row["id"], result)
             payload["show_note"] = SHOW_NOTE if (result["stats"] or {}).get("_motion") else None
@@ -514,6 +528,12 @@ SHOW_NOTE = (
     "The motion lines say what the check found as this moves. Before you report, call show for the one or two that decide "
     "whether it works, such as where the latch catches or the lid stops, with motion.position from those lines."
 )
+
+
+def _views_note(stats):
+    """What the picture beside a build shows, and what to look for in it."""
+    views = raster.views_of(stats)
+    return {"views": {name: raster.CAPTIONS[name] for name in views}, "look_note": raster.LOOK_NOTE + (f" {raster.FRONT_NOTE}" if "front" in views else "")}
 
 
 def _view_note(conn, part_id, result):
@@ -3712,7 +3732,7 @@ def _render_of(conn, run):
     if run["render"] is not None:
         return run["render"]
     with engine_run.store_released():
-        render = raster.composite(run["glb"])
+        render = raster.composite(run["glb"], views=raster.views_of(json.loads(run["stats"])))
     with db.transaction(conn):
         conn.execute("UPDATE build_runs SET render = ? WHERE id = ?", (render, run["id"]))
     return render
@@ -3732,8 +3752,7 @@ def look(conn, args, base_url):
         "built_at": run["started_at"],
         "stale": run["revision_id"] != row["current_revision_id"]
         or _measurement_stale(conn, project["id"], row, run["started_at"]),
-        "views": raster.CAPTIONS,
-        "look_note": raster.LOOK_NOTE,
+        **_views_note(json.loads(run["stats"])),
     }
     # Read-only: looking at a part is not a step in the transcript.
     return _ok(payload, [_render_link(project["id"], name)], image=_image(_render_of(conn, run)))

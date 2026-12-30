@@ -18,8 +18,9 @@ import numpy as np
 from . import batteries, circuit, color, going_online, making, moving, own_board as boards_own, own_words, part_face, quotes
 from .assembly import _recorder, obstacle
 from .scenery import glass_of_water, potted_plant
+from .seats import hold_board, slide_in, snap_cover, snap_frame
 
-__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "left_out", "servo_arm", "potted_plant", "glass_of_water", "known", "chain", "true_shape", "power_cable"]
+__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "left_out", "servo_arm", "potted_plant", "glass_of_water", "known", "chain", "true_shape", "power_cable", "hold_board", "snap_frame", "slide_in", "snap_cover"]
 if moving.OPEN:
     __all__.append("bridge")
 if boards_own.OPEN:
