@@ -81,7 +81,7 @@ impl Host for FakeHost {
     fn answer(&self, _: &str, _: u32, _: String) -> Result<(), String> {
         Ok(())
     }
-    fn check_files(&self, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
+    fn check_files(&self, _: &str, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
         let bad = self.0.bad_file.lock().unwrap().clone();
         Box::pin(async move { bad.map_or(Ok(()), Err) })
     }
