@@ -96,7 +96,7 @@ def prepare(path, units=None):
     if brep is not None:
         from build123d import Location
 
-        mesh.metadata["brep"] = brep.moved(Location(tuple(float(v) for v in offset)))
+        mesh.metadata["step"] = step_bytes(brep.moved(Location(tuple(float(v) for v in offset))))
     return mesh, unit, source
 
 
@@ -128,8 +128,14 @@ def read(source, filename=None, units=None, name=None):
     filename = filename or pathlib.Path(str(source)).name
     name = name or name_for(filename)
     path_for(name)
-    if isinstance(source, (bytes, bytearray)):
-        suffix = pathlib.PurePath(filename).suffix or ".stl"
+    suffix = pathlib.PurePath(filename).suffix or ".stl"
+    if suffix.lower() in scan.STEP:
+        from . import attached
+
+        stl, step = attached.read("object", source if isinstance(source, (bytes, bytearray)) else pathlib.Path(source).expanduser(), filename)
+        mesh, unit, said = _mesh_from_bytes(stl), "mm", "file"
+        mesh.metadata["step"] = step
+    elif isinstance(source, (bytes, bytearray)):
         with tempfile.TemporaryDirectory() as scratch:
             path = pathlib.Path(scratch) / f"upload{suffix}"
             path.write_bytes(bytes(source))
@@ -170,9 +176,9 @@ def keep(conn, project_id, name, mesh):
     db.set_project_file(conn, project_id, path_for(name), mesh.export(file_type="stl"))
     # A scan brought in over a STEP of the same name leaves no exact model behind to
     # answer for triangles it no longer matches.
-    exact = mesh.metadata.get("brep")
+    exact = mesh.metadata.get("step")
     if exact is not None:
-        db.set_project_file(conn, project_id, exact_path_for(name), step_bytes(exact))
+        db.set_project_file(conn, project_id, exact_path_for(name), exact)
     else:
         db.delete_project_file(conn, project_id, exact_path_for(name))
     reads = re.compile(rf"""scanned\(\s*["']{re.escape(name)}["']""")
@@ -222,7 +228,7 @@ def summary(name, mesh, unit=None, said=None):
         "size_mm": [round(float(v), 1) for v in mesh.extents],
         "triangles": len(mesh.faces),
     }
-    if mesh.metadata.get("brep") is not None:
+    if mesh.metadata.get("step") is not None:
         out["exact"] = True
     if unit:
         out["unit"] = unit
@@ -755,6 +761,25 @@ class Scan:
         outward = points - (center + np.outer((points - center) @ axis, axis))
         inside = float(np.sum((outward * normals).sum(axis=1) * weights)) < 0
         return Fitted("round", Vector(*center), Vector(*axis), r, rms, len(picked), inside)
+
+
+def spot(name, mesh, point, radius=None, matrix=None, exact=None):
+    """What an object is around one point, as measure_object says it. `matrix` is where a part placed it."""
+    scan = Scan(name, mesh, exact=exact)
+    found = (scan.shown_at(matrix_of(matrix)) if matrix else scan).fit(point, radius)
+    out = {
+        "object": name,
+        "kind": found.kind,
+        "center": [round(float(v), 2) for v in found.center],
+        "direction": [round(float(v), 3) for v in found.direction],
+        "rms_mm": round(found.rms, 3),
+        "exact": found.exact,
+        "said": str(found),
+    }
+    if found.kind == "round":
+        out["diameter_mm"] = round(found.diameter, 2)
+        out["inside"] = found.inside
+    return out
 
 
 def _nearest_face(shape, point):

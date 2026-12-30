@@ -756,39 +756,28 @@ def profile_object(conn, args, base_url):
 
 def measure_object(conn, args, base_url):
     project = _project(conn, args["project_id"])
-    mesh = _object_mesh(conn, project, args["object"])
-    exact = db.project_file(conn, project["id"], objects.exact_path_for(args["object"]))
-    scan = objects.Scan(
-        args["object"],
-        mesh,
-        exact=(lambda: objects._step_from_bytes(exact["content"])) if exact else None,
-    )
+    name, matrix = args["object"], None
+    mesh = _object_mesh(conn, project, name)
+    exact = db.project_file(conn, project["id"], objects.exact_path_for(name))
     if args.get("part_name"):
         # The person tapped the object where the part shows it, which may be moved.
         part = _part(conn, project["id"], args["part_name"])
         run = db.latest_ok_run(conn, part["id"]) if part else None
         stats = json.loads(run["stats"]) if run and run["stats"] else {}
-        shown = next((o for o in stats.get("objects", []) if o["name"] == args["object"]), None)
+        shown = next((o for o in stats.get("objects", []) if o["name"] == name), None)
         if shown is None:
-            raise Refused(f"{args['part_name']} does not show {args['object']}; leave out part_name to read the object as it was brought in")
-        scan = scan.shown_at(objects.matrix_of(shown["matrix"]))
+            raise Refused(f"{args['part_name']} does not show {name}; leave out part_name to read the object as it was brought in")
+        matrix = shown["matrix"]
+    where = dict(point=args["point"], radius=args.get("radius"), matrix=matrix)
     try:
-        fitted = scan.fit(args["point"], args.get("radius"))
-    except objects.ObjectError as exc:
+        if exact:
+            from . import attached
+
+            stl = mesh.export(file_type="stl")
+            return _ok(attached.read("spot", bytes(exact["content"]), f"{name}.step", stl=stl, called=name, **where))
+        return _ok(objects.spot(name, mesh, **where))
+    except (ValueError, objects.ObjectError) as exc:
         raise Refused(str(exc)) from None
-    out = {
-        "object": args["object"],
-        "kind": fitted.kind,
-        "center": [round(float(v), 2) for v in fitted.center],
-        "direction": [round(float(v), 3) for v in fitted.direction],
-        "rms_mm": round(fitted.rms, 3),
-        "exact": fitted.exact,
-        "said": str(fitted),
-    }
-    if fitted.kind == "round":
-        out["diameter_mm"] = round(fitted.diameter, 2)
-        out["inside"] = fitted.inside
-    return _ok(out)
 
 
 def delete_label(conn, args, base_url):
