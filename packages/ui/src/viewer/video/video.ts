@@ -1,0 +1,225 @@
+import lockup from "../../../brand/nurb-lockup.svg?raw"
+import { isDark } from "../../theme"
+import { StepStage, type Room } from "../steps/stage"
+import { Thing } from "../steps/thing"
+import { inOut, span, type Told } from "../steps/way"
+import { framed } from "./frame"
+import { head, pictureOf, RATE, setsOf } from "./mp4"
+import { CLOSES, LONGEST, OPENS, pace, wordOf } from "./pace"
+
+export type VideoShape = "wide" | "upright" | "square"
+/** Half of the video's pixels, so lines and letters are as thick as on a sharp screen. `room` is where the thing goes: under the words, and above "Made with nurb". */
+const SHAPES: Record<VideoShape, { w: number; h: number; room: Room; words: [number, number]; letters: number; mark: { size: number; low: number; right: boolean } }> = {
+  wide: { w: 960, h: 540, room: { left: 0, top: 78, width: 960, height: 410 }, words: [44, 60], letters: 30, mark: { size: 15, low: 512, right: true } },
+  // A phone's own buttons lie over the top 120 and the bottom 170.
+  upright: { w: 540, h: 960, room: { left: 0, top: 186, width: 540, height: 580 }, words: [36, 160], letters: 40, mark: { size: 20, low: 806, right: false } },
+  square: { w: 540, h: 540, room: { left: 0, top: 72, width: 540, height: 408 }, words: [32, 52], letters: 27, mark: { size: 15, low: 514, right: true } },
+}
+/** 1080 pixels on the short side, or 720 for a slow computer and for a project's page. */
+export type VideoSize = 1080 | 720
+/** Bits a second. An encoder takes them as a hint. */
+const BITS = { 1080: 4e6, 720: 2e6 }
+/** For a page that somebody opens on a phone. */
+const PAGE = 5e5
+const CODEC = "avc1.640028"
+/** Frames the encoder may be behind. */
+const BEHIND = 4
+/** The share of the work that is over once every moment has its frame. */
+const FRAMING = 0.15
+const FONT = `Satoshi, "Instrument Sans", system-ui, sans-serif`
+
+export interface VideoWish {
+  shape: VideoShape
+  title: string
+  /** Ends with "Made with nurb". */
+  made: boolean
+  size?: VideoSize
+  /** For a project's page: much smaller, and never larger than this many bytes. */
+  most?: number
+  signal?: AbortSignal
+  /** From 0 to 1. */
+  progress?: (done: number) => void
+}
+
+const wanted = (shape: VideoShape, size: VideoSize, bitrate: number, hurry = false): VideoEncoderConfig => ({ codec: CODEC, width: (SHAPES[shape].w * size) / 540, height: (SHAPES[shape].h * size) / 540, bitrate, framerate: RATE, latencyMode: hurry ? "realtime" : "quality", avc: { format: "avc" } })
+
+/** Whether this computer's web view can make a video that every site takes. On Linux that hangs on what is installed. */
+export async function canMakeVideo(): Promise<boolean> {
+  if (typeof VideoEncoder === "undefined") return false
+  return VideoEncoder.isConfigSupported(wanted("upright", 1080, BITS[1080])).then(({ supported }) => !!supported, () => false)
+}
+
+const timeOf = (n: number) => Math.round((n * 1e6) / RATE)
+
+/** Lets the page have a turn. A timer would wait a whole second in a window that nobody sees. */
+const turn = () => new Promise<void>((done) => {
+  const { port1, port2 } = new MessageChannel()
+  port1.onmessage = () => {
+    port1.close()
+    done()
+  }
+  port2.postMessage(0)
+})
+
+/** The film of a thing for one shape: how long it is, and a way to draw any moment of it. Light or dark as the page is. */
+export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[], { shape, title, made, size = 1080, signal, progress }: VideoWish) {
+  const sharp = size / 540
+  const { w, h, room, words, letters, mark } = SHAPES[shape]
+  const thing = new Thing(told, numbers, order)
+  const host = document.createElement("div")
+  host.style.cssText = `position:fixed;left:-9999px;top:0;width:${w}px;height:${h}px`
+  let stage: StepStage | null = null
+  let lost = false
+  const dispose = () => {
+    stage?.dispose()
+    thing.dispose()
+    host.remove()
+  }
+  try {
+    const natural = () => thing.film.map((step) => thing.timeline(step, true).seconds)
+    if (natural().reduce((a, b) => a + b, 0) / (LONGEST - OPENS - CLOSES) > 1.6) thing.shorten()
+    await thing.prepare([...new Set([...thing.needs(), ...thing.film.flatMap((step) => thing.needs(step))])])
+    signal?.throwIfAborted()
+    document.body.append(host)
+    const it = (stage = new StepStage(host, () => host, thing, { state: () => {}, film: () => {}, lost: () => (lost = true) }, 2))
+    await turn()
+    signal?.throwIfAborted()
+    const lasts = pace(natural())
+    const starts = lasts.reduce((all, one) => [...all, all[all.length - 1] + one], [OPENS])
+    const end = starts[lasts.length]
+    const seconds = end + CLOSES
+    const { marks, end: over } = it.film
+    const beatAt = (t: number) => (t < OPENS ? -1 : t >= end ? lasts.length : starts.findIndex((from, n) => t >= from && t < starts[n + 1]))
+    /** From a moment of the video to the same one of the film in the app. */
+    const inFilm = (t: number) => {
+      const n = beatAt(t)
+      if (n < 0) return t
+      if (n >= lasts.length) return over + t - end
+      return marks[n] + ((t - starts[n]) / lasts[n]) * ((marks[n + 1] ?? over) - marks[n]) * 0.99999
+    }
+    const says = thing.film.map(wordOf)
+    const ink = getComputedStyle(document.documentElement)
+    const color = (name: string, light: string, dark: string) => ink.getPropertyValue(`--color-${name}`).trim() || (isDark() ? dark : light)
+    const [ground, black, soft] = [color("stage", "#e5f0fb", "#0e1218"), color("ink", "#121821", "#edf1f6"), color("on-stage-muted", "#556174", "#8f9bad")]
+    const logo = new Image()
+    logo.src = `data:image/svg+xml,${encodeURIComponent(lockup.replace('fill="#121821"', `fill="${black}"`))}`
+    await Promise.all([logo.decode(), document.fonts.load(`700 30px Satoshi`), document.fonts.load(`500 15px "Instrument Sans"`)])
+    const at = await framed(seconds, room, (t, inside) => {
+      progress?.((t / seconds) * FRAMING)
+      it.still(inFilm(t), inside, false)
+      return it.reach()
+    }, async () => {
+      await turn()
+      signal?.throwIfAborted()
+    })
+
+    const canvas = document.createElement("canvas")
+    canvas.width = w * sharp
+    canvas.height = h * sharp
+    const pen = canvas.getContext("2d", { alpha: false })!
+    const say = (text: string, much: number, lift = 0) => {
+      if (!text || much <= 0) return
+      pen.globalAlpha = much
+      pen.fillStyle = black
+      pen.font = `700 ${letters}px ${FONT}`
+      pen.fillText(text, words[0], words[1] + lift, w - words[0] * 2)
+      pen.globalAlpha = 1
+    }
+    const draw = (t: number, ends = made) => {
+      it.still(inFilm(t), at(t))
+      if (lost) throw new Error("the graphics chip was taken away")
+      pen.setTransform(sharp, 0, 0, sharp, 0, 0)
+      pen.fillStyle = ground
+      pen.fillRect(0, 0, w, h)
+      pen.drawImage(it.canvas, 0, 0, w, h)
+      const n = beatAt(t)
+      if (n < 0) say(title, 1 - span(t, OPENS - 0.2, OPENS))
+      else if (n < lasts.length) {
+        const comes = says[n - 1] === says[n] ? 1 : inOut(span(t, starts[n] + 0.05, starts[n] + 0.3))
+        say(says[n], Math.min(comes, says[n + 1] === says[n] ? 1 : 1 - span(t, starts[n + 1] - 0.12, starts[n + 1])), (1 - comes) * 8)
+      } else say(title, inOut(span(t, end + 0.5, end + 0.95)))
+      if (!ends || n < lasts.length) return
+      const before = "Made with"
+      pen.globalAlpha = inOut(span(t, end + 1.1, end + 1.6))
+      pen.font = `500 ${mark.size}px "Instrument Sans", system-ui, sans-serif`
+      pen.fillStyle = soft
+      const [wide, gap] = [mark.size * 4.8, mark.size * 0.55]
+      const long = pen.measureText(before).width + gap + wide
+      const x = mark.right ? w - words[0] - long : words[0]
+      pen.fillText(before, x, mark.low)
+      pen.drawImage(logo, x + long - wide, mark.low - wide * 0.2, wide, (wide * 46) / 166)
+      pen.globalAlpha = 1
+    }
+    return { canvas, seconds, draw, says, reach: () => it.reach(), dispose }
+  } catch (error) {
+    dispose()
+    throw error
+  }
+}
+
+/** Makes the video, an mp4 with H.264, on this computer. */
+export async function makeVideo(told: Told, numbers: ArrayBuffer, order: string[], wish: VideoWish): Promise<Blob> {
+  const { signal, progress, shape, size = 1080, most } = wish
+  const video = await videoOf(told, numbers, order, wish)
+  const frames = Math.round(video.seconds * RATE)
+  const draw = async (bitrate: number, hurry: boolean) => {
+    const parts: Uint8Array[] = []
+    const keys: number[] = []
+    let sets: [Uint8Array, Uint8Array] | null = null
+    let failed: unknown = null
+    let mixed = false
+    const encoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        try {
+          const given = meta?.decoderConfig?.description
+          if (given) sets ??= setsOf(ArrayBuffer.isView(given) ? new Uint8Array(given.buffer, given.byteOffset, given.byteLength) : new Uint8Array(given as ArrayBuffer))
+          mixed ||= Math.round((chunk.timestamp * RATE) / 1e6) !== parts.length
+          const bytes = new Uint8Array(chunk.byteLength)
+          chunk.copyTo(bytes)
+          const { data, key } = pictureOf(bytes)
+          parts.push(data)
+          if (key) keys.push(parts.length)
+        } catch (error) {
+          failed ??= error
+        }
+      },
+      error: (error) => void (failed ??= error),
+    })
+    try {
+      encoder.configure(wanted(shape, size, bitrate, hurry))
+      for (let n = 0; n < frames; n++) {
+        video.draw(n / RATE)
+        const frame = new VideoFrame(video.canvas, { timestamp: timeOf(n), duration: timeOf(1) })
+        encoder.encode(frame, { keyFrame: n % (RATE * (most ? 10 : 2)) === 0 })
+        frame.close()
+        do {
+          await turn()
+          signal?.throwIfAborted()
+          if (failed) throw failed
+        } while (encoder.encodeQueueSize > BEHIND)
+        progress?.(FRAMING + ((1 - FRAMING) * (n + 1)) / frames)
+      }
+      await encoder.flush()
+      if (failed) throw failed
+      if (!sets || parts.length !== frames) throw new Error(`the encoder gave ${parts.length} of ${frames} pictures${sets ? "" : " and no parameters"}`)
+    } finally {
+      if (encoder.state !== "closed") encoder.close()
+    }
+    if (mixed) return null
+    const start = head(video.canvas.width, video.canvas.height, ...(sets as [Uint8Array, Uint8Array]), parts.map((one) => one.length), keys)
+    return new Blob([start, ...parts] as BlobPart[], { type: "video/mp4" })
+  }
+  try {
+    let bitrate = most ? PAGE : BITS[size]
+    for (let tries = 0; tries < 4; tries++) {
+      // An encoder that takes its time may send pictures in another order, and the file has no room for that.
+      const made = (await draw(bitrate, false)) ?? (await draw(bitrate, true))
+      if (!made) break
+      if (!most || made.size <= most) return made
+      bitrate *= (most / made.size) * 0.7
+    }
+    throw new Error("this computer's encoder can't make the video")
+  } finally {
+    video.dispose()
+  }
+}

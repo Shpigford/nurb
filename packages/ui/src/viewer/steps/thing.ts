@@ -189,6 +189,13 @@ export class Thing {
     return i < this.pieces.length ? !!this.pieces[i].drawn : !!this.wires[i - this.pieces.length]
   }
 
+  /** The room that all of a step takes: what stands there, and the ways of what comes. */
+  whereabouts(step: Step): Look["box"] {
+    const box = this.around(this.after(step))
+    for (const look of step.looks) box.union(new Box3(vec(look.box[0]), vec(look.box[1])))
+    return [box.min.toArray(), box.max.toArray()]
+  }
+
   private around(objects: number[]): Box3 {
     return objects.reduce((box, i) => box.union(this.pieces[i].box), new Box3())
   }
