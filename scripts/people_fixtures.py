@@ -224,8 +224,10 @@ def save(name, title, built, said, files, design=None, plan=False):
         files.append(({"path": "plan.json", "kind": "plan"}, json.dumps(page, ensure_ascii=False, separators=(",", ":")).encode()))
         files += [({"path": f"steps/{one}.png", "kind": "step"}, data) for one, data in pictures.items()]
     said = {"title": title, "license": "CC-BY-4.0", "from": [], "kind": "whole", "built": False, "size_mm": size, "app": "1.49.0", **said}
-    raw = published.write(said, files)
     to = OUT / name
+    # The videos come from nurb's page, which has the only encoder.
+    files += [({"path": path, "kind": "film"}, (to / path).read_bytes()) for path in ("film.mp4", "film-dark.mp4") if (to / path).exists()]
+    raw = published.write(said, files)
     shutil.rmtree(to, ignore_errors=True)
     for path, data in [("list.json", raw), *((entry["path"], data) for entry, data in files)]:
         (to / path).parent.mkdir(parents=True, exist_ok=True)
