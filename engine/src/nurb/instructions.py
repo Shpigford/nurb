@@ -2474,9 +2474,8 @@ def _said(blocks, step, place, there, first):
     if first:
         return f"Start with {said}." if one else f"Lay out {said}."
     if all("turns" in blocks[i] for i in ids):
-        it = "it" if one else "each one"
         pliers = " with pliers" if any(leaf.get("pliers") for i in ids for leaf in blocks[i]["leaves"].values()) else ""
-        return f"Push {said} through the round seat{'' if one else 's'} and the board, then turn {it} clockwise{pliers} until it stops."
+        return f"Push {said} through the round seat{'' if one else 's'} and the board, then give {'it' if one else 'each one'} a quarter turn clockwise{pliers}, seen from the front, until it stops."
     if place and there == place and any("turns" in b for b in blocks.values()):
         return f"Hold {said} against {_the(blocks[place[0]]['label'], True)}, each round seat over a slot."
     if place and there == place:
