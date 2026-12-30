@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { brand, Button } from "@nurb/ui";
 import EngineFile from "./EngineFile";
 import type { EngineFailure } from "./engineFailure";
+import UpdateFirst, { type ReadyUpdate } from "./UpdateFirst";
 import WindowControls from "./WindowControls";
 
 /// Sheets 24 and 24b: waiting for the serve, or reporting why it never came up.
@@ -11,10 +12,15 @@ export default function EngineStarting({
   error,
   onRetry,
   log,
+  update,
+  updateCard,
 }: {
   error: EngineFailure | null;
   onRetry: () => void;
   log?: string | null;
+  update?: ReadyUpdate;
+  /** Offers the same update while the engine is still starting. */
+  updateCard?: ReactNode;
 }) {
   const [seconds, setSeconds] = useState(0);
   const [showLog, setShowLog] = useState(false);
@@ -32,6 +38,7 @@ export default function EngineStarting({
       data-tauri-drag-region
     >
       <WindowControls corner />
+      {error ? null : updateCard}
       <img
         src={brand.authPlane}
         alt=""
@@ -45,7 +52,7 @@ export default function EngineStarting({
         <div className="flex flex-col p-7">
           <img src={brand.markSmall} alt="" aria-hidden="true" className="size-10 shrink-0" />
           {error?.file ? (
-            <EngineFile file={error.file} onRetry={onRetry} />
+            <EngineFile file={error.file} onRetry={onRetry} update={update} />
           ) : error ? (
             <>
               <h1 className="font-display mt-5 text-[22px] leading-7 tracking-[-0.02em] text-ink">The engine did not start</h1>
@@ -62,16 +69,13 @@ export default function EngineStarting({
                   ))}
                 </div>
               ) : null}
-              <div className="mt-5 flex items-center gap-2">
-                <Button variant="accent" size="md" className="px-[18px]" onClick={onRetry}>
-                  Try again
-                </Button>
+              <UpdateFirst update={update} onRetry={onRetry}>
                 {lines.length > 0 ? (
                   <Button variant="outline" size="md" className="px-[18px]" onClick={() => setShowLog((v) => !v)}>
                     {showLog ? "Hide log" : "Show log"}
                   </Button>
                 ) : null}
-              </div>
+              </UpdateFirst>
             </>
           ) : (
             <>
