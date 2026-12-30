@@ -905,4 +905,4 @@ def unseen(shape, hardware=()):
     names = [it["name"] for it in record["devices"].values() if "piece" not in it] if record else []
     held = {row["name"].lower(): row["count"] for row in hardware}
     out = {name: left for name in dict.fromkeys(names) if (left := names.count(name) - held.get(name.lower(), 0)) > 0}
-    return {**out, **(circuit.jumpers(record) if record else {})}
+    return {**circuit.sold_as(out), **(circuit.jumpers(record) if record else {})}

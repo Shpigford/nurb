@@ -9,6 +9,13 @@ struct Body: Equatable, Sendable {
     /// Whether the engine tinted this vertex, which marks the underside of a bridge.
     var tinted: [Bool]
     var indices: [UInt32]
+    /// What something shown beside the design is made of, when the design says it.
+    var look: Look? = nil
+
+    struct Look: Equatable, Sendable {
+        var color: UInt32?
+        var clear: Bool
+    }
 }
 
 /// Whether a node is only drawn beside the part and never printed: a stand-in, or hardware. A stand-in
@@ -47,7 +54,17 @@ func readGLB(_ data: Data) throws -> [Body] {
             let indices: Int
             let mode: Int?
         }
-        struct Mesh: Decodable { let primitives: [Primitive] }
+        struct Extras: Decodable {
+            struct Look: Decodable {
+                let color: String?
+                let clear: Bool?
+            }
+            let look: Look?
+        }
+        struct Mesh: Decodable {
+            let primitives: [Primitive]
+            let extras: Extras?
+        }
         struct Node: Decodable {
             let name: String?
             let mesh: Int?
@@ -109,8 +126,13 @@ func readGLB(_ data: Data) throws -> [Body] {
             indices.allSatisfy({ $0 < positions.count })
         else { throw GLBError(what: "a mesh that does not add up") }
         let name = node.name ?? "part"
-        guard let normals else { return Body(name: name, faces: indices.map { positions[Int($0)] }) }
-        return Body(name: name, positions: positions, normals: normals, tinted: tinted, indices: indices)
+        let look = document.meshes[index].extras?.look.map { said in
+            Body.Look(color: said.color.flatMap { UInt32($0.dropFirst(), radix: 16) }, clear: said.clear ?? false)
+        }
+        var body = normals.map { Body(name: name, positions: positions, normals: $0, tinted: tinted, indices: indices) }
+            ?? Body(name: name, faces: indices.map { positions[Int($0)] })
+        body.look = look
+        return body
     }
 }
 

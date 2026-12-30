@@ -447,7 +447,7 @@ def test_a_cable_between_two_parts_is_no_charger():
 
 
 def test_what_nobody_sees_is_bought_too():
-    assert [(name.split(",")[0], many) for name, many in wiring_steps.of(water()).unseen()] == [("Cable for the motor driver", 1), ("USB charger", 1), ("Jumper wire", 3)]
+    assert [(name.split(",")[0], many) for name, many in wiring_steps.of(water()).unseen()] == [("Cable for the motor driver", 1), ("USB charger", 1), ("Micro USB cable that also carries data", 1), ("Jumper wire", 3)]
 
 
 def test_sockets_in_one_block_take_a_jumper_wire_each():
@@ -966,7 +966,10 @@ def test_the_boards_have_their_faces_in_the_3d_pictures_and_nowhere_else():
     steps = plan(wiring_steps.of(DESIGNS["plant"]()))
     buy = next(s for s in steps if s["heading"] == "Buy")
     sheets = {label: [name for name, _ in shot.meshes if name == "picture"] for shot, _, label in buy["pictures"]}
-    assert [label for label, found in sheets.items() if found] == ["1x Adafruit CLUE (4500)", "1x Adafruit Bonsai Buckaroo (4534)", "1x Capacitive soil sensor"]
+    assert [label for label, found in sheets.items() if found] == ["1x Adafruit Bonsai Buckaroo (4534)", "1x Capacitive soil sensor"]
+    # The CLUE has nurb's true shape, which brings its face along, and its eyes.
+    clue = next(shot for shot, _, label in buy["pictures"] if "CLUE" in label)
+    assert {"color-c9a45c-paint", "color-ff8fa3-paint"} <= {name.split("@")[0] for name, _ in clue.meshes}
     shot, view, _ = next(it for it in buy["pictures"] if "Buckaroo" in it[2])
     green = lambda px: int(((px[..., 1] > 110) & (px[..., 0] < 60) & (px[..., 3] > 0)).sum())  # noqa: E731
     bare = instructions._scene([m for m in shot.meshes if m[0] != "picture"])

@@ -713,6 +713,19 @@ def supplies(record):
     return {**out, **own, **resistors(record), **batteries.bought(record), **({SOLDER: 1} if joins or own else {}), **({SHRINK: 1} if shared(record) or any(spliced(record, join) for join in joins) else {})}
 
 
+CHARGER = re.compile(r"(.*\bcharger\b.*?),? and an? (.+?) (?:data )?cable", re.I)
+
+
+def sold_as(names):
+    """{name: count} with a charger and its cable as the two things they are: many own one of them, in a drawer of its own."""
+    out = {}
+    for name, many in names.items():
+        both = CHARGER.fullmatch(name)
+        for one in (both[1], f"{both[2][:1].upper()}{both[2][1:]} cable that also carries data") if both else (name,):
+            out[one] = out.get(one, 0) + many
+    return out
+
+
 def rows_to_buy(record):
     """The same as rows of the shopping list. The strip of pins says what is snapped off it, so a page can count it for five too."""
     from . import own_board

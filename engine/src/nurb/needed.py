@@ -240,6 +240,8 @@ def _alike(one, name):
     text, into = f"{one['name']} {one['note']}", _words(_plain(name))
     if one.get("known") not in (None, "cable"):  # the cable comes in lengths, each with a number of its own
         text += f" {electronics.known(one['known']).record['name']}"  # "Beeper" is what the design calls a buzzer
+    if re.search(r"\bcable\b", name, re.I) and "charger" not in name.lower() and "charger" in text.lower() and not re.search(r"\bcable\b", text, re.I):
+        return 0.0  # who has a charger may still need the cable
     numbers = {n for n in re.findall(r"\d{3,}", LONG.sub(" ", text))}
     if numbers & set(re.findall(r"\d{3,}", LONG.sub(" ", name))):
         return 2.0
