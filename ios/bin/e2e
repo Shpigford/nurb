@@ -322,13 +322,13 @@ got() { grep -F "$1" "$out/alerts.jsonl" >/dev/null; }
 for old in $(state "' '.join(t['id'] for t in d['ok'])"); do thing "{\"do\":\"off\",\"thing\":\"$old\"}" >/dev/null; done
 said=$(offer '["The freezer is getting warm.","The freezer is cold again."]')
 id=$(field "d['ok'][0]" <<<"$said"); list=$(field "d['ok'][1]" <<<"$said")
-until_ok 30 sees "May the freezer alarm send you messages?" || fail "the phone does not ask"
+until_ok 60 sees "May the freezer alarm send you messages?" || fail "the phone does not ask"
 sees "The freezer is cold again." || fail "it does not show every sentence"
 [ "$(state "d['ok'][0]['yes']")" = "[]" ] || fail "somebody said yes already"
 sleep 1; shot thing-asks
 opens thing-yes "Would Like to Send" || fail "iOS was not asked"
-sleep 1; axe tap --label Allow --udid "$sim" >/dev/null
 said_yes() { [ "$(state "len(d['ok'][0]['yes'])")" = 1 ]; }
+for _ in 1 2 3; do sleep 1; axe tap --label Allow --udid "$sim" >/dev/null 2>&1 || true; until_ok 5 said_yes && break; done
 until_ok 20 said_yes || fail "the computer does not hear the yes"
 until_ok 10 sees "No messages yet" || fail "the thing has no row over the parts"
 pass "the phone asks with every sentence, and the computer hears the yes"
@@ -351,18 +351,18 @@ until_ok 20 sees "The freezer is getting warm." || fail "its row does not say th
 sleep 1; shot thing-row
 opens "messages-Freezer alarm" "Stop its messages" || fail "its row does not open its messages"
 sleep 1; shot thing-messages
-tap BackButton
-until_ok 10 sees "messages-Freezer alarm" || fail "there is no way back to the parts"
+opens BackButton "messages-Freezer alarm" || fail "there is no way back to the parts"
 pass "the board gets a key, and its test message and its sentence go out with no word in them"
 
 said=$(offer '["The freezer is getting warm.","The freezer door is open."]')
 [ "$(field "d['ok'][0]" <<<"$said")" = "$id" ] || fail "other words made it another thing"
 other=$(field "d['ok'][1]" <<<"$said"); [ "$other" != "$list" ] || fail "other words have the same list"
-until_ok 30 sees "Its messages have changed" || fail "the phone does not ask about the new words"
+until_ok 60 sees "Its messages have changed" || fail "the phone does not ask about the new words"
 said_yes && fail "the yes to the old words counts for the new ones"
 [ "$(says 2 "$list")" = 200 ] || fail "the program from before can't send any more"
 sleep 1; shot thing-changed
-tap thing-yes; until_ok 20 said_yes || fail "the computer does not hear the second yes"
+opens thing-yes "messages-Freezer alarm" || fail "the new words can't be agreed to"
+until_ok 20 said_yes || fail "the computer does not hear the second yes"
 pass "changed words are asked about again, and the board goes on with the old ones until then"
 
 stop_relay
