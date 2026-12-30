@@ -134,8 +134,8 @@ export default function AssemblySteps({ steps, plan = null, onWatching, at, proj
   steps: ShownStep[]
   /** Where the moves of these steps are asked for. */
   plan?: AssemblyPlan | null
-  /** The step that the film shows, or null when there is none. */
-  onWatching?: (step: ShownStep | null) => void
+  /** While the film plays: the names of what goes on in the step it shows. Null once it is closed. */
+  onWatching?: (uses: string[] | null) => void
   at: number
   projectId: string
   onStep: (at: number) => void
@@ -183,7 +183,7 @@ export default function AssemblySteps({ steps, plan = null, onWatching, at, proj
   // Less motion keeps the pictures.
   const playing = useMoves({ plan, steps, at: Math.min(at, steps.length - 1), plain: plainly(step), on: MOVES_OPEN && !useReducedMotion(), onStep })
   const { film, covers } = playing
-  useEffect(() => onWatching?.(film.step), [film.step])
+  useEffect(() => onWatching?.(film.on ? (film.step?.uses ?? []) : null), [film.on, film.step])
   const watched = useRef(false)
   useLayoutEffect(() => {
     // Back where the film was started or stopped, so Enter goes on.
