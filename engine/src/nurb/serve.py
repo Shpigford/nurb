@@ -3761,10 +3761,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
         except step_moves.Outdated:
             pass
         except Exception:
-            traceback.print_exc()  # what was found until then stays, and without anything the steps keep their pictures
-            if row.get("told"):
-                row["told"] = {k: v for k, v in row["told"].items() if k != "more"}
-            row.update(told=row.get("told"), over=True)
+            traceback.print_exc()  # what was found until then stays, and a film of pieces that appear in their places is there in any case
+            try:
+                if row.get("told"):
+                    row.update(told={k: v for k, v in row["told"].items() if k != "more"}, over=True)
+                else:
+                    answer(step_moves.at_once(steps, ids))
+            except Exception:
+                traceback.print_exc()  # the steps keep their pictures
+                row.update(told=None, over=True)
 
     async def part_steps(request):
         """The assembly steps for the page to show, each with where its pictures are."""
