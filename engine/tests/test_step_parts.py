@@ -112,6 +112,21 @@ def test_a_round_or_even_shape_is_found_however_it_is_turned(tmp_path, shape):
     assert [len(p["at"]) for p in parts] == [2]
 
 
+def test_a_body_without_a_name_is_called_what_its_part_is(tmp_path):
+    # As Pro/ENGINEER writes a part that has a sketch beside its body: the kernel calls the body "SOLID".
+    from nanocct.TCollection import TCollection_ExtendedString
+    from nanocct.TDataStd import TDataStd_Name
+
+    file = File()
+    bodies = [file.part(hook()), file.part(Box(5, 5, 5))]
+    plate, _ = file.assembly(*((body, Pos(0, 0, 0)) for body in bodies))
+    file.assembly((plate, Pos(9, 0, 0)))
+    for label, name in ((bodies[0], "SOLID"), (bodies[1], "Lug"), (plate, "PLATE")):
+        TDataStd_Name.Set_s(label, TCollection_ExtendedString(name))
+    file.shapes.UpdateAssemblies()
+    assert [name for name, *_ in stepfile._bodies(file.shapes, file.colors)[0]] == ["PLATE", "Lug"]
+
+
 def test_what_the_file_places_itself_lies_as_it_was_drawn(conn, tmp_path):  # noqa: F811
     file = File()
     arm, plain = file.part(hook(), RED), file.part(Box(5, 5, 5), BLUE)

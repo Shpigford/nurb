@@ -87,7 +87,8 @@ def _bodies(shapes, colors):
         found, said = label.FindAttribute(TDataStd_Name.GetID_s()) if label.IsAttribute(TDataStd_Name.GetID_s()) else (False, None)
         said = TCollection_AsciiString(said.Get()).ToCString() if found else ""
         said = "".join(ch for ch in said if unicodedata.category(ch)[0] != "C").replace("/", "_").strip()
-        return said if said and not said.startswith("=>[") else name  # what the kernel calls a copy that has no name
+        # What the kernel calls a copy or a body that has no name of its own: then the name of the part around it counts.
+        return name if not said or said.startswith("=>[") or name and said in ("SOLID", "COMPOUND", "COMPSOLID", "SHELL") else said
 
     def on(label):
         return _said_color(lambda kind, found: colors.GetColor_s(label, kind, found))
