@@ -111,3 +111,35 @@ def test_every_plug_is_one_solid_with_its_metal_in_the_port(kind):
     (cable,) = shape._nurb_scene.obstacles
     assert len(cable.solids()) == 1 and row(shape)["weight"] == cords.WEIGHT[kind]
     assert cable.bounding_box().min.Y < 1.3 < cable.bounding_box().max.Y
+
+
+@pytest.mark.parametrize("high, lean, deep", [(64, 0, True), (80, 0, False), (64, 45, False)])
+def test_a_cable_that_bends_below_the_table_is_a_finding(high, lean, deep):
+    """The plug and the bend need room under a port that looks down. A board that leans needs less of it."""
+
+    @assembly
+    def thing():
+        board, charger = device(PICO, Pos(0, 0, high) * Rot(-90 + lean, 0, 0) * true_shape(PICO), called="board", front="+Y", top="-Z"), device(CHARGER, called="charger")
+        plug(charger, board, {"USB": "USB", "GND": "USB GND"})
+        return [Pos(0, -30, 5) * Box(20, 20, 10), board, power_cable(charger, board, away="+Y")]
+
+    shape = thing()
+    record = circuit.clean(shape._nurb_scene.circuit)
+    found = [one["message"] for one in cords.blocked(record, builder.to_glb(shape))]
+    assert [("into what the design stands on" in one) for one in found] == [True] * deep, (found, min(p[2] for p in record["cords"][0]["points"]))
+
+
+def test_the_step_that_plugs_the_cable_in_is_seen_from_above():
+    """The port is higher than the table, and from below the table would hide it all."""
+    from nurb import instructions, obstacle, wiring_steps
+
+    @assembly
+    def thing():
+        board, charger = device(CLUE, Pos(0, 0, 60) * Rot(90, 0, 0) * true_shape(CLUE), called="board", front="-Y"), device(CHARGER, called="charger")
+        plug(charger, board, {"USB": "USB", "GND": "USB GND"})
+        return [Pos(0, 30, 5) * Box(20, 20, 10), board, power_cable(charger, board, away="+Y"), obstacle(Pos(0, 60, -5) * Box(200, 300, 10), "Your table")]
+
+    shape = thing()
+    pages = instructions.assembly_plan(builder.to_glb(shape), "Thing", str.capitalize, wired=wiring_steps.of(circuit.clean(shape._nurb_scene.circuit)))
+    (page,) = [page for page in pages if "USB charger" in page["text"] and page["pictures"]]
+    assert all(picture[1][2] > 0 for picture in page["pictures"]), page["text"]
