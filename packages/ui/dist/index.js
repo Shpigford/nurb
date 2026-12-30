@@ -10004,7 +10004,8 @@ function nk(e, t, n) {
       metalness: 0,
       roughness: 0.85,
       // Pushed back a hair so the edge overlay draws without z-fighting the surface.
-      polygonOffset: !0,
+      // What is printed on a board stays in front of the board for the same reason.
+      polygonOffset: !u.endsWith("-paint"),
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
       clippingPlanes: [t],
@@ -10029,7 +10030,7 @@ function nk(e, t, n) {
       w.renderOrder = 2, m.add(w);
     } else if (u === "context") {
       const x = wn(c);
-      x?.color ? p.color.set(x.color) : p.color.setHex(n.context), x && (m.userData.look = x), !x || x.clear ? (p.transparent = !0, p.opacity = x ? zu : rk) : m.castShadow = m.receiveShadow = !0, x?.clear && $u(m), x && y(Rr(p.color.getHex(), x.clear ? ok : sk)), p.side = Lt;
+      x?.color ? p.color.set(x.color) : p.color.setHex(n.context), x && (m.userData.look = x), !x || x.clear ? (p.transparent = !0, p.opacity = x ? zu : rk) : m.castShadow = m.receiveShadow = !0, x?.clear && $u(m), x && !c.userData.sculpted && y(Rr(p.color.getHex(), x.clear ? ok : sk)), p.side = Lt;
     } else {
       const x = s[l], b = Lp(u) ?? (u === "text" ? n.text : Y5.test(u) ? n.pieceAlt : x !== null ? Ks[x] : n.part);
       m.userData.color = b, p.color.setHex(b), m.castShadow = m.receiveShadow = !0, c.userData.sculpted || y(Rr(b)), wn(c)?.clear && (m.userData.look = wn(c), p.transparent = !0, p.opacity = zu, $u(m));

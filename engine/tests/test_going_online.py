@@ -24,8 +24,8 @@ def opened(monkeypatch):
     monkeypatch.setattr(going_online, "PIECES", {hashlib.sha256(PIECE.encode()).hexdigest()})
 
 
-def test_it_is_closed_until_the_app_can_ask_for_a_password():
-    assert going_online.OPEN is False
+def test_closed_it_refuses_wifi_altogether(monkeypatch):
+    monkeypatch.setattr(going_online, "OPEN", False)
     assert set(rules(f"import online\n{WEATHER}\n")) == {"no_wifi"}
     found = programs.check("one", {"one": "import online\n"})
     assert [row["rule"] for row in found] == ["no_wifi"] and "can't do Wi-Fi yet" in found[0]["plain"]

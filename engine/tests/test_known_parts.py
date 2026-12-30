@@ -187,8 +187,8 @@ def test_every_page_is_for_a_part_and_every_part_has_its_program():
     assert {name for name in ON_CABLE if code[name] != {name}} == set()
     assert all((READY / one / f"{one}.py").is_file() for ones in code.values() for one in ones)
     said = {name for _, body in pages.values() for name in re.findall(r'known\("(\w+)"', body)}
-    assert said == set(known_parts.KNOWN) - set(known_parts.RADIO), "and those with Wi-Fi are on the page once anything may go online"
-    assert len(guide.topic_text("electronics-parts")) < 5500 and all(len(body) < 2500 for _, body in pages.values())
+    assert said == set(known_parts.KNOWN)
+    assert len(guide.topic_text("electronics-parts")) < 5700 and all(len(body) < 2500 for _, body in pages.values())
 
 
 def test_a_page_is_read_by_itself_or_with_others():
@@ -485,7 +485,7 @@ def test_a_board_is_found_by_what_people_call_it():
 def test_a_board_is_found_and_never_guessed():
     with pytest.raises(ValueError, match=f'Did you mean the board known."{FEATHER}"'):
         known("feather rp2040")
-    assert known("raspberry_pi_pico_w") is known("pico") and "`known(\"clue\")`" in guide.topic_text("electronics-parts/clue_nrf52840_express")
+    assert known("raspberry_pi_pico_w") is known("pico_w") and "`known(\"clue\")`" in guide.topic_text("electronics-parts/clue_nrf52840_express")
     with pytest.raises(ValueError, match="not what its chip survives"):
         known("teensy41")
     with pytest.raises(ValueError, match="how wide and how long"):

@@ -52,7 +52,7 @@ engine/src/nurb/board_makers.py  who can make it: side by side and none marked b
 engine/src/nurb/board_orders.py  which of its boards somebody has a file of and which one they ordered, by revision, in the table `own_boards`
 engine/src/nurb/board_page.py    what the step "Order your board" of Assemble says and shows, for `OwnBoard.tsx`: the board, its numbers to compare on a company's page, the file of an older one, and why there is none
 engine/src/nurb/board_offer.py   the one time nurb offers such a board by itself: to somebody who makes several, with its price, its wait and its joints
-engine/src/nurb/message_offer.py  how somebody hears that a thing can message their phone: nurb's offer in the first answer with its two buttons, the step on a thing they have, and the sentences the design and its page show. All of it waits for going_online.OPEN
+engine/src/nurb/message_offer.py  how somebody hears that a thing can message their phone: nurb's offer in the first answer with its two buttons, the step on a thing they have, and the sentences the design and its page show. All of it goes by going_online.OPEN
 engine/src/nurb/board_solder.py  the steps after the mail: the Pico into its sockets, the joints, the pins and the plugs, on pictures of that board in its company's color
 engine/src/nurb/footprints.py    where each pin of a module sits on a circuit board of the person's own, from above, with its source. Never take a place from a picture in known_parts: the Pico is drawn from below there
 engine/src/nurb/moving.py        things that drive: a motor between the two ends of a bridge, what may not be joined to it, and a supply that holds out when every motor is stuck. OPEN is the one switch for all of it, and only this file has it
@@ -60,7 +60,7 @@ engine/src/nurb/first_moves.py   nurb's own test for the wheels, which goes on a
 engine/src/nurb/robot_stand.py   the stand such a thing gets by itself, off the underside of its finished design: printed first, and none where it could tip
 engine/src/nurb/first_steps.py   the four steps of that first try in Assemble, and where on each picture its switch, its button and its wheels are; `FirstTry.tsx` goes through them, and nurb sees only the cable
 engine/src/nurb/programs.py      the programs a project keeps for its boards: their names, a check of their text against the wires, and the wiring.py nurb writes; it never runs one, and `db.parts_of` never returns one
-engine/src/nurb/going_online.py  what a board's program may do on the internet, by its text: only through the ready piece `online`, only to addresses the design names, and never a fetch where something moves. OPEN is the one switch for all of it, and it is closed
+engine/src/nurb/going_online.py  what a board's program may do on the internet, by its text: only through the ready piece `online`, only to addresses the design names, and never a fetch where something moves. OPEN is the one switch for all of it, on since 1.53.0
 engine/src/nurb/own_pieces.py   whether a program is one nurb wrote itself, by what it does and not by its comments, because publishing takes those out. Ask it, and never compare the texts
 engine/src/nurb/consent.py       the person's yes before somebody else's program goes on a board, by hash, for every file that runs; what loads a board uses only what `consent.bundle` hands out
 engine/src/nurb/part_face.py     what a bought part looks like from the front, drawn from a recipe of facts an agent writes (topics/part-faces.md), or a plain board with its names; never a maker's logo or artwork

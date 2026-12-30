@@ -16,7 +16,7 @@ import re
 
 from . import own_pieces, own_words
 
-OPEN = False  # nurb refuses all of this until the app can ask for a password in a window of its own
+OPEN = True  # while it is False, nurb refuses all of this and says nothing about it
 
 PIECE, PRIVATE, LIST = "online", "nurb_private", "nurb_list"
 RELAY = "relay.nurb.app"
