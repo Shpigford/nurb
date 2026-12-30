@@ -1315,6 +1315,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         "title": part["title"],
         "kind": part["kind"],
         "archived": bool(part["archived"]),
+        "created_at": part["created_at"],
         # Where somebody is who is building it.
         **({"place": place} if places.begun(place := places.of(conn, part["id"])) else {}),
         "revision_id": part["current_revision_id"],
@@ -1431,6 +1432,9 @@ def _card_entry(conn, project_id, part, grouping):
         "archived": bool(part["archived"]),
         "revision": db.revision_ordinal(conn, part["current_revision_id"]),
         "assembly": grouping[0].get(part["name"]),
+        # So a project's card can lead with the whole thing.
+        "uses": grouping[1].get(part["name"], []),
+        "created_at": part["created_at"],
         # Preserve the draft marker while omitting the actual source.
         **({"source": None} if part["source"] is None else {}),
         **_said_in(conn, project_id, shown),
@@ -3667,7 +3671,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
     # what it asked before. Each of those once worked the same steps out for itself, twenty at a
     # time beside a big assembly, and none of them ever finished.
     # Sharp pictures for large windows take a few times longer, and nobody who goes on to the next step waits for one.
-    one_plan, one_picture, one_sharp = asyncio.Lock(), asyncio.Lock(), asyncio.Lock()
+    one_plan, one_picture, one_sharp, one_moving = asyncio.Lock(), asyncio.Lock(), asyncio.Lock(), threading.Lock()
+    # {run id: how the pieces of those steps move, or how far nurb is with working it out}
+    step_moving = {}
     step_pictures = {}
     PICTURES_KEPT = 400
 
@@ -3719,6 +3725,32 @@ def _routes(conn, lock, server, token, pid, lent=None):
             plans.pop(old, None)
         for old in [key for key in step_pictures if key[0] == run_id or key[0] not in plans]:
             step_pictures.pop(old, None)  # another name on a part is another plan, with other pictures
+        for old in [key for key in step_moving if key not in plans]:
+            step_moving.pop(old)
+        step_moving[run_id] = {"done": 0, "total": 0, "key": hashlib.sha256(its.glb).hexdigest() + json.dumps(basis, sort_keys=True, default=str)}
+
+    def work_out_moves(run_id, row, steps):
+        """How the pieces move in these steps, beside everything else and only once a page asked: it has their pictures already."""
+        from . import step_moves
+
+        def say(done, total):
+            if step_moving.get(run_id) is not row:
+                raise step_moves.Outdated
+            row.update(done=done, total=total)
+
+        try:
+            with one_moving:
+                say(0, 0)
+                found = step_moves.find(row["key"])
+                if found is None:
+                    found = step_moves.beside(steps, places.ids(steps), say, lambda: time.monotonic() - row["asked"] < 5)
+                    step_moves.keep(row["key"], found)
+            row["found"] = found
+        except step_moves.Outdated:
+            pass
+        except Exception:
+            traceback.print_exc()  # the steps stay as they are, with their pictures
+            row["found"] = None, b""
 
     async def part_steps(request):
         """The assembly steps for the page to show, each with where its pictures are."""
@@ -3729,7 +3761,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         url, names = f"/api/parts/{request.path_params['part_id']}/steps/{run_id}", places.ids(steps)
         place, unit = await query(lambda conn: (places.carried(conn, request.path_params["part_id"], steps), units.project(conn, _part_row(conn, request.path_params["part_id"])["project_id"])))
         steps = inches.told(steps, unit, titles=True)
-        return JSONResponse({"title": title, "place": place, "needs": steps[0]["needs"], **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
+        return JSONResponse({"title": title, "place": place, "needs": steps[0]["needs"], "moves": f"{url}/moves", "shapes": f"{url}/shapes", **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
             {
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
@@ -3748,6 +3780,26 @@ def _routes(conn, lock, server, token, pid, lent=None):
             }
             for n, step in enumerate(steps) if not step.get("paper")
         ]})
+
+    async def part_step_moves(request):
+        """How the pieces move in these steps, as `step_moves.told` has it: `state` is "working" until it is known, which starts with the first page that asks, and "none" when there is nothing to move."""
+        row = step_moving.get(request.path_params["run_id"])
+        if row is None:
+            return JSONResponse({"error": "those steps are out of date"}, status_code=404)
+        if "found" not in row:
+            new, row["asked"] = "asked" not in row, time.monotonic()
+            if new:
+                threading.Thread(target=work_out_moves, args=(request.path_params["run_id"], row, plans[request.path_params["run_id"]][1]), name="moves", daemon=True).start()
+            return JSONResponse({"state": "working", "done": row["done"], "total": row["total"]})
+        told, _ = row["found"]
+        return JSONResponse({"state": "ready", **told} if told else {"state": "none"})
+
+    async def part_step_shapes(request):
+        """The corners and triangles of what moves, for the numbers in `part_step_moves`."""
+        row = step_moving.get(request.path_params["run_id"])
+        if row is None or "found" not in row:
+            return JSONResponse({"error": "those steps are out of date"}, status_code=404)
+        return Response(row["found"][1], media_type="application/octet-stream", headers={"Cache-Control": "no-store"})  # the same run can get another plan, with other shapes
 
     async def part_step_way(request):
         """The way of a step's wire on its picture of the same size, for the page to draw it once."""
@@ -6255,6 +6307,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/steps/phone", endpoint=answering(part_phone_steps), methods=["POST"]),
         Route("/api/parts/{part_id}/steps/phone/{set}/{name}.png", endpoint=answering(part_phone_picture)),
         Route("/api/parts/{part_id}/place", endpoint=answering(part_place), methods=["GET", "POST"]),
+        Route("/api/parts/{part_id}/steps/{run_id}/moves", endpoint=answering(part_step_moves)),
+        Route("/api/parts/{part_id}/steps/{run_id}/shapes", endpoint=answering(part_step_shapes)),
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/way", endpoint=answering(part_step_way)),
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/{picture:int}.png", endpoint=answering(part_step_picture)),
         Route("/api/parts/{part_id}/instructions", endpoint=answering(part_instructions), methods=["POST"]),

@@ -179,6 +179,20 @@ def test_the_chat_hears_that_the_file_is_the_design(tmp_path):
     assert "2 separate bodies" in said and "2. knob: 12 x 12 x 16 mm" in said and "body=1" in said
     assert 'load_mesh("' not in said
     assert "For a simple flat plate, offer a version with sizes to change" in said
+    # A file without a word is the request, and the words lead to pieces that can be printed.
+    assert "says nothing with it" in said and "before you ask anything" in said
+
+
+def test_each_body_as_a_part_of_its_own_is_in_its_place_and_can_be_printed(tmp_path):
+    root = project(tmp_path, dial())
+    for n, name in enumerate(("base", "knob"), 1):
+        build(root, f'import_step("meshes/thing.step", body={n})', name)
+    path = root / "parts/whole.py"
+    path.write_text('from nurb import *\n\n@assembly\ndef whole():\n    return use("base"), use("knob")\n', encoding="utf-8")
+    whole = builder.build(path)[0]
+    assert whole.volume == pytest.approx(dial().volume)
+    assert [*whole.bounding_box().max] == pytest.approx([*dial().bounding_box().max], abs=1e-6)
+    assert [piece.label for piece in builder.print_set(whole)] == ["base", "knob"]
 
 
 def test_a_plate_that_cannot_get_sizes_falls_back_to_the_exact_shape(conn, tmp_path):

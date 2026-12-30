@@ -98,7 +98,7 @@ engine/src/nurb/printers.toml    shipped printer profiles, named by a project's 
 engine/src/nurb/card.py          the card's AUTO block
 engine/src/nurb/extract.py       duplication across sibling parts, up to alpha-equivalence
 engine/src/nurb/mesh.py          import_stl(), the flat-faced meshes that can be a solid
-engine/src/nurb/stepfile.py      import_step(), a STEP file as its exact solids
+engine/src/nurb/stepfile.py      import_step(), a STEP file as its exact solids in the file's own colors. The colors are for looks: `LOOKS` and `seen` in color.py show them, and nothing that prints asks for them
 engine/src/nurb/meshpart.py      load_mesh() and Mesh, a part that stays triangles and is cut and joined with mesh booleans
 engine/src/nurb/attached_pdf.py  a PDF from the chat: its words, and pictures of the pages with drawings. A plain dimensioned drawing stays with the reader in callouts.py; a datasheet goes to the agent, with the sizes that reader found in it
 engine/src/nurb/scan.py          a mesh file measured, and described as words plus a picture for a chat attachment
@@ -179,6 +179,8 @@ engine/src/nurb/letterhead.py    what every printed page has in common: its type
 engine/src/nurb/document.py      pages with pictures of parts as a PDF, for export_document and for instructions.py
 engine/src/nurb/lettered.py      "Shelf A" and "Shelf B" for two prints with one name, the same in Print and Assemble
 engine/src/nurb/instructions.py  assembly steps from a build alone, for the Assemble view and its PDF: the order, the way each part goes on, what holds it
+engine/src/nurb/step_moves.py    how the pieces of each step move, for a page to play: which one, on which way, from which side to look, and what goes pale meanwhile. Worked out in a process of its own that goes before nobody (`beside`), with two cores and only once a page asks, because Python stands still while solids are cut, and kept on disk; a step nurb isn't sure of says why and has no move
+engine/src/nurb/way_in.py        the way a piece gets into its place without going through anything: found backward from its place, straight, round a corner, turned or tilted, with real solids, springs that bend and threads at their pitch. What is refused here is never shown
 engine/src/nurb/alike.py         alike pieces of those steps in one step, and small assemblies built alike told once; which steps somebody would do in one go is decided there and nowhere else
 engine/src/nurb/doctrine.md      the doctrine itself, shipped in the package
 engine/src/nurb/topics/          one feature's how-to per file, read with read_guide(topic=...)
