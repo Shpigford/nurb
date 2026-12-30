@@ -6,6 +6,7 @@ import math
 import pathlib
 import tempfile
 import threading
+import time
 import zipfile
 
 import pytest
@@ -222,6 +223,26 @@ def test_a_piece_laid_on_its_side_lies_that_way_in_its_assembly(conn, client):
     client.post(f"/api/parts/{parts['body']}/side", json={"normal": [1, 0, 0], "up": [0, 0, 1]})
     sizes = {p["name"]: p["size"] for p in view(client, parts["box"])["pieces"]}
     assert sizes == {"body": [20, 30, 40], "lid": [40, 30, 3]}
+
+
+def test_the_page_gets_how_the_pieces_move_once_nurb_knows(conn, client, monkeypatch):
+    from nurb import step_moves
+
+    started, real = [], step_moves.beside
+    monkeypatch.setattr(step_moves, "beside", lambda *args: started.append(1) or real(*args))
+    parts = make(conn, lid=LID, body=BODY, box=BOX)
+    shown = client.post(f"/api/parts/{parts['box']}/steps", json={}).json()
+    time.sleep(0.3)
+    assert not started  # nobody's computer works for a page that shows only pictures
+    until = time.monotonic() + 30
+    while (said := client.get(shown["moves"]).json())["state"] == "working" and time.monotonic() < until:
+        time.sleep(0.02)
+    assert said["state"] == "ready" and [s["id"] for s in shown["steps"] if s["id"] in said["steps"]] == list(said["steps"])
+    [lid] = list(said["steps"].values())[-1]["parts"]
+    assert lid["way"][0]["off"][2] > 0 and said["objects"][lid["objects"][0]]["color"] == "#1a1a1a"
+    numbers = client.get(shown["shapes"]).content
+    assert len(numbers) >= max(at + many * 6 for shape in said["shapes"] for at, many in (shape["corners"], shape["triangles"]))
+    assert client.get(shown["moves"].replace("/steps/", "/steps/another")).status_code == 404
 
 
 def test_the_steps_on_the_page_are_the_steps_in_the_pdf(conn, client, monkeypatch):
