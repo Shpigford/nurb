@@ -98,7 +98,7 @@ engine/src/nurb/printers.toml    shipped printer profiles, named by a project's 
 engine/src/nurb/card.py          the card's AUTO block
 engine/src/nurb/extract.py       duplication across sibling parts, up to alpha-equivalence
 engine/src/nurb/mesh.py          import_stl(), the flat-faced meshes that can be a solid
-engine/src/nurb/stepfile.py      import_step(), a STEP file as its exact solids, and what a design made straight from one says
+engine/src/nurb/stepfile.py      import_step(), a STEP file as its exact solids in the file's own colors, and what a design made straight from one says. The colors are for looks: `LOOKS` and `seen` in color.py show them, and nothing that prints asks for them
 engine/src/nurb/file_import.py   a file from another program as a new design, straight from the library: one row in KINDS for each kind of file
 engine/src/nurb/meshpart.py      load_mesh() and Mesh, a part that stays triangles and is cut and joined with mesh booleans
 engine/src/nurb/attached_pdf.py  a PDF from the chat: its words, and pictures of the pages with drawings. A plain dimensioned drawing stays with the reader in callouts.py; a datasheet goes to the agent, with the sizes that reader found in it

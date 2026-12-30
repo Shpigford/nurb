@@ -132,7 +132,7 @@ def _load_step(path):
     bodies, loose = stepfile.read(path)
     # Only the solids, gathered fresh: a reader's assembly keeps names and colours the
     # STEP writer will not take back, and loose surfaces would read as walls with no inside.
-    brep = Compound([solid for _, solid in bodies])
+    brep = Compound([solid for _, solid, _ in bodies])
     # Coarse around curves: these triangles are only drawn see-through and checked
     # against, and a board's hundreds of tiny holes at the default take a minute.
     mesh = builder.to_mesh(brep, 0.1, angular=0.5)
@@ -457,11 +457,14 @@ def _bodies_said(mesh):
     lines = []
     if len(bodies) > 1:
         lines.append(f"It holds {len(bodies)} separate bodies. Sizes are x by y by z:")
-        for i, (name, solid) in enumerate(bodies[: stepfile.NAMED], 1):
+        for i, (name, solid, _) in enumerate(bodies[: stepfile.NAMED], 1):
             size = solid.bounding_box().size
             lines.append(f"  {i}. {name or 'unnamed'}: {size.X:.4g} x {size.Y:.4g} x {size.Z:.4g} mm")
         if len(bodies) > stepfile.NAMED:
             lines.append(f"  and {len(bodies) - stepfile.NAMED} more")
+    if colors := list(dict.fromkeys(color for _, _, color in bodies if color)):
+        many = ", ".join(colors[: stepfile.NAMED]) + (", ..." if len(colors) > stepfile.NAMED else "")
+        lines.append(f"Its own {'color is' if len(colors) == 1 else 'colors are'} {many}. import_step shows them, so never repeat them with add_color.")
     if loose:
         lines.append(f"{loose} loose {'surface' if loose == 1 else 'surfaces'} in the file belong to no solid and are left out. Tell the person.")
     return lines

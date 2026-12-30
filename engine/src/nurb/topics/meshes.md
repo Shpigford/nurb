@@ -14,7 +14,7 @@ def bracket(cable_hole=6.0):
     return body - Pos(20, 0, 5) * Cylinder(cable_hole / 2, 20)
 ```
 
-It is a solid like any other: cut and join it, chamfer and fillet its edges, export it as STEP. What is added gets keyword defaults, and the shape itself has none, because a STEP file doesn't say how it was drawn. Say that to the person instead of approximating the part. Don't polish, round or simplify an imported shape unless asked. A finding about the shape itself is the maker's design: say it and leave it.
+It is a solid like any other: cut and join it, chamfer and fillet its edges, export it as STEP. What is added gets keyword defaults, and the shape itself has none, because a STEP file doesn't say how it was drawn. Say that to the person instead of approximating the part. Each body shows the color the file gives it, and off-white when the file has none. That is for looks and asks for no filament. For another color use `add_color(piece, "#1f2328")` on the pieces the person names, which counts for printing like any other. Don't polish, round or simplify an imported shape unless asked. A finding about the shape itself is the maker's design: say it and leave it.
 
 A file with several bodies returns all of them. `import_step(path, body=2)` or `body="knob"` picks one, by the numbers and names in the attachment's text, and a part is one body. For all of them in their places, `return import_step(path).children` from an `@assembly`.
 
