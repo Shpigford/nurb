@@ -93,7 +93,7 @@ type Props = {
   /** Opens other people's projects, or one of them. Absent while there is no site with projects. */
   onFind?: (project?: OtherProject) => void;
   /** The library's conversation, handed the way to put its column away and what it says before anybody wrote in it. `seed` goes in its box, ready to send. */
-  chat: (onClose: () => void, ideas: LibraryIdeas, onSend: () => void, seed: string | null, onSeed: () => void) => ReactNode;
+  chat: (onClose: () => void, ideas: LibraryIdeas, onSend: () => void, seed: string | null, onSeed: () => void, onFiles: () => void) => ReactNode;
   projects: ProjectSummary[];
   /** Every part in the library. Everything shows the loose ones and a card per project. */
   allParts: LibraryPart[];
@@ -787,7 +787,7 @@ export default function Library({
       </StageColumn>
       {/* Hidden rather than unmounted: a turn that is making a part still opens it. */}
       <div ref={chatColumn} className={chatOpen ? "flex" : "hidden"} onContextMenu={(event) => event.stopPropagation()}>
-        {chat(() => showChat(false), libraryIdeas({ have: asking || !owned ? have : haveOf(owned), saved: !asking, printers: printers.length, connected }), keepTicks, seed, seeded)}
+        {chat(() => showChat(false), libraryIdeas({ have: asking || !owned ? have : haveOf(owned), saved: !asking, printers: printers.length, connected }), keepTicks, seed, seeded, () => showChat(true))}
       </div>
       {finding ? <ConnectDialog printers={printers.filter((p) => p.id && p.status !== undefined)} close={() => setFinding(false)} /> : null}
 
