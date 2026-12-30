@@ -349,8 +349,9 @@ def _leaves(glb_bytes):
     {place: {name, meshes, ...}}, [{name, meshes}]."""
     leaves, things, paint = {}, [], {}
     for node, row, mesh in _rows(glb_bytes):
-        if row.get("painted") and row["kind"] == "part":  # only drawn, and never measured with
-            paint.setdefault(row["piece"], []).append((node, mesh))
+        if row.get("painted"):  # only drawn, and never measured with. On scenery it would be a thing of its own
+            if row["kind"] == "part":
+                paint.setdefault(row["piece"], []).append((node, mesh))
         elif row.get("kind") == "part":
             leaf = leaves.setdefault(row["piece"], {**row, "meshes": []})
             leaf["meshes"].append((node, mesh))

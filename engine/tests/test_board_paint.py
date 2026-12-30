@@ -80,3 +80,11 @@ def test_an_agent_hears_of_a_board_it_drew_itself_and_of_nothing_nurb_does_not_k
     found = known_parts.drawn_by_hand(shape)
     assert found == [("drawn", "clue"), ("again", "clue"), ("Your CLUE", "clue")]
     assert 'known("clue")' in known_parts.by_hand_note(found) and known_parts.by_hand_note([("x", "no such part")]) is None
+
+
+def test_scenery_with_a_true_shape_is_one_thing_in_the_steps():
+    glb = builder.to_glb(built(lambda: Box(10, 10, 10), lambda: obstacle(Pos(0, 0, 40) * true_shape(CLUE), "Your CLUE")))
+    drawn = [mesh for name, mesh in nodes(glb).items() if name.startswith("context")]
+    assert any(mesh.metadata.get("sculpted") for mesh in drawn)
+    _, things = instructions._leaves(glb)
+    assert sum(len(mesh.faces) for thing in things for _, mesh in thing["meshes"]) < sum(len(mesh.faces) for mesh in drawn)
