@@ -330,7 +330,7 @@ def board_solid(spec):
     length, width = b["size"]
     plate = Pos(length / 2, width / 2, 0) * extrude(RectangleRounded(length, width, b["corner"]) if b["corner"] else _rect(length, width), b["thick"])
     for x, y in b["holes"]:
-        plate = plate - Pos(x, y, 0) * Cylinder(FASTENERS[b["screw"]]["clearance"] / 2 - 0.3, b["thick"], align=_SEATED)
+        plate = plate - Pos(x, y, 0) * Cylinder(FASTENERS[b["screw"]]["clearance"] / 2 - 0.1, b["thick"], align=_SEATED)
     for _, kind, edge, along, high in b["ports"]:
         (x, y), _ = _edge(b, edge, along)
         w, h = (PORTS[kind] * 2)[:2]

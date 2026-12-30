@@ -66,7 +66,7 @@ def slots(solid, half, flat, along):
 
 
 def held(solid, half, others, way):
-    """How a thing with no screw is held: {"how": "pins" | "slots" | "walls" | "clip" | None, "many", "by": the index in
+    """How a thing with no screw is held: {"how": "pins" | "slots" | "hole" | "walls" | "clip" | None, "many", "by": the index in
     `others` of what keeps it from coming out again or None, the first when several do at once, "loose": can it fall out or slide about, "way": the side it
     really comes from}. `half` is the piece it goes into, and one of `others`."""
     axis = int(np.argmax(np.abs(way)))
@@ -83,6 +83,8 @@ def held(solid, half, others, way):
     elif max(free) <= TIGHT:
         if flat == axis and (many := pins(solid, half, flat)) > 1:
             how = "pins"
+        elif abs(np.subtract(*np.delete(wide, axis))) < 0.3 and np.delete(wide, axis).max() < 15:
+            how = "hole"  # as thick as it is wide, like a pin
         elif flat != axis and wide[flat] < 7 and (many := slots(solid, half, flat, 3 - flat - axis)):
             how = "slots"
         else:
@@ -102,6 +104,7 @@ def words(found, many, by, closes):
         "clip": f"Press {them} in until {'they click' if many else 'it clicks'}.",
         "pins": f"{it} go{'' if many else 'es'} onto the {n} little pins.",
         "slots": f"{it} slide{s} into the {'slot' if found['many'] == 1 else f'{n} slots'}.",
+        "hole": f"{it} go{'' if many else 'es'} into the hole there.",
         "walls": f"{it} fit{s} between the little walls there.",
     }.get(found["how"], "")
     if found["loose"]:
