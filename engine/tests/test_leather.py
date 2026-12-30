@@ -54,25 +54,25 @@ def one(body, before=""):
 
 def folded(row, bend=0.55):
     """Rolls a flat strip up again from what the pattern says, without nurb's own code: a function from how far along it a
-    place is to (x, z, turned) on the line in the leather that keeps its length."""
+    place is to (x, z, turned) on the face that is inside of a fold with more than 0 degrees."""
     along = lambda f: sorted(line[0][0] for line in f["lines"])  # noqa: E731
     skived = lambda u: min([s["to"] for s in row["skives"] if min(p[0] for p in s["box"]) <= u <= max(p[0] for p in s["box"])] or [row["thick"]])  # noqa: E731
     folds = []
     for f in sorted(row["folds"], key=along):
         a, b = along(f)
-        radius = f["inside"] + bend * skived((a + b) / 2)
-        assert b - a == pytest.approx(math.radians(abs(f["degrees"])) * radius, abs=0.02)
-        folds.append((a, b, math.radians(f["degrees"])))
+        thick = skived((a + b) / 2)
+        # The line that keeps its length lies `bend` of the thickness from the inside.
+        assert b - a == pytest.approx(math.radians(abs(f["degrees"])) * (f["inside"] + bend * thick), abs=0.02)
+        folds.append((a, b, math.radians(f["degrees"]), f["inside"] if f["degrees"] > 0 else f["inside"] + thick))
 
     def at(u):
         x = z = turn = last = 0.0
-        for a, b, by in [*folds, (math.inf, math.inf, 0.0)]:
+        for a, b, by, radius in [*folds, (math.inf, math.inf, 0.0, 0.0)]:
             far = min(u, a) - last
             x, z = x + far * math.cos(turn), z + far * math.sin(turn)
             if u <= a:
                 break
-            part = (min(u, b) - a) / (b - a) * by
-            radius = (b - a) / by
+            part, radius = (min(u, b) - a) / (b - a) * by, math.copysign(radius, by)
             x, z = x + radius * (math.sin(turn + part) - math.sin(turn)), z - radius * (math.cos(turn + part) - math.cos(turn))
             turn, last = turn + part, b
             if u <= b:
@@ -91,9 +91,8 @@ def test_a_strap_folded_back_brings_its_holes_over_each_other(build):
     at = folded(row)
     ends = [at(u) for u in (0.0, row["size"][0])]
     assert abs(ends[0][0] - ends[1][0]) < 0.05 and abs(abs(ends[1][2]) - math.pi) < 0.01
-    # That line lies 0.55 of the thickness from the back of each layer at the fold and as far beyond the crease, so where the
-    # backs touch, the two are one thickness apart, give or take that share.
-    assert abs(ends[1][1] - ends[0][1]) == pytest.approx(2.0, abs=0.25)
+    # Both backs lie on one line behind the seam: the layers touch.
+    assert abs(ends[1][1] - ends[0][1]) < 0.05
     along = np.array([hole[:2] for hole in row["rounds"]])
     middle = row["size"][0] / 2
     low, high = along[along[:, 0] < middle], along[along[:, 0] > middle]
@@ -107,7 +106,7 @@ def test_the_wallets_outside_is_longer_than_two_halves_by_its_fold(build):
     row = rows(build("card_wallet"))["Outside"]
     assert row["size"][0] == pytest.approx(144 + math.pi * (2.25 + 0.55 * 1.4), abs=0.01)
     x, z, _ = folded(row)(row["size"][0])
-    assert abs(x) < 0.02 and abs(z) == pytest.approx(2 * (2.25 + 0.55 * 1.4), abs=0.02)
+    assert abs(x) < 0.02 and abs(z) == pytest.approx(4.5, abs=0.02)
 
 
 def test_the_belt_is_as_long_as_its_size(build):
@@ -122,7 +121,7 @@ def test_the_belt_is_as_long_as_its_size(build):
     assert np.mean([p[0] for p in slot]) == pytest.approx(bar, abs=0.5)
     at = folded(row)
     far = abs(at(bar)[0] - at(holes[2])[0])
-    assert far == pytest.approx(900 + 2 + 0.55 * 2.2, abs=0.3)  # to that line in the leather behind the bar
+    assert far == pytest.approx(900 + 2, abs=0.3)  # to the back of the bar
 
 
 def test_every_seam_has_the_same_holes_in_both_pieces(build):
@@ -163,8 +162,8 @@ def test_pucker_is_what_goes_round_the_phone(build):
     ends, _, _ = legs.at([0.0, legs.length])
     assert ends[1][0] - ends[0][0] == pytest.approx(88.0, abs=0.01) and abs(ends[1][1] - ends[0][1]) < 1e-6
     front, back = (rows(build("phone_sheath"))[name] for name in ("Front", "Back"))
-    turned = math.pi / 2 * (1.5 + 1.1) + (9.3 - 4.5) + math.pi / 2 * (1 + 1.1)
-    assert front["size"][0] - back["size"][0] == pytest.approx(2 * (turned - 4.5 + 10), abs=0.05)
+    turned = math.pi / 2 * (1 + 1.1) + (9.3 - 4) + math.pi / 2 * (1 + 1.1)
+    assert front["size"][0] - back["size"][0] == pytest.approx(2 * (turned - 4 + 10), abs=0.05)
     assert not front["rounds"] and len(front["after"]) == len(back["rounds"])
 
 

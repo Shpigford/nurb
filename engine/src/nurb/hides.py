@@ -565,14 +565,15 @@ def _rise(depth, foot, edge, thick):
     return math.degrees(turn), 0.0, both * math.sin(turn)
 
 
-def leather_mold(around, depth, thick, rim=10.0, edge=1.5, foot=1.0, room=0.3, bend=None):
+def leather_mold(around, depth, thick, rim=10.0, edge=1.0, foot=1.0, room=0.3, bend=None):
     """A pocket formed wet over what it holds, with a flat rim to sew: a sheath, a phone or tool pocket. It stands on
     z = 0, its back open and its way in at +y. Returns the piece.
 
     around: a sketch of what goes in, seen from the front, any shape. Give corners the round they really have.
     depth: how thick that is, in mm.
     rim: how wide the flat part round it is, from the wall to the edge.
-    edge, foot: the inside radius over the front edges of what it holds, and where the wall meets the rim.
+    edge, foot: the inside radius over the front edges of what it holds, and where the wall meets the rim. With 1 mm and
+        the usual room, sharp edges fit too.
     room: on every side of what it holds, in mm.
     bend: see leather_fold().
     Only vegetable-tanned leather keeps a shape it was formed into wet.
