@@ -13,7 +13,7 @@ import json
 import pathlib
 import re
 
-from . import board_arduino, board_book, board_press, circuit, footprints, going_online, moving, part_face
+from . import board_arduino, board_book, board_paint, board_press, circuit, footprints, going_online, moving, part_face
 from .electronics import Component, _join, back, bridge, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
@@ -1060,7 +1060,7 @@ NOT_THERE = {"Gear motor": ([0, 10], [12.2, 7.5], 8.0)}
 TIN = 2.0  # mm: how far solder points and the snipped wires stand out
 
 
-def _standing(recipe, w, h):
+def standing(recipe, w, h):
     """What stands out of a board: the piece, its (left, right, top, bottom) on the face, and how far out."""
     tall = {**TALL, **OTHER.get(recipe.get("name"), {})}
     for it in recipe["pieces"]:
@@ -1094,19 +1094,65 @@ def measures(name):
     for it in recipe["pieces"]:
         if it["piece"] == "hole":
             said.append(f"holes of {num(it['across'])} at {', '.join(spot(*p) for p in it['at'])}")
-    for it, (x0, x1, y0, y1), high in _standing(recipe, w, h):
+    for it, (x0, x1, y0, y1), high in standing(recipe, w, h):
         top = max(top, thick + high)
         big = f"{num(x1 - x0)} across" if it["piece"] == "round" else f"{num(x1 - x0)} x {num(y1 - y0)}"
         said.append(f"{it['piece']} at {spot((x0 + x1) / 2, (y0 + y1) / 2)}, {big}, up to Z {num(thick + high)}" + (f", the middle of its opening at Z {num(thick + it['middle'])}" if "middle" in it else ""))
+    if glass := board_paint.lit(recipe):
+        x, y, across, down = glass
+        said.append(f"what `screen=` draws has its 0, 0 at {spot(x + across / 2, y + down / 2)} and {num(across)} x {num(down)} mm of room")
     return f"`true_shape(known(\"{name}\"))`, in mm from its middle, its back at Z 0: {num(w)} x {num(h)} x {num(top)}, the board itself {num(thick)}" + "".join(f"; {one}" for one in said) + "."
 
 
-def true_shape(kind):
+@functools.lru_cache(maxsize=2)
+def _with_a_shape(open_):
+    """{what a part is called on a list: its name for known()} of those whose shape nurb has. A design cuts its own bore into a wheel."""
+    return {kind.name: name for name in reversed(names()) if name != "wheel" and "face" in (kind := known(name)).record}
+
+
+BOARD_NAMES = {"clue": r"\bCLUE\b", "pico": r"\bRaspberry Pi Pico\b|^(your |the )?pico( 2)?( w)?$", "uno": r"\bArduino Uno\b", "nano": r"\bArduino Nano\b"}
+NO_BOARD = re.compile(r"\b(case|stand|holder|cable|plug|screws?|mount|cover|lid|screen|face)\b", re.I)
+
+
+def drawn_by_hand(shape):
+    """[(what the design calls it, its name for known())] of what a design draws itself although nurb has its true shape."""
+    scene, out = getattr(shape, "_nurb_scene", None), []
+    have = _with_a_shape((moving.OPEN, board_arduino.OPEN))
+    for solid in [*(hinge.solid for hinge in scene.hinges), *scene.statics, *scene.obstacles] if scene else getattr(shape, "_nurb_shown", None) or ():
+        if board_paint.of(solid) is not None or hasattr(solid, "_nurb_instances"):
+            continue
+        label = str(getattr(solid, "label", "") or "")
+        if (called := getattr(solid, "_nurb_called", None)) and scene and scene.circuit and called in scene.circuit["devices"]:
+            record = scene.circuit["devices"][called]
+            runs = record.get("runs", "")
+            name = have.get(record["name"]) or by_hand(runs) or (runs if runs in _shapes() else None)
+        else:
+            name = None if NO_BOARD.search(label) else next((name for name, said in BOARD_NAMES.items() if re.search(said, label, re.I)), None)
+        if name:
+            out.append((called or label, name))
+    return out
+
+
+def by_hand_note(found):
+    """What an agent reads about them, or None. The names came from the build worker, so only those nurb knows count."""
+    found = [(str(called)[:60], name) for called, name in found or () if name in KNOWN or name in board_book.BOARDS]
+    if not found:
+        return None
+    return (
+        "nurb has the true shape of " + circuit._and([f"{called} (known(\"{name}\"))" for called, name in found]) + ", and this design draws its own, so the person doesn't see the real thing. Put the real one in its place: "
+        f"PART = known(\"{found[0][1]}\"), and at * true_shape(PART) as the shape in device() or show_with(). Its names, buttons and plugs are on it then. "
+        "What its screen shows goes in with screen=[(Pos(-6, 2) * Circle(4), \"#ffffff\")]. Its back is at Z 0 and its middle at 0, 0, so check that it still sits where the old one did."
+    )
+
+
+def true_shape(kind, screen=()):
     from build123d import Box, Cylinder, Polyline, Pos, RectangleRounded, extrude, make_face
 
     from .color import add_color
 
     recipe = kind.record.get("face") if isinstance(kind, Component) else None
+    if screen and (not recipe or board_paint.lit(recipe) is None):
+        raise ValueError("true_shape(): screen goes with a part that has one, like known(\"clue\") or known(\"screen\")")
     if not recipe and isinstance(kind, Component) and "runs" in kind.record:
         if "size" not in kind.record:
             raise ValueError(f'nurb doesn\'t know how big the {kind.name} is. Ask the person for its width and length in mm, and say known("{kind.record["runs"]}", size=(23, 51))')
@@ -1130,10 +1176,12 @@ def true_shape(kind):
     if recipe.get("name") in NOT_THERE:
         (x, y), (across, down), low = NOT_THERE[recipe["name"]]
         solid -= at(x + across / 2, y + down / 2, low + thick / 2) * Box(across, down, thick)
+    # The port of a Pico without pins is on the other side, below.
+    away = [n for n, it in enumerate(recipe["pieces"], 1) if it["piece"] == "usb" and kind.name in {name for name, _ in WITHOUT_PINS.values()}]
     stands = []
-    for it, (x0, x1, y0, y1), high in _standing(recipe, w, h):
-        if it["piece"] == "usb" and kind.name in {name for name, _ in WITHOUT_PINS.values()}:
-            continue  # it is on the other side, below
+    for it, (x0, x1, y0, y1), high in standing(recipe, w, h):
+        if any(it is recipe["pieces"][n - 1] for n in away):
+            continue
         middle = at((x0 + x1) / 2, (y0 + y1) / 2, thick + high / 2)
         if it["piece"] == "round":
             body, color = middle * Cylinder(it["across"] / 2, high), {"lens": "#1a1d21", "mesh": "#c9ced4"}.get(it.get("kind"), part_face.BODIES[it.get("color", "black")])
@@ -1156,4 +1204,4 @@ def true_shape(kind):
     solid = add_color(solid, part_face.BOARDS[recipe["color"]][0])
     for color, body in stands:
         solid = add_color(solid, color, body)
-    return solid
+    return board_paint.put(solid, recipe, away, board_paint.on_screen(screen))

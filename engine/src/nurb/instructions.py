@@ -347,9 +347,12 @@ def _size(meshes):
 def _leaves(glb_bytes):
     """Every part in the build, by the place it has in it, and the things beside them:
     {place: {name, meshes, ...}}, [{name, meshes}]."""
-    leaves, things = {}, []
+    leaves, things, paint = {}, [], {}
     for node, row, mesh in _rows(glb_bytes):
-        if row.get("kind") == "part":
+        if row.get("painted"):  # only drawn, and never measured with. On scenery it would be a thing of its own
+            if row["kind"] == "part":
+                paint.setdefault(row["piece"], []).append((node, mesh))
+        elif row.get("kind") == "part":
             leaf = leaves.setdefault(row["piece"], {**row, "meshes": []})
             leaf["meshes"].append((node, mesh))
         elif row.get("kind") == "obstacle":
@@ -358,6 +361,8 @@ def _leaves(glb_bytes):
         elif "way" not in row and node != "context":
             # A part on its own: every node that is neither metal nor scenery is it.
             leaves.setdefault("", {"name": None, "meshes": []})["meshes"].append((node, mesh))
+    for place in paint.keys() & leaves.keys():
+        leaves[place]["paint"] = paint[place]
     leaves = _printed_in_place(leaves)
     # In the order the assembly placed them; a GLB's own order is its graph's.
     return {place: leaves[place] for place in sorted(leaves, key=lambda p: [int(n) for n in p.split(".") if n])}, things
@@ -1120,7 +1125,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     leaves, things = _leaves(glb_bytes)
     if not leaves:
         raise Nothing("there is nothing here to put together")
-    painted = wired.painted(leaves) if wired else {}  # only drawn, and never measured with
+    painted = {**(wired.painted(leaves) if wired else {}), **{place: leaf["paint"] for place, leaf in leaves.items() if "paint" in leaf}}  # only drawn, and never measured with
     _called(list(leaves.values()), named, title)
     leaves = _whole_hinges(leaves)
     every, bought = leaves, {}

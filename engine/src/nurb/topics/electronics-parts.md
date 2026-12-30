@@ -32,7 +32,7 @@ def night_light():
     return [use("case"), pico, motion, lights]
 ```
 
-`true_shape(MOTION)` lies flat, its front up, with its real holes: `Rot(90, 0, 0)` stands it up, facing `-Y`. Each page ends with where its holes, plugs and heights are on that shape, so never build a part only to measure one.
+**Always `true_shape()`, never a block you draw.** It lies flat, its front up, with its real holes: `Rot(90, 0, 0)` stands it up, facing `-Y`. Each page ends with where its holes, plugs and heights are on that shape, so never build one only to measure it. On a screen: `screen=[(Circle(4), "#ffffff")]`.
 
 **On the list** for `show_things_needed` a part brings its picture: `{"name": "Motion sensor", "note": "SparkFun SEN-17374", "known": "motion", "where": "get"}`. The first part is soldered, topic `soldering`, and each one after it takes a cable.
 

@@ -301,14 +301,18 @@ def chain(*boards, far=()):
     return known_parts.chain(*boards, far=far)
 
 
-def true_shape(kind):
+def true_shape(kind, screen=()):
     """A part of its real size, with its holes and what stands on it: device(AIR, at * true_shape(AIR), called="air", front="+Z").
 
     It lies flat: the back of its board at z = 0 round the middle, the side with the printed names up (+Z), and its upper edge
-    to the back (+Y). Its board, its chips and what looks out have their own colors. Turn it with the case. It needs a kind with a face, like all that known() returns."""
+    to the back (+Y). Its board, its chips and what looks out have their own colors. Turn it with the case. It needs a kind with a face, like all that known() returns.
+    What is printed on it, its buttons and its gold edge show in every view by themselves, so never draw them.
+
+    screen: what its screen shows, as flat shapes with their colors, a later one over an earlier one. In mm from the middle of the
+        screen, x right and y up: true_shape(CLUE, screen=[(Pos(-6, 2) * Circle(4), "#ffffff"), (Text("21°", 8), "#8fd0ff")])."""
     from . import known_parts
 
-    return known_parts.true_shape(kind)
+    return known_parts.true_shape(kind, screen)
 
 
 def device(kind, solid=None, *, called, front=None, top=None):

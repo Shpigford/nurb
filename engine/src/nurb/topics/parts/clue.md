@@ -16,4 +16,4 @@ covers: a board they may own that has a screen, speaker, buttons and seven sense
 
 More parts: `chain(clue, motion, lights)` with `known("cable")`. Its small plug is on its back, at the upper edge, right of the USB port as you look at the screen, and the battery plug far left. At its lower edge five big holes take a wire each under an M3 screw with a nut: `0`, `1`, `2`, `3V` and `GND`. It has no 5 V, so no servo and no fan.
 
-In the case: 51.4 x 42 mm, the USB port on its back at the upper edge. The screen looks out of a window of 30 x 27 mm.
+In the case: 51.4 x 42 mm, the USB port on its back at the upper edge. The screen looks out of a window of 30 x 27 mm. A face or a number on it: `true_shape(CLUE, screen=[(Pos(-6, 2) * Circle(4), "#ffffff")])`.

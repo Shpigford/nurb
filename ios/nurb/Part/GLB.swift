@@ -17,6 +17,11 @@ func isBesideThePart(_ node: String) -> Bool {
     node.prefix { $0 != "@" } == "context" || node.hasPrefix("hardware-")
 }
 
+/// Whether a node is what is printed on a board, names and gold edges, which has no edges of its own to draw.
+func isPrintedOn(_ node: String) -> Bool {
+    node.prefix { $0 != "@" }.hasSuffix("-paint")
+}
+
 struct GLBError: Error, Equatable {
     let what: String
 }

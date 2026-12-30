@@ -73,6 +73,7 @@ def add_color(part, color, region=None, clear=False):
     Call it after the polish pass and before `add_text`: anything done to its result
     rebuilds the shape and the regions lose their color.
     """
+    from . import board_paint
     from .meshpart import Mesh
     from .text import lettering
 
@@ -109,6 +110,8 @@ def add_color(part, color, region=None, clear=False):
         # A region a later one covers whole is gone, and must not cost a filament.
         regions = [(c, left) for c, r in regions if (left := _remaining(r, region)) is not None]
         regions.append((color, region))
+    if not isinstance(whole, Mesh) and not isinstance(part, Mesh):
+        board_paint.carry(part, whole)
     whole._nurb_color = Coloring(base, base_color, regions, **_pin(whole), clear=clear if region is None else bool(before and before.clear))
     return whole
 

@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, inside, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -446,6 +446,12 @@ def _hidden_note(glb):
     return {"hidden_note": "The person can't see the design: what obstacle() shows around it hides it from every side. Make that smaller or lower, leave a side open, or give it clear=True in add_color()."}
 
 
+def _real_part_note(stats):
+    """Word for the agent, and never for the person, when it drew a board by hand that nurb has."""
+    note = known_parts.by_hand_note((stats or {}).get("_drawn_by_hand"))
+    return {"real_part_note": note} if note else {}
+
+
 # Asked only for 5 mm more width, an agent said "Done!" twice and nothing of six steel bolts that no step put in.
 NO_STEP = (
     "Something that holds this together is drawn as scenery, so the steps leave it out, and it can be too late once the thing is up. Fix that now, also when it was there before and they asked for something small: "
@@ -469,6 +475,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         **_reads(conn, project_id),
         "motion_note": _motion_note(result["stats"], part_row["source"], result["params"]),
         **_hidden_note(result["glb_bytes"]),
+        **_real_part_note(result["stats"]),
         "before_you_answer": NO_STEP if any(f["rule"] == "hardware_shown" for f in findings) else None,
         "error": result.get("traceback") or result["error"],
         "findings": findings,
@@ -3677,6 +3684,7 @@ def read_findings(conn, args, base_url, waited=False):
         "status": run["status"],
         "error": run["error"],
         "motion_note": _motion_note(stats, row["source"], json.loads(run["params"])),
+        **_real_part_note(stats),
         "findings": page,
         "guides": guide.for_findings(findings) or None,
         "stats": _agent_stats(stats),
