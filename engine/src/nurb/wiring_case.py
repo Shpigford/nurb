@@ -32,7 +32,7 @@ UP = np.array([0, 0, 1.0])
 def order(table, blocks, things, joins, way_of):
     """(the steps for `blocks`, (what to lift off again for the water, what it is on) or None, how the power gets in or None, how the glass looks while it is filled). The steps are None when the design doesn't say what closes it or where a piece goes."""
     case = _Case(table, blocks, things, joins, way_of)
-    return case.steps(), case.lifts, case.power, {"with": case.water, "raises": case.lifted}
+    return case.clear(case.steps()), case.lifts, case.power, {"with": case.water, "raises": case.lifted}
 
 
 def stood(blocks):
@@ -51,6 +51,7 @@ class _Case:
         self.on = None  # what the box is put on
         self.seen = set()  # the shown things that a step has brought into the picture
         self.ends = set()  # the pieces that are closed on each other
+        self.beside = set()  # what goes on once the box is closed, in an order that was worked out without the box
         self.power = None  # {"n": the join, "inside": is it plugged in before the box closes?, "shot": the picture of the last plug}
         self.boards = next((i for i, b in blocks.items() if set(table.boards) & set(b["leaves"])), None)
         self.arms = {on: it for called, device in table.record["devices"].items() if "arm" in device and (it := self.armed(called, device["arm"])) for on in [it["on"]]}
@@ -144,7 +145,9 @@ class _Case:
         on_it += stand(shut)
         later = [i for i, b in rest.items() if not b["thing"] and self.printed(i)]
         # A tray that something stands on goes on like any piece, with its screws, before the jar is in the way.
-        then = on_it + ([] if not rest else (None if self.standing(later) else self.around(rest, bool(carried))) or self.way_of(rest)) + stand(later)
+        around = None if not rest or self.standing(later) else self.around(rest, bool(carried))
+        self.beside = set() if around else set(rest)
+        then = on_it + ([] if not rest else around or self.way_of(rest)) + stand(later)
         then += self.magnets(then)
         self.nowhere(inside)
         for it in self.arms.values():  # one that a servo turns, like a head with eyes in it, goes onto the shaft instead
@@ -320,6 +323,8 @@ class _Case:
         # Each half gets what is screwed to it while it lies open: once the box is closed nobody reaches those screws.
         halves = self.halves(ends, [self.boards, *tucked, *behind])
         side = {half: way if half == hold or half not in shuts else -way for half in ends}  # where each lies open
+        # One in the middle of a stack carries things on the side away from the boards, like motors on the lid of their box.
+        side.update({half: way for half, ids in halves.items() if ids and all(np.array_equal(side[half], -way) and self.blocked(i, half, -way, 0.3) and not self.blocked(i, half, way, 0.3) for i in ids)})
         units = self.units(halves, side)
         deep = lambda i, out: float(self.span(i).mean(axis=0) @ out)  # noqa: E731
         for half, ids in halves.items():
@@ -330,7 +335,7 @@ class _Case:
             steps += self.lying(i, on, from_, f"Take {self.name(i)}.", steps)
         for half in [i for i in ends if i != hold and halves[i]] + [hold]:
             more = {"more": f"Put it right beside {self.name(last)}, so that no wire pulls."} if last and half == hold else {}
-            steps += self.lying(half, halves[half], side[half], f"Take {self.name(half)}, its {'open' if half == hold else 'inner'} side towards you.", steps, units, **more)
+            steps += self.lying(half, halves[half], side[half], f"Take {self.name(half)}, {f'the side for {self.name(halves[half][0])}' if half in shuts and side[half] is way else 'its open side' if half == hold else 'its inner side'} towards you.", steps, units, **more)
             if half != hold:
                 brings[half] = last = half
         boards = next(step for step in steps if self.boards in step["ids"])
@@ -400,6 +405,26 @@ class _Case:
             return [{**seen, "page": wiring_words.early(self.table.map)}, {"ids": [], "ways": {}, "page": unplug}]
         # The same box in both, and only the plug moves.
         return [{**seen, "page": wiring_words.early(self.table.map)}, {**seen, "page": {k: v for k, v in unplug.items() if k not in ("pictures", "printed")}, "pulls": self.power["out"] * PULLED}]
+
+    def clear(self, steps):
+        """The same steps, with what is beside the box coming from where it really gets to its place: a wheel goes onto its shaft
+        from the side, however free it is above it."""
+        there, aside = [], {}
+        for step in steps or ():
+            if "apart" in step:
+                aside[step["apart"]], there = there, []
+            if "brings" in step:
+                there += aside.pop(step["brings"][0], [])
+            for i in step["ids"]:
+                before = [j for j in there if j not in step["ids"]]
+                shut = lambda way, i=i, before=before: any(self.blocked(i, j, way) for j in before)
+                if i in self.beside and i in step["ways"] and shut(step["ways"][i]):
+                    (low, high), (its_low, its_high) = _span([m for j in before for m in self.meshes(j)]), self.span(i)
+                    far = lambda way, low=low, high=high, its_low=its_low, its_high=its_high: float(np.where(way > 0, high - its_low, its_high - low) @ np.abs(way))
+                    sides = sorted((sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), key=far)
+                    step["ways"][i] = next((way for way in (UP, *sides, -UP) if not shut(way)), step["ways"][i])
+            there += step["ids"]
+        return steps
 
     def lay(self, steps, hold, brought):
         """The wires while the box fills: one hangs from its thing until the other end is in too, and then it lies in its place.
