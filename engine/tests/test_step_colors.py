@@ -171,7 +171,7 @@ def test_a_design_of_nurbs_own_looks_as_it_did(tmp_path):
 
 def test_a_piece_keeps_its_own_color_on_a_plate_beside_its_inlay(tmp_path):
     made = "[add_color(Box(9, 9, 9), '#112233', Pos(0, 0, 4) * Box(2, 2, 1)), Pos(20, 0, 0) * Box(5, 5, 5)]"
-    assert builder.worn(design(tmp_path, made, dial(), "assembly")) == {"0": "#ff5230", "1": "#ff5230"}
+    assert builder.worn(design(tmp_path, made, dial(), "assembly")) == {"0": "#6f7b8b", "1": "#ff5230"}
 
 
 def test_the_colors_follow_a_turn_and_a_placed_part(tmp_path):

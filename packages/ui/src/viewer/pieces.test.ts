@@ -1,7 +1,8 @@
 import { BoxGeometry, Box3, Color, Group, Mesh, MeshStandardMaterial, Plane, Raycaster, Vector3 } from "three"
 import { expect, it } from "vitest"
 import { handlePath, pose, type MotionTrack } from "./assemblyMotion"
-import { BODIES, bodyColor, edgeOf, buildPartGroup, explodePieces, lightPiece, seeThrough, palette, hidePieces, piecesOf, pieceUnder, plateGroup } from "./scene"
+import { bodyColor, edgeOf, buildPartGroup, explodePieces, lightPiece, seeThrough, palette, hidePieces, piecesOf, pieceUnder, plateGroup } from "./scene"
+import { LIGHT, ORANGE, SLATE } from "./tints"
 
 // Pieces from boxes: [node name, size, center].
 function set(pieces: [string, [number, number, number], [number, number, number]][]) {
@@ -148,28 +149,9 @@ it("draws a plate of copies where each one was laid, sharing one mesh and one ou
 
 const colors = (group: Group) => group.children.map((mesh) => (bodyColor(mesh) === undefined ? null : bodyColor(mesh)))
 
-it("gives each different piece its own color, and copies of one part the same", () => {
-  const box: [number, number, number] = [4, 4, 4]
-  const group = set([
-    ["part@sun@0", box, [0, 0, 0]],
-    ["part@ring@1", box, [9, 0, 0]],
-    ["part@planet@2", box, [18, 0, 0]],
-    ["part@planet@3", box, [27, 0, 0]],
-    ["context", box, [36, 0, 0]],
-    ["hardware-steel", box, [45, 0, 0]],
-  ])
-  expect(colors(group)).toEqual([BODIES[0], BODIES[1], BODIES[2], BODIES[2], null, null])
-})
-
-it("takes turns where every piece is a copy, and colors a print-in-place part by its bodies", () => {
-  const box: [number, number, number] = [4, 4, 4]
-  expect(colors(set([["part@link@0", box, [0, 0, 0]], ["part@link@1", box, [9, 0, 0]], ["part@link@2", box, [18, 0, 0]]]))).toEqual([BODIES[0], BODIES[1], BODIES[0]])
-  expect(colors(set([["body-0-0", box, [0, 0, 0]], ["body-1-1", box, [9, 0, 0]], ["body-2-0", box, [18, 0, 0]]]))).toEqual([BODIES[0], BODIES[1], BODIES[0]])
-})
-
-it("leaves a set alone once somebody chose a color in it", () => {
+it("colors only the piece somebody chose a color for", () => {
   // The token is red on purpose, so nothing else may look as if it was chosen too.
-  expect(colors(chart())).toEqual([palette.part, 0xff0000, palette.part, palette.text])
+  expect(colors(chart())).toEqual([SLATE, 0xff0000, ORANGE, palette.text])
 })
 
 it("shows a chosen color as it was chosen, with nothing taken off for the light", () => {
@@ -193,7 +175,7 @@ it("makes only the part see-through, and solid again as it was", () => {
 it("outlines a body darker than it is, and only a near-black one lighter", () => {
   const light = (hex: number) => { const { r, g, b } = new Color(hex); return r + g + b }
   const edge = (hex: number) => { const { r, g, b } = edgeOf(hex); return r + g + b }
-  for (const hex of [...BODIES, 0x2e7d6b, palette.brass, palette.steel]) expect(edge(hex)).toBeLessThan(light(hex))
+  for (const hex of [ORANGE, SLATE, LIGHT, 0x2e7d6b, palette.brass, palette.steel]) expect(edge(hex)).toBeLessThan(light(hex))
   for (const hex of [0x1a1a1a, 0x000000]) expect(edge(hex)).toBeGreaterThan(light(hex))
 })
 

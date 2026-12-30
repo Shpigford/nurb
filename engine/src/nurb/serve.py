@@ -394,7 +394,7 @@ def _render_url(project_id, name, run_id):
 
 
 def _thumbnail_url(project_id, name, run_id):
-    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=5"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
+    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=6"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
 
 
 # Run id to the library card's picture. A run's geometry never changes, so neither

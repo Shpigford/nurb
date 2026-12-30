@@ -94,7 +94,7 @@ def _rows(glb_bytes):
 
     loaded = trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
     nodes = [loaded.graph[node] for node in loaded.graph.nodes_geometry] if isinstance(loaded, trimesh.Scene) else []
-    worn = tints.worn([name for _, name in nodes])
+    worn = tints.worn(tints.surfaces(loaded)) if nodes else {}
     for transform, name in nodes:
         geom = loaded.geometry[name]
         if not isinstance(geom, trimesh.Trimesh) or not len(geom.faces):

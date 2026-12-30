@@ -1,6 +1,7 @@
 """Load a part file, build it, turn it into something a browser can show."""
 
 import atexit
+import collections
 import contextlib
 import copy
 import functools
@@ -959,22 +960,25 @@ def _drawn(rows, shape):
 
 
 def worn(shape):
-    """{place: "#rrggbb"} for the pieces of a design as its picture shows them, chosen or not, by their first number."""
+    """{place: "#rrggbb"} for the pieces of a design that have an automatic color, as its picture shows them, by their first number."""
+    sizes = collections.defaultdict(float)
     if split := getattr(shape, "_nurb_pieces", None):
-        names = [f"piece-{i}-{getattr(p, '_nurb_tint', i % 2)}" for i, p in enumerate(split)]
+        sizes |= {f"piece-{i}-{getattr(p, '_nurb_tint', i % 2)}": 0 for i, p in enumerate(split)}
     elif scene := getattr(shape, "_nurb_scene", None):
         from .color import placed_bodies
 
-        parts, names = {pathlib.Path(path).stem for path in scene.uses}, []
+        parts = {pathlib.Path(path).stem for path in scene.uses}
         for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
             piece = _part_name(solid, parts)
             for _, _, leaf in _leaves(solid, str(i), piece):
                 bodies = _drawn(placed_bodies(leaf), leaf)
-                names += [f"{node_name(color, i)}@{piece}@{i}" for color, _ in bodies]
+                bought = making.of(leaf) and making.of(leaf).how == "bought"
+                for color, body in bodies:
+                    sizes[f"{node_name(color, i)}@{piece}@{i}"] += 0 if bought else tints.surface(to_mesh(body))
     else:
         return {}
-    said = tints.worn(names)
-    return {re.split("[@-]", name)[1 if split else -1]: f"#{said[name].split('-')[1] if name in said else tints.BODIES[0]}" for name in names}
+    said = tints.worn(sizes)
+    return {re.split("[@-]", name)[1 if split else -1]: f"#{said[name].split('-')[1] if name in said else tints.ORANGE}" for name in sizes if name.startswith(("part@", "piece-"))}
 
 
 def _by_body(shape, named):
