@@ -51,8 +51,9 @@ export declare class Thing {
     private make;
     /** The drive on a screw's head, because one that is drawn as a plain cylinder doesn't show that it turns. */
     private markOf;
-    /** Puts everything where it is `t` seconds into a step. `gone` is what stood there before and `done` what was new then; both fade over. */
-    pose(step: Step, t: number, film: boolean, was: {
+    /** Puts everything where it is `t` seconds into a step. `was` is what the page showed before, which fades over. `crossed` is how
+     * far the step's drawn picture has gone, 0 to 1: its new pieces were on that, so they are here at once. */
+    pose(step: Step, t: number, film: boolean, crossed: number, was: {
         all: Set<number>;
         fresh: Set<number>;
         own?: boolean;

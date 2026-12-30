@@ -264,8 +264,9 @@ export class Thing {
 
   // ---- where everything is at a moment ----
 
-  /** Puts everything where it is `t` seconds into a step. `gone` is what stood there before and `done` what was new then; both fade over. */
-  pose(step: Step, t: number, film: boolean, was: { all: Set<number>; fresh: Set<number>; own?: boolean } | null) {
+  /** Puts everything where it is `t` seconds into a step. `was` is what the page showed before, which fades over. `crossed` is how
+   * far the step's drawn picture has gone, 0 to 1: its new pieces were on that, so they are here at once. */
+  pose(step: Step, t: number, film: boolean, crossed: number, was: { all: Set<number>; fresh: Set<number>; own?: boolean } | null) {
     const { phases } = this.timeline(step, film)
     const before = new Set(step.before)
     const moving = new Map<number, [Item, Phase]>()
@@ -273,7 +274,7 @@ export class Thing {
     this.pieces.forEach((piece, i) => {
       if (!piece.drawn) return
       const here = moving.get(i)
-      if (here) return this.move(i, here[0], t, film)
+      if (here) return this.move(i, here[0], t, film, here[1] === phases[0] ? crossed : 0)
       let alpha = 0
       let edge = quietEdge(piece.calm)
       const color = piece.calm.clone()
@@ -310,11 +311,11 @@ export class Thing {
     this.glue.count = 0
   }
 
-  private move(i: number, { part, way, legs, shown, start, end }: Item, t: number, film: boolean) {
+  private move(i: number, { part, way, legs, shown, start, end }: Item, t: number, film: boolean, crossed: number) {
     const piece = this.pieces[i]
     const { mesh } = piece.drawn!
     const there = part.kind === "there"
-    const alpha = there ? inOut(span(t, shown, shown + APPEARS)) : out(span(t, shown, shown + 0.24))
+    const alpha = Math.max(out(crossed), there ? inOut(span(t, shown, shown + APPEARS)) : out(span(t, shown, shown + 0.24)))
     const { off, turn, give } = way.pose(farAt(legs, t - start, way.long))
     const calm = there ? span(t, shown + APPEARS, end + 0.2) : film ? span(t, end, end + 0.2) : span(t, end + STAYS, end + STAYS + QUIET)
     const accent = new Color(ORANGE)

@@ -50,6 +50,8 @@ export declare class StepStage {
     private step;
     private t;
     private wait;
+    /** A drawn picture was on the page before this step moved. */
+    private crosses;
     private from;
     private eye;
     private was;

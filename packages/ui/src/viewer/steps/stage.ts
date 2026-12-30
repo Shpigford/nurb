@@ -98,6 +98,8 @@ export class StepStage {
   private step: Step | null = null
   private t = 0
   private wait = 0
+  /** A drawn picture was on the page before this step moved. */
+  private crosses = false
   private from: Eye | null = null
   private eye: Eye | null = null
   private was: { all: Set<number>; fresh: Set<number>; own?: boolean } | null = null
@@ -160,7 +162,6 @@ export class StepStage {
     const cold = this.state.mode === "off" && !picture
     this.begin(picture)
     this.step = step
-    if (step.first) this.wait = 0
     if (cold) this.from = this.through(step, this.thing.timeline(step, false).phases[0].travel, false, this.whole())
     this.say({ mode: "step", playing: true, paused: false, seen: 0 })
   }
@@ -204,6 +205,7 @@ export class StepStage {
     if (playing) return this.say({ paused: !paused })
     this.from = this.eye
     this.was = null
+    this.crosses = false
     this.t = this.wait = 0
     this.say({ playing: true, paused: false })
   }
@@ -266,6 +268,7 @@ export class StepStage {
     this.was = picture ? null : this.there
     this.t = 0
     this.wait = picture ? CROSSES : 0
+    this.crosses = !!picture
     if (picture) {
       Object.assign(this.hand, { yaw: 0, pitch: 0, zoom: 1, x: 0, y: 0, home: false })
       this.eye = this.seenAs(picture)
@@ -423,12 +426,12 @@ export class StepStage {
         return yaw(between(this.lastOf(steps[n - 1]), this.whole(), inOut(span(t, 0, 1.1))), -0.35 * (1 - Math.cos(Math.min(t / CLOSES, 1) * Math.PI)))
       }
       const t = (this.at - marks[n]) * rate
-      if (pose) thing.pose(steps[n], t, true, n ? known(steps[n - 1]) : { all: new Set(thing.end), fresh: new Set(), own: true })
+      if (pose) thing.pose(steps[n], t, true, 0, n ? known(steps[n - 1]) : { all: new Set(thing.end), fresh: new Set(), own: true })
       this.there = known(steps[n])
       return this.through(steps[n], t, true, n ? this.lastOf(steps[n - 1]) : this.whole())
     }
     if (this.step) {
-      if (pose) thing.pose(this.step, this.t, false, this.was)
+      if (pose) thing.pose(this.step, this.t, false, this.crosses ? 1 - Math.max(this.wait, 0) / CROSSES : 0, this.was)
       this.there = known(this.step)
       return this.through(this.step, this.t, false, this.from ?? this.whole())
     }

@@ -101,7 +101,7 @@ function FilmBar({ playing: { state, press, film, turnBack } }: { playing: Playi
   const held = useRef(false)
   return (
     <>
-      <Button ref={button} size="md" className="min-w-24" onClick={press}>{film.over ? "Play again" : state.paused ? "Go on" : "Pause"}</Button>
+      <Button ref={button} size="md" className="min-w-24 @max-[560px]:min-w-0" onClick={press}>{film.over ? "Play again" : state.paused ? "Go on" : "Pause"}</Button>
       <input
         ref={line}
         type="range"
@@ -122,9 +122,9 @@ function FilmBar({ playing: { state, press, film, turnBack } }: { playing: Playi
           show(event.target.valueAsNumber)
         }}
       />
-      <span ref={time} className="text-label mr-4 font-normal text-muted tabular-nums" />
+      <span ref={time} className="text-label mr-4 font-normal text-muted tabular-nums @max-[560px]:hidden" />
       {state.turned ? <TurnBack onClick={turnBack} /> : null}
-      <Button size="md" className="min-w-36" onClick={film.stop}>{film.step ? `Stop at step ${film.step.heading}` : "Back to the steps"}</Button>
+      <Button size="md" className="min-w-36 @max-[560px]:min-w-0" onClick={film.stop}>{film.step ? `Stop at step ${film.step.heading}` : "Back to the steps"}</Button>
     </>
   )
 }
@@ -468,22 +468,22 @@ export default function AssemblySteps({ steps, plan = null, onWatching, at, proj
         </>}
       </div>
       </div>
-      <footer className={clsx("h-14 shrink-0 items-center border-t border-line-soft px-3", film.on ? "flex" : "grid grid-cols-[1fr_auto_1fr] gap-2")}>
+      <footer className={clsx("@container h-14 shrink-0 items-center border-t border-line-soft px-3", film.on ? "flex" : "grid grid-cols-[1fr_auto_1fr] gap-2")}>
         {film.on ? <FilmBar playing={playing} /> : <>
         <div className="flex gap-2">
         {first?.back ?? (trying?.phase === "asked" ? (
           <SilentButton trying={trying} onSilent={() => onFault?.(trying.wires ?? step.check?.wires ?? [])} />
         ) : (
-          <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
+          <Button size="md" className="min-w-20 @max-[480px]:min-w-0" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
         ))}
         {(at === 0 || closing) && film.there ? (
-          <Button size="md" className="min-w-40" disabled={film.waits} onClick={film.watch}>{film.waits ? "Getting it ready…" : "Watch it go together"}</Button>
+          <Button size="md" className="min-w-40 @max-[480px]:min-w-0" disabled={film.waits} onClick={film.watch}>{film.waits ? "Getting it ready…" : "Watch it go together"}</Button>
         ) : covers && !closing ? (
           // One button, which says what it does next. Somebody who asks a third time didn't catch it, so then it goes slower.
-          <Button size="md" className="min-w-28" onClick={playing.press}>{playing.state.playing ? (playing.state.paused ? "Go on" : "Pause") : playing.state.seen > 1 ? "Play slower" : "Play again"}</Button>
+          <Button size="md" className="min-w-28 @max-[480px]:min-w-0" onClick={playing.press}>{playing.state.playing ? (playing.state.paused ? "Go on" : "Pause") : playing.state.seen > 1 ? "Play slower" : "Play again"}</Button>
         ) : null}
         </div>
-        <span className="text-label font-normal text-muted tabular-nums">{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
+        <span className={clsx("text-label font-normal whitespace-nowrap text-muted tabular-nums", (covers || film.there) && "@max-[480px]:invisible @max-[480px]:w-0")}>{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
         <div className="flex justify-end">
         {covers && playing.state.turned ? <TurnBack onClick={playing.turnBack} /> : null}
         {mine?.button ? mine.button : trying && motor ? (
@@ -491,7 +491,7 @@ export default function AssemblySteps({ steps, plan = null, onWatching, at, proj
         ) : checking?.update ? (
           <Button ref={next} variant="accent" size="md" onClick={checking.update}>Update the board</Button>
         ) : (
-        <Button ref={next} disabled={shut} variant={closing ? "outline" : "ink"} size="md" className={closing ? "px-[18px]! text-ink!" : "min-w-20"} onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : way.last ? "Test it again" : step.joints ? jointsLine(step.joints, comparing) : "Next"}</Button>
+        <Button ref={next} disabled={shut} variant={closing ? "outline" : "ink"} size="md" className={closing ? "px-[18px]! text-ink!" : "min-w-20 @max-[480px]:min-w-0"} onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : way.last ? "Test it again" : step.joints ? jointsLine(step.joints, comparing) : "Next"}</Button>
         )}
         </div>
         </>}
