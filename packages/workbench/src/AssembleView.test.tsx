@@ -20,6 +20,8 @@ const STEPS = [
 const screws = [{ kind: "screw" as const, size: "M3", length: 8, name: "M3 × 8 mm screw", count: 4 }]
 let steps: AssemblyStep[]
 let refused: string | null
+/** What the engine says that the moves belong to. */
+let moving: string | undefined
 /** What the engine keeps. */
 let place: Place | null
 beforeEach(() => {
@@ -28,6 +30,7 @@ beforeEach(() => {
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) })
   steps = STEPS
   refused = null
+  moving = undefined
   installSocket()
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.endsWith("/place")) {
@@ -36,7 +39,7 @@ beforeEach(() => {
     }
     if (!url.endsWith("/steps")) return new Response("{}", { status: 404 })
     if (refused) return new Response(JSON.stringify({ error: refused }), { status: 409 })
-    return new Response(JSON.stringify({ title: "Box", place, steps, needs: { pieces: [{ name: "Body", count: 1 }, { name: "Lid", count: 1 }], things: [{ name: "AA battery", count: 8 }, { name: "Glue", count: 0 }] } }))
+    return new Response(JSON.stringify({ title: "Box", place, steps, moving, ...(moving ? { moves: "/moves", shapes: "/shapes" } : {}), needs: { pieces: [{ name: "Body", count: 1 }, { name: "Lid", count: 1 }], things: [{ name: "AA battery", count: 8 }, { name: "Glue", count: 0 }] } }))
   })
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -335,4 +338,26 @@ it("stays as it is while the same shape is built again, and says so when it is a
   rerender(view({ part: built("r3", "/other.glb") }))
   expect(waits()).toBe(true)
   await waitFor(() => expect(waits()).toBe(false))
+})
+
+// A design without hardware had a new empty list for it each time, and every redraw of the page flashed all pictures.
+it("asks for no picture again when the page is drawn again, or when the same shape is built again", async () => {
+  const sources = vi.spyOn(HTMLImageElement.prototype, "src", "set")
+  const built = (id: string) => ({ ...box, build: { ...box.build, id, stats: {} } }) as unknown as Part
+  moving = "one"
+  const from = (n: number) => (steps = STEPS.map((one) => ({ ...one, pictures: one.pictures.map((picture) => ({ ...picture, url: `/steps/r${n}${picture.url}` })) })))
+  from(1)
+  const { rerender } = render(view({ part: built("r1"), hardware: [] }))
+  await screen.findByText("Print these first.")
+  await act(() => new Promise((done) => setTimeout(done, 50)))
+  const shown = [...document.querySelectorAll("figure img")]
+  const asked = sources.mock.calls.length
+  for (let n = 2; n < 12; n++) {
+    from(n)
+    rerender(view({ part: built(n < 7 ? "r1" : `r${n}`), hardware: [] }))
+    await act(() => new Promise((done) => setTimeout(done, 5)))
+  }
+  expect([...document.querySelectorAll("figure img")]).toEqual(shown)
+  expect(sources.mock.calls.length).toBe(asked)
+  sources.mockRestore()
 })

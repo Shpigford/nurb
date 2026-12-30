@@ -35,7 +35,7 @@ const FADE = 0.26
 /** How long the thing is drawn in one go before the page gets a turn, in ms. */
 const SLICE = 6
 const UP = new Vector3(0, 0, 1)
-/** How long pieces that nurb has no way for take to be there, in the film. */
+/** How long pieces that nurb has no way for take to be there. */
 const APPEARS = 0.5
 
 /** One step of the thing: what stands there, what comes, and when. */
@@ -99,7 +99,7 @@ export class Thing {
   box = new Box3()
   middle: Vector3
   steps: Step[] = []
-  /** The steps with those nurb has no way for in between, whose pieces are simply there. */
+  /** All of them. A piece that nurb has no way in for appears in its place. */
   film: Step[] = []
   private pieces: Piece[]
   private shapes = new Map<number, Shape>()
@@ -127,22 +127,10 @@ export class Thing {
       const place = vec(at)
       return { at: place, box: new Box3(vec(low).multiplyScalar(size / 65535).add(place), vec(high).multiplyScalar(size / 65535).add(place)), color: new Color(color ?? ORANGE), calm: calmOf(color), soft: !!soft, drawn: null }
     })
-    let there: number[] = []
-    let look = null as Look | null
     for (const id of order) {
       const step = told.steps[id]
       if (!step) continue
-      if (!("parts" in step)) {
-        const now = step.there ?? []
-        const fresh = now.filter((i) => !there.includes(i))
-        if (!fresh.length) continue
-        const box = this.around(now)
-        const part: Part = { kind: "there", name: "", objects: fresh, way: [{ off: [0, 0, 0] }], about: [0, 0, 0], group: 0 }
-        look = { toward: look?.toward ?? [0.589, -0.631, 0.505], over: look?.over ?? false, box: [box.min.toArray(), box.max.toArray()] }
-        this.film.push({ id, before: now.filter((i) => there.includes(i)), parts: [{ part, way: new Way(part, 0) }], looks: [look], first: false, wires: step.wires ?? NONE })
-        there = now
-        continue
-      }
+      if (!("parts" in step)) continue
       const { before } = step
       const parts = step.parts.filter(({ objects }) => objects.length)
       for (const { gives } of parts) for (const { objects, springs } of gives ?? []) for (const i of objects) this.bends.set(i, springs.map(bendOf))
@@ -155,10 +143,9 @@ export class Thing {
         wires: step.wires ?? NONE,
       }
       for (const { part, way } of made.parts) if (part.kind === "screw" && part.held && /screw|bolt/i.test(part.name)) this.screws.set(part.objects[0], { way: way.axis, held: part.held, kind: /hex|socket/i.test(part.name) ? "hex" : /slot/i.test(part.name) ? "slot" : "cross" })
-      there = [...before, ...parts.flatMap(({ objects }) => objects)]
-      look = step.looks[step.looks.length - 1] ?? look
       if (!parts.length) continue
-      this.steps.push(made)
+      // As long as nurb looks for a way in, the step keeps its picture. The film doesn't wait for it.
+      if (step.still !== "looking") this.steps.push(made)
       this.film.push(made)
     }
     this.box = this.around(this.end)

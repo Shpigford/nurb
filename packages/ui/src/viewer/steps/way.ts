@@ -48,6 +48,8 @@ export interface Laid {
 }
 export interface Moves {
   wires?: Laid
+  /** Why nurb has no way in, or "looking" as long as it looks for one. The parts just appear then. */
+  still?: string
   before: number[]
   parts: Part[]
   looks: Look[]
@@ -64,7 +66,7 @@ export interface Told {
   shapes: { corners: [number, number]; triangles: [number, number]; size: number; wide?: boolean }[]
   objects: { shape: number; at: Vec3; color?: string; soft?: boolean; limp?: boolean }[]
   end: number[]
-  steps: Record<string, Moves | { still: string; there?: number[]; wires?: Laid }>
+  steps: Record<string, Moves | { still: string; wires?: Laid }>
   /** Each way that a wire lies at some time. It never moves: one that lies otherwise later is another one. */
   wires?: { color: string; r: number; points: Vec3[] }[]
   /** Those of the finished thing. */

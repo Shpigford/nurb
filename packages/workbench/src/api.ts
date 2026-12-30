@@ -1497,7 +1497,8 @@ export function fetchSteps(partId: string, values: Params, signal?: AbortSignal)
 }
 
 /** How the pieces move. The first to ask starts nurb working it out, and "none" says that nothing moves. */
-export const fetchMoves = (url: string): Promise<{ state: "working" | "none" } | ({ state: "ready" } & Told)> => get(url)
+/** With `after`, the number of the answer that is here already, only a newer one comes back. `more`: nurb still looks for ways in. */
+export const fetchMoves = (url: string, after?: number): Promise<{ state: "working" | "none" } | ({ state: "ready"; n: number; more?: boolean } & Told)> => get(after === undefined ? url : `${url}?after=${after}`)
 
 export async function fetchShapes(url: string): Promise<ArrayBuffer> {
   const res = await fetch(base + url)
