@@ -24,7 +24,7 @@ BOARD = component("Some board (1234)", pins={
    sources=[("Its regulator gives 3.3 V", "https://www.diodes.com/assets/Datasheets/AP2112.pdf", "fixed output voltage of 1.2V, 1.8V, 2.5V, 2.6V, or 3.3V")],
    unsure=["What the 3V pad may give. nurb plans with 250 mA", "How far USB may be from 5 V. nurb plans with 4.35 to 5.5 V"])
 
-# in the assembly's own file, which imports nurb.electronics too
+# in the assembly's own file, with the same import
 CLUE = known("clue")
     clue = device(CLUE, at * true_shape(CLUE), called="clue", front="-Y")      # which way its printed side looks
     charger = device(CHARGER, called="charger")      # not drawn, still bought
