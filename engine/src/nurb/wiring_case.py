@@ -506,10 +506,16 @@ class _Case:
         return any(((it.points > low) & (it.points < high)).all(axis=1).any() for it, *_ in rows)
 
     def solids(self, ids):
-        """What these are together, to lay a wire on."""
+        """What these are together, to lay a wire on, with the screws and the tape that hold them."""
         import manifold3d
 
-        return manifold3d.Manifold.batch_boolean([one for i in sorted(ids) if (one := self.whole(i)) is not None], manifold3d.OpType.Add)
+        there = {p for i in ids for p in self.blocks[i]["leaves"]}
+        holds = [("holds", n) for n, item in enumerate(self.joins) if item["through"] and there.issuperset(item["through"])]
+        for key in holds:
+            if key not in self.solid:
+                item = self.joins[key[1]]
+                self.solid[key] = _closed(item.get("meshes") or [item["mesh"]])
+        return manifold3d.Manifold.batch_boolean([one for one in (*(self.whole(i) for i in sorted(ids)), *(self.solid[key] for key in holds)) if one is not None], manifold3d.OpType.Add)
 
     def lies_loose(self, rows, ids):
         """[the way of each wire whose other end is still free, or None] on what is there: it falls from its contact to the middle, and lies
