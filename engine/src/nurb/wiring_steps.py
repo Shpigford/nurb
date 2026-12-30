@@ -227,7 +227,7 @@ class Table:
         for device in self.record["devices"].values():
             if "piece" not in device:
                 count[device["name"]] = count.get(device["name"], 0) + 1
-        return [*count.items(), *circuit.jumpers(self.record).items()]
+        return [*circuit.sold_as(count).items(), *circuit.jumpers(self.record).items()]
 
     def _join(self, n):
         under = {self.map.places[d].face.ends[p] for w in self.map.wires.get(n, ()) for d, p in (w.tail, w.head) if self.map.places[d].kind(p) in ("terminal", "screw")}

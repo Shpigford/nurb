@@ -188,7 +188,7 @@ def test_the_plant_builds_prints_and_is_read_by_everybody(conn):
     page = serve._part_build(conn, project_id, row, db.latest_run(conn, row["id"]))
     assert page["stats"]["circuit"] == said and "_circuit" not in page["stats"]
     assert said["programs"][0]["signals"] == {"soil": "board.P1", "pump": "board.P2"}
-    assert {"how": "bought", "name": "USB charger and a micro USB data cable", "count": 1} in page["stats"]["making"]["rows"]
+    assert {"how": "bought", "name": "USB charger", "count": 1} in page["stats"]["making"]["rows"]
 
 
 def test_a_build_that_fails_keeps_the_wiring_of_the_shape_on_screen(conn, tmp_path):

@@ -447,7 +447,7 @@ def test_a_cable_between_two_parts_is_no_charger():
 
 
 def test_what_nobody_sees_is_bought_too():
-    assert [(name.split(",")[0], many) for name, many in wiring_steps.of(water()).unseen()] == [("Cable for the motor driver", 1), ("USB charger", 1), ("Jumper wire", 3)]
+    assert [(name.split(",")[0], many) for name, many in wiring_steps.of(water()).unseen()] == [("Cable for the motor driver", 1), ("USB charger", 1), ("Micro USB cable that also carries data", 1), ("Jumper wire", 3)]
 
 
 def test_sockets_in_one_block_take_a_jumper_wire_each():
