@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, inside, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -446,11 +446,31 @@ def _hidden_note(glb):
     return {"hidden_note": "The person can't see the design: what obstacle() shows around it hides it from every side. Make that smaller or lower, leave a side open, or give it clear=True in add_color()."}
 
 
+def _real_part_note(stats):
+    """Word for the agent, and never for the person, when it drew a board by hand that nurb has."""
+    note = known_parts.by_hand_note((stats or {}).get("_drawn_by_hand"))
+    return {"real_part_note": note} if note else {}
+
+
 # Asked only for 5 mm more width, an agent said "Done!" twice and nothing of six steel bolts that no step put in.
 NO_STEP = (
     "Something that holds this together is drawn as scenery, so the steps leave it out, and it can be too late once the thing is up. Fix that now, also when it was there before and they asked for something small: "
     "`inspect` says how, under hardware_shown. Then say in one sentence that the steps now have it. When you can't, say which bolts go in, from which side, and before what."
 )
+
+
+NOT_HELD = (
+    "Something in this design falls out, tips or wobbles: the finding `held` has all of its sides. Fix them in one change and build again before you answer. Until it is gone, never tell the person that it fits, "
+    "sits snugly, is held or was checked. When you can't fix it, say in one sentence what is loose."
+)
+
+
+def _stays(held):
+    """What the agent may say of how things sit, from what the check found, and what not."""
+    out = [f"nurb pushed and tipped {', '.join(held['stays'])}: held on every side. That is all you may say about how they sit."] if held.get("stays") else []
+    if held.get("unsure"):
+        out.append(f"nurb can't tell whether {', '.join(held['unsure'])} would stay, because it is drawn into the piece round it. Cut its room out, and until then never say that it fits or was checked.")
+    return " ".join(out) or None
 
 
 def _build(conn, project_id, part_row, base_url, deadline, saved=False):
@@ -469,7 +489,9 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         **_reads(conn, project_id),
         "motion_note": _motion_note(result["stats"], part_row["source"], result["params"]),
         **_hidden_note(result["glb_bytes"]),
-        "before_you_answer": NO_STEP if any(f["rule"] == "hardware_shown" for f in findings) else None,
+        **_real_part_note(result["stats"]),
+        "before_you_answer": " ".join(note for rule, note in (("held", NOT_HELD), ("hardware_shown", NO_STEP)) if any(f["rule"] == rule for f in findings)) or None,
+        "stays_put": _stays(result["stats"].get("held") or {}) if status == "ok" else None,
         "error": result.get("traceback") or result["error"],
         "findings": findings,
         "guides": guide.for_findings(findings) or None,
@@ -486,8 +508,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     links, image = [], None
     if result["glb_bytes"] is not None:
         payload.update(_labels_of(conn, part_row["id"], {"id": run_id, "glb": result["glb_bytes"], "stats": result["stats"]}))
-        payload["views"] = raster.CAPTIONS
-        payload["look_note"] = raster.LOOK_NOTE
+        payload.update(_views_note(result["stats"]))
         if payload["passed"]:
             payload["save_view_note"] = _view_note(conn, part_row["id"], result)
             payload["show_note"] = SHOW_NOTE if (result["stats"] or {}).get("_motion") else None
@@ -507,6 +528,12 @@ SHOW_NOTE = (
     "The motion lines say what the check found as this moves. Before you report, call show for the one or two that decide "
     "whether it works, such as where the latch catches or the lid stops, with motion.position from those lines."
 )
+
+
+def _views_note(stats):
+    """What the picture beside a build shows, and what to look for in it."""
+    views = raster.views_of(stats)
+    return {"views": {name: raster.CAPTIONS[name] for name in views}, "look_note": raster.LOOK_NOTE + (f" {raster.FRONT_NOTE}" if "front" in views else "")}
 
 
 def _view_note(conn, part_id, result):
@@ -3677,6 +3704,7 @@ def read_findings(conn, args, base_url, waited=False):
         "status": run["status"],
         "error": run["error"],
         "motion_note": _motion_note(stats, row["source"], json.loads(run["params"])),
+        **_real_part_note(stats),
         "findings": page,
         "guides": guide.for_findings(findings) or None,
         "stats": _agent_stats(stats),
@@ -3704,7 +3732,7 @@ def _render_of(conn, run):
     if run["render"] is not None:
         return run["render"]
     with engine_run.store_released():
-        render = raster.composite(run["glb"])
+        render = raster.composite(run["glb"], views=raster.views_of(json.loads(run["stats"])))
     with db.transaction(conn):
         conn.execute("UPDATE build_runs SET render = ? WHERE id = ?", (render, run["id"]))
     return render
@@ -3724,8 +3752,7 @@ def look(conn, args, base_url):
         "built_at": run["started_at"],
         "stale": run["revision_id"] != row["current_revision_id"]
         or _measurement_stale(conn, project["id"], row, run["started_at"]),
-        "views": raster.CAPTIONS,
-        "look_note": raster.LOOK_NOTE,
+        **_views_note(json.loads(run["stats"])),
     }
     # Read-only: looking at a part is not a step in the transcript.
     return _ok(payload, [_render_link(project["id"], name)], image=_image(_render_of(conn, run)))

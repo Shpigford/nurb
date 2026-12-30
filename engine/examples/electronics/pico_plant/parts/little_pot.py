@@ -4,19 +4,13 @@ from system import *
 
 @part
 def little_pot(draft=False):
-    """The flower pot the face looks out of. It covers the pins, and comes off with two screws."""
-    def outline(less):
-        low, high, rim = W / 2 - 2 - less, W / 2 - less, W / 2 + 2.5 - less
-        top = POT_H - less
-        return make_face(Polyline((-low, less), (low, less), (high, 70 + less), (rim, 70 + less), (rim, top), (-rim, top), (-rim, 70 + less), (-high, 70 + less), close=True))
-
-    body = extrude(outline(0), POT_D) - Pos(0, 0, WALL) * extrude(outline(WALL), POT_D)
-    # lying on its front, the open side up
-    for x, y in BUTTONS:
-        body += (Pos(x, y, 0) * Cylinder(4.2, POT_D, align=SEAT)) & extrude(outline(0), POT_D)
-        body -= fasten(Pos(x, y, 0), "M3", "clearance", depth=POT_D, screw=20)
-    # the plug from the side, and both cables low down
-    body -= block(W / 2 - 9, W, MIDDLE - 7, MIDDLE + 7, POT_D - 1, POT_D + 1)
-    for x0, x1 in ((-W, -W / 2 + 9), (W / 2 - 9, W)):
-        body -= block(x0, x1, PINS_Y - 5, PINS_Y + 5, POT_D - 4.5, POT_D + 1)
+    """The flower pot the face looks out of. It covers the pins, and snaps in: a coin at its lower edge takes it off."""
+    low, high, rim, edge = W / 2 - 7, W / 2 - 3, W / 2, POT_H - 13
+    outline = make_face(Polyline((-low, 0), (low, 0), (high, edge), (rim, edge), (rim, POT_H), (-rim, POT_H), (-rim, edge), (-high, edge), close=True))
+    # lying on its front, the side that snaps in up. Solid but for the room over the pins, so that side prints on something
+    body = extrude(outline, POT_D) + Pos(0, 0, POT_D) * POT_AT * snap_cover(PINS_W, PINS_H)
+    body -= block(-PINS_W / 2 + 2, PINS_W / 2 - 2, PINS_Y - PINS_H / 2 + 1, PINS_Y + PINS_H / 2 - 1, WALL, POT_D + 5)
+    # both cables low down, one on each side
+    for x0, x1 in ((-W, -PINS_W / 2 + 4), (PINS_W / 2 - 4, W)):
+        body -= block(x0, x1, PINS_Y - 5, PINS_Y + 5, POT_D - 5, POT_D + 1)
     return add_color(body, CLAY)

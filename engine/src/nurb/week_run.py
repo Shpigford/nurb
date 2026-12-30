@@ -557,7 +557,7 @@ class Font:
 
 class Screen(Quiet):
     width = height = 240
-    brightness = 1.0
+    brightness, rotation = 1.0, 0
 
     def __init__(self, *_, width=240, height=240, **__):
         self.width, self.height = width, height

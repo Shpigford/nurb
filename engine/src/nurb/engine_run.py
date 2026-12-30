@@ -64,7 +64,7 @@ _BINARY_IMPORT_MARKERS = (
 
 
 def _import_hint(exc):
-    """Actionable hint when a part imports a package nurb does not ship or a binary built for another Python."""
+    """Actionable hint when a part imports a package nurb does not ship or a binary built for another Python, or uses a word it never imported."""
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     available = (
         "nurb (build123d), numpy, PIL (Pillow), trimesh, the Python standard library, "
@@ -84,6 +84,11 @@ def _import_hint(exc):
                 f"extensions built for another Python version; only {available} are available. "
                 "Rewrite this part without external third-party packages."
             )
+    if isinstance(exc, NameError) and exc.name:
+        from . import electronics
+
+        if exc.name in electronics.__all__:
+            return f"{exc.name} comes with the words for electronics. Put this under the other import: from nurb.electronics import *"
     return None
 
 
@@ -311,6 +316,10 @@ def _build_in_process(
             if order := ordered.survey(ways):
                 stats["_order"] = ordered.rows(ways, order, told)
             stats["assembles"] = stats["assembles"] or len(ways) > 1
+        from . import known_parts
+
+        if mine := known_parts.drawn_by_hand(shape):
+            stats["_drawn_by_hand"] = mine
         if scene and scene.circuit is not None:
             from .electronics import looks, unseen
 
@@ -433,6 +442,16 @@ def _build_in_process(
                     found.extend(standing.findings(shape, part_name, root, ctx.material))
                 except Exception as exc:  # an estimate keeps nobody from the rest
                     reports.report("helper_failed", helper="nurb.standing", error=type(exc).__name__)
+            if not any(f.rule == "solids" for f in found):
+                from . import held
+
+                try:
+                    loose, names = held.findings(shape, part_name, root)
+                    found.extend(loose)
+                    if names:
+                        stats["held"] = names
+                except Exception as exc:
+                    reports.report("helper_failed", helper="nurb.held", error=type(exc).__name__)
             rows = probe.finding_faces(shape, ctx, found) if found else []
             if any(row is not None for row in rows):
                 shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
@@ -536,7 +555,7 @@ def _build_in_process(
             # Slider runs display the GLB. The first look or render request makes
             # and stores the composite. Keep the thinned mesh path above eager.
             return result
-        result["render"] = raster.composite(glb)
+        result["render"] = raster.composite(glb, views=raster.views_of(result["stats"]))
     except Exception as exc:
         result["stats"] = {
             **result["stats"],

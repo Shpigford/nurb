@@ -48,7 +48,7 @@ def test_nothing_of_it_is_there_while_it_is_closed(conn, monkeypatch):  # noqa: 
     on_hand._write(state="on")
     project = db.create_project(conn, "Box")
     assert not on_hand.connected() and on_hand.summary() is None and on_hand.warm() is None
-    assert mcp_server.offered() is mcp_server.TOOLS and "unknown tool" in call(conn, "parts_on_hand", project_id=project, look_for=["pump"])
+    assert [tool.name for tool in mcp_server.offered()] == [tool.name for tool in mcp_server.TOOLS] and "unknown tool" in call(conn, "parts_on_hand", project_id=project, look_for=["pump"])
     assert "on_hand" not in serve._project(conn, project) and on_hand.offer(conn, project) is None
     assert sorted([tool.name for tool in mcp_server.TOOLS] + [on_hand.TOOL.name])[-4:] == ["sketch_part", "slice_part", "write_part_source", "write_shared_source"]
 
@@ -271,3 +271,24 @@ def test_no_agent_and_no_program_on_this_computer_can_change_their_list(conn, th
     call(conn, "get_project", project_id=project)
     assert {(method, path) for method, path, _ in theirs.asked} <= {("GET", "/hardware"), ("POST", "/match")}
 
+
+
+def test_a_charger_and_its_cable_are_looked_for_as_the_two_things_they_are(conn, theirs):  # noqa: F811
+    """One row for both was in nobody's drawer, so somebody with a drawer full of chargers was sent to buy one."""
+    from nurb import circuit, known_parts
+
+    rows = [{"name": name, "count": many} for name, many in circuit.sold_as({known_parts.known("charger").name: 1}).items()]
+    assert [row["name"] for row in rows] == ["USB charger, 2.4 A or more", "Micro USB cable that also carries data"]
+    theirs.parts = [one | {"certainty": "confirmed", "amount": "counted", "count": 2, "free": 2} if one["id"] == "cable" else one for one in theirs.parts]
+    said = on_hand.shopping("a", rows, {}, {})["rows"]
+    assert [(row["group"], row["says"]) for row in said] == [("have", "In D-1-1"), ("have", "In Cable box")]
+    theirs.parts = [one for one in theirs.parts if one["id"] != "charger"]
+    assert [row["group"] for row in on_hand.shopping("b", rows, {}, {})["rows"]] == ["buy", "have"]
+
+
+def test_who_has_a_charger_may_still_need_the_cable():
+    from nurb import needed
+
+    first = [{"name": "USB charger", "note": "Any one of 2.4 A or more", "where": "have"}]
+    rows = [{"how": "bought", "name": name, "count": 1} for name in ("USB charger, 2.4 A or more", "Micro USB cable that also carries data")]
+    assert [bool(row.get("have")) for row in needed.theirs(first, rows)] == [True, False]

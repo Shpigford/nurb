@@ -16,6 +16,6 @@ place: 1
 - **Anything with wires of its own:** straight into the holes, `wire((door, "A"), (pico, "GP14"), "white", signal="door")`.
 - **Several things that need `VSYS` or `3V3`:** a wire from each to that hole, up to four. nurb joins them on the way.
 
-In the case: 21 x 51 mm, its USB port at one short end, **on the side with the chips.** It lies on them, `front="+Z"`, its names up: 5 mm free over it for the wires, 3.5 mm under it, and the middle of the plug's opening 1.3 mm below its shape. `true_shape(PICO)` has all of it.
+In the case: 21 x 51 mm, its USB port at one short end, **on the side with the chips.** It lies on them, `front="+Z"`, its names up: 5 mm free over it for the wires, 3.5 mm under it, and the middle of the plug's opening 1.3 mm below its shape. `true_shape(PICO)` has all of it. `hold_board()` in the box and in its lid holds it, topic `holding`.
 
 Free pins: `GP0` to `GP22` for anything on or off, `GP26` to `GP28` for what gives a voltage. `GP4` and `GP5` belong to the small plug. `3V3` gives 300 mA for all sensors together, and `VSYS` 5 V for a motor or a servo.

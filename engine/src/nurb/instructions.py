@@ -347,9 +347,12 @@ def _size(meshes):
 def _leaves(glb_bytes):
     """Every part in the build, by the place it has in it, and the things beside them:
     {place: {name, meshes, ...}}, [{name, meshes}]."""
-    leaves, things = {}, []
+    leaves, things, paint = {}, [], {}
     for node, row, mesh in _rows(glb_bytes):
-        if row.get("kind") == "part":
+        if row.get("painted"):  # only drawn, and never measured with. On scenery it would be a thing of its own
+            if row["kind"] == "part":
+                paint.setdefault(row["piece"], []).append((node, mesh))
+        elif row.get("kind") == "part":
             leaf = leaves.setdefault(row["piece"], {**row, "meshes": []})
             leaf["meshes"].append((node, mesh))
         elif row.get("kind") == "obstacle":
@@ -358,6 +361,8 @@ def _leaves(glb_bytes):
         elif "way" not in row and node != "context":
             # A part on its own: every node that is neither metal nor scenery is it.
             leaves.setdefault("", {"name": None, "meshes": []})["meshes"].append((node, mesh))
+    for place in paint.keys() & leaves.keys():
+        leaves[place]["paint"] = paint[place]
     leaves = _printed_in_place(leaves)
     # In the order the assembly placed them; a GLB's own order is its graph's.
     return {place: leaves[place] for place in sorted(leaves, key=lambda p: [int(n) for n in p.split(".") if n])}, things
@@ -1120,12 +1125,13 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     leaves, things = _leaves(glb_bytes)
     if not leaves:
         raise Nothing("there is nothing here to put together")
-    painted = wired.painted(leaves) if wired else {}  # only drawn, and never measured with
+    painted = {**(wired.painted(leaves) if wired else {}), **{place: leaf["paint"] for place, leaf in leaves.items() if "paint" in leaf}}  # only drawn, and never measured with
     _called(list(leaves.values()), named, title)
     leaves = _whole_hinges(leaves)
     every, bought = leaves, {}
     if wired:
         leaves, things = _magnets(*_dishes(leaves, things, wired.devices), wired)
+        things = wired.takes_its_cable(things)
     if mixed := any("how" in leaf for leaf in every.values()):
         bought = _in_reach(leaves, wired.devices if wired else ())
         for leaf in leaves.values():
@@ -1316,7 +1322,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             off_floor = [m for m in standing if id(m[1]) not in shown]
             plan.append(first_steps.pictures(step, standing if step["first"]["is"] == "drive" else off_floor, wired.record, every))
             continue
-        step = {**step, "pictures": step["pictures"] or [(_scene(seen), _corners(blocks, eyes)[0], "")]}
+        seen_from = _corners(blocks, eyes)
+        eye = max(seen_from, key=lambda c: float(c @ step["towards"])) if step.get("towards") is not None else seen_from[0]
+        step = {**{k: v for k, v in step.items() if k != "towards"}, "pictures": step["pictures"] or [(_scene(seen), eye, "")]}
         if "watch" in step and (flow := _flowing(step["pictures"][0], wired, leaves)):
             step["watch"] = {**step["watch"], "flow": flow}
         plan.append(step)
@@ -1333,8 +1341,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             pages.append({**page_, **begins})
             continue
         heading, text, pictures, boxed, uses = page_
-        text, more, shut, loose, tools, many = (*text, None, None, None, None)[:6] if isinstance(text, tuple) else (text, None, None, None, None, 1)
-        pages += [{"heading": heading, "text": text, "pictures": pictures[at:at + 12], "hardware": boxed, "uses": list(uses), **({"more": more} if more else {}), **({"shut": shut} if shut else {}), **({"loose": loose} if loose else {}), **({"tools": tools} if tools else {}), **({"was": many} if (many or 1) > 1 and at == 0 else {}), **(begins if at == 0 else {})} for at in range(0, len(pictures), 12)]
+        text, more, shut, tools, many = (*text, None, None, None)[:5] if isinstance(text, tuple) else (text, None, None, None, 1)
+        pages += [{"heading": heading, "text": text, "pictures": pictures[at:at + 12], "hardware": boxed, "uses": list(uses), **({"more": more} if more else {}), **({"shut": shut} if shut else {}), **({"tools": tools} if tools else {}), **({"was": many} if (many or 1) > 1 and at == 0 else {}), **(begins if at == 0 else {})} for at in range(0, len(pictures), 12)]
     numbers = itertools.count(1)
     plan = [{"hardware": (), "uses": [], **page_, "heading": page_.get("heading") or str(next(numbers))} for page_ in pages]
     plan[0]["needs"] = needs
@@ -1906,7 +1914,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         uses = [_spoken(leaf["name"]) if blocks[i]["thing"] else leaf["label"] for i in step.get("names", ids) for leaf in blocks[i]["leaves"].values()]
         glue = {"pins": ["1.75 mm filament", "Glue"], None: []}.get(step.get("joint"), ["Glue"])
         many = len(step.get("was", (n,)))
-        plan.append((None, (text, step.get("more"), shut_off, step.get("loose"), step.get("tools"), many) if "more" in step or many > 1 else text, pictures, _boxed(mine), [*dict.fromkeys([*uses, *step.get("uses", ())]), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
+        plan.append((None, (text, step.get("more"), shut_off, step.get("tools"), many) if "more" in step or many > 1 else text, pictures, _boxed(mine), [*dict.fromkeys([*uses, *step.get("uses", ())]), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
     return plan, standing
 
 
@@ -1916,13 +1924,13 @@ def _twins(blocks, first, pages, twins, own, fitted):
     used = list(dict.fromkeys(name for *_, uses in pages for name in uses))
     order = [place for name in used for place, leaf in first["leaves"].items() if leaf["label"] == name]
     glues = [name for name in used if name not in {leaf["label"] for leaf in first["leaves"].values()} and not any(item["name"] == name for items in own.values() for item in items)]
-    was, out = sum(page_[1][5] if isinstance(page_[1], tuple) else 1 for page_ in pages), []
+    was, out = sum(page_[1][4] if isinstance(page_[1], tuple) else 1 for page_ in pages), []
     for ids, takes in alike.others(blocks, first, twins, order):
         holds = [item for i in ids for item in own[i]]
         whole = [[m for place in blocks[i]["leaves"] for m in fitted[place]] + _of(own[i]) for i in ids]
         text = f"Build {alike.named(blocks, ids)} the same way as {_mid(first) if re.search(r" ([A-Z]|\d+)$", first["label"]) else _the(_mid(first))}. {takes}".strip()
         labels = [leaf["label"] for i in ids for leaf in blocks[i]["leaves"].values()]
-        out.append((None, (text, None, None, None, None, was * len({blocks[i]["label"] for i in ids})), [(_scene(_laid(whole)), CORNERS[0], "")], _boxed(holds), list(dict.fromkeys([*labels, *glues, *_names(holds)]))))
+        out.append((None, (text, None, None, None, was * len({blocks[i]["label"] for i in ids})), [(_scene(_laid(whole)), CORNERS[0], "")], _boxed(holds), list(dict.fromkeys([*labels, *glues, *_names(holds)]))))
     return out
 
 

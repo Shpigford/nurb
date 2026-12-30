@@ -447,7 +447,7 @@ def test_a_cable_between_two_parts_is_no_charger():
 
 
 def test_what_nobody_sees_is_bought_too():
-    assert [(name.split(",")[0], many) for name, many in wiring_steps.of(water()).unseen()] == [("Cable for the motor driver", 1), ("USB charger", 1), ("Jumper wire", 3)]
+    assert [(name.split(",")[0], many) for name, many in wiring_steps.of(water()).unseen()] == [("Cable for the motor driver", 1), ("USB charger", 1), ("Micro USB cable that also carries data", 1), ("Jumper wire", 3)]
 
 
 def test_sockets_in_one_block_take_a_jumper_wire_each():
@@ -732,7 +732,7 @@ def test_mine_is_blue():
 
 def plan(wired):
     found = built(PLANT, "thirsty_plant")
-    return instructions.assembly_plan(found["glb_bytes"], "Thirsty plant", lambda n: n.replace("_", " ").capitalize(), hardware=found["stats"]["hardware"], wired=wired)
+    return instructions.assembly_plan(found["glb_bytes"], "Thirsty plant", lambda n: n.replace("_", " ").capitalize(), hardware=found["stats"].get("hardware") or [], wired=wired)
 
 
 def test_the_tool_is_the_one_that_fits_the_screw_in_the_picture():
@@ -766,7 +766,7 @@ def test_the_table_comes_before_the_case_and_water_before_the_plug():
         "Put the code on the board.", "Try the pump in a cup of water.", "Unplug USB.",
         "Take the face, its open side towards you.", "Put the boards into the face.",
         "Push the USB cable through the back and plug it into the CLUE.",  # its port is inside, where nobody gets to it later
-        "Close it with the back. Fasten it with 4 screws.",
+        "Close it with the back.",  # it snaps in
         "Stand your pot on your saucer, and the box and a drinking glass next to it.",
         "Hang the pot clip on the rim of your pot.", "Push the soil sensor through the pot clip into the soil.",
         "Push the soft tube onto the pump, then put the pump into the drinking glass.", "Put the jar lid on the drinking glass.", "Push the other end of the soft tube into the pot clip.",
@@ -775,8 +775,8 @@ def test_the_table_comes_before_the_case_and_water_before_the_plug():
     assert [s["wire"] for s in steps if "wire" in s] == [1, 2, 3, 4, 5, 6, 7]
     assert "No wire may sit under the rim." in steps[16]["more"]
     assert steps[4]["more"].endswith("Now tighten the other two too.") and steps[9]["more"].startswith("Press the tab of the empty hole")
-    assert steps[16]["use"] == "2.5 mm hex key" and steps[2]["use"] == "Small Phillips screwdriver"
-    assert steps[-1]["more"] == "Any USB charger will do." and steps[-2]["more"].startswith("Wipe up any drops first.")
+    assert "use" not in steps[16] and steps[2]["use"] == "Small Phillips screwdriver"
+    assert steps[-1]["more"] == "Lead the cable the way it lies in the picture. Any USB charger will do." and steps[-2]["more"].startswith("Wipe up any drops first.")
     assert steps[-3]["more"] == "Lift the jar lid for that. Pour in at most 190 ml. If all of it ever ran out, the saucer would still catch it. Is yours smaller than the one in the picture? Then pour in less. That is enough for about three drinks, so look at the glass now and then. The pump must always be under water."
     # Everything that has to be got is still used by one step, and the CLUE goes in only once.
     assert sum("Adafruit CLUE (4500)" in s["uses"] for s in steps) == 1
@@ -966,13 +966,14 @@ def test_the_boards_have_their_faces_in_the_3d_pictures_and_nowhere_else():
     steps = plan(wiring_steps.of(DESIGNS["plant"]()))
     buy = next(s for s in steps if s["heading"] == "Buy")
     sheets = {label: [name for name, _ in shot.meshes if name == "picture"] for shot, _, label in buy["pictures"]}
-    assert [label for label, found in sheets.items() if found] == ["1x Adafruit CLUE (4500)", "1x Adafruit Bonsai Buckaroo (4534)", "1x Capacitive soil sensor"]
-    shot, view, _ = next(it for it in buy["pictures"] if "Buckaroo" in it[2])
-    green = lambda px: int(((px[..., 1] > 110) & (px[..., 0] < 60) & (px[..., 3] > 0)).sum())  # noqa: E731
+    assert [label for label, found in sheets.items() if found] == ["1x Capacitive soil sensor"]
+    # The CLUE and its pump board have nurb's true shape, which brings its face along, and here eyes.
+    clue = next(shot for shot, _, label in buy["pictures"] if "CLUE" in label)
+    assert {"color-c9a45c-paint", "color-ff8fa3-paint"} <= {name.split("@")[0] for name, _ in clue.meshes}
+    shot, view, _ = next(it for it in buy["pictures"] if "soil sensor" in it[2])
     bare = instructions._scene([m for m in shot.meshes if m[0] != "picture"])
     painted, plain = raster.frame(shot, view, 400, 300), raster.frame(bare, view, 400, 300)
-    assert green(painted) > 2000 and green(plain) > 2000, "it is a green board without its face too"
-    assert (np.abs(painted.astype(int) - plain).max(axis=2) > 40).sum() > 1000
+    assert (np.abs(painted.astype(int) - plain).max(axis=2) > 40).sum() > 200
     behind = tuple(-v for v in view)
     assert np.array_equal(raster.frame(shot, behind, 400, 300), raster.frame(bare, behind, 400, 300))  # not on its back
     leaves, _ = instructions._leaves(built(PLANT, "thirsty_plant")["glb_bytes"])
@@ -984,7 +985,7 @@ def test_the_glass_is_empty_until_somebody_fills_it():
     _, things = instructions._leaves(built(PLANT, "thirsty_plant")["glb_bytes"])
     volume = lambda s: [round(abs(m.volume)) for _, m in s["pictures"][0][0].meshes]  # noqa: E731
     much = next(round(abs(m.volume)) for t in things if t["name"] == "Water" for _, m in t["meshes"])
-    assert [s["text"] for s in steps if isinstance(s["pictures"][0][0], raster.Shot) and much in volume(s)] == ["Fill the drinking glass with water.", "Watch the first drink.", "Compare yours with this picture."]
+    assert [s["text"] for s in steps if isinstance(s["pictures"][0][0], raster.Shot) and much in volume(s)] == ["Fill the drinking glass with water.", "Watch the first drink.", "Plug in the other end of the USB cable.", "Compare yours with this picture."]
 
 
 def test_the_free_end_of_a_tube_stands_up_from_the_pump():
@@ -1044,7 +1045,7 @@ def test_how_full_is_said_on_the_safe_side_or_not_at_all():
 def test_the_case_closes_across_its_thin_side():
     """Up and back are equally far from the boards in the plant, and the picture once showed them coming from above."""
     steps = {s["text"]: s for s in plan(wiring_steps.of(DESIGNS["plant"]()))}
-    for text in ("Take the face, its open side towards you.", "Close it with the back. Fasten it with 4 screws."):
+    for text in ("Take the face, its open side towards you.", "Close it with the back."):
         _, view, label = steps[text]["pictures"][0]
         assert view[1] > 0 and label == "From the other side"
     spot = steps["Put the boards into the face."]["pictures"][0][0]
@@ -1167,6 +1168,7 @@ def test_the_plants_usb_plug_needs_its_cable_in_before_the_case_closes():
     for join in made["joins"]:
         if join["kind"] == "plug":
             join.pop("through_piece", None)
+    del made["cords"]  # drawn, its cable shows by itself how it gets out
     assert [(one["device"], one.get("nowhere")) for one in inside.ports(made, found["glb_bytes"])] == [("clue", True)]
 
 

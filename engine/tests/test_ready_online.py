@@ -58,6 +58,7 @@ def test_the_list_beside_the_program():
 def test_nobody_hears_of_it_while_it_is_closed(monkeypatch):
     from nurb import guide, mcp_server
 
+    monkeypatch.setattr(going_online, "OPEN", False)
     assert "electronics-online" not in guide.topics()
     with pytest.raises(mcp_server.Refused, match="no ready program online") as wrong:
         mcp_server._ready(None, None, "online")

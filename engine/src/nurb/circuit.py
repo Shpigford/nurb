@@ -13,7 +13,7 @@ import json
 import math
 import re
 
-from . import board_book, footprints, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
+from . import batteries, board_book, cords, footprints, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
 from .board_book import CODE
 
 FAIL, WARN = "fail", "warn"
@@ -159,6 +159,7 @@ def clean(record):
             **({"arm": arm(it["arm"])} if "arm" in it and "front" in it and "piece" in it else {}),
             **({"comes_with": [[text(what, 60), number(many, 999)] for what, many in map(pair, it["comes_with"])]} if isinstance(it.get("comes_with"), list) and len(it["comes_with"]) <= 20 else {}),
             **({"own": number(it["own"], 1e6)} if "own" in it else {}),
+            **({"cells": [text(it["cells"][0], 60), int(number(it["cells"][1], 16)), text(it["cells"][2])]} if isinstance(it.get("cells"), (list, tuple)) and len(it["cells"]) == 3 else {}),
             **({"pumps": number(it["pumps"], 1000)} if "pumps" in it else {}),
             **({"cut": text(it["cut"], 60)} if "cut" in it else {}),
             **({"feels": ["water", number(it["feels"][1], 65535), number(it["feels"][2], 65535)]} if "feels" in it and need(isinstance(it["feels"], (list, tuple)) and len(it["feels"]) == 3) is None else {}),
@@ -216,6 +217,9 @@ def clean(record):
     left = record.get("left_out", [])
     need(isinstance(left, list) and len(left) <= 20 and all(isinstance(one, dict) for one in left))
     left = [{"name": text(one.get("name"), 60), "why": text(one.get("why"))} for one in left]
+    cables = record.get("cords", [])
+    need(isinstance(cables, list) and len(cables) <= 20)
+    cables = [cords.clean(row, need, devices) for row in cables]
     own = record.get("own_board")
     if own is not None:
         from . import own_board
@@ -229,8 +233,8 @@ def clean(record):
         own = {"own_board": {"module": own["module"], "size": [number(v, 1000) for v in own["size"]], "rows": rows, "wires": wires}}
     looks = record.get("looks", {})
     need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
-    looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
-    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {}), **(own or {}), **({"stand": robot_stand.clean(record["stand"], need, number)} if "stand" in record else {})}
+    looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True, **({"cable": text(looks["cable"], 60)} if looks.get("cable") else {})}} if looks else {}
+    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {}), **({"cords": cables} if cables else {}), **(own or {}), **({"stand": robot_stand.clean(record["stand"], need, number)} if "stand" in record else {})}
 
 
 def link_ok(link):
@@ -706,7 +710,20 @@ def supplies(record):
         long.setdefault(record["joins"][ns[0] - 1]["color"], []).append(TAIL)
     out = {f"{HOOKUP}, {color}" + ("" if None in mm else f", {math.ceil(sum(mm) / 50) * 5} cm"): 1 for color, mm in long.items()}
     own = footprints.bought(own_board.pins(record)) if "own_board" in record else {}
-    return {**out, **own, **resistors(record), **({SOLDER: 1} if joins or own else {}), **({SHRINK: 1} if shared(record) or any(spliced(record, join) for join in joins) else {})}
+    return {**out, **own, **resistors(record), **batteries.bought(record), **({SOLDER: 1} if joins or own else {}), **({SHRINK: 1} if shared(record) or any(spliced(record, join) for join in joins) else {})}
+
+
+CHARGER = re.compile(r"(.*\bcharger\b.*?),? and an? (.+?) (?:data )?cable", re.I)
+
+
+def sold_as(names):
+    """{name: count} with a charger and its cable as the two things they are: many own one of them, in a drawer of its own."""
+    out = {}
+    for name, many in names.items():
+        both = CHARGER.fullmatch(name)
+        for one in (both[1], f"{both[2][:1].upper()}{both[2][1:]} cable that also carries data") if both else (name,):
+            out[one] = out.get(one, 0) + many
+    return out
 
 
 def rows_to_buy(record):
@@ -1119,6 +1136,7 @@ def unfinished(record):
             'Nothing shows where it stands, so the person sees boxes in the air, and Assemble can\'t say where anything goes. '
             + ('Add *potted_plant(...) and *glass_of_water(...): read_guide(topic="electronics-plant").' if wet else 'Draw what it stands on, hangs from or watches in a few plain shapes: obstacle(add_color(desk, "#c9b79c"), "Your desk").')
         )
+    out += cords.missing(record) + batteries.drawn_cable(record)
     if looks["plain"]:
         out.append("The printed pieces have no color. Choose one or two that suit the thing, and add_color() them in their own files.")
     if lost := [called for called, kind in record["devices"].items() if "piece" in kind and "face" in kind and "front" not in kind and not kind.get("motor")]:
@@ -1215,9 +1233,8 @@ WAYS_OUT = {
     "half_bridge": "Both wires of one motor go to the two ends of the same bridge, like M1A and M1B. Which wire goes to which doesn't matter: the program finds out which way is forward.",
     "peak_unknown": "known(\"driver\") carries 1500 mA, five times what a motor of 300 mA draws.",
     "screw_shut": "Give the screwdriver a straight way as the box goes together: turn the screw round so its head is on the open side, move it, or let the piece in the way go in later. Then build again.",
-    "not_looked": "Nothing in the design has to be wrong. Build once more, and if it stays, go through the screws yourself: each needs a straight way for the screwdriver at the moment it goes in, and each board something that holds it. Then tell the person in one sentence that nurb couldn't check that, and never that it is fine.",
+    "not_looked": "Nothing in the design has to be wrong. Build once more, and if it stays, go through the screws yourself: each needs a straight way for the screwdriver at the moment it goes in. Then tell the person in one sentence that nurb couldn't check that, and never that it is fine.",
     "place_open": "Draw the real thing it goes on where it stands, in a few plain shapes with the name the person uses, so that Assemble can say and show it: obstacle(add_color(jar, \"#9cc3dc\", clear=True), \"Your cookie jar\"). The tape is between the two and touches both. The magnet of a door switch is a shown thing too, obstacle(..., \"Magnet of the door switch\"), on the part that moves. Ask the person when you don't know what it goes on. Then build again.",
-    "board_loose": "Give it a seat in the printed piece: a post under each corner with a screw, slots its edges slide into, or four pins, and then something of the lid that reaches down to it, a millimeter away. Tape counts when it is drawn between the two. Then build again.",
     "list_lost": "Put it into the design, so that it has a step and stays on the list: made(Pos(...) * Cylinder(5, 3), \"bought\", \"Round magnet, 10 x 3 mm\") where it sits. Only when it really isn't needed: left_out(\"its name on the list\", \"the reason, for the person\") in the assembly, and say so in your last message too.",
     "needs_soldering": "They said in this project that they don't want to solder, asked for a breadboard, or only want to try it out. Take the parts without soldered=True: read_guide(topic=\"electronics-parts/no_solder\"). When you read their words otherwise, ask them in one line.",
     "no_board": "Give own_board(), over_board() and mount_board() the size named there and make the case fit it, or do what it says. Only when nothing helps, take own_board() out, and tell the person that this one keeps its wires.",

@@ -130,7 +130,7 @@ def test_rails_do_not_paint_over_the_top_face():
 
 def test_named_views_come_back_in_order():
     out = raster.looks(_box_glb(), list(raster.VIEWS), width=160, height=120)
-    assert list(out) == ["iso", "back", "top", "under"]
+    assert list(out) == ["iso", "back", "top", "under", "front"]
     assert all(_ihdr(png) == (160, 120, 8, 6) for png in out.values())
 
 
@@ -184,7 +184,7 @@ def test_the_composite_is_the_four_views_in_order_under_their_labels():
     pixels = _decode_png(png)
     strip = (pixels.shape[0] - 1) // 2 - th
     assert strip > 0 and pixels.shape[1] == tw * 2 + 1
-    for i, name in enumerate(raster.VIEWS):
+    for i, name in enumerate(raster.PART):
         y = (i // 2) * (th + strip + 1)
         x = (i % 2) * (tw + 1)
         expected = raster._flatten(raster.frame(glb, name, width=tw, height=th, ghost=False))
@@ -192,7 +192,7 @@ def test_the_composite_is_the_four_views_in_order_under_their_labels():
         label = pixels[y : y + strip, x : x + tw]
         assert (label == raster.LABEL).all(axis=2).any(), f"no {name} label"
     # The four quadrants are four different pictures.
-    frames = [raster._flatten(raster.frame(glb, n, width=tw, height=th, ghost=False)) for n in raster.VIEWS]
+    frames = [raster._flatten(raster.frame(glb, n, width=tw, height=th, ghost=False)) for n in raster.PART]
     assert all(not (a == b).all() for k, a in enumerate(frames) for b in frames[k + 1 :])
     for corner in (pixels[0, 0], pixels[0, -1], pixels[-1, 0], pixels[-1, -1]):
         assert tuple(corner) == raster.PAPER
