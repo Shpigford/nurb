@@ -1667,6 +1667,8 @@ def _of_leather(leaves, hides, sewing, whole):
     group["text"] = " ".join(filter(None, [group["text"], f"{'Also ' if group['text'] else ''}{'; '.join(hides['buy'])}."]))
     for step in plan:
         step["text"] = plain(step["text"])
+        if "more" in step:
+            step["more"] = plain(step["more"])
         step["pictures"] = [(shot, view, plain(label)) for shot, view, label in step["pictures"]]
     return plan
 

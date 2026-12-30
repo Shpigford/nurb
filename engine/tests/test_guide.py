@@ -71,7 +71,7 @@ def test_nothing_ships_undocumented():
 
 def test_the_vocabulary_points_at_the_topic_first():
     report = "\n".join(api.report())
-    assert 'read_guide(topic="magnets"): magnet' in report
+    assert 'read_guide(topic="<name>")' in report and "\n  magnets: magnet" in report
     assert "magnet(at" not in report
     assert "magnet(at" in guide.topic_text("magnets")
 

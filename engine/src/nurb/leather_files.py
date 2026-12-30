@@ -7,9 +7,12 @@ every finished file again and holds it against the design.
 """
 
 import hashlib
+import io
 import json
 import math
+import re
 import threading
+import zipfile
 
 from . import cutter, dxf, laser, leather_known, outlines, sheets, true_size
 
@@ -72,11 +75,13 @@ def on_paper(row, title, unit, paper):
     if row["lengthwise"]:
         marks += [("arrow", line) for line in _arrow(row)]
     many = len(row["pieces"])
-    said = [f"Cut {many}" if many > 1 else "Cut 1", f"{row['material']}, {sheets.exact(row['thick'], unit)} {unit} ({leather_known.ounces(row['thick'])})", "smooth side up"]
+    said = [f"Cut {many}" if many > 1 else "Cut 1", f"{row['material']}, {row['thick']:g} mm ({leather_known.ounces(row['thick'])})", "smooth side up"]
+    if "stitch" in row["kinds"]:
+        said.append("dots: stitching holes")
     if row["folds"]:
-        said.append("dashed: fold")
+        said.append("dashes: folds")
     if row["skives"]:
-        said.append(f"dotted: thin to {sheets.exact(min(s['to'] for s in row['skives']), unit)} {unit} from the back")
+        said.append(f"dotted line: thin to {sheets.exact(min(s['to'] for s in row['skives']), unit)} {unit} from the back")
     if row["lengthwise"]:
         said.append("arrow: along the hide")
     if row["forms"]:
@@ -138,6 +143,10 @@ def _ticks(folds):
 
 def on_laser(plan):
     """The sheets for a laser, each with its file."""
+    light = laser.machine_of(plan["have"])["light"]
+    if wrong := [v["say"] for m in dict.fromkeys(row["material"] for row in plan["rows"]) if (v := laser.judge(m, light))["verdict"] != "ok"]:
+        # What it says to use in place of it is for a box.
+        raise Refused("\n".join(re.sub(r" Use acrylic.*", " Cut it by hand with the paper pattern, or take vegetable-tanned leather.", say) for say in wrong))
     out = laser.plan([_as_laser(row) for row in plan["rows"]], plan["have"])
     for sheet in out["sheets"]:
         scores = [("score", f"{piece['letter']}-fold-{n}-{k}", [laser.placed(line, piece["turned"], piece["x"], piece["y"])])
@@ -225,37 +234,51 @@ def _tried(way, plan):
 
 
 def _laid(rows):
-    """Where each piece lies on the picture: rows of them, the longest first, as wide as the widest piece needs."""
-    around = [(row, *row["size"]) for row in rows for _ in row["pieces"]]
-    area = sum(w * h for _, w, h in around)
-    wide = max(max(w for _, w, _ in around), math.sqrt(area * 1.9))
-    out, x, y, tall, across = [], 0.0, 0.0, 0.0, 0.0
+    """Where each piece lies on the picture, [(row, degrees, x, y)] with y up: rows of them, long ones along the page
+    and first."""
+    around = []
+    for row in rows:
+        turn = 90 if row["size"][1] > 1.6 * row["size"][0] else 0
+        around += [(row, turn, *(row["size"][::-1] if turn else row["size"]))] * len(row["pieces"])
+    around.sort(key=lambda one: -one[2])
+    wide = max(max(w for *_, w, _ in around), math.sqrt(sum(w * h for *_, w, h in around) * 1.9))
     gap = max(6.0, wide * 0.03)
-    for row, w, h in around:
+    spots, x, y, tall, across = [], 0.0, 0.0, 0.0, 0.0
+    for row, turn, w, h in around:
         if x and x + w > wide + 0.1:
             x, y, tall = 0.0, y + tall + gap, 0.0
-        out.append((row, x, y))
+        spots.append((row, turn, x, y, w, h))
         x, tall, across = x + w + gap, max(tall, h), max(across, x + w)
-    return {"size": [across, y + tall], "pieces": out}
+    high = y + tall
+    return {"size": [across, high], "pieces": [(row, turn, x + (w if turn else 0.0), high - y - h) for row, turn, x, y, w, h in spots]}
+
+
+def _between(p, q, many=60):
+    return [[p[k] + (q[k] - p[k]) * n / many for k in (0, 1)] for n in range(many + 1)]
 
 
 def shown(plan):
     """What Make shows."""
     unit, laid = plan["unit"], plan["laid"]
     tall = laid["size"][1]
-    lie = lambda loop, x, y: laser.placed(loop, 0, x, y)  # noqa: E731
     pieces = []
-    for row, x, y in laid["pieces"]:
-        y = tall - y - row["size"][1]
-        holes = [lie(loop, x, y) for loop in row["openings"]]
-        cu, cv, room = laser._clear(lie(row["outline"], x, y), [*holes, *(lie(outlines.ring(r[:3]), x, y) for r in row["rounds"][:60])])
-        lines = lambda some: "".join("M" + "L".join(f"{p[0] + x:.2f} {tall - p[1] - y:.2f}" for p in line) for line in some)  # noqa: B023, E731
+    for row, turn, x, y in laid["pieces"]:
+        lie = lambda loop: laser.placed(loop, turn, x, y)  # noqa: B023, E731
+        lines = lambda some: "".join("M" + "L".join(f"{u:.2f} {tall - v:.2f}" for u, v in lie(line)) for line in some)  # noqa: B023, E731
+        outline, openings = lie(row["outline"]), [lie(loop) for loop in row["openings"]]
+        cu, cv, room = laser._clear(outline, [*openings, *(lie(outlines.ring(r[:3])) for r in row["rounds"][:60])])
+        # A name isn't written across a fold.
+        room = min([room, *(math.dist((cu, cv), spot) for line in folds_of(row) for spot in _between(*lie(line)))])
+        x0, y0, x1, y1 = laser._box(outline)
+        spots = lie([r[:2] for r in row["rounds"]])
         pieces.append({
-            "letter": row["letter"], "path": laser._svg([lie(row["outline"], x, y), *holes], tall), "folds": lines(folds_of(row)),
-            "skives": "".join("M" + "L".join(f"{p[0] + x:.2f} {tall - p[1] - y:.2f}" for p in s["box"]) + "Z" for s in row["skives"]),
-            "holes": [[round(r[0] + x, 2), round(tall - r[1] - y, 2), round(r[2], 3)] for r in row["rounds"]],
-            "box": [round(x, 2), round(tall - y - row["size"][1], 2), *(round(v, 2) for v in row["size"])], "label": [round(cu, 2), round(tall - cv, 2), round(room, 2)],
+            "letter": row["letter"], "path": laser._svg([outline, *openings], tall), "folds": lines(folds_of(row)),
+            "skives": "".join(f"{lines([s['box']])}Z" for s in row["skives"]),
+            "holes": [[round(u, 2), round(tall - v, 2), round(r[2], 2)] for (u, v), r in zip(spots, row["rounds"])],
+            "box": [round(x0, 2), round(tall - y1, 2), round(x1 - x0, 2), round(y1 - y0, 2)], "label": [round(cu, 2), round(tall - cv, 2), round(room, 2)],
         })
+    # Ounces are what leather is sold by where people measure in inches, and nobody says 0.079 in.
+    thick = lambda row: f"{leather_known.ounces(row['thick'])} ({row['thick']:g} mm)" if unit == "in" else f"{row['thick']:g} mm"  # noqa: E731
     machines = {}
     for way, found in plan["machines"].items():
         if "refused" in found:
@@ -266,34 +289,27 @@ def shown(plan):
     return {
         "unit": unit, "size": [round(v, 2) for v in laid["size"]], "laid": pieces, "machines": machines,
         "pieces": [{
-            "letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(sheets.exact(v, unit) for v in row["size"]),
-            "about": " × ".join(sheets.about(v, unit) for v in row["size"]), "material": row["material"], "thick": f"{sheets.exact(row['thick'], unit)} {unit}",
+            "letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(sheets.exact(v, unit) for v in sorted(row["size"], reverse=True)),
+            "about": " × ".join(sheets.about(v, unit) for v in sorted(row["size"], reverse=True)), "material": f"{row['material']}, {thick(row)}",
             "holes": len(row["rounds"]) + len(row["after"]), "after": bool(row["after"]),
         } for row in plan["rows"]],
     }
 
 
-def file(plan, way, title, *, sheet=1, letter=None, size="letter"):
+def file(plan, way, title, *, sheet=1, size="letter"):
     """(name, data, media type) of one file."""
     clean = lambda name: name.replace("/", "-").replace('"', "")  # noqa: E731
     if way == "paper":
         return clean(f"{title}, paper pattern.pdf"), paper(plan, title, size)[0], "application/pdf"
     if way == "die":
-        if letter is None:
-            import io
-            import zipfile
-
-            held = io.BytesIO()
-            with zipfile.ZipFile(held, "w", zipfile.ZIP_DEFLATED) as pack:
-                for row in plan["rows"]:
-                    pack.writestr(clean(f"{row['letter']}, {row['name']}, {plan['unit']}.dxf"), for_die(row, plan["unit"]))
-            if len(plan["rows"]) > 1:
-                return clean(f"{title}, for a die maker.zip"), held.getvalue(), "application/zip"
-            letter = plan["rows"][0]["letter"]
-        row = next((row for row in plan["rows"] if row["letter"] == letter), None)
-        if row is None:
-            raise Refused("The design changed, and that piece is no longer in it.")
-        return clean(f"{title}, {row['name']}, for a die maker, {plan['unit']}.dxf"), for_die(row, plan["unit"]), "image/vnd.dxf"
+        drawn = [(row, for_die(row, plan["unit"])) for row in plan["rows"]]
+        if len(drawn) == 1:
+            return clean(f"{title}, for a die maker, {plan['unit']}.dxf"), drawn[0][1], "image/vnd.dxf"
+        held = io.BytesIO()
+        with zipfile.ZipFile(held, "w", zipfile.ZIP_DEFLATED) as pack:
+            for row, data in drawn:
+                pack.writestr(clean(f"{row['letter']}, {row['name']}, {plan['unit']}.dxf"), data)
+        return clean(f"{title}, for a die maker.zip"), held.getvalue(), "application/zip"
     found = plan["machines"].get(way)
     if not found or "refused" in found:
         raise Refused("\n".join(found["refused"]) if found else "That machine isn’t on your list any more.")

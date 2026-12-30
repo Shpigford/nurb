@@ -147,6 +147,7 @@ import OrderView, { orderRows, useOrder } from "./Order"
 import PrintView from "./PrintView"
 import CncView, { cncRows, useCnc } from "./CncView"
 import CutterView, { cutterRows, useCutter } from "./CutterView"
+import LeatherView, { leatherRows, useLeather } from "./LeatherView"
 import LaserView, { laserRows, useLaser } from "./LaserView"
 import MakeTabs from "./MakeTabs"
 import SheetView, { sheetRows, useSheets } from "./SheetView"
@@ -2860,7 +2861,7 @@ function hiddenNote(pieces: Piece[], hidden: number[]): string {
 }
 
 /** What is on the stage: a sheet by saw, by router, by laser or on a cutting machine's mat, and which of those, from 0, or what is ordered. No way is whichever comes first. */
-type Cut = { way?: "sheet" | "cnc" | "laser" | "cutter" | "order"; n: number }
+type Cut = { way?: "sheet" | "cnc" | "laser" | "cutter" | "leather" | "order"; n: number }
 type CutTab = Cut & { label: string; tool: string }
 const FIRST_CUT: Cut = { n: 0 }
 
@@ -2874,6 +2875,7 @@ const sheetTabs = (making: Making | null, sawn: ("sheet" | "board")[] = ["sheet"
     ...(cncRows(making).length ? held ? held.map((from, n) => ({ way: "cnc" as const, n, tool: "router", label: held.length > 1 ? from : "Shaper Origin" })) : many("cnc", "cnc-machine", "CNC", routed) : []),
     ...(laserRows(making).length ? many("laser", "laser-cutter", "Laser", burned) : []),
     ...(cutterRows(making).length ? mats.map((on, n) => ({ way: "cutter" as const, n, tool: "cricut", label: mats.length > 1 ? `Mat ${n + 1}${on && `, ${on}`}` : "Mat" })) : []),
+    ...(leatherRows(making).length ? [{ way: "leather" as const, n: 0, tool: "other", label: "Leather" }] : []),
     ...(orderRows(making).length ? [{ way: "order" as const, n: 0, tool: "cutting-service", label: "Order" }] : []),
   ]
 }
@@ -2891,6 +2893,7 @@ function SheetMake({ shown, onShow, onSheets, ...rest }: Omit<MakeProps, "tabs" 
   const cnc = useCnc(rest.part, rest.values, cncRows(rest.making).length > 0)
   const laser = useLaser(rest.part, rest.values, laserRows(rest.making).length > 0)
   const cutter = useCutter(rest.part, rest.values, cutterRows(rest.making).length > 0)
+  const leather = useLeather(rest.part, rest.values, leatherRows(rest.making).length > 0)
   const order = useOrder(rest.part, rest.values, orderRows(rest.making).length > 0)
   const saw = sheets.found && ("plan" in sheets.found ? sheets.found.plan : sheets.found).saw
   const count = (found: { plan: { sheets: unknown[] } } | object | null) => (found && "plan" in found ? found.plan.sheets.length : 1)
@@ -2906,6 +2909,7 @@ function SheetMake({ shown, onShow, onSheets, ...rest }: Omit<MakeProps, "tabs" 
   const show = (i: number) => onShow(all[i] ?? null)
   const tabs = <MakeTabs tabs={strip} shown={all.indexOf(on)} onShow={show} />
   if (on.way === "order") return <OrderView {...rest} order={order} alone={all.length === 1} tabs={tabs} />
+  if (on.way === "leather") return <LeatherView {...rest} leather={leather} tabs={tabs} />
   if (on.way === "cnc") return <CncView {...rest} cnc={cnc} shown={on.n} tabs={tabs} />
   if (on.way === "cutter") return <CutterView {...rest} cutter={cutter} shown={on.n} tabs={tabs} />
   return on.way === "sheet" ? <SheetView {...rest} sheets={sheets} shown={on.n} tabs={tabs} /> : <LaserView {...rest} laser={laser} shown={on.n} tabs={tabs} />

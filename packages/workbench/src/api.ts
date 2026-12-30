@@ -67,7 +67,7 @@ export interface BendingReport {
 /** One kind of piece that is not printed, and how many of it. */
 export interface MadeRow {
   /** "loose" is drawn in the design, and nothing says how to get it. */
-  how: "sheet" | "cnc" | "laser" | "cutter" | "ordered" | "bought" | "loose"
+  how: "sheet" | "cnc" | "laser" | "cutter" | "leather" | "ordered" | "bought" | "loose"
   name: string
   /** 0 is "some", like glue. */
   count: number
@@ -1058,6 +1058,35 @@ export async function exportCutter(partId: string, values: Params, sheet: number
   if (!res.ok) throw await refusal(res, "The cutting file did not finish.")
   const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
   return { blob: await res.blob(), filename: named?.[1] ?? "cut.svg" }
+}
+
+export type LeatherWay = "paper" | "laser" | "cutter" | "die"
+
+/** The flat pieces of leather. Paths are in mm, seen from the smooth side, with y down. */
+export interface LeatherPlan {
+  unit: "in" | "mm"
+  size: [number, number]
+  pieces: { letter: string; name: string; count: number; size: string; about: string; material: string; holes: number; /** Its holes are made once it is formed. */ after: boolean }[]
+  laid: { letter: string; path: string; folds: string; /** x, y, radius. */ holes: [number, number, number][]; box: [number, number, number, number]; label: [number, number, number] }[]
+  /** Only the machines on their list. */
+  machines: Partial<Record<"laser" | "cutter", { name: string; sheets: number } | { refused: string[] }>>
+}
+
+/** The flat pieces, or why there is no pattern. */
+export function fetchLeather(partId: string, values: Params, signal?: AbortSignal): Promise<{ plan: LeatherPlan } | { refused: string[] }> {
+  return post(partUrl(partId, "leather"), { values }, signal)
+}
+
+/** One file to cut leather by. */
+export async function exportLeather(partId: string, values: Params, way: LeatherWay, more: { sheet?: number; paper?: "letter" | "a4" } = {}): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(base + partUrl(partId, "leather/file"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values, way, ...more }),
+  })
+  if (!res.ok) throw await refusal(res, "The file did not finish.")
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  return { blob: await res.blob(), filename: named?.[1] ?? "leather.pdf" }
 }
 
 /** The cut list as a PDF. */

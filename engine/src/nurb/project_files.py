@@ -180,7 +180,7 @@ def together(conn, part, run, **plans):
     names = names_in(conn, part["project_id"])
     return Together(
         run["id"], names.get(part["name"], part["name"]), run["glb"], names, json.loads(run["stats"] or "{}").get("hardware") or [],
-        (engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")), {"project_id": part["project_id"], "part_name": part["name"]}, **plans, hides=json.loads(run["stats"] or "{}").get("_leather"),
+        (engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")), {"project_id": part["project_id"], "part_name": part["name"]}, **plans, hides=(kept := json.loads(run["stats"] or "{}").get("_leather")) and {**kept, "laser": laser.machine_of(have) is not None},
     )
 
 

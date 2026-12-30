@@ -33,15 +33,19 @@ def pages(leaves, kept, scene, view):
     out = []
 
     def say(text, pictures, uses=(), use=None):
-        out.append({"heading": None, "text": text, "pictures": pictures, "hardware": (), "uses": list(uses), **({"use": use} if use else {})})
+        # The first sentence is the step, and the rest says how.
+        text, _, more = text.partition(". ")
+        out.append({"heading": None, "text": text.rstrip(".") + ".", **({"more": more} if more else {}), "pictures": pictures, "hardware": (), "uses": list(uses), **({"use": use} if use else {})})
 
     seams, fixings = [s for s in kept["sewn"]["seams"] if s["piece"] in leaves], [f for f in kept["fixings"] if f["piece"] in leaves]
     formed = [row for row in rows if row["forms"]]
     flat = [row for row in rows if row["rounds"]]
+    if beam := kept.get("laser"):
+        say("Lay the leather in the laser with its smooth side down. The file shows every piece from the back, so the smoke lands where nobody looks. Tape over the smooth side keeps that clean too.", [], use="Laser cutter and wide masking tape")
     if flat:
         wide = max(seam["hole"] for seam in seams) if seams else None
         stitch = any(kind == "stitch" for row in flat for kind in row["kinds"])
-        words = f"Make the holes in {names(flat)} now, while {'it lies' if len(flat) == 1 and len(flat[0]['pieces']) == 1 else 'they lie'} flat. A laser has cut them already. By hand, tape the paper pattern on the smooth side and go through each mark with an awl"
+        words = f"Make the holes in {names(flat)} now, while {'it lies' if len(flat) == 1 and len(flat[0]['pieces']) == 1 else 'they lie'} flat{', if the laser hasn’t cut them' if beam else ''}. Tape the paper pattern on the smooth side and go through each mark with an awl"
         words += f", {_mm(wide)} wide," if stitch and wide else ""
         words += " or with stitching chisels that have the same spacing." if stitch else "."
         if any(kind != "stitch" for row in flat for kind in row["kinds"]):
@@ -53,7 +57,7 @@ def pages(leaves, kept, scene, view):
         parts = [f"{names([row])} to {_mm(min(s['to'] for s in row['skives']))}" for row in thin]
         say(f"Thin {_and(parts)} between the dotted lines on the pattern. Shave the back, never the smooth side, a little at a time.", each(thin), use="Skiving knife")
     if len(rows) > 1:
-        say("Smooth the edges that you can’t reach once it is sewn, like the top of a pocket: sand them, dampen them or put edge finish on, and rub them with something round and smooth.", [], use="Fine sandpaper and an edge slicker, or a smooth wooden dowel")
+        say("Smooth the edges that you can’t reach once it is sewn, like the top of a pocket. Sand them, dampen them or put edge finish on, and rub them with something round and smooth.", [], use="Fine sandpaper and an edge slicker, or a smooth wooden dowel")
     if formed:
         rim = "Hold it down with clips or a frame round the edge"
         say(f"Form {names(formed)}. Wrap what goes in it in cling film. Hold the leather in lukewarm water until it is soft right through, lay it over with the smooth side up, and press it down round the edges with your fingers and something smooth. {rim}, and let it dry overnight, away from heat.", each(formed), use="Cling film, clips and something smooth, like a spoon")
@@ -68,7 +72,7 @@ def pages(leaves, kept, scene, view):
     snaps = [f for f in fixings if len(f["stack"]) > 1]
     if snaps:
         held = [p for p in leaves if p in row_of]
-        say(f"Set {_and(list(dict.fromkeys(f['name'].replace('Line', 'the Line') for f in snaps)))} now, while you reach both sides: the cap goes in from the smooth side of the flap, the stud into the piece under it. Try the hole size on a scrap first, because snaps of one size differ.", [(seen([*held, *(f["piece"] for f in snaps)]), view, "Where it goes")], uses=[name(f["piece"]) for f in snaps], use="Snap setter and a mallet")
+        say(f"Set {_and(list(dict.fromkeys(f['name'].replace('Line', 'the Line') for f in snaps)))} now, while you reach both sides. The cap goes in from the smooth side of the flap, the stud into the piece under it. Try the hole size on a scrap first, because snaps of one size differ.", [(seen([*held, *(f["piece"] for f in snaps)]), view, "Where it goes")], uses=[name(f["piece"]) for f in snaps], use="Snap setter and a mallet")
     done, groups = [], []
     for seam in seams:
         # A pocket's two sides are one job.
@@ -80,9 +84,9 @@ def pages(leaves, kept, scene, view):
         places = [p for p in same[0]["holds"] if p in row_of]
         mine = list({id(row_of[p]): row_of[p] for p in places}.values())
         late = [row for row in mine if row["forms"]]
-        glue = f"Roughen the back of {names(mine)} along the stitch line, put a thin strip of glue there and press the two layers together" if len(places) == 1 else f"Glue {names(mine)} together in a thin strip along the stitches, the holes over each other"
+        glue = "Roughen the back along the stitch line, put a thin strip of glue there and press them together" if len(places) == 1 else "Put a thin strip of glue along the stitches and press them together, the holes over each other"
         holes, needs = _and([str(s["holes"]) for s in same]), max(s["needs"] for s in same) / 1000
-        words = f"{glue}. Let it dry."
+        words = f"{'Glue and sew' if len(places) > 1 else 'Glue and sew the two layers of'} {names(mine)}{' together' if len(places) > 1 else ''}. {glue}. Let it dry."
         if late:
             words += f" Then push the awl through the holes of the piece behind, right through {names(late)}, so both have the same {holes}."
         words += f" Sew the {holes} holes with a needle on each end of {needs:.1f} m of thread{' for each row' if len(same) > 1 else ''}: both needles go through every hole, one from each side. Go back over the last two or three stitches, cut the thread and tuck it in."
@@ -96,6 +100,6 @@ def pages(leaves, kept, scene, view):
             kinds[name(f["piece"])] = kinds.get(name(f["piece"]), 0) + 1
         say(f"Push {_and([f'{many} × {what}' for what, many in kinds.items()])} through the holes and set {'it' if len(rivets) == 1 else 'them'} on something hard.", [(seen(dict.fromkeys(held)), view, "Where they go")], uses=list(kinds), use="Rivet setter and a mallet")
     veg = any(leather_known.tanned(row["material"]) != "chrome" for row in rows)
-    how = "Sand all the outside edges level, round them a little, dampen them or put gum on, and rub them until they shine." if veg else "Trim all the outside edges level and paint them with two thin coats of edge paint."
+    how = "Finish the outside edges. Sand them level, round them a little, dampen them or put gum on, and rub them until they shine." if veg else "Finish the outside edges. Trim them level and paint them with two thin coats of edge paint."
     say(how, [], use="Fine sandpaper and an edge slicker" if veg else "Edge paint")
     return out

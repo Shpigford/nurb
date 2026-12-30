@@ -561,6 +561,9 @@ class _Facets:
         self.manifold = None  # the same as a closed solid, once the motion check asks
         self.says = None  # and what `clashes` knows them by: (digest, low corner, high corner)
 
+    def __getstate__(self):
+        return {**vars(self), "manifold": None}  # made again when it is asked for
+
 
 # Meshing is most of what an assembly costs once its parts are built: 42 pieces were meshed
 # again, at two tolerances, for a change to the words on one tag. A placed part shares its
@@ -573,25 +576,13 @@ atexit.register(_facets.clear)  # before the kernel goes, or it reports every sh
 
 COARSE = 0.1  # mm, what the page is drawn at
 
-# What a shape is drawn as when its own faces are only there for the kernel: a piece of leather with its stitch holes,
-# whose solid has none. By the shape itself, like the triangles above, and the oldest go first.
-_drawn_as = {}
-DRAWN_KEPT = 300
-atexit.register(_drawn_as.clear)
-
-
 def drawn_as(shape, points, faces):
-    """Have a shape drawn, and looked at for clashes, as these triangles. They are where the shape is before it is
-    moved. Returns the shape."""
-    at = shape.location
+    """Have a shape drawn, and looked at for clashes, as these triangles, when its own faces are only there for the kernel:
+    a piece of leather with its stitch holes, whose solid has none. They are where the shape is before it is moved, and
+    go with it wherever it goes. Returns the shape."""
     points = np.asarray(points, dtype=float)
-    if tuple(at.position) != (0, 0, 0) or tuple(at.orientation) != (0, 0, 0):
-        raise ValueError("a shape that was moved can't be given another look")
-    held = _Facets(points, np.asarray(faces, dtype=np.int64), [])
+    held = shape._nurb_drawn = _Facets(points, np.asarray(faces, dtype=np.int64), [])
     held.of = hashlib.blake2b(points.tobytes() + held.faces.tobytes(), digest_size=16).digest(), COARSE, 0.1
-    _drawn_as[shape.wrapped.TShape()] = held
-    while len(_drawn_as) > DRAWN_KEPT:
-        del _drawn_as[next(iter(_drawn_as))]
     return shape
 
 
@@ -616,7 +607,7 @@ def _facets_of(shape, tolerance, angular):
     from nanocct.BinTools import BinTools
     from nanocct.BRepTools import BRepTools
 
-    if _drawn_as and (own := _drawn_as.get(shape.wrapped.TShape())):
+    if (own := getattr(shape, "_nurb_drawn", None)) is not None:
         return own
     if tolerance < COARSE and angular == 0.1 and _angle_decides(shape):
         tolerance = COARSE  # the same triangles, which the page has drawn already

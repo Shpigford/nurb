@@ -516,6 +516,8 @@ def _lists(design, made):
             sized.setdefault(one["name"], []).append(one)
     pieces = []
     for row in (design.stats.get("making") or {}).get("rows", ()):
+        if row["how"] == "leather":
+            raise Refused("nurb can’t publish leather yet, because the site has no page for its patterns. Everything else about it works.")
         if row["how"] not in published.HOWS:
             continue
         piece = {"name": row["name"][:100], "how": row["how"], "count": row["count"], "material": row["material"][:100]}

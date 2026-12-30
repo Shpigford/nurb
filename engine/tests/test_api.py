@@ -54,6 +54,8 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "leather_mold",
         "leather_gusset",
         "leather_edge",
+        "leather_back",
+        "leather_bend",
         "leather_stitch",
         "leather_rivet",
         "leather_snap",

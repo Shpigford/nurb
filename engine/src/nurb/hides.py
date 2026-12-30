@@ -110,10 +110,13 @@ def _apart(values):
     return out
 
 
-def section(path, thick, skive=None, grain="out", neutral=NEUTRAL):
+def section(path, thick, skive=None, grain="out", bend=None):
     """A Section from what a part writes: numbers for straight legs, (degrees, inside radius) for bends."""
     if not isinstance(path, (list, tuple)) or not path:
         raise ValueError("a path is a list of straight lengths and bends, like [60, (180, 2), 60]: 60 mm, a half turn with 2 mm inside, 60 mm")
+    neutral = NEUTRAL if bend is None else bend
+    if not 0 <= neutral <= 1.2:
+        raise ValueError(f"bend= is a share of the thickness, like 0.55, from leather_bend(), not {bend!r}")
     thins = dict(skive or {})
     if any(type(k) is not int or not 0 <= k < len(path) for k in thins):
         raise ValueError(f"skive= names places in the path by number, 0 to {len(path) - 1}, like skive={{1: 1.0}} for the bend of [60, (180, 2), 60] thinned to 1 mm")
@@ -443,7 +446,7 @@ def leather(outline, thick, grain="up"):
     return Leather(Hide(thick, grain, [(Level(thick, thick), _loops(outline, "leather()"))]))
 
 
-def leather_fold(path, width, thick, grain="out", skive=None, cut=(), outline=None):
+def leather_fold(path, width, thick, grain="out", skive=None, cut=(), outline=None, bend=None):
     """A piece folded along straight lines: a strap round a ring, a wallet, a turned edge. Returns the piece.
 
     path: how it runs, from x = 0 along +x with its upper face on z = 0: numbers are straight lengths and
@@ -455,12 +458,13 @@ def leather_fold(path, width, thick, grain="out", skive=None, cut=(), outline=No
     cut: [(place in the path, sketch), ...]: what is cut out, drawn round the middle of that leg or bend as it lies
         flat, x along the path. A buckle's slot is (1, SlotOverall(25, 5)).
     outline: a sketch as it lies flat, x from 0 along the path, in place of a plain strip, for shaped ends.
+    bend: what leather_bend() gave for this leather, once somebody has folded a piece of it.
     """
     from . import outlines
 
     thick = _thickness(thick)
     _face(grain, ("out", "in"))
-    across = section(path, thick, skive, grain)
+    across = section(path, thick, skive, grain, bend)
     if outline is not None:
         loops = _loops(outline, "leather_fold(outline=...)")
         points = np.array(outlines.corners(loops[0]))
@@ -484,21 +488,40 @@ def leather_fold(path, width, thick, grain="out", skive=None, cut=(), outline=No
     return Leather(Hide(thick, across.grain, [(Swept(across, line), loops)], kind="fold"))
 
 
-def leather_length(path, thick, skive=None):
+def leather_length(path, thick, skive=None, bend=None):
     """How long the flat piece is for a path of leather_fold(), in mm."""
-    return section(path, _thickness(thick), skive).length
+    return section(path, _thickness(thick), skive, bend=bend).length
 
 
-def leather_loop(bar, seam, *legs):
+def leather_bend(too_long, path, thick, skive=None, bend=None):
+    """How this leather bends, from a piece that somebody cut and folded: the number for bend= in the other calls.
+
+    too_long: how much longer than drawn it came out, in mm, less than 0 for too short.
+    path, thick, skive, bend: what that piece was made with. Write them as numbers, so that a later change to the
+        design doesn't change what the test said.
+    """
+    legs = section(path, _thickness(thick), skive, bend=bend)
+    middles = (legs.ends[:-1] + legs.ends[1:]) / 2
+    turned = sum(abs(turn) * t for (_, turn, _), t in zip(legs.legs, legs.thickness(middles)))
+    if not turned:
+        raise ValueError("leather_bend() needs a path with a bend in it")
+    found = (NEUTRAL if bend is None else bend) - too_long / turned
+    if not 0.2 <= found <= 1.1:
+        raise ValueError(f"{too_long:g} mm is more than a fold of this leather can be off: that would be {found:.2f} of its thickness, and leather is between 0.2 and 1.1. Ask them to measure the flat piece and its thickness again")
+    return round(found, 3)
+
+
+def leather_loop(bar, seam, *legs, thick):
     """The path for a strap folded round a ring or a buckle's bar, its two layers flat on each other from the first
     stitch on. For leather_fold(). Its bend round the bar is number 3.
 
     bar: how thick the bar is, in mm.
     seam: from the middle of the bar to where the two layers meet, in mm. The first stitch goes just behind it.
     legs: how far the strap runs on from there, below and on top, like 40, 25.
+    thick: the leather's thickness, in mm.
     The strap starts at x = 0 and its layers meet on z = 0, so the middle of the bar is at (below + seam, 0, 0).
     """
-    r = bar / 2
+    r, thick = bar / 2, _thickness(thick)
     if len(legs) not in (1, 2):
         raise ValueError("leather_loop() needs how long the strap is behind the seam: below, and on top when that differs")
     if seam < r + 3:
@@ -506,9 +529,9 @@ def leather_loop(bar, seam, *legs):
     lean = math.asin(r / seam)
     straight = math.sqrt(seam**2 - r**2)
     turn = math.degrees(lean)
-    # Neither end turns on the spot: a little radius, and the straight part gives it up.
+    # Neither end turns on the spot. The layers' faces lie outside of that bend, and both straight parts give up some.
     ease = 3.0
-    give = ease * math.tan(lean / 2)
+    give = (ease + thick) * math.tan(lean / 2)
     return [legs[0] - give, (-turn, ease), straight - give, (180 + 2 * turn, r), straight - give, (-turn, ease), legs[-1] - give]
 
 
@@ -542,7 +565,7 @@ def _rise(depth, foot, edge, thick):
     return math.degrees(turn), 0.0, both * math.sin(turn)
 
 
-def leather_mold(around, depth, thick, rim=10.0, edge=1.5, foot=1.0, room=0.3):
+def leather_mold(around, depth, thick, rim=10.0, edge=1.5, foot=1.0, room=0.3, bend=None):
     """A pocket formed wet over what it holds, with a flat rim to sew: a sheath, a phone or tool pocket. It stands on
     z = 0, its back open and its way in at +y. Returns the piece.
 
@@ -551,6 +574,7 @@ def leather_mold(around, depth, thick, rim=10.0, edge=1.5, foot=1.0, room=0.3):
     rim: how wide the flat part round it is, from the wall to the edge.
     edge, foot: the inside radius over the front edges of what it holds, and where the wall meets the rim.
     room: on every side of what it holds, in mm.
+    bend: see leather_fold().
     Only vegetable-tanned leather keeps a shape it was formed into wet.
     """
     import manifold3d
@@ -564,18 +588,34 @@ def leather_mold(around, depth, thick, rim=10.0, edge=1.5, foot=1.0, room=0.3):
     ring, tall = held.to_polygons()[0], 4 * (edge + thick) + 10 + held.bounds()[3] - held.bounds()[1]
     up = np.array([0.0, tall])
     held = manifold3d.CrossSection.batch_boolean([held, *(manifold3d.CrossSection([np.array([p, q, q + up, p + up])], manifold3d.FillRule.NonZero) for p, q in zip(ring, np.roll(ring, -1, axis=0)) if abs(p[0] - q[0]) > 1e-9)], manifold3d.OpType.Add)
-    turn, wall, reach = _rise(depth + room, foot, edge, thick)
+    turn, wall, _ = _rise(depth + room, foot, edge, thick)
+    legs = section([(-turn, edge), *([wall] if wall > 1e-6 else []), (turn, foot), rim], thick, grain="in", bend=bend)
+    # Leather goes straight across a narrow waist, like behind a knife's guard: its rim has to lie flat beside it.
+    bridge = 5 * legs.length
+    held = held.offset(bridge, circular_segments=256).offset(-bridge, circular_segments=256)
     # The line the front starts to turn at, with no corner sharper than leather can go round.
     inner = held.offset(-(edge + 0.5), circular_segments=96).offset(0.5, circular_segments=96)
     if inner.is_empty() or inner.num_contour() != 1:
         raise ValueError(f"what goes in is too narrow somewhere for an edge radius of {edge:g} mm. Make edge= smaller")
     line = Line(_even(_clipped(inner.simplify(0.002).to_polygons()[0], top)))
-    legs = section([(-turn, edge), *([wall] if wall > 1e-6 else []), (turn, foot), rim], thick, grain="in")
     high = depth + room + thick
     swept = Swept(legs, line, drop=high, follows=True)
     blank = [[0.0, 0.0], [legs.length, 0.0], [legs.length, line.length], [0.0, line.length]]
-    notes = {"grows": round(float(legs.ends[-2]) - reach, 3), "tightest": round(line.tightest(), 2)}
+    notes = {"tightest": round(line.tightest(), 2)}
     return Leather(Hide(thick, "up", [(swept, [blank]), (Level(thick, high), [line.points.tolist()])], kind="mold", rim=rim, notes=notes))
+
+
+def leather_back(front, thick):
+    """The flat piece behind a formed pocket, with the same edge, lying where the pocket stands. Returns the piece.
+
+    front: from leather_mold(), where it is.
+    """
+    if not isinstance(front, Leather) or front.hide.kind != "mold":
+        raise ValueError("leather_back() is the piece behind a pocket from leather_mold()")
+    thick = _thickness(thick)
+    look = front.hide.areas[0][0]
+    edge = look.solid(np.column_stack([np.full(len(look.line.along), look.section.length), look.line.along]), 0.5)[:, :2]
+    return Leather(Hide(thick, "down", [(Level(thick, 0.0), [edge.tolist()])]), front.location)
 
 
 def _clipped(loop, top):
@@ -602,7 +642,7 @@ def _even(points):
     return np.array([*out, points[-1]])
 
 
-def leather_gusset(panel, depth, thick, flange=10.0, open="top", foot=1.0, wide=None):
+def leather_gusset(panel, depth, thick, flange=10.0, open="top", foot=1.0, bend=None):
     """The strip between two panels that gives a bag its depth, bent round their edge, its flanges turned out flat
     against them. It stands on top of the panel, where that is. Returns the piece.
 
@@ -616,7 +656,7 @@ def leather_gusset(panel, depth, thick, flange=10.0, open="top", foot=1.0, wide=
     wall = depth - 2 * (foot + thick)
     if wall <= 0:
         raise ValueError(f"{depth:g} mm between the panels leaves no wall: the two bends alone take {2 * (foot + thick):g} mm. Use thinner leather or more depth")
-    legs = section([flange - foot, (90, foot), wall, (90, foot), flange - foot], thick, grain="in")
+    legs = section([flange - foot, (90, foot), wall, (90, foot), flange - foot], thick, grain="in", bend=bend)
     # The wall goes round the panel with its middle on this line, so that is how long the strip is.
     lines = _inset(hide.areas[0][1][0], flange + thick / 2, open, reach=True)
     if len(lines) != 1:
@@ -1173,7 +1213,7 @@ def told(found, rows):
         area = sum(row["size"][0] * row["size"][1] * len(row["pieces"]) for row in mine) * KEEP
         feet = math.ceil(area / 92903.04 * 4) / 4
         said = "" if re.search(r"\d\s?(mm|oz)\b", material) else f", {thick:g} mm ({ounces(thick)})"
-        buy.append(f"{material[:1].upper()}{material[1:]}{said}, {feet:g} sq ft ({math.ceil(area / 1e4) / 100:g} m²)")
+        buy.append(f"{material[:1].upper()}{material[1:]}{said}, {feet:g}\u00a0sq\u00a0ft ({math.ceil(area / 1e4) / 100:g} m²)")
     for thick, needs in sorted(threads.items()):
         metres = math.ceil(needs / 500) / 2
         buy.append(f"Waxed thread, {thick} mm, {metres:g} m ({math.ceil(metres * 3.281)} ft)")
@@ -1274,6 +1314,8 @@ def _forming(piece, name, mark, limits):
             out.append(_said("leather_forming", True, f"{name} is formed wet, and {mark.material} springs back flat. Use vegetable-tanned leather for it", f"{name} can’t be formed from {mark.material}: only vegetable-tanned leather keeps the shape"))
         if pushed > limits["pucker"]:
             out.append(_said("leather_forming", False, f"{name} has {pushed:.0%} more leather at a corner than fits there, so it puckers. A corner of what goes in with a bigger radius, a wider rim or a shallower pocket helps", f"{name} has {pushed:.0%} more leather than room at its tightest corner. Work it in wet, bit by bit, or it wrinkles", pushed))
+    if piece.hide.kind == "mold" and pulled > limits["stretch"]:
+        out.append(_said("leather_forming", False, f"{name} has to stretch {pulled:.0%} where its edge curves inward. Give what goes in a plainer outline there, or a narrower rim", f"{name} has to stretch {pulled:.0%} at its waist. Form that place first, while it is wettest", pulled))
     if piece.hide.kind == "gusset" and pulled > limits["flange"]:
         flange = piece.hide.notes["flange"]
         out.append(_said("leather_forming", False, f"the flange of {name} has to stretch {pulled:.0%} round a corner that turns with {tight:.0f} mm. Round the panel's corners more, {flange / 2 / limits['flange'] + flange:.0f} mm or more on the panel, or use a narrower flange. Otherwise the person dampens it, or cuts small notches there up to 2 mm from the stitches", f"the edge of {name} has to stretch {pulled:.0%} round the corners. Dampen it, or cut small notches there", pulled))

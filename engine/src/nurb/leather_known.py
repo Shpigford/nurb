@@ -6,7 +6,7 @@ import re
 # What a finding starts at. `edge` is the leather left beside a stitch hole in thicknesses, never under `least` mm, `punch`
 # the same beside a rivet's, `between` what is left between two holes, `bend` the inside radius in thicknesses, `pucker` and
 # `flange` how much a seam is pushed together or drawn out round a corner. Nobody publishes the last three: they are ours.
-CHECKS = {"edge": 0.6, "least": 0.8, "punch": 3.0, "between": 1.0, "bend": 0.5, "thin": 1.2, "pucker": 0.45, "flange": 0.15}
+CHECKS = {"edge": 0.6, "least": 0.8, "punch": 3.0, "between": 1.0, "bend": 0.5, "thin": 1.2, "pucker": 0.45, "flange": 0.15, "stretch": 0.3}
 
 KEEP = 1.25  # leather to buy for each part of it that is used: a hide has scars, and odd shapes don't lie close
 

@@ -30,7 +30,7 @@ A strap round a bar doesn't make a half turn. Its layers meet at a seam behind t
 **Worked example, a key fob.** A 25 mm strap, 2 mm thick, skived to 1.5 mm at the fold, round a 3 mm bar. The layers meet 12 mm behind the bar's middle and run on for 60 mm.
 
 - It turns 180° + 2 × 7.18° = 194.4° with 1.5 mm inside: 3.392 rad × (1.5 + 0.55 × 1.5) = 7.89 mm.
-- With both straight parts, both bends back and both 60 mm ends: **152.0 mm** of strap. A plain "60 + 60 + 24" gives 144, and the ring wouldn't get to where it is drawn.
+- With both straight parts, both bends back and both 60 mm ends: **151.5 mm** of strap. A plain "60 + 60 + 24" gives 144, and the ring wouldn't get to where it is drawn.
 
 Turned edges and wallets are the same sum. An outer layer that goes round an inner one is longer by π × the distance between their middles, in a half turn. That fits what people cut: 1/8 in to 20 mm longer, mostly 1/4 to 1/2 in ([forum](https://leatherworker.net/forum/topic/85415-wallet-help), [forum](https://leatherworker.net/forum/topic/69028-wallet-question), [forum](https://leatherworker.net/forum/topic/54387-question-about-bi-fold-wallets)).
 

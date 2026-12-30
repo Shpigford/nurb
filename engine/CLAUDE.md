@@ -35,6 +35,10 @@ engine/src/nurb/cnc.py           pieces for a CNC router: the corners cleared fo
 engine/src/nurb/cnc.json         what makers of CNC routers publish: cutting areas and what they advise against; sources in docs/makers/CNC.md; nurb never fetches them
 engine/src/nurb/origin.py        the same pieces for a Shaper Origin, the router held in the hand: one SVG for each different piece, with the kind and depth of every cut, and the steps at the wood; sources in docs/makers/ORIGIN.md
 engine/src/nurb/sticks.py        the USB sticks that are plugged in, and files saved on one; nothing on a stick is read to list it
+engine/src/nurb/hides.py         leather: pieces drawn as they are when finished (folded, formed, sewn), one description for the picture and for the flat piece, seams with the same holes in every piece, and what goes wrong
+engine/src/nurb/leather_known.py what is published about leather and its hardware; sources and what nobody publishes in docs/makers/LEATHER.md
+engine/src/nurb/leather_files.py the flat pieces as a paper pattern, laser and cutting machine files (through laser.py and cutter.py) and outlines for a die maker
+engine/src/nurb/leather_steps.py the steps for leather, in the order it is worked in
 engine/src/nurb/cutter_read.py   a piece for the person's cutting machine (a Cricut) read off its solid, letters and all, its front worked out from what it is stuck to; and score(), the folds of a card box
 engine/src/nurb/cutter.py        what each material needs, the pieces on the mat, one SVG for each mat, that file read back and held against the design, and where a second color goes on the first
 engine/src/nurb/cutters.json     what makers of cutting machines publish: mats, thickness, blades, and the materials nurb knows; sources in docs/makers/CUTTERS.md; nurb never fetches them
