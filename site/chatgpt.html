@@ -26,7 +26,7 @@
   .first .shot { flex: 1; min-width: 0; display: flex; justify-content: center; padding: 48px 40px 0; border-radius: 10px; background: #e7f0fa; }
   .first .shot img { width: 328px; height: auto; }
   /* The app's own ground, so the picture has no edge of its own. */
-  @media (prefers-color-scheme: dark) { .first .shot { background: #0f1217; } }
+  @media (prefers-color-scheme: dark) { .first .shot { background: #0f1217; box-shadow: inset 0 0 0 1px var(--line); } }
   .help { border-top: 1px solid var(--line); }
   .help .wrap { display: flex; gap: 96px; padding-top: 96px; padding-bottom: 112px; }
   .help .side { display: flex; flex-direction: column; gap: 20px; width: 400px; flex: none; }
