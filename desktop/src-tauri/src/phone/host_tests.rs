@@ -53,7 +53,7 @@ impl turns::Host for FakeHost {
     fn answer(&self, _: &str, _: u32, _: String) -> Result<(), String> {
         Ok(())
     }
-    fn check_files(&self, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
+    fn check_files(&self, _: &str, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
     fn model(&self, agent: &str, _: &str) -> Option<String> {

@@ -15,7 +15,7 @@ import re
 
 import numpy as np
 
-from . import alike, facing, first_steps, making, ordered, progress, raster, seat, step_tools, tints
+from . import alike, facing, first_steps, making, ordered, progress, raster, seat, step_moves, step_tools, tints, way_in
 from .document import page
 from .lettered import letter
 
@@ -94,7 +94,7 @@ def _rows(glb_bytes):
 
     loaded = trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
     nodes = [loaded.graph[node] for node in loaded.graph.nodes_geometry] if isinstance(loaded, trimesh.Scene) else []
-    worn = tints.worn([name for _, name in nodes])
+    worn = tints.worn(tints.surfaces(loaded)) if nodes else {}
     for transform, name in nodes:
         geom = loaded.geometry[name]
         if not isinstance(geom, trimesh.Trimesh) or not len(geom.faces):
@@ -458,22 +458,40 @@ def _extent(there):
     return (rows[0], rows[-1] + 1, cols[0], cols[-1] + 1) if len(rows) else (0, 0, 0, 0)
 
 
+def _seen_along(meshes, axis, side, over, middle, scale):
+    """(lowest, highest) in each pixel along an axis, with where that is, how much, and its two ends: what `_catch` compares."""
+    meshes = [m for _, m in meshes]
+    verts = np.concatenate([m.vertices for m in meshes]) - middle
+    faces = np.concatenate([m.faces + at for m, at in zip(meshes, np.cumsum([0] + [len(m.vertices) for m in meshes]))])
+    pts = np.stack([verts @ side, verts @ over], axis=1) * scale + GRID / 2
+    depth, every = verts @ axis, np.ones(len(faces), dtype=bool)
+    top = raster._rasterize(pts, depth, faces, every, GRID, GRID)[0]
+    bottom = -raster._rasterize(pts, -depth, faces, every, GRID, GRID)[0]
+    there = np.isfinite(top)
+    a, b, c, d = where = _extent(there)
+    cut = slice(max(a - 1, 0), b + 1), slice(max(c - 1, 0), d + 1)  # only where it is: hundreds of pieces have to fit in memory
+    return bottom[cut].copy(), top[cut].copy(), where, max(int(there.sum()), 1), bottom.min(), top.max()
+
+
+def _catch(p, q):
+    """How much of the smaller outline catches when p moves along the axis both were seen along."""
+    (bottom, _, (a, b, c, d), mine, lowest, _), (_, top, (e, f, g, h), its, _, highest) = p, q
+    # Only where both of them are, with a pixel of room for the test below.
+    rows, cols = slice(max(a, e, 1) - 1, min(b, f) + 1), slice(max(c, g, 1) - 1, min(d, h) + 1)
+    if max(a, e) >= min(b, f) or max(c, g) >= min(d, h) or lowest >= highest - 0.3:
+        return 0.0
+    cut = lambda grid, r, c: grid[rows.start - max(r - 1, 0) : rows.stop - max(r - 1, 0), cols.start - max(c - 1, 0) : cols.stop - max(c - 1, 0)]  # noqa: E731
+    hit = cut(bottom, a, c) < cut(top, e, g) - 0.3
+    core = hit[1:-1, 1:-1] & hit[:-2, 1:-1] & hit[2:, 1:-1] & hit[1:-1, :-2] & hit[1:-1, 2:]
+    smaller = min(mine, its)
+    return float(hit.sum()) / smaller if core.sum() > 0.003 * smaller else 0.0
+
+
 def _in_the_way(blocks, axes):
     """{(p, q): how much of the smaller one's outline catches} for each way out, +axis then
     -axis: along each, p meets q where, in one pixel, p starts below where q ends. A press
     fit and the facets of a curve only graze, a line of pixels with no middle to it, and
     that is nothing; a rod's wall is a small share of a long rod, and it does stop it."""
-    def catch(p, q):
-        # Only where both of them are, with a pixel of room for the test below.
-        (a, b, c, d), (e, f, g, h) = where[p], where[q]
-        rows, cols = slice(max(a, e, 1) - 1, min(b, f) + 1), slice(max(c, g, 1) - 1, min(d, h) + 1)
-        if max(a, e) >= min(b, f) or max(c, g) >= min(d, h) or lowest[p] >= highest[q] - 0.3:
-            return 0.0
-        hit = bottoms[p][rows, cols] < tops[q][rows, cols] - 0.3
-        core = hit[1:-1, 1:-1] & hit[:-2, 1:-1] & hit[2:, 1:-1] & hit[1:-1, :-2] & hit[1:-1, 2:]
-        smaller = min(area[p], area[q])
-        return float(hit.sum()) / smaller if core.sum() > 0.003 * smaller else 0.0
-
     ids = list(blocks)
     low, high = _span([m for b in blocks.values() for m in b["meshes"]])
     scale = GRID / max(float(np.linalg.norm(high - low)), 1e-6)
@@ -483,21 +501,11 @@ def _in_the_way(blocks, axes):
         side = np.cross(axis, (1, 0, 0) if abs(axis[0]) < 0.9 else (0, 1, 0))
         side = side / np.linalg.norm(side)
         over = np.cross(axis, side)
-        tops, bottoms = {}, {}
+        seen = {}
         for k, i in enumerate(ids, 1):
             progress.say("ordering", None, n * len(ids) + k, len(axes) * len(ids))
-            meshes = [m for _, m in blocks[i]["meshes"]]
-            verts = np.concatenate([m.vertices for m in meshes]) - middle
-            faces = np.concatenate([m.faces + at for m, at in zip(meshes, np.cumsum([0] + [len(m.vertices) for m in meshes]))])
-            pts = np.stack([verts @ side, verts @ over], axis=1) * scale + GRID / 2
-            depth, every = verts @ axis, np.ones(len(faces), dtype=bool)
-            tops[i] = raster._rasterize(pts, depth, faces, every, GRID, GRID)[0]
-            bottoms[i] = -raster._rasterize(pts, -depth, faces, every, GRID, GRID)[0]
-        there = {i: np.isfinite(tops[i]) for i in ids}
-        area = {i: max(int(there[i].sum()), 1) for i in ids}
-        where = {i: _extent(there[i]) for i in ids}
-        lowest, highest = {i: bottoms[i].min() for i in ids}, {i: tops[i].max() for i in ids}
-        up = {(p, q): catch(p, q) for p in ids for q in ids if p != q}
+            seen[i] = _seen_along(blocks[i]["meshes"], axis, side, over, middle, scale)
+        up = {(p, q): _catch(seen[p], seen[q]) for p in ids for q in ids if p != q}
         out += [up, {(q, p): share for (p, q), share in up.items()}]
     return out
 
@@ -614,7 +622,7 @@ def _order(blocks, place, screws):
     left, steps = [i for i in ids if i not in place], []
     # How many of what is still there stop each piece on each way. A piece that comes off is taken out of the count, so nobody
     # asks every pair again for each step: five hundred pieces took more than ten minutes that way.
-    stops = stopped.sum(axis=2)
+    stops, budget = stopped.sum(axis=2), [3000]
     while left:
         here = [spot[i] for i in left]
         free = stops[:, here] == 0
@@ -637,7 +645,9 @@ def _order(blocks, place, screws):
         elif easiest < 2:
             off = [min((i for same in kinds.values() for i in same), key=lambda i: sizes[i])]
         else:
-            off = [max((i for same in kinds.values() for i in same), key=lambda i: spans[i][0][2])]
+            likely = sorted((i for same in kinds.values() for i in same), key=lambda i: -spans[i][0][2])
+            # Nothing comes off straight. The one that gets out with a tilt or round a corner is next, and not only the highest.
+            off = [next((i for i in likely if _gets_out(blocks[i], [blocks[j] for j in place + left if j != i], budget)), likely[0])]
         last, ways_out = steps[-1] if steps else None, together(off, ways_of(off), place + left)
         if last and easiest < 2 and not last["tilt"] and blocks[last["ids"][0]]["label"] == blocks[off[0]]["label"]:
             # One of the same came off just before: a stack is one step, not one a piece.
@@ -658,6 +668,21 @@ def _order(blocks, place, screws):
     if any(leaf.get("mixed") for b in blocks.values() for leaf in b["leaves"].values()):
         steps = _held(steps, blocks, place, lambda i, there: next(((ways[d], rank) for rank, *_, d in best(i, [i, *there]) if rank < 1), None))
     return steps
+
+
+def _gets_out(block, others, budget):
+    """Is there any way to take this out of the others, also with a tilt? `budget` is what is left to look for all of a plan, because somebody waits for it."""
+    import manifold3d
+
+    if budget[0] <= 0:
+        return False
+    piece, solids = way_in.solid(block["meshes"]), [way_in.solid(other["meshes"]) for other in others if other["meshes"]]
+    if piece is None or piece.num_tri() > way_in.MANY or any(solid is None for solid in solids):
+        return False
+    room = way_in.Room(piece, manifold3d.Manifold.batch_boolean(solids, manifold3d.OpType.Add))
+    found = way_in.find(room, [UP, *(sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), -UP], looks=min(2000, budget[0]))
+    budget[0] -= room.looks
+    return found is not None
 
 
 def _held(steps, blocks, place, way_to):
@@ -1085,17 +1110,19 @@ def drawn(plan, title, number=1):
             yield one
 
 
-def picture(step, n, width, height, dark=False, bare=False):
-    """The nth picture of a step by itself, for the app: its pictures, then its hardware."""
+def picture(step, n, width, height, dark=False, bare=False, sharp=1):
+    """The nth picture of a step by itself, for the app: its pictures, then its hardware. With `sharp` it is the same picture in
+    that many times more pixels each way, for a large window; the wiring is laid out for its room and has enough already."""
     shots = [(glb, view, raster.SHADOW_DARK if dark else raster.SHADOW) for glb, view, _ in step["pictures"]] + [(glb, None, None) for glb, *_ in (*step["hardware"], *step.get("things", ()))]
     glb, view, shadow = shots[n]
     if hasattr(glb, "pixels"):  # the wiring, drawn to the page's own size
         return glb.pixels(width / 2, height / 2, dark, **({"bare": True} if bare else {}))
+    width, height = round(width * sharp), round(height * sharp)
     if hasattr(glb, "drawn"):  # a look into a box
-        return glb.drawn(width, height, dark)
+        return glb.drawn(width, height, dark, sharp)
     if not isinstance(glb, tuple):
-        return raster.frame(glb, view, width, height, shadow=shadow, page=raster.PAGE[dark])
-    return raster.pointed_out(*glb, view, width, height, dark=dark)
+        return raster.frame(glb, view, width, height, shadow=shadow, page=raster.PAGE[dark], sharp=sharp)
+    return raster.pointed_out(*glb, view, width, height, dark=dark, sharp=sharp)
 
 
 class Nothing(ValueError):
@@ -1116,6 +1143,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     Each step also has `uses`, the names of what goes on in it, and the first has `needs`:
     {"pieces", "things"}, each [{name, count}], every one of which some `uses` can name. A
     count of 0 is "some".
+
+    A step in which something is put somewhere has `puts`, and the last one has `whole`: what `step_moves.told` works the moves out from.
 
     `sawn` is what the serve knows about the sheets: `sheets.plan` when there is one, False when
     it refused, so no size to cut is shown, and None when nobody asked. `beamed` is the same for the laser,
@@ -1214,7 +1243,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         plan = [first, *pages, *more]
     else:
         plan = _with_hardware(plan[0], hardware, items, inside, shown, bring)
-    plan += _readied(leaves, inside)
+    puts = []  # (the first picture of a step, what moves in it)
+    plan += _readied(leaves, inside, puts)
     chapters = {}  # {where one begins: its name}
     from . import sheets
 
@@ -1246,7 +1276,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             built.add(block["label"])
             same = sum(b["label"] == block["label"] for b in blocks.values())
             pages, _ = _built({p: {"leaves": {p: leaf}, "label": leaf["label"], "thing": False, "meshes": leaf["meshes"]} for p, leaf in block["leaves"].items()},
-                              mine, leaves, fitted, cut, far=far)
+                              mine, leaves, fitted, cut, far=far, puts=puts)
             first = f"Build {_the(block['label'])} first." if same == 1 else f"Build {_several(block, same)} first, {'both' if same == 2 else 'all'} the same way."
             plan += [(heading, f"{first} {text}" if n == 0 else text, pictures, boxed if same == 1 else [(p, c * same, t) for p, c, t in boxed], uses)
                      for n, (heading, text, pictures, boxed, uses) in enumerate(pages)]
@@ -1293,7 +1323,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         wired_only = True
         standing = [m for meshes in fitted.values() for m in meshes]  # nothing to build: it is wired, and that is all
     elif len(blocks) > 1 or joins:
-        pages, standing = _built(blocks, joins, leaves, fitted, cut, title if len(blocks) == 1 else None, order, eyes, far)
+        pages, standing = _built(blocks, joins, leaves, fitted, cut, title if len(blocks) == 1 else None, order, eyes, far, puts)
         plan += pages
     else:
         standing = [m for meshes in fitted.values() for m in meshes]
@@ -1307,6 +1337,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
                                  tabs=f" with the pull tab{'' if one else 's'} at the bottom" if kind == "strip" and all(_tab(item) @ _tab(mine[0]) > 0.9 for item in mine) else "")
             text = (_how_high(mine, standing) if kind == "wall_screw" else "") + text
             plan.append((None, text, _labelled(_hardware_views(standing, mine, leaves, _size(standing), eyes), eyes[0]), _boxed(mine), _names(mine)))
+            puts.append((plan[-1][2][0][0], step_moves.Puts(standing, items=mine, hold={place: leaf["meshes"] for place, leaf in leaves.items()})))
             standing = standing + _of(mine)
     if hung and not up_first:
         plan.append((None, *on_the_wall(standing)))
@@ -1346,6 +1377,13 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     numbers = itertools.count(1)
     plan = [{"hardware": (), "uses": [], **page_, "heading": page_.get("heading") or str(next(numbers))} for page_ in pages]
     plan[0]["needs"] = needs
+    moved = {id(shot): what for shot, what in puts}
+    shown = {id(mesh): thing["name"] for thing in things for _, mesh in thing["meshes"]}
+    for step in plan:
+        if step["heading"].isdigit() and step["pictures"] and (what := moved.get(id(step["pictures"][0][0]))):
+            what.shown = shown
+            step["puts"] = what
+    plan[-1]["whole"] = step_moves.Puts(standing, shown=shown)
     if wired:  # each step says its tools, and the first page has every one of them
         for step in plan:
             if step["heading"].isdigit():
@@ -1705,7 +1743,7 @@ def _with_hardware(parts, hardware, items, inside, shown, bring):
     return [parts, ("Hardware", " ".join(text), pictures, (), ())]
 
 
-def _readied(leaves, inside):
+def _readied(leaves, inside, puts):
     """A page for each part that something goes into before the part goes anywhere, and
     another for a board, whose screws only reach once the inserts are in."""
     plan, kinds = [], {}
@@ -1734,6 +1772,7 @@ def _readied(leaves, inside):
             if not said:
                 said = [f"Fasten the board with {_many(mine)}."]
             plan.append((None, " ".join(said), _labelled(_hardware_views(standing, mine, leaves, _size(meshes))), _boxed([item for _, item in every]), [label, *_names(mine)]))
+            puts.append((plan[-1][2][0][0], step_moves.Puts(standing, items=mine, hold={"": meshes}, placed=[item for item in inside[place] if any(item["mesh"] is one for one in standing)])))
             standing = standing + _of(mine)
     return plan
 
@@ -1751,11 +1790,12 @@ def _corners(blocks, corners=CORNERS):
     return [c for c in corners if all(a @ c <= 1 for a in away)] or corners
 
 
-def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORNERS, far=_far):
+def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORNERS, far=_far, puts=None):
     """The pages that put `blocks` together, and everything standing at the end of them.
     `alone` is the part's name when there is only one, and its screws go into the world. `order` is the steps
     when they are known already: one with `apart` leaves the piece of that name on the table with all that is on it, and
-    one that `brings` (that piece, the way) puts it on. `eyes` is CORNERS, the one the design is seen from first."""
+    one that `brings` (that piece, the way) puts it on. `eyes` is CORNERS, the one the design is seen from first. `puts` gets
+    (a step's first picture, what moves in it), for `step_moves`."""
     meshes_of = {i: [m for place in b["leaves"] for m in fitted.get(place, b["meshes"])] for i, b in blocks.items()}
     if cut:
         place, steps = [], _order_pieces(blocks) if "row" not in next(iter(blocks.values())) else [
@@ -1788,6 +1828,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
     plan = []
     standing = [] if later else [m for i in place for m in meshes_of[i]]
     there, shut, loose = [] if later else list(place), set(), {}
+    placed, wires = [], set()  # the hardware that is in already, and the ids of what is a wire's
     for n, step in enumerate(steps):
         if "page" in step:  # nothing is put anywhere, only something done to what stands there
             if not step["page"].get("pictures"):
@@ -1823,6 +1864,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         loose.update({**looks, **rests})
         standing += [m for meshes in rests.values() for m in meshes]  # there already, and not in the hand
         now = {**meshes_of, **{i: looks[i] for i in ids if i in looks}}
+        wires |= {id(mesh) for meshes in (*(meshes for key, meshes in looks.items() if key not in ids or step_moves.yields(blocks[key]["label"])), *rests.values(), step.get("then", ())) for _, mesh in meshes}
         if ids:
             now[ids[0]] = now[ids[0]] + [m for key, meshes in looks.items() if key not in ids for m in meshes]
         added = [m for i in ids for m in now[i]] + ([*aside.pop(step["brings"][0]), *(m for meshes in looks.values() for m in meshes)] if "brings" in step else [])
@@ -1914,6 +1956,18 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         uses = [_spoken(leaf["name"]) if blocks[i]["thing"] else leaf["label"] for i in step.get("names", ids) for leaf in blocks[i]["leaves"].values()]
         glue = {"pins": ["1.75 mm filament", "Glue"], None: []}.get(step.get("joint"), ["Glue"])
         many = len(step.get("was", (n,)))
+        placed += mine if puts is None else ()
+        if puts is not None and pictures:
+            moved = {i: now[i] for i in ids} if "brings" not in step else {step["brings"][0]: added}
+            ways = step["ways"] if "brings" not in step else {step["brings"][0]: step["brings"][1]}
+            puts.append((pictures[0][0], step_moves.Puts(
+                [m for m in before if id(m[1]) not in gone], {i: [m for m in meshes if id(m[1]) not in gone] for i, meshes in moved.items()}, ways, mine, first,
+                hold={i: blocks[i]["meshes"] for i in there if i not in ids},
+                names={i: blocks[i]["label"] for i in moved if i in blocks}, turned={i for i in ids if "turns" in blocks[i]}, glued=bool(glues) and not first,
+                leaves={i: [leaf for j in ([i] if "brings" not in step or i != step["brings"][0] else [j for j in there if any(m[1] is one for m in added for _, one in blocks[j]["meshes"])]) for leaf in blocks[j]["leaves"].values()] for i in {*there, *ids, *moved} if i in blocks},
+                placed=list(placed), wires=set(wires),
+            )))
+            placed += mine
         plan.append((None, (text, step.get("more"), shut_off, step.get("tools"), many) if "more" in step or many > 1 else text, pictures, _boxed(mine), [*dict.fromkeys([*uses, *step.get("uses", ())]), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
     return plan, standing
 

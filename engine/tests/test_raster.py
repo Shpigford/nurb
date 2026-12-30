@@ -112,6 +112,15 @@ def test_the_same_glb_renders_the_same_bytes():
     assert raster.render(glb, width=160, height=120) == raster.render(glb, width=160, height=120)
 
 
+def test_a_sharper_picture_is_the_same_picture():
+    """With twice the pixels its lines have twice as many, so shown at one size they are as thick as before."""
+    glb = _rails_glb()
+    plain, fine = raster.frame(glb, width=320, height=200), raster.frame(glb, width=640, height=400, sharp=2)
+    ink = lambda image: (np.abs(image[..., :3].astype(int) - raster.EDGE).max(axis=2) < 30).mean()  # noqa: E731
+    assert fine.shape == (400, 640, 4) and abs(ink(fine) / ink(plain) - 1) < 0.3
+    assert ink(raster.frame(glb, width=640, height=400)) < 0.7 * ink(plain), "which it isn't by itself"
+
+
 def test_rails_do_not_paint_over_the_top_face():
     """The z-buffer regression: a far rail's sliver must not cover the near rail."""
     glb = _rails_glb()

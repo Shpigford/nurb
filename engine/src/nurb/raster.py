@@ -133,14 +133,15 @@ def render(glb_bytes, width=WIDTH, height=HEIGHT, view=None, cut=None, shadow=SH
     return encode_png(frame(glb_bytes, view, width, height, ghost=False, cut=cut, shadow=shadow, scene=cut is None))
 
 
-def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None, shadow=SHADOW, ghost_edge=GHOST_EDGE, scene=False, page=None):
+def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None, shadow=SHADOW, ghost_edge=GHOST_EDGE, scene=False, page=None, sharp=1):
     """The picture as an (h, w, 4) uint8 array, which is what both PNG paths render. `page` is the color it lies on, for
-    outlines that are seen there: see `_seen_on`."""
+    outlines that are seen there: see `_seen_on`. `sharp` is how many times more pixels it has than its lines are meant for:
+    a picture shown at the same size with twice the pixels has lines of twice as many."""
     mesh, scenery = _split(glb_bytes, scene)
     direction = _direction(view)
     if (around := mesh.metadata.get("around")) is not None and (view is None or isinstance(view, str) and view == "iso") and not around.all():
         direction, _ = facing.seen(mesh.triangles[~around], mesh.triangles[around], direction)
-    out = _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow, ghost_edge=ghost_edge, page=page)
+    out = _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow, ghost_edge=ghost_edge, page=page, sharp=sharp)
     _spent(mesh, scenery)
     return out
 
@@ -158,7 +159,7 @@ def along(shot, view, width, height, points):
 FADE = 0.55
 
 
-def pointed_out(glb_bytes, over_bytes, view, width, height, dark=False, clear=False):
+def pointed_out(glb_bytes, over_bytes, view, width, height, dark=False, clear=False, sharp=1):
     """One picture of two GLBs through one camera, as `frame` returns it: the first faded,
     the second in full color in front of it. A screw drawn against the part it goes in is
     a speck the same darkness as the part's own edges. `clear` is one for any page: nothing lies under it, and what is
@@ -166,13 +167,13 @@ def pointed_out(glb_bytes, over_bytes, view, width, height, dark=False, clear=Fa
     under, over = _split(glb_bytes)[0], _split(over_bytes)[0]
     direction = _direction(view)
     bounds = np.vstack([under.vertices, over.vertices])
-    faded = _frame(under, None, None, width, height, direction, None if clear else SHADOW_DARK if dark else SHADOW, bounds=bounds, page=PAGE[dark])
+    faded = _frame(under, None, None, width, height, direction, None if clear else SHADOW_DARK if dark else SHADOW, bounds=bounds, page=PAGE[dark], sharp=sharp)
     ground = SHADOW_DARK if dark else PAPER
     if clear:
         faded[..., 3] = (faded[..., 3] * (1 - FADE)).astype(np.uint8)
     else:
         faded[..., :3] = (faded[..., :3] + (np.array(ground, dtype=float) - faded[..., :3]) * FADE).astype(np.uint8)
-    out = _over(_frame(over, None, None, width, height, direction, shadow=None, bounds=bounds, page=PAGE[dark]), faded)
+    out = _over(_frame(over, None, None, width, height, direction, shadow=None, bounds=bounds, page=PAGE[dark], sharp=sharp), faded)
     _spent(under, over)
     return out
 
@@ -358,7 +359,7 @@ def _camera(verts, view, width, height, pool=None):
     return project, scale
 
 
-def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None, ghost_edge=GHOST_EDGE, page=None):
+def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None, ghost_edge=GHOST_EDGE, page=None, sharp=1):
     ss = SUPERSAMPLE
     w, h = width * ss, height * ss
     glass, sheets = mesh.metadata.get("glass", ()), mesh.metadata.get("sheets", ())
@@ -397,8 +398,8 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     if cap_normal is not None:
         painted = face_px >= 0
         depth_px, painted = _cap(color, pts, depth, faces, visible, depth_px, painted, cap_normal)
-    stroke_width = max(1, int(round(1.2 * ss)))
-    _draw_lines(color, _stroke_lines(pts, depth, *strokes[:2], depth_px, stroke_width, scale), strokes[2], depth_px)
+    stroke_width = max(1, int(round(1.2 * ss * sharp)))
+    _draw_lines(color, _stroke_lines(pts, depth, *strokes[:2], depth_px, stroke_width, scale), strokes[2], depth_px, sharp)
     _lay(color, sheets, project, view, depth_px, scale)
     for clear, tint in glass:
         color = _ghost_over(color, clear, project, view, depth_px, stroke_width, scale, tuple(tint * EDGE_SHADE), tint)
@@ -705,7 +706,7 @@ def _rasterize_batch(pts, depth, faces, fis, x0, y0, x1, y1, size, zbuf, fbuf):
     fflat[pixel[wins]] = face[wins]
 
 
-def _draw_lines(color, lines, tones, depth_px):
+def _draw_lines(color, lines, tones, depth_px, sharp=1):
     """The strokes in their colors, quieter where many of them crowd. What borders the page stays as it is.
 
     How crowded a spot is gets counted in cells and not in pixels: this is drawn for every build, and a fade needs no more."""
@@ -714,7 +715,7 @@ def _draw_lines(color, lines, tones, depth_px):
     if not len(at):
         return
     y, x = np.divmod(at, w)
-    cell = CROWD_CELL
+    cell = round(CROWD_CELL * sharp)
     down, across = -(-h // cell), -(-w // cell)
     spot = (y // cell) * across + x // cell
     solid = depth_px > -np.inf
@@ -726,7 +727,7 @@ def _draw_lines(color, lines, tones, depth_px):
     flat = color.reshape(-1, 4)
     faint = np.flatnonzero(much < 1)
     # Beside the page, and not beside a small hole that the page shows through.
-    faint = faint[(filled.reshape(-1)[spot[faint]] > 0.75) | _inside(solid, y[faint], x[faint])]
+    faint = faint[(filled.reshape(-1)[spot[faint]] > 0.75) | _inside(solid, y[faint], x[faint], round(3 * sharp))]
     pixel, share = at[faint], much[faint][:, None]
     stroke[faint] = np.rint(flat[pixel, :3] * (1 - share) + stroke[faint] * share)
     flat[at, :3] = stroke
@@ -869,7 +870,7 @@ def _split(glb_bytes, scene=False):
             paint.append(np.tile(_paint_of(name), (len(mesh.faces), 1)))
             sculpted.append(np.full(len(mesh.faces), bool(mesh.metadata.get("sculpted"))))
     elif isinstance(loaded, trimesh.Scene):
-        worn = tints.worn([loaded.graph[node][1] for node in loaded.graph.nodes_geometry])
+        worn = tints.worn(tints.surfaces(loaded))
         for node in loaded.graph.nodes_geometry:
             transform, geom_name = loaded.graph[node]
             geom = loaded.geometry.get(geom_name)
