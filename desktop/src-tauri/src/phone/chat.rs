@@ -85,6 +85,9 @@ fn trouble(said: &str, who: &Who, label: &str) -> String {
     if said.contains("auth_required") {
         return format!("{label} is signed out on {}. Sign in there, then try again here.", who.computer);
     }
+    if said.contains(crate::acp::MODEL_REFUSED) {
+        return format!("{label} can’t use this model with your account. Choose another one in nurb on {}, then try again here.", who.computer);
+    }
     if said.contains("claude_missing") {
         return format!("Claude Code is not installed on {}. Open nurb there to see how to install it.", who.computer);
     }
