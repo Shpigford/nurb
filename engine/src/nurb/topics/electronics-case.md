@@ -1,4 +1,4 @@
-functions: room, left_out, servo_arm
+functions: room, left_out, servo_arm, power_cable
 rules: plug_blocked
 covers: a case around boards: which way they look, room for plugs and cables, and the see-through look inside
 
@@ -9,6 +9,14 @@ covers: a case around boards: which way they look, room for plugs and cables, an
 - **Say which way each board looks,** `device(CLUE, at * board, called="clue", front="-Y")`: `"-Y"` with its printed side towards the person, `"+Z"` when it lies flat, and then `top` when its upper edge isn't at the back. Give it to every device in the case.
 - **Leave room for what sticks out, and say so:** a plug and its bend, a stack of wires behind a board, a finger at a button. `room(board, side, mm, why)` has nurb measure what there really is after every build, and warn with `no_room` when it is less. A straight USB plug with its bend takes about 30 mm, an angled one 15. One or two are enough: the ones that decide the size of the case.
 - **Can somebody still reach the USB port once it is closed?** Leave an opening right in front of it, 11.5 x 7 mm or more and through every wall up to the port, because a common plug is 10.8 x 6.4 mm. nurb measures its way after every build and says `plug_blocked` when something is in it. For that the board needs its `front`. When the port ends up inside, lead the cable out: `plug(charger, board, {...}, through=back)`. It is then plugged in before the case closes, so that hole has to let its whole plug through: 12 x 9 mm for micro USB.
+
+### Where its power comes from
+
+**Decide it first, together with where the cable leaves,** because it sets the size of the case. The cable is part of the design, and without it, or its batteries in their place, the design isn't finished.
+
+- **A cable:** `cable = power_cable(charger, clue, via=[(0, 24, 40)])`, returned with the pieces. nurb draws the plug in the board's port and the cable over the places you name, down to the table and along it, `away="+Y"` to the back. Name in `via` the middle of the opening it leaves by and of each clip or channel that holds it. It bends no tighter than 15 mm, and nurb says where there is less room. Then `plug(charger, clue, {...})` as before. Never draw one yourself.
+- **A thing that can tip over holds its cable low and at the back:** a slot or a clip near the table, and its place in `via`.
+- **Batteries:** their holder with `true_shape()`, in a place of its own that holds it, its switch within reach and a lid or an opening to change them.
 
 ### Something they want to have
 
@@ -25,6 +33,6 @@ They look at it before they read a word, and it will stand in their room for yea
 
 ### The look inside
 
-`show_inside` makes the case see-through on their screen, with the faces, the cables and the measured distances in it. Call it when they ask whether it all fits, and once when the case is done. It needs `front` on each device in the case, and `true_shape()`. A part nurb doesn't know needs a shape as big as the `size` of its face. What `screen=` draws shows there too. What the case is wired to is only seen when it is drawn, so draw the USB plug with its bend, `obstacle(add_color(plug, "#15181c"), "The USB cable")`, or leave it out.
+`show_inside` makes the case see-through on their screen, with the faces, the cables and the measured distances in it. Call it when they ask whether it all fits, and once when the case is done. It needs `front` on each device in the case, and `true_shape()`. A part nurb doesn't know needs a shape as big as the `size` of its face. What `screen=` draws shows there too. The cable of `power_cable()` is seen there too.
 
 Answer from what it measured, in a sentence or two: "Yes. The boards, the plug and all five wires have room." Never say that something fits which nobody measured.
