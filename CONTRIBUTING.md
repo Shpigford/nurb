@@ -100,6 +100,7 @@ Run these from the repository root after setup. Conductor is optional.
 | `npm run check:fast -- engine tests/test_api.py` | Run an engine-relative pytest target. | POSIX shell, Node and uv |
 | `npm run check` | Run the full desktop, UI, workbench and engine checks, including Rust tests and host staging. | POSIX shell, Python 3, uv, Node and the desktop build prerequisites |
 | `npm run dev` | Serve the built workbench with a scratch engine library. | POSIX shell, Node and uv |
+| `npm run py -- <script.py>` | Run a Python script of your own with the engine, away from your own settings and library. | Python 3 and uv |
 | `npm run stop` | Stop this checkout's dev servers and desktop debug app. | macOS and Python 3 |
 | `sh desktop/scripts/dev.sh` | Build and launch the Mac debug bundle in the foreground. | macOS and the desktop build prerequisites |
 | `sh desktop/scripts/dev.sh --page` | Build only the page and show it in the debug app that is running, without a Rust build. | A running `dev.sh` |
