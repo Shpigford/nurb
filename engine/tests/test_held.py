@@ -275,3 +275,14 @@ def test_four_screws_hold_a_board_with_twelve_holes():
 
     assert len(seats._corners(seats._Board(known("expander"), ""))) == 4
     assert hold_board(Pos(0, 0, -11) * Box(120, 80, 4), known("expander"), Pos(0, 0, 0)).is_valid
+
+
+def test_a_wall_on_the_other_side_of_the_board_is_said():
+    from build123d import Box, Pos
+
+    from nurb.electronics import hold_board, known
+
+    with pytest.raises(ValueError, match="on the other side, so take wall='front'"):
+        hold_board(Pos(0, 0, 12) * Box(80, 80, 3), known("pico"), Pos(0, 0, 0), wall="behind")
+    with pytest.raises(ValueError, match="Check at"):
+        hold_board(Pos(300, 0, 12) * Box(80, 80, 3), known("pico"), Pos(0, 0, 0), wall="behind")

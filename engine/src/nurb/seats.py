@@ -394,7 +394,9 @@ def hold_board(body, kind, at, wall="behind", closes=False, through=12.0, clear=
         left = [one for one in (b.block(box, *sorted((start, start + way * DEEP))) - frame).solids() if abs(near(one) - start) < 0.01]
         far = max((abs(ends(one) - start) for one in left), default=0.0)
         if far > DEEP - 0.01:
-            raise ValueError(f"hold_board(): this piece has no wall {'in front of' if front else 'behind'} the board within {DEEP:g} mm. Check at, which is the place the board has in this piece's own file, and wall")
+            there = (b.block(box, *sorted((b.thick - start, b.thick - start - way * DEEP))) & frame) if not closes else None
+            hint = f"It has one on the other side, so take wall={'behind' if front else 'front'!r}, or turn the board over" if there else "Check at, which is the place the board has in this piece's own file, and wall"
+            raise ValueError(f"hold_board(): this piece has no wall {'in front of' if front else 'behind'} the board within {DEEP:g} mm. {hint}")
         return left
 
     half = POST / 2
