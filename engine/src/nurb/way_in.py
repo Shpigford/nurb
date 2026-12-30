@@ -19,7 +19,7 @@ SLIDES = 0.12  # mm that a piece may be pressed into what it slides along: a ten
 CUTS = 0.2  # mm for a screw or a pin: it cuts its own way, and the corners of a round thing drawn with few of them don't line up
 FINE = 0.1  # mm between two looks while it touches something
 NONE = np.eye(3)
-MANY = 20_000  # triangles. A lumpy piece with more, like a sculpted plant, takes one look minutes, and Python stands still meanwhile
+MANY = 30_000  # triangles. A lumpy piece with more, like a sculpted plant, takes one look minutes, and Python stands still meanwhile
 BALL = [np.array(way) / np.linalg.norm(way) for way in sorted(itertools.product((-1, 0, 1), repeat=3), key=lambda way: np.abs(way).sum()) if any(way)]
 STOP = contextvars.ContextVar("nurb_way_in_stop", default=None)  # raises once nobody waits for the answer any more
 

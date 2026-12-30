@@ -70,7 +70,7 @@ def told(steps, ids, say=lambda done, total: None):
     `steps` has the name of each step in which something is put somewhere: {"before": the objects there, "parts": [{"kind",
     "objects", "way", "about", "deepest", "group"}], "looks": one for each group, {"toward": where the eye is, "over": it lies
     turned over, "box": what has to be in the picture, "pale": the objects that hide the place from there}}, or {"still": why nothing moves}: "blocked" when there is no way in, "drawn" when the design has it
-    deep in something, "open" when a shape doesn't close, "soft" for wires and tubes, "big", or "nothing". With it comes `there`, the objects that are there after that step. Groups go one after the other, and
+    deep in something, "open" when a shape doesn't close, "soft" for wires and tubes, "big", "loose" when something hangs in the air once it is done, or "nothing". With it comes `there`, the objects that are there after that step, without what hangs in the air. Groups go one after the other, and
     only screws of one group go in side by side.
 
     `way` is where the part is, from where it starts to its place: {"off": moved, "turn": [axis, angle] before that, about
@@ -101,15 +101,18 @@ def told(steps, ids, say=lambda done, total: None):
         now[:] = n, len(moving) * 2
         say(*now)
         found.append(_parts(puts, pool, eyes, solids))
-    over, out, last = _turned(found), {}, None
+    hanging = _hanging([puts for _, puts in moving], end)
+    # A piece nobody holds yet would hang in the air when the step is done, and a picture says that less loudly.
+    found = ["loose" if hang and groups != "nothing" else groups for hang, groups in zip(hanging, found)]
+    over, out, last = _turned(found, [pool.clean(puts.before) for _, puts in moving]), {}, None
     # What bends is drawn in small triangles, or it would only fold.
     pool.fine = {id(mesh) for groups in found if not isinstance(groups, str) for group in groups for part in group for meshes, its in part.get("_gives", ()) if its for _, mesh in meshes}
-    for n, ((i, puts), groups) in enumerate(zip(moving, found)):
+    for n, ((i, puts), groups, hang) in enumerate(zip(moving, found, hanging)):
         now[:] = len(moving) + n, len(moving) * 2
         say(*now)
         if isinstance(groups, str):
             # What stands there once it is done, for the film of all steps.
-            there = [*puts.before, *(m for its in puts.pieces.values() for m in its), *(m for item in puts.items for m in item.get("meshes") or [item["mesh"]])]
+            there = [m for m in [*puts.before, *(m for its in puts.pieces.values() for m in its), *(m for item in puts.items for m in item.get("meshes") or [item["mesh"]])] if id(m[1]) not in hang]
             out[i] = {"still": groups, **({"there": pool.objects(pool.clean(there))} if groups != "nothing" else {})}
             continue
         before, looks, parts = pool.clean(puts.before), [], []
@@ -245,6 +248,52 @@ def keep(key, found):
             left -= old.stat().st_size
             if left < 0 and old != file:
                 old.unlink()
+
+
+# ---- what holds ----
+
+PLAY = 1.5  # mm a piece may have in what holds it, like a board in its clips
+
+
+def _hanging(steps, end):
+    """For each step the ids of the meshes that hang in the air once it is done: neither on the table nor held, over whatever
+    it touches, by something that is. What touches nothing in the finished thing either, like a drawer on its slides, is where it belongs."""
+    from . import instructions
+
+    def nodes(puts):
+        """Each thing there that moves by itself, with the ids of its meshes."""
+        some = [*((i, meshes) for i, meshes in (puts.hold | puts.pieces).items() if not _soft(puts, i)), *((item["name"], item.get("meshes") or [item["mesh"]]) for item in (*puts.placed, *puts.items) if not yields(item["name"]))]
+        there = {id(mesh) for _, mesh in puts.before} | {id(mesh) for meshes in puts.pieces.values() for _, mesh in meshes} | {id(mesh) for item in puts.items for _, mesh in item.get("meshes") or [item["mesh"]]}
+        return {ids: meshes for _, its in some if (meshes := [m for m in its if id(m[1]) in there and id(m[1]) not in puts.wires and id(m[1]) not in puts.shown and len(m[1].faces) > 2]) and (ids := frozenset(id(mesh) for _, mesh in meshes))}
+
+    def loose(there, others):
+        """The ones of these that nothing holds up. `others` is whatever else is in the picture, like the wall or a cable."""
+        if not there:
+            return set()
+        spans = {ids: _span(meshes) for ids, meshes in there.items()}
+        floor = min(low[2] for low, _ in spans.values())
+        held, new = set(), {ids for ids, (low, _) in spans.items() if low[2] < floor + instructions.TOUCH}
+        new |= {ids for ids in spans if ids not in new and any(_beside(spans[ids], _span([m])) and instructions._gap_between(there[ids], [m]) < PLAY for m in others)}
+        while new:
+            held |= new
+            new = {ids for ids in there if ids not in held and any(_beside(spans[ids], spans[other]) and instructions._gap_between(there[ids], there[other]) < PLAY for other in new)}
+        return set(there) - held
+
+    every = [nodes(puts) for puts in steps]
+    whole = {id(mesh) for _, mesh in end.before}
+    known = {ids: meshes for one in every for ids, meshes in one.items()}
+    apart = loose({ids: meshes for ids, meshes in known.items() if ids <= whole}, [])
+    out = []
+    for puts, there in zip(steps, every):
+        mine = {i for ids in there for i in ids}
+        others = [m for m in puts.before if id(m[1]) not in mine and id(m[1]) not in puts.wires]
+        out.append({i for ids in loose(there, others) - apart for i in ids})
+    return out
+
+
+def _beside(one, other):
+    (low, high), (its_low, its_high) = one, other
+    return bool((low < its_high + PLAY).all() and (its_low < high + PLAY).all())
 
 
 # ---- what moves ----
@@ -487,7 +536,8 @@ def _drives(meshes, way, stands, solids, eyes, driven):
     if not driven and room.bites(BITES):
         return "drawn"
     long = float(np.abs(way) @ np.subtract(*_span(meshes)[::-1]))
-    found = way_in.drive(room, way, long + max(long, 0.1 * eyes.size)) if driven else way_in.find(room, _sides(way, (), meshes, stands), looks=2000)
+    # Between two shelves there is less room behind it, and it only has to get out of its hole.
+    found = way_in.drive(room, way, long + max(long, 0.1 * eyes.size)) or way_in.drive(room, way, long * 1.25) if driven else way_in.find(room, _sides(way, (), meshes, stands), looks=2000)
     if found is None:
         return _stuck(room)
     if driven:
@@ -524,6 +574,8 @@ def _hardware(item):
     from .instructions import FASTENS, TAPE
 
     kind, name = item["kind"], item["name"]
+    if "holds" in item:  # known by its shape alone, and called "Piece A"
+        return "press" if item["holds"] == "pin" else "screw"
     if kind == "insert":
         return "heat"
     if TAPE.search(name) or kind in ("bumper", "strip"):
@@ -574,18 +626,35 @@ def _hidden(meshes, there, eyes):
     return all(eyes.seen(meshes, others, side * flip) < 0.35 for side in SIDES[:8] for flip in (np.ones(3), OVER))
 
 
-def _turned(found):
+def _turned(found, before):
     """{(step, group): does the thing lie turned over for it}. What comes from below is put in from above, with the thing
-    turned over, and it stays like that until something comes from above. The first piece lies as the next one needs it."""
+    turned over, and it stays like that in a step in which more comes from below, as long as it stands by itself that way: a base
+    with one leg on it would fall over, and nobody hangs a label on a cart that lies on its head. The first piece lies as the next one needs it."""
     all_ = [(n, g, group) for n, groups in enumerate(found) if not isinstance(groups, str) for g, group in enumerate(groups)]
     out, over = {}, False
     for k, (n, g, group) in enumerate(all_):
         ups = [part["_from"][2] for part in group]
         if group[0].get("_first") and k + 1 < len(all_) and all_[k + 1][0] != n:
             ups = [part["_from"][2] for part in all_[k + 1][2]]
-        over = all(up < -0.7 for up in ups) or over and not any(up > 0.7 for up in ups)
+        there = before[n] + [m for some in found[n][:g] for part in some for m in part["_meshes"]]
+        below = any(part["_from"][2] < -0.7 for some in found[n] for part in some)
+        over = all(up < -0.7 for up in ups) or over and below and not any(up > 0.7 for up in ups) and _stands_over(there)
         out[n, g] = bool(over)
     return out
+
+
+def _stands_over(meshes):
+    """Does this stand by itself when it lies turned over? What it weighs has to be over what it then stands on."""
+    if not meshes:
+        return True
+    verts = np.concatenate([mesh.vertices for _, mesh in meshes])
+    on = verts[verts[:, 2] > verts[:, 2].max() - 1][:, :2]
+    weights = np.array([max(abs(float(mesh.volume)), 1e-9) for _, mesh in meshes])
+    middle = (weights[:, None] * np.array([mesh.center_mass if mesh.is_watertight else mesh.bounds.mean(axis=0) for _, mesh in meshes])).sum(axis=0)[:2] / weights.sum()
+    # It falls towards a side on which it stands on nothing.
+    turns = np.arange(32) * np.pi / 16
+    sides = np.stack([np.cos(turns), np.sin(turns)])
+    return bool((((on - middle) @ sides).max(axis=0) > 2).all())
 
 
 # ---- the eye ----
