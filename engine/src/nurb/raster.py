@@ -36,14 +36,26 @@ VIEWS = {
     "back": np.array([-0.7, 0.75, 0.6]),
     "top": np.array([0.0, 0.0, 1.0]),
     "under": np.array([0.7, -0.75, -0.6]),
+    "front": np.array([0.0, -1.0, 0.12]),
 }
 CAPTIONS = {
     "iso": "From the front-left corner, above.",
     "back": "From the back-right corner, above: the faces the first view hides.",
     "top": "Straight down: the plan, with the part's back at the top of the picture.",
     "under": "From underneath: the face that sits on the bed, and whatever mates there.",
+    "front": "From the front, as somebody sees it who stands before it.",
 }
+# The four an agent gets after a build: of one part, and of something put together, which has a face and whose underside says little.
+PART, TOGETHER = ("iso", "back", "top", "under"), ("iso", "front", "back", "top")
 LOOK_NOTE = "Read the pictures against how the part sits in use: find the face that touches the desk or the wall, then the faces that hold the payload. A corner or sliver that is none of those is debris left by a union or a chamfer that ran off its face. What you see is a hypothesis; confirm a fault by coordinate with the inspect report before editing."
+FRONT_NOTE = (
+    "Look at FRONT the way the person will: would you put that on your desk? A screw, a bracket, a clamp or a bar on its face, a cable out of its top, or a holder that looks like a repair is wrong, however well it holds. "
+    "Change that before you say that it's done: read_guide(topic=\"holding\") has holders that don't show."
+)
+
+
+def views_of(stats):
+    return TOGETHER if (stats or {}).get("assembles") else PART
 
 EDGE_ANGLE_DEG = 25.0
 ROUND_DEG = 12.0  # two triangles that meet flatter than this are one curved surface
@@ -165,8 +177,8 @@ def pointed_out(glb_bytes, over_bytes, view, width, height, dark=False, clear=Fa
     return out
 
 
-def composite(glb_bytes, tile=TILE, cut=None):
-    """All four views tiled 2x2 on white, each under its name, as one RGB PNG.
+def composite(glb_bytes, tile=TILE, cut=None, views=PART):
+    """Four views tiled 2x2 on white, each under its name, as one RGB PNG.
 
     One picture rather than four, because a tool result carrying four images
     costs four times the tokens to say the same thing, and the operator reads
@@ -185,9 +197,9 @@ def composite(glb_bytes, tile=TILE, cut=None):
         return _flatten(_frame(*_sliced(mesh, cut, view), ghost, tw, th, view))
 
     # Side by side, as `turntable` does it: every build of an agent waits for this picture.
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(VIEWS)) as pool:
-        pictures = list(pool.map(draw, VIEWS.values()))
-    for i, (name, picture) in enumerate(zip(VIEWS, pictures)):
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(views)) as pool:
+        pictures = list(pool.map(draw, [VIEWS[name] for name in views]))
+    for i, (name, picture) in enumerate(zip(views, pictures)):
         y = (i // 2) * (cell_h + 1)
         x = (i % 2) * (tw + 1)
         _text(canvas[y : y + strip, x : x + tw], name.upper(), 4, 2)

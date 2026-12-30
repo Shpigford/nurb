@@ -1338,8 +1338,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             pages.append({**page_, **begins})
             continue
         heading, text, pictures, boxed, uses = page_
-        text, more, shut, loose, tools, many = (*text, None, None, None, None)[:6] if isinstance(text, tuple) else (text, None, None, None, None, 1)
-        pages += [{"heading": heading, "text": text, "pictures": pictures[at:at + 12], "hardware": boxed, "uses": list(uses), **({"more": more} if more else {}), **({"shut": shut} if shut else {}), **({"loose": loose} if loose else {}), **({"tools": tools} if tools else {}), **({"was": many} if (many or 1) > 1 and at == 0 else {}), **(begins if at == 0 else {})} for at in range(0, len(pictures), 12)]
+        text, more, shut, tools, many = (*text, None, None, None)[:5] if isinstance(text, tuple) else (text, None, None, None, 1)
+        pages += [{"heading": heading, "text": text, "pictures": pictures[at:at + 12], "hardware": boxed, "uses": list(uses), **({"more": more} if more else {}), **({"shut": shut} if shut else {}), **({"tools": tools} if tools else {}), **({"was": many} if (many or 1) > 1 and at == 0 else {}), **(begins if at == 0 else {})} for at in range(0, len(pictures), 12)]
     numbers = itertools.count(1)
     plan = [{"hardware": (), "uses": [], **page_, "heading": page_.get("heading") or str(next(numbers))} for page_ in pages]
     plan[0]["needs"] = needs
@@ -1911,7 +1911,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         uses = [_spoken(leaf["name"]) if blocks[i]["thing"] else leaf["label"] for i in step.get("names", ids) for leaf in blocks[i]["leaves"].values()]
         glue = {"pins": ["1.75 mm filament", "Glue"], None: []}.get(step.get("joint"), ["Glue"])
         many = len(step.get("was", (n,)))
-        plan.append((None, (text, step.get("more"), shut_off, step.get("loose"), step.get("tools"), many) if "more" in step or many > 1 else text, pictures, _boxed(mine), [*dict.fromkeys([*uses, *step.get("uses", ())]), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
+        plan.append((None, (text, step.get("more"), shut_off, step.get("tools"), many) if "more" in step or many > 1 else text, pictures, _boxed(mine), [*dict.fromkeys([*uses, *step.get("uses", ())]), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
     return plan, standing
 
 

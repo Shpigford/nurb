@@ -14,6 +14,10 @@ def hat(draft=False):
         y0, y1 = sorted((y * (DRIVER[1] / 2 + 0.15), y * (B / 2 - 1)))
         for x in (-7, 7):
             body += block(x - 1, x + 1, y0, y1, 0, TALL - 1)
+    # and four posts end just over its corners, so it can't rise
+    for x in (-10.9, 10.9):
+        for y in (-7, 7):
+            body += block(x - 1.4, x + 1.4, y - 1.4, y + 1.4, 0, TALL - 1.6 - 0.3)
     # two feet that go into the lid
     for x in (-15.6, 15.6):
         body += Pos(x, 0, 0) * Cylinder(2.8, TALL, align=SEAT) + Pos(x, 0, TALL) * Cone(2.4, 2.0, 2.6, align=SEAT)

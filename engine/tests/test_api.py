@@ -39,6 +39,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "crown",
         "made",
         "glued",
+        "rests",
         "interlock",
         "score",
         "letters",

@@ -9,6 +9,7 @@ from build123d import *  # noqa: F401,F403  -- geometry vocabulary
 
 from .drawings import Artwork, add_artwork, artwork  # noqa: E402
 from .bearings import bearing, pin  # noqa: E402
+from .held import rests  # noqa: E402
 from .assembly import assembly, cut_from, drive, hinge, obstacle, show_with, use  # noqa: E402
 from .channels import cable_channel, channel_print  # noqa: E402
 from .boards import board_size, mount_board, port_cutout  # noqa: E402
@@ -284,6 +285,7 @@ __all__ = [
     "puzzle",
     "sliding_lid",
     "obstacle",
+    "rests",
     "made",
     "glued",
     "interlock",

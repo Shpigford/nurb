@@ -101,6 +101,8 @@ Clearance is ISO 273, cap head is ISO 4762 socket head, flat head is ISO 10642 (
 
 ### Fits between printed parts
 
+**First ask what holds it, on every side and at both ends, then leave clearance:** `read_guide(topic="holding")`.
+
 The fastener table covers steel meeting plastic. Two printed faces that work together get a designed gap of their own, sized by what the pair does, and stated as the total extra on the opening: a bore over its shaft, a pocket over its tongue, whatever dimension the pair shares.
 
 | Fit | Extra on the opening | What it feels like |
@@ -178,7 +180,7 @@ The polish pass runs last, after structure is finished.
    **Filter for what must not be touched, then let the kernel refuse the rest.** A chamfer call is all or nothing, so one edge that cannot land takes the whole pass down, and the tempting response is to keep narrowing the set by hand until it builds. That is how a part ends up with three chamfered edges out of ninety. Narrow the set for reasons you can name, then chamfer greedily: try the set, and where it fails, bisect and keep the halves that build. Refuse any batch that makes a face smaller than the corner triangle three chamfers leave, about `0.866 * size ** 2`, since anything smaller is chamfers colliding. Chamfer the original solid with the whole accepted set each time, never the result of the last attempt: an edge belongs to the shape it was selected from, and applying batches in sequence quietly re-chamfers the first body and returns it.
 6. **Text goes on with `add_text`, never with `Text` directly, and a logo or a drawing with `add_artwork`, a QR code with `add_qr`.** Read `read_guide(topic="text-and-artwork")` before putting words or a drawing on a part, and `read_guide(topic="qr-codes")` before a QR code.
 7. **Color goes on with `add_color`, one region at a time.** Read `read_guide(topic="colors")` before giving a part more than one color.
-8. **What the part holds is shown with `show_with`, never modelled into it.** A phone on a stand, a tool in its holder, a bottle in a cage: model the object as a plain solid where it sits, name it the way a person would (`phone.label = "Phone"`, which the Print view lists as something to have ready), and return `show_with(part, phone)`. The viewer draws it see-through beside the part, the person can hide it from the View menu, and it is never printed, checked or exported. Never give it a color with `add_color` or fuse it to the part: then it prints, it lands in the 3MF, and the checks judge it as part of the print (a phone that only touches the stand fails as a second piece). It needs no `show_phone` parameter, because hiding it is the View menu's job. Call it last, after `add_text`.
+8. **What the part holds is shown with `show_with`, never modelled into it.** A phone on a stand, a bottle in a cage: model the object as a plain solid where it sits, name it the way a person would (`phone.label = "Phone"`), and return `show_with(part, phone)`. It is drawn see-through, the person can hide it, and it is never printed or exported. Never give it a color with `add_color` or fuse it to the part: then it prints and is checked as part of the print. Call it last, after `add_text`.
 9. **Consistency is the polish.** One chamfer size across a family is what makes it read as a designed system rather than a pile of prints.
 
 **Sliver check after every polish pass.** Faces under 1mm² are a polish bug unless

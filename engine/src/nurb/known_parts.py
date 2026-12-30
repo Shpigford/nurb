@@ -1065,8 +1065,8 @@ def standing(recipe, w, h):
     tall = {**TALL, **OTHER.get(recipe.get("name"), {})}
     for it in recipe["pieces"]:
         high = it.get("high", tall.get(it["piece"], 0)) if it["piece"] == "box" else 2 * it["middle"] if "middle" in it else tall.get(it["piece"], 0)
-        if not high:
-            continue
+        if not high or it["piece"] == "plug" and it.get("printed") is False:
+            continue  # nothing there, or a plug on the back that the face only shows for its wires
         if it["piece"] == "round":
             (x, y), r = it["at"], it["across"] / 2
             yield it, (x - r, x + r, y - r, y + r), high

@@ -476,8 +476,6 @@ class _Case:
                 by = found["by"]
                 if held := seat.words(found, what.endswith("s"), by and self.name(by), by in self.ends):
                     step["more"] = held
-                if found["loose"]:
-                    step["loose"] = {"what": what, "in": self.name(i)}
             front = self.table.record["devices"].get(self.device(j), {}).get("front")
             if front and what.endswith(" lights"):  # from behind they are a plain board
                 step["more"] = " ".join(filter(None, [step.get("more"), seat.facing(front, from_)]))

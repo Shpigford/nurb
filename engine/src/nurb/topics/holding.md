@@ -1,0 +1,59 @@
+functions: rests, hold_board, snap_frame, slide_in, snap_cover
+rules: held, dead_space
+covers: what holds a board, a battery or a phone in its place: ready-made holders that don't show
+
+## What holds it?
+
+**First hold it, then leave clearance where it's needed.** A pocket with 0.2 mm on each side is room, not a seat. For every bought thing, answer before you draw: what is in front of it, behind it, on both sides, below and above? Somebody will press its buttons, plug its cable in and pick the whole thing up.
+
+**Held** is half a millimeter of play at most in every direction, and it can't tip: a tall board in a short slot has centimeters at its top. The side it goes in by gets closed. Free space is right where a plug, a button, a screen or a sensor needs it, and nowhere else.
+
+nurb pushes and tips each thing after every build and says `held` with every side at once. **Fix all of them in one change.** A rail behind a board that could fall forward only turns the problem round. Say that something fits, sits snugly or was checked only when the reply has `stays_put`.
+
+### Which holder
+
+**Nothing of it shows on a face.** No screws, brackets, clamps or bars on the front of something: screws go to the back or underneath, where it's opened often or carries weight, or where the person asked for them. One idea that holds every side beats four that hold one each. **If it looks like a repair, it's wrong.** Take the first that fits:
+
+1. **The body is hollow: a cover from behind.** `hold_board(..., wall="front")` puts the board against the inside of the face, and `snap_cover()` closes the back with posts that press it there. The cable leaves through the cover, low.
+2. **The body is solid, with a face: `snap_frame()`.** The board goes in from the front, and a flush frame with openings for its screen and buttons snaps over it.
+3. **The face has to stay whole: `slide_in()`.** The board slides in from above, below or a side, and a stopper clicks in after it, flush.
+4. **It has holes for screws and lies inside:** `hold_board()` alone, posts and small screws nobody sees.
+5. Anything nurb doesn't know: a pocket as deep as the thing, and posts on the cover that end 0.3 mm before it. A magnet or a bearing is pressed in, with at most 0.1 mm on each side. Foam or tape, drawn, only when nothing else fits.
+
+Everything of a holder lies where `true_shape(kind)` lies, so the board's own place, `AT`, places it all. All of them come apart again with a fingernail or a coin, and print without supports. Their springs are ready: don't change or redraw them.
+
+### A CLUE in a figure: a frame in its face, the cable low at the back
+
+```python
+CLUE = known("clue")
+AT = Pos(0, -12, 56) * Rot(90, 0, 0) * Rot(0, 0, 180)      # stands, looks at -Y, on its head: the USB port is at the bottom
+
+@part
+def figure():                                              # its own file. The face is at Y = -12 - 4.2, and the body 85 high, 30 deep
+    block, pocket, _ = snap_frame(CLUE)
+    body = Pos(0, 0, 42.5) * Box(72, 32.4, 85)             # draw the figure here. Ears, paws and a nose stay out of the pocket
+    return Rot(-90, 0, 0) * (body + AT * block - AT * pocket)      # on its back, the face up
+
+@part
+def frame():                                               # its own file, printed face down
+    return Rot(180, 0, 0) * snap_frame(CLUE)[2]
+
+# In the assembly:
+figure = Rot(90, 0, 0) * use("figure")
+clue = device(CLUE, AT * true_shape(CLUE), called="clue", front="-Y", top="-Z")
+frame = AT * Rot(180, 0, 0) * use("frame")
+```
+
+The body's face lies 4.2 mm before the board's back, and the pocket needs 10 mm behind that and 36 mm below the board for the plug, open at the back. 20 mm are enough with an angled plug, `plug=20`. What the program shows is turned with `clue_own.upside_down()`. Its A and B change sides, so say "the left button".
+
+### A Pico in a box
+
+`hold_board(box, PICO, Pos(0, 0, 8), wall="behind")` in the box: posts between its rows of solder, a rim, and the way for its plug. `hold_board(lid, PICO, ..., wall="front", closes=True)` in the lid, or on `snap_cover(w, h)[2]`. Leave 6 mm under a board for solder and screws.
+
+### What only stands there
+
+A phone in its stand is lifted out all day. nurb knows that of phones and tablets, and only looks whether they slide off or tip over. For anything else say it with the reason: `rests(tray, "You lift it out to empty it.")`. Never for a board or a battery in a case.
+
+### `dead_space`
+
+The case is much larger than what is in it. Move the things together and the walls in. Leave it when the size has a reason, like a face, a grip or weight, and don't mention it then.
