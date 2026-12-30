@@ -73,6 +73,17 @@ def test_a_caster_that_covers_a_screw_goes_on_after_it(tmp_path):
     assert all(way[2] < -0.9 for way in steps[-1]["puts"].ways.values())
 
 
+def test_the_first_piece_goes_on_the_desk_it_is_drawn_over(tmp_path):
+    """A desk drawn 3 mm below a box held nothing, so its lid went on the desk and the box under the lid."""
+    source = OLD + """
+@assembly
+def box():
+    return [Pos(0, 0, 10) * Box(40, 30, 20), Pos(0, 0, 21.5) * Box(40, 30, 3), obstacle(Pos(0, 0, -5) * Box(200, 200, 4), "desk")]
+"""
+    base, lid = numbered(plan(tmp_path, source))
+    assert lid["text"].endswith(" on Piece A.") and "desk" in base["text"]
+
+
 def test_boards_between_boards_wait_for_the_ones_below(tmp_path):
     for source in (plywood.BIG, plywood.BIG.replace("from nurb import *\n", OLD, 1)):
         assert not any(any(hang) for hang in hanging(plan(tmp_path, source)))

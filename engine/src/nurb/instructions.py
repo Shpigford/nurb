@@ -853,7 +853,10 @@ def _held(steps, blocks, place, way_to, screws=()):
             return some
 
         # Alike pieces that hold each other stay together, as long as one of them is on something that is there.
-        held = reached([i for i in rest if any(touch[i, q] for q in there)] if there else [i for i in rest if low[i] < floor + TOUCH] or list(rest), rest)
+        held = [i for i in rest if any(touch[i, q] for q in there)]
+        if len(there) == len(place):  # the first ones have nothing to hold on to, and a desk may be drawn a bit below them
+            held = held or [i for i in rest if low[i] < floor + TOUCH] or list(rest)
+        held = reached(held, rest)
         soon = reached(list(held), [*rest, *waiting])  # once a piece is there that waits itself, and will have something to hold on to
         # One that touches nothing now or later, like a drawer on its slides, stays where it was.
         loose = reached([i for i in rest if i not in held and (i in soon or any(touch[i, q] for q in later))], rest)
