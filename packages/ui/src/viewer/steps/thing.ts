@@ -6,10 +6,13 @@ import {
   GreaterDepth,
   Group,
   InstancedMesh,
+  LineBasicMaterial,
+  LineSegments,
   MathUtils,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshLambertMaterial,
   MeshStandardMaterial,
   Quaternion,
   Shape as Outline,
@@ -17,12 +20,14 @@ import {
   SphereGeometry,
   TubeGeometry,
   Vector3,
-  type BufferAttribute,
+  BufferAttribute,
+  BufferGeometry,
 } from "three"
 import { LineMaterial } from "three/addons/lines/LineMaterial.js"
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
 import { isDark } from "../../theme"
 import { LIGHT, ORANGE, SLATE } from "../tints"
+import type { Grade } from "./grade"
 import { shapeOf, type Shape } from "./shape"
 import { bendOf, DRIVEN, farAt, given, inOut, out, QUIET, span, STAYS, timelineOf, vec, Way, type Bend, type Item, type Look, type Part, type Phase, type Timeline, type Laid, type Told } from "./way"
 
@@ -55,6 +60,7 @@ export interface Before {
   wires: number[]
   own?: boolean
 }
+type Lit = MeshStandardMaterial | MeshLambertMaterial
 const NONE: Laid = { during: [], after: [] }
 /** How long one wire takes to go over into another, in seconds. */
 const OVER = 0.3
@@ -65,8 +71,8 @@ interface Piece {
   calm: Color
   soft: boolean
   drawn: {
-    mesh: Mesh<Shape["mesh"], MeshStandardMaterial>
-    line: LineSegments2 | null
+    mesh: Mesh<Shape["mesh"], Lit>
+    line: LineSegments2 | LineSegments<BufferGeometry, LineBasicMaterial> | null
     /** Its place, faintly, while it is on its way. */
     ghost: Mesh<Shape["mesh"], MeshBasicMaterial>
     /** What is hidden of it, faintly. */
@@ -106,10 +112,11 @@ export class Thing {
   private bends = new Map<number, Bend[]>()
   private screws = new Map<number, { way: Vector3; held: number; kind: "hex" | "slot" | "cross" }>()
   private marks = new Map<string, ShapeGeometry>()
-  private wires: { mesh: Mesh<TubeGeometry, MeshStandardMaterial>; color: Color; calm: Color; high: number }[] = []
+  private wires: { mesh: Mesh<TubeGeometry, Lit>; color: Color; calm: Color; high: number }[] = []
   private glue = new InstancedMesh(new SphereGeometry(1, 10, 8), new MeshStandardMaterial({ color: GLUE, roughness: 0.35 }), 1600)
   private lines = new Map<string, { slow: Timeline; brisk: Timeline }>()
   private gone = false
+  private grade: Pick<Grade, "thin" | "plain"> = { thin: false, plain: false }
   /** Its film would be too fast to follow with a visit to every screw. */
   short = false
 
@@ -250,6 +257,36 @@ export class Thing {
     return objects.every((i) => this.made(i))
   }
 
+  private lit(roughness: number, more: object): Lit {
+    return this.grade.plain ? new MeshLambertMaterial(more) : new MeshStandardMaterial({ metalness: 0, roughness, ...more })
+  }
+  private edged(shape: Shape) {
+    if (!this.grade.thin) return new LineSegments2(shape.edges, new LineMaterial({ linewidth: LINE, toneMapped: false }))
+    shape.thin ??= new BufferGeometry().setAttribute("position", new BufferAttribute(shape.lines.slice(), 3))
+    return new LineSegments(shape.thin, new LineBasicMaterial({ toneMapped: false }))
+  }
+
+  /** From now on it is drawn like this, with all that is made already. */
+  draw(grade: Grade) {
+    if (grade.thin === this.grade.thin && grade.plain === this.grade.plain) return
+    this.grade = grade
+    this.pieces.forEach(({ drawn }, i) => {
+      if (!drawn) return
+      drawn.mesh.material.dispose()
+      drawn.mesh.material = this.lit(0.85, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })
+      if (!drawn.line) return
+      drawn.line.removeFromParent()
+      drawn.line.material.dispose()
+      drawn.line = this.edged(drawn.rest?.shape ?? this.shapes.get(this.told.objects[i].shape)!)
+      if (drawn.rest) drawn.line.frustumCulled = false
+      drawn.mesh.add(drawn.line)
+    })
+    this.wires.forEach(({ mesh }) => {
+      mesh.material.dispose()
+      mesh.material = this.lit(0.7, { side: DoubleSide })
+    })
+  }
+
   private make(i: number) {
     const piece = this.pieces[i]
     if (piece.drawn || this.gone) return
@@ -259,9 +296,9 @@ export class Thing {
     if (!shape) this.shapes.set(n, (shape = shapeOf(this.told.shapes[n], this.numbers)))
     // What bends has a shape of its own.
     const own = bends ? shapeOf(this.told.shapes[n], this.numbers) : shape
-    const mesh = new Mesh(own.mesh, new MeshStandardMaterial({ metalness: 0, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))
+    const mesh = new Mesh(own.mesh, this.lit(0.85, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))
     mesh.castShadow = mesh.receiveShadow = true
-    const line = own.lines.length && !piece.soft ? new LineSegments2(own.edges, new LineMaterial({ linewidth: LINE, toneMapped: false })) : null
+    const line = own.lines.length && !piece.soft ? this.edged(own) : null
     const ghost = new Mesh(shape.mesh, new MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, color: ORANGE, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }))
     const through = new Mesh(own.mesh, new MeshBasicMaterial({ transparent: true, depthWrite: false, depthFunc: GreaterDepth, toneMapped: false, color: ORANGE }))
     // After all that stands and before the piece itself, so it never shows through itself.
@@ -282,7 +319,7 @@ export class Thing {
     const { color, r, points } = this.told.wires![n]
     const line = new CatmullRomCurve3(points.map(vec))
     const own = new Color(color)
-    const mesh = new Mesh(new TubeGeometry(line, Math.max(points.length - 1, 2), r, 8), new MeshStandardMaterial({ metalness: 0, roughness: 0.7, side: DoubleSide }))
+    const mesh = new Mesh<TubeGeometry, Lit>(new TubeGeometry(line, Math.max(points.length - 1, 2), r, 8), this.lit(0.7, { side: DoubleSide }))
     mesh.castShadow = mesh.receiveShadow = true
     mesh.visible = false
     this.root.add(mesh)
@@ -431,7 +468,7 @@ export class Thing {
     if (line) {
       line.renderOrder = mesh.renderOrder
       line.material.color.copy(edge)
-      line.material.linewidth = heavy ? 2 : LINE
+      if (!this.grade.thin) line.material.linewidth = heavy ? 2 : LINE
     }
     hidden.visible = through > 0.01
     hidden.material.opacity = through
@@ -461,7 +498,11 @@ export class Thing {
     const corners = rest.shape.mesh.attributes.position as BufferAttribute
     pushed(rest.mesh, corners.array as Float32Array)
     corners.needsUpdate = true
-    if (rest.lines.length) rest.shape.edges.setPositions(pushed(rest.lines, new Float32Array(rest.lines.length)))
+    if (!rest.lines.length) return
+    const moved = pushed(rest.lines, new Float32Array(rest.lines.length))
+    if (!rest.shape.thin) return void rest.shape.edges.setPositions(moved)
+    ;(rest.shape.thin.attributes.position.array as Float32Array).set(moved)
+    rest.shape.thin.attributes.position.needsUpdate = true
   }
 
   /** Which way the side of a piece looks that this point lies on, so that a drop lies flat on it. */
@@ -496,10 +537,12 @@ export class Thing {
       for (const one of [drawn.mesh, drawn.line, drawn.ghost, drawn.through, drawn.mark]) one?.material.dispose()
       drawn.rest?.shape.mesh.dispose()
       drawn.rest?.shape.edges.dispose()
+      drawn.rest?.shape.thin?.dispose()
     }
-    for (const { mesh, edges } of this.shapes.values()) {
+    for (const { mesh, edges, thin } of this.shapes.values()) {
       mesh.dispose()
       edges.dispose()
+      thin?.dispose()
     }
     for (const mark of this.marks.values()) mark.dispose()
     this.wires.forEach(({ mesh }) => {

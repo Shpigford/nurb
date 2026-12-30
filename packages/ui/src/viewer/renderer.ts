@@ -6,12 +6,14 @@ import { WebGLRenderer } from "three"
  * context for every part opened added about 250 MB each time until then.
  */
 let spare: WebGLRenderer | null = null
+/** The ones that draw without smoothing. A canvas keeps for good what it was made with. */
+const rough = new WeakSet<WebGLRenderer>()
 
 /** A renderer on a canvas nobody else draws to. Throws where there is no WebGL. */
-export function takeRenderer(): WebGLRenderer {
+export function takeRenderer(smooth = true): WebGLRenderer {
   const kept = spare
   spare = null
-  if (kept && !kept.getContext().isContextLost()) return kept
+  if (kept && rough.has(kept) !== smooth && !kept.getContext().isContextLost()) return kept
   if (kept) end(kept)
   const canvas = document.createElement("canvas")
   // Listened on before three's own handler is added, so this runs first. WebKit can deliver a
@@ -22,7 +24,8 @@ export function takeRenderer(): WebGLRenderer {
   })
   // stencil: the section cap is a stencil pass and the buffer is off by default since
   // r163. Without it the cap silently never draws.
-  const renderer = new WebGLRenderer({ canvas, antialias: true, stencil: true })
+  const renderer = new WebGLRenderer({ canvas, antialias: smooth, stencil: true })
+  if (!smooth) rough.add(renderer)
   return renderer
 }
 

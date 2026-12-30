@@ -10,6 +10,8 @@ export interface Shape {
   mesh: BufferGeometry
   edges: LineSegmentsGeometry
   lines: Float32Array
+  /** The same edges for a computer that draws them one pixel wide. */
+  thin?: BufferGeometry
 }
 
 /** A shape out of the engine's numbers, smooth where it is round and sharp at its edges. Every corner is there once, which makes this quick. */

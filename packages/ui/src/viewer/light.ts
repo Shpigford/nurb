@@ -1,4 +1,5 @@
 import {
+  AmbientLight,
   DirectionalLight,
   Mesh,
   NeutralToneMapping,
@@ -19,6 +20,8 @@ import { isDark } from "../theme"
 // looks up at the color it was given, so a filament reads as its swatch.
 const ROOM = 0.42
 const LAMP = 1.75
+/** As bright as the room makes a face that looks up. */
+const EVEN = 2.28
 const LAMP_FROM = new Vector3(0.4, -0.9, 2.9).normalize()
 
 /** The room a part is seen in: soft light from all around, one lamp overhead, and the shadow it leaves on the bed. */
@@ -30,6 +33,8 @@ export class Studio {
     new ShadowMaterial({ depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 40 })
   )
   private room: WebGLRenderTarget | null = null
+  /** Takes the place of the room for what is lit in a simple way. */
+  private even = new AmbientLight(0xffffff, 0)
 
   constructor(private scene: Scene) {
     this.lamp.castShadow = true
@@ -40,18 +45,27 @@ export class Studio {
     // The room is built standing on y, and up is z here.
     scene.environmentRotation.set(Math.PI / 2, 0, 0)
     scene.environmentIntensity = ROOM
-    scene.add(this.lamp, this.lamp.target, this.ground)
+    scene.add(this.lamp, this.lamp.target, this.ground, this.even)
     this.tint()
   }
 
+  /** For a computer that is slow at drawing. */
+  simple(renderer: WebGLRenderer, { plain, shadow }: { plain: boolean; shadow: boolean }): void {
+    this.even.intensity = plain ? EVEN : 0
+    this.lamp.castShadow = shadow
+    renderer.shadowMap.enabled = shadow
+    this.ground.receiveShadow = shadow
+  }
+
   /** Light the room, on a new renderer or on one whose context came back empty. */
-  furnish(renderer: WebGLRenderer): void {
+  furnish(renderer: WebGLRenderer, mirrored = true): void {
     // A curve that leaves a color alone until it is nearly white, where the others fade it.
     renderer.toneMapping = NeutralToneMapping
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = PCFShadowMap
     // The shadow is the same from every side, so turning the part never draws it again.
     renderer.shadowMap.autoUpdate = false
+    if (!mirrored) return
     const maker = new PMREMGenerator(renderer)
     const room = new RoomEnvironment()
     this.room?.dispose()
