@@ -42,6 +42,7 @@ def test_its_steps_start_with_the_wires_and_end_on_the_floor():
     blue = lambda meshes: any("3f6fb0" in name.lower() for name, _ in meshes)  # noqa: E731
     where, placed = [shot for shot, *_ in next(step for step in steps if step["text"].startswith("Put the left motor into"))["pictures"][:2]]
     assert not blue(where.lifted) and not blue(where.there) and blue(placed.there)
+    assert more["Put the wake pin on the motor deck."].startswith("It goes into the hole there.")
     assert "Turn" not in more["Put the right motor into the motor deck. Fasten it with tape."] and "Take the battery plate, the side for the batteries towards you." in said
     plan = instructions.assembly_plan(found["glb_bytes"], "Robot", lambda name: name.replace("_", " "), hardware=hardware, wired=wiring_steps.of(record))
     looks = {step["text"].split(".")[0]: step["pictures"][0][0].eye.way.round().tolist() for step in plan if step["text"].startswith(("Put the left motor", "Put the batteries"))}

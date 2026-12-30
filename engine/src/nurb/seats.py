@@ -196,7 +196,8 @@ def snap_frame(kind, cable=True):
     ledges = Part()
     for x, y in _spots(b.w, b.h, [_wider(box, 0.5) for box in taken]):
         ledges += b.block((x - half, x + half, y - half, y + half), -BEHIND - 1, 0)
-    pocket -= ledges
+    # The frame's skirt goes down round them, and its corners are as round as the board's.
+    pocket -= ledges & _flat(b.w + 2 * (GAP - LOOSE), b.h + 2 * (GAP - LOOSE), max(b.corner - LOOSE, 0.1), -BEHIND - 1, 0)
     way = Part()
     for port in b.ports if cable else ():
         way += _way_out(b, port, b.plug_long, -DEEP, under)
