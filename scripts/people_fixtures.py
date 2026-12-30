@@ -11,6 +11,7 @@ import io
 import json
 import os
 import pathlib
+import queued
 import shutil
 import sys
 import tempfile
@@ -374,4 +375,5 @@ PROJECTS = {"large": large, "bench": bench, "hook": hook, "fixed": fixed, "riser
 
 
 if __name__ == "__main__":
+    queued.again()
     main()

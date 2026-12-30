@@ -186,6 +186,7 @@ export interface Part {
   uses?: string[]
   /** The assembly this part is inside, which the library shows in its place. */
   assembly?: string | null
+  created_at?: string
   /** The part's public link on nurb.app, or null when it is not shared. */
   share?: PartShare | null
   /** What it was opened from. Today's links say nothing of who made it. */
@@ -388,7 +389,7 @@ export interface Project {
 }
 
 /** One part anywhere in the library, carrying the project it sits in. */
-export interface CardPart extends Pick<Part, "id" | "name" | "title" | "assembly" | "revision" | "archived" | "unit"> {
+export interface CardPart extends Pick<Part, "id" | "name" | "title" | "assembly" | "uses" | "created_at" | "revision" | "archived" | "unit"> {
   /** Only drafts need this field. Older engines send the full source. */
   source?: string | null
   build: (Pick<PartBuild, "id" | "status" | "started_at" | "finished_at" | "thumbnail_url" | "stats"> &

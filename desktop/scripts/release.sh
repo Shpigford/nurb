@@ -8,6 +8,13 @@ set -euo pipefail
 # and the wheel it provisions always carry the same number. Run this after the
 # version bump is merged; it tags the commit it built from.
 #
+# That one commit is pinned as it starts, so main can move on while this runs. When
+# main has moved before a rerun, NURB_RELEASE_COMMIT=<commit> says which one it was.
+#
+# On a computer with a queue (scripts/queue.sh), only compiling takes a place in it. Run this
+# script itself outside the queue: it waits for Apple, for GitHub and perhaps for a
+# person, and everybody else's builds would wait with it.
+#
 # Credentials come from desktop/.env (see .env.example): a Developer ID
 # certificate in the login keychain, an App Store Connect API key for
 # notarization, the updater signing key from `tauri signer generate`, and the
@@ -35,6 +42,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DESKTOP="$SCRIPT_DIR/.."
+QUEUE="$SCRIPT_DIR/../../scripts/queue.sh"
 cd "$DESKTOP"
 
 if [ -f .env ]; then
@@ -107,12 +115,22 @@ APPIMAGE=nurb-linux-x86_64.AppImage
 DEB=nurb-linux-amd64.deb
 FILES=(nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig "$WINDOWS" "$WINDOWS.sig" "$RUNTIME" "$APPIMAGE" "$APPIMAGE.sig" "$DEB")
 
-# The tag goes on HEAD and the build reads the working tree, so both must be main.
+# The build reads the working tree, so it must be the pinned commit, and that one must be on main.
 git fetch -q origin main
-if [ -n "$(git status --porcelain)" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+COMMIT="$(git rev-parse --verify "${NURB_RELEASE_COMMIT:-origin/main}^{commit}")"
+pinned() { [ -z "$(git status --porcelain)" ] && [ "$(git rev-parse HEAD)" = "$COMMIT" ]; }
+if ! pinned || ! git merge-base --is-ancestor "$COMMIT" origin/main; then
   echo "❌ Release from a clean checkout of origin/main; this one is dirty or on another commit."
+  echo "   To go on with a release that main has moved past, check its commit out and set NURB_RELEASE_COMMIT to it."
   exit 1
 fi
+# Somebody can pull or edit in this checkout while the release waits for its turn or for Apple.
+still_pinned() {
+  pinned && return 0
+  echo "❌ This checkout is no longer at $COMMIT, or has changes. Nothing was published."
+  echo "   Put it back and run: NURB_RELEASE_COMMIT=$COMMIT scripts/release.sh"
+  exit 1
+}
 
 if [ "$VERSION" != "$EXPECTED_VERSION" ]; then
   echo "❌ tauri.conf.json says $VERSION but pyproject.toml says $PYVERSION ($EXPECTED_VERSION in SemVer)."
@@ -235,13 +253,13 @@ upload_feed() {
 
 publish_tag() {
   if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-    if [ "$(git rev-list -n 1 "$TAG")" != "$(git rev-parse HEAD)" ]; then
+    if [ "$(git rev-list -n 1 "$TAG")" != "$COMMIT" ]; then
       echo "❌ $TAG points at a different commit; refusing to move a release tag."
       exit 1
     fi
   else
     echo "🏷  Tagging $TAG..."
-    git tag -a "$TAG" -m "nurb $VERSION"
+    git tag -a "$TAG" -m "nurb $VERSION" "$COMMIT"
   fi
   git push origin "refs/tags/$TAG"
 }
@@ -308,7 +326,7 @@ if [ "$RELEASE_STATE" = draft ]; then
   echo "↻ Resuming the draft $TAG release."
 fi
 
-COMMIT="$(git rev-parse HEAD)"
+echo "📌 Releasing $COMMIT, wherever main goes from here."
 # Found now, so a missing Windows or Linux build stops the release before the long Mac one.
 WINDOWS_RUN=$(gh run list --repo "$REPO" --workflow windows.yml --commit "$COMMIT" \
   --json databaseId,event -q '[.[] | select(.event != "pull_request")][0].databaseId // empty')
@@ -333,7 +351,7 @@ ARTIFACTS="$(mktemp -d)"
 # Git ignores the built page the engine serves in a browser, so the one in this checkout is
 # from whenever somebody last built it, and the wheel takes it as it is. The Windows and Linux
 # builds make their own.
-(cd .. && npm ci && npm run build --workspace packages/workbench)
+(cd .. && "$QUEUE" release sh -c 'npm ci && npm run build --workspace packages/workbench')
 
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
   arch="${target%%-*}"
@@ -366,7 +384,12 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
     # A cross-target build needs its Rust standard library even when the host is
     # Apple silicon. Xcode supplies the macOS SDK and linker for both slices.
     rustup target add "$target"
-    npm run tauri build -- --target "$target"
+    still_pinned
+    "$QUEUE" release npm run tauri build -- --no-bundle --target "$target"
+    # Signs, waits for Apple and packages, all in one command of Tauri's. That takes seconds of
+    # work and up to an hour of waiting, so it stays out of the queue.
+    npm run tauri bundle -- --target "$target"
+    still_pinned
     { echo "$VERSION $COMMIT"; shasum -a 256 "$TARGZ" "$TARGZ.sig"; } > "$STAMP"
   fi
 

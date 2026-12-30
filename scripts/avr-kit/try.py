@@ -3,6 +3,7 @@
     try.py <empty folder> <result.json> [our kit]     without a kit: with Arduino's own tools"""
 import concurrent.futures, hashlib, json, os, pathlib, platform, re, shutil, subprocess, sys, tarfile, time, urllib.request, zipfile
 
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[1])); import queued; queued.again()
 here, work, result = pathlib.Path(__file__).resolve().parent, pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
 kit = pathlib.Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None
 CLI, CORE = "1.6.1", "1.8.8"
@@ -41,7 +42,7 @@ def build(job):
     return f"{board} {sketch}", {"sha256": hashlib.sha256(found[0].read_bytes().replace(b"\r\n", b"\n")).hexdigest(), "bytes": int(re.search(r"uses (\d+) bytes", r.stdout)[1]), "seconds": round(time.time() - t, 1)}
 first = dict([build((b, "week")) for b in BOARDS]); print("first builds:", {k: v.get("seconds") for k, v in first.items()})
 jobs = [(b, s) for b in BOARDS for s in sorted(sketches) if s != "week"]
-with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("JOBS", os.cpu_count() or 2))) as pool: done = first | dict(pool.map(build, jobs))
+with concurrent.futures.ThreadPoolExecutor(queued.workers()) as pool: done = first | dict(pool.map(build, jobs))
 result.write_text(json.dumps({"by": f"{'our kit' if kit else 'Arduino'} on {system} {machine}", "built": done}, indent=1))
 print(len(done), "programs,", sum("failed" in v for v in done.values()), "refused by the compiler (libraries that fit only other boards)")
 for k, v in done.items():

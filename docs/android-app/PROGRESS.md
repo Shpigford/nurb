@@ -13,7 +13,7 @@ cd android
 ./gradlew connectedDebugAndroidTest -Pfresh  the on-device smoke test
 ```
 
-`bin/release` builds the signed bundle for Google Play (see Phase 3).
+Where several checkouts share a computer, put `../scripts/queue.sh build` before the first, and `../scripts/queue.sh test` before the other two. `bin/release` builds the signed bundle for Google Play (see Phase 3) and does that by itself.
 
 `-Pfresh` builds a second copy with its own app id (`app.nurb.android.fresh`) and empty storage, beside the paired one. Use it to see the welcome and pairing screens without forgetting a computer, and for the smoke test, which starts from the welcome screen.
 

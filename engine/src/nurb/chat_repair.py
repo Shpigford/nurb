@@ -124,7 +124,7 @@ def old_conversations(conn, mark=True):
     lost = []
     for project_id in _projects(conn, mark):
         parts = {row["name"]: row for row in db.parts_of(conn, project_id) if row["kind"] == "part"}
-        owner = shared.owners({name: row["source"] for name, row in parts.items() if not row["archived"]})
+        owner = shared.owners_of(parts.values())
         turns = _turns(conn, project_id)
         for at, (asked, answers) in enumerate(turns):
             moved = [payload for _, payload in answers if payload and payload.get(MARK) == mark]

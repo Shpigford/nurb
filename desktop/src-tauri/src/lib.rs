@@ -599,6 +599,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_fs::init())
         .manage(acp::Chats::new())
+        .manage(acp::Described::default())
         .manage(claude::Drivers::new())
         .manage(agents::Logins::new())
         .manage(provision::Provisioner::new())

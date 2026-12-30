@@ -1228,11 +1228,10 @@ def _projects(conn):
 def _grouping(conn, project_id, rows=None):
     """Which parts are inside an assembly, and what each assembly places directly."""
     all_parts = [r for r in (rows or db.parts_of(conn, project_id)) if r["kind"] == "part"]
-    # An archived assembly does not hide active parts it placed.
-    active = {r["name"]: r["source"] for r in all_parts if not r["archived"]}
     all_sources = {r["name"]: r["source"] for r in all_parts}
     placed = {name: [n for n in shared.placed(src) if n in all_sources and n != name] for name, src in all_sources.items()}
-    return shared.owners(active), placed
+    # An archived assembly does not hide active parts it placed.
+    return shared.owners_of(all_parts), placed
 
 
 def _rolled_up(names, owner):
@@ -1306,6 +1305,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         "title": part["title"],
         "kind": part["kind"],
         "archived": bool(part["archived"]),
+        "created_at": part["created_at"],
         # Where somebody is who is building it.
         **({"place": place} if places.begun(place := places.of(conn, part["id"])) else {}),
         "revision_id": part["current_revision_id"],
@@ -1422,6 +1422,9 @@ def _card_entry(conn, project_id, part, grouping):
         "archived": bool(part["archived"]),
         "revision": db.revision_ordinal(conn, part["current_revision_id"]),
         "assembly": grouping[0].get(part["name"]),
+        # So a project's card can lead with the whole thing.
+        "uses": grouping[1].get(part["name"], []),
+        "created_at": part["created_at"],
         # Preserve the draft marker while omitting the actual source.
         **({"source": None} if part["source"] is None else {}),
         **_said_in(conn, project_id, shown),

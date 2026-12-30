@@ -4013,7 +4013,7 @@ def read_project_chat(conn, args, base_url):
         raise Refused("This part has a single conversation. Choose a project to look across chats.")
 
     parts = {r["name"]: r for r in db.parts_of(conn, project_id) if r["kind"] == "part"}
-    owners = shared.owners({name: r["source"] for name, r in parts.items() if not r["archived"]})
+    owners = shared.owners_of(parts.values())
     part = args.get("part_name")
     if part is not None and part not in parts:
         raise Refused(f"no part called {part} in this project; call get_project")
