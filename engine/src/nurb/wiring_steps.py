@@ -530,7 +530,8 @@ class Table:
         if self.cable and len(plugs) == 1:
             (row,) = self.record["cords"]
             points = np.array(row["points"])
-            plugs[0].update({"with": self.cable, "pictures": None, "towards": points[-1] - points[0]})
+            # The way it goes on along the table, and from above: the table hides everything from below.
+            plugs[0].update({"with": self.cable, "pictures": None, "towards": np.append((points[-1] - points[0])[:2], 1.0)})
             if row["held"]:
                 plugs[0]["more"] = " ".join(filter(None, ["Lead the cable the way it lies in the picture.", plugs[0]["more"]]))
         if any("submersible" in device["name"].lower() for device in self.record["devices"].values()):

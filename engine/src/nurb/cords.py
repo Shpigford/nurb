@@ -174,7 +174,7 @@ def turned(row, location):
     at = np.array(_matrix(location))
     moved = lambda points: [[round(float(v), 3) for v in at[:3, :3] @ np.array(p) + at[:3, 3]] for p in points]  # noqa: E731
     points = moved(row["points"])
-    floor = min(p[2] for p in points) - row["r"] if row["lies"] is not None else row["floor"] + float(at[2, 3])
+    floor = points[-1][2] - row["r"] if row["lies"] is not None else row["floor"] + float(at[2, 3])
     return {**row, "points": points, "held": moved(row["held"]), "floor": round(floor, 3)}
 
 
@@ -188,6 +188,12 @@ def blocked(record, glb):
     placed, out = _pieces(glb)[0], []
     for row in record["cords"]:
         points = np.array(row["points"])
+        low = points[int(np.argmin(points[:, 2]))]
+        # A place below the table is meant: the cable goes through a hole in it.
+        if (deep := row["floor"] + row["r"] - low[2]) > 1 and all(at[2] > row["floor"] for at in row["held"]):
+            out.append({"rule": "cable_blocked", "label": "cable blocked", "severity": "fail", "where": low.round(2).tolist(), "face": None,
+                        "message": f"The cable goes {deep:.0f} mm into what the design stands on, at ({low[0]:.0f}, {low[1]:.0f}). A port that looks straight down needs {row['stiff'] + BEND + row['r']:.0f} mm below it "
+                                   "for the plug and the bend. Lift the board, lean it so that the plug looks down and to the back, or turn it so that the port looks to the back."})
         bits = manifold3d.Manifold.compose([manifold3d.Manifold.cube((0.2,) * 3, True).translate(tuple(p)) for p in points.tolist()])
         for place, piece in placed.items():
             if place == record["devices"][row["from"]].get("piece") or (solid := _closed(_meshes(piece))) is None:
