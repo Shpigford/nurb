@@ -126,7 +126,8 @@ nurb can draw a thing going together, piece by piece, and makes a video of it on
 - The file is `ftyp`, `moov` and `mdat`, in this order and nothing after. `ftyp` is `isom`, version 0x200, with `isom`, `iso2`, `avc1` and `mp41`.
 - `moov` has `mvhd` and one `trak`, for pictures. The times of making and changing are 0, the language is `und`, the handler has no name, `compressorname` is empty, and every clock runs at 30 a second. There is no `udta`, `meta`, `uuid`, `free`, `edts` or `ctts`.
 - All pictures lie in one chunk, one right after the other and in the order they are shown. The first is a whole one.
-- `avc1` has one `avcC` with one SPS and one PPS, each at most 64 bytes, and `colr` with `nclx` 1, 1, 1 and the usual range. The profile is Baseline, Main or High, with 4:2:0 and 8 bits. The SPS itself says 720 × 720, whole frames and no scaling lists.
+- `avc1` has one `avcC` with one SPS and one PPS, each at most 64 bytes, and `colr` with `nclx`, the colors and the usual range. The profile is Baseline, Main or High, with 4:2:0 and 8 bits. The SPS itself says 720 × 720, whole frames and no scaling lists.
+- **The colors** are 1, 13, 1 or 1, 13, 6: the primaries of sRGB, its curve, and the matrix that the encoder used, BT.709 or BT.601, which is what Windows uses. They stand in `colr` and in the SPS, and both say the same, because Safari goes by one and Chrome by the other. With the curve of a usual video, 1, a browser makes the ground a little lighter than the page around it. No encoder writes this by itself, so the app puts it in.
 - A picture is made of NAL units with their length in four bytes. All of them are slices of kind 1, or all of kind 5 in a whole picture. So no SEI (6), which is where an encoder writes its name and settings, no parameters in between (7, 8), no marks (9) and no filling (12). The app takes them off.
 
 **What the site looks at besides,** because a file can keep to all of this and still show something else:
