@@ -87,17 +87,20 @@ def told(steps, ids, say=lambda done, total: None):
         return None, b""
     if sum(len(mesh.faces) for _, mesh in final) > MOST:
         return {"steps": {i: {"still": "big"} for i, step in zip(ids, steps) if "puts" in step}}, b""
-    eyes, solids = _Eyes(final), _Solids()
+    eyes, solids, now = _Eyes(final), _Solids(), [0, 1]
+    way_in.STOP.set(lambda: say(*now))  # one step can take ten seconds, and by then nobody may want it
     moving = [(i, step["puts"]) for i, step in zip(ids, steps) if "puts" in step]
     found = []
     for n, (i, puts) in enumerate(moving):
-        say(n, len(moving) * 2)
+        now[:] = n, len(moving) * 2
+        say(*now)
         found.append(_parts(puts, pool, eyes, solids))
     over, out, last = _turned(found), {}, None
     # What bends is drawn in small triangles, or it would only fold.
     pool.fine = {id(mesh) for groups in found if not isinstance(groups, str) for group in groups for part in group for meshes, its in part.get("_gives", ()) if its for _, mesh in meshes}
     for n, ((i, puts), groups) in enumerate(zip(moving, found)):
-        say(len(moving) + n, len(moving) * 2)
+        now[:] = len(moving) + n, len(moving) * 2
+        say(*now)
         if isinstance(groups, str):
             out[i] = {"still": groups}
             continue
@@ -132,7 +135,7 @@ def find(key):
         with zipfile.ZipFile(file) as kept:
             found = json.loads(kept.read("moves.json")), kept.read("shapes")
         os.utime(file)  # the last one looked at is the last one dropped
-    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+    except Exception:  # not there, or damaged in one of the many ways a file can be: then it is made anew
         return None
     return found
 
@@ -177,9 +180,10 @@ def _parts(puts, pool, eyes, solids):
         stands["else"] = rest  # whatever else is in the picture is in the way too
     stands = {i: hard for i, meshes in stands.items() if (hard := [m for m in meshes if id(m[1]) not in limp])}
     bodies = {i: [m for m in meshes if id(m[1]) not in limp] or meshes for i, meshes in pieces.items()}
-    groups, loose, hard = [], [], {}
+    groups, loose, soft, hard = [], [], [], []
     if puts.first:
         groups.append([_part("set", puts.names.get(i, ""), meshes, straight=(np.array([0, 0, 1.0]), 0.3 * eyes.size), first=True) for i, meshes in pieces.items()])
+        stands.update({f"new {i}": bodies[i] for i in pieces if not _soft(puts, i)})
     else:
         # What goes on together goes together when it can, like the shelves of a rack, and one after the other when not.
         bends = [i for i in pieces if _soft(puts, i)]
@@ -216,17 +220,48 @@ def _parts(puts, pool, eyes, solids):
         name = item["name"]
         if yields(name):  # tape, a tie or a strap lies down where it goes, and bends round what is there
             part = _part("stick", name, meshes, straight=(way, 0.0))
-            (loose if groups and _hidden(meshes, stands, eyes) else hard.setdefault("soft", [])).append(part)
+            (loose if groups and _hidden(meshes, stands, eyes) else soft).append(part)
             continue
-        found = _drives(meshes, way, stands, solids, eyes, driven=kind in ("screw", "heat", "press"))
-        if isinstance(found, str):
+        hard.append((name, kind, way, meshes))
+    driven = _one_by_one(hard, stands, solids, eyes)
+    if isinstance(driven, str):
+        return driven
+    return [group for group in (loose, *groups, soft, *driven) if group] or "nothing"
+
+
+def _one_by_one(hard, stands, solids, eyes):
+    """The hardware of a step in groups. A washer goes on before its screw: what lies in the way of another one comes after it."""
+    by, left, order = {}, list(range(len(hard))), []
+    spans = [_span(meshes) for *_, meshes in hard]
+
+    def near(n, k):
+        """Could this one meet that one on its way?"""
+        (low, high), (its_low, its_high), far = spans[n], spans[k], np.abs(hard[n][2]) * 2 * eyes.size
+        return bool((low - far < its_high).all() and (high + far > its_low).all())
+
+    while left:
+        for n in reversed(left):  # the last one in is the first one out
+            name, kind, way, meshes = hard[n]
+            there = {**stands, **{f"item {k}": hard[k][3] for k in left if k != n and near(n, k)}}
+            # A pin or a ring has no head, so it can come from either side.
+            for way in (way, -way) if kind == "press" else (way,):  # noqa: B020, PLW2901
+                found = _drives(meshes, way, there, solids, eyes, driven=kind in ("screw", "heat", "press"))
+                if not isinstance(found, str):
+                    break
+            if not isinstance(found, str):
+                break
+        else:
             return found
-        way_in, room, deep = found
-        part = _part(kind, name, meshes, keys=way_in, room=room, deep=deep)
-        low, high = _span(meshes)
-        part["held"] = round(float(np.abs(way) @ (high - low)), 1)
-        hard.setdefault(tuple(way.round()), []).append(part)
-    return [group for group in (loose, *groups, *hard.values()) if group] or "nothing"
+        keys, room, deep = found
+        part = _part(kind, name, meshes, keys=keys, room=room, deep=deep)
+        part["held"] = round(float(np.abs(way) @ np.subtract(*spans[n][::-1])), 1)
+        order.insert(0, (n, part))
+        left.remove(n)
+    turn = {}
+    for at, (n, part) in enumerate(order):
+        turn[n] = max((turn[k] + 1 for k, _ in order[:at] if near(n, k) or near(k, n)), default=0)
+        by.setdefault((turn[n], *hard[n][2].round()), []).append(part)
+    return [by[key] for key in sorted(by, key=lambda key: key[0])]
 
 
 def _part(kind, name, meshes, keys=None, room=None, deep=0.0, straight=None, first=False):
@@ -267,6 +302,8 @@ def _goes_in(puts, some, bodies, stands, eyes, solids):
     piece = solids.of(whole)
     if piece is None:
         return "open"
+    if piece.num_tri() > way_in.MANY:
+        return "big"
     own = np.asarray(puts.ways[some[0]], dtype=float)
     ways = _sides(own, leaves, whole, stands)
     springs = [bend for leaf in leaves for bend in leaf.get("bends") or () if bend["kind"] != "ring"]
@@ -285,7 +322,7 @@ def _goes_in(puts, some, bodies, stands, eyes, solids):
         else:
             rigid.append(solid)
     room = way_in.Room(piece, solids.all(rigid), springs, others)
-    if room.tight > BITES:
+    if room.bites(BITES):
         return "drawn"
     if pitch := _pitch(puts, some, stands):
         found = way_in.helix(room, own, pitch)
@@ -348,8 +385,10 @@ def _drives(meshes, way, stands, solids, eyes, driven):
     piece, rigid = solids.of(meshes), [solids.of(its) for its in stands.values()]
     if piece is None or any(solid is None for solid in rigid):
         return "open"
+    if piece.num_tri() > way_in.MANY:
+        return "big"
     room = way_in.Room(piece, solids.all(rigid))
-    if room.tight > BITES and not driven:
+    if not driven and room.bites(BITES):
         return "drawn"
     long = float(np.abs(way) @ np.subtract(*_span(meshes)[::-1]))
     found = way_in.drive(room, way, long + max(long, 0.1 * eyes.size)) if driven else way_in.find(room, _sides(way, (), meshes, stands), looks=2000)

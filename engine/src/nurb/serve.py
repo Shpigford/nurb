@@ -3727,6 +3727,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         try:
             with one_moving:
+                say(0, 0)
                 key = hashlib.sha256(glb).hexdigest() + json.dumps(basis, sort_keys=True, default=str)
                 found = step_moves.find(key)
                 if found is None:
@@ -3783,7 +3784,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         row = step_moving.get(request.path_params["run_id"])
         if row is None or "found" not in row:
             return JSONResponse({"error": "those steps are out of date"}, status_code=404)
-        return Response(row["found"][1], media_type="application/octet-stream", headers={"Cache-Control": "private, max-age=86400"})
+        return Response(row["found"][1], media_type="application/octet-stream", headers={"Cache-Control": "no-store"})  # the same run can get another plan, with other shapes
 
     async def part_step_way(request):
         """The way of a step's wire on its picture of the same size, for the page to draw it once."""

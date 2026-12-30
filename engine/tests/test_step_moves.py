@@ -58,6 +58,28 @@ def thing():
     plate = Pos(0, 0, 15) * Box(110, 40, 30) - Pos(20, 0, 27) * Box(24, 24, 40) - Pos(-8, 0, 12) * Box(80, 24, 10) - Pos(-8, 0, 25) * Box(80, 10, 30)
     return [cut(plate, "Plate"), cut(Pos(-34, 0, 0) * (Pos(0, 0, 12) * Box(22, 23, 9.2) + Pos(0, 0, 26) * Box(9, 9, 24) + Pos(0, 0, 40) * Cylinder(11, 6)), "Key")]
 """,
+    # A slider drawn a hair into the floor of its slot, which is shut at both ends.
+    "film": MADE + """
+@assembly
+def thing():
+    slot = Pos(0, 0, 10) * Box(80, 40, 20) - Pos(0, 0, 9) * Box(80, 24, 8) - Pos(0, 0, 16) * Box(80, 12, 10) + [Pos(x, 0, 10) * Cylinder(1.5, 18) for x in (-38, 38)]
+    return [cut(slot, "Slot"), cut(Pos(0, 0, 8.98) * Box(30, 23, 8) + Pos(0, 0, 15) * Box(30, 11, 8), "Slider")]
+""",
+    # A pin in a base that nobody drilled, and a roof over it.
+    "roof": MADE + """
+@assembly
+def thing():
+    base = Pos(0, 0, 10) * Box(40, 40, 20) + Pos(-18, 0, 40) * Box(4, 40, 40) + Pos(0, 0, 60) * Box(40, 40, 4)
+    return [cut(base, "Base"), made(Pos(0, 0, 18) * Cylinder(1.5, 20), "bought", "3 x 20 mm dowel pin")]
+""",
+    # A washer that has to go on before its screw.
+    "washer": MADE + """
+@assembly
+def thing():
+    plate, block = Pos(0, 0, 22) * Box(40, 40, 4) - Pos(0, 0, 22) * Cylinder(1.7, 10), Pos(0, 0, 10) * Box(40, 40, 20) - Pos(0, 0, 14) * Cylinder(1.4, 14)
+    screw = made(Pos(0, 0, 25) * (Pos(0, 0, -8) * Cylinder(1.5, 16) + Pos(0, 0, 1) * Cylinder(3, 2)), "bought", "M3 x 16 mm screw")
+    return [cut(block, "Block"), cut(plate, "Plate"), screw, made(Pos(0, 0, 24.5) * (Cylinder(4, 1) - Cylinder(1.6, 2)), "bought", "M3 washer")]
+""",
     # Nobody gets that block in there.
     "shut": MADE + """
 @assembly
@@ -115,18 +137,28 @@ def deepest(told, numbers):
                 about = np.array(part["about"])
                 for a, b in zip(part["way"], part["way"][1:]) if there else ():
                     off, to = np.array(a["off"]), np.array(b["off"])
+                    drawn = solid(part["objects"], part, 0)
                     for u in np.linspace(0, 1, max(2, int(np.linalg.norm(to - off) / 0.1))):
                         give, turn = a.get("give", 0) + (b.get("give", 0) - a.get("give", 0)) * u, np.eye(3)
                         if "turn" in a or "turn" in b:
                             turn = way_in.between(pose(a), pose(b), u).turn
                         put = np.column_stack([turn, about + off + (to - off) * u - turn @ about])
-                        shared = solid(part["objects"], part, round(give, 2)).transform(put) ^ solid(there, part, round(give, 2))
-                        for one in shared.decompose():
-                            low, high = np.reshape(one.bounding_box(), (2, 3))
-                            if one.volume() > 1e-3:
-                                worst = max(worst, min(float((high - low).min()), 6 * one.volume() / one.surface_area()))
+                        # What the design draws into each other is cut out once, and nothing else is let off.
+                        shared = solid(part["objects"], part, round(give, 2)).transform(put) ^ (solid(there, part, round(give, 2)) - drawn)
+                        while fits(shared, worst + 0.02):
+                            worst += 0.02
             there += [o for part in parts for o in part["objects"]]
     return worst
+
+
+def fits(shared, size):
+    """Does a ball of this size fit into what two pieces share? A film between two faces has no room for one, however wide it is."""
+    left = shared
+    for angle, height in [(a, h) for h in np.linspace(-0.95, 0.95, 9) for a in np.arange(0, 6.28, 0.7) + h]:
+        if left.is_empty():
+            return False
+        left = left ^ shared.translate(tuple(np.array([np.cos(angle) * (1 - height**2) ** 0.5, np.sin(angle) * (1 - height**2) ** 0.5, height]) * size / 2))
+    return not left.is_empty() and left.volume() > 1e-9
 
 
 def pose(row):
@@ -153,6 +185,17 @@ def test_each_piece_gets_there_through_nothing(moves, name, kinds):
 
 def test_what_cannot_get_there_does_not_move(moves):
     assert moves("shut")[0][-1] == {"still": "blocked"}
+
+
+@pytest.mark.parametrize("name", ["film", "roof"])
+def test_a_film_or_a_pin_in_a_solid_block_is_no_way_through_a_wall(moves, name):
+    assert [step["still"] for step in moves(name)[0] if "still" in step] in (["blocked"], ["drawn"])
+
+
+def test_a_washer_goes_on_before_its_screw(moves):
+    steps, told, numbers = moves("washer")
+    kinds = [(part["group"], part["name"]) for part in steps[-1]["parts"] if part["name"].startswith("M3")]
+    assert [name for _, name in sorted(kinds)] == ["M3 washer", "M3 x 16 mm screw"] and deepest(told, numbers) < MOST
 
 
 def test_a_spring_gives_way_only_where_it_has_to(moves):
@@ -224,5 +267,9 @@ def test_what_was_worked_out_is_kept_and_a_damaged_file_is_not_believed(tmp_path
     step_moves.keep("one", found)
     assert step_moves.find("one") == found and step_moves.find("two") is None
     [file] = (tmp_path / "moves").iterdir()
+    whole = file.read_bytes()
+    for at in range(0, len(whole), 3):  # any byte can go wrong
+        file.write_bytes(whole[:at] + bytes([whole[at] ^ 0x55]) + whole[at + 1 :])
+        assert step_moves.find("one") in (None, found)
     file.write_bytes(file.read_bytes()[:40])
     assert step_moves.find("one") is None

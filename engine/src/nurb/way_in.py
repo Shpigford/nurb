@@ -8,15 +8,19 @@ passes through (`swept`). While it turns, it moves no farther between two looks 
 where it touches something it is looked at every tenth of a millimeter. The solids are the design's own.
 """
 
+import contextvars
 import dataclasses
 import heapq
 import itertools
 
 import numpy as np
 
-SLIDES = 0.1  # mm that a piece may be pressed into what it slides along, more than it is in its place already
+SLIDES = 0.1  # mm that a piece may be pressed into what it slides along
 FINE = 0.1  # mm between two looks while it touches something
 NONE = np.eye(3)
+MANY = 20_000  # triangles. A lumpy piece with more, like a sculpted plant, takes one look minutes, and Python stands still meanwhile
+BALL = [np.array(way) / np.linalg.norm(way) for way in sorted(itertools.product((-1, 0, 1), repeat=3), key=lambda way: np.abs(way).sum()) if any(way)]
+STOP = contextvars.ContextVar("nurb_way_in_stop", default=None)  # raises once nobody waits for the answer any more
 
 
 @dataclasses.dataclass
@@ -157,11 +161,17 @@ class Room:
         self.size = float(np.linalg.norm(high - low))
         self.its_low, self.its_high = np.reshape(stands.bounding_box(), (2, 3))
         self.looks, self.cost = 0.0, 1 + (piece.num_tri() + stands.num_tri() / 8) / 3000
-        self.home, self.most = [], SLIDES
-        # A press fit is drawn a little into what it is pressed into, and a screw into its thread. That much is allowed there, and nowhere else.
-        _, shared = _meet(self.piece, self.stands, self.home, HOME)
-        self.home = [(*np.reshape(one.bounding_box(), (2, 3)), _solidly(one)) for one in (shared.decompose() if shared is not None else ()) if one.volume() > 1e-4]
-        self.tight = max((thick for *_, thick in self.home), default=0.0)
+        self.most = SLIDES
+        # A press fit is drawn a little into what it is pressed into, and a screw into its thread. That much is cut out of what
+        # stands there, once, and there is no other allowance: the wall behind it is as hard as any.
+        self.shared = [one for one in (self.piece ^ stands).decompose() if one.volume() > 1e-4]
+        if self.shared:
+            self.rigid, self.springy = self.rigid - self.piece, [(solid - self.piece, its) for solid, its in self.springy]
+            self.stands = self.stands - self.piece
+
+    def bites(self, deep):
+        """Is it drawn this deep into what holds it?"""
+        return any(_holds(one, deep) for one in self.shared)
 
     def at(self, pose):
         return self.piece.transform(pose.matrix(self.middle))
@@ -170,7 +180,7 @@ class Room:
         """(how deep it is in something, what they share or None)."""
         self._spend(1)
         self.give = 0.0
-        deep, shared = _meet(self.at(pose), self.near(*self.box(pose)), self.home, pose)
+        deep, shared = self._meet(self.at(pose), self.near(*self.box(pose)))
         if deep > self.most and (self.springs or self.springy) and self.bent(pose, 1.0) <= self.most:
             low, high = 0, 16
             while high - low > 1:  # as little as it takes, in sixteenths, so each shape is bent once
@@ -190,7 +200,21 @@ class Room:
             there = [push(solid, its) for solid, its in self.springy]
             self.kept[key] = push(self.fine, self.springs) if self.springs else self.piece, manifold3d.Manifold.batch_boolean([self.rigid, *there], manifold3d.OpType.Add) if there else self.stands
         piece, stands = self.kept[key]
-        return _meet(piece.transform(pose.matrix(self.middle)), stands, self.home, pose)[0]
+        return self._meet(piece.transform(pose.matrix(self.middle)), stands)[0]
+
+    def _meet(self, piece, stands):
+        """(how deep they are in each other, or how deep the first bit is that is too deep; what they share or None)."""
+        shared, deep = piece ^ stands, 0.0
+        if shared.is_empty() or shared.volume() < 1e-4:
+            return 0.0, None
+        for one in sorted(shared.decompose(), key=lambda one: -one.volume()):
+            if one.volume() > 1e-4 and deep <= self.most:
+                deep = max(deep, self._thick(one))
+        return deep, shared
+
+    def _thick(self, one):
+        self._spend((1 + one.num_tri() / 500) / self.cost)  # looking for room in it is a look of its own
+        return _thick(one)
 
     def box(self, pose):
         at = self.corners @ pose.turn.T + self.middle + pose.off
@@ -254,7 +278,7 @@ class Room:
             shared = solid.translate(tuple(map(float, a.off))) ^ self.near(low + a.off, high + a.off)
             if shared.is_empty() or shared.volume() < 1e-4:
                 return 0.0
-            return max((_more(one, self.home, Pose(NONE, b.off)) for one in shared.decompose() if one.volume() > 1e-4), default=0.0)
+            return max((self._thick(one) for one in shared.decompose() if one.volume() > 1e-4), default=0.0)
 
         bends = self.springs or self.springy
         free, wall = 0.0, None
@@ -294,10 +318,12 @@ class Room:
 
     def _look(self, pose):
         self._spend(1)
-        return _meet(self.at(pose), self.near(*self.box(pose)), self.home, pose)[0]
+        return self._meet(self.at(pose), self.near(*self.box(pose)))[0]
 
     def _spend(self, looks):
         """The search ends after so much work and not after so many seconds, so every computer finds the same."""
+        if stop := STOP.get():
+            stop()
         self.looks += looks * self.cost
         if self.until is not None and self.looks > self.until:
             raise TimeoutError
@@ -306,6 +332,7 @@ class Room:
         """Does it go through this on its way?"""
         if other is None:
             return False
+        self._spend(1)
         poses = [pose for pose, _ in keys]
         for n in range(len(poses) - 2, 0, -1):  # the stops for a spring lie on one line
             a, b, c = poses[n - 1 : n + 2]
@@ -345,7 +372,7 @@ class Room:
                 return pose
             rows, want, middle = [], [], self.middle + pose.off
             for one in shared.decompose() if shared is not None else ():
-                thick = _more(one, self.home, pose)
+                thick = self._thick(one)
                 if thick <= SLIDES / 2:
                     continue
                 way, at = self._out(one)
@@ -385,46 +412,27 @@ def _all(points, springs, share):
     return points
 
 
-def _meet(piece, stands, home, pose):
-    """(how deep they are in each other, more than the design has them, what they share or None)."""
-    shared = piece ^ stands
-    if shared.is_empty() or shared.volume() < 1e-4:
-        return 0.0, None
-    return max((_more(one, home, pose) for one in shared.decompose() if one.volume() > 1e-4), default=0.0), shared
-
-
-def _more(one, home, pose):
-    """How thick this bit of overlap is, less what the design has at that spot and along the way it goes in there."""
-    thick = _thick(one)
-    if thick > SLIDES and home:
-        low, high = np.reshape(one.bounding_box(), (2, 3))
-        for its_low, its_high, its in home:
-            if (low > np.minimum(its_low, its_low + pose.off) - 0.3).all() and (high < np.maximum(its_high, its_high + pose.off) + 0.3).all():
-                return max(0.0, thick - its)
-    return thick
-
-
 def _thick(shared):
-    """How thick a bit of overlap is. A long rod right through a wall is as thick as the rod or the wall, never less."""
+    """How thick a bit of overlap is where it is thickest. Two faces that touch leave a film, which is wide and yet no depth,
+    and a post that stands in such a film is as deep as it is."""
     low, high = np.reshape(shared.bounding_box(), (2, 3))
     thin = float((high - low).min())
-    if thin <= SLIDES / 2:
+    if thin <= SLIDES:
         return thin
-    area = shared.surface_area()
-    round_ = 6 * shared.volume() / area if area else 0.0
-    if round_ >= thin:
-        return thin
-    # A film that lies slanted or round a rod: thinner than its box, and never thicker than this.
-    return max(round_, 0.0)
+    even = shared.volume() / shared.surface_area()
+    if 2 * even > SLIDES:  # it is that thick all over
+        return min(thin, 6 * even)
+    return min(thin, max(6 * even, 2 * SLIDES)) if _holds(shared, SLIDES) else min(2 * even, SLIDES)
 
 
-def _solidly(shared):
-    """`_thick` without the films on it, like the one under a screw's head, which only touches what its thread is in."""
-    thick = _thick(shared)
-    for side in np.eye(3) * 0.02:
-        if not (rest := shared ^ shared.translate(tuple(side))).is_empty():
-            thick = max([thick, *(_thick(one) for one in rest.decompose() if one.volume() > 1e-4)])
-    return thick
+def _holds(shared, size):
+    """Is there room for a ball of this size in it anywhere?"""
+    left = shared
+    for side in BALL:
+        left = left ^ shared.translate(tuple(side * size / 2))
+        if left.is_empty() or left.volume() < 1e-9:
+            return False
+    return True
 
 
 # ---- looking for one ----
@@ -468,7 +476,7 @@ def _leaves(room, pose, ways):
 
 def drive(room, way, far):
     """Straight along itself, as far as a hand and a driver need, or None. A screw may well be turned in from inside a box."""
-    end = Pose(NONE, way * min(far, _far(room, HOME, way)))
+    end = Pose(NONE, way * far)
     got, deep = room.goes(HOME, end)
     return Way([HOME, end], deep, "straight") if got >= 1 else None
 

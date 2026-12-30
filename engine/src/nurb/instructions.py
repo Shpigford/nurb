@@ -622,7 +622,7 @@ def _order(blocks, place, screws):
     left, steps = [i for i in ids if i not in place], []
     # How many of what is still there stop each piece on each way. A piece that comes off is taken out of the count, so nobody
     # asks every pair again for each step: five hundred pieces took more than ten minutes that way.
-    stops = stopped.sum(axis=2)
+    stops, budget = stopped.sum(axis=2), [3000]
     while left:
         here = [spot[i] for i in left]
         free = stops[:, here] == 0
@@ -647,7 +647,7 @@ def _order(blocks, place, screws):
         else:
             likely = sorted((i for same in kinds.values() for i in same), key=lambda i: -spans[i][0][2])
             # Nothing comes off straight. The one that gets out with a tilt or round a corner is next, and not only the highest.
-            off = [next((i for i in likely if _gets_out(blocks[i], [blocks[j] for j in place + left if j != i])), likely[0])]
+            off = [next((i for i in likely if _gets_out(blocks[i], [blocks[j] for j in place + left if j != i], budget)), likely[0])]
         last, ways_out = steps[-1] if steps else None, together(off, ways_of(off), place + left)
         if last and easiest < 2 and not last["tilt"] and blocks[last["ids"][0]]["label"] == blocks[off[0]]["label"]:
             # One of the same came off just before: a stack is one step, not one a piece.
@@ -670,15 +670,19 @@ def _order(blocks, place, screws):
     return steps
 
 
-def _gets_out(block, others):
-    """Is there any way to take this out of the others, also with a tilt?"""
+def _gets_out(block, others, budget):
+    """Is there any way to take this out of the others, also with a tilt? `budget` is what is left to look for all of a plan, because somebody waits for it."""
     import manifold3d
 
+    if budget[0] <= 0:
+        return False
     piece, solids = way_in.solid(block["meshes"]), [way_in.solid(other["meshes"]) for other in others if other["meshes"]]
-    if piece is None or any(solid is None for solid in solids):
+    if piece is None or piece.num_tri() > way_in.MANY or any(solid is None for solid in solids):
         return False
     room = way_in.Room(piece, manifold3d.Manifold.batch_boolean(solids, manifold3d.OpType.Add))
-    return way_in.find(room, [UP, *(sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), -UP], looks=2000) is not None
+    found = way_in.find(room, [UP, *(sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), -UP], looks=min(2000, budget[0]))
+    budget[0] -= room.looks
+    return found is not None
 
 
 def _held(steps, blocks, place, way_to):
