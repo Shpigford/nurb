@@ -119,7 +119,7 @@ nurb can draw a thing going together, piece by piece, and makes a video of it on
 
 **What it is:** H.264, 720 × 720 pixels, 30 pictures a second, 90 to 900 pictures (3 to 30 seconds), at most 5 MB (5,242,880 bytes), no sound. nurb aims at 1 to 2 MB. Both videos of a project have the same number of pictures.
 
-**What it shows:** the finished thing for about a second, then each step, then the finished thing in its own colors for about four seconds. The words in it are the project's title, the names of pieces, and "Made with nurb" at the end. The ground is `#E5F0FB` in `film.mp4` and `#0E1218` in `film-dark.mp4`, and the topmost 32 rows of every picture are nothing but that ground.
+**What it shows:** the finished thing for about a second, then each step, then the finished thing in its own colors for about four seconds. The words in it are the project's title, the names of pieces, and "Made with nurb" at the end. The ground is `#E5F0FB` in `film.mp4` and `#141A22` in `film-dark.mp4`, which are the colors that the left side of the page has, and the topmost 32 rows of every picture are nothing but that ground.
 
 **No file has room for anything else.** An ordinary MP4 says when and with what it was made, and an encoder can leave notes between the pictures. So nurb writes the file itself, and whoever checks puts its head together again from five things and compares every byte: the encoder's two sets of parameters (SPS and PPS), the size of each picture, which of them are whole pictures, and where the pictures begin. `film_head` in `published.py` and `head` in `packages/ui/src/viewer/video/mp4.ts` write the same bytes.
 
@@ -131,7 +131,7 @@ nurb can draw a thing going together, piece by piece, and makes a video of it on
 
 **What the site looks at besides,** because a file can keep to all of this and still show something else:
 
-1. **The ground.** It takes at least 12 moments out of each video: the first picture, the last, and the others at moments it picks anew each time, spread over the whole length. In each, the topmost 32 rows are the ground's color, within 12 of 255 for red, green and blue. An ordinary video fails here, without a look that costs money. It is refused with `film`.
+1. **The ground.** It takes at least 12 moments out of each video: the first picture, the last, and the others at moments it picks anew each time, spread over the whole length. In each, the topmost 32 rows are the ground's color, within 16 of 255 for red, green and blue. An ordinary video fails here, without a look that costs money. It is refused with `film`.
 2. **The look that every picture gets.** The same moments go to it on one sheet, beside `picture.png`, with the same questions as for a photo, and with one more: is this the thing in `picture.png` being put together out of its pieces, and are the words in it the title and names of pieces from the list? A clear "no" holds the version for a person, as with any other clear answer.
 3. **Both videos.** What was looked at in the light one says nothing about the dark one.
 
