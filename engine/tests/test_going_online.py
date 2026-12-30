@@ -24,8 +24,8 @@ def opened(monkeypatch):
     monkeypatch.setattr(going_online, "PIECES", {hashlib.sha256(PIECE.encode()).hexdigest()})
 
 
-def test_it_is_closed_until_the_app_can_ask_for_a_password():
-    assert going_online.OPEN is False
+def test_closed_it_refuses_wifi_altogether(monkeypatch):
+    monkeypatch.setattr(going_online, "OPEN", False)
     assert set(rules(f"import online\n{WEATHER}\n")) == {"no_wifi"}
     found = programs.check("one", {"one": "import online\n"})
     assert [row["rule"] for row in found] == ["no_wifi"] and "can't do Wi-Fi yet" in found[0]["plain"]
@@ -56,7 +56,7 @@ def test_an_address_that_a_function_changes_isnt_a_fixed_one(opened):
 @pytest.mark.parametrize("source", ["import wifi\n", "import socketpool, ssl\n", "import adafruit_requests\n", "import adafruit_portalbase\n", 'import os\nos.getenv("CIRCUITPY_WIFI_SSID")\n'])
 def test_only_nurbs_piece_uses_a_network(opened, source):
     assert rules(source) == ["own_network"]
-    changed = programs.check("one", {"one": "import online\n", "online": PIECE + "# faster\n"}, None, BOARD)
+    changed = programs.check("one", {"one": "import online\n", "online": PIECE + "FASTER = True\n"}, None, BOARD)
     assert "own_network" in [row["rule"] for row in changed], "the piece somebody changed is no longer nurb's"
 
 

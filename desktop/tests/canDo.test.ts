@@ -29,7 +29,7 @@ test("what the app does by itself is never added to a request", () => {
 });
 
 test("search reads plurals, accents and filler words the way people type", () => {
-  assert.deepEqual(names(search(list, "skadis")), ["IKEA SKÅDIS hooks"]);
+  assert.deepEqual(names(search(list, "skadis")), ["IKEA SKÅDIS hooks", "IKEA SKÅDIS T-clips"]);
   assert.ok(names(search(list, "hinges")).includes("Living hinges"));
   assert.ok(names(search(list, "a spring for my button")).includes("Serpentine springs"));
   assert.deepEqual(search(list, "bayonet mount"), []);

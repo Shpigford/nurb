@@ -8,13 +8,14 @@ import hashlib
 import importlib.util
 import locale
 import pathlib
+import re
 import sys
 import time
 from types import SimpleNamespace
 
 import numpy as np
 
-from . import making, progress, text
+from . import board_paint, making, progress, text, tints
 
 
 class BuildError(Exception):
@@ -84,6 +85,14 @@ def load(path):
         sys.dont_write_bytecode = written
         sys.path.remove(str(root))
         sys.modules.pop(modname, None)
+
+    import build123d
+
+    from . import stepfile
+
+    # `from build123d import *` below nurb's own brings back build123d's, which never looks in the project.
+    if vars(mod).get("import_step") is build123d.import_step:
+        mod.import_step = stepfile.import_step
 
     for value in vars(mod).values():
         if callable(value) and hasattr(value, "_nurb"):
@@ -363,6 +372,8 @@ def _merged(meshes):
     out = trimesh.util.concatenate(meshes)
     if any("kind" in row for row in rows):
         out.metadata["placed"] = rows
+    if all(row.get("painted") for row in rows):
+        out.metadata["sculpted"] = True
     return out
 
 
@@ -776,6 +787,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     names are the contract with every reader: `part`, `text`, and `color-<rrggbb>-<i>`
     for a body in its own color, `body-<i>-<tint>` for one body of a print-in-place part,
     with `body` in its extras for the page to swing it by,
+    `color-<rrggbb>-paint` for what is printed on a bought part (board_paint.py), with `painted` in its `placed` rows,
     `context` for scenery, `context@@<i>` for a stand-in that moves with the assembly or one whose colors the design gives,
     in `look` in its extras, {"color", "clear"}, and `hardware-brass`,
     `hardware-steel`, `hardware-rubber` and `hardware-bulb` for the inserts, screws, O-rings and bulbs placed, which are never printed. An assembly's piece adds
@@ -831,6 +843,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             named = [(f"body-{i}-{tint}", body, i) for i, (tint, body) in enumerate(apart)]
         elif getattr(shape, "_nurb_hinges", None):
             named = _by_body(shape, named)
+        for color, meshed, _ in board_paint.meshes(shape):
+            out.add_geometry(_flat(meshed), node_name=(name := _painted_node(color)), geom_name=name)
         for name, body, *of in named:
             mesh = to_mesh(body, tolerance, up)
             if of and of[0] is not None:
@@ -847,7 +861,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             if plain:
                 out.add_geometry(_merged(plain), node_name="context", geom_name="context")
             for node, body, look in (one for said in looked for one in said or ()):
-                mesh = to_mesh(body, tolerance, up)
+                mesh = _flat(body) if isinstance(body, trimesh.Trimesh) else to_mesh(body, tolerance, up)
                 mesh.metadata["look"] = look
                 out.add_geometry(mesh, node_name=node, geom_name=node)
         for name, meshes in metal.items():
@@ -857,6 +871,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
 
     from .color import is_clear, placed_bodies
     from .snaps import placed_snaps
+    from .tclips import way_out
 
     # A placed part keeps its colors and text, as nodes of its own piece.
     nodes, looks = {}, {}
@@ -883,6 +898,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             made = made_like(leaf, bodies)
             stood = [[round(v, 5) for v in (leaf.location * Pos(*axis)).position - leaf.location.position] for axis in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
             clear = is_clear(leaf)
+            whole.update(way_out(leaf))
             for color, body in bodies:
                 key = f"{node_name(color, i)}@{piece}@{i}"
                 if clear:
@@ -892,12 +908,15 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
                     snaps=snaps, clicks=clicks, threads=getattr(leaf, "_nurb_threads", []), made=made, axes=stood,
                     teeth=bool(getattr(leaf, "_nurb_teeth", None)), split=hasattr(leaf, "_nurb_split"), **whole, **marked.get(place, {}), **({"glued": glued[place]} if place in glued else {}),
                 ))
+            for color, meshed, shows in board_paint.meshes(leaf):
+                nodes.setdefault(f"{_painted_node(color)}@{piece}@{i}", []).append(_told(_flat(meshed), kind="part", name=name, piece=place, painted="screen" if shows else "face"))
     moving = scene.stand_ins()
     for k, s in enumerate(scene.obstacles):
         if looked := _looked(s, len(placed) + k):
             for node, body, look in looked:
                 looks[node] = look
-                nodes[node] = [_told(to_mesh(body, tolerance, up), kind="obstacle", name=getattr(s, "label", ""))]
+                flat = isinstance(body, trimesh.Trimesh)
+                nodes[node] = [_told(_flat(body) if flat else to_mesh(body, tolerance, up), kind="obstacle", name=getattr(s, "label", ""), **({"painted": "face"} if flat else {}))]
             continue
         # One that moves is a node of its own, numbered after the pieces, for its motion to find.
         node = f"context@@{len(placed) + k}" if k in moving else "context"
@@ -905,6 +924,25 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     for name, meshes in hardware_nodes(shape, tolerance, up).items():
         nodes.setdefault(name, []).extend(meshes)
     return _nodes_glb(nodes, looks), None
+
+
+def worn(shape):
+    """{place: "#rrggbb"} for the pieces of a design as its picture shows them, chosen or not, by their first number."""
+    if split := getattr(shape, "_nurb_pieces", None):
+        names = [f"piece-{i}-{getattr(p, '_nurb_tint', i % 2)}" for i, p in enumerate(split)]
+    elif scene := getattr(shape, "_nurb_scene", None):
+        from .color import placed_bodies
+
+        parts, names = {pathlib.Path(path).stem for path in scene.uses}, []
+        for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
+            piece = _part_name(solid, parts)
+            for _, _, leaf in _leaves(solid, str(i), piece):
+                bodies = placed_bodies(leaf) or [(making.color(making.of(leaf)) if making.of(leaf) else None, leaf)]
+                names += [f"{node_name(color, i)}@{piece}@{i}" for color, _ in bodies]
+    else:
+        return {}
+    said = tints.worn(names)
+    return {re.split("[@-]", name)[1 if split else -1]: f"#{said[name].split('-')[1] if name in said else tints.BODIES[0]}" for name in names}
 
 
 def _by_body(shape, named):
@@ -950,10 +988,21 @@ def _looked(item, at):
     if isinstance(item, Scan) or (said := coloring(settled(item))) is None:
         return None
     bodies = [(said.base_color, said.base)] if said.base is not None else []
+    painted = [(color, mesh) for color, mesh, _ in board_paint.meshes(item)]
     return [
         (f"context@{n or ''}@{at}", body, {**({"color": color} if color else {}), **({"clear": True} if said.clear else {})})
-        for n, (color, body) in enumerate([*bodies, *said.regions])
+        for n, (color, body) in enumerate([*bodies, *said.regions, *painted])
     ]
+
+
+def _painted_node(color):
+    return f"color-{color[1:].lower()}-{board_paint.NODE}"
+
+
+def _flat(mesh):
+    """What is printed on a board: its outlines are no edges of a shape, and drawn as such they would hide the letters."""
+    mesh.metadata["sculpted"] = True
+    return mesh
 
 
 def _scenery(item, tolerance, up):

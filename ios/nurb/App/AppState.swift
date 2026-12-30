@@ -551,7 +551,7 @@ final class AppState {
         switch place {
         case .part(let id): library?.part(id)?.project.id
         case .new(let chat): chat
-        case .project, nil: nil
+        default: nil
         }
     }
 

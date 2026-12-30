@@ -10,9 +10,14 @@ cut runs from edge to edge of what is on the saw. Sizes are in mm, u along the s
 length, which is the way its grain runs, and v across it.
 """
 
+import concurrent.futures
+import functools
 import math
+import queue
 import random
 import re
+import sys
+import threading
 from fractions import Fraction
 
 INCH = 25.4
@@ -141,10 +146,38 @@ def _rounding(cut, joined, unit):
     return step, max(opens, 0.0)
 
 
+def _solved(*args, **more):
+    """SciPy's `linprog`. Its solver starts threads for whoever calls it, and on Windows one of them can end the whole process when
+    the caller's own thread ends. The serve answers in threads that come and go, so there one thread that stays does it all."""
+    from scipy.optimize import linprog
+
+    if sys.platform != "win32":
+        return linprog(*args, **more)
+    _solver()
+    done = concurrent.futures.Future()
+    _to_solve.put((done, lambda: linprog(*args, **more)))
+    return done.result()
+
+
+_to_solve = queue.SimpleQueue()
+
+
+@functools.cache
+def _solver():
+    def work():
+        while True:
+            done, solve = _to_solve.get()
+            try:
+                done.set_result(solve())
+            except Exception as exc:
+                done.set_exception(exc)
+
+    threading.Thread(target=work, name="solver", daemon=True).start()
+
+
 def _opens(cut, joined, step):
     """The least that some joint has to open, or some clearance to shrink, with every size rounded."""
     import numpy as np
-    from scipy.optimize import linprog
 
     of = {piece: (p, np.array(at)) for p in cut for piece, at in zip(p["pieces"], p.get("at", ()))}
     ways = []
@@ -182,7 +215,7 @@ def _opens(cut, joined, step):
             else:  # room between them: it may grow, and shrink by no more than this
                 limits.append(down)
                 bounds.append(-taken)
-        answer = linprog(np.append(np.zeros(n), 1.0), A_ub=np.array(limits), b_ub=np.array(bounds), bounds=[(None, None)] * n + [(0, None)])
+        answer = _solved(np.append(np.zeros(n), 1.0), A_ub=np.array(limits), b_ub=np.array(bounds), bounds=[(None, None)] * n + [(0, None)])
         if not answer.success:
             return math.inf
         worst = max(worst, float(answer.x[n]))

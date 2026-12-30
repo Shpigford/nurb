@@ -7,7 +7,7 @@ A finished file is opened again, and every name and number has to be on it, or t
 import math
 import re
 
-from . import cnc, cutlist, cutter, instructions, laser, letterhead, ordered, own_board, raster, sheets, step_tools, wiring_steps, wiring_words
+from . import cnc, cutlist, cutter, instructions, laser, letterhead, message_offer, ordered, own_board, raster, sheets, step_tools, wiring_steps, wiring_words
 from .cutlist import MARGIN, RULE, SOFT
 from .part_face import wire_colors
 from .wiring_picture import whole
@@ -95,7 +95,11 @@ def _material(design):
             many = sum(s["material"] == stock["material"] and abs(s["thick"] - stock["thick"]) < sheets.AGREE for s in plan["sheets"])
             yield stock["material"], many, f"{stock['sheet_said']}, really {sheets.measured(stock['thick'], plan['unit'])} {plan['unit']} thick"
     for tool, key, words in ((cnc, "bit", "CNC router"), (laser, "beam", "laser"), (cutter, "blade", "cutting machine")):
-        if plan := design.plans[key]:
+        if tool is cnc and (plan := design.plans[key]) and plan["machine"]["origin"]:
+            for stock in plan["stocks"]:
+                sizes = [(_room(cnc.drawing(sheet), plan["unit"]), len(sheet["pieces"][0]["row"]["pieces"])) for sheet in plan["sheets"] if sheet["stock"] is stock]
+                yield stock["material"], sum(n for _, n in sizes), "For the Shaper Origin, with some wood to spare round each: " + ", ".join(f"{n} of {size}" for size, n in sizes)
+        elif plan := design.plans[key]:
             unit, each = plan["unit"], {}
             for sheet, told in zip(plan["sheets"], tool.shown(plan)["sheets"]):
                 each.setdefault((sheet["material"], told.get("thick")), []).append(_room(tool.drawing(sheet), unit))
@@ -142,7 +146,9 @@ def _tools(design, steps, named):
             add(f"{size} {unit} drill bit", "For the holes in the panels")
         if sinks:
             add("Countersink bit", f"At least {max(sinks, key=sinks.get)} {unit} wide, so the screw heads sit flush")
-    if design.plans["bit"]:
+    if (routed := design.plans["bit"]) and routed["machine"]["origin"]:
+        add("Shaper Origin", "With ShaperTape and double-sided tape")
+    elif routed:
         add("CNC router")
     if design.plans["beam"]:
         add("Laser cutter")
@@ -166,8 +172,11 @@ def _tools(design, steps, named):
         add(tool, "For the screws that hold the wires" if tool == step_tools.FLAT else "For the screws" if re.search("screwdriver|hex key", tool) else "")
     if design.boards:
         add("Computer with a USB port", "Once, to put the code on, with a USB cable for the board that carries data and doesn’t only charge")
+    if sentences := message_offer.sentences(record := design.stats.get("_circuit") or {}):
+        beeps = any(message_offer.SOUNDS.search(device["name"]) for device in record["devices"].values())
+        add("Phone with the nurb app, and Wi-Fi", f"It messages your phone: “{sentences[0]}”{' Without a phone, it only beeps.' if beeps else ''}")
     # Together what is picked up together, and otherwise in the order it is used.
-    rank = lambda one: next((n for n, words in enumerate((r"^(3D|CNC|Laser|Cutting|Computer|Saw)", r"^Tape", r"^Drill$", r"drill bit", r"^Countersink")) if re.search(words, one[0])), 9)  # noqa: E731
+    rank = lambda one: next((n for n, words in enumerate((r"^(3D|CNC|Shaper|Laser|Cutting|Computer|Phone|Saw)", r"^Tape", r"^Drill$", r"drill bit", r"^Countersink")) if re.search(words, one[0])), 9)  # noqa: E731
     return sorted(out.values(), key=rank)
 
 

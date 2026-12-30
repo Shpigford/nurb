@@ -37,8 +37,12 @@ EASY = 0.25
 WIDER = 1.1
 # The file and the design may differ by this.
 AGREE = 0.02
+# Two pockets this much apart are at different depths.
+DEEPER = 0.05
 # Less than this left between two cuts breaks, and less than that is worth a word.
 THIN, SLIM = 2.0, 5.0
+# Held in the hand, so it has no area, no sheet to fill and no program: `origin.py` writes its files.
+ORIGIN = re.compile(r"\bshaper\W*origin\b", re.I)
 MACHINE = re.compile(r"\bcnc\b|x-?\s?carve|shapeoko|\bnomad\b|onefinity|longmill|altmill|genmitsu|\b30(18|20)\b|\b40(30|40)\b|\b6040\b|bobscnc|maslow|shaper origin|stepcraft|millright|foxalien|workbee|openbuilds", re.I)
 
 
@@ -74,12 +78,18 @@ def _model(name):
     return {**model, "sure": model["sure"] and not several, "several": several}
 
 
+def routers(have):
+    return [t for t in have.get("tools", ()) if _model(t["name"]) or MACHINE.search(t["name"]) and not laser.LASER.search(t["name"])]
+
+
 def machine_of(have):
-    """The person's router: {name, area, said, guess, bit, bit_guess, room}, or None when none is on their list."""
-    rows = [t for t in have.get("tools", ()) if _model(t["name"]) or MACHINE.search(t["name"]) and not laser.LASER.search(t["name"])]
+    """The person's router: {name, area, said, guess, bit, bit_guess, room}, or None when none is on their list. With
+    several, the one they last picked in Make, and `choice` has the names of all."""
+    rows = routers(have)
     if not rows:
         return None
-    return _machine(max(rows, key=lambda t: (bool(t.get("takes")), bool(_model(t["name"])), bool(t.get("bit")))))
+    picked = max(rows, key=lambda t: (t["name"] == have.get("router"), bool(t.get("takes")), bool(_model(t["name"])), bool(t.get("bit"))))
+    return {**_machine(picked), "choice": [t["name"] for t in rows] if len(rows) > 1 else None}
 
 
 def _machine(row):
@@ -92,7 +102,7 @@ def _machine(row):
         area = (max(mm), min(mm)) if len(mm) == 2 else (mm[0], mm[0])
     size = lambda key, other: owned.sizes(row[key], key == "room")[1][0] if row.get(key) else other  # noqa: E731
     return {"name": row["name"], "area": area, "said": text, "guess": not (text or model and model["sure"]),
-            "bit": size("bit", said["bit"]), "bit_guess": not row.get("bit"), "room": size("room", said["room"]), "model": model["name"] if model and not model["several"] else None}
+            "bit": size("bit", said["bit"]), "bit_guess": not row.get("bit"), "room": size("room", said["room"]), "model": model["name"] if model and not model["several"] else None, "origin": bool(ORIGIN.search(row["name"] or ""))}
 
 
 def stocks_of(rows, have):
@@ -253,7 +263,9 @@ def _pocket(row, e):
     """What to clear out for one recess, as loops: all of it, over any hole inside it, and out past the piece where
     the recess runs to its edge, or the bit would leave that end round."""
     outline, holes, small = _loops(row)
-    over = [shape for hole in (*holes, *small) if (laser._grown(shape := _area([hole], "NonZero"), 0.02) ^ _area(e["loops"])).area() > 1e-6]
+    # A deeper recess inside this one is cleared again on its own, so this one runs over it as well.
+    deeper = [other["loops"][0] for other in row["engraved"] if other["deep"] > e["deep"] + DEEPER]
+    over = [shape for hole in (*holes, *small, *deeper) if (laser._grown(shape := _area([hole], "NonZero"), 0.02) ^ _area(e["loops"])).area() > 1e-6]
     loops = [e["loops"][0], *(loop for loop in e["loops"][1:] if not any(laser._same(_area([loop], "NonZero"), shape, 0.02) for shape in over))]
     if any((shape - _area(loops[:1])).area() > 0.01 for shape in over):  # a hole that is only partly in it
         whole = functools.reduce(lambda a, b: a + laser._grown(b, 0.002), over, _area(loops))
@@ -444,12 +456,16 @@ def _laid(stock, bit):
 
 def plan(rows, have, things):
     """The whole plan, or Refused with why there is no file and what to do."""
+    from . import origin
+
     unit, machine, stocks = stocks_of(rows, have)
     wrong = [f"{row['name']}: {row['problem']}." for row in rows if "problem" in row]
     wrong += [verdict["say"] for material in dict.fromkeys(row["material"] for row in rows) if (verdict := judge(material))["verdict"] != "ok"]
     if wrong:
         raise Refused("\n".join(wrong))
     out, bit = [], machine["bit"]
+    if machine["origin"]:
+        origin.reaches(rows, unit)
     for row in rows:
         finish(row, things, bit, 0.0)
     # Room is for what fits together. A sign on its own stays the size it is drawn.
@@ -459,11 +475,14 @@ def plan(rows, have, things):
             finish(row, things, bit, machine["room"])
     for stock in stocks:
         deeps = sorted({round(e["deep"], 1) for row in stock["rows"] for e in row["engraved"]})
-        if len(deeps) > 1:
+        if len(deeps) > 1 and not machine["origin"]:
             raise Refused(f"The pockets in {stock['material']} are {' and '.join(sheets.exact(d, unit) for d in deeps)} {unit} deep, and a file carries one depth. Make them all as deep.")
         for row in stock["rows"]:
             _cuttable(row, unit)
             _strong(row, unit)
+        if machine["origin"]:
+            out += origin.boards(stock, bit)
+            continue
         laid = _laid(stock, bit)
         if isinstance(laid, dict):
             raise Refused(f"{laid['name']} is {laser._across(laid, unit)}, and there is room for {laser._area_said([max(0.0, v - 2 * (bit + RIM)) for v in stock['room']], unit)} with a rim left for clamps. Make it smaller, or in two pieces that join.")
@@ -585,15 +604,27 @@ def _goes_round(shape, row):
         raise Refused(_SHARP.format(row["name"]) if parts and any(c["half"] < math.radians(44) for c in row["cleared"]) else f"{row['name']} has a narrow place the bit doesn’t fit through. Make it wider, or use a narrower bit.")
 
 
+def _whole_pocket(row, e):
+    """This recess with the deeper ones in it, as `_pocket` has the bit clear it."""
+    shape = _area(e["loops"])
+    for other in row["engraved"]:
+        if other["deep"] > e["deep"] + DEEPER and (laser._grown(inner := _area(other["loops"][:1]), 0.02) ^ shape).area() > 1e-6:
+            shape = shape + laser._grown(inner, 0.002)
+    return shape
+
+
 def proved(data, sheet):
     """Raises Refused unless this finished file, cut with a bit as wide as the sheet's, leaves the pieces of the
     design: each at its size, nothing needed cut away, no line the bit can't follow, and none through another piece.
     Leaves with each piece what stays in corners the bit can't reach, for `_goes_together`."""
     import numpy as np
 
+    from . import origin
+
     wrong = laser._wrong
+    held = sheet.get("origin")
     try:
-        found = read(data)
+        found = origin.read(data, sheet["bit"]) if held else read(data)
     except (laser.Wrong, ET.ParseError, ValueError, TypeError) as why:
         raise wrong(f"it came out wrong, {why}") from None
     room, bit = sheet["size"], sheet["bit"]
@@ -610,7 +641,9 @@ def proved(data, sheet):
     left = {kind: [laser._solid(runs) for runs in marks[kind]] for kind in GROUPS}
     if any(abs(one.area() - laser._solid(runs, "NonZero").area()) > 1e-3 for one, runs in zip(left["pocket"], marks["pocket"])):
         raise wrong("an island in a pocket would be cut away")
-    if (found["share"] is None) != (sheet["deep"] is None) or sheet["deep"] and abs(found["share"] - sheet["deep"] / sheet["thick"]) > 0.003:
+    if held:
+        origin.deep_enough(found, sheet)
+    elif (found["share"] is None) != (sheet["deep"] is None) or sheet["deep"] and abs(found["share"] - sheet["deep"] / sheet["thick"]) > 0.003:
         raise wrong("the pockets are at another depth")
     outers = list(left["outside"])
     for piece in sheet["pieces"]:
@@ -656,15 +689,16 @@ def proved(data, sheet):
                 gone = swept(one, bit)
                 stays.append((one - gone, 0.0))
         cut = whole - functools.reduce(lambda a, b: a + b, [laser._grown(lie([hole]), 0.01) for hole in (*holes, *small)], laser._solid([]))
-        floor = round(row["thick"] - row["engraved"][0]["deep"], 3) if row["engraved"] else 0.0
         for e in row["engraved"]:
-            drawn = _roomier(lie(e["loops"]), half) ^ cut
-            spot = next((n for n, one in enumerate(left["pocket"]) if (laser._grown(drawn, -AGREE) - one).area() < 1e-3 and not drawn.is_empty()), None)
+            floor = round(row["thick"] - e["deep"], 3)
+            drawn = _roomier(_whole_pocket(row, e).rotate(piece["turned"]).translate((piece["x"], piece["y"])), half) ^ cut
+            # The smallest that covers it, because a shallow one can run over a deeper one.
+            spot = min((n for n, one in enumerate(left["pocket"]) if (laser._grown(drawn, -AGREE) - one).area() < 1e-3 and not drawn.is_empty()), key=lambda n: left["pocket"][n].area(), default=None)
             if spot is None:
                 raise wrong(f"a pocket of {name} isn’t where the design has it")
             one = left["pocket"].pop(spot)
             # Past the piece's edge and over its holes there is nothing to spoil.
-            low = next((low for low in discs if low > 0), floor)
+            low = next((low for low in discs if low > 0 and abs(low - floor) < DEEPER), floor)
             same(one ^ laser._grown(cut, -0.01), drawn, low, True, "a pocket")
             _goes_round(one, row)
             gone = swept(one, bit)
@@ -702,11 +736,13 @@ def made(stats, findings, glb, have):
     with _lock:
         if key in _made:
             return _made[key]
+    from . import origin
+
     things = _things(glb)
     out = plan(rows, have, things)
     laser._of_the_model(out["rows"], glb, "pocket")
     for sheet in out["sheets"]:
-        sheet["file"] = write(sheet["size"], lines(sheet), sheet["deep"] and sheet["deep"] / sheet["thick"])
+        sheet["file"] = origin.write(sheet) if sheet.get("origin") else write(sheet["size"], lines(sheet), sheet["deep"] and sheet["deep"] / sheet["thick"])
         proved(sheet["file"], sheet)
         _goes_together(sheet, things)
     with _lock:
@@ -720,6 +756,10 @@ def made(stats, findings, glb, have):
 
 
 def filename(plan_, sheet, title):
+    if sheet.get("origin"):
+        from . import origin
+
+        return origin.filename(sheet, title)
     many = len(plan_["sheets"]) > 1
     return f"{title}, {sheet['material']}{f', sheet {sheet['number']}' if many else ''}.svg".replace("/", "-").replace('"', "")
 
@@ -746,7 +786,7 @@ def sizes_shown(unit, machine, stocks):
     return {
         "unit": unit,
         "machine": {"name": machine["name"], "area": machine["said"], "guess": machine["guess"], "bit": _bit_said(machine["bit"], unit), "bit_guess": machine["bit_guess"], "room": sheets.measured(machine["room"], unit),
-                    "program": sheets.program_of(known(), machine["name"]), "models": owned.models_of("CNC machine") if ask else None},
+                    "program": sheets.program_of(known(), machine["name"]), **({"origin": True} if machine["origin"] else {}), **({"choice": machine["choice"]} if machine.get("choice") else {}), "models": owned.models_of("CNC machine") if ask else None},
         "stocks": [{
             "material": s["material"], "thick": s["thick"], "said": sheets.measured(s["thick"], unit),
             "measured": s.get("measured_said") and sheets.measured(s["measured"], unit), "differs": bool(s.get("differs")), "sheet": s["sheet_said"], "sheet_guess": s["sheet_guess"],
@@ -788,27 +828,40 @@ def _rounds_off(row):
     return len(every) > len(row["cleared"])
 
 
+def drawn_piece(piece, tall):
+    """One piece where it lies, for the page to draw on something this tall."""
+    drawn = piece["row"]["lines"]
+    lie = lambda loop: laser.placed(loop, piece["turned"], piece["x"], piece["y"])  # noqa: E731
+    whole = lie(drawn["outside"][0][0])
+    holes = [lie(loop) for kind in ("inside", "drill") for loops in drawn[kind] for loop in loops]
+    pockets = [[lie(loop) for loop in loops] for loops in drawn["pocket"]]
+    box = laser._box(whole)
+    x, y, room = laser._clear(whole, [*holes, *(loops[0] for loops in pockets)])
+    return {
+        "letter": piece["letter"], "path": laser._svg([whole, *holes], tall), "pocket": laser._svg([run.tolist() for loops in pockets for run in (_area(loops) ^ _area([whole, *holes])).to_polygons()], tall),
+        "box": [round(box[0], 2), round(tall - box[3], 2), round(box[2] - box[0], 2), round(box[3] - box[1], 2)], "label": [round(x, 2), round(tall - y, 2), round(room, 2)],
+    }
+
+
+def pieces_shown(plan_):
+    unit = plan_["unit"]
+    return [{"letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(sheets.exact(v, unit) for v in row["size"]), "about": " × ".join(sheets.about(v, unit) for v in row["size"]), "material": row["material"]} for row in plan_["rows"]]
+
+
 def shown(plan_):
     """What Make shows, with every size in words."""
+    if plan_["machine"]["origin"]:
+        from . import origin
+
+        return origin.shown(plan_)
     unit = plan_["unit"]
     out = {**sizes_shown(unit, plan_["machine"], plan_["stocks"]), "joined": plan_["joined"], "pieces": [], "sheets": []}
-    for row in plan_["rows"]:
-        out["pieces"].append({"letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(sheets.exact(v, unit) for v in row["size"]), "about": " × ".join(sheets.about(v, unit) for v in row["size"]), "material": row["material"]})
+    out["pieces"] = pieces_shown(plan_)
     for sheet in plan_["sheets"]:
         tall = sheet["size"][1]
         pieces = []
         for piece in sheet["pieces"]:
-            drawn = piece["row"]["lines"]
-            lie = lambda loop, piece=piece: laser.placed(loop, piece["turned"], piece["x"], piece["y"])  # noqa: E731
-            whole = lie(drawn["outside"][0][0])
-            holes = [lie(loop) for kind in ("inside", "drill") for loops in drawn[kind] for loop in loops]
-            pockets = [[lie(loop) for loop in loops] for loops in drawn["pocket"]]
-            box = laser._box(whole)
-            x, y, room = laser._clear(whole, [*holes, *(loops[0] for loops in pockets)])
-            pieces.append({
-                "letter": piece["letter"], "path": laser._svg([whole, *holes], tall), "pocket": laser._svg([run.tolist() for loops in pockets for run in (_area(loops) ^ _area([whole, *holes])).to_polygons()], tall),
-                "box": [round(box[0], 2), round(tall - box[3], 2), round(box[2] - box[0], 2), round(box[3] - box[1], 2)], "label": [round(x, 2), round(tall - y, 2), round(room, 2)],
-            })
+            pieces.append(drawn_piece(piece, tall))
         kinds = {kind for kind, *_ in lines(sheet)}
         wide, high = drawing(sheet)
         out["sheets"].append({

@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inches, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inches, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
@@ -394,7 +394,7 @@ def _render_url(project_id, name, run_id):
 
 
 def _thumbnail_url(project_id, name, run_id):
-    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=4"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
+    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=5"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
 
 
 # Run id to the library card's picture. A run's geometry never changes, so neither
@@ -1352,8 +1352,9 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
                                          inside=bool((build or {}).get("stats", {}).get("inside")),
-                                         answers=board_offer.answers() if board_offer.waiting(conn, part) else None,
-                                         wired=next_steps.journey((build or {}).get("stats", {}).get("circuit"), print_compare.printed(conn, part["project_id"])),
+                                         answers=board_offer.answers() if board_offer.waiting(conn, part) else message_offer.answers(conn, part),
+                                         wired=next_steps.journey((build or {}).get("stats", {}).get("circuit"), print_compare.printed(conn, part["project_id"]),
+                                                                  message_offer.step((build or {}).get("stats", {}).get("circuit"), db.said_in(conn, part["project_id"]))),
                                          sizes=sum(units.is_size(p) and p.get("name") not in poses for p in params) + sum(map(units.is_size, loose)),
                                          words=[p["name"] for p in params if p.get("kind") == "str" and p.get("default")],
                                          bolder=any(f.get("rule") == "text" and " too " in f.get("message", "") for f in (build or {}).get("findings") or ())
@@ -2323,7 +2324,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 scratch.cleanup()
 
     async def _describe(file, project_id):
-        from . import scan
+        from . import attached
 
         kept, data = None, None
         # Keeping is a convenience on top of the description, so a file too large to
@@ -2333,7 +2334,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             data = await anyio.to_thread.run_sync(file.read_bytes)
             kept = await anyio.to_thread.run_sync(_keep_mesh, project_id, file.name, data)
         try:
-            text, picture = await anyio.to_thread.run_sync(scan.describe, file, kept and kept[0])
+            text, picture = await anyio.to_thread.run_sync(attached.describe, file, kept and kept[0])
         except ValueError as exc:
             if kept and kept[1]:
                 # Kept a moment ago and unreadable after all: not worth a project's room.
@@ -2789,6 +2790,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             links.extend(conn.execute("SELECT * FROM shares WHERE part_id = ?", (part_id,)).fetchall())
             try:
                 project_id, whole = db.delete_part(conn, part_id)
+                on_hand.warm(again=True)
                 publish_desk.forget(part_id)
             except ValueError:
                 raise _Refused(404, "no such part") from None
@@ -2812,6 +2814,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 ).fetchall()
             )
             db.delete_project(conn, project_id)
+            on_hand.warm(again=True)
             return {"deleted": project_id}
 
         response = await acted(work)
@@ -4190,6 +4193,33 @@ def _routes(conn, lock, server, token, pid, lent=None):
         filename, body = await query(work)
         return Response(body, media_type="image/svg+xml", headers={"Content-Disposition": _named(filename), "Cache-Control": "no-store"})
 
+    async def usb_sticks(request):
+        """The USB sticks that are plugged in, for the page that offers to save on one."""
+        return JSONResponse({"sticks": [vars(one) for one in await asyncio.to_thread(sticks.sticks)]})
+
+    async def part_cnc_stick(request):
+        """Every file for a Shaper Origin, onto a stick that is plugged in."""
+        sent = await body_of(request)
+        path = word(sent, "stick", "Send which stick.")
+
+        def work(conn):
+            part, _, run = cut_run(conn, request, sent)
+            try:
+                plan = project_files.cnc_of(run, units.of_part(conn, request.path_params["part_id"]), say=True)
+            except sheets.Refused as why:
+                raise _Refused(409, str(why).replace("\n", " ")) from None
+            if not plan or not plan["machine"]["origin"]:
+                raise _Refused(409, "These files aren’t for a Shaper Origin.")
+            title = project_files.titled(part)
+            return [(cnc.filename(plan, sheet, title), sheet["file"]) for sheet in plan["sheets"]]
+
+        files = await query(work)
+        try:
+            name = await asyncio.to_thread(sticks.save, path, files)
+        except sticks.NotSaved as why:
+            raise _Refused(409, str(why)) from None
+        return JSONResponse({"stick": name, "files": len(files)})
+
     async def part_cut_list(request):
         """The cut list as a PDF, for US Letter or A4."""
         sent = await body_of(request)
@@ -4275,7 +4305,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         kind = sent.get("kind")
         size = word(sent, "size", "size must be text, like 0.703 in", most=40)
-        if kind not in ("blade", "saw", "rip", "thickness", "sheet", "kerf", "area", "mat", "bit", "room", "reach", "model") or not size:
+        if kind not in ("blade", "saw", "rip", "thickness", "sheet", "kerf", "area", "mat", "bit", "room", "reach", "model", "router") or not size:
             raise _Refused(400, "Send blade, saw, rip, thickness, sheet, kerf, area, mat, bit, room or reach, and its size, or model and its name.")
 
         def work(conn):
@@ -4310,6 +4340,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     if not way or size not in owned.models_of(name):
                         raise _Refused(400, "Choose a model from the list.")
                     owned.pick_model((way.machine_of(have) or {}).get("name"), size, shown_in(sent))
+                    db.changed("tools", "tools", None)
+                    return {"saved": True}
+                if kind == "router":
+                    owned.cut_with(size)
                     db.changed("tools", "tools", None)
                     return {"saved": True}
                 if kind == "area":
@@ -5342,13 +5376,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise _Refused(404, "no project")
             if isinstance(tick := sent.get("tick"), dict) and isinstance(tick.get("name"), str):
                 on_hand.note(conn, project_id, "have", tick["name"][:200], "1" if tick.get("on") is True else None)
-            return on_hand.noted(conn, project_id, "pick"), on_hand.noted(conn, project_id, "have")
+            return on_hand.id_there(on_hand.design_of(conn, project_id, which)), on_hand.noted(conn, project_id, "pick"), on_hand.noted(conn, project_id, "have")
 
-        picks, ticks = await query(noted)
-        said = await anyio.to_thread.run_sync(lambda: on_hand.shopping(project_id, rows, picks, ticks, str(sent.get("list"))[:80]))
+        which = str(sent.get("list"))[:80]
+        there, picks, ticks = await query(noted)
+        said = await anyio.to_thread.run_sync(lambda: on_hand.shopping(project_id, rows, picks, ticks, which, there, sent.get("back") is True))
         if gone := said.pop("gone", None):
             await query(lambda conn: [on_hand.note(conn, project_id, "pick", name, on_hand.GONE) for name in gone])
-        return JSONResponse(said)
+        return JSONResponse(said if "again" in said else said | await query(lambda conn: on_hand.stands(conn, project_id, which)))
 
     async def hardware_add(request):
         """Save one piece of hardware, or replace the saved one with the same name."""
@@ -5678,6 +5713,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
             data = await query(lambda conn: _run_glb(conn, request.path_params["project_id"], name, run_id))
             if data is None:
                 return PlainTextResponse("no geometry", status_code=404)
+            if request.query_params.get("colored"):  # for a phone
+                from . import tints
+
+                data = await anyio.to_thread.run_sync(tints.colored, data)
             return Response(
                 data,
                 media_type="model/gltf-binary",
@@ -5875,10 +5914,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
     PRIVATE_NOW.update(others.questions(library))
 
     def list_told(about):
-        with library() as conn:
-            on_hand.told(conn, about["state"])
+        on_hand.told(about["state"])
+        if about.get("same"):
+            return  # the same person, so what was found and kept is still theirs
+
+        def forget():  # a build can hold the library for long, and the app waits for this answer
+            with library() as conn:
+                on_hand.forget(conn)
+
+        threading.Thread(target=forget, name="nurb-on-hand-forget", daemon=True).start()
 
     PRIVATE_NOW["on_hand"] = list_told
+    PRIVATE_NOW.update(on_hand.answers(library))
 
     def board_told(project_id):
         fan_out("board", project_id, project_id)
@@ -6203,6 +6250,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/laser/file", endpoint=answering(part_laser_file), methods=["POST"]),
         Route("/api/parts/{part_id}/cnc", endpoint=answering(part_cnc), methods=["POST"]),
         Route("/api/parts/{part_id}/cnc/file", endpoint=answering(part_cnc_file), methods=["POST"]),
+        Route("/api/parts/{part_id}/cnc/stick", endpoint=answering(part_cnc_stick), methods=["POST"]),
+        Route("/api/sticks", endpoint=answering(usb_sticks), methods=["GET"]),
         Route("/api/parts/{part_id}/cutter", endpoint=answering(part_cutter), methods=["POST"]),
         Route("/api/parts/{part_id}/cutter/file", endpoint=answering(part_cutter_file), methods=["POST"]),
         Route("/api/parts/{part_id}/order", endpoint=answering(part_order), methods=["POST"]),
@@ -6500,7 +6549,9 @@ def run(port=None):
     _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url, "app": app_pid})
     print(f"  serving {url}", flush=True)
     if line is not None:
-        private_line.Line(PRIVATE, now=PRIVATE_NOW).listen(line, lambda: _end_with(app_pid))
+        app_line = private_line.Line(PRIVATE, now=PRIVATE_NOW)
+        on_hand.ask = app_line.parts
+        app_line.listen(line, lambda: _end_with(app_pid))
     try:
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit

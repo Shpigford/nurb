@@ -445,7 +445,7 @@ def test_a_part_reads_a_step_object_exactly_where_it_placed_it(conn, tmp_path):
 
 def test_a_moved_step_object_fits_in_the_frame_it_was_moved_to(tmp_path):
     name, mesh, _ = objects.read(board_step(tmp_path / "board.step"))
-    board = Pos(10, 0, 5) * Rot(90, 0, 0) * Scan(name, mesh, exact=mesh.metadata["brep"])
+    board = Pos(10, 0, 5) * Rot(90, 0, 0) * Scan(name, mesh, exact=objects._step_from_bytes(mesh.metadata["step"]))
     spot = board.matrix @ np.array([-27.625, -24.5, 0.8, 1])
     found = board.fit(spot[:3])
     assert found.exact and found.kind == "round" and found.radius == pytest.approx(1.375)

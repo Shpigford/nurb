@@ -39,6 +39,12 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "crown",
         "made",
         "glued",
+        "rests",
+        "hold_board",
+        "snap_frame",
+        "slide_in",
+        "snap_opening",
+        "snap_cover",
         "interlock",
         "score",
         "letters",
@@ -133,6 +139,9 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "spiral_spring",
         "centering_spring",
         "skadis_pegs",
+        "skadis_clip_seats",
+        "skadis_clip",
+        "skadis_hung",
         "multiconnect_slots",
         "load_mesh",
         "Mesh",
@@ -144,7 +153,7 @@ def test_shadowed_names_are_found_by_identity_not_by_a_list():
     """A part file calls this believing it is build123d's, and it is not."""
     import build123d
 
-    assert set(api.shadowed_names()) == {"chamfer", "import_stl"}
+    assert set(api.shadowed_names()) == {"chamfer", "import_stl", "import_step"}
     for name in api.shadowed_names():
         assert getattr(nurb, name) is not getattr(build123d, name)
 

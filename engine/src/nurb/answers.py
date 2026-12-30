@@ -142,7 +142,7 @@ def checked(result, kits):
         except (ValueError, TypeError) as exc:
             raise Garbled(str(exc)) from None
         if result.get("glb_bytes"):
-            from . import inside
+            from . import batteries, cords, inside
 
             if rooms := inside.measured(stats["_circuit"], result["glb_bytes"]):
                 stats["_circuit"]["rooms"] = rooms
@@ -150,6 +150,9 @@ def checked(result, kits):
                 stats["_circuit"]["ports"] = ports
                 if isinstance(result.get("findings"), list):
                     result["findings"] = [f for f in result["findings"] if f.get("rule") != "plug_blocked"] + inside.blocked(stats["_circuit"])
+            if stats["_circuit"].get("cords") and isinstance(result.get("findings"), list):
+                result["findings"] = [f for f in result["findings"] if f.get("rule") != "cable_blocked"] + cords.blocked(stats["_circuit"], result["glb_bytes"])
+            result["glb_bytes"] = batteries.wired(stats["_circuit"], result["glb_bytes"])
             before = circuit.supplies(stats["_circuit"])
             if "own_board" in stats["_circuit"]:
                 for row in (stats.get("making") or {}).get("rows", ()):  # nobody finds this one in a shop

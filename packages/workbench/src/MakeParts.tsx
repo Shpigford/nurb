@@ -231,9 +231,9 @@ export function MakeAside({ failed, picture, header, footer, children }: { faile
 }
 
 /** The machine's name, and a line about it under it. */
-export const Named = ({ name, children }: { name: string; children?: ReactNode }) => (
+export const Named = ({ name, pick, children }: { name: string; /** Puts the name in a button, for somebody with more than one. */ pick?: (name: ReactNode) => ReactNode; children?: ReactNode }) => (
   <div className="min-w-0 flex-1">
-    <h2 className="truncate text-[14px] leading-5 font-semibold text-ink" title={name}>{name}</h2>
+    <h2 className="truncate text-[14px] leading-5 font-semibold text-ink" title={name}>{pick ? pick(<span className="truncate">{name}</span>) : name}</h2>
     {children ? <div className={soft}>{children}</div> : null}
   </div>
 )

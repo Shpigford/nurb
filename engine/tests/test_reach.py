@@ -197,7 +197,7 @@ def test_a_case_that_a_servo_turns_is_closed_on_the_table_and_then_goes_onto_the
     if not over:
         at[-2] = unplugged  # the first one is on the table, with the wires
     assert at == sorted(at) and hat > max(*at, unplugged), said
-    assert "Nothing holds the distance sensor in the lookout head: it can slide about or fall out." in [one["plain"] for one in reach.shut(found["glb_bytes"], [], record)[0]]
+    assert any(one["rule"] == "held" for one in found["findings"]), "nothing holds the screw board in it"
 
 
 def test_a_clip_that_is_a_small_case_goes_onto_the_box_closed():

@@ -188,7 +188,7 @@ def test_the_plant_builds_prints_and_is_read_by_everybody(conn):
     page = serve._part_build(conn, project_id, row, db.latest_run(conn, row["id"]))
     assert page["stats"]["circuit"] == said and "_circuit" not in page["stats"]
     assert said["programs"][0]["signals"] == {"soil": "board.P1", "pump": "board.P2"}
-    assert {"how": "bought", "name": "USB charger and a micro USB data cable", "count": 1} in page["stats"]["making"]["rows"]
+    assert {"how": "bought", "name": "USB charger", "count": 1} in page["stats"]["making"]["rows"]
 
 
 def test_a_build_that_fails_keeps_the_wiring_of_the_shape_on_screen(conn, tmp_path):
@@ -259,5 +259,5 @@ def test_agents_hear_of_it_and_the_words_for_it_stay_an_import_of_their_own():
     assert "- electronics:" in guide.index()
     text = guide.topic_text("electronics")
     assert "wire(a, b, color" in text  # its own, and not the wire of build123d
-    assert "component(name, pins" in text and "takes=None, peak=None" in text and len(text) < 10000
+    assert "component(name, pins" in text and "takes=None, peak=None" in text and len(text) < 10200
     assert all(name in electronics.__all__ for name in guide.topics()["electronics"][0])

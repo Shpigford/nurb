@@ -55,9 +55,8 @@ def thirsty_plant(pot_height=120.0, jar_height=80.0):
     picture = add_color(add_color(screen() + eyes + mouth, "#16181c"), "#ffffff", eyes + mouth)
     face_screen = device(SCREEN, STAND * picture, called="screen", front="-Y", top="-X")
     charger = device(CHARGER, called="charger")      # nothing to draw: it is bought and plugged in
-    # its plug, as big as a common one, in the Pico's port through the opening at the side, and its cable
-    usb = STAND * block(26.9, 41, MIDDLE - 5.4, MIDDLE + 5.4, FRONT - 13.3 - 3.2, FRONT - 13.3 + 3.2)
-    usb += pipe([(-41, FRONT - 13.3, MIDDLE), (-55, 5, MIDDLE - 2), (-66, 2, 40), (-78, 0, 10), (-100, -4, 1.8), (-150, -10, 1.8)], 1.7)
+    # its cable, in the Pico's port through the opening at the side, and down to the table
+    usb = power_cable(charger, brain, at=(-26.8, FRONT - 13.3, MIDDLE), out="-X", away="-X")
 
     # the plant
     pot = Pos(0, POT_Y, SAUCER) * (Cone(48, 60, pot_height - 34, align=SEAT) + Pos(0, 0, pot_height - 34) * Cylinder(65, 34, align=SEAT) - Pos(0, 0, 6) * Cylinder(44, pot_height, align=SEAT) - Pos(0, 0, pot_height - 45) * Cylinder(60, 60, align=SEAT))
@@ -75,13 +74,13 @@ def thirsty_plant(pot_height=120.0, jar_height=80.0):
     lid = Pos(jx, jy, jar_height + 3) * Rot(180, 0, 0) * use("jar_lid")
     top = jar_height + 3
     hat = Pos(jx, jy + 4, top + 13) * Rot(180, 0, 0) * use("hat")
-    pump = device(PUMP, add_color(Pos(jx, jy, 4) * (Pos(0, 0, 12) * Rot(90, 0, 0) * Cylinder(11.7, 40) + Pos(0, -14, 12) * Cylinder(3.5, 20, align=SEAT)), "#f1ecd9"), called="pump")
-    driver = device(DRIVER, add_color(Pos(jx, jy + 4, top) * (Box(25.4, 17.7, 1.6, align=SEAT) + Pos(-8, 0, 1.6) * Box(8, 9, 5.6, align=SEAT) + Pos(8, 0, 1.6) * Box(7, 11, 5.6, align=SEAT)), "#23272d"), called="driver", front="+Z")
+    pump = device(PUMP, Pos(jx, jy, 4) * Rot(0, 0, 90) * true_shape(known("pump")), called="pump")
+    driver = device(DRIVER, Pos(jx, jy + 4, top) * true_shape(known("driver")), called="driver", front="+Z", top="+Y")
     clip = Location(Plane((0, POT_Y - 60, rim + 5), x_dir=(1, 0, 0), z_dir=(0, 0, -1))) * use("pot_clip")
     sensor_at = Pos(-10.8, POT_Y - 60 + 10.4, rim + 5)
     sensor = device(SOIL, add_color(sensor_at * (Pos(0, 0, -57) * Box(14, 1.6, 62, align=SEAT) + Pos(0, 0, 0.2) * Box(14, 7, 14, align=SEAT)), "#23272d"), called="soil", front="-Y")
     tube_at = (13.0, POT_Y - 60 + 11, outlet)
-    tube = made(add_color(pipe([(jx, jy - 14, 34), (jx, jy - 17, jar_height + 25), (74, 74, rim + 36), (30, tube_at[1], rim + 34), (tube_at[0], tube_at[1], rim + 8), tube_at], 3.5), "#cfd8e0", clear=True), "bought", "Tube, 5 mm inside, cut from the meter that comes with the pump")
+    tube = made(add_color(pipe([(jx, jy - 14, 27.5), (jx, jy - 17, jar_height + 25), (74, 74, rim + 36), (30, tube_at[1], rim + 34), (tube_at[0], tube_at[1], rim + 8), tube_at], 3.5), "#cfd8e0", clear=True), "bought", "Tube, 5 mm inside, cut from the meter that comes with the pump")
 
     # both cables start on the free pins behind the little pot
     row = PINS_Y
@@ -117,5 +116,5 @@ def thirsty_plant(pot_height=120.0, jar_height=80.0):
     water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))
     return [
         face, back, little_pot, lid, hat, clip, board, brain, face_screen, pump, driver, sensor, soil_cable, driver_cable, tube,
-        obstacle(add_color(usb, "#15181c"), "The USB cable"), obstacle(pot, "Your pot"), obstacle(soil_, "Soil"), obstacle(saucer, "Your saucer"), obstacle(glass, "A drinking glass"), obstacle(drink, "Water"), obstacle(leaves, "Your plant"),
+        usb, obstacle(pot, "Your pot"), obstacle(soil_, "Soil"), obstacle(saucer, "Your saucer"), obstacle(glass, "A drinking glass"), obstacle(drink, "Water"), obstacle(leaves, "Your plant"),
     ]

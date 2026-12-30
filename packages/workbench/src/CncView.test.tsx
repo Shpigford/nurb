@@ -110,3 +110,11 @@ it("says a bit is a guess and lets it be typed when a refusal turns on it, thoug
   expect(card()).toHaveTextContent("Bit width, a guess")
   expect(within(card()).getByRole("button", { name: /^Bit width: 1\/4 in/ })).toHaveAttribute("aria-disabled", "false")
 })
+
+it("lets somebody with two routers pick one by its name", async () => {
+  answers["/cnc"] = { plan: { ...plan, machine: { ...machine, choice: ["X-Carve", "Shaper Origin"] } } }
+  render(<Cnc />)
+  fireEvent.click(await screen.findByRole("button", { name: /^Cut with X-Carve/ }))
+  fireEvent.click(await screen.findByText("Shaper Origin"))
+  await vi.waitFor(() => expect(sent.filter((one) => one.url.endsWith("/sheets/size")).at(-1)?.body).toMatchObject({ kind: "router", size: "Shaper Origin" }))
+})

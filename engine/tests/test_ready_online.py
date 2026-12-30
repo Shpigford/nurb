@@ -1,6 +1,5 @@
 """nurb's ready piece for the internet, against a pretend network that does everything wrong, in Python and in CircuitPython."""
 
-import hashlib
 import os
 import pathlib
 import re
@@ -10,7 +9,7 @@ import sys
 import pytest
 
 import nurb
-from nurb import going_online, programs
+from nurb import going_online, own_pieces, programs
 from nurb.board_listen import Listener
 
 PIECE = pathlib.Path(nurb.__file__).parent / "ready" / "online"
@@ -36,7 +35,7 @@ def test_every_case_is_run():
 
 
 def test_the_rules_know_this_piece_and_no_other(monkeypatch):
-    assert hashlib.sha256(SOURCE.encode()).hexdigest() in going_online.PIECES, "it changed: add its new hash to PIECES, and take none away"
+    assert own_pieces.mark(SOURCE) in going_online.PIECES, "it changed: add its new mark to PIECES, and take none away"
     monkeypatch.setattr(going_online, "OPEN", True)
     program = 'import online\nwhile True:\n    online.fine()\n    online.tell("too_warm")\n    online.step()\n'
     assert programs.check("one", {"one": program, "online": SOURCE}, None, "raspberry_pi_pico_w", [going_online.RELAY], True, WARM) == []
@@ -59,6 +58,7 @@ def test_the_list_beside_the_program():
 def test_nobody_hears_of_it_while_it_is_closed(monkeypatch):
     from nurb import guide, mcp_server
 
+    monkeypatch.setattr(going_online, "OPEN", False)
     assert "electronics-online" not in guide.topics()
     with pytest.raises(mcp_server.Refused, match="no ready program online") as wrong:
         mcp_server._ready(None, None, "online")

@@ -141,6 +141,7 @@ import AssembleView from "./AssembleView"
 import { drinking, screenOf, useBoard } from "./board"
 import type { WifiDoor } from "./wifi"
 import BoardCard, { isAlive } from "./BoardCard"
+import MessagesRow from "./MessagesRow"
 import MakeView from "./Making"
 import OrderView, { orderRows, useOrder } from "./Order"
 import PrintView from "./PrintView"
@@ -153,7 +154,7 @@ import type { MakeProps } from "./MakeParts"
 
 // The boards "Hang on a board" offers, and what the chat is asked once the face is picked.
 const BOARDS = {
-  skadis: { label: "IKEA SKÅDIS pegboard", ask: "Hang this on an IKEA SKÅDIS pegboard, with the hooks on this face." },
+  skadis: { label: "IKEA SKÅDIS pegboard", ask: "Hang this on an IKEA SKÅDIS pegboard by this face, with hooks or T-clips, whichever suits it better." },
   opengrid: { label: "openGrid wall", ask: "Hang this on an openGrid wall, with Multiconnect slots on this face." },
   multiboard: { label: "Multiboard wall", ask: "Hang this on a Multiboard wall, with Multiconnect slots on this face." },
 } as const
@@ -1026,6 +1027,10 @@ export default function PartView({
   const canAssemble = canPrint && assembles(part)
   const circuit = viewing || part?.archived ? null : circuitOf(part)
   const desk = useBoard(projectId, !!circuit, circuit, wifiDoor)
+  const showCode = () => {
+    openAssemble()
+    setToCode(true)
+  }
   // In place of the print card while the board of this design is plugged in.
   const alive = !!circuit && !!desk && isAlive(desk.board)
   const making = makingOf(part)
@@ -2631,10 +2636,7 @@ export default function PartView({
         <BoardCard ref={printCard} desk={desk!} circuit={circuit!} onWire={(wires) => {
           setFault(wires)
           setOpen("assemble")
-        }} onLook={() => {
-          openAssemble()
-          setToCode(true)
-        }} onAsk={ask} />
+        }} onLook={showCode} onAsk={ask} />
       ) : part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
         <PartRail
           printRef={printCard}
@@ -2676,6 +2678,7 @@ export default function PartView({
               )}
               {part?.fixed_copy && !viewing ? <p className="border-b border-line px-3.5 py-2 text-xs leading-4 text-muted">This is a fixed-size copy.</p> : null}
               <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine key={part?.id} fresh={currentBuild && !part?.archived} sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
+              <MessagesRow circuit={circuit} onCode={desk && desk.board.state !== "no_board" && canAssemble ? showCode : undefined} className="border-t border-line-soft px-3.5 py-2.5" />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}
               <div className="flex flex-col gap-3 border-t border-line-soft px-3 py-2.5 empty:hidden">
               {part && project && !viewing && !part.archived ? (
@@ -2860,13 +2863,13 @@ type CutTab = Cut & { label: string; tool: string }
 const FIRST_CUT: Cut = { n: 0 }
 
 /** Each sheet by its tab: "Sheet 2" of the only machine there is, "Laser, sheet 2" beside another, and a mat with what is on it. */
-const sheetTabs = (making: Making | null, sawn: ("sheet" | "board")[] = ["sheet"], routed = 1, burned = 1, mats: string[] = [""], saw = "table-saw"): CutTab[] => {
+const sheetTabs = (making: Making | null, sawn: ("sheet" | "board")[] = ["sheet"], routed = 1, burned = 1, mats: string[] = [""], saw = "table-saw", /** What a Shaper Origin cuts from, each a tab. */ held?: string[]): CutTab[] => {
   const ways = [sheetRows, cncRows, laserRows, cutterRows].filter((rows) => rows(making).length).length
   const many = (way: "cnc" | "laser", tool: string, name: string, count: number): CutTab[] =>
     Array.from({ length: count }, (_, n) => ({ way, n, tool, label: count < 2 ? name : ways > 1 ? `${name}, sheet ${n + 1}` : `Sheet ${n + 1}` }))
   return [
     ...(sheetRows(making).length ? sawn.map((thing, n) => ({ way: "sheet" as const, n, tool: saw, label: `${thing === "board" ? "Board" : "Sheet"} ${n + 1}` })) : []),
-    ...(cncRows(making).length ? many("cnc", "cnc-machine", "CNC", routed) : []),
+    ...(cncRows(making).length ? held ? held.map((from, n) => ({ way: "cnc" as const, n, tool: "router", label: held.length > 1 ? from : "Shaper Origin" })) : many("cnc", "cnc-machine", "CNC", routed) : []),
     ...(laserRows(making).length ? many("laser", "laser-cutter", "Laser", burned) : []),
     ...(cutterRows(making).length ? mats.map((on, n) => ({ way: "cutter" as const, n, tool: "cricut", label: mats.length > 1 ? `Mat ${n + 1}${on && `, ${on}`}` : "Mat" })) : []),
     ...(orderRows(making).length ? [{ way: "order" as const, n: 0, tool: "cutting-service", label: "Order" }] : []),
@@ -2889,7 +2892,9 @@ function SheetMake({ shown, onShow, onSheets, ...rest }: Omit<MakeProps, "tabs" 
   const order = useOrder(rest.part, rest.values, orderRows(rest.making).length > 0)
   const saw = sheets.found && ("plan" in sheets.found ? sheets.found.plan : sheets.found).saw
   const count = (found: { plan: { sheets: unknown[] } } | object | null) => (found && "plan" in found ? found.plan.sheets.length : 1)
-  const all = sheetTabs(rest.making, sheets.found && "plan" in sheets.found ? sheets.found.plan.sheets.map((sheet) => sheet.thing ?? "sheet") : undefined, count(cnc.found), count(laser.found), matNames(cutter.found), saw?.name ? saw.kind : undefined)
+  const routed = cnc.found && ("plan" in cnc.found ? cnc.found.plan : cnc.found)
+  const held = routed?.machine.origin ? ("sheets" in routed ? routed.sheets.map((sheet) => sheet.material) : [""]) : undefined
+  const all = sheetTabs(rest.making, sheets.found && "plan" in sheets.found ? sheets.found.plan.sheets.map((sheet) => sheet.thing ?? "sheet") : undefined, count(cnc.found), count(laser.found), matNames(cutter.found), saw?.name ? saw.kind : undefined, held)
   useEffect(() => onSheets(all), [all.map((tab) => tab.tool + tab.label).join()])
   // The one somebody chose, or the last of its kind when there are fewer now.
   const mine = all.filter((tab) => tab.way === (shown.way ?? all[0].way))

@@ -13,6 +13,8 @@ engine/src/nurb/answers.py       what the serve takes from that worker, which pa
 engine/src/nurb/checks.py        printability rules, convexity, Finding/Context, variants
 engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbers
 engine/src/nurb/polish.py        the bisecting polish pass, and chamfer with real errors
+engine/src/nurb/pegboards.py     hooks and slots for SKÅDIS, openGrid and Multiboard: the board's lattice laid over a face, and the record of what went where
+engine/src/nurb/tclips.py        T-clips for SKÅDIS on that same lattice: the seats, the clip, both on the board for an assembly, and their checks
 engine/src/nurb/springs.py       serpentine, leaf, spiral and centering springs, laid out from their travel and judged by strain
 engine/src/nurb/making.py        made(), which marks a piece as cut from sheet, bought or ordered, and what the page and the steps are told about it
 engine/src/nurb/inches.py        which unit a person reads a project in, by their own words, and nurb's sentences said in inches on their way out: `written_in` is the one place that decides, and everything else in the engine stays in mm
@@ -31,11 +33,13 @@ engine/src/nurb/laser.py         which materials get no laser file, the pieces n
 engine/src/nurb/lasers.json      what laser makers publish: banned materials, colors and cutting areas, with sources and the day somebody read them; nurb never fetches them
 engine/src/nurb/cnc.py           pieces for a CNC router: the corners cleared for a round bit, the pieces on the sheet, the SVG of finished outlines, and that file cut in code with the bit and put together again
 engine/src/nurb/cnc.json         what makers of CNC routers publish: cutting areas and what they advise against; sources in docs/makers/CNC.md; nurb never fetches them
+engine/src/nurb/origin.py        the same pieces for a Shaper Origin, the router held in the hand: one SVG for each different piece, with the kind and depth of every cut, and the steps at the wood; sources in docs/makers/ORIGIN.md
+engine/src/nurb/sticks.py        the USB sticks that are plugged in, and files saved on one; nothing on a stick is read to list it
 engine/src/nurb/cutter_read.py   a piece for the person's cutting machine (a Cricut) read off its solid, letters and all, its front worked out from what it is stuck to; and score(), the folds of a card box
 engine/src/nurb/cutter.py        what each material needs, the pieces on the mat, one SVG for each mat, that file read back and held against the design, and where a second color goes on the first
 engine/src/nurb/cutters.json     what makers of cutting machines publish: mats, thickness, blades, and the materials nurb knows; sources in docs/makers/CUTTERS.md; nurb never fetches them
 engine/src/nurb/owned.py         the tools and sheet materials a person has, asked for once and handed to an agent only by ask_tools, and the one list of common tools and known models that the library, Settings and the chat card pick from; a build never reads it
-engine/src/nurb/on_hand.py       what somebody owns, the one place that answers it: nurb's own list, or the one of another app that took its place, asked only through the app that started the engine. Its table `on_hand` never leaves this computer. The switch for all of it is in on_hand.json, which the desktop app reads too, and it is closed
+engine/src/nurb/on_hand.py       what somebody owns, the one place that answers it: nurb's own list, or the one of another app that took its place, asked only through the app that started the engine. Its table `on_hand` never leaves this computer. The switch for all of it is in on_hand.json, which the desktop app reads too, and it is open since 1.52.0
 engine/src/nurb/electronics.py   the words for electronics, an import of their own (`from nurb.electronics import *`): what a bought thing's pins are and can take, and what is wired to what
 engine/src/nurb/known_parts.py   the bought parts nurb knows by name, `known("motion")`: numbers in their makers' words, pictures, true shapes and the one cable most of them share; each has a page in topics/parts and a tried program in ready/ under the same name
 engine/src/nurb/circuit.py       that record read, checked and told, outside the build and without the kernel
@@ -48,6 +52,7 @@ engine/src/nurb/board_makers.py  who can make it: side by side and none marked b
 engine/src/nurb/board_orders.py  which of its boards somebody has a file of and which one they ordered, by revision, in the table `own_boards`
 engine/src/nurb/board_page.py    what the step "Order your board" of Assemble says and shows, for `OwnBoard.tsx`: the board, its numbers to compare on a company's page, the file of an older one, and why there is none
 engine/src/nurb/board_offer.py   the one time nurb offers such a board by itself: to somebody who makes several, with its price, its wait and its joints
+engine/src/nurb/message_offer.py  how somebody hears that a thing can message their phone: nurb's offer in the first answer with its two buttons, the step on a thing they have, and the sentences the design and its page show. All of it goes by going_online.OPEN
 engine/src/nurb/board_solder.py  the steps after the mail: the Pico into its sockets, the joints, the pins and the plugs, on pictures of that board in its company's color
 engine/src/nurb/footprints.py    where each pin of a module sits on a circuit board of the person's own, from above, with its source. Never take a place from a picture in known_parts: the Pico is drawn from below there
 engine/src/nurb/moving.py        things that drive: a motor between the two ends of a bridge, what may not be joined to it, and a supply that holds out when every motor is stuck. OPEN is the one switch for all of it, and only this file has it
@@ -55,7 +60,8 @@ engine/src/nurb/first_moves.py   nurb's own test for the wheels, which goes on a
 engine/src/nurb/robot_stand.py   the stand such a thing gets by itself, off the underside of its finished design: printed first, and none where it could tip
 engine/src/nurb/first_steps.py   the four steps of that first try in Assemble, and where on each picture its switch, its button and its wheels are; `FirstTry.tsx` goes through them, and nurb sees only the cable
 engine/src/nurb/programs.py      the programs a project keeps for its boards: their names, a check of their text against the wires, and the wiring.py nurb writes; it never runs one, and `db.parts_of` never returns one
-engine/src/nurb/going_online.py  what a board's program may do on the internet, by its text: only through the ready piece `online`, only to addresses the design names, and never a fetch where something moves. OPEN is the one switch for all of it, and it is closed
+engine/src/nurb/going_online.py  what a board's program may do on the internet, by its text: only through the ready piece `online`, only to addresses the design names, and never a fetch where something moves. OPEN is the one switch for all of it, on since 1.53.1
+engine/src/nurb/own_pieces.py   whether a program is one nurb wrote itself, by what it does and not by its comments, because publishing takes those out. Ask it, and never compare the texts
 engine/src/nurb/consent.py       the person's yes before somebody else's program goes on a board, by hash, for every file that runs; what loads a board uses only what `consent.bundle` hands out
 engine/src/nurb/part_face.py     what a bought part looks like from the front, drawn from a recipe of facts an agent writes (topics/part-faces.md), or a plain board with its names; never a maker's logo or artwork
 engine/src/nurb/needed.py        what an electronics project takes, on the stage with the first answer: what they have, only when something says so, what to get, and what is in every house, each with its picture
@@ -68,7 +74,7 @@ engine/src/nurb/wiring_steps.py  the wires as steps of Assemble: the table befor
 engine/src/nurb/wiring_case.py   the steps once the wires are in: the box shut round its boards, then each piece where it hangs, lies or stands at the pot and the glass, in the words somebody would use
 engine/src/nurb/phone_steps.py   the steps of Assemble as a phone keeps them for the bench: one sentence, a picture, what to pick up, under names that never mean other bytes
 engine/src/nurb/places.py        where somebody is in those steps, the same on this computer and on their phone: whoever moved last is right, also one who had no signal
-engine/src/nurb/reach.py         whether a screwdriver gets to every screw and something holds each board, beside the build: what changed last comes first, what is outdated is dropped, and `read_findings` waits for the answer. It asks the steps without their pictures (`Table(drawn=False)`), and `instructions.once` keeps what two pieces are to each other until one of them changes
+engine/src/nurb/reach.py         whether a screwdriver gets to every screw, beside the build: what changed last comes first, what is outdated is dropped, and `read_findings` waits for the answer. It asks the steps without their pictures (`Table(drawn=False)`), and `instructions.once` keeps what two pieces are to each other until one of them changes
 engine/src/nurb/seat.py          where a board goes in its box: the look into it with the empty spot marked, the same look with the board in its place, and what holds it, measured by how far it can still move
 engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws at any size
 engine/src/nurb/quotes.py        every number of a bought thing against the words its source quotes, and those words against the page
@@ -80,6 +86,8 @@ engine/src/nurb/board_uno.py     a program onto an Uno or Nano over its serial l
 engine/src/nurb/week_uno.cjs     the same week for an Arduino: the very bytes that go on its chip, on a pretend chip (`avr8js/`, copied unchanged) under the app's own Node, which gets no files, network or programs. It skips waiting the way the chip counts time; an engine without the app says that nobody tried the code
 engine/src/nurb/week_watch.py    the eye on that process's memory, in a process of its own, for a Mac whose system holds no limit itself; only this computer's own programs run there
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
+engine/src/nurb/held.py          what holds each bought thing and a phone in its stand: pushed in six directions and tipped round three axes against everything that is there, all of it in one finding; rests() says that something only lies there
+engine/src/nurb/seats.py         ready-made holders for the boards nurb knows, both sides from one call: snap_frame() from the front, slide_in() with a stopper, snap_cover() from behind, and hold_board(), posts and a rim inside. Whatever springs in them lies in the layers of its print
 engine/src/nurb/standing.py      whether the finished thing stays up where it stands, and with its arm or drawer all the way out: every piece at the least and the most it can weigh, and a finding only when it tips over with all of them
 engine/src/nurb/inplace.py       print_in_place(), for the bodies of a part and for a whole assembly: the one object it prints as, and the checks for that print
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet, and laid(), a part turned to the side its card names
@@ -90,9 +98,11 @@ engine/src/nurb/printers.toml    shipped printer profiles, named by a project's 
 engine/src/nurb/card.py          the card's AUTO block
 engine/src/nurb/extract.py       duplication across sibling parts, up to alpha-equivalence
 engine/src/nurb/mesh.py          import_stl(), the flat-faced meshes that can be a solid
+engine/src/nurb/stepfile.py      import_step(), a STEP file as its exact solids
 engine/src/nurb/meshpart.py      load_mesh() and Mesh, a part that stays triangles and is cut and joined with mesh booleans
 engine/src/nurb/attached_pdf.py  a PDF from the chat: its words, and pictures of the pages with drawings. A plain dimensioned drawing stays with the reader in callouts.py; a datasheet goes to the agent, with the sizes that reader found in it
 engine/src/nurb/scan.py          a mesh file measured, and described as words plus a picture for a chat attachment
+engine/src/nurb/attached.py      STEP models and SVG artwork a person brought in, read by a build worker of their own that ends after the file. The serve never opens one with the CAD kernel itself
 engine/src/nurb/threemf.py       the 3MF reader, standard library only, Bambu multi-file layout included
 engine/src/nurb/measurements.py  measured(), and the refusal to guess
 engine/src/nurb/failures.py      why a part did not build, in one sentence for the person; the traceback stays with the agent
@@ -109,6 +119,7 @@ engine/src/nurb/installed_fonts.py  the fonts installed on this computer: found 
 engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing kept with the project: SVG read, PNG traced
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
 engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder
+engine/src/nurb/tints.py        the colors that pieces wear when nobody chose any, for pictures, steps, plates and phones. The 3D views have the same rule in scene.ts and share/view.js, and tests/tints.json holds them together. A print file never names them
 engine/src/nurb/board_book.py    what nurb knows of each kind of board: by chip and by hand what its watchdog, its loader and its pins can do, and by board in board_data/boards.json, which scripts/gather_boards.py writes from the open projects' own sources, on GitHub (the workflow `board book`). Only the boards in TRIED are covered by tests
 engine/src/nurb/board_data/shapes.json  the size, holes, pins and larger parts of the most common boards, which scripts/shape_boards.py reads from their makers' board files or has from their drawings, each with its source; somebody looks at each one as nurb draws it
 engine/src/nurb/learned.py       a board, sensor, motor or display nurb had never heard of, once an agent looked it up (save_component): each number held against the words quoted for its pin and those against the page, kept on this computer, and handed back as the component() for a design. Never nurb's own list, and it can't soften a rule or say what gets loaded

@@ -116,7 +116,7 @@ def _meshes(blob):
     scene = trimesh.load(io.BytesIO(blob), file_type="glb", process=False)
     meshes = []
     for node in scene.graph.nodes_geometry:
-        if node.split("@")[0] == "context" or node.startswith("hardware-"):
+        if node.split("@")[0] == "context" or node.startswith("hardware-") or node.split("@")[0].endswith("-paint"):
             continue
         transform, name = scene.graph[node]
         mesh = scene.geometry[name].copy().apply_transform(transform)

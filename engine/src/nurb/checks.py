@@ -60,6 +60,7 @@ LABELS = {
     "motion": "jams or rubs",
     "pieces_overlap": "pieces collide",
     "plug_blocked": "plug blocked",
+    "cable_blocked": "cable blocked",
     "how_made": "how it is made",
     "glue": "glue misses",
     "panel_flat": "can't be cut",
@@ -80,6 +81,8 @@ LABELS = {
     "hole_edge": "hole near edge",
     "tipping": "may tip over",
     "standing": "tips over",
+    "held": "not held",
+    "dead_space": "empty space",
     "screw_fit": "screw length",
     "insert_wall": "insert wall",
     "hole_moved": "screw is off",
@@ -95,6 +98,7 @@ LABELS = {
     "spring_strain": "spring strain",
     "spring_layers": "spring layers",
     "skadis_print": "pegboard hooks",
+    "skadis_seat": "pegboard clips",
     "bearing_wall": "bearing wall",
     "nfc_metal": "tag near metal",
     "bulb_clearance": "bulb too close",
@@ -190,6 +194,7 @@ ACROSS = (
     "words_turned",  # Words that stand on their head or are mirrored in the finished thing: `reading`.
     "pieces_overlap",  # Two pieces of an assembly that stand in one place.
     "plug_blocked",  # A USB plug that can't get to its board once the case is closed: `inside.ports`.
+    "cable_blocked",  # The cable of a gadget that runs through a wall of its case: `cords.blocked`.
     "how_made",  # A piece of a mixed assembly nobody will print, cut or buy.
     "glue",  # A piece somebody is told to glue on that touches nothing it is glued to.
     *WOOD,
@@ -209,11 +214,14 @@ ACROSS = (
     "spring_strain",
     "spring_layers",
     "skadis_print",
+    "skadis_seat",
     "bearing_wall",
     "nfc_metal",
     "bulb_clearance",
     "vase",
     "standing",  # Whether the finished thing stays up where it stands: `standing`.
+    "held",  # Whether a board, a battery or a phone stays in its place: `held`.
+    "dead_space",  # A case much larger than what is in it: `held.roomy`.
     "near_color",  # A color against the ones the project's other parts use.
 )
 
@@ -344,7 +352,7 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         for name in whole:
             if not only or name in only:
                 found.extend(RULES[name](shape, ctx))
-        per_body = [r for r in (only or RULES) if r not in whole and r not in ("in_place", "motion")]
+        per_body = [r for r in (only or RULES) if r not in whole and r not in ("in_place", "motion") and not (r == "bed_bevel" and _tclip(shape))]
         if per_body:
             for i, f in checked_bodies(shape, lambda body: run(body, ctx, per_body, stop)):
                 found.append(replace(f, message=f"body {i}: {f.message}", plain=f"piece {i}: {f.said}"))
@@ -413,6 +421,8 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
             spec = sum(1 for f in cosmetic.faces() if f.area < ctx.sliver_area and inside(f.center(), zones))
             accepted = {**ctx.accepted, "sliver": ctx.accepted.get("sliver", 0) + spec}
             found = [f for f in found if f.rule != "sliver"] + sliver(cosmetic, replace(ctx, accepted=accepted))
+    if _tclip(shape):
+        found = [f for f in found if f.rule != "bed_bevel"]
     if any(f.rule == "bed_bevel" for f in found) and getattr(shape, "_nurb_hardware", None) is not None:
         from .builder import placed_hardware
         from .holes import at_insert_mouth
@@ -679,8 +689,13 @@ def _snaps(shape, ctx, only):
     return [f for f in findings(shape, ctx) if not only or f.rule in only]
 
 
+def _tclip(shape):
+    """Is a T-clip in this? Its bar and neck are cut at 45 degrees on the bed too, to pass the board's slot and turn in it."""
+    return any(spec["kind"] == "clip" for spec in getattr(shape, "_nurb_pegboards", None) or ())
+
+
 def pegboard_findings(shape, only=None):
-    """How the pegboard hooks print, on a solid or a mesh."""
+    """How the pegboard hooks print and whether the clips hold, on a solid or a mesh."""
     from .pegboards import findings, placed
 
     if not placed(shape):

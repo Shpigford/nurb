@@ -38,7 +38,7 @@ def _unit(v):
 
 class Piece:
     def __init__(self, place, name, how):
-        self.place, self.name, self.how, self.parts = place, name, how, []
+        self.place, self.name, self.how, self.parts, self.shows = place, name, how, [], []
 
     @functools.cached_property
     def triangles(self):
@@ -53,15 +53,21 @@ def _pieces(glb):
     """({place: Piece} of what the design places, [Piece] of what is only shown)."""
     from .instructions import _rows
 
-    placed, beside = {}, []
+    placed, beside, shown = {}, [], {}
     for node, row, mesh in _rows(glb):
         triangles = np.asarray(mesh.triangles, dtype=float)
-        if row.get("kind") == "part":
+        if row.get("painted"):
+            if row["painted"] == "screen":
+                shown.setdefault(row["piece"], []).append((node, triangles))
+        elif row.get("kind") == "part":
             placed.setdefault(row["piece"], Piece(row["piece"], row.get("called") or row.get("name") or "", row.get("how"))).parts.append((node, triangles))
         elif row.get("kind") == "obstacle":
             one = Piece(None, row.get("name") or "", None)
             one.parts.append((node, triangles))
             beside.append(one)
+    for place, on in shown.items():
+        if place in placed:
+            placed[place].shows = on
     return placed, beside
 
 
@@ -318,8 +324,10 @@ def ports(record, glb):
             mine = {record["devices"][d].get("piece") for join in record["joins"] if join["kind"] == "plug" and any([called, pin] == list(end) for pair in join["pairs"] for end in pair) for pair in join["pairs"] for d, _ in pair}
             near = [p for place, p in placed.items() if place not in mine and not (p.how == "bought" and CABLE.search(p.name))]
             case = _case(placed, [f])
-            # The case has to let it out however far away its wall is. Anything else only counts right at the socket.
-            seen = [(p, np.inf if p.place in case else STRAIGHT) for p in near]
+            # The case has to let it out however far away its wall is. Anything else only counts right at the socket, and so does
+            # the case where the design draws the cable, which may turn inside: `cords.blocked` looks at the rest of its way.
+            turns = any(row["from"] == called for row in record.get("cords", ()))
+            seen = [(p, np.inf if p.place in case and not turns else STRAIGHT) for p in near]
             if "face" in f.device and f.face and pin in f.face.pins and f.face.ends[pin] == "port":
                 row.update(_at_socket(f, pin, seen))
                 if row.get("open") and called == record.get("own_board", {}).get("module"):
@@ -599,7 +607,7 @@ def _on_screen(c, f):
     from .raster import _paint_of
 
     screens = [(*p["at"], *p["size"]) for p in f.face.recipe["pieces"] if p["piece"] == "screen"]
-    if not screens or len(f.piece.parts) < 2:
+    if not screens or len(f.piece.parts) + len(f.piece.shows) < 2:
         return
     colors = {}
     for node, t in f.piece.parts:
@@ -618,6 +626,10 @@ def _on_screen(c, f):
                 for one in f.flat(t[cross @ f.out > 1e-9]):
                     c.fill(poly(one), color)
                     c.line(poly(one), color, 0.05)
+            for node, t in f.piece.shows:
+                for one in f.flat(t):
+                    c.fill(poly(one), f"#{node.split('-')[1]}")
+                    c.line(poly(one), f"#{node.split('-')[1]}", 0.05)
 
 
 # ---------------------------------------------------------------- the way of the cables
@@ -1000,6 +1012,11 @@ def _wired(record):
     for n, join in enumerate(record["joins"], 1):
         if join["kind"] == "plug" and "cable" in join:
             out += [({"kind": "plug", "cable": join["cable"], "color": wire.colors[0], "pairs": [[list(wire.tail), list(wire.head)]]}, [wire.tail, wire.head]) for wire in map_.wires.get(n, ())]
+        if join["kind"] == "plug" and "cable" not in join:  # what hangs on the plug of a battery holder
+            for pair in join["pairs"]:
+                if tail := next((end for end in pair if "piece" in record["devices"][end[0]] and record["devices"][end[0]].get("cells")), None):
+                    head = next(end for end in pair if end is not tail)
+                    out.append(({"kind": "plug", "color": part_face.color_in(tail[1]) or "gray", "pairs": [[list(tail), list(head)]]}, [tuple(tail), tuple(head)]))
         if join["kind"] == "wire" and n in map_.wires:
             wire = map_.wires[n][0]
             join = {**join, "n": n} if circuit.cut_from_roll(record, join) else join  # so `lengths` finds it again

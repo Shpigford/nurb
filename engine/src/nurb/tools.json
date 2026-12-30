@@ -72,7 +72,7 @@
  {
   "name": "recover_part",
   "title": "Find editable dimensions",
-  "description": "Recover an editable flat plate from a kept STEP or STL download. Use for changes to the plate itself, including hole diameter or pattern spacing. Returns checked source for write_part_source or a reason to keep using the original mesh. Saves nothing. For a scanned replacement use scan=true. Use the returned ask_measurement fields for missing scale, then retry after a confirmed answer. Record a new provisional bore before saving. Do not use for a holder made around an object.",
+  "description": "Recover an editable flat plate from a kept STEP or STL download. Use for changes to the plate itself, including hole diameter or pattern spacing. For a STEP file start from import_step, and use this when the person wants sizes to change. Returns checked source for write_part_source or a reason to keep using the original. Saves nothing. For a scanned replacement use scan=true. Use the returned ask_measurement fields for missing scale, then retry after a confirmed answer. Record a new provisional bore before saving. Do not use for a holder made around an object.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -113,7 +113,7 @@
  {
   "name": "get_project",
   "title": "Read a project",
-  "description": "Read a project: its pinned spec, optional photo_readings (image directions and user corrections), measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), the printer, material and nozzle it prints with, the hardware the person saved in Settings, screws to bearings (kept for the whole computer), and active parts with current source and last build summary. Archived parts are listed by name under archived_parts and can still be read with part_name. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
+  "description": "Read a project: its pinned spec, optional photo_readings (image directions and user corrections), measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh, a STEP file with import_step), the printer, material and nozzle it prints with, the hardware the person saved in Settings, screws to bearings (kept for the whole computer), and active parts with current source and last build summary. Archived parts are listed by name under archived_parts and can still be read with part_name. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -3345,7 +3345,7 @@
  {
   "name": "restore_to_message",
   "title": "Go back to a chat message",
-  "description": "Put every part and shared file in the project back the way it stood when one chat message was written. The person sees a number beside each message in the chat; pass that number. A user message means the project as it was before the agent acted on it, a reply means as it was when the reply was written. Each part and shared file that changed since gets its old source saved as a new revision on top, so nothing is lost and this can be undone the same way. Parts made after that message are left as they are. Changed parts rebuild in the background. Use it when the person asks to go back to a message, or when a change went wrong across a part and its shared files; restore_revision goes back on one part only.",
+  "description": "Put every part and shared file in the project back the way it stood when one chat message was written. Each message has a number, which the person sees when they point at it; pass that number, and write \"message 4\" to them, which the chat makes a link. A user message means the project as it was before the agent acted on it, a reply means as it was when the reply was written. Each part and shared file that changed since gets its old source saved as a new revision on top, so nothing is lost and this can be undone the same way. Parts made after that message are left as they are. Changed parts rebuild in the background. Use it when the person asks to go back to a message, or when a change went wrong across a part and its shared files; restore_revision goes back on one part only.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

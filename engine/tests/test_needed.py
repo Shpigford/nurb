@@ -286,7 +286,7 @@ def test_a_part_is_recognized_by_the_number_a_shop_has_it_under():
     rows, _ = needed.checked([{**thing("Qwiic to female sockets CAB-17261")}, {**thing("Pico terminal board, Adafruit 5907")}, thing("USB-A phone charger", "house")], [], False, [])
     assert [row.get("known") for row in rows] == ["cable_to_sockets", "screws", None, None], "and the screwdriver for it"
     names = ("Raspberry Pi Pico H", "Raspberry Pi Pico WH", "2 STEMMA QT cables", "Small 4-pin cable", "Screw board for the Pico", "Qwiic cable to sockets", "Adafruit SCD-41 CO₂ sensor", "Shoelaces")
-    assert [needed.checked([thing(name)], [], False, [])[0][0].get("known") for name in names] == ["pico", "pico", "cable", "cable", None, None, "co2", None]
+    assert [needed.checked([thing(name)], [], False, [])[0][0].get("known") for name in names] == ["pico", "pico_w", "cable", "cable", None, None, "co2", None]
     assert needed._drawing(rows[0]) and rows[1]["face"]["name"] == "Screw board" and needed._drawing(rows[2]) is needed.DRAWINGS["charger"]
 
 

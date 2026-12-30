@@ -884,7 +884,7 @@ export function fetchSheets(partId: string, values: Params, signal?: AbortSignal
 
 /** Keeps a thickness, a saw, its blade width and widest cut, sheet size, width of a laser’s cut, its cutting area a cutting machine's mat, or a CNC router's bit, room in joints or reach on the person's list. For a thickness it also answers with
  * the size in the design to change, or none when no one size sets it. */
-export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "saw" | "rip" | "sheet" | "kerf" | "area" | "mat" | "bit" | "room" | "reach" | "model"; size: string; material?: string; saw?: string | null; /** Whose model it is, with its name as the size. */ way?: "laser" | "cnc" | "cutter"; /** The unit Make showed when it was picked. */ shown_in?: "in" | "mm" }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
+export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "saw" | "rip" | "sheet" | "kerf" | "area" | "mat" | "bit" | "room" | "reach" | "model" | /** Which of their routers it is for, by its name as the size. */ "router"; size: string; material?: string; saw?: string | null; /** Whose model it is, with its name as the size. */ way?: "laser" | "cnc" | "cutter"; /** The unit Make showed when it was picked. */ shown_in?: "in" | "mm" }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
   return post(partUrl(partId, "sheets/size"), { values, ...sent })
 }
 
@@ -951,14 +951,31 @@ export async function exportLaser(partId: string, values: Params, what: { sheet:
 export interface CncSizes {
   unit: "in" | "mm"
   /** How far the router reaches and how wide its bit is, and whether nurb guessed each. */
-  machine: OwnMachine & { area: string; bit: string; bit_guess: boolean; /** How much looser than drawn a joint is. */ room: string }
+  machine: OwnMachine & { area: string; bit: string; bit_guess: boolean; /** How much looser than drawn a joint is. */ room: string; /** A Shaper Origin, which is held in the hand: a file for each piece, and no sheets. */ origin?: true; /** Every router on their list, when there are several to pick from. */ choice?: string[] }
   stocks: { material: string; thick: number; said: string; measured: string | null; differs: boolean; sheet: string; sheet_guess: boolean }[]
 }
+
+/** What a Shaper Origin does in one file, in the order to cut it, with how deep each goes. */
+export interface OriginCut { kind: "pocket" | "groove" | "hole" | "drill" | "outline"; deep: string | null; count: number }
+
+/** A USB stick that is plugged in. */
+export interface Stick { path: string; name: string; /** FAT32, which is all that a Shaper Origin reads. */ fat: boolean; read_only: boolean }
+
+export async function fetchSticks(signal?: AbortSignal): Promise<Stick[]> {
+  const res = await fetch(`${base}/api/sticks`, { signal })
+  if (!res.ok) throw await refusal(res, "nurb could not look for USB sticks.")
+  return (await res.json()).sticks
+}
+
+/** Saves every file for a Shaper Origin on that stick. */
+export const saveOnStick = (partId: string, values: Params, stick: string): Promise<{ stick: string; files: number }> => post(partUrl(partId, "cnc/stick"), { values, stick })
 
 /** The pieces laid out for a CNC router. Paths are in mm, seen from above, with y down. */
 export interface CncPlan extends CncSizes {
   /** Does something fit into something, so that its corners are cleared? */
   joined: boolean
+  /** One for each different piece, only for a Shaper Origin. `sheets` are then the pieces of each material. */
+  files?: { number: number; /** The number of the one in `sheets` it is drawn in. */ sheet: number; letter: string; count: number; cuts: OriginCut[] }[]
   pieces: { letter: string; name: string; count: number; size: string; about: string; material: string }[]
   sheets: {
     number: number
@@ -967,7 +984,7 @@ export interface CncPlan extends CncSizes {
     size: [number, number]
     pieces: { letter: string; path: string; pocket: string; /** x, y, wide, tall. */ box: [number, number, number, number]; /** Where the letter goes, and the room there. */ label: [number, number, number] }[]
     /** The kinds of line in the file, in the order to cut them. */
-    kinds: ("pocket" | "drill" | "inside" | "outside")[]
+    kinds: ("pocket" | "drill" | "inside" | "outside" | "groove" | "hole" | "outline")[]
     deep: string | null
     /** What the CAM program says it all measures. */
     selected: string
@@ -1399,6 +1416,8 @@ export interface Needed {
   how?: MadeRow["how"] | "printed"
   material?: string
   letter?: string
+  /** What it is cut with, when that isn’t what others have for it. */
+  tool?: string
 }
 
 export interface AssemblyPlan {
@@ -1803,8 +1822,8 @@ export interface ChannelRow {
 export interface PegboardRow {
   /** "SKÅDIS", "openGrid" or "Multiboard". */
   board: string
-  /** SKÅDIS hooks stand out of the face; Multiconnect slots are cut into it. */
-  kind: "hook" | "slot"
+  /** SKÅDIS hooks stand out of the face; the seats for its T-clips and Multiconnect slots are cut into it. */
+  kind: "hook" | "seat" | "slot"
   /** Across and up the board between holes, mm. */
   pitch: [number, number]
   /** Which way the face points, in the part's axes ("-Y", "up", "sloped"). */
@@ -1927,13 +1946,25 @@ export interface OnHandRow {
   ticked?: boolean
 }
 
-/** What of a list somebody has. `again` is in how many seconds to ask anew. */
-export function fetchOnHand(projectId: string, list: string, rows: object[], tick?: { name: string; on: boolean }): Promise<{ rows: OnHandRow[]; quiet?: string } | { again: number }> {
-  return post(`/api/projects/${encodeURIComponent(projectId)}/on_hand`, { list, rows, ...(tick && { tick }) })
+export interface OnHandSaid {
+  rows: OnHandRow[]
+  /** Why nobody answered. */
+  quiet?: string
+  /** There are parts of theirs on it, which the other app can hold for this design. */
+  keep?: boolean
+  /** It holds them: these, or what the list was before. */
+  kept?: "same" | "changed"
+  /** They were taken off, and that can be taken back. "done" is built without a way back in nurb. */
+  built?: "undo" | "done"
+}
+
+/** What of a list somebody has. `again` is in how many seconds to ask anew, `back` that they just came back to nurb's window. */
+export function fetchOnHand(projectId: string, list: string, rows: object[], tick?: { name: string; on: boolean }, back = false): Promise<OnHandSaid | { again: number }> {
+  return post(`/api/projects/${encodeURIComponent(projectId)}/on_hand`, { list, rows, ...(tick && { tick }), ...(back && { back }) })
 }
 
 /** The same for Settings, or null while nurb has no such thing. `parts` is how many are listed there. */
-export function fetchOnHandList(): Promise<(Omit<OnHand, "offer"> & { dismissed: boolean; parts?: number | null; quiet?: string }) | null> {
+export function fetchOnHandList(): Promise<(Omit<OnHand, "offer"> & { dismissed: boolean; parts?: number | null; /** How much of nurb's own list was never sent there. */ bring?: number; /** Where the list that was sent waits. */ waits?: string; quiet?: string }) | null> {
   return get("/api/on_hand")
 }
 
@@ -2566,6 +2597,8 @@ export interface Circuit {
   devices: { called: string; name: string; piece?: string; runs?: string | null; /** Of its glass, in mm. */ screen?: [number, number]; pins: { pin: string; does: string }[] }[]
   joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string; /** It turns something on, and brings in nothing a sensor reads. */ drives?: boolean }[]
   programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek; /** The project’s own sentence for a state, with {names} of numbers in it. A stranger’s design brings a stranger’s: see `own`. */ says?: Record<string, string>; /** What a number in the program’s line is called, and its unit. */ numbers?: Record<string, string[]>; /** How somebody tries it: what to do, what happens, and the state that says so. */ tries?: string[]; /** The person’s own project, and no program in it came from somebody else. */ own?: boolean; /** What it can say on a phone. */ tells?: { called: string; says: [string, string][] } }[]
+  /** Every sentence it can send to a phone, for the row on the design. */
+  messages?: string[]
 }
 
 /** What the program does in a pretend week, which nurb runs on this computer in the background. */

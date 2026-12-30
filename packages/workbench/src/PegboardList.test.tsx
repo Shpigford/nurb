@@ -31,6 +31,12 @@ describe("PegboardList", () => {
     expect(container.querySelectorAll("svg rect")).toHaveLength(1 + 4)
   })
 
+  it("says T-clips for their seats, on the same holes", () => {
+    render(<PegboardList boards={[{ ...skadis, kind: "seat" }]} />)
+    expect(screen.getByText("SKÅDIS T-clips, 2 of 4 holes")).toBeTruthy()
+    expect(screen.getByText("T-clip")).toBeTruthy()
+  })
+
   it("calls Multiconnect slots places, spaced for the board", () => {
     render(<PegboardList boards={[{ ...skadis, board: "openGrid", kind: "slot", pitch: [28, 28], facing: "down", active: [[0, 47]], available: [[0, 47]] }]} />)
     expect(screen.getByText("Multiconnect slots, 1 of 1 places")).toBeTruthy()
