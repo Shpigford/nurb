@@ -29,6 +29,8 @@ def face(draft=False):
     body += (BACK_AT * frame) & outer
     body -= BACK_AT * opening
     body += block(-W / 2 + 1, W / 2 - 1, 1, 15.0, 0, D - 10) & outer
+    # two feet at the back, because its cable leaves high up and would tip it over. Between them a coin still gets to the back
+    body += block(-27, -13, 0, 7, D - 4, D + 8) + block(13, 27, 0, 7, D - 4, D + 8)
     # the one for the little pot lies on the face, so it needs no slope and no ledge inside. The pot itself lies on the face too
     frame, opening, _ = snap_cover(PINS_W, PINS_H)
     body += (POT_AT * frame) & block(-W / 2 + 1, W / 2 - 1, 1, H, 0, 9)
