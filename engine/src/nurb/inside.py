@@ -20,7 +20,7 @@ TOUCHES = 0.02  # mm: what lies on the part is there, and no free room
 MOST_POINTS = 20_000_000  # looked at to find the way of the cables, however fine a design's triangles are
 CELL, CLEAR = 1.2, 2.0  # mm: how finely the way of a cable is looked for, and what it keeps from every wall
 THICK = 0.75  # half a wire
-THIN = 0.5  # and half of one that ends in a small plug, 28 AWG as their makers say
+THIN = 0.5  # and half of one in a thin cable, like those with a small plug, 28 AWG as their makers say
 MOST_LINES = 3
 SLIDES = (0.15, 2.0)  # mm beside a board: less is a squeeze, and more is room and no fit
 UP = np.array([0.0, 0.0, 1.0])
@@ -641,7 +641,9 @@ def _on_screen(c, f):
 def _leaves(f, pin):
     """(where a wire starts, the way it leaves) at a pin: on the part itself, and never beside it in the air."""
     if f.face is None:
-        return f.loose[pin]
+        spot, way = f.loose[pin]
+        those = [p for p, (at, _) in f.loose.items() if np.allclose(at, spot)]
+        return _on_it(f, spot + f.out * (those.index(pin) - (len(those) - 1) / 2) * STRAND, way)
     (x, y), kind, out = f.face.pins[pin], f.face.ends[pin], f.face.outs[pin]
     if kind in ("lead", "cable"):
         way, spot, across = f.right * out[0] - f.up * out[1], f.at(x, y, -f.thick / 2), f.out
@@ -655,7 +657,11 @@ def _leaves(f, pin):
         spot, way = f.at(x, y, 1.4 if kind != "hole" else 0.4), _unit(f.out + 0.8 * (f.right * out[0] - f.up * out[1]))
     else:
         spot, way = f.at(x, y, 2.2), f.right * out[0] - f.up * out[1]
-    # Where it comes out of the part. A pin is drawn in the middle of its plug, and the wire shows from the edge of that on.
+    return _on_it(f, spot, way)
+
+
+def _on_it(f, spot, way):
+    """Where a wire comes out of the part. A pin is drawn in the middle of its plug, and the wire shows from the edge of that on."""
     hits = np.sort(_hits((spot + way * REACH)[None], -way, f.piece.triangles)[0])
     if (hits := hits[hits > 0]).size and hits[0] < 2 * REACH:
         return spot + way * (REACH - float(hits[0])), way
@@ -869,8 +875,9 @@ def _laid(record, frames, placed, case, held, box, first, rows):
         bundle = taken.setdefault(key, {}).setdefault(other or a[0], len(taken[key]))
         nth = sum(1 for row in out if row["_key"] == key)
         side = _beside(outward if outward is not None else leaving, nth)
-        way = _smooth(way)
-        middle = way + side * np.clip(np.linspace(0, 6, len(way)), 0, 1)[:, None]
+        way = _smooth(way, room)
+        # Only a hair apart, so that each knows its side. How they lie beside each other comes out when they are laid.
+        middle = way + side * 0.1 * np.clip(np.linspace(0, 6, len(way)), 0, 1)[:, None]
         points = [start, *middle]
         if b:
             points.append(starts[b][0])
@@ -878,7 +885,7 @@ def _laid(record, frames, placed, case, held, box, first, rows):
             points += _away(points[-1], outward, box, first, bundle * 5.0 + nth * 0.4)
         long, group = _length(record, join, (a[0], b[0])) if b else (None, None)
         core, edge = part_face.wire_colors(join["color"])
-        out.append({"_key": key, "_long": long, "_group": group, "color": core, "edge": edge, "r": THIN if (f := frames[a[0]]).face and f.face.ends[a[1]] == "socket" else THICK, "ends": [a[0], b[0] if b else other], "points": [[round(float(v), 2) for v in p] for p in points], **({} if b else {"leaves": True}), **({"n": join["n"]} if "n" in join else {})})
+        out.append({"_key": key, "_long": long, "_group": group, "color": core, "edge": edge, "r": THIN if (f := frames[a[0]]).face and f.face.ends[a[1]] in ("socket", "cable") else THICK, "ends": [a[0], b[0] if b else other], "points": [[round(float(v), 2) for v in p] for p in points], **({} if b else {"leaves": True}), **({"n": join["n"]} if "n" in join else {})})
     over, fronts = np.zeros(room.shape, dtype=bool), np.zeros(3)  # in front of a board, where a loop would hide it
     for f in frames.values():
         if f.face and f.piece.place in held:
@@ -1170,11 +1177,19 @@ def _followed(room, found, start):
     return room.place(cells[way])
 
 
-def _smooth(way):
+def _smooth(way, room):
+    """The way without the corners of the cells it was found in, and never across the corner of something."""
     way = way.copy()
     for _ in range(12):
-        way[1:-1] = way[1:-1] / 2 + (way[:-2] + way[2:]) / 4
-    return way[:: max(1, len(way) // 24)] if len(way) > 24 else way
+        smooth = way.copy()
+        smooth[1:-1] = way[1:-1] / 2 + (way[:-2] + way[2:]) / 4
+        keeps = room.room[tuple(room._cells(smooth).T)] >= np.minimum(room.room[tuple(room._cells(way).T)], THICK + 0.4)
+        way = np.where(keeps[:, None], smooth, way)
+    # No more points than it needs, and all of them where something is close.
+    near = room.room[tuple(room._cells(way).T)] < 3 * THICK
+    keep = near | (np.arange(len(way)) % max(1, len(way) // 24) == 0)
+    keep[[0, -1]] = True
+    return way[keep]
 
 
 def _beside(out, nth):

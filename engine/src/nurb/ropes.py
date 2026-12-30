@@ -240,7 +240,37 @@ def lie(ways, held, solid, r, floor=None, pull=None, more=0.0, long=None, tied=N
         right = [clear(way, thick, solid) for way, thick in zip(ways, np.broadcast_to(r, len(ways)))]
         if all(right):
             break
+        ways = [way if fine else eased(way, thick, near, ends) for way, fine, thick, ends in zip(ways, right, np.broadcast_to(r, len(ways)), held)]
+        right = [clear(way, thick, solid) for way, thick in zip(ways, np.broadcast_to(r, len(ways)))]
+        if all(right):
+            break
     return [way if fine else None for way, fine in zip(ways, right)]
+
+
+def eased(way, r, solid, held):
+    """The same way, off the edges it scrapes: a grid is too coarse for the last tenths, and the shapes themselves say where they touch."""
+    from .way_in import _thick
+
+    was, way = way, way.copy()
+    first, last = max(held[0], 1), len(way) - held[1]
+    for _ in range(16):
+        shared = tube(way, r) ^ solid
+        those = [(one, deep) for one in shared.decompose() if one.volume() > 1e-4 and (deep := _thick(one, DEEP)) > DEEP / 2] if not shared.is_empty() else []
+        if not those:
+            break
+        for one, deep in those:
+            at = np.mean(np.asarray(one.to_mesh().vert_properties)[:, :3], axis=0)
+            near = np.linalg.norm(way - at, axis=1)
+            n = int(np.argmin(near))
+            along = way[min(n + 1, len(way) - 1)] - way[max(n - 1, 0)]
+            off = way[n] - at
+            off -= along * (off @ along) / max(along @ along, 1e-9)
+            if (long := np.linalg.norm(off)) < 0.05:
+                return was  # it is in the middle of something
+            give = np.exp(-((np.arange(len(way)) - n) / 2.0) ** 2) * min(deep * 0.7 + 0.03, 0.3)
+            give[:first], give[last:] = 0, 0
+            way += off / long * give[:, None]
+    return way
 
 
 def within(solid, low, high):
