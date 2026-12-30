@@ -435,14 +435,13 @@ def power_cable(power, board, pin="USB", *, via=(), floor=0.0, away=None, kind=N
     elif (found := cords.port(board, record, pin)) is None:
         raise ValueError(f"nurb doesn't know where {pin!r} of the {record['name']} is on this shape. Take true_shape() for it, uncut, or say it: at=(x, y, z), out=\"+Z\"")
     r, stiff = cords.THICK[kind], sum(cords.PLUGS[kind][2:])
-    way = cords.corners(found[0], found[1], stiff, [np.array(one, dtype=float) for one in via], float(floor), r, None if away is None else np.array(AXES[away], dtype=float))
-    pieces = cords.rounded(way, stiff)
+    pieces, tight, held = cords.laid(found[0], found[1], stiff, [np.array(one, dtype=float) for one in via], float(floor), r, None if away is None else np.array(AXES[away], dtype=float))
     points = cords.sampled(pieces)
     low = np.flatnonzero(points[:, 2] < floor + r + 0.1)
     row = {
-        "from": ends[1], "pin": pin, "power": ends[0], "kind": kind, "r": r, "bend": cords.BEND, "weight": cords.WEIGHT[kind], "stiff": stiff, "floor": float(floor),
+        "from": ends[1], "pin": pin, "power": ends[0], "kind": kind, "r": r, "bend": min([cords.BEND, *(piece[-1] for piece in pieces if piece[0] == "arc")]), "weight": cords.WEIGHT[kind], "stiff": stiff, "floor": float(floor),
         "long": round(float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum()), 1), "points": [[round(float(v), 3) for v in one] for one in points],
-        "held": [[float(v) for v in one] for one in via], "lies": int(low[0]) if len(low) else None,
+        "held": [[float(v) for v in one] for one in held], "lies": int(low[0]) if len(low) else None, **({"tight": tight} if tight else {}),
     }
     solid = obstacle(cords.drawn(pieces, found[1], found[2], kind, r), cords.NAMES[kind == "barrel"])
     said.cords.append((row, solid))

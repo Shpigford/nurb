@@ -1,6 +1,7 @@
 """The cable of a design: one way that nurb works out, and one description of it."""
 
 import math
+import re
 
 import numpy as np
 import pytest
@@ -92,9 +93,25 @@ def test_a_pico_has_its_port_on_the_side_with_its_chips():
     assert (low, high) == pytest.approx((0, 4.3), abs=0.01)
 
 
-def test_a_bend_with_too_little_room_is_said_with_its_place():
-    with pytest.raises(ValueError, match=r"can't bend that tightly at \(0, 1, 95\)"):
-        built(via=[(0, 1.3, 95), (0, 8, 95), (0, 8, 60)])
+def _said(shape):
+    return cords.blocked(circuit.clean(shape._nurb_scene.circuit), builder.to_glb(shape))
+
+
+def test_a_bend_with_a_little_too_little_room_is_drawn_and_said_with_its_numbers():
+    """A design that built once has to build in the next nurb as well, also when that knows a port's place better."""
+    # The port of the CLUE looks up at z = 61. This place is close in front of its plug, 4 mm to the side.
+    shape = built(via=[(0, 5.6, 101), (0, 60, 101), (0, 90, 60)], floor=0)
+    (one,) = _said(shape)
+    assert (one["rule"], one["severity"]) == ("cable_blocked", "warn")
+    assert re.fullmatch(r"The cable has (1[1-9]|2[01]) mm for its bend at \(0, \d+, \d+\) and needs 22\. The first place of via= is 4\.3 mm beside the line .*", one["message"])
+    cord, room = row(shape), int(re.search(r"has (\d+) mm", one["message"])[1])
+    assert room <= cord["bend"] < room + 1 and radius(np.array(cord["points"])) > cord["bend"] - 0.6
+    assert shape._nurb_scene.obstacles[0].is_valid and len(shape._nurb_scene.obstacles[0].solids()) == 1
+
+
+def test_only_a_cable_that_turns_back_into_itself_is_refused():
+    with pytest.raises(ValueError, match="has 0 mm for its bend .* at least that far from the plug"):
+        built(via=[(0, 1.3, 110), (0, 1.3, 150), (0, 1.3, 110)])
 
 
 def test_it_is_shown_and_neither_printed_nor_bought_a_second_time():
@@ -123,8 +140,7 @@ def test_a_cable_through_a_wall_is_a_finding_and_one_through_its_opening_is_none
             plug(charger, board, {"USB": "USB", "GND": "USB GND"})
             return [Pos(0, 60, 15) * wall, board, power_cable(charger, board)]
 
-        shape = thing()
-        return cords.blocked(circuit.clean(shape._nurb_scene.circuit), builder.to_glb(shape))
+        return _said(thing())
 
     wall = Box(60, 3, 30)
     (one,) = said(wall)
@@ -132,9 +148,12 @@ def test_a_cable_through_a_wall_is_a_finding_and_one_through_its_opening_is_none
     assert said(wall - Box(12, 10, 24)) == []
 
 
-def test_a_place_too_close_to_the_plug_says_how_far_it_has_to_be():
-    with pytest.raises(ValueError, match="at least that far from the plug"):
-        built(via=[(0, 20, 60)])
+def test_a_place_too_close_to_the_plug_says_how_far_it_has_to_be_and_one_behind_it_holds_nothing():
+    shape = built(via=[(0, 20, 60)])
+    [one] = [one for one in _said(shape) if one["label"] == "cable bends tightly"]
+    assert one["severity"] == "fail" and "at least that far from the plug" in one["message"]
+    assert row(shape)["held"] == [[0, 20, 60]]
+    assert row(built(via=[(0, 1.3, 20)]))["held"] == []
 
 
 @pytest.mark.parametrize("kind", list(cords.PLUGS))
