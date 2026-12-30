@@ -13,11 +13,13 @@ import math
 import re
 from dataclasses import dataclass
 
+import numpy as np
+
 from . import circuit, color, going_online, making, moving, own_board as boards_own, own_words, part_face, quotes
-from .assembly import _recorder
+from .assembly import _recorder, obstacle
 from .scenery import glass_of_water, potted_plant
 
-__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "left_out", "servo_arm", "potted_plant", "glass_of_water", "known", "chain", "true_shape"]
+__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "left_out", "servo_arm", "potted_plant", "glass_of_water", "known", "chain", "true_shape", "power_cable"]
 if moving.OPEN:
     __all__.append("bridge")
 if boards_own.OPEN:
@@ -249,6 +251,7 @@ class Said:
 
     def __init__(self):
         self.devices, self.joins, self.programs, self.most, self.words, self.talks, self.tells, self.asks, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, {}, {}, {}, [], [], [], {}
+        self.cords = []  # (its row, the solid drawn of it) for each cable of power_cable()
         self.own_board = None  # which wires own_board() took, and what it needs to lay the board out again
         self.nests = 0  # smaller assemblies with electronics of their own that use() placed
 
@@ -383,6 +386,61 @@ def room(board, side, needs, why, *, at=None, wide=12.0):
     if not isinstance(why, str) or not why.strip():
         raise ValueError('room() needs what it is for, like "For the USB plug and its bend"')
     said.rooms.append({"device": called, "side": side, "needs": needs, "why": " ".join(why.split()), "wide": wide, **({"at": numbers[2:]} if at is not None else {})})
+
+
+def power_cable(power, board, pin="USB", *, via=(), floor=0.0, away=None, kind=None, at=None, out=None):
+    """The cable that feeds the design, plugged in, as it really lies. Return it with the pieces. nurb draws the plug and the cable
+    from the board's own port, over the places you name, down to the ground and a bit along it, never tighter than it bends.
+
+    power, board: what device() returned for the charger and for the board, which has true_shape().
+    pin: the board's pin that it goes into.
+    via: places the middle of the cable goes through, in order, as (x, y, z) in the assembly: the opening, a channel, a clip.
+        Give a clip's place too, because there the cable is held.
+    floor: how high the table is that it comes down to.
+    away: which way it goes on along the table, "+Y" to the back. By itself it goes on the way it left the case.
+    kind: the plug, when the charger's component() doesn't say it: "usb-micro", "usb-c", "usb-b" or "barrel".
+    at, out: only for a part nurb doesn't know, where its port opens and which way: at=(0, 12, 60), out="+Z".
+    """
+    from . import cords
+
+    rec, said = _said("power_cable()")
+    ends = [getattr(one, "_nurb_called", None) for one in (power, board)]
+    if not all(one in said.devices for one in ends):
+        raise ValueError("power_cable() needs what device() returned for the charger and for the board")
+    record, feeds = said.devices[ends[1]], said.devices[ends[0]]
+    if pin not in record["pins"]:
+        raise ValueError(f"{record['name']} has no pin {pin!r}. It has {', '.join(record['pins'])}")
+    kind = kind or next((it["end"] for it in (*feeds["pins"].values(), record["pins"][pin]) if it.get("end") in cords.PLUGS), "usb-micro")
+    if kind not in cords.PLUGS:
+        raise ValueError(f"power_cable(): kind is one of {', '.join(cords.PLUGS)}, not {kind!r}")
+    for way, what in ((away, "away"), (out, "out")):
+        if way is not None and way not in AXES:
+            raise ValueError(f"power_cable(): {what} is one of {', '.join(AXES)}, not {way!r}")
+    if away is not None and away[1] == "Z":
+        raise ValueError('power_cable(): away goes along the table, like "+Y" to the back')
+    if (at is None) != (out is None):
+        raise ValueError('power_cable(): at and out go together, like at=(0, 12, 60), out="+Z"')
+    places = [at] * (at is not None) + list(via)
+    if not all(isinstance(one, (tuple, list)) and len(one) == 3 and all(type(v) in (int, float) and math.isfinite(v) for v in one) for one in places):
+        raise ValueError("power_cable(): each place is (x, y, z) in mm")
+    if at is not None:
+        start, way = np.array(at, dtype=float), np.array(AXES[out], dtype=float)
+        found = start, way, np.array(AXES["+Y" if out[1] == "Z" else "+Z"], dtype=float)
+    elif (found := cords.port(board, record, pin)) is None:
+        raise ValueError(f"nurb doesn't know where {pin!r} of the {record['name']} is on this shape. Take true_shape() for it, uncut, or say it: at=(x, y, z), out=\"+Z\"")
+    r, stiff = cords.THICK[kind], sum(cords.PLUGS[kind][2:])
+    way = cords.corners(found[0], found[1], stiff, [np.array(one, dtype=float) for one in via], float(floor), r, None if away is None else np.array(AXES[away], dtype=float))
+    pieces = cords.rounded(way, stiff)
+    points = cords.sampled(pieces)
+    low = np.flatnonzero(points[:, 2] < floor + r + 0.1)
+    row = {
+        "from": ends[1], "pin": pin, "power": ends[0], "kind": kind, "r": r, "bend": cords.BEND, "stiff": stiff, "floor": float(floor),
+        "long": round(float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum()), 1), "points": [[round(float(v), 3) for v in one] for one in points],
+        "held": [[float(v) for v in one] for one in via], "lies": int(low[0]) if len(low) else None,
+    }
+    solid = obstacle(cords.drawn(pieces, found[1], found[2], kind, r), cords.NAMES[kind == "barrel"])
+    said.cords.append((row, solid))
+    return solid
 
 
 def left_out(name, why):
@@ -730,7 +788,9 @@ def water(pump, holds, catches):
 
 def settled(rec, returned, at):
     """The assembly's plain record, once it is known what it returned. `at` is {id(piece): its place}."""
-    said = rec.circuit
+    from . import cords
+
+    said, cables = rec.circuit, []
     pieces = {}
     for solid in returned:
         if id(solid) in at and (called := getattr(solid, "_nurb_called", None)) is not None:
@@ -779,6 +839,7 @@ def settled(rec, returned, at):
         waters += [{**row, "pump": before + row["pump"]} for row in inner.get("water", ())]
         rooms += [{**one, "device": before + one["device"]} for one in inner.get("rooms", ())]
         left += inner.get("left_out", ())
+        cables += [cords.turned({**row, "from": before + row["from"], "power": before + row["power"]}, solid.location) for row in inner.get("cords", ())]
     for called, record in said.devices.items():
         if "piece" in record:
             if called not in pieces:
@@ -807,7 +868,11 @@ def settled(rec, returned, at):
     waters += said.waters
     rooms += [boards_own.room_turned(one) if said.own_board and one["device"] == said.own_board["module"] else one for one in said.rooms]
     left += said.left_out
-    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {}), **({"own_board": said.own_board} if said.own_board else {})}
+    for row, solid in said.cords:
+        if not any(solid is one for one in returned):
+            raise ValueError("the cable of power_cable() was not returned. Return it with the pieces, exactly as it came")
+        cables.append(row)
+    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {}), **({"cords": cables} if cables else {}), **({"own_board": said.own_board} if said.own_board else {})}
 
 
 def _at(point):

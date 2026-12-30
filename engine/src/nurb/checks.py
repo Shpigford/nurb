@@ -60,6 +60,7 @@ LABELS = {
     "motion": "jams or rubs",
     "pieces_overlap": "pieces collide",
     "plug_blocked": "plug blocked",
+    "cable_blocked": "cable blocked",
     "how_made": "how it is made",
     "glue": "glue misses",
     "panel_flat": "can't be cut",
@@ -191,6 +192,7 @@ ACROSS = (
     "words_turned",  # Words that stand on their head or are mirrored in the finished thing: `reading`.
     "pieces_overlap",  # Two pieces of an assembly that stand in one place.
     "plug_blocked",  # A USB plug that can't get to its board once the case is closed: `inside.ports`.
+    "cable_blocked",  # The cable of a gadget that runs through a wall of its case: `cords.blocked`.
     "how_made",  # A piece of a mixed assembly nobody will print, cut or buy.
     "glue",  # A piece somebody is told to glue on that touches nothing it is glued to.
     *WOOD,

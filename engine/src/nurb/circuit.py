@@ -13,7 +13,7 @@ import json
 import math
 import re
 
-from . import board_book, footprints, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
+from . import board_book, cords, footprints, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
 from .board_book import CODE
 
 FAIL, WARN = "fail", "warn"
@@ -216,6 +216,9 @@ def clean(record):
     left = record.get("left_out", [])
     need(isinstance(left, list) and len(left) <= 20 and all(isinstance(one, dict) for one in left))
     left = [{"name": text(one.get("name"), 60), "why": text(one.get("why"))} for one in left]
+    cables = record.get("cords", [])
+    need(isinstance(cables, list) and len(cables) <= 20)
+    cables = [cords.clean(row, need, devices) for row in cables]
     own = record.get("own_board")
     if own is not None:
         from . import own_board
@@ -230,7 +233,7 @@ def clean(record):
     looks = record.get("looks", {})
     need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
     looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
-    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {}), **(own or {}), **({"stand": robot_stand.clean(record["stand"], need, number)} if "stand" in record else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {}), **({"cords": cables} if cables else {}), **(own or {}), **({"stand": robot_stand.clean(record["stand"], need, number)} if "stand" in record else {})}
 
 
 def link_ok(link):
@@ -1119,6 +1122,7 @@ def unfinished(record):
             'Nothing shows where it stands, so the person sees boxes in the air, and Assemble can\'t say where anything goes. '
             + ('Add *potted_plant(...) and *glass_of_water(...): read_guide(topic="electronics-plant").' if wet else 'Draw what it stands on, hangs from or watches in a few plain shapes: obstacle(add_color(desk, "#c9b79c"), "Your desk").')
         )
+    out += cords.missing(record)
     if looks["plain"]:
         out.append("The printed pieces have no color. Choose one or two that suit the thing, and add_color() them in their own files.")
     if lost := [called for called, kind in record["devices"].items() if "piece" in kind and "face" in kind and "front" not in kind and not kind.get("motor")]:

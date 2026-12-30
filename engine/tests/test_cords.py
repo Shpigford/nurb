@@ -1,0 +1,98 @@
+"""The cable of a design: one way that nurb works out, and one description of it."""
+
+import math
+
+import numpy as np
+import pytest
+from build123d import Box, Pos, Rot
+
+from nurb import builder, circuit, cords
+from nurb.assembly import assembly
+from nurb.electronics import device, known, plug, power_cable, true_shape
+
+CLUE, CHARGER, PICO = known("clue"), known("charger"), known("pico", soldered=True)
+
+
+def built(kind=CLUE, at=Pos(0, 0, 40) * Rot(90, 0, 0), front="-Y", keep=True, joins={"USB": "USB", "GND": "USB GND"}, **how):
+    @assembly
+    def thing():
+        board, charger = device(kind, at * true_shape(kind), called="board", front=front), device(CHARGER, called="charger")
+        plug(charger, board, joins)
+        cable = [power_cable(charger, board, **how)] if keep else []
+        return [Pos(0, 30, 5) * Box(20, 20, 10), board, *cable]
+
+    return thing()
+
+
+def row(shape):
+    return circuit.clean({**shape._nurb_scene.circuit})["cords"][0]
+
+
+def radius(points):
+    """The tightest bend of a way, from each three points of it."""
+    out = []
+    for a, b, c in zip(points, points[1:], points[2:]):
+        u, v, w = np.linalg.norm(b - a), np.linalg.norm(c - b), np.linalg.norm(c - a)
+        area = np.linalg.norm(np.cross(b - a, c - a)) / 2
+        out.append(math.inf if area < 1e-3 else u * v * w / 4 / area)
+    return min(out)
+
+
+@pytest.mark.parametrize("how", [{}, {"via": [(0, 40, 90), (0, 60, 30)]}, {"away": "+X"}, {"floor": -20.0}])
+def test_it_leaves_the_port_bends_no_tighter_than_a_cable_does_and_comes_down_to_the_table(how):
+    one = row(built(**how))
+    points = np.array(one["points"])
+    # The CLUE stands 40 mm up, its port on its back at the upper edge.
+    assert points[0] == pytest.approx([0, 1.3, 61], abs=0.6)
+    assert radius(points) > cords.BEND - 0.5
+    assert np.linalg.norm(np.diff(points, axis=0), axis=1).max() <= cords.STEP + 1e-6
+    assert one["long"] == pytest.approx(np.linalg.norm(np.diff(points, axis=0), axis=1).sum(), abs=0.2)
+    assert points[-1][2] == pytest.approx(how.get("floor", 0) + one["r"], abs=1e-3) and one["lies"] < len(points) - 10
+    straight = points[np.cumsum([0, *np.linalg.norm(np.diff(points, axis=0), axis=1)]) <= one["stiff"]]
+    assert np.ptp(straight[:, :2], axis=0).max() < 1e-6  # the plug itself is stiff
+
+
+def test_a_flat_board_has_its_cable_go_straight_out():
+    points = np.array(row(built(PICO, Pos(0, 0, 10), "+Z"))["points"])
+    assert points[0] == pytest.approx([0, 26.8, 8.65], abs=0.6)
+    assert points[20][1] > points[0][1] + 30 and points[-1][2] == pytest.approx(1.8, abs=1e-3)
+
+
+def test_a_bend_with_too_little_room_is_said_with_its_place():
+    with pytest.raises(ValueError, match=r"can't bend that tightly at \(0, 1, 95\)"):
+        built(via=[(0, 1.3, 95), (0, 8, 95), (0, 8, 60)])
+
+
+def test_it_is_shown_and_neither_printed_nor_bought_a_second_time():
+    shape = built()
+    glb = builder.to_glb(shape)
+    assert len(shape._nurb_scene.obstacles) == 1 and shape._nurb_scene.obstacles[0].label == "The USB cable"
+    assert len(list(builder.printed_parts(shape))) == 2  # the block and the board
+    assert len(glb) < 250_000
+    from nurb.electronics import unseen
+
+    assert [name for name in unseen(shape) if "cable" in name.lower()] == [CHARGER.name]
+
+
+def test_a_design_without_its_cable_is_not_finished():
+    said = lambda shape: cords.missing({**shape._nurb_scene.circuit, "looks": {"shown": [str(one.label) for one in shape._nurb_scene.obstacles], "plain": False}})  # noqa: E731
+    assert said(built()) == []
+    (without,) = said(built(keep=False))
+    assert "power_cable(charger, board)" in without
+
+
+def test_a_cable_through_a_wall_is_a_finding_and_one_through_its_opening_is_none():
+    def said(wall):
+        @assembly
+        def thing():
+            board, charger = device(PICO, Pos(0, 0, 10) * true_shape(PICO), called="board", front="+Z", top="+Y"), device(CHARGER, called="charger")
+            plug(charger, board, {"USB": "USB", "GND": "USB GND"})
+            return [Pos(0, 60, 15) * wall, board, power_cable(charger, board)]
+
+        shape = thing()
+        return cords.blocked(circuit.clean(shape._nurb_scene.circuit), builder.to_glb(shape))
+
+    wall = Box(60, 3, 30)
+    (one,) = said(wall)
+    assert one["rule"] == "cable_blocked" and one["where"][1] == pytest.approx(60, abs=2)
+    assert said(wall - Box(12, 10, 24)) == []
