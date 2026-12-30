@@ -1,0 +1,11 @@
+[
+  {"what": "pieces that differ", "nodes": {"part@bowl@0": "ff5230", "part@plug@1": "e6e1d8", "part@sieve@2": "4f8a83"}},
+  {"what": "copies of a piece are alike, and what is bought or only shown has no say", "nodes": {"part@leg@1": "ff5230", "part@leg@3": "ff5230", "part@top@2": "e6e1d8", "context": null, "context@@7": null, "hardware-steel": null}},
+  {"what": "more pieces than colors", "nodes": {"part@a@0": "ff5230", "part@b@1": "e6e1d8", "part@c@2": "4f8a83", "part@d@3": "8c6a9e", "part@e@4": "5b6b80", "part@f@5": "b98a6a", "part@g@10": "ff5230"}},
+  {"what": "nothing but copies", "nodes": {"part@bin@0": "ff5230", "part@bin@1": "e6e1d8", "part@bin@2": "ff5230"}},
+  {"what": "a piece without a name", "nodes": {"part@@0": "ff5230", "part@@1": "e6e1d8"}},
+  {"what": "somebody chose a color", "nodes": {"color-2f6fed-0@bowl@0": "2f6fed", "part@sieve@1": "ff5230"}},
+  {"what": "bodies that print together", "nodes": {"body-0-0": "ff5230", "body-1-1": "e6e1d8", "body-2-0": "ff5230"}},
+  {"what": "cut to fit the bed", "nodes": {"piece-0-0": "ff5230", "piece-1-1": "b93a1e"}},
+  {"what": "a single piece", "nodes": {"part": "ff5230"}}
+]

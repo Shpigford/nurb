@@ -5,7 +5,7 @@ import { Button, duration, EmptyProject, HardwareList, plainRow, StageBuilding, 
 import { circuitOf, fetchSteps, type AssemblyPlan, type AssemblyStep, type LooseWires, type Needed, type Part } from "./api"
 import AssemblySteps from "./AssemblySteps"
 import type { Desk } from "./board"
-import { usePlaces } from "./onHand"
+import { TakeOff, usePlaces } from "./onHand"
 import { withClosing, type ShownStep } from "./closing"
 import CodeStep, { CodeButton } from "./CodeStep"
 import { whichOne } from "./WhichOne"
@@ -102,7 +102,7 @@ function grouped(pieces: Needed[], title: string): { title: string; items: Neede
   if (!pieces.some((piece) => piece.how)) return [{ title, items: pieces }]
   const groups = new Map<string, Needed[]>()
   for (const piece of pieces) {
-    const under = { printed: "Printed", ordered: "Ordered", loose: "Other pieces", sheet: piece.material ?? "Cut from sheet", cnc: piece.material ? `${piece.material}, on your CNC` : "Cut on your CNC", laser: piece.material ? `${piece.material}, laser-cut` : "Laser-cut", cutter: piece.material ?? "Cut on your machine", bought: "" }[piece.how ?? "printed"]
+    const under = { printed: "Printed", ordered: "Ordered", loose: "Other pieces", sheet: piece.material ?? "Cut from sheet", cnc: piece.tool ? `${piece.material ? `${piece.material}, with` : "With"} your ${piece.tool}` : piece.material ? `${piece.material}, on your CNC` : "Cut on your CNC", laser: piece.material ? `${piece.material}, laser-cut` : "Laser-cut", cutter: piece.material ?? "Cut on your machine", bought: "" }[piece.how ?? "printed"]
     groups.set(under, [...(groups.get(under) ?? []), piece])
   }
   return [...groups].map(([title, items]) => ({ title: title[0].toUpperCase() + title.slice(1), items }))
@@ -207,7 +207,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
   for (const { part: of } of expected) if (of) counts.set(of, (counts.get(of) ?? 0) + 1)
   const pieces = plan?.needs.pieces ?? [...counts].map(([name, count]) => ({ name: named(name), count }))
   const things = plan?.needs.things ?? []
-  const places = usePlaces([...things.map(({ name, count }) => ({ name, count, have: false })), ...hardware.map((item) => ({ name: item.name, count: item.count, have: false, item }))], `${part.id} assemble`)
+  const takes = [...things.map(({ name, count }) => ({ name, count, have: false })), ...hardware.map((item) => ({ name: item.name, count: item.count, have: false, item }))]
+  const places = usePlaces(takes, `${part.id} assemble`)
   // While somebody wires it, the list is the wires: which are in, and which is this one.
   const wire = steps[at]?.wire
   const these = steps[at]?.wires ?? wire
@@ -265,7 +266,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
                   onSilent={onAsk && (() => onAsk("The motor still doesn’t run. I tugged its wires, and they are tight. What else can it be?"))}
                 />
               ) : (
-              <AssemblySteps steps={steps} at={at} end={closing} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || (desk.board.state === "which" && (desk.board.step === "yes" || !(step.try || step.feels || step.watch)))) && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.feels ? { body: <DryAndWet desk={desk} value={step.feels} picture={draw(0)} onAsk={onAsk} /> } : step.code && circuit ? {
+              <AssemblySteps steps={steps} at={at} end={<><TakeOff rows={takes} of={`${part.id} assemble`} />{closing}</>} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || (desk.board.state === "which" && (desk.board.step === "yes" || !(step.try || step.feels || step.watch)))) && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.feels ? { body: <DryAndWet desk={desk} value={step.feels} picture={draw(0)} onAsk={onAsk} /> } : step.code && circuit ? {
                 body: <CodeStep desk={desk} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />,
                 button: <CodeButton ref={button} desk={desk} circuit={circuit} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />

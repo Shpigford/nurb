@@ -49,6 +49,14 @@ def show(*lines):
         _shown = lines
 
 
+def upside_down():
+    """Call it once, first, when the board stands on its head in the case, with its USB port at the bottom. The picture is
+    turned, and a() is still the button on the left as somebody sees it."""
+    global _a, _b
+    board.DISPLAY.rotation = (board.DISPLAY.rotation + 180) % 360
+    _a, _b = _b, _a
+
+
 def a():
     """Is the left button down?"""
     return not _a.value

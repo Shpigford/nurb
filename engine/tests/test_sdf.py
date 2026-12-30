@@ -275,7 +275,7 @@ def test_reduced_build_picture_keeps_the_sculpted_marker(monkeypatch):
     from nurb import engine_run, raster, scan
 
     monkeypatch.setattr(scan, "PICTURED", 2000)
-    monkeypatch.setattr(raster, "composite", lambda glb: raster._split(glb)[0])
+    monkeypatch.setattr(raster, "composite", lambda glb, **_: raster._split(glb)[0])
     result = engine_run._build_in_process(PARTS.parent, "pebble_knob")
     preview = result["render"]
     assert len(preview.faces) <= 2000

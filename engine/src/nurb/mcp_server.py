@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, inside, labels, learned, library_story, machines, moving, needed, objects, on_hand, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -100,7 +100,8 @@ BY_NAME = {tool.name: tool for tool in TOOLS}
 
 def offered():
     """The tools an agent is told of. The one for somebody's parts is there only while their list is connected."""
-    return [*TOOLS, on_hand.TOOL] if on_hand.connected() else TOOLS
+    tools = message_offer.with_argument(TOOLS) if going_online.OPEN else TOOLS
+    return [*tools, on_hand.TOOL] if on_hand.connected() else tools
 
 
 
@@ -445,11 +446,31 @@ def _hidden_note(glb):
     return {"hidden_note": "The person can't see the design: what obstacle() shows around it hides it from every side. Make that smaller or lower, leave a side open, or give it clear=True in add_color()."}
 
 
+def _real_part_note(stats):
+    """Word for the agent, and never for the person, when it drew a board by hand that nurb has."""
+    note = known_parts.by_hand_note((stats or {}).get("_drawn_by_hand"))
+    return {"real_part_note": note} if note else {}
+
+
 # Asked only for 5 mm more width, an agent said "Done!" twice and nothing of six steel bolts that no step put in.
 NO_STEP = (
     "Something that holds this together is drawn as scenery, so the steps leave it out, and it can be too late once the thing is up. Fix that now, also when it was there before and they asked for something small: "
     "`inspect` says how, under hardware_shown. Then say in one sentence that the steps now have it. When you can't, say which bolts go in, from which side, and before what."
 )
+
+
+NOT_HELD = (
+    "Something in this design falls out, tips or wobbles: the finding `held` has all of its sides. Fix them in one change and build again before you answer. Until it is gone, never tell the person that it fits, "
+    "sits snugly, is held or was checked. When you can't fix it, say in one sentence what is loose."
+)
+
+
+def _stays(held):
+    """What the agent may say of how things sit, from what the check found, and what not."""
+    out = [f"nurb pushed and tipped {', '.join(held['stays'])}: held on every side. That is all you may say about how they sit."] if held.get("stays") else []
+    if held.get("unsure"):
+        out.append(f"nurb can't tell whether {', '.join(held['unsure'])} would stay, because it is drawn into the piece round it. Cut its room out, and until then never say that it fits or was checked.")
+    return " ".join(out) or None
 
 
 def _build(conn, project_id, part_row, base_url, deadline, saved=False):
@@ -468,7 +489,9 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         **_reads(conn, project_id),
         "motion_note": _motion_note(result["stats"], part_row["source"], result["params"]),
         **_hidden_note(result["glb_bytes"]),
-        "before_you_answer": NO_STEP if any(f["rule"] == "hardware_shown" for f in findings) else None,
+        **_real_part_note(result["stats"]),
+        "before_you_answer": " ".join(note for rule, note in (("held", NOT_HELD), ("hardware_shown", NO_STEP)) if any(f["rule"] == rule for f in findings)) or None,
+        "stays_put": _stays(result["stats"].get("held") or {}) if status == "ok" else None,
         "error": result.get("traceback") or result["error"],
         "findings": findings,
         "guides": guide.for_findings(findings) or None,
@@ -485,8 +508,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     links, image = [], None
     if result["glb_bytes"] is not None:
         payload.update(_labels_of(conn, part_row["id"], {"id": run_id, "glb": result["glb_bytes"], "stats": result["stats"]}))
-        payload["views"] = raster.CAPTIONS
-        payload["look_note"] = raster.LOOK_NOTE
+        payload.update(_views_note(result["stats"]))
         if payload["passed"]:
             payload["save_view_note"] = _view_note(conn, part_row["id"], result)
             payload["show_note"] = SHOW_NOTE if (result["stats"] or {}).get("_motion") else None
@@ -506,6 +528,12 @@ SHOW_NOTE = (
     "The motion lines say what the check found as this moves. Before you report, call show for the one or two that decide "
     "whether it works, such as where the latch catches or the lid stops, with motion.position from those lines."
 )
+
+
+def _views_note(stats):
+    """What the picture beside a build shows, and what to look for in it."""
+    views = raster.views_of(stats)
+    return {"views": {name: raster.CAPTIONS[name] for name in views}, "look_note": raster.LOOK_NOTE + (f" {raster.FRONT_NOTE}" if "front" in views else "")}
 
 
 def _view_note(conn, part_id, result):
@@ -1148,6 +1176,7 @@ def _cnc(conn, run_id):
     except sheets.Refused as why:
         return {"refused": str(why).split("\n"), "note": "The person sees this in place of a file. Fix the design and build again." + none}
     machine, unit, tell = plan["machine"], plan["unit"], []
+    held = machine.get("origin")
     if machine["bit_guess"]:
         tell.append(f"the file is for a {machine['bit']} {unit} bit, which is a guess: they set theirs in Make")
     if machine["guess"]:
@@ -1157,14 +1186,16 @@ def _cnc(conn, run_id):
             tell.append(f"their {stock['material']} measures {stock['measured']} and the design is for {stock['said']} {unit}: set the design to theirs")
         elif not stock["measured"] and plan["joined"]:
             tell.append(f"nobody has measured their {stock['material']}: the design is for {stock['said']} {unit}, and joints only fit at the real thickness")
-        if stock["sheet_guess"]:
+        if stock["sheet_guess"] and not held:
             tell.append(f"a {stock['sheet']} sheet of {stock['material']} is a guess")
     tell += list(dict.fromkeys(note for sheet in plan["sheets"] for note in sheet["notes"]))
     return {
-        "files": len(plan["sheets"]), "sizes_in": unit, "bit": f"{machine['bit']} {unit}",
+        "files": len(plan["files"] if held else plan["sheets"]), "sizes_in": unit, "bit": f"{machine['bit']} {unit}",
         "pieces": [f"{p['letter']} {p['name']} x{p['count']}: {p['size']}" for p in plan["pieces"]],
         "tell_the_person": tell,
-        "note": "nurb checked the files against the design by running the bit along them in code, and Make has them with what to set. Point there and don't repeat it. Their own CAM program makes the toolpaths. "
+        "note": ("nurb checked the files against the design by running the bit along them in code. There is one for each different piece, with the kind and the depth of every cut in it, and Send to Shaper Origin in Make saves them on a USB stick or for the person's Shaper account. "
+                 "Point there and don't repeat it. nurb can't send anything to the tool itself, so never say that it did. Your last message carries what is in tell_the_person. Give no speeds.") if held else
+                "nurb checked the files against the design by running the bit along them in code, and Make has them with what to set. Point there and don't repeat it. Their own CAM program makes the toolpaths. "
                 "Your last message carries what is in tell_the_person. Give no G-code, feeds, speeds or depth per pass, even when asked: their program and the bit's maker have them." + none,
     }
 
@@ -1560,7 +1591,7 @@ def parts_on_hand(conn, args, base_url):
             found = on_hand.look_for(project["id"], wanted)
     except on_hand.Nobody:
         raise Refused(on_hand.SILENT) from None
-    return _ok({"results": on_hand.told_agent(conn, project["id"], wanted, found), "about_these": on_hand.RULES})
+    return _ok({"results": on_hand.told_agent(conn, project["id"], wanted, found), "next": on_hand.PLAN})
 
 
 def _hardware(conn):
@@ -2132,13 +2163,16 @@ def show_things_needed(conn, args, base_url):
         things, wrong = needed.checked(args["things"], said, photos, saved)
     except needed.Refused as refused:
         raise Refused(str(refused)) from None
+    offers = bool(args.get(message_offer.OFFERS))
+    if offers and not message_offer.has_wifi(things):
+        raise Refused(message_offer.NO_WIFI)
     if on_hand.connected():
         for thing, kept in zip(args["things"], things):  # what nurb adds itself comes after these
             if kept["where"] == needed.HAVE and thing.get("known_from"):
                 on_hand.pick(conn, project["id"], kept["name"], thing["known_from"].strip())
     # Whatever outline was up gives way to it, and the next sketch or build takes its place.
     sketch.drop(row["id"])
-    _record(conn, project["id"], needed.TOOL, args.get("note"), "showed what it takes", {"things": things, "for_part": row["id"]})
+    _record(conn, project["id"], needed.TOOL, args.get("note"), "showed what it takes", {"things": things, "for_part": row["id"], **({message_offer.OFFERS: True} if offers else {})})
     db.changed("sketch", row["id"], project["id"])
     return _ok({
         "shown": [{"title": group["title"], "things": [one["name"] for _, one in group["things"]]} for group in needed.groups(things)],
@@ -2146,6 +2180,7 @@ def show_things_needed(conn, args, base_url):
         **({"faces_to_fix": wrong} if wrong else {}),
         "next": "It is on the person's screen, so don't list it in the chat. Say the total of under_it in your answer too, the same number and never one of your own, with what isn't counted, that they should wait with the screws when it says so, and that a computer is needed once. Now answer: what it will be, in two or three sentences, and at most one question. "
                 "With a question, end your turn. Without one, go on with sketch_part.",
+        **({"offer_messages": message_offer.SAY} if offers else {}),
     })
 
 
@@ -2757,8 +2792,13 @@ ASKED_TOOLS_NOTE = (
 NO_SOLDERING_NOTE = "They said in this project that they don't want to solder, asked for a breadboard, or only want to try it out. That counts for all of it: read_guide(topic=\"electronics-parts/no_solder\")."
 
 
+SHAPER_ORIGIN_NOTE = "Their Shaper Origin cuts flat wood right where it lies, with joints, pockets of any depth and no bed to fit on. It counts as their CNC router. Before you design for it: read_guide(topic=\"shaper-origin\")."
+
+
 def _can_use(have, looking=False, project=True, said=()):
     """The list, and what to do with it. An empty `printers` alone would read as having none."""
+    from . import cnc
+
     printer = owned.has_printer(have)
     if have["tools"]:
         note = TOOLS_NOTE
@@ -2774,6 +2814,7 @@ def _can_use(have, looking=False, project=True, said=()):
         "has_3d_printer": "not known" if printer is None else printer,
         **owned.for_agent(have),
         **({} if owned.solders(said) else {"soldering": NO_SOLDERING_NOTE}),
+        **({"shaper_origin": SHAPER_ORIGIN_NOTE} if (router := cnc.machine_of(have)) and router["origin"] else {}),
         "note": f"{PRINTER_NOTES[printer]} {note}",
     }
 
@@ -3426,7 +3467,7 @@ def _ready(conn, project, name):
     wanted = {one for path in own for one in programs.imports(path.read_text(encoding="utf-8"))}
     files = [path for path in sorted((folder.parent / "shared").glob("*.py")) if path.stem in wanted] + [folder.parent / one / f"{one}.py" for one in sorted(moving.READY & wanted)] + own
     # Nobody changes the piece that goes online or the one that drives, so another text there is an older one or a mistake, and stays in its history.
-    if held := [path.stem for path in files if path.stem not in (going_online.PIECE, moving.PIECE) and (row := _program(conn, project["id"], path.stem)) and row["source"] != path.read_text(encoding="utf-8")]:
+    if held := [path.stem for path in files if path.stem not in (going_online.PIECE, moving.PIECE) and (row := _program(conn, project["id"], path.stem)) and not own_pieces.same(row["source"], path.read_text(encoding="utf-8"))]:
         raise Refused(f"This project has its own {' and '.join(held)}, and nurb doesn't write over it. Change it with edit_code.")
     for path in files:
         said = _save_code(conn, project, path.stem, path.read_text(encoding="utf-8"), None, "save_code")
@@ -3663,6 +3704,7 @@ def read_findings(conn, args, base_url, waited=False):
         "status": run["status"],
         "error": run["error"],
         "motion_note": _motion_note(stats, row["source"], json.loads(run["params"])),
+        **_real_part_note(stats),
         "findings": page,
         "guides": guide.for_findings(findings) or None,
         "stats": _agent_stats(stats),
@@ -3690,7 +3732,7 @@ def _render_of(conn, run):
     if run["render"] is not None:
         return run["render"]
     with engine_run.store_released():
-        render = raster.composite(run["glb"])
+        render = raster.composite(run["glb"], views=raster.views_of(json.loads(run["stats"])))
     with db.transaction(conn):
         conn.execute("UPDATE build_runs SET render = ? WHERE id = ?", (render, run["id"]))
     return render
@@ -3710,8 +3752,7 @@ def look(conn, args, base_url):
         "built_at": run["started_at"],
         "stale": run["revision_id"] != row["current_revision_id"]
         or _measurement_stale(conn, project["id"], row, run["started_at"]),
-        "views": raster.CAPTIONS,
-        "look_note": raster.LOOK_NOTE,
+        **_views_note(json.loads(run["stats"])),
     }
     # Read-only: looking at a part is not a step in the transcript.
     return _ok(payload, [_render_link(project["id"], name)], image=_image(_render_of(conn, run)))

@@ -47,7 +47,7 @@ def _file():
 def read(*, editing=False):
     """The list: `tools`, `materials`, and whether nurb already asked. A damaged file reads
     as an empty list that counts as asked, and is never written over."""
-    out = {"tools": [], "materials": [], "asked": False, "dismissed": False, "printer": None, "units": None, "shown_in": None}
+    out = {"tools": [], "materials": [], "asked": False, "dismissed": False, "printer": None, "units": None, "shown_in": None, "router": None}
     try:
         kept = json.loads(_file().read_text(encoding="utf-8"))
         for kind in KINDS:
@@ -58,12 +58,13 @@ def read(*, editing=False):
         out["printer"] = kept.get("printer") if isinstance(kept.get("printer"), bool) else None
         for key in ("units", "shown_in"):
             out[key] = kept.get(key) if kept.get(key) in ("in", "mm") else None
+        out["router"] = kept.get("router") if isinstance(kept.get("router"), str) else None
     except FileNotFoundError:
         pass
     except (OSError, ValueError, TypeError, AttributeError):
         if editing:
             raise ValueError("Can’t read your saved tools. Check access to your settings.") from None
-        return {"tools": [], "materials": [], "asked": True, "dismissed": True, "printer": None, "units": None, "shown_in": None}
+        return {"tools": [], "materials": [], "asked": True, "dismissed": True, "printer": None, "units": None, "shown_in": None, "router": None}
     return out
 
 
@@ -257,6 +258,16 @@ def set_units(units):
     if units not in ("in", "mm", None):
         raise ValueError("Choose inches or mm.")
     return _write({**read(editing=True), "units": units})
+
+
+def cut_with(name):
+    """Which of their CNC routers Make makes files for, until they pick another one there."""
+    from . import cnc
+
+    have = read(editing=True)
+    if not any(row["name"] == name for row in cnc.routers(have)):
+        raise ValueError(f"{name!r} is no longer on the list.")
+    return _write({**have, "router": name})
 
 
 def mark_asked():

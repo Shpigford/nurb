@@ -77,6 +77,7 @@
       <p>Your AI can look something up on the web while it works, like a board nurb doesn't know. The words it searches for go to the company behind your AI, and with OpenCode or a model of your own to a search service like Exa.</p>
       <p>A photo you add on the computer is sent as it is, which can include where it was taken. The phone app makes a smaller copy first, without that.</p>
       <p>If you tell nurb which tools and materials you have, it keeps that list on your computer and tells your AI that there is one. Your AI reads it when it plans something new or you ask about it. When a design is built, your AI also sees what matters for it from the list, like a thickness you measured. What you say about your tools in a chat goes to your AI like the rest of the chat. The list is never part of a public link or a project you publish.</p>
+      <p>If you connect another app that keeps a list of the parts you own, nurb asks it for what a design needs. Your AI then gets the names, sizes and amounts of the parts nurb finds there, and the names of your other projects that need them. It doesn't get the place where you keep a part. The other app gets the list of what your design takes, and the project's name once you keep parts for it. If you send it the hardware list you keep in nurb, it gets that too. What nurb finds stays on your computer, and is never part of a public link or a project you publish.</p>
     </div>
   </section>
   <section id="designs">
@@ -96,9 +97,20 @@
         <li>how much passed through that day, and how many alerts were sent, so nobody can misuse it</li>
       </ul>
       <p>That is deleted 180 days after the computer last connected, and Cloudflare, which runs the relay for us, can keep a recovery copy for up to 30 days more. The relay also sees the internet address of whoever connects, which it uses to slow down somebody who tries too often and does not store. It can see when a phone and a computer are connected, and how much they send.</p>
-      <p>One permission on your iPhone or iPad covers part and print alerts. Your computer keeps the address Apple gives your device for alerts. It hands that to the relay with each alert, and the relay passes it to Apple and forgets it. The relay and Apple can see the kind of alert, including whether a print finished or stopped. Part alerts carry a scrambled reference that only your device and computer can match to a part. Print alerts carry a new random reference each time. Neither includes the name of your printer or part. If Apple refuses one, we log Apple's reason and nothing about you.</p>
-      <p>The phone keeps a copy of the parts and conversations you opened there, and messages it has not sent yet. Disconnecting the computer in the app deletes them. Your computer keeps the phone's name, which iOS gives as "iPhone" or "iPad" and Android as the phone's model, like "SM-A546U1". The camera is used to read the code on your computer and to take photos for a part. Neither app has analytics.</p>
+      <p>One permission on your phone or iPad covers part and print alerts. Alerts go through Apple on an iPhone or iPad and through Google on Android. Your computer keeps the address Apple or Google gives your device for alerts. It hands that to the relay with each part or print alert, and the relay passes it on to that company and forgets it. The relay and that company can see the kind of alert, including whether a print finished or stopped. Part alerts carry a scrambled reference that only your device and computer can match to a part. Print alerts carry a new random reference each time. Neither includes the name of your printer or part. If Apple or Google refuses one, we log the reason and nothing about you.</p>
+      <p>On Android, Google learns that nurb is on your phone only after you turn alerts on. It then gives this copy of the app an identifier, and gets the versions of the app and of the parts of it that receive alerts. When you disconnect your computer in the app, nurb asks Google to delete that identifier.</p>
+      <p>The phone keeps a copy of the parts, conversations and building steps you opened there, and messages it has not sent yet. Disconnecting the computer in the app deletes them. Your computer keeps the phone's name, which iOS gives as "iPhone" or "iPad" and Android as the phone's model, like "SM-A546U1". The camera is used to read the code on your computer and to take photos for a part. Neither app has analytics.</p>
       <p>On iPhone and iPad the app has nobody else's code in it. On Android it uses open-source libraries from Google and from Bouncy Castle, and reads the code on your computer with Google's code scanner, which runs in Google Play services on the phone. Google says the picture is read on the phone and neither the picture nor the code goes to Google, and the app itself never sees the camera. Google's scanner does send Google numbers about how well and how often it works, under <a href="https://policies.google.com/privacy">Google's privacy policy</a>.</p>
+    </div>
+  </section>
+  <section>
+    <h2>Alerts from things you made</h2>
+    <div>
+      <p>Something you built with nurb and put on your Wi-Fi, like an alarm for a freezer, can send an alert to your phone while your computer is off. Your phone asks you first, for each thing. If you say yes, our relay keeps the address Apple or Google gives your phone for alerts, because your computer is not there to hand it over.</p>
+      <p>The thing tells our relay about once an hour that it is there. When it has something to say, it sends only a number, and your phone turns that into the sentence you read. The relay also sees the internet address of the thing, which it uses to slow down too many tries and does not store. Neither we nor Apple or Google get the thing's name, its sentences or what it measures. An alert that it fell silent also says when it was last heard from. We do keep scrambled identifiers for the thing and your phone, when the thing was last heard from, how many alerts it sent that day, when each number was last sent and what your phone was last told. That is how we can tell you that it fell silent.</p>
+      <p>Your phone keeps the last messages of each thing, so you can read them again. They go when you turn the thing off there or disconnect your computer.</p>
+      <p>You can turn this off on your phone at any time, also when your computer is gone. Then we delete your phone's address. We also delete it when you remove the thing or disconnect the phone, when Apple or Google tells us the address no longer works, and when we have not heard from the thing for 180 days. Cloudflare can keep a recovery copy for up to 30 days more.</p>
+      <p>You type the password of your Wi-Fi into a window of nurb's own. nurb writes it onto the thing and doesn't keep it. We, your AI and your phone don't get it. If somebody else wrote the program for the thing, that program can read the password and send it on, and nurb tells you so before you type it. A thing can also ask other services for something, like Open-Meteo for the weather. nurb shows you which ones. They see the internet address of the thing and what it asks for, like the place for the weather.</p>
     </div>
   </section>
   <section>
@@ -211,7 +223,7 @@
   <section>
     <h2>This website</h2>
     <div>
-      <p>nurb.app runs on Cloudflare, which counts visits for us without cookies. A typeface comes from Fontshare, so it sees your internet address.</p>
+      <p>nurb.app runs on Cloudflare, which counts visits for us without cookies. We count how often a project is opened and downloaded, as one number a day, without anything about who. A typeface comes from Fontshare, so it sees your internet address.</p>
       <p>If you sign in, one cookie keeps you signed in, and we use it for nothing else. When you ask for a code on the website, Cloudflare checks that you're not a robot.</p>
     </div>
   </section>

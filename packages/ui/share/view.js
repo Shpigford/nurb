@@ -86,7 +86,7 @@ new GLTFLoader().load(stage.dataset.part, (gltf) => {
     node.material = new THREE.MeshStandardMaterial({
       color: hex, metalness: 0, roughness: clear ? 0.2 : METAL[paint] ? 0.45 : 0.85, depthWrite: !clear,
       transparent: clear || (context && !look) || bulb, opacity: clear ? 0.4 : context && !look ? 0.9 : bulb ? 0.45 : 1, side: context ? THREE.DoubleSide : THREE.FrontSide,
-      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+      polygonOffset: !paint.endsWith("-paint"), polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     });
     if (clear) node.renderOrder = 3;
     if (context && !look) continue;

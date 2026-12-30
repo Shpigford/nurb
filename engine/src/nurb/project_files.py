@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import board_files, board_page, circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, moving, ordered, own_board, progress, programs, sheets, sketches, true_size, typed, units, weeks
+from . import board_files, board_page, circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, going_online, laser, making, moving, ordered, origin, own_board, progress, programs, sheets, sketches, true_size, typed, units, weeks
 from .board_finding import called
 from .lettered import letter
 
@@ -187,9 +187,15 @@ def steps_pdf(steps, title, cut, number=1):
     return cutlist.before(cutlist.pdf(cut, title, "letter"), body) if cut else body
 
 
+WITH_NURB = "Get nurb, a free app for your computer, from nurb.app. Open this project in it, plug in the board, and press “Put the code on the board”. nurb asks for your Wi-Fi and connects your phone, so it can message you."
+MESSAGES = "For messages on your phone, put the code on with nurb, free at nurb.app: it also sets up the Wi-Fi. Copied by hand, it does everything else."
+
+
 def without_nurb(steps, boards):
     """The steps for somebody who has the files and not nurb. What nurb does on the way by itself, like checking a wire on
     the real board, isn't there, and the code goes on by hand."""
+    from . import wiring_steps
+
     out, powered = [], False
     for step in steps:
         step, test = dict(step), (step.get("check") or {}).get("test")
@@ -200,7 +206,12 @@ def without_nurb(steps, boards):
         elif step.get("board"):
             step["on_paper"] = step["on_paper"].replace(board_page.IN_NURB, board_page.BY_HAND)
         elif step.get("code"):
-            step["on_paper"], powered = " ".join(_by_hand(board, len(boards) > 1) for board in boards), True
+            by_hand, powered = " ".join(_by_hand(board, len(boards) > 1) for board in boards), True
+            if any(board.get("messages") for board in boards):  # only nurb knows the Wi-Fi and the phone, so its way comes first
+                step["more"], step["on_paper"] = step.get("more", "").replace(wiring_steps.ONLINE, ""), WITH_NURB
+                step["notes"] = [*step.get("notes", ()), {"title": "Or without nurb.", "text": f"It does its work, only without messages on your phone. {by_hand}"}]
+            else:
+                step["on_paper"] = by_hand
         elif test == "unplug":
             powered = False
         elif "turn" in step:
@@ -370,7 +381,7 @@ def _boards(conn, part, stats, wires, lost):
         if given["ask"] == "which":
             lost.append(("Code", consent.WHICH.format(row["code"])))
             continue
-        out.append({"device": row["device"], "runs": row["runs"], "code": row["code"], "files": given["files"], "drivers": given["drivers"]})
+        out.append({"device": row["device"], "runs": row["runs"], "code": row["code"], "files": given["files"], "drivers": given["drivers"], "messages": bool(going_online.OPEN and row.get("tells"))})
     return out
 
 
@@ -510,6 +521,12 @@ def _cnc_files(design, add, lose):
         return
     unit = plan["unit"]
     shown = cnc.shown(plan)
+    if plan["machine"]["origin"]:
+        names = {p["letter"]: p["name"] for p in shown["pieces"]}
+        for sheet, told in zip(plan["sheets"], shown["files"]):
+            name = names[told["letter"]]
+            add(f"origin {told['letter']} {name}", "svg", "svg", f"Shaper Origin file, {name}", f"{origin.step(sheet, design.title, unit)} Drawn for {_an(shown['machine']['bit'])} {unit} bit.", sheet["file"], **{"for": [name]}, unit=unit)
+        return
     _unknown(shown["machine"], "CNC router")
 
     def says(sheet, told):
@@ -675,6 +692,8 @@ def _code(design, add, lose):
             continue
         files = {"code.py": STARTER.format(board["code"]), **board["files"]}
         note = f"For the {kind}{f' called {board['device']}' if several else ''}, with CircuitPython on it. Copy {_and(files)} onto its drive CIRCUITPY, code.py last.{_drivers(board)}"
+        if board.get("messages"):
+            note = f"{MESSAGES} {note}"
         if "clock.py" in files:
             note += " Also make a text file nurb_time.txt there with the time now, like 2027 01 31 18 05 00, which sets the clock."
         for name, text in files.items():

@@ -229,7 +229,7 @@ class FONT:
 
 
 class Display:
-    root_group = None
+    root_group, rotation = None, 90
 
     def __init__(self, width, height):
         self.width, self.height = width, height
@@ -1047,6 +1047,8 @@ def try_clue_own():
     assert not clue.a() and not clue.b()
     names["P5"].low = True
     assert clue.a() and not clue.b()
+    clue.upside_down()
+    assert clue.b() and not clue.a() and board.DISPLAY.rotation == 270, "the left button is on the right now"
     clue.beep(1000, 0.1)
     voice = PWMOut.made["SPEAKER"]
     assert voice.duty_cycles[-2:] == [32768, 0] and voice.frequency == 1000

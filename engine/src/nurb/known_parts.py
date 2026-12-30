@@ -13,7 +13,7 @@ import json
 import pathlib
 import re
 
-from . import board_arduino, board_book, board_press, circuit, footprints, going_online, moving, part_face
+from . import board_arduino, board_book, board_paint, board_press, circuit, footprints, going_online, moving, part_face
 from .electronics import Component, _join, back, bridge, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
@@ -216,6 +216,36 @@ def _screws():
     )
 
 
+def _expander():
+    """A Pico in the middle, and each of its pins twice beside it: "GP5 a" right of it, for what is pushed on, and "GP5 b" left of it, for wires."""
+    own = {"b": {("L", 7): "GND by GP5", ("R", 12): "GND by GP22"}}  # one wire goes on one pin, so the two for wires to ground have names of their own
+    rows = [("R", 9.5, "b", "left"), ("L", 27.26, "b", "right"), ("L", 42.86, "", "left"), ("R", 60.64, "", "right"), ("R", 76.24, "a", "left"), ("L", 94.0, "a", "right")]
+    names = {"L": LEFT, "R": RIGHT}
+    # Each set of pins has the four holes of a Pico round its middle, 47 x 11.4 mm apart: the drawing shows them and gives no size.
+    holes = [[round(x + dx, 2), y] for x in (18.38, 51.75, 85.12) for dx in (-5.7, 5.7) for y in (6.0, 53.0)]
+    return component(
+        "Pico expander, Waveshare Pico-Dual-Expander (19343)",
+        pins={
+            **{p: pad(end="socket", count=8 if p == "GND" else 1) for p in dict.fromkeys((*LEFT, *RIGHT))},
+            **{f"{p} a": pad(end="pin", count=8 if p == "GND" else 1, label=p) for p in dict.fromkeys((*LEFT, *RIGHT))},
+            **{f"{p} b": pad(end="pin", count=6 if p == "GND" else 1, label=p) for p in dict.fromkeys((*LEFT, *RIGHT))},
+            "GND by GP5": pad(end="pin", label="GND"), "GND by GP22": pad(end="pin", label="GND"),
+        },
+        same=[(p, f"{p} a", f"{p} b", *(("GND by GP5", "GND by GP22") if p == "GND" else ())) for p in dict.fromkeys((*LEFT, *RIGHT))],
+        sources=[
+            ("Sockets for a Pico in the middle, and the same pins twice beside it", "https://www.waveshare.com/pico-dual-expander.htm", "Two sets of 2x20 male header, allows connecting more Raspberry Pi Pico expansion modules"),
+            ("How big it is, and where its pins are", "https://www.waveshare.com/img/devkit/accBoard/Pico-Dual-Expander/Pico-Dual-Expander-details-size.jpg"),
+        ],
+        unsure=["How high its sockets and pins stand. nurb plans with 8.5 mm, as such rows usually are", "Its screw holes to the last tenth: they are read off the drawing, at the places of a Pico's own"],
+        face={"name": "Pico expander", "size": [103.5, 59.0], "color": "black", "corner": 2, "pieces": [
+            *({"piece": "pins", "names": list(names[side]), "pins": [own.get(row, {}).get((side, n), f"{p} {row}".strip()) for n, p in enumerate(names[side])], "from": [x, 5.37], "to": [x, 53.63], "header": True, "names_go": go} for side, x, row, go in rows),
+            {"piece": "word", "says": "USB", "at": [51.75, 6], "high": 2.2}, {"piece": "word", "says": "MCU", "at": [51.75, 30], "high": 2.6},
+            {"piece": "word", "says": "Pico-Dual-Expander", "at": [18.4, 29.5], "high": 2.4, "turned": True},
+            {"piece": "hole", "at": holes, "across": 2.1},
+        ]},
+    )
+
+
 def _breadboard():
     """With a Pico over its middle, its USB port at row 1. Then two holes of each row are left beside it: a and b, i and j."""
     down = lambda n: round(4.47 + 2.54 * n, 2)  # noqa: E731
@@ -293,7 +323,10 @@ def _batteries():
         sources=[("What three batteries give", link, "the output will range from 4.5V with new batteries to 3.3V at the end of life")],
         unsure=["How much red may give. Three good AA batteries give 1000 mA, and nurb plans with that"],
         face={"name": "Batteries", "size": [48.3, 77.6], "color": "black", "corner": 3, "thick": 18, "pieces": [
-            {"piece": "lead", "names": ["red", "black"], "at": [30, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [24, 42], "says": "3 AA", "high": 6}]},
+            {"piece": "lead", "names": ["red", "black"], "at": [41, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [24, 52], "says": "3 AA", "high": 6},
+            # Its switch is in the narrow side, and only the words for it are on this one. The lid under the line slides off.
+            {"piece": "word", "at": [6, 4.4], "says": "ON", "high": 2.4}, {"piece": "word", "at": [21, 4.4], "says": "OFF", "high": 2.4}, {"piece": "line", "from": [0, 20.5], "to": [48.3, 20.5]}, {"piece": "word", "at": [24, 27], "says": "OPEN", "high": 3}]},
+        cells=("AA battery", 3, "Slide the holder's lid off, the way its arrow points."),
     )
 
 
@@ -305,7 +338,9 @@ def _batteries_with_wires():
         sources=[("What three batteries give", link, "Use with any alkaline or rechargeable batteries for about 4.5V output")],
         unsure=["How much red may give. Three good AA batteries give 1000 mA, and nurb plans with that"],
         face={"name": "Batteries", "size": [63, 77], "color": "black", "corner": 4, "thick": 20, "pieces": [
-            {"piece": "lead", "names": ["red", "black"], "at": [44, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [31, 42], "says": "3 AA", "high": 6}]},
+            {"piece": "lead", "names": ["red", "black"], "at": [44, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [31, 42], "says": "3 AA", "high": 6},
+            {"piece": "round", "at": [17, 6], "across": 5, "kind": "plain", "color": "gray"}, {"piece": "word", "at": [17, 13], "says": "ON OFF", "high": 2}]},
+        cells=("AA battery", 3, "Open the holder's four small screws."),
     )
 
 
@@ -780,7 +815,9 @@ def _batteries_4():
                  ("Even thinner leads, of 26 gauge, carry 4.1 A on a holder, says Takachi, who makes such holders too", "https://www.takachi-el.co.jp/assets/attachments/images/aa_battey_holder_2022-2024.pdf", "26AWGは4.1A、24AWGは")],
         unsure=["How much its contacts and its switch carry. Its maker doesn't say it. Another one, Keystone, names 1 A for the contacts of its AA holders, and nurb found no lower number, so it plans with 1000 mA, a quarter of what the cells and the wires do"],
         face={"name": "Batteries", "size": [65, 71], "color": "black", "corner": 3, "thick": 20, "pieces": [
-            {"piece": "lead", "names": ["red", "black"], "at": [50, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [32, 38], "says": "4 AA", "high": 6}], "guessed": ["where its wires come out"]},
+            {"piece": "lead", "names": ["red", "black"], "at": [8, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [32, 38], "says": "4 AA", "high": 6},
+            {"piece": "box", "at": [47.5, 2.2], "size": [7, 3.6], "color": "gray", "high": 0.4}, {"piece": "word", "at": [51, 9.4], "says": "OFF ON", "high": 2.2}]},
+        cells=("Rechargeable AA battery (NiMH)", 4, "Slide the holder's lid off."),
     )
 
 
@@ -790,7 +827,7 @@ KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.starts
 # What each costs, in US dollars without shipping, read in the shops on the day below. nurb never asks a shop.
 READ = "December 27, 2026"
 PRICES = {
-    "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "breadboard": 4.95, "breadboard_alone": 4.95, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
+    "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "expander": 7.99, "breadboard": 4.95, "breadboard_alone": 4.95, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
     "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
     "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
     "robot_board": 31.25, "gear_motor": 12.50, "wheel": 1.95, "batteries_4": 4.34,
@@ -1050,7 +1087,7 @@ def _pins(piece):
 
 # How far each kind of piece stands out of its board, in mm, and what a part has that differs.
 TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, "usb": 2.7, "shield": 3.3}
-OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Gear motor": {"round": 10.0}, "Wheel": {"round": 0}, "Robot board": {"pins": 8.5, "usb": 3.3}, "Lights": {"box": 1.6}, "Uno": {"usb": 10.9}}
+OTHER = {"Batteries": {"round": 0}, "Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Pico expander": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Gear motor": {"round": 10.0}, "Wheel": {"round": 0}, "Robot board": {"pins": 8.5, "usb": 3.3}, "Lights": {"box": 1.6}, "Uno": {"usb": 10.9}}
 
 
 # What a body seen from the front has only at its back: the rest of that spot is free, from this height over its back on.
@@ -1060,13 +1097,13 @@ NOT_THERE = {"Gear motor": ([0, 10], [12.2, 7.5], 8.0)}
 TIN = 2.0  # mm: how far solder points and the snipped wires stand out
 
 
-def _standing(recipe, w, h):
+def standing(recipe, w, h):
     """What stands out of a board: the piece, its (left, right, top, bottom) on the face, and how far out."""
     tall = {**TALL, **OTHER.get(recipe.get("name"), {})}
     for it in recipe["pieces"]:
         high = it.get("high", tall.get(it["piece"], 0)) if it["piece"] == "box" else 2 * it["middle"] if "middle" in it else tall.get(it["piece"], 0)
-        if not high:
-            continue
+        if not high or it["piece"] == "plug" and it["at"][1] + it["size"][1] < 1:
+            continue  # nothing there, or a plug on the back, whose face only shows it over the edge for its wires
         if it["piece"] == "round":
             (x, y), r = it["at"], it["across"] / 2
             yield it, (x - r, x + r, y - r, y + r), high
@@ -1094,19 +1131,65 @@ def measures(name):
     for it in recipe["pieces"]:
         if it["piece"] == "hole":
             said.append(f"holes of {num(it['across'])} at {', '.join(spot(*p) for p in it['at'])}")
-    for it, (x0, x1, y0, y1), high in _standing(recipe, w, h):
+    for it, (x0, x1, y0, y1), high in standing(recipe, w, h):
         top = max(top, thick + high)
         big = f"{num(x1 - x0)} across" if it["piece"] == "round" else f"{num(x1 - x0)} x {num(y1 - y0)}"
         said.append(f"{it['piece']} at {spot((x0 + x1) / 2, (y0 + y1) / 2)}, {big}, up to Z {num(thick + high)}" + (f", the middle of its opening at Z {num(thick + it['middle'])}" if "middle" in it else ""))
+    if glass := board_paint.lit(recipe):
+        x, y, across, down = glass
+        said.append(f"what `screen=` draws has its 0, 0 at {spot(x + across / 2, y + down / 2)} and {num(across)} x {num(down)} mm of room")
     return f"`true_shape(known(\"{name}\"))`, in mm from its middle, its back at Z 0: {num(w)} x {num(h)} x {num(top)}, the board itself {num(thick)}" + "".join(f"; {one}" for one in said) + "."
 
 
-def true_shape(kind):
+@functools.lru_cache(maxsize=2)
+def _with_a_shape(open_):
+    """{what a part is called on a list: its name for known()} of those whose shape nurb has. A design cuts its own bore into a wheel."""
+    return {kind.name: name for name in reversed(names()) if name != "wheel" and "face" in (kind := known(name)).record}
+
+
+BOARD_NAMES = {"clue": r"\bCLUE\b", "pico": r"\bRaspberry Pi Pico\b|^(your |the )?pico( 2)?( w)?$", "uno": r"\bArduino Uno\b", "nano": r"\bArduino Nano\b"}
+NO_BOARD = re.compile(r"\b(case|stand|holder|cable|plug|screws?|mount|cover|lid|screen|face)\b", re.I)
+
+
+def drawn_by_hand(shape):
+    """[(what the design calls it, its name for known())] of what a design draws itself although nurb has its true shape."""
+    scene, out = getattr(shape, "_nurb_scene", None), []
+    have = _with_a_shape((moving.OPEN, board_arduino.OPEN))
+    for solid in [*(hinge.solid for hinge in scene.hinges), *scene.statics, *scene.obstacles] if scene else getattr(shape, "_nurb_shown", None) or ():
+        if board_paint.of(solid) is not None or hasattr(solid, "_nurb_instances"):
+            continue
+        label = str(getattr(solid, "label", "") or "")
+        if (called := getattr(solid, "_nurb_called", None)) and scene and scene.circuit and called in scene.circuit["devices"]:
+            record = scene.circuit["devices"][called]
+            runs = record.get("runs", "")
+            name = have.get(record["name"]) or by_hand(runs) or (runs if runs in _shapes() else None)
+        else:
+            name = None if NO_BOARD.search(label) else next((name for name, said in BOARD_NAMES.items() if re.search(said, label, re.I)), None)
+        if name:
+            out.append((called or label, name))
+    return out
+
+
+def by_hand_note(found):
+    """What an agent reads about them, or None. The names came from the build worker, so only those nurb knows count."""
+    found = [(str(called)[:60], name) for called, name in found or () if name in KNOWN or name in board_book.BOARDS]
+    if not found:
+        return None
+    return (
+        "nurb has the true shape of " + circuit._and([f"{called} (known(\"{name}\"))" for called, name in found]) + ", and this design draws its own, so the person doesn't see the real thing. Put the real one in its place: "
+        f"PART = known(\"{found[0][1]}\"), and at * true_shape(PART) as the shape in device() or show_with(). Its names, buttons and plugs are on it then. "
+        "What its screen shows goes in with screen=[(Pos(-6, 2) * Circle(4), \"#ffffff\")]. Its back is at Z 0 and its middle at 0, 0, so check that it still sits where the old one did."
+    )
+
+
+def true_shape(kind, screen=()):
     from build123d import Box, Cylinder, Polyline, Pos, RectangleRounded, extrude, make_face
 
     from .color import add_color
 
     recipe = kind.record.get("face") if isinstance(kind, Component) else None
+    if screen and (not recipe or board_paint.lit(recipe) is None):
+        raise ValueError("true_shape(): screen goes with a part that has one, like known(\"clue\") or known(\"screen\")")
     if not recipe and isinstance(kind, Component) and "runs" in kind.record:
         if "size" not in kind.record:
             raise ValueError(f'nurb doesn\'t know how big the {kind.name} is. Ask the person for its width and length in mm, and say known("{kind.record["runs"]}", size=(23, 51))')
@@ -1130,10 +1213,12 @@ def true_shape(kind):
     if recipe.get("name") in NOT_THERE:
         (x, y), (across, down), low = NOT_THERE[recipe["name"]]
         solid -= at(x + across / 2, y + down / 2, low + thick / 2) * Box(across, down, thick)
+    # The port of a Pico without pins is on the other side, below.
+    away = [n for n, it in enumerate(recipe["pieces"], 1) if it["piece"] == "usb" and kind.name in {name for name, _ in WITHOUT_PINS.values()}]
     stands = []
-    for it, (x0, x1, y0, y1), high in _standing(recipe, w, h):
-        if it["piece"] == "usb" and kind.name in {name for name, _ in WITHOUT_PINS.values()}:
-            continue  # it is on the other side, below
+    for it, (x0, x1, y0, y1), high in standing(recipe, w, h):
+        if any(it is recipe["pieces"][n - 1] for n in away):
+            continue
         middle = at((x0 + x1) / 2, (y0 + y1) / 2, thick + high / 2)
         if it["piece"] == "round":
             body, color = middle * Cylinder(it["across"] / 2, high), {"lens": "#1a1d21", "mesh": "#c9ced4"}.get(it.get("kind"), part_face.BODIES[it.get("color", "black")])
@@ -1156,4 +1241,4 @@ def true_shape(kind):
     solid = add_color(solid, part_face.BOARDS[recipe["color"]][0])
     for color, body in stands:
         solid = add_color(solid, color, body)
-    return solid
+    return board_paint.put(solid, recipe, away, board_paint.on_screen(screen))

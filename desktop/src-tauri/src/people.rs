@@ -46,7 +46,7 @@ fn host() -> Option<String> {
 }
 
 /// Only https, except for this computer itself.
-fn secure(host: &str) -> Option<String> {
+pub fn secure(host: &str) -> Option<String> {
     let url = reqwest::Url::parse(host).ok()?;
     let here = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
     (url.scheme() == "https" || url.scheme() == "http" && here).then(|| url.origin().ascii_serialization())

@@ -11,6 +11,7 @@ export type { IconName, IconProps } from './Icon';
 export { default as BuildCard } from './BuildCard';
 export { ToolStepCard, ToolStepGroup } from './ToolStepCard';
 export { default as AssistantMarkdown } from './AssistantMarkdown';
+export { MessageLink, MessageLinks } from './MessageLink';
 export { ASSISTANT_MARKDOWN_DISALLOWED_ELEMENTS } from './assistantMarkdownPolicy';
 export { UnitContext, useSizeSaid, useUnit } from './unit';
 export { stackLabel, clock, rev, elapsedLabel, words } from './format';

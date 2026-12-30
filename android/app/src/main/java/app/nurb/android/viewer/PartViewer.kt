@@ -137,7 +137,8 @@ private class PreparedBody(body: Body) {
         }
         triangles = floats(vertices)
         // Dense imported meshes stay interactive without retaining an enormous edge map.
-        val edges = if (!clear && vertexCount <= 300_000) body.creases() else FloatArray(0)
+        // What is printed on a board, names and gold edges, has no edges of its own.
+        val edges = if (!body.name.substringBefore('@').endsWith("-paint") && !clear && vertexCount <= 300_000) body.creases() else FloatArray(0)
         lineCount = edges.size / 3
         val edgeColor = Paint.channels(material.edge)
         lines = floats(FloatArray(lineCount * 7) { i ->

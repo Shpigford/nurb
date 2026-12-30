@@ -135,9 +135,10 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
     // As the panel says it: a Cricut, until they say that they have another machine.
     const machine = all.find((plan) => plan.machine)?.machine
     const cricut = !machine || /cricut/i.test(machine)
+    const held = all.some((plan) => plan.origin)
     const words = {
       sheet: { name: all.length > 1 ? "Cut lists" : "Cut list", file: "cut list", folder: "Cut", tool: all.find((plan) => plan.saw)?.saw ?? "table-saw" },
-      cnc: { name: "CNC files", file: "CNC file", folder: "Cut", tool: "cnc-machine" },
+      cnc: held ? { name: "Shaper Origin files", file: "Shaper Origin file", folder: "Cut", tool: "router" } : { name: "CNC files", file: "CNC file", folder: "Cut", tool: "cnc-machine" },
       laser: { name: "Laser files", file: "laser file", folder: "Cut", tool: "laser-cutter" },
       cutter: { name: cricut ? "Cricut files" : "Cutting files", file: "cutting file", folder: "Cut", tool: "cricut" },
       ordered: { name: "Files for the cutting service", file: "file to order from", folder: "Cut", tool: "cutting-service" },
@@ -151,7 +152,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
       const { part, files } = plan
       const design = spokenName(part)
       const file = (name: string, key: unknown, make: Work["make"], more: Partial<Work> = {}): Work => ({
-        name, folder: words.folder, design, history: mark(part, [way, key], way === "sheet" ? paper : undefined), ...more,
+        name, folder: words.folder, design, history: mark(part, [way, key], way === "sheet" ? paper : plan.origin ? "origin" : undefined), ...more,
         make: async (signal) => {
           const { blob, filename } = await make(signal)
           return { blob, filename: safeName(filename) }
@@ -161,12 +162,12 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
       return files.map((one) => {
         if ("name" in one) return file(one.name, one.name, () => exportOrder(part.id, {}, { name: one.name }), { shared: names.filter((name) => name === one.name.toLowerCase()).length > 1 })
         const save = { cnc: exportCnc, cutter: exportCutter, laser: (id: string, values: object, sheet: number) => exportLaser(id, values as Record<string, never>, { sheet }) }[way as "cnc" | "cutter" | "laser"]
-        return file(`${design}, ${way === "cutter" ? "mat" : "sheet"} ${one.sheet}`, one.sheet, () => save(part.id, {}, one.sheet))
+        return file(`${design}, ${way === "cutter" ? "mat" : held ? "piece" : "sheet"} ${one.sheet}`, one.sheet, () => save(part.id, {}, one.sheet))
       })
     })
     const waiting = all.filter((plan) => plan.state === "waiting")
     const pieces = count(sum(ready.map((plan) => plan.pieces)), "piece")
-    const sheets = way === "ordered" ? null : count(sum(ready.map((plan) => plan.files.length)), way === "cutter" ? "mat" : "sheet")
+    const sheets = way === "ordered" || held ? null : count(sum(ready.map((plan) => plan.files.length)), way === "cutter" ? "mat" : "sheet")
     const drawings = ready.some((plan) => plan.drawings) ? ", with drawings to drill from" : ""
     const whose = ready.length > 1 ? `, for ${ready.length} designs` : ""
     return [{

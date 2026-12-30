@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -33,6 +34,8 @@ import {
   IconButton,
   MeasurementCard,
   Menu,
+  MessageLink,
+  MessageLinks,
   NewItemsPill,
   SizeCard,
   SpecCard,
@@ -175,7 +178,13 @@ const PINNED_SLACK_PX = 24;
 const GRIDFINITY_GAP_MS = 10_000;
 
 /** A way back to how every part stood at one message. */
-type GoBack = { label: string; short: string; onSelect: () => void };
+type GoBack = { label: string; onSelect: () => void };
+
+/** What makes a message's number show: the pointer on it, the keyboard in it, a link that led to it, or a message being written that may name one. */
+const NUMBER_SHOWS =
+  "opacity-0 group-hover/turn:opacity-100 group-data-found/turn:opacity-100 group-has-[:focus-visible]/turn:opacity-100 group-data-numbers/chat:opacity-100";
+/** Words somebody writes when they are about to name a message. */
+const NAMES_MESSAGE = /\b(go(ing)? back|back to|revert|messages?)\b/i;
 
 const GO_BACK_TITLE =
   "Puts every part and shared file back the way it was then. Nothing is lost: each comes back as a new version, so you can go forward again the same way.";
@@ -210,11 +219,11 @@ function Steps({ count, numbers, open, by, named, fromLibrary, onToggle }: { cou
         aria-expanded={open}
         aria-label={numbers ? `${stepCount(count)}, ${numbers.includes("–") ? "messages" : "message"} ${numbers.replace("–", " to ")}` : stepCount(count)}
         onClick={onToggle}
-        className="text-caption chrome -my-1 flex w-full items-center gap-1.5 rounded-[3px] py-1 text-left text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+        className="group/turn text-caption chrome -my-1 flex w-full items-center gap-1.5 rounded-[3px] py-1 text-left text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
       >
         <Icon name="chevron-down" className={clsx("size-2.5 shrink-0", !open && "-rotate-90")} />
         {stepCount(count)}
-        {numbers && !open ? <span className="ml-auto text-faint">{numbers}</span> : null}
+        {numbers && !open ? <span className={clsx("ml-auto text-muted tabular-nums group-focus-visible/turn:opacity-100", NUMBER_SHOWS)}>{numbers}</span> : null}
       </button>
     </div>
   );
@@ -235,7 +244,8 @@ function Turn({ mine, note, by, named, n, since, text, goBack, fromLibrary, chil
   const number = span([since, n]);
   return (
     <div
-      className={clsx("group/turn relative", mine && "ml-8 rounded-content bg-raised px-3 py-2")}
+      data-message={n}
+      className={clsx("group/turn relative outline-none", mine && "ml-8 rounded-content bg-raised px-3 py-2")}
       onContextMenu={(e) => {
         // A selection gets the webview's own Copy, which copies just that.
         if (window.getSelection()?.toString()) return;
@@ -244,22 +254,31 @@ function Turn({ mine, note, by, named, n, since, text, goBack, fromLibrary, chil
     >
       {context.menu}
       <span className="sr-only">{[who, number && `message ${number}`, named && by].filter(Boolean).join(", ")}</span>
-      {/* The number is how a person and an agent name one message, so every message keeps its own. */}
-      {/* On hover it turns into the way back to that message, in room kept for those words so no text moves. */}
+      {/* The number is how a person and an agent name one message, so every message keeps its own. It stands in the
+          empty space over the message, or beside the name, so no text makes room for it. */}
       {n ? (
-        <span className={clsx("text-caption chrome float-right ml-2 grid justify-items-end leading-[18px] whitespace-nowrap *:col-start-1 *:row-start-1", mine ? "min-w-[88px] text-muted" : "min-w-[62px] text-faint")}>
-          <span aria-hidden="true" className={goBack && "group-hover/turn:opacity-0 group-has-[button:focus-visible]/turn:opacity-0"}>{number}</span>
+        <span
+          className={clsx(
+            "text-caption chrome absolute right-0 z-10 leading-[14px] whitespace-nowrap text-muted tabular-nums",
+            mine ? "bottom-full mb-0.5" : named ? "top-0.5" : "-top-3.5",
+            "pointer-events-none group-hover/turn:pointer-events-auto",
+            NUMBER_SHOWS,
+          )}
+        >
           {goBack ? (
             <button
               type="button"
               aria-label={goBack.label}
-              title={`${goBack.label}. ${GO_BACK_TITLE}`}
+              title={GO_BACK_TITLE}
               onClick={goBack.onSelect}
-              className="rounded-[3px] text-ink-soft opacity-0 underline-offset-2 group-hover/turn:opacity-100 hover:text-ink hover:underline focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+              className="relative rounded-[3px] underline-offset-2 before:absolute before:-inset-x-2 before:-inset-y-1 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-accent"
             >
-              {goBack.short}
+              <span className="hidden group-hover/turn:inline group-data-found/turn:inline group-has-[:focus-visible]/turn:inline">{goBack.label.replace(/message \d+$/, "")}</span>
+              {number}
             </button>
-          ) : null}
+          ) : (
+            <span aria-hidden="true">{number}</span>
+          )}
         </span>
       ) : null}
       {named && !mine ? <Name by={by}>{fromLibrary ? <FromLibrary className="text-faint" /> : null}</Name> : null}
@@ -408,6 +427,11 @@ function QueuedRow({
   );
 }
 
+/** "Go back to 4" and "message 4" lead to that message. "Back to 4 mm" is a size. */
+const withLinks = (text: string) =>
+  text.split(/(\b(?:messages?|back to(?: before)?) \d+(?=\s*(?:$|[.,;!?)](?!\d))))/i).map((words, i) =>
+    i % 2 ? <MessageLink key={i} number={Number(/\d+$/.exec(words)![0])}>{words}</MessageLink> : words);
+
 // What the person sent: the spots as chips, then their words.
 function Said({ text }: { text: string }) {
   const { spots, rest } = splitSpots(text);
@@ -420,7 +444,7 @@ function Said({ text }: { text: string }) {
           ))}
         </span>
       )}
-      {rest && <p className="text-chat whitespace-pre-wrap break-words text-ink select-text">{rest}</p>}
+      {rest && <p className="text-chat whitespace-pre-wrap break-words text-ink select-text">{withLinks(rest)}</p>}
     </>
   );
 }
@@ -432,7 +456,7 @@ function Stored({ projectId, message, silent, note, tight, named, n, since, goBa
   const says = !silent && payload?.type !== "tools" && !isListed(payload) && Boolean(message.content || message.files?.length);
   if (!says && !hasCard(message)) return null;
   return (
-    <div className={clsx("flex flex-col gap-4", tight && says && "-mt-2.5")}>
+    <div className={clsx("flex flex-col gap-4", tight && says && "-mt-1")}>
       {says ? (
         <Turn mine={message.role === "user"} note={note} by={writtenBy(message.role === "user" ? null : message.agent, message.model)} named={named} n={n} since={since} text={message.content ?? undefined} goBack={goBack} fromLibrary={Boolean(message.from_library)}>
           {message.role === "user" ? (
@@ -712,6 +736,8 @@ function Chat({
     stepsGone.add(lastSaid.id);
     redraw((n) => n + 1);
   };
+  // Every number shows while the person writes a message that may name one.
+  const [naming, setNaming] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // Kept as it is written. A page the system ends never gets to say goodbye.
@@ -729,6 +755,7 @@ function Chat({
     box.style.height = "auto";
     box.style.height = `${box.scrollHeight}px`;
     setEmpty(box.value.trim().length === 0);
+    setNaming(NAMES_MESSAGE.test(box.value));
     if (!said) setDraft(box.value);
     keepDraft();
   };
@@ -1292,7 +1319,6 @@ function Chat({
     if (busy || !message.number || (message.role !== "user" && message.role !== "assistant")) return undefined;
     return {
       label: message.role === "user" ? `Go back to before message ${message.number}` : `Go back to message ${message.number}`,
-      short: message.role === "user" ? `Back before ${message.number}` : `Back to ${message.number}`,
       onSelect: () => {
         setNote(null);
         restoreToMessage(projectId, message.id).catch((e) => setNote(e instanceof Error ? e.message : String(e)));
@@ -1348,6 +1374,28 @@ function Chat({
     if (n) fold.numbers.push(n);
     folds.set(of, fold);
   }
+  // Where words like "message 4" lead: to that message, out of its fold when it is in one.
+  const byNumber = new Map([...numbers].map(([id, n]) => [n, told.repeats.get(id) ?? id]));
+  const linkTo = (n: number) => {
+    const id = byNumber.get(n);
+    if (!id) return undefined;
+    return () => {
+      const of = told.notes.get(id);
+      if (of && !opened.has(of)) flushSync(() => toggle(of));
+      const pane = scrollRef.current?.parentElement;
+      const at = pane?.querySelector<HTMLElement>(`[data-message="${numbers.get(id)}"]`);
+      if (!pane || !at) return;
+      pane.scrollTop += at.getBoundingClientRect().top - pane.getBoundingClientRect().top - 32;
+      // Its number shows for as long as it has the focus, and a click on it later must not give it that.
+      at.tabIndex = -1;
+      at.focus({ preventScroll: true });
+      at.dataset.found = "";
+      at.addEventListener("blur", () => {
+        at.removeAttribute("tabindex");
+        delete at.dataset.found;
+      }, { once: true });
+    };
+  };
   const drawn = new Set<string>();
   // Notes in a row sit close together, as one list.
   let afterNote = false;
@@ -1455,7 +1503,7 @@ function Chat({
           <Fragment key={id}>
             {line}
             {silent ? null : (
-              <div className={clsx(tight && "-mt-2.5")}>
+              <div className={clsx(tight && "-mt-1")}>
                 <Turn note={note} by={by} named={startsRun(SPEAKER)} n={numbers.get(id)} since={sinceOf.get(id)} text={item.text}>
                   <AssistantMarkdown
                     content={item.text}
@@ -1688,7 +1736,7 @@ function Chat({
         </form>
   );
   const transcript = (
-      <div ref={scrollRef} className="flex flex-col gap-4 px-4 pt-4 pb-3">
+      <div ref={scrollRef} data-numbers={naming || undefined} className="group/chat flex flex-col gap-4 px-4 pt-4 pb-3">
         {library && !said && !busy && <p className="text-chat text-ink-soft">{ideas?.sentence}</p>}
         {!library && !said && !busy && (
           <p className="text-chat text-muted">
@@ -1910,7 +1958,7 @@ function Chat({
       picker={onClose ? undefined : picker}
       composer={composer}
     >
-      {transcript}
+      <MessageLinks.Provider value={linkTo}>{transcript}</MessageLinks.Provider>
     </ChatPanel>
   );
 }

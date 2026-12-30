@@ -28,7 +28,7 @@ import zlib
 
 import numpy as np
 
-from . import facing
+from . import facing, tints
 
 VIEW = np.array([0.7, -0.75, 0.6])
 VIEWS = {
@@ -36,16 +36,29 @@ VIEWS = {
     "back": np.array([-0.7, 0.75, 0.6]),
     "top": np.array([0.0, 0.0, 1.0]),
     "under": np.array([0.7, -0.75, -0.6]),
+    "front": np.array([0.0, -1.0, 0.12]),
 }
 CAPTIONS = {
     "iso": "From the front-left corner, above.",
     "back": "From the back-right corner, above: the faces the first view hides.",
     "top": "Straight down: the plan, with the part's back at the top of the picture.",
     "under": "From underneath: the face that sits on the bed, and whatever mates there.",
+    "front": "From the front, as somebody sees it who stands before it.",
 }
+# The four an agent gets after a build: of one part, and of something put together, which has a face and whose underside says little.
+PART, TOGETHER = ("iso", "back", "top", "under"), ("iso", "front", "back", "top")
 LOOK_NOTE = "Read the pictures against how the part sits in use: find the face that touches the desk or the wall, then the faces that hold the payload. A corner or sliver that is none of those is debris left by a union or a chamfer that ran off its face. What you see is a hypothesis; confirm a fault by coordinate with the inspect report before editing."
+FRONT_NOTE = (
+    "Look at FRONT the way the person will: would you put that on your desk? A screw, a bracket, a clamp or a bar on its face, a cable out of its top, or a holder that looks like a repair is wrong, however well it holds. "
+    "Change that before you say that it's done: read_guide(topic=\"holding\") has holders that don't show."
+)
+
+
+def views_of(stats):
+    return TOGETHER if (stats or {}).get("assembles") else PART
 
 EDGE_ANGLE_DEG = 25.0
+ROUND_DEG = 12.0  # two triangles that meet flatter than this are one curved surface
 WIDTH, HEIGHT = 640, 400
 TILE = (640, 400)
 SUPERSAMPLE = 2
@@ -164,8 +177,8 @@ def pointed_out(glb_bytes, over_bytes, view, width, height, dark=False, clear=Fa
     return out
 
 
-def composite(glb_bytes, tile=TILE, cut=None):
-    """All four views tiled 2x2 on white, each under its name, as one RGB PNG.
+def composite(glb_bytes, tile=TILE, cut=None, views=PART):
+    """Four views tiled 2x2 on white, each under its name, as one RGB PNG.
 
     One picture rather than four, because a tool result carrying four images
     costs four times the tokens to say the same thing, and the operator reads
@@ -184,9 +197,9 @@ def composite(glb_bytes, tile=TILE, cut=None):
         return _flatten(_frame(*_sliced(mesh, cut, view), ghost, tw, th, view))
 
     # Side by side, as `turntable` does it: every build of an agent waits for this picture.
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(VIEWS)) as pool:
-        pictures = list(pool.map(draw, VIEWS.values()))
-    for i, (name, picture) in enumerate(zip(VIEWS, pictures)):
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(views)) as pool:
+        pictures = list(pool.map(draw, [VIEWS[name] for name in views]))
+    for i, (name, picture) in enumerate(zip(views, pictures)):
         y = (i // 2) * (cell_h + 1)
         x = (i % 2) * (tw + 1)
         _text(canvas[y : y + strip, x : x + tw], name.upper(), 4, 2)
@@ -380,6 +393,7 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     palette[:-1, :3] = colors
     palette[:-1, 3] = 255
     color = np.take(palette, face_px, axis=0)
+    _round_tones(color, mesh, normals, shown if paint is not None and len(paint) == len(faces) else None, pts, face_px)
     if cap_normal is not None:
         painted = face_px >= 0
         depth_px, painted = _cap(color, pts, depth, faces, visible, depth_px, painted, cap_normal)
@@ -855,6 +869,7 @@ def _split(glb_bytes, scene=False):
             paint.append(np.tile(_paint_of(name), (len(mesh.faces), 1)))
             sculpted.append(np.full(len(mesh.faces), bool(mesh.metadata.get("sculpted"))))
     elif isinstance(loaded, trimesh.Scene):
+        worn = tints.worn([loaded.graph[node][1] for node in loaded.graph.nodes_geometry])
         for node in loaded.graph.nodes_geometry:
             transform, geom_name = loaded.graph[node]
             geom = loaded.geometry.get(geom_name)
@@ -877,7 +892,7 @@ def _split(glb_bytes, scene=False):
                 context.append(geom.copy().apply_transform(transform))
                 continue
             parts.append(geom.copy().apply_transform(transform))
-            paint.append(np.tile(_paint_of(geom_name), (len(geom.faces), 1)))
+            paint.append(np.tile(_paint_of(worn.get(geom_name, geom_name)), (len(geom.faces), 1)))
             sculpted.append(np.full(len(geom.faces), bool(geom.metadata.get("sculpted"))))
     elif isinstance(loaded, trimesh.Trimesh):
         parts.append(loaded)
@@ -944,16 +959,72 @@ def _paint_of(node):
 HARDWARE_PAINT = {"hardware-brass": (181, 137, 59), "hardware-steel": (88, 92, 100), "hardware-rubber": (40, 40, 44), "hardware-bulb": (240, 214, 150)}
 
 
-def _colors(normals, paint=None):
-    """One tone per face, chosen by where the face points, in the color of its body."""
+def _round_tones(color, mesh, normals, paint, pts, face_px):
+    """Let the border between two tones run through the triangles of a curved surface. By whole triangles it had teeth:
+    a bowl's wall looked as if dark splinters stuck in it."""
+    if not len(mesh.face_adjacency):
+        return
+    import trimesh
+
+    faces, tones = np.asarray(mesh.faces, dtype=np.int64), _tones(normals)
+    pairs = np.asarray(mesh.face_adjacency)
+    pairs = pairs[np.asarray(mesh.face_adjacency_angles) < np.radians(ROUND_DEG)]
+    split = pairs[tones[pairs[:, 0]] != tones[pairs[:, 1]]]
+    if not len(split):
+        return
+    # Only what is near such a border: the triangles that touch it, and those around them for how the surface bends there.
+    near = np.zeros(len(pts), dtype=bool)
+    near[faces[split]] = True
+    touching = near[faces].any(axis=1)
+    near[faces[touching]] = True
+    curved = np.flatnonzero(near[faces].any(axis=1))
+    place = np.full(len(faces), -1)
+    place[curved] = np.arange(len(curved))
+    pairs = place[pairs]
+    # Each surface by itself, so a sharp rim doesn't bend the wall below it.
+    surface = trimesh.graph.connected_component_labels(pairs[(pairs >= 0).all(axis=1)], node_count=len(curved))
+    _, corner = np.unique(surface.repeat(3).astype(np.int64) * len(pts) + faces[curved].ravel(), return_inverse=True)
+    corner = corner.reshape(-1)
+    # Each triangle counts by its angle at the corner, or a flat wall in two triangles would pull twice as hard as one in one.
+    corners = np.asarray(mesh.vertices)[faces[curved]]
+    sides = np.roll(corners, -1, axis=1) - corners
+    sides /= np.maximum(np.linalg.norm(sides, axis=2), 1e-12)[..., None]
+    angle = np.arccos(np.clip(-(sides * np.roll(sides, 1, axis=1)).sum(axis=2), -1, 1))
+    weights = (normals[curved][:, None] * angle[..., None]).reshape(-1, 3)
+    bent = np.stack([np.bincount(corner, weights[:, i]) for i in range(3)], axis=1)
+    bent = (bent / np.maximum(np.linalg.norm(bent, axis=1), 1e-12)[:, None])[corner].reshape(-1, 3, 3)
+    crossed = touching[curved] & (_tones(bent.reshape(-1, 3)).reshape(-1, 3) != tones[curved, None]).any(axis=1)
+    row = np.full(len(faces) + 1, -1)
+    row[curved[crossed]] = np.flatnonzero(crossed)
+    at = np.flatnonzero(row[face_px.reshape(-1)] >= 0)
+    if not len(at):
+        return
+    face = face_px.reshape(-1)[at]
+    y, x = np.divmod(at, face_px.shape[1])
+    a, b, c = (pts[faces[face, i]] for i in range(3))
+    ab, ac, ap = b - a, c - a, np.stack([x + 0.5, y + 0.5], axis=1) - a
+    area = ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]
+    area = np.where(np.abs(area) < 1e-9, 1e-9, area)
+    v = (ap[:, 0] * ac[:, 1] - ap[:, 1] * ac[:, 0]) / area
+    w = (ab[:, 0] * ap[:, 1] - ab[:, 1] * ap[:, 0]) / area
+    way = np.einsum("ij,ijk->ik", np.stack([1 - v - w, v, w], axis=1), bent[row[face]])
+    way /= np.maximum(np.linalg.norm(way, axis=1), 1e-12)[:, None]
+    color.reshape(-1, 4)[at, :3] = _colors(way, None if paint is None else paint[face])
+
+
+def _tones(normals):
+    """Which of the five tones: front, side, top, chamfer, under."""
     nz = normals[:, 2]
-    front = -normals[:, 1]
-    side = normals[:, 0]
-    tones = np.where(front >= side, 0, 1)
-    lut = np.array([FRONT, SIDE, TOP, CHAMFER, UNDER], dtype=np.uint8)
+    tones = np.where(-normals[:, 1] >= normals[:, 0], 0, 1)
     tones = np.where(nz > 0.85, 2, tones)
     tones = np.where((nz <= 0.85) & (nz > 0.3), 3, tones)
-    tones = np.where(nz < -0.3, 4, tones)
+    return np.where(nz < -0.3, 4, tones)
+
+
+def _colors(normals, paint=None):
+    """One tone per face, chosen by where the face points, in the color of its body."""
+    tones = _tones(normals)
+    lut = np.array([FRONT, SIDE, TOP, CHAMFER, UNDER], dtype=np.uint8)
     out = lut[tones].astype(np.float64)
     if paint is not None:
         text = paint[:, 0] == TEXT

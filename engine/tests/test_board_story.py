@@ -146,7 +146,7 @@ def plant(monkeypatch):
     for name, has in {
         "time": dict(sleep=sleep, monotonic=lambda: at.now),
         "analogio": dict(AnalogIn=Analog), "digitalio": dict(DigitalInOut=Pin, Pull=types.SimpleNamespace(UP=1)), "pwmio": dict(PWMOut=Pwm),
-        "board": dict(BUTTON_A="A", BUTTON_B="B", P1="soil", P2="pump", DISPLAY=types.SimpleNamespace(root_group=None)),
+        "board": dict(BUTTON_A="A", BUTTON_B="B", P1="soil", P2="pump", DISPLAY=types.SimpleNamespace(root_group=None, rotation=90)),
         "displayio": dict(Group=Shape, Palette=lambda n: [0] * n, TileGrid=Shape), "vectorio": dict(Circle=Shape, Rectangle=Shape), "terminalio": dict(FONT=font),
         "watchdog": dict(WatchDogMode=types.SimpleNamespace(RAISE=1), WatchDogTimeout=type("WatchDogTimeout", (Exception,), {})),
         "microcontroller": dict(nvm=nvm, watchdog=types.SimpleNamespace(feed=lambda: None), reset=reset),
@@ -195,7 +195,7 @@ def test_the_plant_tells_a_loose_wire_and_what_it_waits_for(plant):
     assert got.news == [LOOSE] and got.ran == 0
     new = plant(60, lambda t: {"soil": 2.7}, b"\xff" * 8192)
     assert new.facts == {"state": "learning air"} and new.ran == 0
-    done = plant(200, lambda t: {"soil": 2.7 if t < 5 else 1.1 if t < 12 else 1.3, "B": not (3 < t < 3.5 or 9 < t < 9.5)}, b"\xff" * 8192)
+    done = plant(200, lambda t: {"soil": 2.7 if t < 5 else 1.1 if t < 12 else 1.3, "A": not (3 < t < 3.5 or 9 < t < 9.5)}, b"\xff" * 8192)
     assert done.facts["state"] == "happy" and done.facts["drinks"] == "0"
 
 
@@ -203,7 +203,7 @@ def test_a_power_cut_makes_no_drink_and_no_press_waters_blind(plant):
     dry = lambda t: {"soil": 2.3}  # noqa: E731
     cut = plant(600.05, dry)
     assert cut.news == [] and cut.facts["drinks"] == "0", "it stopped before the pump had done its two seconds"
-    blind = plant(60, lambda t: {"soil": 0.0, "B": int(t) % 4 < 2})
+    blind = plant(60, lambda t: {"soil": 0.0, "A": int(t) % 4 < 2})
     assert blind.ran == 0 and blind.facts["pump"] == "off"
 
 

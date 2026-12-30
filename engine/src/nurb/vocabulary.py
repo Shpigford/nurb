@@ -9,6 +9,8 @@ from build123d import *  # noqa: F401,F403  -- geometry vocabulary
 
 from .drawings import Artwork, add_artwork, artwork  # noqa: E402
 from .bearings import bearing, pin  # noqa: E402
+from .held import rests  # noqa: E402
+from .seats import hold_board, slide_in, snap_cover, snap_frame, snap_opening  # noqa: E402
 from .assembly import assembly, cut_from, drive, hinge, obstacle, show_with, use  # noqa: E402
 from .channels import cable_channel, channel_print  # noqa: E402
 from .boards import board_size, mount_board, port_cutout  # noqa: E402
@@ -51,6 +53,7 @@ from .registry import Group, Main, part, reject  # noqa: E402  -- must win over 
 from . import sdf  # noqa: E402
 from .text import Font, add_text, letters  # noqa: E402
 from .threads import thread, thread_depth, thread_pitch  # noqa: E402
+from .tclips import skadis_clip, skadis_clip_seats, skadis_hung  # noqa: E402
 from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 
 # `add_text` is here because text on a part is the most common thing people print with
@@ -131,6 +134,9 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # pitch nobody can see from the part, and hooks drawn by eye land between them. They lay
 # the board's real lattice over the face a person picked, join or cut a connector at the
 # holes that fit, and record every hole the face offers so the viewer can show the rest.
+# `skadis_clip_seats`, `skadis_clip` and `skadis_hung` are the same for the T-clips many
+# people have on their SKÅDIS board: a seat and its clip only meet when both come from one
+# set of numbers, and the clip's length is what makes it hold.
 # The springs are here for the same reason, only worse: a spring bends on every press, so
 # one drawn by eye cracks within days. Each is laid out from its travel, lies flat so it
 # flexes in the layer plane, and rides on the part with the strain it takes at full travel.
@@ -271,12 +277,21 @@ __all__ = [
     "spiral_spring",
     "centering_spring",
     "skadis_pegs",
+    "skadis_clip_seats",
+    "skadis_clip",
+    "skadis_hung",
     "multiconnect_slots",
     "snap_ring",
     "dovetail",
     "puzzle",
     "sliding_lid",
     "obstacle",
+    "rests",
+    "hold_board",
+    "snap_frame",
+    "slide_in",
+    "snap_opening",
+    "snap_cover",
     "made",
     "glued",
     "interlock",

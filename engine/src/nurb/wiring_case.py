@@ -367,6 +367,7 @@ class _Case:
             steps.append({"ids": [], "ways": {}, "page": {"text": "Lay the wires as in the picture.", "more": "Whatever is too long goes in a loop beside the boards. No wire may lie on the rim.",
                           "pictures": [(instructions._scene([*seen, *(it.tube for it in lies)]), tuple(way + lean), "")]}, "out": any(it.leaves for it in lies)})
         steps += self.open_try({i for step in steps for i in step["ids"]}, way)
+        self.table.lid = self.name(shuts[0]) if shuts else None
         for n, i in enumerate(shuts):
             if self.power and self.power["inside"] == i:
                 steps.append({"ids": [], "ways": {}, "tilt": False, "said": f"Push the USB cable through {self.name(i)} and plug it into {self.power['board']}.", "more": "Its other end stays unplugged for now.",
@@ -476,8 +477,6 @@ class _Case:
                 by = found["by"]
                 if held := seat.words(found, what.endswith("s"), by and self.name(by), by in self.ends):
                     step["more"] = held
-                if found["loose"]:
-                    step["loose"] = {"what": what, "in": self.name(i)}
             front = self.table.record["devices"].get(self.device(j), {}).get("front")
             if front and what.endswith(" lights"):  # from behind they are a plain board
                 step["more"] = " ".join(filter(None, [step.get("more"), seat.facing(front, from_)]))
@@ -780,10 +779,12 @@ class _Case:
             said = f"Put {name} into {self.name(i)}."  # a bowl in its cradle
         elif taped:
             said = f"Stick {what} on {name}."
+        elif self.device(i) and EARTH.search(self.things[t]["name"]):  # its own sensor is what it stands on
+            said = f"Push {self.name(i)} into {name}."
         elif l[2] < tl[2] - 1 and h[2] > th[2] + 1:
             said = f"Clip {what} onto the edge of {name}."
         elif l[2] < th[2] - 2:
-            said = f"Hang {what} on {f'the rim of {name}' if re.search(r'pot', name) else name}."
+            said = f"Hang {what} on {f'the rim of {name}' if re.search(r'\bpot\b', name) else name}."
         else:
             said = f"Put {what} on {name}."
         listed = lambda t: {"uses": [self.things[t]["label"]]} if "label" in self.things[t] else {}  # noqa: E731, its name on the list of what to get

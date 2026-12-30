@@ -11,11 +11,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import board_bench, board_finding, circuit, first_steps, solder_picture, step_tools, wiring_case, wiring_words
+from . import batteries, board_bench, board_finding, circuit, cords, first_steps, message_offer, solder_picture, step_tools, wiring_case, wiring_words
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
 from .wiring_picture import check, coin, first_pin, loose, magnets, picture, under_usb, water, way
+
+ONLINE = " nurb also asks for your Wi-Fi and connects your phone, so it can message you."
 
 _kept = {}
 
@@ -139,6 +141,8 @@ class Table:
         self.pours = {}
         self.power = None  # how the power gets into the closed box, from the same place
         self.lies, self.faces = [], {}  # the wires in the box, each a `Lies`, and the painted faces, once the case is worked out
+        self.lid = None  # what closes the box the wires are in, by its name
+        self.cable = []  # what `power_cable` drew, which goes in with the last plug
         self.nowhere = []  # what sticks to something, and the design doesn't show to what
         self.rim = 0.0  # how high the glass is that the pump lies in
         self.know = None  # the step before the first plug-in, while nothing has been plugged in
@@ -223,7 +227,7 @@ class Table:
         for device in self.record["devices"].values():
             if "piece" not in device:
                 count[device["name"]] = count.get(device["name"], 0) + 1
-        return [*count.items(), *circuit.jumpers(self.record).items()]
+        return [*circuit.sold_as(count).items(), *circuit.jumpers(self.record).items()]
 
     def _join(self, n):
         under = {self.map.places[d].face.ends[p] for w in self.map.wires.get(n, ()) for d, p in (w.tail, w.head) if self.map.places[d].kind(p) in ("terminal", "screw")}
@@ -277,7 +281,11 @@ class Table:
             self.know, power = None, True
         if power:
             out.append(self._unplug(last, None))
-        return self._leds(out)
+        # Only now, so nothing has power while somebody's hands are on the wires, or from two sides at once.
+        return self._leds(out + batteries.fill(self.record, self._said_of))
+
+    def _said_of(self, called):
+        return f"the {wiring_words.spoken(self.map, called)}" if "holder" in wiring_words.spoken(self.map, called) else "their holder"
 
     def _feels(self):
         """The step that finds out what dry is for this sensor in this soil, as [it] or []: the board is on the computer and
@@ -415,7 +423,8 @@ class Table:
         wires = " It’s made for exactly these wires." if len(self.map.cords) < len(self.record["joins"]) else ""
         what = "when to water" if any("pump" in device["name"].lower() for device in self.record["devices"].values()) else "what to do"
         clock = " It also sets the clock. From then on it knows the time without power too. When the clocks change in spring or fall, put the code on again." if any(re.match(r"clock\b", device["name"], re.I) for device in self.record["devices"].values()) else ""
-        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}.{wires}{self._which()}{clock}", "pictures": [(Boards(self), None, "")], "code": True,
+        online = ONLINE if message_offer.sentences(self.record) else ""
+        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}.{wires}{self._which()}{clock}{online}", "pictures": [(Boards(self), None, "")], "code": True,
                 "on_paper": f"Plug the {name} into your computer and open this step in nurb. It has the button for that."}
 
     def _coin(self):
@@ -518,6 +527,12 @@ class Table:
             plugs[0]["with"] = self.power.get("cable") or [] if not self.power["inside"] else []
             if self.power["inside"]:
                 plugs[0]["text"] = "Plug in the other end of the USB cable."
+        if self.cable and len(plugs) == 1:
+            (row,) = self.record["cords"]
+            points = np.array(row["points"])
+            plugs[0].update({"with": self.cable, "pictures": None, "towards": points[-1] - points[0]})
+            if row["held"]:
+                plugs[0]["more"] = " ".join(filter(None, ["Lead the cable the way it lies in the picture.", plugs[0]["more"]]))
         if any("submersible" in device["name"].lower() for device in self.record["devices"].values()):
             lid, glass = self.lifts or (None, None)
             how = [*([f"Lift {lid} for that."] if lid else []), *(wiring_words.fill(self.map, row) for row in self.record.get("water", ()))]
@@ -532,6 +547,10 @@ class Table:
         if first_steps.drives(self.record):  # its code comes after its stand, and its own words after neither
             return out + plugs + first_steps.words(self.record)
         tried = wiring_words.tried(self.record)
+        if packs := batteries.holders(self.record):
+            boxed = any(set(packs) & set(it.ends) and not it.leaves for it in self.lies)
+            plugs += [{**tried, "more": " ".join(filter(None, ["Switch the batteries on first.", tried.get("more")])), "pictures": None}] if tried else []
+            return out + plugs + batteries.change(self.record, self._said_of, self.lid if boxed else None)
         return out + plugs + ([{**tried, "pictures": None}] if tried and not any("watch" in step for step in out) else [])
 
     def _watch(self):
@@ -558,12 +577,19 @@ class Table:
         shot, view = _pushed(leaves[place]["meshes"], self._middle(leaves), [(self.map.places[c].kind(next(iter(self.map.places[c].face.pins))) == "lead", colors) for c, colors in cables.items()])
         return {"text": f"Push {what} through the {name[:1].lower() + name[1:]}.", "more": f"From the outside in. {stay[:1].upper() + stay[1:]} {'stay' if len(things) > 1 else 'stays'} outside.", "pictures": [(shot, view, "")], "uses": [name]}
 
+    def takes_its_cable(self, things):
+        """The things beside the design without the cable that feeds it: that comes with its own step, and nothing stands on it."""
+        cables = self.record.get("cords", ())
+        mine = [thing for thing in things if thing["name"] in cords.NAMES] if len(cables) == 1 else []
+        self.cable = [mesh for thing in mine for mesh in thing["meshes"]]
+        return [thing for thing in things if thing not in mine]
+
     def painted(self, leaves):
         """{place: [the painted face]} of the parts that say which way they look."""
         from . import inside
 
         out = {place: inside.on_shape(called, self.record["devices"][called], leaves[place]["meshes"]) for place, called in self.devices.items() if place in leaves}
-        self.faces = {place: [sheet] for place, sheet in out.items() if sheet}
+        self.faces = {place: leaves[place].get("paint") or [sheet] for place, sheet in out.items() if sheet}
         return self.faces
 
     def whole(self):

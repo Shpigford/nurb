@@ -34,6 +34,9 @@ Open the part in Bambu Studio, OrcaSlicer or PrusaSlicer on your computer from w
 BUILD IT STEP BY STEP
 When there's something to put together, follow the steps on your phone at the workbench, one large picture at a time. They're saved on your phone, so they work without a signal, and your computer stays at the same step. This needs nurb 1.51 on your computer.
 
+HEAR FROM WHAT YOU BUILT
+An alarm for a freezer that you made with nurb can send your phone a message, also when your computer is off. Your phone asks first and shows every sentence it can send, and you can stop it at any time. This needs nurb 1.53 on your computer and a board with Wi-Fi.
+
 YOURS
 You don't need an account. You connect by scanning a code on your computer, or typing its six letters, and what travels between the two is encrypted, so we can't read it. Before anything goes to an AI, the app says which one, and asks.
 
@@ -42,19 +45,21 @@ Your computer has to be awake with nurb open. While it isn't, you can still look
 
 # What's new, from the second version on. Apple takes none for the first.
 whats_new = """
-Build it with your phone beside you. Something with pieces to put together now has its building steps on your phone, one at a time: a large picture, what you need for it, and two big buttons. Tap "Start building" on its page.
+Get a message from something you built. An alarm for a freezer that you made with nurb can tell your phone that the freezer is getting warm, also when your computer is off.
 
-Your phone and your computer stay at the same step. For a step that needs your computer, your phone says what to take there. When nurb has put the code on your board, your phone shows it.
+Your phone asks you first, for each thing, and shows every sentence it can send. If you say yes, it can send only those. If the thing goes quiet for 3 hours, nurb tells you that too.
 
-No signal in the garage? All steps and pictures are saved on your phone a moment after you start. The next time you open the app, it takes you back to your step.
+You find its last message at the top of Parts. Tap it to see the ones before, or to stop them. That works without your computer too.
 
-The building steps need nurb 1.51 or later on your computer.
+This needs nurb 1.53 or later on your computer, and a board with Wi-Fi in the thing you build.
 
-Also fixed: on some hotel and school networks, the app could delete the parts it had saved on your phone. They stay now. The ones on your computer were never touched.
+Also new: parts that are nearly black have lighter edges in 3D, so you can tell them apart.
 """
 
 review_notes = """
 nurb on iPhone and iPad goes with nurb on a Mac, Windows or Linux computer, a free download at https://nurb.app. You don't need an account, and there's nothing to buy.
+
+NEW IN THIS VERSION, MESSAGES FROM THINGS: please watch the attached video, messages-from-things.mp4. The feature needs a device you'd have to build, and nurb 1.53 on the computer, which comes out on the day we release this version, so you can't reach it in the demo or with today's nurb. With nurb, a person can build a small electronic device, like an alarm for a freezer, around a microcontroller board with Wi-Fi. It can send this phone a few fixed sentences. The video shows all of it, recorded in the iOS Simulator with a stand-in for the device: 1. The sheet "May the freezer alarm send you messages?" with every sentence. Nothing is sent without a yes, for each device. 2. iOS asks for notifications. 3. The alert on the lock screen. 4. Its row at the top of Parts, and its page. 5. "Stop its messages". The device sends our server a number, and a notification service extension on the phone puts in the sentence the person agreed to. Our server keeps the push token until the person stops the messages or removes the device. It isn't used for advertising or tracking.
 
 WITHOUT A COMPUTER: choose "Try a demo" on the first screen. It has three parts to open and turn around, each with the real conversation that made it. The demo has no message field because nothing is there to answer, and we do not make up replies.
 

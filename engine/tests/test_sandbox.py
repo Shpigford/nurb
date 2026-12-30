@@ -550,6 +550,30 @@ def _registered():
 
 
 @windows
+def test_a_folder_that_goes_while_a_worker_gets_its_rights_is_no_reason_to_stop(tmp_path, monkeypatch):
+    """A helper that is done deletes its copy of the project, just as the next worker gets its rights to the folder those are in."""
+    from nurb import appcontainer
+
+    for name in ("crew-one", "crew-two"):
+        (tmp_path / name / "parts").mkdir(parents=True)
+    name, named = appcontainer._name, []
+
+    def late(folder, *args, **more):
+        named.append(pathlib.Path(folder).name)
+        if named[-1] == "crew-one":
+            shutil.rmtree(folder)
+        name(folder, *args, **more)
+
+    monkeypatch.setattr(appcontainer, "_name", late)
+    who = appcontainer.Identity()
+    try:
+        appcontainer.share(tmp_path, who)
+    finally:
+        who.forget()
+    assert named == [tmp_path.name, "crew-one", "crew-two"]
+
+
+@windows
 def test_a_worker_leaves_nothing_behind_on_windows(shut):
     project = db.create_project(shut, "left")
     assert built(shut, project, "hook", HOOK)[1]["error"] is None

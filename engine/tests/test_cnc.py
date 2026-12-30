@@ -357,7 +357,7 @@ def test_a_build_that_misreads_its_model_is_refused(build):
     ("Box(120, 120, 18) - Pos(0, 0, 9) * Box(5, 40, 10)", "narrower bit"),
     ("chamfer(Box(120, 120, 18).edges().group_by(Axis.Z)[-1], 1)", "square edges"),
     ("Box(120, 120, 18) - Pos(0, 0, 9) * Box(20, 20, 10) - Pos(0, 0, -9) * Box(20, 20, 6)", "both faces"),
-    ("Box(120, 120, 18) - Pos(-30, 0, 9) * Box(20, 20, 10) - Pos(30, 0, 9) * Box(20, 20, 6)", "different depths"),
+    ("Box(120, 120, 18) - Pos(-30, 0, 9) * Box(20, 20, 10) - Pos(30, 0, 9) * Box(20, 20, 6)", "one depth"),
     ("Box(120, 120, 18) - Pos(0, 0, 9) * Box(20, 20, 35)", "under it"),
     ("Box(120, 120, 18) - Rot(90, 0, 0) * Cylinder(4, 200)", "square edges|partway|one thickness"),
     ("extrude(Rectangle(120, 80) - Circle(30) + Circle(15), 18)", "separate pieces"),
