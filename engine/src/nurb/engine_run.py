@@ -1186,7 +1186,7 @@ def _copies_in_process(
     from build123d import Compound, Pos, Rot
 
     from . import nest, slicing, tower
-    from .color import bodies, moved
+    from .color import bodies, moved, seen
     from .magnets import pauses
     from .meshpart import Mesh
 
@@ -1216,7 +1216,7 @@ def _copies_in_process(
         for i, solid in enumerate(pieces):
             outlines.append(nest.shadow(builder.to_mesh(solid, tolerance)))
             # The viewer paints a mesh by its node's name, as `builder.plate_glb` does.
-            for n, (color, body) in enumerate(bodies(solid) or [(None, solid)]):
+            for n, (color, body) in enumerate(seen(bodies(solid), solid) or [(None, solid)]):
                 name = f"{i}:{builder.node_name(color, n)}"
                 scene.add_geometry(builder.to_mesh(body, tolerance), node_name=name, geom_name=name)
         supported = any(getattr(getattr(p, "_nurb_print", None), "supports", False) for p in pieces)
@@ -1557,13 +1557,13 @@ def _one_nozzle(root, name, solids, machine, kit, want, nozzle, finer):
 def _bed_glb(placed, rows, tolerance):
     """What stands on one plate, each piece with nodes of its own, so the page knows which
     piece a click is on. See `builder.to_glb` for what the names say."""
-    from .color import bodies
+    from .color import bodies, seen
 
     alone = len(rows) == 1
     nodes = {}
     for i, solid in placed:
         progress.say("drawing", rows[i][1]["name"], i + 1, len(rows))
-        split = bodies(solid)
+        split = seen(bodies(solid), solid)
         if alone and split is None and (getattr(solid, "_nurb_in_place", None) or inplace.pieces_of(solid)):
             for n, (tint, body) in enumerate(builder._tinted(solid)):
                 nodes[f"body-{n}-{tint}"] = [builder.to_mesh(body, tolerance)]

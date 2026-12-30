@@ -49,3 +49,18 @@ test("the chat somebody is in stays through every change the agent makes to the 
   // Somebody went to the overview.
   assert.equal(chatBeside(project, "b", null).id, "project");
 });
+
+test("a part nobody has written about shows the conversation it was made in", () => {
+  const asked = { part: "lid", role: "user" as const };
+  const made = { part: "bin", role: "event" as const, payload: { type: "part_written" as const, part_id: "d" } };
+  const project = { id: "project", parts: [...parts, { name: "crate", id: "d" }], messages: [asked, made] };
+  // The new assembly and the one it replaced, opened later: the same conversation.
+  for (const open of ["crate", "bin"]) assert.deepEqual(chatBeside(project, null, open), { id: "b", messages: [asked, made] });
+  // Once somebody wrote about it, it has its own.
+  const about = { part: "crate", role: "user" as const };
+  assert.deepEqual(chatBeside({ ...project, messages: [asked, made, about] }, null, "crate"), { id: "d", messages: [about] });
+  // Made in the project's chat.
+  assert.equal(chatBeside({ ...project, messages: [{ ...made, part: null, project_chat: true }] }, null, "crate").id, "project");
+  // The conversation it was made in is gone.
+  assert.equal(chatBeside({ ...project, parts: [{ name: "crate", id: "d" }] }, null, "crate").id, "d");
+});

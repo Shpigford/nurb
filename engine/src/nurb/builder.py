@@ -168,6 +168,7 @@ def recording(path):
     from .gridfinity import USED
     from .holes import HARDWARE
     from .channels import CHANNELS
+    from .color import LOOKS
     from .snaps import SNAPS
     from .threads import THREADS
     from .hand import DONE
@@ -188,6 +189,7 @@ def recording(path):
     log = LOG.set([])
     by_hand = DONE.set([])
     marks = MARKS.set(set())
+    looks = LOOKS.set(set())
     # Open before the module runs, so a `fit_steps` call at the top of the file counts too.
     stepped = STEPPED.set({})
     teeth = TEETH.set(set())
@@ -215,6 +217,7 @@ def recording(path):
         LOG.reset(log)
         DONE.reset(by_hand)
         MARKS.reset(marks)
+        LOOKS.reset(looks)
         STEPPED.reset(stepped)
         TEETH.reset(teeth)
         ROOT.reset(token)
@@ -232,6 +235,7 @@ def build(path, overrides=None, draft=False):
     from .gridfinity import USED
     from .holes import HARDWARE
     from .channels import CHANNELS
+    from .color import keep_looks
     from .snaps import SNAPS
     from .threads import THREADS
     from .hand import DONE
@@ -247,6 +251,7 @@ def build(path, overrides=None, draft=False):
             # Nothing is left to carry hardware, settings or a frame, and build123d
             # 0.12 on refuses to give an empty shape a location. The solids rule reports it.
             return shape, params, ms
+        keep_looks(shape)
         if LOG.get():
             shape._nurb_polish = LOG.get()
         if DONE.get():
@@ -815,11 +820,12 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             nodes.setdefault(name, []).extend(meshes)
         return _nodes_glb(nodes), None
     if scene is None:
-        from .color import bodies, is_clear
+        from .color import bodies, is_clear, look
 
-        split = bodies(shape)
-        if split is None and making.of(shape):
-            split = [(making.color(making.of(shape)), shape)]
+        split = _drawn(bodies(shape), shape)
+        plain = len(split) == 1 and split[0][1] is shape and not making.of(shape)
+        if split == [(None, shape)]:
+            split = None
         shown = getattr(shape, "_nurb_shown", None)
         metal = hardware_nodes(shape, tolerance, up)
         board = metal.pop("context", [])
@@ -828,11 +834,15 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         # Where the face had room for another peg: drawn faintly, never printed.
         board += [to_mesh(g, tolerance, up) for g in ghosts(shape)]
         apart = _tinted(shape) if split is None and getattr(shape, "_nurb_in_place", None) else None
-        if split is None and not shown and not metal and not board and not apart:
+        if (split is None or plain) and not shown and not metal and not board and not apart and not (split and getattr(shape, "_nurb_hinges", None)):
             from .meshpart import Mesh
 
             mesh = to_mesh(shape, tolerance, up)
-            glb = trimesh.Scene([mesh]).export(file_type="glb")
+            drawn = trimesh.Scene([mesh])
+            if split:
+                drawn = trimesh.Scene()
+                drawn.add_geometry(mesh, node_name=node_name(look(shape), 0), geom_name=node_name(look(shape), 0))
+            glb = drawn.export(file_type="glb")
             # Imported meshes check their original triangles. Print-in-place
             # sets check each body, so neither needs to retain a shaded copy.
             if isinstance(shape, Mesh) or getattr(shape, "_nurb_in_place", None):
@@ -899,6 +909,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
                 whole["in_place"] = [at, pathlib.Path(sets[at].path).stem if at else ""]
             bodies = placed_bodies(leaf) or [(making.color(making.of(leaf)) if making.of(leaf) else None, leaf)]
             made = made_like(leaf, bodies)
+            bodies = _drawn(placed_bodies(leaf), leaf)
             stood = [[round(v, 5) for v in (leaf.location * Pos(*axis)).position - leaf.location.position] for axis in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
             clear = is_clear(leaf)
             whole.update(way_out(leaf))
@@ -929,6 +940,17 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     return _nodes_glb(nodes, looks), None
 
 
+def _drawn(rows, shape):
+    """[(color, solid)] as a piece is drawn: `rows`, what add_color and add_text made of it, or None. A color of None is for
+    `tints` to give."""
+    from .color import look, seen
+
+    made = making.of(shape)
+    if rows is None and made and look(shape) is None:
+        return [(making.color(made), shape)]
+    return seen(rows, shape) or [(None, shape)]
+
+
 def worn(shape):
     """{place: "#rrggbb"} for the pieces of a design that have an automatic color, as its picture shows them, by their first number."""
     sizes = collections.defaultdict(float)
@@ -941,7 +963,7 @@ def worn(shape):
         for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
             piece = _part_name(solid, parts)
             for _, _, leaf in _leaves(solid, str(i), piece):
-                bodies = placed_bodies(leaf) or [(making.color(making.of(leaf)) if making.of(leaf) else None, leaf)]
+                bodies = _drawn(placed_bodies(leaf), leaf)
                 bought = making.of(leaf) and making.of(leaf).how == "bought"
                 for color, body in bodies:
                     sizes[f"{node_name(color, i)}@{piece}@{i}"] += 0 if bought else tints.surface(to_mesh(body))
@@ -1250,7 +1272,7 @@ def on_plate(solid, bed):
 def plate_glb(placed, bed, tolerance=0.1):
     """One plate as a GLB: each piece in its own colors, and what hangs off the bed as
     scenery, the node the viewer draws as a stand-in rather than as the part."""
-    from .color import bodies
+    from .color import bodies, seen
 
     nodes = {}
     for solid in placed:
@@ -1258,7 +1280,7 @@ def plate_glb(placed, bed, tolerance=0.1):
             nodes.setdefault("context", []).append(to_mesh(solid, tolerance))
             continue
         # One node per color across the plate: the viewer paints a node by its name.
-        for color, body in bodies(solid) or [(None, solid)]:
+        for color, body in seen(bodies(solid), solid) or [(None, solid)]:
             nodes.setdefault(node_name(color, 0), []).append(to_mesh(body, tolerance))
     return _nodes_glb(nodes)
 
