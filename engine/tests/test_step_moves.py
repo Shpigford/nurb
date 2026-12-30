@@ -227,6 +227,16 @@ def test_all_that_moves_is_in_the_picture_and_four_screws_are_one_shape(moves):
     assert told["box"][0][2] == pytest.approx(0, abs=0.1) and told["box"][1][0] < 60
 
 
+@pytest.mark.parametrize("side", [(0, 1, 0), (0, -1, 0)])
+def test_a_piece_is_seen_from_the_side_its_words_name(side):
+    """"Take the penguin, its open side towards you." showed its face."""
+    box = trimesh.creation.box((40, 40, 60))
+    puts = step_moves.Puts([], {0: [("box", box)]}, {0: np.array(side, dtype=float)}, first=True)
+    told, _ = step_moves.told([{"puts": puts}, {"whole": step_moves.Puts([("box", box)])}], ["1", "done"])
+    [look] = told["steps"]["1"]["looks"]
+    assert np.dot(look["toward"], side) > 0.3
+
+
 def test_a_straight_move_misses_nothing_thin():
     """Looked at every now and then, a thin sheet falls between two looks. All that is passed through at once doesn't."""
     cube = manifold3d.Manifold.cube((10, 10, 1), True)
