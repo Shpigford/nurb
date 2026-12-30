@@ -466,7 +466,7 @@ def _beside(whole):
                 raise TooBig(len(content), min(published.MESH_OPEN, most * len(content) // len(sent)), sizes)
             entries.append(({"path": beside[known], "kind": "mesh"}, sent))
         one |= {"file": beside[known], "bytes": len(content)}
-    data = raw(whole | {"format": share.LARGE, "files": files})
+    data = raw(whole | {"format": max(whole["format"], share.LARGE), "files": files})
     once = {one["file"]: one["bytes"] for one in files if "file" in one}
     if len(data) > published.DESIGN or len(entries) > published.FILES["mesh"][1]:
         raise TooBig(len(data) + sum(once.values()), published.DESIGN + sum(once.values()), sizes)
@@ -511,17 +511,14 @@ FOUND_BY = {*TOOL.values(), "Drill", "Soldering iron"}
 def _lists(design, made):
     """(pieces, buy, tools) for the page. A size stands only where a checked plan says it."""
     sized = {}
-    if plan := design.plans["cut"]:
-        for one in plan["panels"]:
-            sized.setdefault(one["name"], []).append(one)
+    for one in [*((design.plans["cut"] or {}).get("panels") or ()), *((design.plans["leather"] or {}).get("rows") or ())]:
+        sized.setdefault(one["name"], []).append(one)
     pieces = []
     for row in (design.stats.get("making") or {}).get("rows", ()):
-        if row["how"] == "leather":
-            raise Refused("nurb can’t publish leather yet, because the site has no page for its patterns. Everything else about it works.")
         if row["how"] not in published.HOWS:
             continue
         piece = {"name": row["name"][:100], "how": row["how"], "count": row["count"], "material": row["material"][:100]}
-        if row["how"] == "sheet" and len(plans := sized.get(row["name"], ())) == 1:
+        if row["how"] in ("sheet", "leather") and len(plans := sized.get(row["name"], ())) == 1:
             piece |= {"size": [round(v, 1) for v in plans[0]["size"]], "thick": round(plans[0]["thick"], 2)}
         pieces.append(piece)
     if not making.nothing_printed(design.stats):

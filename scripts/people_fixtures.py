@@ -1,6 +1,6 @@
 """Write docs/people/fixtures/ anew: the test projects that the app's tests and the site's tests both read.
 
-    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate gadget large]
+    cd engine && uv run python ../scripts/people_fixtures.py [bench hook fixed riser box plate sheath gadget large]
 
 Every design is made up here or one of engine/examples. Everything happens in a scratch library: no person's
 settings, tools or parts are read. The refused ones and the races are written by hand and stay as they are.
@@ -324,6 +324,18 @@ def plate():
     ])
 
 
+def sheath():
+    """Leather, with every file nurb makes for it."""
+    from nurb import owned, project_files
+
+    built = build("knife_sheath", (ROOT / "engine/examples/leather/parts/knife_sheath.py").read_text(encoding="utf-8"))
+    owned.add(tools=[{"name": "Glowforge Pro"}])
+    design = project_files.read(*built[:3])
+    files = [one for one in project_files.make(design)[0] if one.kind in ("true-size", "dxf", "svg", "steps")]
+    pieces = [{"name": row["name"], "how": "leather", "count": len(row["pieces"]), "material": row["material"], "size": [round(v, 1) for v in row["size"]], "thick": round(row["thick"], 2)} for row in design.plans["leather"]["rows"]]
+    save("sheath", "Knife sheath", built, {"pieces": pieces}, [({"path": one.path, "kind": one.kind, "label": one.label, "note": one.note, **one.about}, one.data) for one in files], plan=True)
+
+
 def gadget():
     from nurb import board_files, circuit, programs, project_files, published
 
@@ -371,7 +383,7 @@ def large():
         out.write_bytes(data)
 
 
-PROJECTS = {"large": large, "bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "gadget": gadget}
+PROJECTS = {"large": large, "bench": bench, "hook": hook, "fixed": fixed, "riser": riser, "box": box, "plate": plate, "sheath": sheath, "gadget": gadget}
 
 
 if __name__ == "__main__":

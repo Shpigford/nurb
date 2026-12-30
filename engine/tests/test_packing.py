@@ -103,6 +103,43 @@ def test_a_stool_has_its_pieces_and_what_to_buy(conn):
     assert {"cut-list", "steps", "shopping", "3mf", "stl"} <= kinds
 
 
+def test_leather_is_published_with_its_pattern_and_opens_again(conn):
+    owned.add(tools=[{"name": "Glowforge Pro"}, {"name": "Cricut Maker 3"}])
+    source = (ENGINE / "examples/leather/parts/knife_sheath.py").read_text(encoding="utf-8")
+    out, told = packed(conn, *built(conn, db.create_part(conn, db.create_project(conn, "Sheath"), "knife_sheath", source)), {**SAID, "title": "Knife sheath"})
+    said, design = published.read(out.raw).said, json.loads(out.files["design.json"])
+    assert design["format"] == share.LEATHER and told["lost"] == []
+    pieces = {piece["name"]: piece for piece in said["pieces"]}
+    assert pieces.keys() == {"Sheath", "Welt"} and all(piece["how"] == "leather" and piece["thick"] and len(piece["size"]) == 2 for piece in pieces.values())
+    # Flat, and not as wide as it is once it's folded.
+    assert max(pieces["Sheath"]["size"]) == pytest.approx(126, abs=0.1) and min(pieces["Sheath"]["size"]) > 2 * 39
+    made = {(one["kind"], one.get("paper"), tuple(one.get("for", ()))) for one in said["files"]}
+    both = ("Sheath", "Welt")
+    assert {("true-size", "letter", both), ("true-size", "a4", both), ("dxf", None, ("Sheath",)), ("dxf", None, ("Welt",))} <= made
+    assert {path.split("-")[0] for path in out.files if path.endswith(".svg")} == {"files/laser"}, "the leather is too thick for the Cricut, and nothing is missing without it"
+    assert "cuts" not in json.loads(out.files["plan.json"]), "the page takes the pieces from the list"
+    project, name = share.land(conn, published.whole(out.files))
+    again, run = built(conn, db.parts_of(conn, project)[0]["id"])
+    assert name == "knife_sheath" and json.loads(run["stats"])["bbox"] == said["size_mm"]
+
+
+def test_thin_leather_gets_a_file_for_a_cutting_machine_too(conn):
+    owned.add(tools=[{"name": "Cricut Maker 3"}])
+    source = (ENGINE / "examples/leather/parts/key_fob.py").read_text(encoding="utf-8")
+    files, lost = project_files.make(project_files.read(conn, *built(conn, db.create_part(conn, db.create_project(conn, "Fob"), "key_fob", source))))
+    (cut,) = [one for one in files if one.kind == "svg"]
+    assert lost == [] and cut.note.startswith("It has no stitching holes: punch those through the paper pattern.")
+
+
+def test_a_large_design_with_leather_keeps_its_own_number(monkeypatch):
+    monkeypatch.setattr(packing, "BESIDE", 10)
+    stl = np.random.default_rng(1).bytes(2000)
+    whole = {"format": share.LEATHER, "files": [{"path": "objects/phone.stl", "content": base64.b64encode(stl).decode()}]}
+    monkeypatch.setattr(published, "DESIGN", 500)
+    data, entries = packing._beside(whole)
+    assert json.loads(data)["format"] == share.LEATHER and [entry["path"] for entry, _ in entries] == ["design/1.stl.gz"]
+
+
 def test_a_missing_machine_is_said_with_the_way_to_pick_it(conn):
     source = starters.source("pencil_cup")
     _, told = packed(conn, *built(conn, db.create_part(conn, db.create_project(conn, "Cup"), "pencil_cup", source)))

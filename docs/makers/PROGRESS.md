@@ -516,7 +516,7 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 - **A formed pocket has one depth.** It suits pliers, a phone or a multitool. A knife gets a sheath folded round its back, with a welt.
 - **The holes of a formed piece are made after forming**, through the ones in the piece behind it.
 - **The laser file is seen from the back**, and folds are marked at their ends only.
-- **Leather can't be published yet.** The site has no page for its patterns, so nurb says so before anything is sent.
+- **A design with leather has format 5**, in links and in published projects, because an older nurb can't build it. It goes online with the paper pattern on Letter and A4, a DXF of each outline, a file for a laser or a cutting machine when theirs can cut it, and the steps. A machine that can't cut it is no gap: the paper pattern is enough, and Make says why.
 - **Not for the phones:** they list the pieces like any other cut ones.
 
 #### Still to do
