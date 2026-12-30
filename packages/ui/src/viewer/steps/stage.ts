@@ -1,4 +1,4 @@
-import { Box3, MathUtils, Matrix4, PerspectiveCamera, Quaternion, Scene, Vector3, type WebGLRenderer } from "three"
+import { Box3, BufferGeometry, MathUtils, Mesh, Matrix4, PerspectiveCamera, Quaternion, Scene, Vector3, type WebGLRenderer } from "three"
 import { Studio } from "../light"
 import { leaveRenderer, takeRenderer } from "../renderer"
 import { gradeFor, GRADES, WELL, type Grade } from "./grade"
@@ -53,6 +53,31 @@ const [OPENS, CLOSES, MOST] = [1.1, 4.2, 39]
 const HURRIED = 1.6
 const HOME: Look["toward"] = [0.589, -0.631, 0.505]
 const { lerp, clamp } = MathUtils
+
+const corners = new WeakMap<BufferGeometry, Vector3[]>()
+/** The corners of a shape that reach farthest, each some way round. All others lie between them, so whoever asks where it ends needs only these. */
+function outermost(shape: BufferGeometry): Vector3[] {
+  const known = corners.get(shape)
+  if (known) return known
+  const at = shape.attributes.position
+  const ways = Array.from({ length: 60 }, (_, n) => {
+    const z = 1 - (2 * n + 1) / 60
+    const round = n * Math.PI * (3 - Math.sqrt(5))
+    return [Math.sqrt(1 - z * z) * Math.cos(round), Math.sqrt(1 - z * z) * Math.sin(round), z]
+  })
+  const far = ways.map(() => [-Infinity, 0])
+  // Of a very detailed one a part is enough: its corners lie closer together than anybody sees.
+  for (let i = 0, by = Math.max(1, Math.floor(at.count / 6000)); i < at.count; i += by) {
+    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)]
+    ways.forEach(([a, b, c], n) => {
+      const reach = a * x + b * y + c * z
+      if (reach > far[n][0]) far[n] = [reach, i]
+    })
+  }
+  const found = [...new Set(far.map(([, i]) => i))].map((i) => new Vector3().fromBufferAttribute(at, i))
+  corners.set(shape, found)
+  return found
+}
 
 /** On its way from one close look to another the eye goes out a bit, as far as `most` at the farthest, so that somebody sees where it goes. */
 function between(a: Eye, b: Eye, w: number, most = 0): Eye {
@@ -139,9 +164,11 @@ export class StepStage {
   private watch: ResizeObserver
   private theme: MutationObserver
   private size = { w: 0, h: 0 }
+  /** For a video: where the thing goes, in place of the page's own room. */
+  private room: Room | null = null
 
   /** Throws where there is no WebGL. `region` is the room that the words leave. */
-  constructor(private host: HTMLElement, private region: () => HTMLElement | null, private thing: Thing, private heard: { state: (state: StageState) => void; film: (at: number) => void; lost: () => void }, readonly grade: Grade = GRADES[0]) {
+  constructor(private host: HTMLElement, private region: () => HTMLElement | null, private thing: Thing, private heard: { state: (state: StageState) => void; film: (at: number) => void; lost: () => void }, readonly grade: Grade = GRADES[0], private sharp = Math.min(window.devicePixelRatio || 1, 2)) {
     this.film = filmOf(thing)
     thing.draw(grade)
     this.renderer = takeRenderer(grade.smooth)
@@ -269,6 +296,37 @@ export class StepStage {
     this.say({ paused })
   }
 
+  /** One moment of the film for a video, without a clock. The eye takes in all that is there, and not only what moves. `draws` is false for whoever only measures. */
+  still(at: number, room: Room, draws = true) {
+    this.room = room
+    this.at = clamp(at, 0, this.film.seconds)
+    this.state = { ...this.state, mode: "film", playing: true, paused: true, beat: this.beatAt(this.at) }
+    this.posed = false
+    if (draws) this.draw()
+    else this.aim()
+  }
+  get canvas(): HTMLCanvasElement {
+    return this.renderer.domElement
+  }
+  /** How far all that is there goes in the picture, in CSS pixels, as the last moment had it. */
+  reach(): Room {
+    const { w, h } = this.size
+    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
+    const point = new Vector3()
+    this.scene.updateMatrixWorld()
+    for (const one of this.thing.root.children) {
+      if (!(one instanceof Mesh) || "isInstancedMesh" in one || !one.visible || one.material.opacity < 0.05) continue
+      for (const corner of outermost(one.geometry)) {
+        point.copy(corner).applyMatrix4(one.matrixWorld).project(this.lens)
+        left = Math.min(left, point.x)
+        right = Math.max(right, point.x)
+        top = Math.min(top, -point.y)
+        bottom = Math.max(bottom, -point.y)
+      }
+    }
+    return { left: ((left + 1) * w) / 2, top: ((top + 1) * h) / 2, width: ((right - left) * w) / 2, height: ((bottom - top) * h) / 2 }
+  }
+
   turn(x: number, y: number) {
     this.hand.home = false
     this.hand.yaw -= x * 0.009
@@ -394,6 +452,7 @@ export class StepStage {
   // ---- the eye ----
 
   private live(): Room {
+    if (this.room) return this.room
     const [host, room] = [this.host.getBoundingClientRect(), (this.region() ?? this.host).getBoundingClientRect()]
     return { left: room.left - host.left, top: room.top - host.top, width: Math.max(room.width, 40), height: Math.max(room.height, 40) }
   }
@@ -403,6 +462,11 @@ export class StepStage {
     const { middle } = this.thing
     const [a, y, z] = [over * Math.PI, p.y - middle.y, p.z - middle.z]
     return new Vector3(p.x - middle.x, y * Math.cos(a) - z * Math.sin(a), y * Math.sin(a) + z * Math.cos(a) + middle.z - low)
+  }
+
+  /** What a look has to have in the picture: what moves, and for a video all else there too. */
+  private taken(step: Step, look: Look): Pick<Look, "toward" | "box"> {
+    return this.room ? { toward: look.toward, box: this.thing.whereabouts(step) } : look
   }
 
   /** How the eye stands for a look: as near as everything that moves in it allows, and never nearer than a fifth of the thing. */
@@ -440,7 +504,7 @@ export class StepStage {
     for (const phase of timeline.phases) {
       const w = inOut(span(t, phase.from, phase.from + phase.travel))
       if (w <= 0) break
-      const to = this.seen(phase.look, this.thing.stood(step, timeline, phase))
+      const to = this.seen(this.taken(step, phase.look), this.thing.stood(step, timeline, phase))
       now = w < 1 ? between(was, to, w, most) : to
       was = to
     }
@@ -450,7 +514,7 @@ export class StepStage {
   private lastOf(step: Step): Eye {
     const timeline = this.thing.timeline(step, true)
     const phase = timeline.phases[timeline.phases.length - 1]
-    return this.seen(phase.look, this.thing.stood(step, timeline, phase))
+    return this.seen(this.taken(step, phase.look), this.thing.stood(step, timeline, phase))
   }
 
   // ---- a frame ----
@@ -492,12 +556,17 @@ export class StepStage {
   }
 
   draw(from?: Eye) {
+    if (this.aim(from)) this.renderer.render(this.scene, this.lens)
+  }
+
+  /** Puts everything in its place, the eye too. `false` where the page has no room. */
+  private aim(from?: Eye): boolean {
     const { renderer, lens, hand, host, thing } = this
     const [w, h] = [host.clientWidth, host.clientHeight]
-    if (!w || !h) return
+    if (!w || !h) return false
     if (this.size.w !== w || this.size.h !== h) {
       this.size = { w, h }
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(this.grade.pixels / (w * h))))
+      renderer.setPixelRatio(Math.min(this.sharp, Math.sqrt(this.grade.pixels / (w * h))))
       renderer.setSize(w, h, false)
     }
     const eye = (this.eye = from ?? this.set())
@@ -526,6 +595,7 @@ export class StepStage {
     const { room } = eye
     lens.setViewOffset(w, h, w / 2 - (room.left + room.width / 2 + hand.x), h / 2 - (room.top + room.height / 2 + hand.y), w, h)
     lens.updateProjectionMatrix()
-    renderer.render(this.scene, lens)
+    lens.updateMatrixWorld()
+    return true
   }
 }

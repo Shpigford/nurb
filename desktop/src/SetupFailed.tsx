@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button, TaskSteps } from "@nurb/ui";
+import type { ReadyUpdate } from "./UpdateFirst";
 import { setupErrorMessage, setupNext } from "./setupReport";
 
 /// Setup stopped: one sentence, the one button that helps most, and everything else behind Show details.
@@ -16,7 +17,7 @@ export default function SetupFailed({
   /** It stopped at this step the last time too. */
   repeated: boolean;
   /** A newer nurb that is downloaded. */
-  update?: { installing: boolean; failed: boolean; onInstall: () => void };
+  update?: ReadyUpdate;
   steps: { id: string; label: string }[];
   current: number;
   onRetry: () => void;

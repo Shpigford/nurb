@@ -108,11 +108,8 @@ type Props = {
   onHome: () => void;
   /** Bumped by Find Parts in the menu bar, which focuses the search. */
   findKey: number;
-  updateReady: boolean;
   /** The sheet-28 card, anchored over the rail footer by this screen. */
-  updateCard?: ReactNode;
   /** Brings the card back after Later, so the chip is never a dead end. */
-  onShowUpdate: () => void;
   importing: boolean;
   error: string | null;
   onSelectAll: () => void;
@@ -156,9 +153,6 @@ export default function Library({
   onQueryChange,
   onHome,
   findKey,
-  updateReady,
-  updateCard,
-  onShowUpdate,
   importing,
   error,
   onSelectAll,
@@ -631,17 +625,6 @@ export default function Library({
           </div>
         ) : null}
         {loading || asking || (blank && owned === undefined) ? null : <Tools onPrinters={onPrinters} />}
-        {updateReady ? (
-          <div className="flex h-10 shrink-0 items-center border-t border-line-soft px-4">
-            <button
-              type="button"
-              onClick={onShowUpdate}
-              className="text-label chrome rounded-[2px] bg-accent-wash px-1.5 py-0.5 text-accent-ink"
-            >
-              Update ready
-            </button>
-          </div>
-        ) : null}
       </aside>
 
       {/* The column runs into the stage's bottom and right gutters: the grid scrolls off
@@ -790,8 +773,6 @@ export default function Library({
         {chat(() => showChat(false), libraryIdeas({ have: asking || !owned ? have : haveOf(owned), saved: !asking, printers: printers.length, connected }), keepTicks, seed, seeded, () => showChat(true))}
       </div>
       {finding ? <ConnectDialog printers={printers.filter((p) => p.id && p.status !== undefined)} close={() => setFinding(false)} /> : null}
-
-      {updateCard}
 
       {confirm && "project" in confirm ? (
         <ConfirmDialog

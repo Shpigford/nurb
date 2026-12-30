@@ -84,6 +84,20 @@ def box():
     assert lid["text"].endswith(" on Piece A.") and "desk" in base["text"]
 
 
+def test_nobody_starts_with_a_disk_that_leans_in_its_stand(tmp_path):
+    """It reaches down to the table and has a wide foot, so it only fits in from below. By itself it falls over."""
+    steps = plan(tmp_path, '''from nurb import *
+
+@assembly
+def thing():
+    lean = Pos(0, 0, 0.7) * Rot(-20, 0, 0)
+    stand = Pos(0, 10, 14) * Box(150, 100, 28) - lean * Box(101, 4.6, 120) - lean * Pos(0, 0, 2) * Box(121, 4.6, 26)
+    return [lean * made(Pos(0, 0, 60) * Box(100, 4, 120) + Pos(0, 0, 7) * Box(120, 4, 14), "sheet", "Disk", material="wood"), made(stand, "sheet", "Stand", material="wood")]
+''')
+    said = [step["text"] for step in steps if step["heading"].isdigit()]
+    assert "stand" in said[0].lower() and "disk" in said[1].lower() and "from below" in said[1]
+
+
 def test_boards_between_boards_wait_for_the_ones_below(tmp_path):
     for source in (plywood.BIG, plywood.BIG.replace("from nurb import *\n", OLD, 1)):
         assert not any(any(hang) for hang in hanging(plan(tmp_path, source)))

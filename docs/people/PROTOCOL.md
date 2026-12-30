@@ -117,7 +117,7 @@ Each program under `code/` is, letter for letter, the program of that name in th
 
 nurb can draw a thing going together, piece by piece, and makes a video of it on the person's computer. On the project's page it stands in the place of the picture. A page without one shows the picture as before, so it may always be missing: older projects, a design of one piece, or a computer that can't make one.
 
-**What it is:** H.264, 720 × 720 pixels, 30 pictures a second, 90 to 900 pictures (3 to 30 seconds), at most 5 MB (5,242,880 bytes), no sound. nurb aims at 1 to 2 MB. Both videos of a project have the same number of pictures.
+**What it is:** H.264, 720 × 720 pixels, 30 pictures a second, 90 to 900 pictures (3 to 30 seconds), at most 5 MB (5,242,880 bytes), no sound. nurb aims at 1 to 2 MB, because with much less the flat ground shows blocks. Both videos of a project have the same number of pictures.
 
 **What it shows:** the finished thing for about a second, then each step, then the finished thing in its own colors for about four seconds. The words in it are the project's title, the names of pieces, and "Made with nurb" at the end. The ground is `#E5F0FB` in `film.mp4` and `#141A22` in `film-dark.mp4`, which are the colors that the left side of the page has, and the topmost 32 rows of every picture are nothing but that ground.
 
