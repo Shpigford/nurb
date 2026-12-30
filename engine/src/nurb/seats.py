@@ -48,6 +48,8 @@ class _Board:
         recipe = getattr(kind, "record", {}).get("face")
         if not recipe:
             raise ValueError(f'{who} needs a board nurb knows, like known("clue")')
+        if "runs" not in kind.record and "batter" in kind.name.lower():
+            raise ValueError(f"{who} is for boards, and would hide the lid and the switch of a battery holder. Give the holder a pocket as deep as it is, open at its switch and its wire, and snap_cover() over the side with its lid")
         face, back = part_face.of(kind.record), BACKS.get(recipe.get("name"), [])
         self.name, self.w, self.h, self.thick, self.corner = recipe.get("name", kind.name), face.w, face.h, face.thick, min(recipe.get("corner", 0.5), 5.0)
         w, h = self.w, self.h

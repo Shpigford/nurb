@@ -53,6 +53,10 @@ The body's face lies 4.2 mm before the board's back, and the pocket needs 10 mm 
 
 `hold_board(box, PICO, Pos(0, 0, 8), wall="behind")` in the box: posts between its rows of solder, a rim, and the way for its plug. `hold_board(lid, PICO, ..., wall="front", closes=True)` in the lid, or on `snap_cover(w, h)[2]`. Leave 6 mm under a board for solder and screws.
 
+### A battery holder
+
+A pocket as deep as the holder, 0.3 mm of room round it, low in the body because it is the heaviest thing. The pocket is open where the switch and the wire are, and `snap_cover()` closes the side with the holder's lid: it comes off with a fingernail to change the batteries. Topic `electronics-parts/power` says which side is which.
+
 ### What only stands there
 
 A phone in its stand is lifted out all day. nurb knows that of phones and tablets, and only looks whether they slide off or tip over. For anything else say it with the reason: `rests(tray, "You lift it out to empty it.")`. Never for a board or a battery in a case.
