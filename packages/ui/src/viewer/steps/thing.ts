@@ -94,6 +94,8 @@ export class Thing {
   private glue = new InstancedMesh(new SphereGeometry(1, 10, 8), new MeshBasicMaterial({ toneMapped: false, color: ORANGE }), 1600)
   private lines = new Map<string, { slow: Timeline; brisk: Timeline }>()
   private gone = false
+  /** Its film would be too fast to follow with a visit to every screw. */
+  short = false
 
   constructor(readonly told: Told, private numbers: ArrayBuffer, order: string[]) {
     for (const shape of told.shapes) if (shape.corners[0] + shape.corners[1] * 6 > numbers.byteLength) throw new Error("the shapes are cut short")
@@ -176,10 +178,16 @@ export class Thing {
         const n = all.indexOf(step)
         return n > 0 ? (all[n - 1].looks.at(-1) ?? null) : null
       }
-      const make = (all: Step[], film: boolean) => timelineOf(step, this.told.whole, looksBefore(all), film)
+      const make = (all: Step[], film: boolean) => timelineOf(step, this.told.whole, looksBefore(all), film, film && this.short)
       this.lines.set(key, { slow: make(this.steps, false), brisk: make(this.film, true) })
     }
     return this.lines.get(key)![film ? "brisk" : "slow"]
+  }
+
+  /** From now on the film shows only the main things. */
+  shorten() {
+    this.short = true
+    this.lines.clear()
   }
 
   /** How it stands on the table in a phase: turned over or not, and its lowest point then. */

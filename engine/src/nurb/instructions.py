@@ -151,6 +151,141 @@ def _whole_hinges(leaves):
     return out
 
 
+def _holds_by_shape(leaves):
+    """Marks what holds others together in a design that doesn't say so, by its shape: several alike, small, long and round,
+    and in two other pieces for most of their length, and the nuts and washers on them. A design from before `made()` has its
+    screws as pieces like any other, and they came first, into empty air. They keep their names, and nothing calls them bought."""
+    plain_ones = {place: leaf for place, leaf in leaves.items() if "how" not in leaf and "cell" not in leaf and not leaf.get("threads")}
+    if len(plain_ones) < 5:
+        return False
+    sizes = {place: _size(leaf["meshes"]) for place, leaf in leaves.items()}
+    small = {place: leaf for place, leaf in plain_ones.items() if sizes[place] < 0.3 * max(sizes.values())}
+    kinds = []
+    for place, leaf in small.items():
+        volume = alike._volume(leaf["meshes"])[0]
+        kind = next((kind for kind in kinds if abs(kind["volume"] - volume) <= alike.VOLUME * max(volume, kind["volume"])), None)
+        if kind is None:
+            kinds.append(kind := {"volume": volume, "places": []})
+        kind["places"].append(place)
+    several = [kind["places"] for kind in kinds if len(kind["places"]) >= SEVERAL_ALIKE]
+    screws = {}
+    for places in several:
+        lines = {place: line for place in places if (line := _round(leaves[place]["meshes"])) and line[2] > 1.5}
+        if len(lines) < SEVERAL_ALIKE:
+            continue
+        held = {place: _stuck_in(leaves, sizes, place, line) for place, line in lines.items()}
+        if sum(len(on) > 1 for on in held.values()) > len(places) / 2:  # one of them can end in a single piece
+            screws.update({place: lines[place] for place, on in held.items() if on})
+    if not screws:
+        return False
+    for places in several:
+        if places[0] in screws:
+            continue
+        on = [place for place in places if any(_round(leaves[place]["meshes"], axis) and _on_line(leaves[place]["meshes"], at, axis) and sizes[place] < sizes[screw] * 1.05 for screw, (at, axis, _) in screws.items())]
+        if len(on) == len(places):
+            for place in on:
+                leaves[place]["holds"] = "nut"
+    for place in screws:
+        leaves[place]["holds"] = "screw" if _head(np.concatenate([mesh.vertices for _, mesh in leaves[place]["meshes"]]) - screws[place][0], screws[place][1]) else "pin"
+    return True
+
+
+SEVERAL_ALIKE = 3
+
+
+def _round(meshes, axis=None):
+    """(its middle, the line it turns round, how many times as long as wide it is) for what is round, or six-sided like a nut, or None.
+    With an `axis`, only round that one."""
+    verts = np.concatenate([mesh.vertices for _, mesh in meshes])
+    middle = (verts.min(axis=0) + verts.max(axis=0)) / 2
+    if axis is None:
+        # The line a round thing turns round is the one it is slimmest or flattest along, however it lies.
+        spread = np.linalg.eigh(np.cov((verts - verts.mean(axis=0)).T))[1].T
+        lines = [*np.eye(3), *spread]
+    else:
+        lines = [axis]
+    best = None
+    for line in lines:
+        side = np.cross(line, (1, 0, 0) if abs(line[0]) < 0.9 else (0, 1, 0))
+        side = side / np.linalg.norm(side)
+        turns = np.arange(24) * np.pi / 12
+        flat = (verts - middle) @ np.stack([side, np.cross(line, side)], axis=1)
+        reach = (flat @ np.stack([np.cos(turns), np.sin(turns)])).max(axis=0)
+        across = reach + np.roll(reach, 12)
+        if across.max() - across.min() > 0.16 * across.max():
+            continue
+        along = verts @ line
+        slim = float(np.ptp(along) / max(across.max(), 1e-9))
+        if best is None or slim > best[2]:
+            at = middle + np.stack([side, np.cross(line, side)], axis=1) @ np.array([(reach[0] - reach[12]) / 2, (reach[6] - reach[18]) / 2])
+            best = at, line, slim
+    return best
+
+
+def _on_line(meshes, at, axis):
+    """Is its middle on this line?"""
+    off = np.mean(_span(meshes), axis=0) - at
+    return bool(np.linalg.norm(off - (off @ axis) * axis) < TOUCH)
+
+
+def _stuck_in(leaves, sizes, place, line):
+    """The bigger pieces round this for most of its length, or nothing when it stands free, like the rung of a ladder."""
+    import trimesh
+
+    at, axis, _ = line
+    verts = np.concatenate([mesh.vertices for _, mesh in leaves[place]["meshes"]]) - at
+    along = verts @ axis
+    side = np.cross(axis, (1, 0, 0) if abs(axis[0]) < 0.9 else (0, 1, 0))
+    side = side / np.linalg.norm(side)
+    # Its shaft is the slim part. A plain dowel has corners at its two ends only.
+    far = np.linalg.norm(verts - np.outer(along, axis), axis=1)
+    wide = float(np.percentile(far[far > 0.2 * far.max()], 25)) + 0.05
+    turns = np.arange(4) * np.pi / 2
+    spots = np.array([at + axis * far + wide * (np.cos(turn) * side + np.sin(turn) * np.cross(axis, side)) for far in np.linspace(along.min(), along.max(), 14)[1:-1] for turn in turns])
+    low, high = spots.min(axis=0) - TOUCH, spots.max(axis=0) + TOUCH
+    out, near = [], np.zeros(len(spots), dtype=bool)
+    for other, leaf in leaves.items():
+        if sizes[other] <= sizes[place] * 1.05:
+            continue
+        mine = np.zeros(len(spots), dtype=bool)
+        for _, mesh in leaf["meshes"]:
+            if (mesh.bounds[0] > high).any() or (mesh.bounds[1] < low).any():
+                continue
+            corners = mesh.triangles[((mesh.triangles.min(axis=1) < high) & (mesh.triangles.max(axis=1) > low)).all(axis=1)]
+            for n, spot in enumerate(spots) if len(corners) else ():
+                mine[n] |= np.linalg.norm(trimesh.triangles.closest_point(corners, np.repeat(spot[None], len(corners), axis=0)) - spot, axis=1).min() < TOUCH * 1.5
+            mine |= _within(mesh, spots)  # drawn right through a board that has no hole for it
+        # Round it on all sides at one height: what only lies beside it doesn't hold it.
+        if mine.reshape(-1, 4).all(axis=1).any():
+            out.append(other)
+            near |= mine
+    return out if near.mean() > 0.6 else []
+
+
+def _within(mesh, spots):
+    """Which of these are inside a closed mesh: a line from each goes out through it an odd number of times."""
+    way = np.array([0.36, 0.48, 0.8])  # along no edge that anybody draws
+    out = np.zeros(len(spots), dtype=bool)
+    near = np.flatnonzero(((spots > mesh.bounds[0]) & (spots < mesh.bounds[1])).all(axis=1))
+    a, b, c = np.asarray(mesh.triangles).transpose(1, 0, 2)
+    across = np.cross(way, c - a)
+    whole = np.einsum("ij,ij->i", b - a, across)
+    level = np.abs(whole) < 1e-12
+    whole = np.where(level, 1.0, whole)
+    for n in near:
+        off = spots[n] - a
+        u = np.einsum("ij,ij->i", off, across) / whole
+        turned = np.cross(off, b - a)
+        v, far = turned @ way / whole, np.einsum("ij,ij->i", c - a, turned) / whole
+        out[n] = ((~level) & (u >= 0) & (v >= 0) & (u + v <= 1) & (far > 0)).sum() % 2 == 1
+    return out
+
+
+def _holding(leaf):
+    """Is this hardware: bought, or by its shape what holds others together?"""
+    return leaf.get("how") == "bought" or "holds" in leaf
+
+
 def _in_reach(leaves, own=()):
     """What is bought and goes on with something bigger, as hardware: {place: item}. A screw
     waits for the last piece it holds, and a caster goes on with the piece it is fixed to. A
@@ -158,7 +293,7 @@ def _in_reach(leaves, own=()):
     one that several pieces hold, like a circuit board, or one of `own`: a thing with wires has a place of its own in the
     order, and the screws that hold it wait for it."""
     sizes = {place: _size(leaf["meshes"]) for place, leaf in leaves.items()}
-    fastener = {place: bool(FASTENS.search(leaf["label"].lower())) for place, leaf in leaves.items()}
+    fastener = {place: "holds" in leaf or bool(FASTENS.search(leaf["label"].lower())) for place, leaf in leaves.items()}
     held = {place: on for place, on in _touched(leaves, sizes, own).items() if place not in own and (fastener[place] or len(on) == 1 or SITS.search(leaves[place]["label"].lower()))}
 
     def standing(place):
@@ -188,7 +323,7 @@ def _in_reach(leaves, own=()):
         out[place] = {
             "name": leaf["label"], "kind": "bought", "fastens": fastens, "piece": head, "through": on,
             "mouth": mouth, "way": way, "mesh": leaf["meshes"][0], "meshes": leaf["meshes"],
-            **({"glued": leaf["glued"]} if "glued" in leaf else {}),
+            **({"glued": leaf["glued"]} if "glued" in leaf else {}), **({"holds": leaf["holds"]} if "holds" in leaf else {}),
             "place": place, "by": [p for p in held[place] if p in held],
             **({"hinge": out[hinge]} if hinge else {}),
         }
@@ -209,7 +344,7 @@ def _touched(leaves, sizes, own=()):
     import manifold3d
     import trimesh
 
-    bought = [place for place, leaf in leaves.items() if leaf.get("how") == "bought"]
+    bought = [place for place, leaf in leaves.items() if _holding(leaf)]
     boxes = {place: _span(leaf["meshes"]) for place, leaf in leaves.items()}
     closed = {}
 
@@ -675,8 +810,8 @@ def _order(blocks, place, screws):
         front = next((d for d, way in enumerate(ways) if way @ out > 0.999), None)
         for step in steps:
             step["ways"].update({i: out for i in step["ids"] if front is not None and i not in turns and not stopped[front, spot[i], [spot[j] for j in place]].any()})
-    if any(leaf.get("mixed") for b in blocks.values() for leaf in b["leaves"].values()):
-        steps = _held(steps, blocks, place, lambda i, there: next(((ways[d], rank) for rank, *_, d in best(i, [i, *there]) if rank < 1), None))
+    if steps:
+        steps = _held(steps, blocks, place, lambda i, there, under=False: next(((ways[d], rank) for rank, *_, d in best(i, [i, *there]) if (rank <= 1 and down[d] if under else rank < 1)), None), screws)
     return steps
 
 
@@ -695,29 +830,50 @@ def _gets_out(block, others, budget):
     return found is not None
 
 
-def _held(steps, blocks, place, way_to):
+def _held(steps, blocks, place, way_to, screws=()):
     """The steps with nothing left in the air. Two alike go on together, and the upper of two rails has
     nothing to be screwed to until the sides are up: it waits for the first piece it touches, when it
     can still get in there."""
     touch = {}
     for a, b in itertools.combinations(blocks, 2):
         touch[a, b] = touch[b, a] = _near(blocks[a], blocks[b]) and _gap_between(blocks[a]["meshes"], blocks[b]["meshes"]) < TOUCH
+    low = {i: _span(block["meshes"])[0][2] for i, block in blocks.items()}
+    floor = min((low[i] for i in low if i not in place), default=0.0)
     out, there, waiting = [], list(place), []
+    if not place and (first := _begins(steps, blocks, touch, way_to, screws)):
+        steps = first
     for step in steps:
         later = [i for other in steps[steps.index(step) + 1 :] for i in other["ids"]]
+        rest = step["ids"]
+
+        def reached(some, among):
+            """These, and what holds on to them in this step."""
+            for i in some:
+                some += [q for q in among if q not in some and touch[i, q]]
+            return some
+
+        # Alike pieces that hold each other stay together, as long as one of them is on something that is there.
+        held = [i for i in rest if any(touch[i, q] for q in there)]
+        if len(there) == len(place):  # the first ones have nothing to hold on to, and a desk may be drawn a bit below them
+            held = held or [i for i in rest if low[i] < floor + TOUCH] or list(rest)
+        held = reached(held, rest)
+        soon = reached(list(held), [*rest, *waiting])  # once a piece is there that waits itself, and will have something to hold on to
         # One that touches nothing now or later, like a drawer on its slides, stays where it was.
-        loose = [i for i in step["ids"] if there and not any(touch[i, q] for q in there) and any(touch[i, q] for q in later)]
-        # Alike pieces that hold each other stay together.
-        if loose and not any(touch[i, q] for i in loose for q in step["ids"] if q not in loose and q != i):
+        loose = reached([i for i in rest if i not in held and (i in soon or any(touch[i, q] for q in later))], rest)
+        # One that stands on the table is in no air, and what goes across it could keep it out later.
+        if any(low[i] < floor + TOUCH and way_to(i, there + [q for q in [*held, *later, *waiting] if q != i]) is None for i in loose):
+            loose = [i for i in loose if low[i] >= floor + TOUCH]
+        if loose:
             waiting += loose
             step = {**step, "ids": [i for i in step["ids"] if i not in loose], "ways": {i: w for i, w in step["ways"].items() if i not in loose}}
         if step["ids"]:
             out.append(step)
         there = there + step["ids"]
-        ready = [i for i in waiting if any(touch[i, q] for q in there)]
-        for i in ready:
+        shut = []
+        while (i := next((i for i in waiting if i not in shut and any(touch[i, q] for q in there)), None)) is not None:
             found = way_to(i, there)
             if found is None and later:
+                shut.append(i)
                 continue
             waiting.remove(i)
             out.append({"ids": [i], "ways": {i: found[0] if found else UP}, "tilt": found is None})
@@ -725,6 +881,36 @@ def _held(steps, blocks, place, way_to):
     for i in waiting:
         out.append({"ids": [i], "ways": {i: UP}, "tilt": False})
     return out
+
+
+def _begins(steps, blocks, touch, way_to, screws):
+    """The steps with what carries the first ones in front, or None when they may stay: casters lie lowest and would come first,
+    each alone on the floor with nothing between them. So the base begins, and they go on it once it is there, or at the very
+    end when one of them covers the head of a screw that comes later."""
+    before = list(steps[0]["ids"])
+    for n, step in enumerate(steps[1:], 1):
+        if len(step["ids"]) == 1 and all(touch[step["ids"][0], q] for q in before):
+            break
+        if any(touch[i, q] for i in step["ids"] for q in before):
+            return None
+        before += step["ids"]
+    else:
+        return None
+    if n == 1 or any(_size(blocks[q]["meshes"]) > alike.SMALL * _size(blocks[step["ids"][0]]["meshes"]) for q in before):
+        return None  # laid out in one step, like the legs of a table, they stand there as somebody would put them, and so does a side
+    mine = {place for q in before for place in blocks[q]["leaves"]}
+    own = [item for item in screws if mine & set(item["through"])]
+    rest = [i for i in blocks if i not in before]
+    covers = any(_shut_off(item, blocks[q]["meshes"], whole=True) for item in screws if not any(item is one for one in own) for q in before)
+    last = covers and not any(touch[i, q] for one in steps[n + 1 :] for i in one["ids"] for q in before) and not any(_shut_off(item, blocks[i]["meshes"]) for item in own for i in rest)
+    on = rest if last else step["ids"]
+    # What lies under it comes from below: nobody slides a caster in under a cart that stands on the floor.
+    floor = _span([m for i in on for m in blocks[i]["meshes"]])[0][2]
+    ways = {q: _span(blocks[q]["meshes"])[1][2] < floor + TOUCH and way_to(q, on, under=True) or way_to(q, on) for q in before}
+    if any(way is None for way in ways.values()):
+        return None
+    on = [{"ids": one["ids"], "ways": {q: ways[q][0] for q in one["ids"]}, "tilt": False} for one in steps[:n]]
+    return [{**step, "tilt": False}, *([] if last else on), *steps[n + 1 :], *(on if last else [])]
 
 
 _measured, MEASURED = {}, 20_000  # what two pieces are to each other, for as long as neither changes
@@ -752,7 +938,7 @@ def _gap(one, other):
     import trimesh
 
     (alow, ahigh), (blow, bhigh) = _span(one), _span(other)
-    if (alow > bhigh + TOUCH).any() or (blow > ahigh + TOUCH).any():
+    if (alow > bhigh + TOUCH * 2).any() or (blow > ahigh + TOUCH * 2).any():
         return TOUCH * 2
     made = []
     for meshes in (one, other):
@@ -860,9 +1046,13 @@ def _through(item, meshes, end=False):
 DRIVER = 1.5, 100.0  # mm, half as thick as a small screwdriver, and how long it is with the hand that holds it
 
 
-def _shut_off(item, meshes):
-    """Does any of these meshes stand between a screwdriver and this screw's head? A loose wire doesn't: it is bent aside."""
+def _shut_off(item, meshes, whole=False):
+    """Does any of these meshes stand between a screwdriver and this screw's head? A loose wire doesn't: it is bent aside.
+    With `whole`, does any lie over a bit of the head, so that the screw itself can't get in any more?"""
     out, (thin, long) = -item["way"], DRIVER
+    if whole:
+        off = np.concatenate([mesh.vertices for _, mesh in _of([item])]) - item["mouth"]
+        thin = float(np.linalg.norm(off - np.outer(off @ out, out), axis=1).max())
     side = np.cross(out, (0, 0, 1) if abs(out[2]) < 0.9 else (1, 0, 0))
     side = side / np.linalg.norm(side)
     over, turns = np.cross(out, side), np.arange(8) * np.pi / 4
@@ -968,10 +1158,10 @@ def _many(items, wired=False):
         items = [{**item, "name": re.sub(r"\s+for plastics?\b", "", re.sub(r"\s*\([^)]*\)", "", item["name"]))} for item in items]
     counts = {}
     for item in items:
-        noun = _noun(item["name"]) if item["kind"] == "bought" else plain(item["name"]) if item["kind"] == "board" else NOUNS.get(item["kind"], item["kind"].replace("_", " "))
+        noun = item["name"] if re.fullmatch(r"Piece \w+", item["name"]) else _noun(item["name"]) if item["kind"] == "bought" else plain(item["name"]) if item["kind"] == "board" else NOUNS.get(item["kind"], item["kind"].replace("_", " "))
         counts[noun] = counts.get(noun, 0) + 1
     # Nobody counts tape, they cut it.
-    said = [_inside_a_sentence(noun) if re.search(r"\b(tape|velcro)\b", noun, re.I) else f"{n} {_plural(noun) if n > 1 else noun}" for noun, n in counts.items()]
+    said = [_inside_a_sentence(noun) if re.search(r"\b(tape|velcro)\b", noun, re.I) else noun if n == 1 and noun.startswith("Piece ") else f"{n} x {noun}" if noun.startswith("Piece ") else f"{n} {_plural(noun) if n > 1 else noun}" for noun, n in counts.items()]
     return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
 
 
@@ -1171,11 +1361,13 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if wired:
         leaves, things = _magnets(*_dishes(leaves, things, wired.devices), wired)
         things = wired.takes_its_cable(things)
-    if mixed := any("how" in leaf for leaf in every.values()):
+    mixed, shaped = any("how" in leaf for leaf in every.values()), _holds_by_shape(every)
+    if mixed or shaped:
         bought = _in_reach(leaves, wired.devices if wired else ())
+        leaves = {place: leaf for place, leaf in leaves.items() if place not in bought}
+    if mixed:
         for leaf in leaves.values():
             leaf["mixed"] = True
-        leaves = {place: leaf for place, leaf in leaves.items() if place not in bought}
         # Nobody drills for a screw that ends in a hole the printer made. One of the same name in wood keeps its drill.
         ends = [(plain(item["name"]), any(_through(item, leaf["meshes"], end=True) for leaf in leaves.values() if "how" not in leaf)) for item in bought.values() if item["fastens"]]
         printed = {name for name, _ in ends} - {name for name, there in ends if not there}
@@ -1232,9 +1424,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     shown = {b["label"]: b["meshes"] for i, b in blocks.items() if b["thing"] and i not in wall}
 
     parts = {}
-    for leaf in leaves.values():
+    for leaf in (leaves if mixed else every).values():
         parts.setdefault(leaf["label"], []).append(leaf)
-    said = ["Print this first." if len(leaves) == 1 else "Print these first."]
+    said = ["Print this first." if sum(map(len, parts.values())) == 1 else "Print these first."]
     said += [f"If {_the(label)} is too big for your printer, it prints in pieces: open it by itself for the steps that join them." for label, same in parts.items() if same[0].get("split")]
     plan = [(
         "Parts", " ".join(said),

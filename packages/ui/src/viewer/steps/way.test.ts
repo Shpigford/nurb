@@ -28,6 +28,18 @@ it("lets alike pieces overlap in time only where their ways can't meet", () => {
   expect(other.phases[1].items[0].start).toBeGreaterThan(other.phases[0].items[0].end)
 })
 
+it("doesn't turn the thing over for screws alone in a short film, and they go in once their piece sits", () => {
+  const over: Look = { ...look(0), over: true }
+  const parts = [{ ...screw(0, "side"), kind: "set" }, screw(1), screw(2)]
+  const step = { looks: [look(0), over, over], parts: parts.map((part) => ({ part, way: new Way(part, 5) })), first: false }
+  expect(timelineOf(step, 100, null, true).phases.map((phase) => phase.look.over)).toEqual([false, true])
+  const short = timelineOf(step, 100, null, true, true)
+  expect(short.phases.map((phase) => phase.look.over)).toEqual([false])
+  const [side, ...screws] = short.phases[0].items
+  expect(screws).toHaveLength(2)
+  for (const one of screws) expect(one.start).toBeGreaterThan(side.end)
+})
+
 it("moves evenly between two poses, and a lid on a thread turns one round for each pitch", () => {
   const lid = new Way({ ...screw(0), kind: "thread", pitch: 4, threaded: 8 }, 5)
   expect(lid.pose(lid.long).turn.angleTo(lid.pose(lid.long - 4).turn)).toBeCloseTo(0, 5)

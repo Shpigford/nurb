@@ -48,6 +48,8 @@ const LEAVES = 0.45
 const COLORS = 2.2
 const SLOW = 0.5
 const [OPENS, CLOSES, MOST] = [1.1, 4.2, 39]
+/** So many times as fast as by hand, somebody can't follow it any more. */
+const HURRIED = 1.6
 const HOME: Look["toward"] = [0.589, -0.631, 0.505]
 const { lerp, clamp } = MathUtils
 
@@ -71,8 +73,11 @@ function between(a: Eye, b: Eye, w: number, most = 0): Eye {
 
 /** When each step of the film begins. It takes no longer than somebody watches. */
 export function filmOf(thing: Thing) {
-  const lines = thing.film.map((step) => thing.timeline(step, true).seconds)
-  const rate = Math.max(1.15, lines.reduce((all, one) => all + one, 0) / (MOST - OPENS - CLOSES))
+  const timed = () => thing.film.map((step) => thing.timeline(step, true).seconds)
+  const quick = (lines: number[]) => lines.reduce((all, one) => all + one, 0) / (MOST - OPENS - CLOSES)
+  if (quick(timed()) > HURRIED) thing.shorten()
+  const lines = timed()
+  const rate = Math.max(1.15, quick(lines))
   let at = OPENS
   const marks = lines.map((seconds) => {
     const from = at
