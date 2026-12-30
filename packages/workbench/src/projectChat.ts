@@ -1,14 +1,17 @@
+import type { Message } from "@nurb/ui"
+
+type Said = { part?: string | null; project_chat?: boolean; role?: Message["role"]; payload?: Message["payload"] }
 type Member = { id: string; name: string; assembly?: string | null }
 
 // The engine already resolves nested pieces to their outermost assembly.
 // Overview has its own session, separate from the older shared conversation.
-export function projectChat<T extends { part?: string | null; project_chat?: boolean }>(
+export function projectChat<T extends Said>(
   projectId: string,
   parts: Member[],
   messages: T[],
   selected: string | null,
   draftId: string | null = null,
-) {
+): { id: string; messages: T[]; history?: T[] } | null {
   const byName = new Map(parts.map((part) => [part.name, part]))
   const owner = (name: string | null | undefined) => {
     const part = name ? byName.get(name) : undefined
@@ -27,7 +30,14 @@ export function projectChat<T extends { part?: string | null; project_chat?: boo
   const id = owner(selected) ?? draftId
   // Selection can arrive before the draft's row, or just ahead of a rename.
   if (!id) return null
-  return { id, messages: messages.filter((message) => owner(message.part) === id) }
+  const own = messages.filter((message) => owner(message.part) === id)
+  // Nobody has written about this one yet, so it shows the conversation it was made in, which keeps it too.
+  if (!own.some((message) => message.role === "user")) {
+    const made = messages.find(({ payload }) => payload?.type === "part_written" && payload.part_id === id)
+    const at = made && owner(made.part)
+    if (made && (at ? at !== id : made.project_chat)) return projectChat(projectId, parts, messages, at ? made.part! : null)
+  }
+  return { id, messages: own }
 }
 
 /**
@@ -35,7 +45,7 @@ export function projectChat<T extends { part?: string | null; project_chat?: boo
  * themselves, whatever the agent's work does to the part on the stage: a new name, a new assembly, or gone. So there
  * is always one. When its part is gone, that is the one its last message is in now, or else the project's own.
  */
-export function chatBeside<T extends { part?: string | null; project_chat?: boolean }>(
+export function chatBeside<T extends Said>(
   project: { id: string; parts: Member[]; messages: T[] },
   talk: string | null,
   selected: string | null,
