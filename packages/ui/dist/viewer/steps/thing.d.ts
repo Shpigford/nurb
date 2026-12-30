@@ -1,5 +1,5 @@
 import { Box3, Group, Vector3 } from 'three';
-import { Way, Look, Part, Phase, Timeline, Told } from './way';
+import { Way, Look, Part, Phase, Timeline, Laid, Told } from './way';
 /** One step of the thing: what stands there, what comes, and when. */
 export interface Step {
     id: string;
@@ -11,6 +11,14 @@ export interface Step {
     looks: Look[];
     /** Nothing stood there before it. */
     first: boolean;
+    wires: Laid;
+}
+/** What the page showed before a step: all that was there, what was new, the wires, and whether it had its real colors. */
+export interface Before {
+    all: Set<number>;
+    fresh: Set<number>;
+    wires: number[];
+    own?: boolean;
 }
 /** Where something is seen: standing or turned over, and how low it reaches. */
 export interface Stood {
@@ -32,6 +40,7 @@ export declare class Thing {
     private bends;
     private screws;
     private marks;
+    private wires;
     private glue;
     private lines;
     private gone;
@@ -44,6 +53,9 @@ export declare class Thing {
     after(step: Step): number[];
     /** The look at screws with a corner of the piece they hold in it. Close behind a large board nobody could tell where they are. */
     private placed;
+    /** All that has to be made before a step can be shown, or the finished thing without one. A wire's number comes after those of all pieces. */
+    needs(step?: Step): number[];
+    private made;
     private around;
     timeline(step: Step, film: boolean): Timeline;
     /** From now on the film shows only the main things. */
@@ -55,17 +67,17 @@ export declare class Thing {
     prepare(objects: number[], still?: () => boolean): Promise<boolean>;
     ready(objects: number[]): boolean;
     private make;
+    /** Makes a wire, a round line along its points. */
+    private lead;
+    /** Shows wires, each as much as this says, from its quiet color at 0 to its own at 1. */
+    private laid;
     /** The drive on a screw's head, because one that is drawn as a plain cylinder doesn't show that it turns. */
     private markOf;
     /** Puts everything where it is `t` seconds into a step. `was` is what the page showed before, which fades over. `crossed` is how
      * far the step's drawn picture has gone, 0 to 1: its new pieces were on that, so they are here at once. */
-    pose(step: Step, t: number, film: boolean, crossed: number, was: {
-        all: Set<number>;
-        fresh: Set<number>;
-        own?: boolean;
-    } | null): void;
+    pose(step: Step, t: number, film: boolean, crossed: number, was: Before | null): void;
     /** The finished thing, `t` seconds after it was: each piece gets its own color back, from the table up. */
-    finish(t: number): void;
+    finish(t: number, was?: Before | null): void;
     private move;
     private wear;
     /** Draws a piece with its springs pushed back. */

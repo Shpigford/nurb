@@ -144,7 +144,7 @@ export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: Assembl
       else setCovers(false)
     }
     let live = true
-    const shows = moves ? thing.after(moves) : whole ? thing.end : []
+    const shows = moves ? thing.needs(moves) : whole ? thing.needs() : []
     const show = (from: Shown | null) => {
       const it = stageOf()
       if (!it) return
@@ -154,7 +154,7 @@ export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: Assembl
     }
     const next = () => {
       const after = thing.steps.find(({ id }) => id === steps[at + 1]?.id)
-      if (live && after) void thing.prepare(thing.after(after), () => live)
+      if (live && after) void thing.prepare(thing.needs(after), () => live)
     }
     if (!shows.length) next()
     else if (thing.ready(shows)) {
@@ -176,7 +176,7 @@ export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: Assembl
   const watch = () => {
     if (!thing || waits) return
     setWaits(true)
-    void thing.prepare([...new Set([...thing.end, ...thing.film.flatMap((one) => thing.after(one))])]).then((made) => {
+    void thing.prepare([...new Set([...thing.needs(), ...thing.film.flatMap((one) => thing.needs(one))])]).then((made) => {
       if (!made) return
       setWaits(false)
       const it = stageOf()

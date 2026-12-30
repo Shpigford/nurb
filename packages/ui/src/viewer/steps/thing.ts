@@ -1,5 +1,6 @@
 import {
   Box3,
+  CatmullRomCurve3,
   Color,
   DoubleSide,
   GreaterDepth,
@@ -14,6 +15,7 @@ import {
   Shape as Outline,
   ShapeGeometry,
   SphereGeometry,
+  TubeGeometry,
   Vector3,
   type BufferAttribute,
 } from "three"
@@ -22,7 +24,7 @@ import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
 import { isDark } from "../../theme"
 import { LIGHT, ORANGE, SLATE } from "../tints"
 import { shapeOf, type Shape } from "./shape"
-import { bendOf, DRIVEN, farAt, given, inOut, out, QUIET, span, STAYS, timelineOf, vec, Way, type Bend, type Item, type Look, type Part, type Phase, type Timeline, type Told } from "./way"
+import { bendOf, DRIVEN, farAt, given, inOut, out, QUIET, span, STAYS, timelineOf, vec, Way, type Bend, type Item, type Look, type Part, type Phase, type Timeline, type Laid, type Told } from "./way"
 
 /** What stands still and is orange in the finished thing. Orange only ever says "this moves now". */
 const CALM = 0xa3adb9
@@ -44,7 +46,18 @@ export interface Step {
   looks: Look[]
   /** Nothing stood there before it. */
   first: boolean
+  wires: Laid
 }
+/** What the page showed before a step: all that was there, what was new, the wires, and whether it had its real colors. */
+export interface Before {
+  all: Set<number>
+  fresh: Set<number>
+  wires: number[]
+  own?: boolean
+}
+const NONE: Laid = { during: [], after: [] }
+/** How long one wire takes to go over into another, in seconds. */
+const OVER = 0.3
 interface Piece {
   at: Vector3
   box: Box3
@@ -93,6 +106,7 @@ export class Thing {
   private bends = new Map<number, Bend[]>()
   private screws = new Map<number, { way: Vector3; held: number; kind: "hex" | "slot" | "cross" }>()
   private marks = new Map<string, ShapeGeometry>()
+  private wires: { mesh: Mesh<TubeGeometry, MeshStandardMaterial>; color: Color; calm: Color; high: number }[] = []
   private glue = new InstancedMesh(new SphereGeometry(1, 10, 8), new MeshStandardMaterial({ color: GLUE, roughness: 0.35 }), 1600)
   private lines = new Map<string, { slow: Timeline; brisk: Timeline }>()
   private gone = false
@@ -113,26 +127,24 @@ export class Thing {
       const place = vec(at)
       return { at: place, box: new Box3(vec(low).multiplyScalar(size / 65535).add(place), vec(high).multiplyScalar(size / 65535).add(place)), color: new Color(color ?? ORANGE), calm: calmOf(color), soft: !!soft, drawn: null }
     })
-    // A wire has no true way yet, so it isn't drawn.
-    const seen = (objects: number[]) => objects.filter((i) => !told.objects[i].limp)
     let there: number[] = []
     let look = null as Look | null
     for (const id of order) {
       const step = told.steps[id]
       if (!step) continue
       if (!("parts" in step)) {
-        const now = seen(step.there ?? [])
+        const now = step.there ?? []
         const fresh = now.filter((i) => !there.includes(i))
         if (!fresh.length) continue
         const box = this.around(now)
         const part: Part = { kind: "there", name: "", objects: fresh, way: [{ off: [0, 0, 0] }], about: [0, 0, 0], group: 0 }
         look = { toward: look?.toward ?? [0.589, -0.631, 0.505], over: look?.over ?? false, box: [box.min.toArray(), box.max.toArray()] }
-        this.film.push({ id, before: now.filter((i) => there.includes(i)), parts: [{ part, way: new Way(part, 0) }], looks: [look], first: false })
+        this.film.push({ id, before: now.filter((i) => there.includes(i)), parts: [{ part, way: new Way(part, 0) }], looks: [look], first: false, wires: step.wires ?? NONE })
         there = now
         continue
       }
-      const before = seen(step.before)
-      const parts = step.parts.map((part) => ({ ...part, objects: seen(part.objects) })).filter(({ objects }) => objects.length)
+      const { before } = step
+      const parts = step.parts.filter(({ objects }) => objects.length)
       for (const { gives } of parts) for (const { objects, springs } of gives ?? []) for (const i of objects) this.bends.set(i, springs.map(bendOf))
       const made: Step = {
         id,
@@ -140,6 +152,7 @@ export class Thing {
         parts: parts.map((part) => ({ part, way: new Way(part, this.around(part.objects).getSize(new Vector3()).length() / 2) })),
         looks: step.looks.map((look, n) => this.placed(look, parts, n, before)),
         first: !before.length,
+        wires: step.wires ?? NONE,
       }
       for (const { part, way } of made.parts) if (part.kind === "screw" && part.held && /screw|bolt/i.test(part.name)) this.screws.set(part.objects[0], { way: way.axis, held: part.held, kind: /hex|socket/i.test(part.name) ? "hex" : /slot/i.test(part.name) ? "slot" : "cross" })
       there = [...before, ...parts.flatMap(({ objects }) => objects)]
@@ -157,7 +170,7 @@ export class Thing {
   }
 
   get end(): number[] {
-    return this.told.end.filter((i) => !this.told.objects[i].limp)
+    return this.told.end
   }
 
   has(id: string | undefined): boolean {
@@ -178,6 +191,15 @@ export class Thing {
     const middle = box.getCenter(new Vector3())
     box.expandByPoint(new Vector3(...([0, 1, 2] as const).map((k) => (Math.abs(min.getComponent(k) - middle.getComponent(k)) < Math.abs(max.getComponent(k) - middle.getComponent(k)) ? min : max).getComponent(k))))
     return { ...look, box: [box.min.toArray(), box.max.toArray()] }
+  }
+
+  /** All that has to be made before a step can be shown, or the finished thing without one. A wire's number comes after those of all pieces. */
+  needs(step?: Step): number[] {
+    const wires = step ? [...step.wires.during, ...step.wires.after] : (this.told.laid ?? [])
+    return [...(step ? this.after(step) : this.end), ...wires.map((n) => this.pieces.length + n)]
+  }
+  private made(i: number): boolean {
+    return i < this.pieces.length ? !!this.pieces[i].drawn : !!this.wires[i - this.pieces.length]
   }
 
   private around(objects: number[]): Box3 {
@@ -219,18 +241,19 @@ export class Thing {
   async prepare(objects: number[], still: () => boolean = () => true): Promise<boolean> {
     let since = performance.now()
     for (const i of objects) {
-      if (this.pieces[i].drawn) continue
+      if (this.made(i)) continue
       if (performance.now() - since > SLICE) {
         await new Promise((done) => setTimeout(done))
         if (this.gone || !still()) return false
         since = performance.now()
       }
-      this.make(i)
+      if (i < this.pieces.length) this.make(i)
+      else this.lead(i - this.pieces.length)
     }
     return !this.gone
   }
   ready(objects: number[]): boolean {
-    return objects.every((i) => this.pieces[i].drawn)
+    return objects.every((i) => this.made(i))
   }
 
   private make(i: number) {
@@ -260,6 +283,34 @@ export class Thing {
     piece.drawn = { mesh, line, ghost, through, mark, rest: bends ? { mesh: (own.mesh.attributes.position.array as Float32Array).slice(), lines: own.lines, shape: own, bent: 0 } : null }
   }
 
+  /** Makes a wire, a round line along its points. */
+  private lead(n: number) {
+    const { color, r, points } = this.told.wires![n]
+    const line = new CatmullRomCurve3(points.map(vec))
+    const own = new Color(color)
+    const mesh = new Mesh(new TubeGeometry(line, Math.max(points.length - 1, 2), r, 8), new MeshStandardMaterial({ metalness: 0, roughness: 0.7, side: DoubleSide }))
+    mesh.castShadow = mesh.receiveShadow = true
+    mesh.visible = false
+    this.root.add(mesh)
+    this.wires[n] = { mesh, color: own, calm: own.clone().lerp(new Color(CALM), 0.5), high: points.reduce((sum, [, , z]) => sum + z, 0) / points.length }
+  }
+
+  /** Shows wires, each as much as this says, from its quiet color at 0 to its own at 1. */
+  private laid(share: (n: number) => number, real: (high: number) => number) {
+    this.wires.forEach(({ mesh, color, calm, high }, n) => {
+      const alpha = share(n)
+      mesh.visible = alpha > 0.004
+      if (!mesh.visible) return
+      const { material } = mesh
+      material.color.copy(calm).lerp(color, real(high))
+      material.opacity = alpha
+      if (material.transparent !== alpha < 0.996) {
+        material.transparent = alpha < 0.996
+        material.needsUpdate = true
+      }
+    })
+  }
+
   /** The drive on a screw's head, because one that is drawn as a plain cylinder doesn't show that it turns. */
   private markOf(i: number) {
     const screw = this.screws.get(i)
@@ -287,7 +338,7 @@ export class Thing {
 
   /** Puts everything where it is `t` seconds into a step. `was` is what the page showed before, which fades over. `crossed` is how
    * far the step's drawn picture has gone, 0 to 1: its new pieces were on that, so they are here at once. */
-  pose(step: Step, t: number, film: boolean, crossed: number, was: { all: Set<number>; fresh: Set<number>; own?: boolean } | null) {
+  pose(step: Step, t: number, film: boolean, crossed: number, was: Before | null) {
     const { phases } = this.timeline(step, film)
     const before = new Set(step.before)
     const moving = new Map<number, [Item, Phase]>()
@@ -317,16 +368,29 @@ export class Thing {
       this.wear(i, { color, edge, alpha, veil: alpha < 0.996 })
     })
     this.glueOn(phases, t)
+    // While anything moves exactly those lie there that were held against it.
+    const items = phases.flatMap((phase) => phase.items)
+    const [starts, sits] = [Math.min(...items.map(({ start }) => start)), Math.max(...items.map(({ end }) => end)) + (film ? 0 : STAYS)]
+    const over = film ? 0.2 : OVER
+    const [came, comes] = [span(t, 0, Math.min(over, starts)), span(t, sits, sits + over)]
+    const { during, after } = step.wires
+    this.laid((n) => {
+      const now = during.includes(n) ? (!was || was.wires.includes(n) ? 1 : came) : was?.wires.includes(n) ? 1 - came : 0
+      return MathUtils.lerp(now, after.includes(n) ? 1 : 0, comes)
+    }, () => (was?.own ? 1 - came : 0))
   }
 
   /** The finished thing, `t` seconds after it was: each piece gets its own color back, from the table up. */
-  finish(t: number) {
+  finish(t: number, was: Before | null = null) {
     const end = new Set(this.end)
     const tall = Math.max(this.box.max.z - this.box.min.z, 1)
+    const real = (high: number) => inOut(span(t, 0.35 + high * 0.8, 0.95 + high * 0.8))
+    const laid = this.told.laid ?? []
+    this.laid((n) => (laid.includes(n) ? (!was || was.wires.includes(n) ? 1 : span(t, 0, OVER)) : was?.wires.includes(n) ? 1 - span(t, 0, OVER) : 0), (z) => real((z - this.box.min.z) / tall))
     this.pieces.forEach((piece, i) => {
       if (!piece.drawn) return
       const high = (piece.box.min.z / 2 + piece.box.max.z / 2 - this.box.min.z) / tall
-      const color = piece.calm.clone().lerp(piece.color, inOut(span(t, 0.35 + high * 0.8, 0.95 + high * 0.8)))
+      const color = piece.calm.clone().lerp(piece.color, real(high))
       this.wear(i, { color, edge: quietEdge(color), alpha: end.has(i) ? 1 : 0, veil: false })
     })
     this.glue.count = 0
@@ -444,6 +508,10 @@ export class Thing {
       edges.dispose()
     }
     for (const mark of this.marks.values()) mark.dispose()
+    this.wires.forEach(({ mesh }) => {
+      mesh.geometry.dispose()
+      mesh.material.dispose()
+    })
     this.glue.geometry.dispose()
     this.glue.material.dispose()
     this.glue.dispose()

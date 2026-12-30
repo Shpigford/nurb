@@ -2209,7 +2209,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
                 hold={i: blocks[i]["meshes"] for i in there if i not in ids},
                 names={i: blocks[i]["label"] for i in moved if i in blocks}, turned={i for i in ids if "turns" in blocks[i]}, glued=bool(glues) and not first,
                 leaves={i: [leaf for j in ([i] if "brings" not in step or i != step["brings"][0] else [j for j in there if any(m[1] is one for m in added for _, one in blocks[j]["meshes"])]) for leaf in blocks[j]["leaves"].values()] for i in {*there, *ids, *moved} if i in blocks},
-                placed=list(placed), wires=set(wires),
+                placed=list(placed), wires=set(wires), after=standing,
             )))
             placed += mine
         plan.append((None, (text, step.get("more"), shut_off, step.get("tools"), many) if "more" in step or many > 1 else text, pictures, _boxed(mine), [*dict.fromkeys([*uses, *step.get("uses", ())]), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
