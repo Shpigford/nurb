@@ -62,7 +62,7 @@ const turn = () => new Promise<void>((done) => {
 })
 
 /** The film of a thing for one shape: how long it is, and a way to draw any moment of it. Light or dark as the page is. */
-export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[], { shape, title, made, size = 1080, signal, progress }: VideoWish) {
+export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[], { shape, title, made, size = 1080, most, signal, progress }: VideoWish) {
   const sharp = size / 540
   const { w, h, room, words, letters, mark } = SHAPES[shape]
   const thing = new Thing(told, numbers, order)
@@ -100,7 +100,8 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
     const says = thing.film.map(wordOf)
     const ink = getComputedStyle(document.documentElement)
     const color = (name: string, light: string, dark: string) => ink.getPropertyValue(`--color-${name}`).trim() || (isDark() ? dark : light)
-    const [ground, black, soft] = [color("stage", "#e5f0fb", "#0e1218"), color("ink", "#121821", "#edf1f6"), color("on-stage-muted", "#556174", "#8f9bad")]
+    // On a project's page it stands on the page's own ground, which PROTOCOL.md names.
+    const [ground, black, soft] = [most ? (isDark() ? "#141a22" : "#e5f0fb") : color("stage", "#e5f0fb", "#0e1218"), color("ink", "#121821", "#edf1f6"), color("on-stage-muted", "#556174", "#8f9bad")]
     const logo = new Image()
     logo.src = `data:image/svg+xml,${encodeURIComponent(lockup.replace('fill="#121821"', `fill="${black}"`))}`
     await Promise.all([logo.decode(), document.fonts.load(`700 30px Satoshi`), document.fonts.load(`500 15px "Instrument Sans"`)])

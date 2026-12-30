@@ -18,7 +18,7 @@ export interface VideoWish {
 /** Whether this computer's web view can make a video that every site takes. On Linux that hangs on what is installed. */
 export declare function canMakeVideo(): Promise<boolean>;
 /** The film of a thing for one shape: how long it is, and a way to draw any moment of it. Light or dark as the page is. */
-export declare function videoOf(told: Told, numbers: ArrayBuffer, order: string[], { shape, title, made, size, signal, progress }: VideoWish): Promise<{
+export declare function videoOf(told: Told, numbers: ArrayBuffer, order: string[], { shape, title, made, size, most, signal, progress }: VideoWish): Promise<{
     canvas: HTMLCanvasElement;
     seconds: number;
     draw: (t: number, ends?: boolean) => void;
