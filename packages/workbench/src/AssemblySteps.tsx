@@ -11,7 +11,11 @@ import { heldAt, TURN, useServo } from "./useServo"
 import { askAbout, stepsOf, useWay } from "./useWay"
 import { useWireCheck } from "./useWireCheck"
 
-/** One picture, which says that it is being drawn until it is. A page of twenty parts takes a few seconds. */
+/** Pixels, in steps, so a window that moves a bit doesn't ask for its pictures again. */
+const ROOM_STEP = 256
+const PAUSE = 150
+
+/** One picture, which says that it is being drawn until it is. A page of twenty parts takes a few seconds. A sharper one of the same takes its place once it is here. */
 function Picture({ src, alt, failed, onError }: { src: string; alt: string; failed: boolean; onError: () => void }) {
   const [drawn, setDrawn] = useState<string | null>(null)
   const image = useRef<HTMLImageElement>(null)
@@ -22,7 +26,8 @@ function Picture({ src, alt, failed, onError }: { src: string; alt: string; fail
     if (it && !it.getAttribute("src")) it.src = src
     return () => void (it && !it.complete && (it.src = ""))
   }, [])
-  const here = drawn === src
+  const what = src.replace(/&room=.*/, "")
+  const here = drawn === what
   return (
     <>
       {here || failed ? null : <span role="status" aria-label="Drawing the picture" className="absolute inset-0 m-auto size-4 rounded-full border-[1.5px] border-accent/25 border-t-accent motion-safe:animate-spin" />}
@@ -30,7 +35,7 @@ function Picture({ src, alt, failed, onError }: { src: string; alt: string; fail
         ref={image}
         src={src}
         alt={alt}
-        onLoad={() => setDrawn(src)}
+        onLoad={() => setDrawn(what)}
         onError={onError}
         className={clsx("absolute inset-0 size-full object-contain", !here && "opacity-0")}
       />
@@ -38,11 +43,12 @@ function Picture({ src, alt, failed, onError }: { src: string; alt: string; fail
   )
 }
 
-/** `came` once it is here, or not coming. Called off, the engine doesn't draw it. */
-function load(src: string): { came: Promise<void>; stop: () => void } {
+/** `came` says whether it is here, or not coming. Called off, the engine doesn't draw it. */
+function load(src: string): { came: Promise<boolean>; stop: () => void } {
   const image = new Image()
-  const came = new Promise<void>((done) => {
-    image.onload = image.onerror = () => done()
+  const came = new Promise<boolean>((done) => {
+    image.onload = () => done(true)
+    image.onerror = () => done(false)
   })
   image.src = src
   return { came, stop: () => (image.src = "") }
@@ -101,7 +107,37 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
     else panel.current?.focus({ preventScroll: true })
   }, [])
   const step = steps[Math.min(at, steps.length - 1)]
+  // The pixels that a step's pictures have here, on this screen. One size for all steps, whatever words stand over them, so the next ones are drawn ahead as they will be shown.
+  const inside = useRef<HTMLDivElement>(null)
+  const [stage, setStage] = useState<{ w: number; h: number } | null>(null)
+  useLayoutEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const measure = () => {
+      const box = inside.current!
+      const [w, h] = [box.clientWidth, box.clientHeight].map((n) => Math.ceil((n * window.devicePixelRatio) / ROOM_STEP) * ROOM_STEP)
+      setStage((was) => (was?.w === w && was.h === h ? was : { w, h }))
+    }
+    measure()
+    const watch = new ResizeObserver(() => {
+      clearTimeout(timer)
+      timer = setTimeout(measure, PAUSE)
+    })
+    watch.observe(inside.current!)
+    return () => {
+      clearTimeout(timer)
+      watch.disconnect()
+    }
+  }, [at])
   const picture = (url: string) => `${absolute(url)}?theme=${dark ? "dark" : "light"}${paint ? `&board=${paint}` : ""}`
+  const sharp = (of: ShownStep, url: string) => {
+    if (!stage?.w || !stage.h) return []
+    const many = of.check ? 1 : of.pictures.length
+    const [w, h] = of.groups ? [stage.w * 0.4, stage.h / of.groups.length] : [stage.w / many, stage.h]
+    return [`${picture(url)}&room=${Math.round(w)}x${Math.round(h)}`]
+  }
+  // The pictures that are here with enough pixels for this window, by the plain ones, which are drawn faster and shown until then.
+  const [sharper, setSharper] = useState<{ steps: ShownStep[]; by: Record<string, string> }>({ steps, by: {} })
+  const best = (url: string) => (sharper.steps === steps && sharper.by[picture(url)]) || picture(url)
   const checking = useWireCheck(step.turn ? TURN : step.check, projectId)
   const letGo = useServo(heldAt(steps, at), !!step.turn, projectId)
   const motor = step.turn ? { wire: 0, servo: step.turn.device, run: "Turn the servo", states: TURN.states } : step.check?.test === "nudge" ? { wire: step.check.wire!, run: step.check.run ?? "Run it", states: step.check.states } : undefined
@@ -134,16 +170,18 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   // The engine draws each picture when it is first asked for. The next steps' are asked for
   // while this one is read, one at a time, so going on shows them at once.
   useEffect(() => {
+    if (!stage) return
     let live = true
     let stop = () => {}
     void (async () => {
       for (const step of steps.slice(at, at + 3)) {
-        for (const { url, fits } of [...step.pictures, ...[...step.hardware, ...(step.things ?? [])].map(({ url }) => ({ url, fits: false }))]) {
+        for (const { url, src, fits } of [...step.pictures.flatMap(({ url, fits }) => [picture(url), ...(fits ? [] : sharp(step, url))].map((src) => ({ url, src, fits }))), ...[...step.hardware, ...(step.things ?? [])].map(({ url }) => ({ url, src: picture(url), fits: false }))]) {
           if (!live) return
           if (fits && !room.current) continue
-          const ahead = load(fits ? sized(picture(url), room.current!) : picture(url))
+          const ahead = load(fits ? sized(src, room.current!) : src)
           stop = ahead.stop
-          await ahead.came
+          const came = await ahead.came
+          if (live && came && src.includes("&room=")) setSharper((was) => ({ steps, by: { ...(was.steps === steps ? was.by : {}), [picture(url)]: src } }))
         }
       }
     })()
@@ -151,7 +189,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
       live = false
       stop()
     }
-  }, [steps, at, dark, paint])
+  }, [steps, at, dark, paint, stage])
   // The whole page's arrows, because a click anywhere takes the focus off these buttons.
   const arrows = useRef(go)
   arrows.current = go
@@ -176,7 +214,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   // A check has a picture for each state, and shows the one the board is in.
   const shown = step.check ? step.pictures.slice(checking?.look ?? 0).slice(0, 1) : step.pictures
   const several = shown.length > 1
-  const mine = own?.(step, () => go(1), next, (n) => step.pictures[n] && <Picture key={`${version.current.n}:${step.pictures[n].url}`} src={picture(step.pictures[n].url)} alt={step.text} failed={failed} onError={onLost} />)
+  const mine = own?.(step, () => go(1), next, (n) => step.pictures[n] && <Picture key={`${version.current.n}:${step.pictures[n].url}`} src={best(step.pictures[n].url)} alt={step.text} failed={failed} onError={onLost} />)
   const first = mine?.first
   return (
     <section
@@ -185,7 +223,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
       aria-label="Assembly steps"
       className={clsx("panel z-10 outline-none flex min-h-0 flex-1 flex-col overflow-hidden", className)}
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6 max-[1100px]:p-4">
+      <div ref={inside} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6 max-[1100px]:p-4">
         {closing ? (
           <div className="flex flex-col gap-2">
             <p role="status" className="sr-only">{doneLine(count)}. {step.text}</p>
@@ -258,7 +296,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
             ) : (
               <li key={title} className="flex min-h-[150px] flex-1 items-center gap-8 py-4 max-[1100px]:gap-4">
                 <div className="relative h-full min-h-[118px] w-2/5 shrink-0">
-                  <Picture key={`${version.current.n}:${step.pictures[i].url}`} src={picture(step.pictures[i].url)} alt={title} failed={failed} onError={onLost} />
+                  <Picture key={`${version.current.n}:${step.pictures[i].url}`} src={best(step.pictures[i].url)} alt={title} failed={failed} onError={onLost} />
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <h3 className="text-[16px] leading-[22px] font-semibold text-ink">{title}</h3>
@@ -273,7 +311,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
             // New steps can have new pictures at the same address.
             <figure key={`${version.current.n}:${url}`} className="flex min-h-[150px] min-w-0 flex-col items-center gap-1">
               <div className="relative min-h-0 w-full flex-1">
-                <Picture src={picture(url)} alt={label || step.text} failed={failed} onError={onLost} />
+                <Picture src={best(url)} alt={label || step.text} failed={failed} onError={onLost} />
               </div>
               {label ? <figcaption className="text-label text-center font-normal text-ink-soft">{label}</figcaption> : null}
             </figure>

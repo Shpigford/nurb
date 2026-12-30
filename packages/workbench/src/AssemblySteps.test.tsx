@@ -37,6 +37,42 @@ it("has the next steps drawn while this one is read, one at a time, and says whe
   expect(container.querySelector("[class*=animate-spin]")).toBeNull()
 })
 
+it("shows a picture at once, and then one with as many pixels as its window has on this screen", async () => {
+  const asked: { src: string; done: () => void }[] = []
+  vi.stubGlobal("Image", class {
+    onload = () => {}
+    set src(src: string) {
+      if (src) asked.push({ src: src.replace(/.*\?theme=light/, ""), done: () => this.onload() })
+    }
+  })
+  vi.stubGlobal("devicePixelRatio", 2)
+  let wide = 640
+  let grew = () => {}
+  vi.stubGlobal("ResizeObserver", class { constructor(seen: () => void) { grew = seen } observe() {} disconnect() {} })
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(() => wide)
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(500)
+  const { container } = render(<AssemblySteps projectId="p1" steps={[step(1)]} at={0} onStep={() => {}} onRetry={() => {}} />)
+  const image = screen.getByAltText("Step 1")
+  const finish = () => act(async () => asked.at(-1)!.done())
+  expect(image.getAttribute("src")).toMatch(/theme=light$/)
+  fireEvent.load(image)
+  await finish()
+  expect(asked.at(-1)!.src).toBe("&room=1280x1024")
+  await finish()
+  expect(image.getAttribute("src")).toMatch(/&room=1280x1024$/)
+  // A larger window keeps the one it has until the next is here.
+  wide = 1270
+  act(() => grew())
+  await vi.waitFor(() => expect(asked.length).toBe(3))
+  await finish()
+  expect(asked.at(-1)!.src).toBe("&room=2560x1024")
+  expect(image.getAttribute("src")).toMatch(/&room=1280x1024$/)
+  await finish()
+  expect(image.getAttribute("src")).toMatch(/&room=2560x1024$/)
+  expect(container.querySelector("[class*=animate-spin]")).toBeNull()
+  vi.restoreAllMocks()
+})
+
 it("shows the box with its cable in or out, whichever it is, and never both", async () => {
   vi.useFakeTimers()
   let state = "ready"
