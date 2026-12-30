@@ -1092,6 +1092,8 @@ OTHER = {"Batteries": {"round": 0}, "Button": {"round": 9.4}, "Motion sensor": {
 
 # What a body seen from the front has only at its back: the rest of that spot is free, from this height over its back on.
 NOT_THERE = {"Gear motor": ([0, 10], [12.2, 7.5], 8.0)}
+# Where the wires of a part really are when they don't come out of the side its picture shows: on its back, here on the picture.
+BACK_LEADS = {"Gear motor": (6.1, 14.0)}
 
 
 TIN = 2.0  # mm: how far solder points and the snipped wires stand out

@@ -282,6 +282,8 @@ def test_the_first_robot():
     by = {step["text"].split(".")[0]: told["steps"][i] for i, step in zip(ids, plan) if i in told["steps"]}
     kinds = lambda text: [part["kind"] for part in by[text]["parts"]]  # noqa: E731
     assert kinds("Put the robot board into the robot base") == ["set"] + ["screw"] * 4 and kinds("Put the left motor into the motor deck") == ["press", "stick"]
+    # nurb's own wires don't move along yet, so none is shown.
+    assert not any(o["color"] in ("#e0382b", "#f4f5f7") and o.get("limp") for o in told["objects"] if "color" in o)
     assert by["Put the left wheel on the left motor from the side"]["parts"][0]["way"][0]["off"][0] > 10
     assert by["Fasten the front foot to the box"]["looks"][0]["over"] and not by["Put the left motor into the motor deck"]["looks"][-1]["over"]
     # The cells lie in a holder that is drawn as one block, and nobody can say how they get into that.

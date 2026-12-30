@@ -84,6 +84,7 @@ def told(steps, ids, say=lambda done, total: None):
     An object is a shape at a place in a color. A shape is where its corners and its triangles start in the bytes, how many
     of them there are, and the size of 1.0: corners are three uint16 of that size, triangles uint16 or uint32.
     """
+    steps = [_wireless(step) for step in steps]
     end = steps[-1].get("whole")
     if end is None:
         return None, b""
@@ -127,6 +128,13 @@ def told(steps, ids, say=lambda done, total: None):
     return {"whole": round(eyes.size, 1), "box": _short([low, high], 2), "end": pool.objects(final), **pool.told(), "steps": out}, bytes(pool.numbers)
 
 
+def _wireless(step):
+    """What this needs of a step, without the wires that nurb draws: they don't move along yet, and one that hangs still while
+    its part comes in would be wrong."""
+    hard = lambda meshes: [m for m in meshes if not m[1].metadata.get("wire")]  # noqa: E731
+    return {k: dataclasses.replace(step[k], before=hard(step[k].before), pieces={i: hard(meshes) for i, meshes in step[k].pieces.items()}) for k in ("puts", "whole") if k in step}
+
+
 def eyes(steps, ids):
     """{the name of a step: how its picture is looked at}, as `raster.eye` has it, or None for one of its pictures that isn't a view
     of the thing. A page goes from that picture to the moves without a jump."""
@@ -147,7 +155,7 @@ def beside(steps, ids, say, waits=lambda: False):
     """`told`, made by a process that goes before nobody else on this computer. The solids are worked out on several cores at
     once, and Python stands still meanwhile, which the engine must never do. It has two cores, and four as
     long as somebody `waits`: half a minute more bothers nobody, and a loud fan does. It ends with the answer, or when `say` raises."""
-    slim = [{k: step[k] for k in ("puts", "whole") if k in step} for step in steps]
+    slim = [_wireless(step) for step in steps]
     everyone = [puts for step in slim for puts in step.values()]
     # What is a wire, or only shown, is told by the ids of its meshes, and those are others over there.
     marked = {i for puts in everyone for i in (*puts.wires, *puts.shown)}
