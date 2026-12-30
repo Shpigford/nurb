@@ -32,8 +32,6 @@ import threading
 import time
 import zipfile
 
-from . import only_a_test
-
 # Where macOS apps live. The suite points it at an empty folder, so a slicer installed on
 # the Mac running the tests never stands in for the one a test laid out.
 APPLICATIONS = pathlib.Path(os.environ.get("NURB_SLICER_APPLICATIONS", "/Applications"))
@@ -498,6 +496,8 @@ def _start(command, exe, out_dir, timeout):
     command line or not, and nobody sees that question: the slicer then waits for good. It takes
     no argument against it, and the switch is in the person's own settings, which are not nurb's to change.
     """
+    from . import only_a_test
+
     only_a_test.slicer(command)
     began = time.monotonic()
     for _ in range(2):  # one that was only slow gets a second try before anybody hears of it

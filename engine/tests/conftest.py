@@ -44,6 +44,9 @@ def pytest_configure(config):
     """A folder for the builds that all test processes share (tests/once.py)."""
     if "NURB_TEST_ONCE" not in os.environ:  # the processes of xdist have it from the first one
         os.environ["NURB_TEST_ONCE"] = tempfile.mkdtemp(prefix="nurb-once-")
+        # What a whole file shares is made before `hermetic_global_config` gives each test its own.
+        os.environ["XDG_CONFIG_HOME"] = os.path.join(os.environ["NURB_TEST_ONCE"], "settings")
+        os.environ.pop("NURB_HOME", None)
         config.add_cleanup(lambda: shutil.rmtree(os.environ.pop("NURB_TEST_ONCE"), ignore_errors=True))
         import once
 
