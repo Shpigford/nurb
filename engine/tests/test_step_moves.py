@@ -10,8 +10,9 @@ import manifold3d
 import numpy as np
 import once
 import pytest
+import trimesh
 
-from nurb import builder, circuit, instructions, places, step_moves, way_in, wiring_steps
+from nurb import builder, circuit, instructions, places, raster, step_moves, way_in, wiring_steps
 
 ENGINE = pathlib.Path(__file__).parents[1]
 MOST = 0.16  # mm: what `way_in` allows where something slides or springs, and the rounding of what is sent
@@ -184,7 +185,9 @@ def test_each_piece_gets_there_through_nothing(moves, name, kinds):
 
 
 def test_what_cannot_get_there_does_not_move(moves):
-    assert moves("shut")[0][-1] == {"still": "blocked"}
+    steps, told, _ = moves("shut")
+    # The film of all steps has it there afterwards, or a piece would be missing in it.
+    assert steps[-1] == {"still": "blocked", "there": told["end"]}
 
 
 @pytest.mark.parametrize("name", ["film", "roof"])
@@ -242,6 +245,32 @@ def test_a_screw_whose_head_touches_what_its_thread_is_in_comes_out():
     bar = manifold3d.Manifold.cube((54, 10, 3), True)
     screw = manifold3d.Manifold.cylinder(6, 1, 1, 48).translate((0, 0, -4.5)) + manifold3d.Manifold.cylinder(2, 2, 2, 48).translate((0, 0, 1.4999))
     assert way_in.drive(way_in.Room(screw, bar), np.array([0, 0, 1.0]), 20).deep <= way_in.SLIDES
+
+
+def test_a_page_bends_a_spring_as_nurb_does():
+    """The same numbers are held against the page's sum in packages/ui/src/viewer/steps/way.test.ts."""
+    for row in json.loads((ENGINE / "tests" / "springs_given.json").read_text(encoding="utf-8")):
+        assert np.allclose(way_in.given(np.array(row["points"]), row["spring"], row["share"]), row["bent"], atol=1e-5)
+
+
+def test_a_page_goes_on_from_a_picture_without_a_jump():
+    """What `eyes` says of a picture puts each corner on the very pixel where that picture has it."""
+    corners = [[x, y, z] for x in (0, 60) for y in (0, 40) for z in (0, 20)]
+    box, lid = (trimesh.Trimesh(np.array(corners, dtype=float) + (0, 0, up), trimesh.convex.convex_hull(np.array(corners, dtype=float)).faces, process=False) for up in (0, 45))
+    whole, two = raster.Shot([("part", box), ("part", lid)]), (raster.Shot([("part", box)]), raster.Shot([("part", lid)]))
+    view = np.array([0.7, -0.75, 0.6])
+    eyes = step_moves.eyes([{"puts": 1, "pictures": [(whole, view, "")]}, {"puts": 1, "pictures": [(two, view, ""), (two, view, "")]}, {"pictures": [(whole, view, "")]}], "abc")
+    assert set(eyes) == {"a", "b"} and len(eyes["b"]) == 2
+    points = np.vstack([box.vertices, lid.vertices])
+    for eye, (width, height), there in (
+        (eyes["a"][0], instructions.STEP_PICTURE, raster.along(whole, view, *instructions.STEP_PICTURE, points)),
+        (eyes["b"][0], instructions.SEVERAL, raster._camera(points, view, *instructions.SEVERAL)[0](points)[0]),
+    ):
+        toward = np.array(eye["toward"])
+        right = np.cross((0, 0, 1), toward) / np.linalg.norm(np.cross((0, 0, 1), toward))
+        off = points - eye["middle"]
+        seen = np.stack([width / 2 + off @ right * height / eye["tall"], height / 2 - off @ np.cross(toward, right) * height / eye["tall"]], axis=1)
+        assert np.abs(seen - there).max() < 0.5
 
 
 def test_the_first_robot():

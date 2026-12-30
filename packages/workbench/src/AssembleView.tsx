@@ -202,7 +202,9 @@ export default function AssembleView({ ref, part, named, values, building, progr
   const waiting = !failed && !plan && !error
   const waited = useRef(false)
   if (waiting) waited.current = true
-  const using = (!failed && steps[at]?.uses) || []
+  // While the film plays, the list is the pieces and marks what goes on in it.
+  const [watching, setWatching] = useState<string[] | null>(null)
+  const using = (!failed && (watching ?? steps[at]?.uses)) || []
   const counts = new Map<string, number>()
   for (const { part: of } of expected) if (of) counts.set(of, (counts.get(of) ?? 0) + 1)
   const pieces = plan?.needs.pieces ?? [...counts].map(([name, count]) => ({ name: named(name), count }))
@@ -219,7 +221,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
   const next = (steps[at]?.wires?.length ? Math.min(...steps[at].wires) : wire) ?? steps.slice(at).flatMap((step) => (step.wires?.length ? [Math.min(...step.wires)] : step.wire ?? [])).find((n) => wires.some(({ rows }) => rows.some((row) => row.n === n))) ?? (checked || coding ? Infinity : undefined)
   // Nothing plugs in before their own circuit board is here and soldered.
   const soldering = steps.some((step) => step.board) && steps.slice(at).some((step) => step.board || step.arrived || (step.joints && !step.wires))
-  const wiring = wires.length && next !== undefined && !soldering && steps.slice(0, at + 1).some((step) => step.wire !== undefined || step.wires) ? wires : null
+  const wiring = !watching && wires.length && next !== undefined && !soldering && steps.slice(0, at + 1).some((step) => step.wire !== undefined || step.wires) ? wires : null
   const trouble = !failed && plan?.trouble
   // The wires beside a fault, and the ones it looks at.
   const [allWires, setAllWires] = useState<LooseWires["wires"] | null>(null)
@@ -228,7 +230,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
   // A long list follows the steps.
   useEffect(() => {
     card.current?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest" })
-  }, [at, plan])
+  }, [at, plan, watching])
 
   return (
     <>
@@ -266,7 +268,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
                   onSilent={onAsk && (() => onAsk("The motor still doesn’t run. I tugged its wires, and they are tight. What else can it be?"))}
                 />
               ) : (
-              <AssemblySteps steps={steps} at={at} end={<><TakeOff rows={takes} of={`${part.id} assemble`} />{closing}</>} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || (desk.board.state === "which" && (desk.board.step === "yes" || !(step.try || step.feels || step.watch)))) && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.feels ? { body: <DryAndWet desk={desk} value={step.feels} picture={draw(0)} onAsk={onAsk} /> } : step.code && circuit ? {
+              <AssemblySteps steps={steps} plan={plan} onWatching={setWatching} at={at} end={<><TakeOff rows={takes} of={`${part.id} assemble`} />{closing}</>} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || (desk.board.state === "which" && (desk.board.step === "yes" || !(step.try || step.feels || step.watch)))) && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.feels ? { body: <DryAndWet desk={desk} value={step.feels} picture={draw(0)} onAsk={onAsk} /> } : step.code && circuit ? {
                 body: <CodeStep desk={desk} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />,
                 button: <CodeButton ref={button} desk={desk} circuit={circuit} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />

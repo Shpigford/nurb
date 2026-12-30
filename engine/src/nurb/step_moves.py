@@ -70,7 +70,7 @@ def told(steps, ids, say=lambda done, total: None):
     `steps` has the name of each step in which something is put somewhere: {"before": the objects there, "parts": [{"kind",
     "objects", "way", "about", "deepest", "group"}], "looks": one for each group, {"toward": where the eye is, "over": it lies
     turned over, "box": what has to be in the picture, "pale": the objects that hide the place from there}}, or {"still": why nothing moves}: "blocked" when there is no way in, "drawn" when the design has it
-    deep in something, "open" when a shape doesn't close, "soft" for wires and tubes, "big", or "nothing". Groups go one after the other, and
+    deep in something, "open" when a shape doesn't close, "soft" for wires and tubes, "big", or "nothing". With it comes `there`, the objects that are there after that step. Groups go one after the other, and
     only screws of one group go in side by side.
 
     `way` is where the part is, from where it starts to its place: {"off": moved, "turn": [axis, angle] before that, about
@@ -109,7 +109,9 @@ def told(steps, ids, say=lambda done, total: None):
         now[:] = len(moving) + n, len(moving) * 2
         say(*now)
         if isinstance(groups, str):
-            out[i] = {"still": groups}
+            # What stands there once it is done, for the film of all steps.
+            there = [*puts.before, *(m for its in puts.pieces.values() for m in its), *(m for item in puts.items for m in item.get("meshes") or [item["mesh"]])]
+            out[i] = {"still": groups, **({"there": pool.objects(pool.clean(there))} if groups != "nothing" else {})}
             continue
         before, looks, parts = pool.clean(puts.before), [], []
         for g, group in enumerate(groups):
@@ -131,6 +133,19 @@ def _wireless(step):
     its part comes in would be wrong."""
     hard = lambda meshes: [m for m in meshes if not m[1].metadata.get("wire")]  # noqa: E731
     return {k: dataclasses.replace(step[k], before=hard(step[k].before), pieces={i: hard(meshes) for i, meshes in step[k].pieces.items()}) for k in ("puts", "whole") if k in step}
+
+
+def eyes(steps, ids):
+    """{the name of a step: how its picture is looked at}, as `raster.eye` has it, or None for one of its pictures that isn't a view
+    of the thing. A page goes from that picture to the moves without a jump."""
+    from . import instructions
+
+    def eye(shot, view, many):
+        if not all(isinstance(one, raster.Shot) for one in (shot if isinstance(shot, tuple) else (shot,))) or hasattr(shot, "drawn"):
+            return None
+        return raster.eye(shot, view, *(instructions.STEP_PICTURE if many == 1 else instructions.SEVERAL))
+
+    return {i: [eye(shot, view, len(step["pictures"])) for shot, view, _ in step["pictures"]] for i, step in zip(ids, steps) if "puts" in step or "whole" in step}
 
 
 # ---- in a process of its own ----

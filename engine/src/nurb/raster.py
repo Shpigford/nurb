@@ -155,6 +155,32 @@ def along(shot, view, width, height, points):
     return _camera(framed, view, width, height, pool)[0](points)[0]
 
 
+def eye(shot, view, width, height):
+    """How the picture that `frame` or `pointed_out` makes of this at that size is looked at, for a page that goes on from it in 3D
+    without a jump: {"toward": where the eye is, "middle": the point in the picture's middle, "tall": how many mm its height shows}."""
+    if isinstance(shot, tuple):
+        ends = np.vstack([mesh.vertices for one in shot for _, mesh in one.meshes])
+        view, pool = _direction(view), None
+    else:
+        mesh, ghost = _split(shot)
+        whole = np.asarray(mesh.vertices, dtype=np.float64)
+        if (around := mesh.metadata.get("around")) is not None and view is None and not around.all():
+            view, _ = facing.seen(mesh.triangles[~around], mesh.triangles[around], VIEW)
+        view = _direction(view)
+        ends = np.vstack([whole, *(np.asarray(m.vertices, dtype=np.float64) for m in (ghost, *(clear for clear, _ in mesh.metadata.get("glass", ()))) if m is not None)])
+        pool = _pool(whole, (ends.min(axis=0) + ends.max(axis=0)) / 2, view / np.linalg.norm(view))
+        _spent(mesh, ghost)
+    view = view / np.linalg.norm(view)
+    project, scale = _camera(ends, view, width, height, pool)
+    right = np.cross((0.0, 0.0, 1.0), view)
+    right = np.cross((0.0, 1.0, 0.0), view) if np.linalg.norm(right) < 1e-6 else right
+    right = right / np.linalg.norm(right)
+    at = (ends.min(axis=0) + ends.max(axis=0)) / 2
+    (x, y), = project([at])[0]
+    middle = at + right * (width / 2 - x) / scale + np.cross(view, right) * (y - height / 2) / scale
+    return {"toward": view.round(4).tolist(), "middle": middle.round(3).tolist(), "tall": round(height / scale, 3)}
+
+
 # How far towards white a picture goes behind what it points out.
 FADE = 0.55
 
