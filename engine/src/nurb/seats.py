@@ -224,10 +224,18 @@ def snap_opening(body, width, height, at, corner=3.0, cable=None, down=False):
         least = least & face or least
     box = least.bounding_box()
     needs = edge + 1.2
-    if (missing := RectangleRounded(width + 2 * needs, height + 2 * needs, corner + needs) - least) and missing.area > 0.5:
+
+    def fits(w, h, r):
+        over = RectangleRounded(w + 2 * needs, h + 2 * needs, r + needs) - least
+        return not over or over.area < 0.5
+
+    if not fits(width, height, corner):
+        # What would: rounder corners first, as the case has them, and then a smaller opening.
+        found = next(((width - less, height - less, r) for less in range(0, int(min(width, height)) - 16, 2) for r in range(3, 25) if 2 * r < min(width, height) - less and fits(width - less, height - less, r)), None)
+        hint = "Move it to the middle of the body" if found is None else f"Take {found[0]:g} x {found[1]:g} mm with corner={found[2]}, here and in snap_cover()"
         raise ValueError(
-            f"snap_opening(): the body is {box.size.X:.0f} x {box.size.Y:.0f} mm there, from ({box.min.X:.0f}, {box.min.Y:.0f}) to ({box.max.X:.0f}, {box.max.Y:.0f}) round the middle of the opening, and the cover needs "
-            f"{needs:.1f} mm more than the opening on each side, with round corners. Make the opening smaller, or move it to the middle"
+            f"snap_opening(): a cover for {width:g} x {height:g} mm with corner={corner:g} doesn't fit the body there, which is {box.size.X:.0f} x {box.size.Y:.0f} mm, from ({box.min.X:.0f}, {box.min.Y:.0f}) to "
+            f"({box.max.X:.0f}, {box.max.Y:.0f}) round the middle of the opening. It takes {needs:.1f} mm more than the opening on each side. {hint}"
         )
     if down:
         wide = corner + BORDER + LOOSE  # the room for the skirt has these corners, and the slope under it narrows them with the rest

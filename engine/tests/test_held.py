@@ -253,8 +253,11 @@ def test_a_seat_keeps_clear_of_the_board_behind_it():
 def test_an_opening_that_is_too_big_says_how_much_there_is():
     space = {}
     exec(CASE.split("\n@part")[0], space)
-    with pytest.raises(ValueError, match="the body is 60 x 112 mm there.*5.4 mm more than the opening on each side"):
+    with pytest.raises(ValueError, match="which is 60 x 112 mm.*Take 48 x 84 mm with corner=3, here and in snap_cover"):
         space["snap_opening"](space["hollow"](wide=60), 56, 92, space["BACK"])
+    round_ = space["Pos"](0, 0, -20) * space["extrude"](space["RectangleRounded"](100, 70, 14), 20)
+    with pytest.raises(ValueError, match="Take 88 x 58 mm with corner=[4-9], here"):  # its corners are rounder than the cover's
+        space["snap_opening"](round_, 88, 58, space["Pos"](0, 0, 0))
 
 
 def test_an_opening_in_a_front_prints_face_down(tmp_path):
