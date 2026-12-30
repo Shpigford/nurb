@@ -68,7 +68,7 @@ class Puts:
     lies: tuple | None = None  # (nurb's own wires as they lie before, and after): each (color, radius, points)
 
 
-def told(steps, ids, say=lambda done, total: None, so_far=None):
+def told(steps, ids, say=lambda done, total: None, so_far=None, first=False):
     """({"whole", "box", "shapes", "objects", "end", "steps"}, the shapes' numbers as bytes). Every length is in mm.
 
     `steps` has the name of each step in which something is put somewhere: {"before": the objects there, "parts": [{"kind",
@@ -92,7 +92,7 @@ def told(steps, ids, say=lambda done, total: None, so_far=None):
     there once every piece of the step sits. They never move along: a wire of a piece that comes, one that would be in its way, and one
     that lies otherwise afterwards are only in `after`. `laid` are those of the finished thing. One that can't lie anywhere is in none.
 
-    `so_far` hears all of this at once with no way known yet, which takes a moment, and then again every few seconds with the ways found until then.
+    `so_far` hears all of this at once with no way known yet, which takes a moment, and then again every few seconds with the ways found until then. With `first` that first answer is all there is.
 
     An object is a shape at a place in a color. A shape is where its corners and its triangles start in the bytes, how many
     of them there are, and the size of 1.0: corners are three uint16 of that size, triangles uint16 or uint32.
@@ -115,11 +115,14 @@ def told(steps, ids, say=lambda done, total: None, so_far=None):
     def put():
         return _put(moving, [groups if groups == "nothing" else "loose" if hang else groups for hang, groups in zip(hanging, found)], hanging, final, end, _Pool(without, limp, lighter), eyes, solids)
 
-    if so_far:
+    if so_far or first:
         # Somebody may wait for this one, so it leaves out what takes long in a design of forty pieces.
         eyes.few = True
-        so_far(put())
+        at_once = put()
         eyes.few = False
+        if first:
+            return at_once
+        so_far(at_once)
     hanging = _hanging([puts for _, puts in moving], end)
     told, new = time.monotonic(), False
     for n, (_, puts) in enumerate(moving):
@@ -204,13 +207,19 @@ def _limp(puts):
     return limp | {i for i, name in puts.shown.items() if GIVES.search(name)}
 
 
-def _wireless(step):
+def _wired(steps):
+    from .wiring_steps import Wire
+
+    return any(isinstance(mesh, Wire) for step in steps for k in ("puts", "whole") if (puts := step.get(k)) is not None for _, mesh in (*puts.before, *(puts.after or ())))
+
+
+def _wireless(step, laid=True):
     """What this needs of a step, with nurb's own wires as lines beside it and not among the things: nothing is held against them,
-    and they are worked out here, where the pictures have them already."""
+    and they are worked out here, where the pictures have them already. Without `laid` there are none, because how they lie can take half a minute."""
     from .wiring_steps import Wire
 
     hard = lambda meshes: [m for m in meshes if not m[1].metadata.get("wire")]  # noqa: E731
-    lies = lambda meshes: [line for _, mesh in meshes if isinstance(mesh, Wire) and (line := mesh.line()) is not None]  # noqa: E731
+    lies = lambda meshes: [line for _, mesh in meshes if isinstance(mesh, Wire) and (line := mesh.line()) is not None] if laid else []  # noqa: E731
     return {
         k: puts if puts.lies is not None else dataclasses.replace(puts, before=hard(puts.before), pieces={i: hard(meshes) for i, meshes in puts.pieces.items()}, after=None, lies=(lies(puts.before), lies(puts.before if puts.after is None else puts.after)))
         for k in ("puts", "whole") if (puts := step.get(k)) is not None
@@ -279,7 +288,13 @@ def beside(steps, ids, say, waits=lambda: False, so_far=None):
     """`told`, made by a process that goes before nobody else on this computer. The solids are worked out on several cores at
     once, and Python stands still meanwhile, which the engine must never do. It has two cores, and four as
     long as somebody `waits`: half a minute more bothers nobody, and a loud fan does. Only the first answer, which takes a moment, comes before that. It ends with the answer, or when `say` raises."""
-    slim = [_wireless(step) for step in steps]
+    if so_far and _wired(steps):
+        # The film doesn't wait until it is known how the wires lie. They come with the next answer.
+        so_far(_process([_wireless(step, laid=False) for step in steps], ids, say, waits, None, first=True))
+    return _process([_wireless(step) for step in steps], ids, say, waits, so_far)
+
+
+def _process(slim, ids, say, waits, so_far, first=False):
     everyone = [puts for step in slim for puts in step.values()]
     # What is a wire, or only shown, is told by the ids of its meshes, and those are others over there.
     marked = {i for puts in everyone for i in (*puts.wires, *puts.shown)}
@@ -290,7 +305,7 @@ def beside(steps, ids, say, waits=lambda: False, so_far=None):
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
     )
     try:
-        drawers.send(one.stdin, (slim, ids, meshes))
+        drawers.send(one.stdin, (slim, ids, meshes, first))
         many, low = 2, False
         while True:
             what, said = drawers.read(one.stdout)
@@ -322,7 +337,7 @@ def work():
     os.dup2(2, 1)  # whatever a library prints
     import manifold3d
 
-    steps, ids, meshes = drawers.read(sys.stdin.buffer)
+    steps, ids, meshes, first = drawers.read(sys.stdin.buffer)
     # It counts the cores when it is first used, and has to know of all four by then.
     crew.cores(4)
     ball = manifold3d.Manifold.sphere(1, 400)
@@ -340,7 +355,7 @@ def work():
             drawers.send(out, ("far", far))
 
     try:
-        answer = "found", told(steps, ids, say, lambda some: drawers.send(out, ("so far", some)))
+        answer = "found", told(steps, ids, say, lambda some: drawers.send(out, ("so far", some)), first)
     except OSError:
         return  # nobody listens any more
     except Exception:
