@@ -320,3 +320,19 @@ it("counts as built only for somebody who stayed on the steps, and asks under th
     vi.useRealTimers()
   }
 })
+
+// After an update nurb builds the same shape again by itself, and the page went pale over a film for as long as that took.
+it("stays as it is while the same shape is built again, and says so when it is another one", async () => {
+  const built = (id: string, glb: string) => ({ ...box, build: { ...box.build, id, glb_url: glb } }) as unknown as Part
+  const waits = () => document.querySelector(".opacity-45") !== null
+  const { rerender } = render(view())
+  await screen.findByText("Print these first.")
+  await waitFor(() => expect(waits()).toBe(false))
+  steps = [step("Parts", "Have these at hand."), ...STEPS.slice(1)]
+  rerender(view({ part: built("r2", "/box.glb") }))
+  expect(waits()).toBe(false)
+  expect(await screen.findByText("Have these at hand.")).toBeInTheDocument()
+  rerender(view({ part: built("r3", "/other.glb") }))
+  expect(waits()).toBe(true)
+  await waitFor(() => expect(waits()).toBe(false))
+})
