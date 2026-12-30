@@ -861,9 +861,18 @@ fn finish(session: &Session, outcome: Result<String, String>) -> bool {
     }
 }
 
+/// The model the account can't use, from the CLI's own words. They go on to suggest `--model`, which means nothing in nurb.
+fn refused_model(text: &str) -> Option<&str> {
+    let (_, rest) = text.split_once("There's an issue with the selected model")?;
+    Some(rest.split_once('(').and_then(|(_, name)| name.split_once(')')).map_or("", |(name, _)| name))
+}
+
 /// Why a turn failed, naming Claude: the chat speaks as nurb, and "You have hit your limit"
 /// alone would be nurb's limit.
 fn failed_turn(text: String) -> String {
+    if let Some(model) = refused_model(&text) {
+        return format!("{}: {model}", crate::acp::MODEL_REFUSED);
+    }
     if text.is_empty() {
         "Claude hit an error and stopped this turn.".into()
     } else if text.contains("Claude") {
@@ -1318,6 +1327,8 @@ mod tests {
         // The CLI says it as a reply too, and that one would be signed nurb.
         assert!(!seen.lock().unwrap().iter().any(|event| event["type"] == "prose"), "{seen:?}");
         assert_eq!(super::failed_turn("Claude usage limit reached.".into()), "Claude usage limit reached.");
+        let refusal = "There's an issue with the selected model (claude-old-1). It may not exist or you may not have access to it. Run --model to pick a different model.";
+        assert_eq!(super::failed_turn(refusal.into()), "model_refused: claude-old-1");
         assert!(notes(&seen).is_empty(), "{:?}", notes(&seen));
         session.signal(crate::process::TERM);
         task.await.unwrap();

@@ -622,7 +622,7 @@ function Chat({
   // The library's turn on this part broke off, and this is where the person is looking.
   const libraryTrouble = libraryTurn?.status.phase === "idle" ? libraryTurn.status.trouble : null;
   useEffect(() => {
-    if (libraryTrouble) setNote(modelRefused(libraryTrouble) !== null ? "ChatGPT can’t use the chosen model with your account. Choose another one above the chat." : claudeNote(libraryTrouble) || libraryTrouble);
+    if (libraryTrouble) setNote(modelRefused(libraryTrouble) !== null ? "The chosen model doesn’t work with your account. Choose another one above the chat." : claudeNote(libraryTrouble) || libraryTrouble);
   }, [libraryTrouble]);
   const opening = useRef<string | null>(null);
   const draftKey = chatId ?? `standalone-${projectId}`;

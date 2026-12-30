@@ -720,6 +720,21 @@ async fn another_model_answers_the_message_the_first_one_refused() {
 }
 
 #[tokio::test]
+async fn a_model_lost_mid_conversation_hands_over_like_another_agent() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    fake.next().await.done.send(Ok("done".into())).unwrap();
+    idle(&project).await;
+    project.send(said("wider", "codex"));
+    fake.next().await.done.send(Err("model_refused: 5.5".into())).unwrap();
+    idle(&project).await;
+    project.signed_in();
+    let again = fake.next().await;
+    assert!(again.text.starts_with("wider") && again.text.contains("get_project"), "{}", again.text);
+}
+
+#[tokio::test]
 async fn a_refused_file_goes_back_with_its_message() {
     let (fake, turns) = bench();
     *fake.bad_file.lock().unwrap() = Some("huge.png is too large to attach (over 10MB)".into());
