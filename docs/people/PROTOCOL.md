@@ -336,6 +336,8 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 
 `GET /me/projects` answers `{"projects": […]}`, all in one, the one that changed last first. Each has `id`, `address` (`null` before it was ever public), `state`, `shown`, `latest`, `waiting` (`version`, `state` and `reason`, or `null`) and `reason` for one that was hidden or removed. It also has `title`, `picture`, `is_photo` and `on` as in the list above, while others can see the project. While `shown` is false, `is_photo` is `false` and the other three are `null`: the app has the design, and its own words and picture for it.
 
+**`numbers`** in it says how one's own project does, `{"built": 2, "downloads": 9, "opens": 4, "views": 61, "since": "2026-12-30"}`, and is `null` while `shown` is false. `built` is how many other people said "I made this" and can be seen on its page. `downloads` and `views` leave out the owner's own while they're signed in on the website. `opens` is how often somebody opened it in nurb, the owner too, because the app doesn't say who. `since` is the day the last three start: the day it first became public, or the day the site began to count. Nobody but the owner gets `numbers`, here or anywhere else, and the app doesn't mention what's zero.
+
 **An address of a file asks each time** whether the file belongs to a public version of a project that is shown, also when it was handed out before. So it stops working with the project, and nobody can keep one. The same is true of `/s/<id>/…` and of small pictures made from a file.
 
 The site makes `address` from the first title. It never changes with a title, but it does with the person's name. So the app never puts one together or keeps it as the truth.
