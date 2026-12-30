@@ -26,7 +26,7 @@ export { PRINTER, toolUnits } from './tools';
 export type { CommonTool, ToolModel } from './tools';
 export { motionUnit, type MotionTrack, type Playback } from './viewer/assemblyMotion';
 export { ViewerIsland } from './viewer/ViewerIsland';
-export { StepStage, type Shown, type StageState } from './viewer/steps/stage';
+export { stageFor, StepStage, type Shown, type StageState } from './viewer/steps/stage';
 export { Thing } from './viewer/steps/thing';
 export { handOn } from './viewer/steps/hand';
 export type { Told } from './viewer/steps/way';

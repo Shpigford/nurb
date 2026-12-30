@@ -1,3 +1,5 @@
+import { Vector3 } from 'three';
+import { Grade } from './grade';
 import { Step, Thing } from './thing';
 import { PictureEye } from './way';
 /** A place on the page, in CSS pixels from the left top of the canvas. */
@@ -23,6 +25,17 @@ export interface StageState {
     /** Which step of the film is on: -1 while it shows the whole thing first, and as many as there are at its end. */
     beat: number;
 }
+/** The eye: which way it stands, at which point on the table it looks and how many mm a pixel is there. The drawn pictures are flat, and `lens` is how far it has gone from that. */
+interface Eye {
+    /** 1 while it lies turned over, and its lowest point then. */
+    over: number;
+    low: number;
+    dir: Vector3;
+    at: Vector3;
+    lens: number;
+    scale: number;
+    room: Room;
+}
 /** When each step of the film begins. It takes no longer than somebody watches. */
 export declare function filmOf(thing: Thing): {
     rate: number;
@@ -31,12 +44,16 @@ export declare function filmOf(thing: Thing): {
     seconds: number;
 };
 export type Film = ReturnType<typeof filmOf>;
+/** A stage that this computer keeps up with, or null when it can't, or has no WebGL. All pieces of the thing have to be made. It is decided
+ * once for each design, in well under a second for most, and before anything moves. */
+export declare function stageFor(design: string, make: (grade: Grade) => StepStage, still: () => boolean): Promise<StepStage | null>;
 /** Draws a thing being put together, and only while something in it moves. */
 export declare class StepStage {
     private host;
     private region;
     private thing;
     private heard;
+    readonly grade: Grade;
     readonly film: Film;
     state: StageState;
     /** Seconds into the film. */
@@ -71,8 +88,10 @@ export declare class StepStage {
         state: (state: StageState) => void;
         film: (at: number) => void;
         lost: () => void;
-    });
+    }, grade?: Grade);
     private onLost;
+    /** How many ms one picture of the whole thing takes here until it is really drawn, or null when the page was hidden meanwhile. Nobody sees it. */
+    takes(): Promise<number | null>;
     dispose(): void;
     /** Plays a step, from the picture that the page shows or from where the eye is. */
     play(step: Step, picture: Shown | null): void;
@@ -108,5 +127,6 @@ export declare class StepStage {
     private lastOf;
     /** Poses the pieces when they moved, and says how the eye stands now. */
     private set;
-    draw(): void;
+    draw(from?: Eye): void;
 }
+export {};
