@@ -11,17 +11,21 @@ const ASKS = 1500
 const [ALONE, BESIDE] = [1200 / 900, 720 / 600]
 
 /** How the pieces of these steps move, once nurb has worked it out. Null until then, where nothing moves, and when something went wrong. */
-function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes"> | null, steps: ShownStep[], on: boolean): Thing | null {
+function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null, steps: ShownStep[], on: boolean): Thing | null {
   const [thing, setThing] = useState<Thing | null>(null)
-  const { moves, shapes } = plan ?? {}
-  // The page asks for its steps again and again. Only other ones start this over.
+  const { moves, shapes, moving = moves } = plan ?? {}
+  const urls = useRef({ moves, shapes })
+  urls.current = { moves, shapes }
+  // The page asks for its steps again and again, and the very same design can be built anew while somebody watches, as after an update of nurb. Only another shape or other steps start this over.
   const order = steps.map(({ id }) => id ?? "").join(" ")
   useEffect(() => {
-    if (!on || !moves || !shapes) return
+    if (!on || !moving) return
     let live = true
     let made: Thing | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
     const ask = async () => {
+      const { moves, shapes } = urls.current
+      if (!moves || !shapes) return
       const told = await fetchMoves(moves)
       if (!live) return
       if (told.state === "working") return void (timer = setTimeout(() => ask().catch(() => {}), ASKS))
@@ -38,7 +42,7 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes"> | null, steps: Sh
       setThing(null)
       made?.dispose()
     }
-  }, [moves, shapes, order, on])
+  }, [moving, order, on])
   return thing
 }
 

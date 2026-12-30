@@ -57,3 +57,20 @@ it("keeps the picture where the page can't draw in 3D", async () => {
   expect(screen.queryByRole("button", { name: "Pause" })).toBeNull()
   expect(screen.queryByRole("button", { name: "Watch it go together" })).toBeNull()
 })
+
+// After an update nurb builds the very same design again on its own, and a film that plays then has to go on.
+it("keeps its moves when the same design is built again, and gets others for another shape", async () => {
+  vi.stubEnv("VITE_NURB_MOVES", "1")
+  less = false
+  const { default: AssemblySteps } = await import("./AssemblySteps")
+  const page = (moves: string, moving: string) => <AssemblySteps projectId="p1" steps={steps.map((one) => ({ ...one }))} plan={{ ...plan, moves, moving }} at={0} onStep={() => {}} onRetry={() => {}} />
+  const wait = () => act(() => new Promise((done) => setTimeout(done, 60)))
+  const { rerender } = render(page("/moves", "a"))
+  await wait()
+  rerender(page("/moves?run=2", "a"))
+  await wait()
+  expect(asked.filter((url) => url.startsWith("/moves"))).toEqual(["/moves"])
+  rerender(page("/moves?run=3", "b"))
+  await wait()
+  expect(asked.filter((url) => url.startsWith("/moves"))).toEqual(["/moves", "/moves?run=3"])
+})
