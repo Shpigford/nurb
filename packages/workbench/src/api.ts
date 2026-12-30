@@ -1433,6 +1433,8 @@ export interface AssemblyPlan {
   /** Where to ask how the pieces move, and for their shapes. */
   moves?: string
   shapes?: string
+  /** What those belong to. It stays the same when the very same design is built again. */
+  moving?: string
 }
 
 /** A step where nurb looks at the board on the desk: a sensor feels, a motor runs for a moment, the cable comes out. */
