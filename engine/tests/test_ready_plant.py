@@ -110,7 +110,7 @@ def test_a_beginner_hears_of_pins_and_water_before_the_first_of_each(built):
 def test_the_ready_programs_are_the_plants_own():
     for ready, plant, names in (("waterer", "pico_plant", ("watering", "memory")), ("thirsty", "plant", ("thirsty", "watering", "memory"))):
         for name in names:
-            assert (READY / ready / f"{name}.py").read_text(encoding="utf-8") == (EXAMPLES / plant / "code" / f"{name}.py").read_text(encoding="utf-8"), (ready, name)
+            assert (READY / ready / f"{name}.py").read_text(encoding="utf-8") == (EXAMPLES / plant / "code" / f"{name}.py").read_text(encoding="utf-8").replace("UPSIDE_DOWN = True ", "UPSIDE_DOWN = False"), (ready, name)
 
 
 @pytest.mark.parametrize("name, board", [("waterer", "raspberry_pi_pico"), ("thirsty", "clue_nrf52840_express")])

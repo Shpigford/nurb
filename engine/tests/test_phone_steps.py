@@ -68,7 +68,7 @@ def test_the_same_steps_have_the_same_name_and_the_computer_its_own():
     found = once.build(PLANT, "thirsty_plant")
 
     wired = wiring_steps.of(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
-    steps = instructions.assembly_plan(found["glb_bytes"], "Plant", str.capitalize, hardware=found["stats"]["hardware"], wired=wired)
+    steps = instructions.assembly_plan(found["glb_bytes"], "Plant", str.capitalize, hardware=found["stats"].get("hardware") or [], wired=wired)
 
     def told(title):
         return phone_steps.told(steps, title, found["glb_bytes"], ("green", title, 1))
