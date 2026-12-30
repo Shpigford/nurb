@@ -66,6 +66,8 @@ const doneLine = (count: number) => (count > 1 ? `All ${count} steps done` : cou
 const plainly = (step: ShownStep) =>
   step.pictures.length > 0 && !step.pictures[0].fits && !(["groups", "check", "turn", "first", "watch", "try", "feels", "code", "board", "arrived", "compare", "wire", "joints"] as const).some((key) => step[key] !== undefined)
 
+export const firstSentence = (text: string) => /^.*?[.!?](?=\s|$)/s.exec(text)?.[0] ?? text
+
 const clock = (seconds: number) => `0:${String(Math.floor(seconds)).padStart(2, "0")}`
 
 /** What reaches up behind the words fades out under them. */
@@ -315,8 +317,8 @@ export default function AssemblySteps({ steps, plan = null, onWatching, at, proj
       <div ref={inside} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6 max-[1100px]:p-4">
         {film.on ? (
           <>
-            {/* As tall for every step, so the thing stays where it is. */}
-            <p role="status" className="line-clamp-2 min-h-[52px] shrink-0 text-[20px] leading-[26px] font-semibold text-pretty text-ink">{film.step ? `${film.step.heading}. ${film.step.text}` : film.over || playing.state.beat >= 0 ? steps[steps.length - 1].text : "This is what you’re making."}</p>
+            {/* As tall for every step, so the thing stays where it is. What else there is to say belongs to the step itself. */}
+            <p role="status" className="z-10 h-[52px] shrink-0 text-[20px] leading-[26px] font-semibold text-pretty text-ink">{film.step ? `${film.step.heading}. ${firstSentence(film.step.text)}` : film.over || playing.state.beat >= 0 ? steps[steps.length - 1].text : "This is what you’re making."}</p>
             <div ref={playing.region} className="relative min-h-[200px] flex-1 cursor-grab touch-none active:cursor-grabbing"><Veil /></div>
           </>
         ) : <>

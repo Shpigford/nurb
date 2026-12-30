@@ -854,7 +854,7 @@ def test_each_screw_goes_in_while_somebody_can_still_reach_it():
         "Take the tub, its open side towards you.", "Put the bar into the tub. Fasten it with 2 screws.",
         "Close it with the lid.",
     ], said
-    assert steps[at + 4]["more"] == "Put it right beside the lid, so that no wire pulls."
+    assert steps[at + 4]["more"] == "The wires go over to the lid, so keep the two close together."
     assert not any("no straight way" in (s.get("more") or "") for s in steps)
     # Each half alone on its page, and the lid brings its board along.
     seen = lambda s: {id(mesh) for _, mesh in s["pictures"][0][0].meshes}  # noqa: E731

@@ -340,7 +340,7 @@ class _Case:
         for i, (on, from_) in units.items():
             steps += self.lying(i, on, from_, f"Take {self.name(i)}.", steps)
         for half in [i for i in ends if i != hold and halves[i]] + [hold]:
-            more = {"more": f"Put it right beside {self.name(last)}, so that no wire pulls."} if last and half == hold else {}
+            more = {"more": f"The wires go over to {self.name(last)}, so keep the two close together."} if last and half == hold else {}
             steps += self.lying(half, halves[half], side[half], f"Take {self.name(half)}, {f'the side for {self.name(halves[half][0])}' if half in shuts and side[half] is way else 'its open side' if half == hold else 'its inner side'} towards you.", steps, units, shown=half in shuts and side[half] is way, **more)
             if half != hold:
                 brings[half] = last = half

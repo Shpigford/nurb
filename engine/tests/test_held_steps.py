@@ -117,3 +117,11 @@ def test_the_rung_of_a_ladder_is_no_screw():
     instructions._holds_by_shape(leaves)
     # The dowels through rail and rung hold them together.
     assert [n for n, leaf in leaves.items() if "holds" in leaf] == ["6", "7", "8", "9"] and leaves["6"]["holds"] == "pin"
+
+
+def test_only_a_piece_that_really_tilts_is_said_to(tmp_path):
+    from test_step_moves import DESIGNS
+
+    said = {name: numbered(plan(tmp_path, "from nurb import *\n" + DESIGNS[name]))[-1]["text"] for name in ("tilt", "corner")}
+    assert "turn or tilt" in said["tilt"]
+    assert "tilt" not in said["corner"] and "slide it along" in said["corner"]

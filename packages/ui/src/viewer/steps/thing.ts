@@ -22,10 +22,12 @@ import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
 import { isDark } from "../../theme"
 import { LIGHT, ORANGE, SLATE } from "../tints"
 import { shapeOf, type Shape } from "./shape"
-import { bendOf, farAt, given, inOut, out, QUIET, span, STAYS, timelineOf, vec, Way, type Bend, type Item, type Look, type Part, type Phase, type Timeline, type Told } from "./way"
+import { bendOf, DRIVEN, farAt, given, inOut, out, QUIET, span, STAYS, timelineOf, vec, Way, type Bend, type Item, type Look, type Part, type Phase, type Timeline, type Told } from "./way"
 
 /** What stands still and is orange in the finished thing. Orange only ever says "this moves now". */
 const CALM = 0xa3adb9
+/** Wood glue, milky, so nobody takes a drop for the tip of a screw. */
+const GLUE = 0xf6f1e4
 const LINE = 1.15
 const FADE = 0.26
 /** How long the thing is drawn in one go before the page gets a turn, in ms. */
@@ -91,7 +93,7 @@ export class Thing {
   private bends = new Map<number, Bend[]>()
   private screws = new Map<number, { way: Vector3; held: number; kind: "hex" | "slot" | "cross" }>()
   private marks = new Map<string, ShapeGeometry>()
-  private glue = new InstancedMesh(new SphereGeometry(1, 10, 8), new MeshBasicMaterial({ toneMapped: false, color: ORANGE }), 1600)
+  private glue = new InstancedMesh(new SphereGeometry(1, 10, 8), new MeshStandardMaterial({ color: GLUE, roughness: 0.35 }), 1600)
   private lines = new Map<string, { slow: Timeline; brisk: Timeline }>()
   private gone = false
   /** Its film would be too fast to follow with a visit to every screw. */
@@ -136,7 +138,7 @@ export class Thing {
         id,
         before,
         parts: parts.map((part) => ({ part, way: new Way(part, this.around(part.objects).getSize(new Vector3()).length() / 2) })),
-        looks: step.looks,
+        looks: step.looks.map((look, n) => this.placed(look, parts, n, before)),
         first: !before.length,
       }
       for (const { part, way } of made.parts) if (part.kind === "screw" && part.held && /screw|bolt/i.test(part.name)) this.screws.set(part.objects[0], { way: way.axis, held: part.held, kind: /hex|socket/i.test(part.name) ? "hex" : /slot/i.test(part.name) ? "slot" : "cross" })
@@ -165,6 +167,17 @@ export class Thing {
   /** All that is in the picture once a step is done. */
   after(step: Step): number[] {
     return [...step.before, ...step.parts.flatMap(({ part }) => part.objects)]
+  }
+
+  /** The look at screws with a corner of the piece they hold in it. Close behind a large board nobody could tell where they are. */
+  private placed(look: Look, parts: Part[], group: number, before: number[]): Look {
+    if (parts.some((part) => part.group === group && !DRIVEN.includes(part.kind))) return look
+    const held = parts.filter((part) => !DRIVEN.includes(part.kind)).flatMap(({ objects }) => objects)
+    const { min, max } = this.around(held.length ? held : before.length ? before : this.end)
+    const box = new Box3(vec(look.box[0]), vec(look.box[1]))
+    const middle = box.getCenter(new Vector3())
+    box.expandByPoint(new Vector3(...([0, 1, 2] as const).map((k) => (Math.abs(min.getComponent(k) - middle.getComponent(k)) < Math.abs(max.getComponent(k) - middle.getComponent(k)) ? min : max).getComponent(k))))
+    return { ...look, box: [box.min.toArray(), box.max.toArray()] }
   }
 
   private around(objects: number[]): Box3 {
@@ -393,15 +406,25 @@ export class Thing {
     if (rest.lines.length) rest.shape.edges.setPositions(pushed(rest.lines, new Float32Array(rest.lines.length)))
   }
 
+  /** Which way the side of a piece looks that this point lies on, so that a drop lies flat on it. */
+  private faces(part: Part, at: Vector3): Vector3 {
+    const near = part.objects.map((i) => this.pieces[i].box).reduce((best, box) => (box.distanceToPoint(at) < best.distanceToPoint(at) ? box : best))
+    const far = [0, 1, 2].map((k) => Math.min(Math.abs(at.getComponent(k) - near.min.getComponent(k)), Math.abs(at.getComponent(k) - near.max.getComponent(k))))
+    return new Vector3().setComponent(far.indexOf(Math.min(...far)), 1)
+  }
+
   private glueOn(phases: Phase[], t: number) {
     let n = 0
     for (const { glue, items } of phases) {
       if (!glue) continue
       const size = this.told.whole * 0.016
-      for (const { part, way, end } of items) (part.glue ?? []).forEach((at, i, all) => {
+      for (const { part, end } of items) (part.glue ?? []).forEach((at, i, all) => {
         const late = (i / all.length) * 0.7
-        const grown = size * out(span(span(t, ...glue), late, late + 0.3)) * (1 - span(t, end - 0.25, end))
-        if (grown > 0 && n < 1600) this.glue.setMatrixAt(n++, new Matrix4().compose(vec(at), new Quaternion().setFromUnitVectors(UP, way.axis), new Vector3(grown, grown, grown * 0.07)))
+        const grown = size * out(span(span(t, ...glue), late, late + 0.3))
+        // The piece presses it flat, and it is gone between the two once that sits.
+        const pressed = span(t, end - 0.35, end)
+        const wide = grown * (1 + 0.9 * pressed)
+        if (grown > 0 && pressed < 1 && n < 1600) this.glue.setMatrixAt(n++, new Matrix4().compose(vec(at), new Quaternion().setFromUnitVectors(UP, this.faces(part, vec(at))), new Vector3(wide, wide, grown * 0.1 * (1 - 0.8 * pressed))))
       })
     }
     this.glue.count = n

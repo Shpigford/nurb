@@ -42,6 +42,8 @@ export declare class Thing {
     has(id: string | undefined): boolean;
     /** All that is in the picture once a step is done. */
     after(step: Step): number[];
+    /** The look at screws with a corner of the piece they hold in it. Close behind a large board nobody could tell where they are. */
+    private placed;
     private around;
     timeline(step: Step, film: boolean): Timeline;
     /** From now on the film shows only the main things. */
@@ -68,6 +70,8 @@ export declare class Thing {
     private wear;
     /** Draws a piece with its springs pushed back. */
     private bend;
+    /** Which way the side of a piece looks that this point lies on, so that a drop lies flat on it. */
+    private faces;
     private glueOn;
     dispose(): void;
 }
