@@ -290,11 +290,11 @@ def beside(steps, ids, say, waits=lambda: False, so_far=None):
     long as somebody `waits`: half a minute more bothers nobody, and a loud fan does. Only the first answer, which takes a moment, comes before that. It ends with the answer, or when `say` raises."""
     if so_far and _wired(steps):
         # The film doesn't wait until it is known how the wires lie. They come with the next answer.
-        so_far(_beside([_wireless(step, laid=False) for step in steps], ids, say, waits, None, first=True))
-    return _beside([_wireless(step) for step in steps], ids, say, waits, so_far)
+        so_far(_process([_wireless(step, laid=False) for step in steps], ids, say, waits, None, first=True))
+    return _process([_wireless(step) for step in steps], ids, say, waits, so_far)
 
 
-def _beside(slim, ids, say, waits, so_far, first=False):
+def _process(slim, ids, say, waits, so_far, first=False):
     everyone = [puts for step in slim for puts in step.values()]
     # What is a wire, or only shown, is told by the ids of its meshes, and those are others over there.
     marked = {i for puts in everyone for i in (*puts.wires, *puts.shown)}
