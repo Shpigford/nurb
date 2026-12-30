@@ -79,12 +79,14 @@ export default function ConnectAI({
   onSignIn,
   onConnected,
   onRefresh,
+  updateCard,
 }: {
   statuses: AgentChoiceStatus[];
   pending: string | null;
   onSignIn: (id: string) => Promise<boolean>;
   onConnected: (id: string) => void;
   onRefresh: () => Promise<void>;
+  updateCard?: ReactNode;
 }) {
   const [active, setActive] = useState<string | null>(null);
   const [step, setStep] = useState<"installing" | "signing-in" | null>(null);
@@ -144,7 +146,7 @@ export default function ConnectAI({
   };
 
   return (
-    <FirstRunPanel label="Connect an AI">
+    <FirstRunPanel label="Connect an AI" updateCard={updateCard}>
       {active && step ? (
         <>
           <h1 className="font-display mt-5 text-[22px] leading-7 tracking-[-0.02em] text-ink">
@@ -196,10 +198,11 @@ export default function ConnectAI({
 }
 
 /// The window behind setup and the picker: one panel on the stage.
-export function FirstRunPanel({ label, children }: { label: string; children: ReactNode }) {
+export function FirstRunPanel({ label, updateCard, children }: { label: string; updateCard?: ReactNode; children: ReactNode }) {
   return (
     <div className="relative isolate flex h-dvh flex-col items-center justify-center overflow-hidden bg-stage" data-tauri-drag-region>
       <WindowControls corner />
+      {updateCard}
       <img
         src={brand.authPlane}
         alt=""
