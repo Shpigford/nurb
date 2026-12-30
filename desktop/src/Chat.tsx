@@ -1703,12 +1703,12 @@ function Chat({
           </span>
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-0.5">
-              {library ? null : <IconButton
+              <IconButton
                 icon="plus"
                 label="Attach dimensioned drawings, photos, scans, logos or files"
                 className="size-6.5"
                 onClick={attach}
-              />}
+              />
               {dictation.available !== "none" && (
                 <IconButton
                   icon="microphone"
