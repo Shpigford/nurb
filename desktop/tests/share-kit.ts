@@ -21,10 +21,10 @@ export function bucket() {
 }
 
 const PNG = [0x89, 0x50, 0x4e, 0x47];
-export function sent(address: string, { token = "", big = 0 } = {}) {
+export function sent(address: string, { token = "", big = 0, format = 1 } = {}) {
   const form = new FormData();
   const add = (name: string, bytes: BlobPart) => form.append(name, new Blob([bytes]), name);
-  add("part.json", JSON.stringify({ format: 1, name: "hook", source: "x", params: [] }));
+  add("part.json", JSON.stringify({ format, name: "hook", source: "x", params: [] }));
   add("part.glb", new Uint8Array([0x67, 0x6c, 0x54, 0x46, ...Array(big ? 0 : 1).fill(0)]));
   add("part.stl", new Uint8Array(big || 4));
   add("part.3mf", new Uint8Array([0x50, 0x4b]));
