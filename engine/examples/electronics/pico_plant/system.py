@@ -1,6 +1,5 @@
 """The sizes the pieces share. The boards' own are from their makers' drawings, and what no maker says is marked."""
 from nurb import *
-from nurb.electronics import snap_cover
 
 SEAT = (Align.CENTER, Align.CENTER, Align.MIN)
 YELLOW, GREEN, CLAY = "#f4c542", "#4f9d4a", "#d9704f"

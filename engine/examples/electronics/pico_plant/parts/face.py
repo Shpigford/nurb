@@ -24,17 +24,13 @@ def face(draft=False):
         x0, x1 = sorted((side * 24.0, side * (W / 2 - 1)))
         body += block(x0, x1, UNDER - 3, UNDER - 0.2, 0, FRONT + BOARD_T) & outer
         body += block(x0, x1, UNDER + BOARD_H + 0.2, UNDER + BOARD_H + 3, 0, FRONT + BOARD_T) & outer
-    # the frame that the back snaps into, and solid plastic under it, or a pocket stays shut in there
-    frame, opening, _ = snap_cover(BACK_W, BACK_H, rim=7.5)
-    body += (BACK_AT * frame) & outer
-    body -= BACK_AT * opening
+    # the back snaps in here, with solid plastic under its frame, or a pocket stays shut in there
+    body = snap_opening(body, BACK_W, BACK_H, BACK_AT)
     body += block(-W / 2 + 1, W / 2 - 1, 1, 15.0, 0, D - 10) & outer
     # two feet at the back, because its cable leaves high up and would tip it over. Between them a coin still gets to the back
     body += block(-27, -13, 0, 7, D - 4, D + 8) + block(13, 27, 0, 7, D - 4, D + 8)
-    # the one for the little pot lies on the face, so it needs no slope and no ledge inside. The pot itself lies on the face too
-    frame, opening, _ = snap_cover(PINS_W, PINS_H)
-    body += (POT_AT * frame) & block(-W / 2 + 1, W / 2 - 1, 1, H, 0, 9)
-    body -= POT_AT * (opening + Pos(0, 0, -D) * extrude(RectangleRounded(PINS_W + 8.4, PINS_H + 8.4, 6.95), D + 1))
+    # and the little pot here, in the side that lies on the bed
+    body = snap_opening(body, PINS_W, PINS_H, POT_AT, down=True)
     # the screen, and a fingertip's way to the stick and the buttons
     body -= Pos(0, SCREEN_Y, -1) * extrude(RectangleRounded(24.4, 24.4, 2), 9)
     for x, _ in (STICK, PRESS):

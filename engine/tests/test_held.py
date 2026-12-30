@@ -132,8 +132,8 @@ BOTH = {
         "return slide_in(K, way='up')[1]", "",
     ),
     "cover": (
-        "body = Pos(0, 0, -11) * Box(80, 70, 40) - Pos(0, 0, -13) * Box(74, 64, 40)\n    block, opening, _ = snap_cover(62, 52)\n    at = Pos(0, 0, -31) * Rot(180, 0, 0)\n    return Rot(180, 0, 0) * hold_board(body + at * block - at * opening, K, Pos(0, 0, 0), wall='front')",
-        "return Rot(180, 0, 0) * hold_board(snap_cover(62, 52)[2], K, Pos(0, 0, -31) * Rot(180, 0, 0), wall='behind', closes=True)", "Pos(0, 0, -31) * ",
+        "body = Pos(0, 0, -11) * Box(80, 70, 40) - Pos(0, 0, -13) * Box(74, 64, 40)\n    return Rot(180, 0, 0) * hold_board(snap_opening(body, 62, 52, Pos(0, 0, -31) * Rot(180, 0, 0)), K, Pos(0, 0, 0), wall='front')",
+        "return Rot(180, 0, 0) * hold_board(snap_cover(62, 52), K, Pos(0, 0, -31) * Rot(180, 0, 0), wall='behind', closes=True)", "Pos(0, 0, -31) * ",
     ),
 }
 
@@ -193,3 +193,85 @@ def test_the_example_of_the_guide_is_a_whole_gadget(tmp_path):
         assert found["error"] is None and found["findings"] == [], (name, found["error"], found["findings"])
     record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
     assert found["stats"]["held"] == {"stays": ["Adafruit CLUE"]} and cords.blocked(record, found["glb_bytes"]) == [] and inside.ports(record, found["glb_bytes"]) == [{"device": "clue", "open": True}]
+
+
+# A deep case like the plant's helper: far from the opening to the walls, and a board on its head that looks out of the front.
+CASE = """from nurb import *
+from nurb.electronics import *
+
+CLUE, PUMP_BOARD = known("clue"), known("buckaroo")
+AT = Pos(0, 9, 75) * Rot(90, 0, 0) * Rot(0, 0, 180)
+AT_2 = Pos(0, 15, 96) * Rot(90, 0, 0) * Rot(0, 0, 180)
+BACK = Pos(0, 40, 56) * Rot(-90, 0, 0) * Rot(0, 0, 180)
+
+def hollow(wide=90, high=112):
+    return Pos(0, 20, 56) * Box(wide, 40, high) - Pos(0, 22.4, 56) * Box(wide - 4.8, 40, high - 4.8)
+
+@part
+def case():
+    body = hold_board(hollow(), CLUE, AT, wall="front", clear=[AT_2 * true_shape(PUMP_BOARD)])
+    return Rot(90, 0, 0) * snap_opening(body, 56, 92, BACK, cable=(CLUE, AT))
+
+@part
+def cover():
+    return Rot(180, 0, 0) * hold_board(snap_cover(56, 92, cable=(CLUE, AT), at=BACK), CLUE, BACK.inverse() * AT, wall="behind", closes=True)
+
+@assembly
+def gadget():
+    charger = device(known("charger"), called="charger")
+    clue = device(CLUE, AT * true_shape(CLUE), called="clue", front="-Y", top="-Z")
+    plug(charger, clue, {"USB": "USB", "GND": "USB GND"})
+    return Rot(-90, 0, 0) * use("case"), clue, BACK * Rot(180, 0, 0) * use("cover"), power_cable(charger, clue, away="+Y", via=[(0, 64, 4.4)]), obstacle(Pos(0, 0, -5) * Box(300, 300, 10), "Your desk")
+"""
+
+
+def test_a_cover_finds_the_walls_and_lets_the_cable_out_below_it(tmp_path):
+    import json
+
+    from nurb import circuit, cords
+
+    (tmp_path / "parts").mkdir()
+    for name in ("case", "cover", "gadget"):
+        head, *blocks = CASE.split("\n@")
+        (tmp_path / "parts" / f"{name}.py").write_text(head + "\n@" + next(one for one in blocks if f"def {name}(" in one), encoding="utf-8")
+    found = {name: engine_run._build_in_process(tmp_path, name, {}, defer_render=True) for name in ("case", "cover", "gadget")}
+    assert [one["error"] for one in found.values()] == [None] * 3
+    assert [f for one in found.values() for f in one["findings"] if f["rule"] != "dead_space"] == [], "it prints without supports, and nothing collides"
+    assert found["gadget"]["stats"]["held"] == {"stays": ["Adafruit CLUE"]}
+    record = circuit.clean(json.loads(json.dumps(found["gadget"]["stats"]["_circuit"])))
+    assert cords.blocked(record, found["gadget"]["glb_bytes"]) == []
+
+
+def test_a_seat_keeps_clear_of_the_board_behind_it():
+    space = {}
+    exec(CASE.split("\n@part")[0], space)
+    other = space["AT_2"] * space["true_shape"](space["PUMP_BOARD"])
+    seat = lambda **more: space["hold_board"](space["hollow"](), space["CLUE"], space["AT"], wall="front", **more)  # noqa: E731
+    assert (seat() & other).volume > 1 and not (seat(clear=[other]) & other)
+
+
+def test_an_opening_that_is_too_big_says_how_much_there_is():
+    space = {}
+    exec(CASE.split("\n@part")[0], space)
+    with pytest.raises(ValueError, match="the body is 60 x 112 mm there.*5.4 mm more than the opening on each side"):
+        space["snap_opening"](space["hollow"](wide=60), 56, 92, space["BACK"])
+
+
+def test_an_opening_in_a_front_prints_face_down(tmp_path):
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "front.py").write_text(
+        "from nurb import *\n\n@part\ndef front():\n    body = Pos(0, 0, 15) * Box(80, 70, 30) - Pos(0, 0, 17.5) * Box(75, 65, 30)\n    return snap_opening(body, 53, 35, Rot(180, 0, 0), down=True)\n", encoding="utf-8")
+    found = engine_run._build_in_process(tmp_path, "front", {}, defer_render=True)
+    assert found["error"] is None and found["findings"] == []
+    (tmp_path / "parts" / "front.py").write_text("from nurb import *\n\n@part\ndef front():\n    return true_shape(known('clue'))\n", encoding="utf-8")
+    assert "from nurb.electronics import *" in engine_run._build_in_process(tmp_path, "front", {}, defer_render=True)["traceback"]
+
+
+def test_four_screws_hold_a_board_with_twelve_holes():
+    from build123d import Box, Pos
+
+    from nurb import seats
+    from nurb.electronics import hold_board, known
+
+    assert len(seats._corners(seats._Board(known("expander"), ""))) == 4
+    assert hold_board(Pos(0, 0, -11) * Box(120, 80, 4), known("expander"), Pos(0, 0, 0)).is_valid

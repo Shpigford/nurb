@@ -216,6 +216,36 @@ def _screws():
     )
 
 
+def _expander():
+    """A Pico in the middle, and each of its pins twice beside it: "GP5 a" right of it, for what is pushed on, and "GP5 b" left of it, for wires."""
+    own = {"b": {("L", 7): "GND by GP5", ("R", 12): "GND by GP22"}}  # one wire goes on one pin, so the two for wires to ground have names of their own
+    rows = [("R", 9.5, "b", "left"), ("L", 27.26, "b", "right"), ("L", 42.86, "", "left"), ("R", 60.64, "", "right"), ("R", 76.24, "a", "left"), ("L", 94.0, "a", "right")]
+    names = {"L": LEFT, "R": RIGHT}
+    # Each set of pins has the four holes of a Pico round its middle, 47 x 11.4 mm apart: the drawing shows them and gives no size.
+    holes = [[round(x + dx, 2), y] for x in (18.38, 51.75, 85.12) for dx in (-5.7, 5.7) for y in (6.0, 53.0)]
+    return component(
+        "Pico expander, Waveshare Pico-Dual-Expander (19343)",
+        pins={
+            **{p: pad(end="socket", count=8 if p == "GND" else 1) for p in dict.fromkeys((*LEFT, *RIGHT))},
+            **{f"{p} a": pad(end="pin", count=8 if p == "GND" else 1, label=p) for p in dict.fromkeys((*LEFT, *RIGHT))},
+            **{f"{p} b": pad(end="pin", count=6 if p == "GND" else 1, label=p) for p in dict.fromkeys((*LEFT, *RIGHT))},
+            "GND by GP5": pad(end="pin", label="GND"), "GND by GP22": pad(end="pin", label="GND"),
+        },
+        same=[(p, f"{p} a", f"{p} b", *(("GND by GP5", "GND by GP22") if p == "GND" else ())) for p in dict.fromkeys((*LEFT, *RIGHT))],
+        sources=[
+            ("Sockets for a Pico in the middle, and the same pins twice beside it", "https://www.waveshare.com/pico-dual-expander.htm", "Two sets of 2x20 male header, allows connecting more Raspberry Pi Pico expansion modules"),
+            ("How big it is, and where its pins are", "https://www.waveshare.com/img/devkit/accBoard/Pico-Dual-Expander/Pico-Dual-Expander-details-size.jpg"),
+        ],
+        unsure=["How high its sockets and pins stand. nurb plans with 8.5 mm, as such rows usually are", "Its screw holes to the last tenth: they are read off the drawing, at the places of a Pico's own"],
+        face={"name": "Pico expander", "size": [103.5, 59.0], "color": "black", "corner": 2, "pieces": [
+            *({"piece": "pins", "names": list(names[side]), "pins": [own.get(row, {}).get((side, n), f"{p} {row}".strip()) for n, p in enumerate(names[side])], "from": [x, 5.37], "to": [x, 53.63], "header": True, "names_go": go} for side, x, row, go in rows),
+            {"piece": "word", "says": "USB", "at": [51.75, 6], "high": 2.2}, {"piece": "word", "says": "MCU", "at": [51.75, 30], "high": 2.6},
+            {"piece": "word", "says": "Pico-Dual-Expander", "at": [18.4, 29.5], "high": 2.4, "turned": True},
+            {"piece": "hole", "at": holes, "across": 2.1},
+        ]},
+    )
+
+
 def _breadboard():
     """With a Pico over its middle, its USB port at row 1. Then two holes of each row are left beside it: a and b, i and j."""
     down = lambda n: round(4.47 + 2.54 * n, 2)  # noqa: E731
@@ -797,7 +827,7 @@ KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.starts
 # What each costs, in US dollars without shipping, read in the shops on the day below. nurb never asks a shop.
 READ = "December 27, 2026"
 PRICES = {
-    "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "breadboard": 4.95, "breadboard_alone": 4.95, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
+    "pico": 5.00, "pico_2": 6.60, "pico_w": 7.00, "pico_2_w": 8.00, "pico_on_batteries": 5.00, "screws": 12.50, "expander": 7.99, "breadboard": 4.95, "breadboard_alone": 4.95, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
     "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
     "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
     "robot_board": 31.25, "gear_motor": 12.50, "wheel": 1.95, "batteries_4": 4.34,
@@ -1057,7 +1087,7 @@ def _pins(piece):
 
 # How far each kind of piece stands out of its board, in mm, and what a part has that differs.
 TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, "usb": 2.7, "shield": 3.3}
-OTHER = {"Batteries": {"round": 0}, "Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Gear motor": {"round": 10.0}, "Wheel": {"round": 0}, "Robot board": {"pins": 8.5, "usb": 3.3}, "Lights": {"box": 1.6}, "Uno": {"usb": 10.9}}
+OTHER = {"Batteries": {"round": 0}, "Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Pico expander": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Gear motor": {"round": 10.0}, "Wheel": {"round": 0}, "Robot board": {"pins": 8.5, "usb": 3.3}, "Lights": {"box": 1.6}, "Uno": {"usb": 10.9}}
 
 
 # What a body seen from the front has only at its back: the rest of that spot is free, from this height over its back on.

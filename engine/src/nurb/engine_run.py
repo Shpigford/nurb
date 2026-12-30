@@ -64,7 +64,7 @@ _BINARY_IMPORT_MARKERS = (
 
 
 def _import_hint(exc):
-    """Actionable hint when a part imports a package nurb does not ship or a binary built for another Python."""
+    """Actionable hint when a part imports a package nurb does not ship or a binary built for another Python, or uses a word it never imported."""
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     available = (
         "nurb (build123d), numpy, PIL (Pillow), trimesh, the Python standard library, "
@@ -84,6 +84,11 @@ def _import_hint(exc):
                 f"extensions built for another Python version; only {available} are available. "
                 "Rewrite this part without external third-party packages."
             )
+    if isinstance(exc, NameError) and exc.name:
+        from . import electronics
+
+        if exc.name in electronics.__all__:
+            return f"{exc.name} comes with the words for electronics. Put this under the other import: from nurb.electronics import *"
     return None
 
 
