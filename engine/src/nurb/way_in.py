@@ -53,6 +53,25 @@ def between(a, b, u):
     return Pose(turned(axis, angle * u) @ a.turn if angle else a.turn, a.off + (b.off - a.off) * u)
 
 
+def crosses(piece, middle, reach, poses, other):
+    """Does a piece go through this on its way through these poses? `reach` is how far it is from its middle to its outside."""
+    poses = list(poses)
+    for n in range(len(poses) - 2, 0, -1):  # the stops for a spring lie on one line
+        a, b, c = poses[n - 1 : n + 2]
+        if not spin(c.turn @ a.turn.T)[1] and np.linalg.norm(np.cross(_unit(b.off - a.off), _unit(c.off - b.off))) < 1e-3:
+            del poses[n]
+    for a, b in zip(poses, poses[1:]):
+        if spin(b.turn @ a.turn.T)[1]:
+            travel = float(np.linalg.norm(b.off - a.off)) + reach * spin(b.turn @ a.turn.T)[1]
+            if any((piece.transform(between(a, b, u).matrix(middle)) ^ other).volume() > 0.01 for u in np.linspace(0, 1, max(2, int(travel)))):
+                return True
+        elif (move := b.off - a.off).any():
+            solid = swept(piece.transform(Pose(a.turn, np.zeros(3)).matrix(middle)), move)
+            if solid is not None and (solid.translate(tuple(map(float, a.off))) ^ other).volume() > 0.01:
+                return True
+    return False
+
+
 def spin(turn):
     """(axis, angle) of a rotation."""
     angle = float(np.arccos(np.clip((np.trace(turn) - 1) / 2, -1, 1)))
@@ -334,21 +353,7 @@ class Room:
         if other is None:
             return False
         self._spend(1)
-        poses = [pose for pose, _ in keys]
-        for n in range(len(poses) - 2, 0, -1):  # the stops for a spring lie on one line
-            a, b, c = poses[n - 1 : n + 2]
-            if not spin(c.turn @ a.turn.T)[1] and np.linalg.norm(np.cross(_unit(b.off - a.off), _unit(c.off - b.off))) < 1e-3:
-                del poses[n]
-        for a, b in zip(poses, poses[1:]):
-            if spin(b.turn @ a.turn.T)[1]:
-                travel = float(np.linalg.norm(b.off - a.off)) + self.reach * spin(b.turn @ a.turn.T)[1]
-                if any((self.at(between(a, b, u)) ^ other).volume() > 0.01 for u in np.linspace(0, 1, max(2, int(travel)))):
-                    return True
-            elif (move := b.off - a.off).any():
-                solid = swept(self.piece.transform(Pose(a.turn, np.zeros(3)).matrix(self.middle)), move)
-                if solid is not None and (solid.translate(tuple(map(float, a.off))) ^ other).volume() > 0.01:
-                    return True
-        return False
+        return crosses(self.piece, self.middle, self.reach, [pose for pose, _ in keys], other)
 
     def near(self, low, high):
         """What stands there, only as much of it as can be reached, because each look takes as long as there are triangles."""

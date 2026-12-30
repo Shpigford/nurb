@@ -282,8 +282,18 @@ def test_the_first_robot():
     by = {step["text"].split(".")[0]: told["steps"][i] for i, step in zip(ids, plan) if i in told["steps"]}
     kinds = lambda text: [part["kind"] for part in by[text]["parts"]]  # noqa: E731
     assert kinds("Put the robot board into the robot base") == ["set"] + ["screw"] * 4 and kinds("Put the left motor into the motor deck") == ["press", "stick"]
-    # nurb's own wires don't move along yet, so none is shown.
+    # nurb's own wires are lines beside the things: away while something moves that has them or would meet them, and there once it sits.
     assert not any(o["color"] in ("#e0382b", "#f4f5f7") and o.get("limp") for o in told["objects"] if "color" in o)
+    wires = lambda text: by[text]["wires"]  # noqa: E731
+    first, second = wires("Put the left motor into the motor deck"), wires("Put the right motor into the motor deck")
+    assert first["during"] == [] and len(first["after"]) == 2 and len(second["during"]) == 2 and len(second["after"]) == 4
+    board, servo = wires("Put the robot board into the robot base"), wires("Put the servo into the robot base")
+    assert board["during"] == [] and len(board["after"]) == 10 > len(servo["during"]) and len(servo["after"]) == 10
+    assert len(told["laid"]) == 10 and {*wires("Add the cat head")["after"]} == {*told["laid"]}
+    # The eyes come last, so until then their cable lies otherwise, and never with its end in the air where they will be.
+    eyes = {*told["laid"]} - {*wires("Put the left wheel on the left motor from the side")["after"]}
+    assert len(eyes) == 4 and {*wires("Put the distance sensor in the face holder")["after"]} == {*told["laid"]}
+    assert all(row["color"].startswith("#") and row["r"] > 0 and len(row["points"]) > 5 for row in told["wires"])
     assert by["Put the left wheel on the left motor from the side"]["parts"][0]["way"][0]["off"][0] > 10
     # What is taken with its underside up is laid down from above all the same, and not up through the table.
     deck, plate = by["Take the motor deck, the side for the wake pin towards you"], by["Take the battery plate, the side for the batteries towards you"]

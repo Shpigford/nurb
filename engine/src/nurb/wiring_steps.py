@@ -680,6 +680,11 @@ class Wire:
     def apply_translation(self, by):
         self._by = self._by + np.asarray(by, dtype=float)
 
+    def line(self):
+        """(its color, its radius, its points), or None when it can't lie anywhere."""
+        points = self._way()
+        return None if points is None else (self._color, self._r, np.asarray(points, dtype=float) + self._by)
+
     @functools.cached_property
     def _mesh(self):
         import trimesh
