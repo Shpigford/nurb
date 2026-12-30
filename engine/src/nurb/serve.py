@@ -6348,6 +6348,17 @@ def load_kernel(home):
         os._exit(1)
 
 
+async def threads_ready():
+    """Have the threads that answer a page before the CAD kernel loads. Windows starts no thread while it loads a library file, and the
+    kernel is hundreds of them, so a question that needed a new one stopped the whole engine for as long. A thread that is there is used again."""
+    import anyio
+
+    together = threading.Barrier(8)
+    async with anyio.create_task_group() as group:
+        for _ in range(together.parties):
+            group.start_soon(anyio.to_thread.run_sync, together.wait)
+
+
 def next_unbuilt(conn, skip=()):
     """(part id, revision id) of the next part whose current source has never been
     built, projects in the order they arrived and parts by name, or None."""
@@ -6515,6 +6526,7 @@ def run(port=None):
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
+        await threads_ready()
         # Without manager.run() every request answers "Task group is not initialized".
         async with events(), manager.run():
             yield

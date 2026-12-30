@@ -1210,23 +1210,47 @@ runpy.run_module("nurb.serve", run_name="__main__")
 ]
 
 
+# The same, and it isn't done before the page has its answers.
+HELD_SLICER = [*SLOW_SLICER[:2], SLOW_SLICER[2].replace("    time.sleep(5)", """
+    import os
+    home = pathlib.Path(os.environ["NURB_HOME"])
+    (home / "slicing").touch()
+    until = time.monotonic() + 60
+    while not (home / "answered").exists() and time.monotonic() < until:
+        time.sleep(0.05)
+""")]
+
+
+def page_answers_while_it_slices(url, home, project_id):
+    """What somebody would notice: the page answers although the slicer isn't done, and it is quick as a rule. One slow answer is no
+    fault of the slicer's, because a serve that has just started also loads the CAD kernel."""
+    until = time.monotonic() + 60
+    while not (home / "slicing").exists():
+        assert time.monotonic() < until, "the slicer never started"
+        time.sleep(0.05)
+    waits = []
+    for _ in range(5):
+        started = time.monotonic()
+        get(f"{url}/api/projects/{project_id}")
+        waits.append(time.monotonic() - started)
+    (home / "answered").touch()
+    assert sorted(waits)[2] < 1, waits
+
+
 def test_a_slice_in_flight_leaves_the_server_free(home):
     """Every build starts a slice, and a slicer can take minutes. A slider drag or a
     chat write that waits behind it looks like a frozen app (issue #296)."""
     import threading
 
     project_id, part_id = a_slab()
-    with serving(home, free_port(), command=SLOW_SLICER) as url:
+    with serving(home, free_port(), command=HELD_SLICER) as url:
         post(f"{url}/api/projects/{project_id}/printer", {"profile": "bambu_x1c"})
         sliced = {}
         slicing = threading.Thread(
             target=lambda: sliced.update(json.loads(post(f"{url}/api/parts/{part_id}/slice", {})[2]))
         )
         slicing.start()
-        time.sleep(1.5)  # the slice is under way
-        started = time.monotonic()
-        get(f"{url}/api/projects/{project_id}")
-        assert time.monotonic() - started < 2
+        page_answers_while_it_slices(url, home, project_id)
         slicing.join()
         assert sliced["kind"] == "slice" and sliced["seconds"] == 3600
 
@@ -1249,7 +1273,7 @@ def test_an_agent_slices_and_exports_what_the_app_does(home, tmp_path):
     import threading
 
     project_id, _ = a_slab()
-    with serving(home, free_port(), command=SLOW_SLICER) as url:
+    with serving(home, free_port(), command=HELD_SLICER) as url:
         post(f"{url}/api/projects/{project_id}/printer", {"profile": "bambu_x1c"})
         part = {"project_id": project_id, "part_name": "slab"}
         _, before = call_mcp(url, home, "get_project", part)
@@ -1258,10 +1282,7 @@ def test_an_agent_slices_and_exports_what_the_app_does(home, tmp_path):
         sliced = {}
         slicing = threading.Thread(target=lambda: sliced.update(answer=call_mcp(url, home, "slice_part", part)))
         slicing.start()
-        time.sleep(1.5)  # the slice is under way
-        started = time.monotonic()
-        get(f"{url}/api/projects/{project_id}")
-        assert time.monotonic() - started < 2
+        page_answers_while_it_slices(url, home, project_id)
         slicing.join()
         failed, text = sliced["answer"]
         assert not failed, text
