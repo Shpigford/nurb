@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
 from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inches, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, trials, turntable, typed, units, variants, workshop
-from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
+from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
 PRIVATE = {}  # what the app may ask for over `private_line`: {kind: (look, do)}
@@ -3358,7 +3358,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(usual, small, finer):
             from . import slicing, toolpaths
 
-            with tempfile.TemporaryDirectory() as scratch:
+            with temporary_folder() as scratch:
                 def through(made, slicer, name, arrange):
                     # The lock for one slice at a time, so a price somebody waits for goes in between.
                     with one_slicer:
@@ -4639,7 +4639,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """Put the part on nurb.app as a link, at the values the page is holding. A part
         already shared keeps its link, now showing this build."""
         sent = await body_of(request)
-        snapshot = tempfile.TemporaryDirectory(prefix="nurb-share-")
+        snapshot = temporary_folder(prefix="nurb-share-")
 
         def prepare(conn):
             part = _part_row(conn, request.path_params["part_id"])
@@ -4874,7 +4874,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 }
             # Its own folder: the shared scratch copy is the build worker's, and the
             # background builder can be writing it at this moment.
-            with tempfile.TemporaryDirectory() as own:
+            with temporary_folder() as own:
                 root = materialize.materialize(conn, part["project_id"], into=own)
                 try:
                     wanted, profile = checks.slicer_name(root)
@@ -4933,7 +4933,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # Outside the server lock, because a slicer can take minutes and every build
             # starts one; one at a time, because two would fight over the same cores.
             seconds = grams = 0
-            with one_slicer, tempfile.TemporaryDirectory() as scratch:
+            with one_slicer, temporary_folder() as scratch:
                 # Each step of the count asks for a price, and only the last one is wanted.
                 if fill and fill.version != version:
                     return {"kind": "build", "error": "The plate changed while it was being sliced."}

@@ -2,7 +2,6 @@
 
 import math
 import subprocess
-import tempfile
 import time
 from collections import Counter
 from pathlib import Path
@@ -11,6 +10,7 @@ import numpy as np
 
 from . import bending, db, designs, edit, engine_run, materialize, requirements, slicing, spec, trials
 from .features import shifted
+from .platform_support import temporary_folder
 
 # A whole search, slicing included. One build still has to leave room for the rest.
 SECONDS = 180
@@ -204,7 +204,7 @@ class _Search:
         if fmt is None:
             raise slicing.Unavailable("This part could not be prepared for the slicer.")
         if "price" not in result:
-            with tempfile.TemporaryDirectory() as folder, engine_run.store_released():
+            with temporary_folder() as folder, engine_run.store_released():
                 model = Path(folder) / f"part.{fmt}"
                 model.write_bytes(result[fmt])
                 remaining = self.deadline - time.monotonic()

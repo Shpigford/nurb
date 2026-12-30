@@ -331,7 +331,7 @@ def push(conn, lock=None):
                 schema = len(db.MIGRATIONS) + (WITH_PROGRAMS if held else 0)
                 out.execute("DETACH live")
                 out.execute(f"PRAGMA user_version = {schema}")
-            os.replace(scratch, target)
+            patiently(lambda: os.replace(scratch, target), 10)  # the sync service may be reading the one before
         except BaseException:
             scratch.unlink(missing_ok=True)
             raise
