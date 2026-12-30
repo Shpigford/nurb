@@ -3743,7 +3743,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def answer(found, more=False):
             told, shapes = found
             if told:
-                eyes.update(eyes or step_moves.eyes(steps, ids))
+                # The first of several is for somebody who waits for the film, which goes on from no picture.
+                if not (more and not row["shapes"]):
+                    eyes.update(eyes or step_moves.eyes(steps, ids))
                 told = {**told, "eyes": eyes, "n": len(row["shapes"]), **({"more": True} if more else {})}
             row["shapes"].append(shapes)
             row.update(told=told, over=not more)
