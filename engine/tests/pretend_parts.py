@@ -26,10 +26,11 @@ PARTS = [
     part("soil", "Soil sensor, capacitive", count=2, place="C-2-1"),
     part("jumper", "Jumper wires", amount="a_few", place="C-3-1"),
     part("tube", "Clear silicone tube", amount="unknown", place="Pump box"),
+    part("charger", "USB charger, 20 W", count=2, place="D-1-1"),
     part("cable", "Micro USB cable", amount="unknown", place="Cable box", sure=False),
 ]
 WORD = re.compile(r"[a-z]{3,}|clue")
-COMMON = {"with", "its", "for", "the", "and", "board", "adafruit", "small", "raspberry", "already", "pins", "screw", "screws", "head", "clear", "micro"}
+COMMON = {"with", "its", "for", "the", "and", "board", "adafruit", "small", "raspberry", "already", "pins", "screw", "screws", "head", "clear", "micro", "usb"}
 
 
 def words(name):
