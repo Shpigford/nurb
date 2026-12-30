@@ -32,7 +32,7 @@ struct Solid: Sendable {
             }
             return Piece(
                 name: body.name, positions: body.positions, normals: body.normals, plain: plain, tinted: tinted,
-                outline: isBesideThePart(body.name) ? [] : Self.bars(body.creases(), width: width))
+                outline: isBesideThePart(body.name) || isPrintedOn(body.name) ? [] : Self.bars(body.creases(), width: width))
         }
     }
 

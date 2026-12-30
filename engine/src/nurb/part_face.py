@@ -226,6 +226,7 @@ class Item:
 
     def __init__(self, path, low, high, side, paint, kind="", pins=()):
         self.path, self.low, self.high, self.side, self.paint, self.kind, self.pins = path, low, high, side, paint, kind, pins
+        self.piece = 0  # which piece of the recipe it is, from 1
         self.mouths = None  # (the way out, how wide each is, where they are) for a terminal: its holes are in its side
         self.points = flattened(path, 8)
 
@@ -311,6 +312,7 @@ class Face:
 
     def _on(self, path, high, side, paint, kind="", pins=(), low=None):
         self.stand.append(Item(path, self.thick if low is None else low, self.thick + high, side, paint, kind, pins))
+        self.stand[-1].piece = self.now
 
     def _nearest(self, x, y, across=None):
         """The way out of the board from here, over the nearest edge."""

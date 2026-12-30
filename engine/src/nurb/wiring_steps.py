@@ -566,7 +566,7 @@ class Table:
         from . import inside
 
         out = {place: inside.on_shape(called, self.record["devices"][called], leaves[place]["meshes"]) for place, called in self.devices.items() if place in leaves}
-        self.faces = {place: [sheet] for place, sheet in out.items() if sheet}
+        self.faces = {place: leaves[place].get("paint") or [sheet] for place, sheet in out.items() if sheet}
         return self.faces
 
     def whole(self):

@@ -395,7 +395,8 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
       metalness: 0,
       roughness: 0.85,
       // Pushed back a hair so the edge overlay draws without z-fighting the surface.
-      polygonOffset: true,
+      // What is printed on a board stays in front of the board for the same reason.
+      polygonOffset: !paint.endsWith("-paint"),
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
       clippingPlanes: [plane],
@@ -455,7 +456,7 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
         material.opacity = look ? CLEAR_OPACITY : CONTEXT_OPACITY
       } else mesh.castShadow = mesh.receiveShadow = true
       if (look?.clear) clearly(mesh)
-      if (look) outline(edgeOf(material.color.getHex(), look.clear ? CLEAR_EDGE : LOOK_EDGE))
+      if (look && !src.userData.sculpted) outline(edgeOf(material.color.getHex(), look.clear ? CLEAR_EDGE : LOOK_EDGE))
       // A cut leaves it open rather than capped, because a scan is often not closed, so its inside is drawn.
       material.side = DoubleSide
     } else {

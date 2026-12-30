@@ -311,6 +311,10 @@ def _build_in_process(
             if order := ordered.survey(ways):
                 stats["_order"] = ordered.rows(ways, order, told)
             stats["assembles"] = stats["assembles"] or len(ways) > 1
+        from . import known_parts
+
+        if mine := known_parts.drawn_by_hand(shape):
+            stats["_drawn_by_hand"] = mine
         if scene and scene.circuit is not None:
             from .electronics import looks, unseen
 
