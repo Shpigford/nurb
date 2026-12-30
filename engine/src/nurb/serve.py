@@ -1228,11 +1228,10 @@ def _projects(conn):
 def _grouping(conn, project_id, rows=None):
     """Which parts are inside an assembly, and what each assembly places directly."""
     all_parts = [r for r in (rows or db.parts_of(conn, project_id)) if r["kind"] == "part"]
-    # An archived assembly does not hide active parts it placed.
-    active = {r["name"]: r["source"] for r in all_parts if not r["archived"]}
     all_sources = {r["name"]: r["source"] for r in all_parts}
     placed = {name: [n for n in shared.placed(src) if n in all_sources and n != name] for name, src in all_sources.items()}
-    return shared.owners(active), placed
+    # An archived assembly does not hide active parts it placed.
+    return shared.owners_of(all_parts), placed
 
 
 def _rolled_up(names, owner):
