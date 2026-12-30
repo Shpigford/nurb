@@ -6,6 +6,7 @@ import UIKit
 struct Solid: Sendable {
     struct Piece: Sendable {
         let name: String
+        let look: Body.Look?
         let positions: [SIMD3<Float>]
         let normals: [SIMD3<Float>]
         let plain: [UInt32]
@@ -31,7 +32,7 @@ struct Solid: Sendable {
                 }
             }
             return Piece(
-                name: body.name, positions: body.positions, normals: body.normals, plain: plain, tinted: tinted,
+                name: body.name, look: body.look, positions: body.positions, normals: body.normals, plain: plain, tinted: tinted,
                 outline: isBesideThePart(body.name) || isPrintedOn(body.name) ? [] : Self.bars(body.creases(), width: width))
         }
     }
@@ -68,7 +69,7 @@ enum PartModel {
     static func entity(_ shape: Solid) throws -> Entity {
         let root = Entity()
         for piece in shape.pieces where !piece.positions.isEmpty {
-            let paint = paint(piece.name)
+            let paint = paint(piece.name, piece.look)
             let mesh = try mesh(piece.positions, piece.normals, [piece.plain, piece.tinted], shape.box)
             root.addChild(try ModelEntity(mesh: mesh, materials: [lit(paint.face, tint: paint.dim), lit(paint.face, tint: paint.dim * bridge)]))
             guard !piece.outline.isEmpty else { continue }
@@ -82,11 +83,15 @@ enum PartModel {
     }
 
     /// A body's color, which the engine writes as the node's name.
-    private static func paint(_ node: String) -> (face: UIColor, edge: UIColor, dim: SIMD3<Float>) {
+    private static func paint(_ node: String, _ look: Body.Look?) -> (face: UIColor, edge: UIColor, dim: SIMD3<Float>) {
         // An assembly's piece names its part after the paint: text@sign@2.
         let name = String(node.prefix { $0 != "@" })
         let whole = SIMD3<Float>.one
         if name == "text" { return (UIColor(hex: 0xd9dde4), UIColor(hex: 0x8b95a6), whole) }
+        // A table or a cable in the color the design gives it, and glass to look through.
+        if name == "context", let look, look.color != nil || look.clear {
+            return (UIColor(hex: look.color ?? 0x78818d, alpha: look.clear ? 0.35 : 1), .clear, whole * 0.4)
+        }
         if name == "context" { return (UIColor(hex: 0x78818d, alpha: 0.3), .clear, whole) }
         // The screws and inserts, in the desktop viewer's metals.
         if name == "hardware-brass" { return (UIColor(hex: 0x9a6f22), .clear, whole) }
