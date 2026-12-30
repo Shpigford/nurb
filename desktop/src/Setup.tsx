@@ -1,12 +1,13 @@
 import { systemVersion } from "./platform";
 import ExecutionPermissions from "./ExecutionPermissions";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { homeDir } from "@tauri-apps/api/path";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { TaskSteps } from "@nurb/ui";
 import EngineFile from "./EngineFile";
 import SetupFailed from "./SetupFailed";
+import type { ReadyUpdate } from "./UpdateFirst";
 import WrongMac from "./WrongMac";
 import { engineFailure, type EngineFailure } from "./engineFailure";
 import { whenBackOnline } from "./backOnline";
@@ -43,6 +44,7 @@ export default function Setup({
   repair = false,
   picker,
   update,
+  updateCard,
 }: {
   // The person already chose Try again, so what is missing is downloaded at once.
   repair?: boolean;
@@ -51,7 +53,9 @@ export default function Setup({
   // starts the moment setup finishes. Absent on a repair or an update.
   picker?: { picked: string | null; onPick: (id: string) => void };
   // Only the main window offers an update otherwise, and nobody gets there without setup.
-  update?: { installing: boolean; failed: boolean; onInstall: () => void };
+  update?: ReadyUpdate;
+  // Offers the same update while setup is running.
+  updateCard?: ReactNode;
 }) {
   const [stage, setStage] = useState<string | null>(null);
   const [line, setLine] = useState("");
@@ -134,7 +138,7 @@ export default function Setup({
 
   if (wrongMac) {
     return (
-      <FirstRunPanel label="Setting up">
+      <FirstRunPanel label="Setting up" updateCard={updateCard}>
         <WrongMac
           onAnyway={() => {
             setWrongMac(false);
@@ -148,7 +152,7 @@ export default function Setup({
   if (error?.file) {
     return (
       <FirstRunPanel label="Setting up">
-        <EngineFile file={error.file} onRetry={() => void start(true)} />
+        <EngineFile file={error.file} onRetry={() => void start(true)} update={update} />
       </FirstRunPanel>
     );
   }
@@ -162,7 +166,7 @@ export default function Setup({
   }
 
   return (
-    <FirstRunPanel label={picker ? "Getting ready" : "Setting up"}>
+    <FirstRunPanel label={picker ? "Getting ready" : "Setting up"} updateCard={updateCard}>
       {picker ? (
         <>
           <h1 className="font-display mt-5 text-[22px] leading-7 tracking-[-0.02em] text-ink">Which AI should do the modeling?</h1>

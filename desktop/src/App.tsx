@@ -275,7 +275,9 @@ function App() {
   const [update, setUpdate] = useState<Update | null>(null);
   const [updating, setUpdating] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
-  // Setup offers it only once it is downloaded.
+  // It comes up by itself in the Library, and elsewhere in the app when asked for: it would lie over a chat.
+  const [updateAsked, setUpdateAsked] = useState(false);
+  // A screen in front of the app offers it only once it is downloaded.
   const [updateDownloaded, setUpdateDownloaded] = useState(false);
   const [updateFailed, setUpdateFailed] = useState(false);
   const found = useRef<{ update: Update; ready: Promise<boolean> } | null>(null);
@@ -1404,17 +1406,23 @@ function App() {
       <OwnModel onClose={finishOwnModel} />
     ) : null;
 
-  // Sheet 28: the downloaded update, offered over the rail footer. The presence
-  // lives here so the card can leave the way it arrived, wherever it is rendered.
+  // Sheet 28: the downloaded update, over the bottom left corner. Nobody can be anywhere in nurb
+  // without being offered it: in the app the side bar has it too, and a screen in front of the app
+  // shows this card, or a button where something stopped.
+  const inFront = gate !== "app" || engineLost;
+  const readyUpdate = updateDownloaded ? { installing: updating, failed: updateFailed, onInstall: () => void installUpdate() } : undefined;
   const updateCard = (
     <AnimatePresence>
-      {update && !updateDismissed ? (
+      {update && (inFront ? updateDownloaded : updateAsked || screen === "library") && !updateDismissed ? (
         <UpdateCard
           version={update.version}
           installing={updating}
-          onLater={() => setUpdateDismissed(true)}
+          onLater={() => {
+            setUpdateDismissed(true);
+            setUpdateAsked(false);
+          }}
           onInstall={() => void installUpdate()}
-          className="absolute bottom-[68px] left-[calc(16px+var(--side-bar))] z-20"
+          className="fixed bottom-7 left-[calc(16px+var(--side-bar,0px))] z-20"
         />
       ) : null}
     </AnimatePresence>
@@ -1461,14 +1469,28 @@ function App() {
               ]
             : []),
         ]}
-        last={{
-          id: "settings",
-          label: "Settings",
-          icon: "gear",
-          keys: shortcut(","),
-          problem: syncStatus?.problems.length ? "sync needs attention" : undefined,
-          onGo: openSettings,
-        }}
+        last={[
+          ...(update
+            ? [{
+                id: "update",
+                label: "Update",
+                icon: "download" as const,
+                fresh: true,
+                onGo: () => {
+                  setUpdateDismissed(false);
+                  setUpdateAsked(true);
+                },
+              }]
+            : []),
+          {
+            id: "settings",
+            label: "Settings",
+            icon: "gear",
+            keys: shortcut(","),
+            problem: syncStatus?.problems.length ? "sync needs attention" : undefined,
+            onGo: openSettings,
+          },
+        ]}
       />
       <div data-screen="workspace" hidden={screen !== "workspace"}>
         {error ? (
@@ -1663,9 +1685,6 @@ function App() {
           onQueryChange={setLibraryQuery}
           showArchived={showArchived}
           findKey={findKey}
-          updateReady={Boolean(update)}
-          updateCard={updateCard}
-          onShowUpdate={() => setUpdateDismissed(false)}
           importing={importing}
           error={libraryError ?? error}
           onSelectAll={() => setShowArchived(false)}
@@ -1778,6 +1797,7 @@ function App() {
       ) : null}
 
       {addAgent}
+      {inFront ? null : updateCard}
 
       {/* Work the window should mention, over everything and out of the way. */}
       <LiveActivity
@@ -1802,11 +1822,13 @@ function App() {
           <Setup
             repair={repair}
             onDone={() => setReady(true)}
-            update={updateDownloaded ? { installing: updating, failed: updateFailed, onInstall: () => void installUpdate() } : undefined}
+            update={readyUpdate}
+            updateCard={updateCard}
             picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
           />
         ) : gate === "connect" ? (
           <ConnectAI
+            updateCard={updateCard}
             statuses={agentStatuses}
             pending={picked}
             onSignIn={signInAgent}
@@ -1817,13 +1839,13 @@ function App() {
             }}
           />
         ) : gate === "engine" ? (
-          <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe(true)} />
+          <EngineStarting error={serveError} log={serveLog} update={readyUpdate} updateCard={updateCard} onRetry={() => void startServe(true)} />
         ) : (
           <>
             <div className="contents" inert={engineLost}>{app}</div>
             {engineLost ? (
               <div className="fixed inset-0 z-50">
-                <EngineStarting error={serveError} onRetry={() => void startServe(true)} />
+                <EngineStarting error={serveError} update={readyUpdate} updateCard={updateCard} onRetry={() => void startServe(true)} />
               </div>
             ) : null}
           </>
