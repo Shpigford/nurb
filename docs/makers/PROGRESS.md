@@ -505,7 +505,7 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 - `engine/examples/leather` has seven designs. `tests/test_leather.py` folds their flat pieces back with code of its own, and pulls a phone, pliers and a knife out of their sheaths again.
 
 #### Evidence
-- **Twelve short wishes, GPT-6.3 Astra at Medium**, each against a scratch library and without a hint: a belt three times, wallets, sheaths for pliers and a pocket knife, key fobs, a chisel roll, a bag with a flap and a snap, a dog collar. All of them built and passed the checks, in half a minute to two minutes.
+- **Thirteen short wishes, GPT-6.3 Astra at Medium**, each against a scratch library and without a hint: a belt four times, wallets, sheaths for pliers and a pocket knife, key fobs, a chisel roll, a bag with a flap and a snap, a dog collar. All of them built and passed the checks, in half a minute to two minutes.
 - Vague ones got one question, for the size that decides: how long the knife is, a belt that fits, the longest chisel. Keys and cards got none.
 - Rolled up again by code of its own, every hole of every folded piece lay within 0.02 mm of where it is drawn. Every seam had the same number in all its pieces, and what goes in touched the leather nowhere that counts.
 - **One belt was wrong and passed every check:** its holes sat 450 mm from the buckle in place of 965, because a cut-out was measured from the middle of its stretch. It is measured from the start now, a build says how far the holes are from the fold, and two more belts came out right.
