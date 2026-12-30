@@ -351,7 +351,8 @@ class Map:
                 joined[home[called]] += len(wire.colors)
         runs = lambda root: any("runs" in self.places[c].device for c in clusters[root])  # noqa: E731
         # The middle is the board that runs the code, unless something else has more than three times its wires, like a servo board.
-        self.hub = max(clusters, key=lambda root: joined[root] * (3 if runs(root) else 1))
+        # Without a single wire it is the board too, and not the charger.
+        self.hub = max(clusters, key=lambda root: (joined[root] * (3 if runs(root) else 1), runs(root)))
         for a, b in sorted(self.stacked.values(), key=lambda two: len(self._under(two[0]))):  # the lowest first, because the ones above go along
             pairs = next(self.pairs[n] for n, two in self.stacked.items() if two == (a, b))
             over, under = self.places[a], self.places[b]
