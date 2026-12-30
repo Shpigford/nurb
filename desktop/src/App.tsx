@@ -29,11 +29,11 @@ import {
   type ProjectSummary,
   type SharedPeek,
   type SyncStatus,
-  circuitOf,
 } from "@nurb/workbench/api";
 import { reconnect, useLive } from "@nurb/workbench/live";
 import { useComingOver } from "@nurb/workbench/place";
 import { useProject } from "@nurb/workbench/useProject";
+import { useWhole } from "@nurb/workbench/useWhole";
 import PartView, { conversationHidden } from "@nurb/workbench/PartView";
 import AddAgent from "./AddAgent";
 import ConnectAI, { needsConnect } from "./ConnectAI";
@@ -185,6 +185,8 @@ function App() {
   const [tabs, setTabs] = useState<Tabs>(readTabs);
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
+  const { project, missing } = useProject(served ? projectId : null);
+  const { choose, arrive } = useWhole({ projectId, project, open: partName, show: setPartName });
   const [importing, setImporting] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const listSeq = useRef(0);
@@ -239,10 +241,11 @@ function App() {
   const [talk, setTalk] = useState<string | null>(null);
   // Anywhere else in the project leaves the new part unstarted.
   const showPart = useCallback((name: string | null) => {
-    setTalk(null);
+    if (projectIdRef.current) choose(projectIdRef.current, name);
+    if (name !== partName) setTalk(null);
     setPartChat(null);
     setPartName(name);
-  }, []);
+  }, [choose, partName]);
   // The print plate has no part open either, so the way back to Overview is asked for on its own.
   const [overviewKey, setOverviewKey] = useState(0);
   const goOverview = () => {
@@ -423,8 +426,6 @@ function App() {
     })();
   }, [served, ownEngine, loadProjects, startActivity, activityDone]);
 
-  const { project, missing } = useProject(served ? projectId : null);
-
   // A remembered id whose project is gone clears itself, and the workspace it
   // was showing has nothing left to show.
   useEffect(() => {
@@ -524,7 +525,7 @@ function App() {
     setTabs((open) => settleActive(open, tabFor(projectId, partName)));
   }, [screen, projectId, partName, tabFor, projects, allParts]);
 
-  const openPart = useCallback((id: string, name: string | null) => {
+  const showProject = useCallback((id: string, name: string | null) => {
     setTalk(null);
     setLibraryError(null);
     setTabs((open) => openTab(open, tabFor(id, name)));
@@ -533,6 +534,15 @@ function App() {
     setPartName(name);
     setScreen("workspace");
   }, []);
+  const openPart = useCallback((id: string, name: string | null) => {
+    choose(id, name);
+    showProject(id, name);
+  }, [choose, showProject]);
+  // Nobody asked for one of its parts, so it opens on the whole thing. `part` is what stands in while there is none.
+  const openProject = useCallback((id: string, part: string | null = null) => {
+    arrive(id);
+    showProject(id, part);
+  }, [arrive, showProject]);
 
   // Somebody at the bench comes over for a step that takes this computer. Whoever works here at the moment is left alone.
   const touched = useRef(0);
@@ -570,19 +580,6 @@ function App() {
     if (first) setPartName(first);
   }, [project, partName]);
 
-  // The whole thing appears once its pieces are there. Somebody who watches one of them wants to see that, and not an empty box.
-  const seenWhole = useRef<{ id: string; names: string[] } | null>(null);
-  useEffect(() => {
-    if (!project) return;
-    const whole = project.parts.filter((p) => p.uses?.length && circuitOf(p)).map((p) => p.name);
-    const seen = seenWhole.current;
-    seenWhole.current = { id: project.id, names: whole };
-    if (seen?.id !== project.id || partName === null) return;
-    const mine = project.parts.find((p) => p.name === partName);
-    const next = project.parts.find((p) => whole.includes(p.name) && !seen.names.includes(p.name) && mine && p.uses?.includes(mine.name));
-    if (next) setPartName(next.name);
-  }, [project, partName]);
-
   const activeDir = projectId ? dirs[projectId] ?? null : null;
   // The part on screen, the way the workbench picks it when none is named.
   // A folder with no part chosen has the whole folder on screen.
@@ -617,7 +614,10 @@ function App() {
   // chat's own line and its Queue button.
   const chatIs = conversation?.id ?? null;
   const running = useTurn(projectId, (name, chatId) => {
-    if (startingPart && chatId === chatIs) setPartName(name);
+    if (startingPart && chatId === chatIs && projectId) {
+      choose(projectId, name);
+      setPartName(name);
+    }
   });
   const home = useCallback(
     (chatId: string | null, message: string | null) => (project && project.id === projectId ? turnChat(project, chatId, message) : chatId),
@@ -1016,14 +1016,14 @@ function App() {
       try {
         const imported = await importFolder(path);
         await loadProjects();
-        openPart(imported.id, null);
+        openProject(imported.id);
       } catch (e) {
         setLibraryError(e instanceof Error ? e.message : String(e));
       } finally {
         setImporting(false);
       }
     },
-    [loadProjects, openPart],
+    [loadProjects, openProject],
   );
 
   const pickAndImport = useCallback(async () => {
@@ -1117,12 +1117,12 @@ function App() {
       const opened = await openSharedPart(link, peek.mark, shared.projects);
       if (peek.mark) setTrusted(opened.project_id);
       await loadProjects();
-      openPart(opened.project_id, opened.part);
+      openProject(opened.project_id, opened.part);
       showNextShared();
     } catch (e) {
       setShared((now) => (now?.link === link ? { ...now, busy: false, error: e instanceof Error ? e.message : String(e) } : now));
     }
-  }, [shared, loadProjects, openPart, showNextShared]);
+  }, [shared, loadProjects, openProject, showNextShared]);
 
   // Read when the dialog shows. Opening the part hides the library, which saves them; Cancel leaves them as ticks.
   const tickedRef = useRef<Ticked | null>(null);
@@ -1194,7 +1194,7 @@ function App() {
       }),
       listen<string>("test-open", (event) => {
         const found = projectsRef.current.find((p) => p.name === event.payload);
-        if (found) openPart(found.id, null);
+        if (found) openProject(found.id);
       }),
       listen<string>("test-import", (event) => void runImport(event.payload)),
       listen<string>("test-part", (event) => {
@@ -1230,7 +1230,7 @@ function App() {
       // page must not carry an unhandled rejection for a teardown that worked.
       offs.forEach((off) => off.then((fn) => fn()).catch(() => {}));
     };
-  }, [served, runImport, openPart, createFolder]);
+  }, [served, runImport, openPart, openProject, createFolder]);
 
   // Shows whichever tab the change left active, or the library when none is left.
   const showTabs = (next: Tabs) => {
@@ -1570,7 +1570,7 @@ function App() {
             onNewPart={() => void newPart()}
             onTaken={async (projectId, part) => {
               await loadProjects();
-              openPart(projectId, part);
+              openProject(projectId, part);
             }}
             onTools={() => setSettingsSection("tools")}
             onDesign={(word) => void askNew(word)}
@@ -1642,7 +1642,7 @@ function App() {
           error={libraryError ?? error}
           onSelectAll={() => setShowArchived(false)}
           onSelectArchived={() => setShowArchived(true)}
-          onOpenPart={openPart}
+          onOpenPart={(id, name) => (name ? openPart(id, name) : openProject(id))}
           onNewPart={(folderId) => void newPart(folderId)}
           onStartFrom={(name, without) => startFromStarter(name, undefined, without)}
           onCreateProject={createFolder}

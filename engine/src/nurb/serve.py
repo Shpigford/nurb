@@ -1305,6 +1305,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         "title": part["title"],
         "kind": part["kind"],
         "archived": bool(part["archived"]),
+        "created_at": part["created_at"],
         # Where somebody is who is building it.
         **({"place": place} if places.begun(place := places.of(conn, part["id"])) else {}),
         "revision_id": part["current_revision_id"],
@@ -1421,6 +1422,9 @@ def _card_entry(conn, project_id, part, grouping):
         "archived": bool(part["archived"]),
         "revision": db.revision_ordinal(conn, part["current_revision_id"]),
         "assembly": grouping[0].get(part["name"]),
+        # So a project's card can lead with the whole thing.
+        "uses": grouping[1].get(part["name"], []),
+        "created_at": part["created_at"],
         # Preserve the draft marker while omitting the actual source.
         **({"source": None} if part["source"] is None else {}),
         **_said_in(conn, project_id, shown),
