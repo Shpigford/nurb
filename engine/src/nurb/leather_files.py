@@ -100,9 +100,17 @@ def on_paper(row, title, unit, paper):
     if row["lengthwise"]:
         said.append("arrow: along the hide")
     if row["forms"]:
-        said.append("trim after forming")
+        said.append("no stitching holes yet")
     holes = [outlines.ring(r) for r in row["rounds"]]
-    return true_size.pdf(row, row["outline"], [*row["openings"], *holes], title, ", ".join(said) + ".", paper, marks=marks)
+    return true_size.pdf(row, row["outline"], [*row["openings"], *holes], title, ", ".join(said) + ".", paper, marks=marks, note=_note(row))
+
+
+def _note(row):
+    """Why a piece that is formed has no holes, on the piece itself, or somebody thinks that nurb forgot them."""
+    if not row["forms"] or not row["after"]:
+        return None
+    x, y, room = laser._clear(row["outline"], row["openings"])
+    return x, y, min(1.6 * room, 70.0), "No stitching holes yet, because wet leather stretches. Form it, let it dry, trim it, then make the holes through those of the piece behind it."
 
 
 def _arrow(row):

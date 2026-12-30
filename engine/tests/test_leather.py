@@ -251,6 +251,24 @@ def test_the_files_have_every_hole_and_fold(build):
     assert len(zipfile.ZipFile(io.BytesIO(several[1])).namelist()) == 4
 
 
+def test_a_formed_piece_says_why_it_has_no_holes(build):
+    import pypdfium2
+
+    found = build("phone_sheath")
+    plan = leather_files.made(found["stats"], found["findings"], found["glb_bytes"], NOTHING)
+    said = [" ".join(page.get_textpage().get_text_bounded().split()) for page in pypdfium2.PdfDocument(leather_files.paper(plan, "Sheath", "letter")[0])]
+    front, back = (next(text for text in said if text.startswith(name) or f"{name} ·" in text) for name in ("Front", "Back"))
+    assert "No stitching holes yet" in front and "through those of the piece behind it" in front and "stitching holes yet" not in back
+    # A strap with everything on it says all of it, on the page and over the ruler.
+    belt = build("belt")
+    pages = pypdfium2.PdfDocument(leather_files.paper(leather_files.made(belt["stats"], belt["findings"], belt["glb_bytes"], NOTHING), "Belt", "letter")[0])
+    for page in pages:
+        text = page.get_textpage()
+        assert "arrow: along the hide." in " ".join(text.get_text_bounded().split())
+        spots = [text.get_charbox(n) for n in range(text.count_chars())]
+        assert max(box[2] for box in spots) <= page.get_width() - 12 * 72 / 25.4 + 1
+
+
 def test_chrome_tanned_leather_gets_a_pattern_and_no_laser_file(build):
     found = build("pouch", one('[made(leather(Rectangle(90, 60), 1.2), "leather", "Pouch", material="chrome-tanned leather")]'))
     plan = leather_files.made(found["stats"], found["findings"], found["glb_bytes"], LASER)
