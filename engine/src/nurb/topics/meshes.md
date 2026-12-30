@@ -3,7 +3,7 @@ covers: a model (STEP, STL, 3MF, OBJ) attached in chat: changing a downloaded pa
 
 ## Starting from a STEP file
 
-A STEP file holds the exact shape, so a part made from one starts from the file: `import_step("meshes/bracket.step")`. "Recreate this", "copy this", "import this" and "change this" all mean that line, and never a drawing made from its measurements, its picture or its triangles, however close it comes. The shape keeps the place and the turn the file gives it, in mm whatever unit the file declares.
+A STEP file holds the exact shape, so a part made from one starts from the file: `import_step("meshes/bracket.step")`. "Recreate this", "copy this", "import this" and "change this" all mean that line, and never a drawing made from its measurements, its picture or its triangles, however close it comes. A file sent without a word, or with "here's my part", means the same: make it, unchanged, before asking anything. The shape keeps the place and the turn the file gives it, in mm whatever unit the file declares.
 
 ```python
 from nurb import *
@@ -16,7 +16,7 @@ def bracket(cable_hole=6.0):
 
 It is a solid like any other: cut and join it, chamfer and fillet its edges, export it as STEP. What is added gets keyword defaults, and the shape itself has none, because a STEP file doesn't say how it was drawn. Say that to the person instead of approximating the part. Don't polish, round or simplify an imported shape unless asked. A finding about the shape itself is the maker's design: say it and leave it.
 
-A file with several bodies returns all of them. `import_step(path, body=2)` or `body="knob"` picks one, by the numbers and names in the attachment's text, and a part is one body. For all of them in their places, `return import_step(path).children` from an `@assembly`.
+A file with several bodies returns all of them. `import_step(path, body=2)` or `body="knob"` picks one, by the numbers and names in the attachment's text, and a part is one body. For all of them in their places, write a part for each body and an `@assembly` that returns `use()` of each, without a move: every body is in its place already, and only what `use()` places can be printed. For more than a dozen bodies, `return import_step(path).children` from the `@assembly` instead.
 
 When the part is made for the thing in the file, a holder, a case or a clamp, the file is the object: `scanned("name")`, see `read_guide(topic="scanned-objects")`. For a simple flat plate, still start from the exact shape, and offer a version with sizes to change. When the person wants one, call `recover_part`, below. It makes it and holds it against the file. When it refuses, keep the exact shape, say why, and offer to draw a new version that will differ from the file. Draw one only after a yes.
 
