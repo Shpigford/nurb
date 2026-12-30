@@ -41,11 +41,13 @@ class Lies:
 
     tube: tuple
     color: str
-    points: np.ndarray
+    points: np.ndarray  # the way it was found, for whoever asks where it runs. How it lies on that is seconds of work, and only for pictures
     ends: list
     leaves: bool  # it goes out of the box, or to a thing in it that doesn't say where its cable starts
     spare: int = 0  # mm of its cable that are left over
     loop: bool = False  # and that lie in a loop on the picture
+    r: float = 0.75
+    tied: tuple | None = None  # from where to where on its way that loop is tied together, in mm
 
 
 class Drawn:
@@ -607,7 +609,7 @@ class Table:
         """The steps for the case and what stands round it, or None: `wiring_case.order`."""
         from . import inside
 
-        self.lies = [Lies(_tube(points, 0.75, color), color, points, *rest) for color, points, *rest in inside.in_the_box(self.record, glb)] if glb and self.is_drawn else []
+        self.lies = [Lies(wire(way, color, points[0], rest[-2]), color, points, *rest) for color, points, *rest, way in inside.in_the_box(self.record, glb)] if glb and self.is_drawn else []
         steps, self.lifts, self.power, self.pours = wiring_case.order(self, blocks, things, joins, way_of)
         return steps
 
@@ -663,6 +665,51 @@ def _holes(meshes, axis):
         where[across] = low[across] + (np.array([(cols.start + cols.stop) / 2, (rows.start + rows.stop) / 2]) - 2) * step
         found.append((score, len(found), where, min(tall, wide) * step))
     return [(where, wide) for _, _, where, wide in sorted(found, key=lambda it: it[:2])]
+
+
+class Wire:
+    """The mesh of a wire that is worked out once somebody draws it. `way` gives its points, or None for one that can't lie anywhere
+    without being in something: then there is nothing to see. For all else it is a mesh like any other."""
+
+    def __init__(self, way, color, start, r, by=0.0):
+        self.metadata, self._way, self._color, self._start, self._r, self._by = {"how": "bought", "wire": True, "lies": True}, way, color, start, r, by
+
+    def copy(self):
+        return Wire(self._way, self._color, self._start, self._r, self._by)
+
+    def apply_translation(self, by):
+        self._by = self._by + np.asarray(by, dtype=float)
+
+    def line(self):
+        """(its color, its radius, its points), or None when it can't lie anywhere."""
+        points = self._way()
+        return None if points is None else (self._color, self._r, np.asarray(points, dtype=float) + self._by)
+
+    @functools.cached_property
+    def _mesh(self):
+        import trimesh
+
+        points = self._way()
+        if points is None:
+            return trimesh.Trimesh([self._start + self._by] * 3, [(0, 1, 2)], process=False, metadata=self.metadata)
+        return _tube(points + self._by, self._r, self._color)[1]
+
+    def __getattr__(self, name):
+        if name.startswith("_"):  # what Python itself asks for
+            raise AttributeError(name)
+        return getattr(self._mesh, name)
+
+    def __reduce__(self):
+        return _itself, (self._mesh,)
+
+
+def _itself(mesh):
+    return mesh
+
+
+def wire(way, color, start, r):
+    """(node name, mesh) of a wire that is worked out when it is drawn."""
+    return f"color-{color.lstrip('#').upper()}-0", Wire(way, color, start, r)
 
 
 def _tube(points, r, color):

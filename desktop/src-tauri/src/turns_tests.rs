@@ -81,7 +81,7 @@ impl Host for FakeHost {
     fn answer(&self, _: &str, _: u32, _: String) -> Result<(), String> {
         Ok(())
     }
-    fn check_files(&self, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
+    fn check_files(&self, _: &str, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
         let bad = self.0.bad_file.lock().unwrap().clone();
         Box::pin(async move { bad.map_or(Ok(()), Err) })
     }
@@ -717,6 +717,21 @@ async fn another_model_answers_the_message_the_first_one_refused() {
     assert_eq!(fake.next().await.text, "a hook");
     assert_eq!(fake.rows(), [pair("user", "a hook")]);
     assert_eq!(fake.started.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_model_lost_mid_conversation_hands_over_like_another_agent() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    fake.next().await.done.send(Ok("done".into())).unwrap();
+    idle(&project).await;
+    project.send(said("wider", "codex"));
+    fake.next().await.done.send(Err("model_refused: 5.5".into())).unwrap();
+    idle(&project).await;
+    project.signed_in();
+    let again = fake.next().await;
+    assert!(again.text.starts_with("wider") && again.text.contains("get_project"), "{}", again.text);
 }
 
 #[tokio::test]

@@ -1,7 +1,7 @@
 from nurb import *
 
-# Clip sizes from the SKÅDIS T-Clip System, copyright Line Arc Line.
-# License: CC BY, printables.com/model/256896
+# Seat and clip: SKÅDIS T-Clip System, copyright Line Arc Line, drawn anew by nurb.
+# License: CC BY 4.0, printables.com/model/256896-skadis-t-clip-system
 
 
 @part

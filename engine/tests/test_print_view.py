@@ -6,10 +6,12 @@ import math
 import pathlib
 import tempfile
 import threading
+import time
 import zipfile
 
 import pytest
 import trimesh
+from PIL import Image
 
 from nurb import card, checks, db, document, engine_run, instructions, mcp_server, sides, threemf
 
@@ -224,6 +226,26 @@ def test_a_piece_laid_on_its_side_lies_that_way_in_its_assembly(conn, client):
     assert sizes == {"body": [20, 30, 40], "lid": [40, 30, 3]}
 
 
+def test_the_page_gets_how_the_pieces_move_once_nurb_knows(conn, client, monkeypatch):
+    from nurb import step_moves
+
+    started, real = [], step_moves.beside
+    monkeypatch.setattr(step_moves, "beside", lambda *args: started.append(1) or real(*args))
+    parts = make(conn, lid=LID, body=BODY, box=BOX)
+    shown = client.post(f"/api/parts/{parts['box']}/steps", json={}).json()
+    time.sleep(0.3)
+    assert not started  # nobody's computer works for a page that shows only pictures
+    until = time.monotonic() + 30
+    while (said := client.get(shown["moves"]).json())["state"] == "working" and time.monotonic() < until:
+        time.sleep(0.02)
+    assert said["state"] == "ready" and [s["id"] for s in shown["steps"] if s["id"] in said["steps"]] == list(said["steps"])
+    [lid] = list(said["steps"].values())[-1]["parts"]
+    assert lid["way"][0]["off"][2] > 0 and said["objects"][lid["objects"][0]]["color"] == "#1a1a1a"
+    numbers = client.get(shown["shapes"]).content
+    assert len(numbers) >= max(at + many * 6 for shape in said["shapes"] for at, many in (shape["corners"], shape["triangles"]))
+    assert client.get(shown["moves"].replace("/steps/", "/steps/another")).status_code == 404
+
+
 def test_the_steps_on_the_page_are_the_steps_in_the_pdf(conn, client, monkeypatch):
     parts = make(conn, lid=LID, body=BODY, box=BOX)
     shown = client.post(f"/api/parts/{parts['box']}/steps", json={}).json()["steps"]
@@ -279,6 +301,15 @@ def test_steps_asked_for_many_times_are_worked_out_once(conn, client, monkeypatc
         shown = [f.result() for f in [pool.submit(client.get, url) for _ in range(4)]]
         assert len(pictures) == 1 and len({s.content for s in shown}) == 1 and shown[0].status_code == 200
         assert client.get(url + "?theme=dark").content != shown[0].content
+
+
+def test_a_step_is_drawn_for_the_room_and_the_screen_it_is_shown_on(conn, client):
+    """A large window on a sharp screen showed it at twice its pixels, and it was blurry."""
+    url = client.post(f"/api/parts/{make(conn, lid=LID, body=BODY, box=BOX)['box']}/steps", json={}).json()["steps"][-1]["pictures"][0]["url"]
+    size = lambda room: Image.open(io.BytesIO(client.get(url + room).content)).size  # noqa: E731
+    assert size("") == size("?room=640x512") == size("?room=nonsense") == instructions.STEP_PICTURE
+    assert size("?room=2560x1792") == (2400, 1800), "what fits in there, and no more"
+    assert size("?room=99999x99999") == (3600, 2700)
 
 
 def test_a_price_or_another_page_never_takes_the_plates_away(conn, client):

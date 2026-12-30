@@ -1,7 +1,8 @@
 import clsx from "clsx"
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react"
+import { useReducedMotion } from "motion/react"
 import { Button, Icon, useIsDark } from "@nurb/ui"
-import { absolute } from "./api"
+import { absolute, type AssemblyPlan } from "./api"
 import type { ShownStep } from "./closing"
 import { stageOnTop } from "./stageOnTop"
 import Readings from "./Readings"
@@ -9,9 +10,14 @@ import { MotorButton, SilentButton, useMotor } from "./TryMotor"
 import WiringPicture, { sized } from "./WiringPicture"
 import { heldAt, TURN, useServo } from "./useServo"
 import { askAbout, stepsOf, useWay } from "./useWay"
+import { MOVES_OPEN, useMoves, type Playing } from "./useMoves"
 import { useWireCheck } from "./useWireCheck"
 
-/** One picture, which says that it is being drawn until it is. A page of twenty parts takes a few seconds. */
+/** Pixels, in steps, so a window that moves a bit doesn't ask for its pictures again. */
+const ROOM_STEP = 256
+const PAUSE = 150
+
+/** One picture, which says that it is being drawn until it is. A page of twenty parts takes a few seconds. A sharper one of the same takes its place once it is here. */
 function Picture({ src, alt, failed, onError }: { src: string; alt: string; failed: boolean; onError: () => void }) {
   const [drawn, setDrawn] = useState<string | null>(null)
   const image = useRef<HTMLImageElement>(null)
@@ -22,7 +28,8 @@ function Picture({ src, alt, failed, onError }: { src: string; alt: string; fail
     if (it && !it.getAttribute("src")) it.src = src
     return () => void (it && !it.complete && (it.src = ""))
   }, [])
-  const here = drawn === src
+  const what = src.replace(/&room=.*/, "")
+  const here = drawn === what
   return (
     <>
       {here || failed ? null : <span role="status" aria-label="Drawing the picture" className="absolute inset-0 m-auto size-4 rounded-full border-[1.5px] border-accent/25 border-t-accent motion-safe:animate-spin" />}
@@ -30,7 +37,7 @@ function Picture({ src, alt, failed, onError }: { src: string; alt: string; fail
         ref={image}
         src={src}
         alt={alt}
-        onLoad={() => setDrawn(src)}
+        onLoad={() => setDrawn(what)}
         onError={onError}
         className={clsx("absolute inset-0 size-full object-contain", !here && "opacity-0")}
       />
@@ -38,11 +45,12 @@ function Picture({ src, alt, failed, onError }: { src: string; alt: string; fail
   )
 }
 
-/** `came` once it is here, or not coming. Called off, the engine doesn't draw it. */
-function load(src: string): { came: Promise<void>; stop: () => void } {
+/** `came` says whether it is here, or not coming. Called off, the engine doesn't draw it. */
+function load(src: string): { came: Promise<boolean>; stop: () => void } {
   const image = new Image()
-  const came = new Promise<void>((done) => {
-    image.onload = image.onerror = () => done()
+  const came = new Promise<boolean>((done) => {
+    image.onload = () => done(true)
+    image.onerror = () => done(false)
   })
   image.src = src
   return { came, stop: () => (image.src = "") }
@@ -54,9 +62,82 @@ const jointsLine = (joints: number, comparing: boolean) =>
 
 const doneLine = (count: number) => (count > 1 ? `All ${count} steps done` : count ? "1 step done" : "Done")
 
+/** Whether a step shows its pictures and nothing else, so its moves can take their place. */
+const plainly = (step: ShownStep) =>
+  step.pictures.length > 0 && !step.pictures[0].fits && !(["groups", "check", "turn", "first", "watch", "try", "feels", "code", "board", "arrived", "compare", "wire", "joints"] as const).some((key) => step[key] !== undefined)
+
+export const firstSentence = (text: string) => /^.*?[.!?](?=\s|$)/s.exec(text)?.[0] ?? text
+
+const clock = (seconds: number) => `0:${String(Math.floor(seconds)).padStart(2, "0")}`
+
+/** What reaches up behind the words fades out under them. */
+const Veil = () => (
+  <>
+    <div aria-hidden className="pointer-events-none absolute -inset-x-6 bottom-full -z-10 h-screen bg-ground" />
+    <div aria-hidden className="pointer-events-none absolute -inset-x-6 top-0 -z-10 h-8 bg-linear-to-b from-ground to-transparent" />
+  </>
+)
+
+const TurnBack = ({ onClick }: { onClick: () => void }) => <Button size="md" className="mr-2" onClick={onClick}>Turn it back</Button>
+
+/** Under the film: one button, how far it is, and the way back to the steps at the one it shows. */
+function FilmBar({ playing: { state, press, film, turnBack } }: { playing: Playing }) {
+  const line = useRef<HTMLInputElement>(null)
+  const time = useRef<HTMLSpanElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  // Straight onto the page, sixty times a second.
+  const show = (at: number) => {
+    if (!line.current || !time.current) return
+    line.current.value = String(at)
+    line.current.style.setProperty("--pct", String(at / (film.seconds || 1)))
+    time.current.textContent = `${clock(at)} / ${clock(film.seconds)}`
+  }
+  useLayoutEffect(() => {
+    film.hear.current = show
+    return () => void (film.hear.current = null)
+  })
+  useLayoutEffect(() => {
+    show(0)
+    button.current?.focus({ preventScroll: true })
+  }, [])
+  const held = useRef(false)
+  return (
+    <>
+      <Button ref={button} size="md" className="min-w-24 @max-[560px]:min-w-0" onClick={press}>{film.over ? "Play again" : state.paused ? "Go on" : "Pause"}</Button>
+      <input
+        ref={line}
+        type="range"
+        min={0}
+        max={film.seconds}
+        step={0.05}
+        defaultValue={0}
+        aria-label="Where the film is"
+        className="param-slider mx-4 min-w-0 flex-1"
+        style={{ "--pct": 0 } as CSSProperties}
+        onPointerDown={() => {
+          held.current = state.paused
+          film.hold(true)
+        }}
+        onPointerUp={() => film.hold(held.current)}
+        onChange={(event) => {
+          film.seek(event.target.valueAsNumber)
+          show(event.target.valueAsNumber)
+        }}
+      />
+      <span ref={time} className="text-label mr-4 font-normal text-muted tabular-nums @max-[560px]:hidden" />
+      {state.turned ? <TurnBack onClick={turnBack} /> : null}
+      <Button size="md" className="min-w-36 @max-[560px]:min-w-0" onClick={film.stop}>{film.step ? `Stop at step ${film.step.heading}` : "Back to the steps"}</Button>
+    </>
+  )
+}
+
 /** The steps for putting a part together, one at a time over the stage: the PDF's own pages. */
-export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, onFault, onAsk, own, paint, after, end, className }: {
+export default function AssemblySteps({ steps, plan = null, onWatching, at, projectId, onStep, onRetry, onFault, onAsk, own, paint, after, end, className }: {
   steps: ShownStep[]
+  /** Where the moves of these steps are asked for. */
+  plan?: AssemblyPlan | null
+  /** While the film plays: the names of what goes on in the step it shows. Null once it is closed. */
+  onWatching?: (uses: string[] | null) => void
   at: number
   projectId: string
   onStep: (at: number) => void
@@ -101,7 +182,47 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
     else panel.current?.focus({ preventScroll: true })
   }, [])
   const step = steps[Math.min(at, steps.length - 1)]
+  // Less motion keeps the pictures.
+  const playing = useMoves({ plan, steps, at: Math.min(at, steps.length - 1), plain: plainly(step), on: MOVES_OPEN && !useReducedMotion(), onStep })
+  const { film, covers } = playing
+  useEffect(() => onWatching?.(film.on ? (film.step?.uses ?? []) : null), [film.on, film.step])
+  const watched = useRef(false)
+  useLayoutEffect(() => {
+    // Back where the film was started or stopped, so Enter goes on.
+    if (watched.current && !film.on) next.current?.focus({ preventScroll: true })
+    watched.current = film.on
+  }, [film.on])
+  // The pixels that a step's pictures have here, on this screen. One size for all steps, whatever words stand over them, so the next ones are drawn ahead as they will be shown.
+  const inside = useRef<HTMLDivElement>(null)
+  const [stage, setStage] = useState<{ w: number; h: number } | null>(null)
+  useLayoutEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const measure = () => {
+      const box = inside.current!
+      const [w, h] = [box.clientWidth, box.clientHeight].map((n) => Math.ceil((n * window.devicePixelRatio) / ROOM_STEP) * ROOM_STEP)
+      setStage((was) => (was?.w === w && was.h === h ? was : { w, h }))
+    }
+    measure()
+    const watch = new ResizeObserver(() => {
+      clearTimeout(timer)
+      timer = setTimeout(measure, PAUSE)
+    })
+    watch.observe(inside.current!)
+    return () => {
+      clearTimeout(timer)
+      watch.disconnect()
+    }
+  }, [at])
   const picture = (url: string) => `${absolute(url)}?theme=${dark ? "dark" : "light"}${paint ? `&board=${paint}` : ""}`
+  const sharp = (of: ShownStep, url: string) => {
+    if (!stage?.w || !stage.h) return []
+    const many = of.check ? 1 : of.pictures.length
+    const [w, h] = of.groups ? [stage.w * 0.4, stage.h / of.groups.length] : [stage.w / many, stage.h]
+    return [`${picture(url)}&room=${Math.round(w)}x${Math.round(h)}`]
+  }
+  // The pictures that are here with enough pixels for this window, by the plain ones, which are drawn faster and shown until then.
+  const [sharper, setSharper] = useState<{ steps: ShownStep[]; by: Record<string, string> }>({ steps, by: {} })
+  const best = (url: string) => (sharper.steps === steps && sharper.by[picture(url)]) || picture(url)
   const checking = useWireCheck(step.turn ? TURN : step.check, projectId)
   const letGo = useServo(heldAt(steps, at), !!step.turn, projectId)
   const motor = step.turn ? { wire: 0, servo: step.turn.device, run: "Turn the servo", states: TURN.states } : step.check?.test === "nudge" ? { wire: step.check.wire!, run: step.check.run ?? "Run it", states: step.check.states } : undefined
@@ -117,6 +238,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   const way = useWay(steps, at)
   const wired = step.check?.part && stepsOf(steps, step.check.part, at).length ? step.check.part : null
   const go = (by: number, anyway = false) => {
+    if (film.on) return film.skip(by)
     const to = (by > 0 ? way.next : way.back) ?? at + by
     if (by > 0 && shut && !anyway) return
     setOnward(by > 0)
@@ -134,16 +256,18 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   // The engine draws each picture when it is first asked for. The next steps' are asked for
   // while this one is read, one at a time, so going on shows them at once.
   useEffect(() => {
+    if (!stage) return
     let live = true
     let stop = () => {}
     void (async () => {
       for (const step of steps.slice(at, at + 3)) {
-        for (const { url, fits } of [...step.pictures, ...[...step.hardware, ...(step.things ?? [])].map(({ url }) => ({ url, fits: false }))]) {
+        for (const { url, src, fits } of [...step.pictures.flatMap(({ url, fits }) => [picture(url), ...(fits ? [] : sharp(step, url))].map((src) => ({ url, src, fits }))), ...[...step.hardware, ...(step.things ?? [])].map(({ url }) => ({ url, src: picture(url), fits: false }))]) {
           if (!live) return
           if (fits && !room.current) continue
-          const ahead = load(fits ? sized(picture(url), room.current!) : picture(url))
+          const ahead = load(fits ? sized(src, room.current!) : src)
           stop = ahead.stop
-          await ahead.came
+          const came = await ahead.came
+          if (live && came && src.includes("&room=")) setSharper((was) => ({ steps, by: { ...(was.steps === steps ? was.by : {}), [picture(url)]: src } }))
         }
       }
     })()
@@ -151,12 +275,15 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
       live = false
       stop()
     }
-  }, [steps, at, dark, paint])
+  }, [steps, at, dark, paint, stage])
   // The whole page's arrows, because a click anywhere takes the focus off these buttons.
   const arrows = useRef(go)
   arrows.current = go
+  const leave = useRef<(() => void) | null>(null)
+  leave.current = film.on ? film.stop : null
   useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && leave.current && !event.defaultPrevented && stageOnTop(panel.current)) return leave.current()
       const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0
       if (!by || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
       // Typing moves the caret, and a menu or a dialog has its own use for them.
@@ -176,7 +303,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   // A check has a picture for each state, and shows the one the board is in.
   const shown = step.check ? step.pictures.slice(checking?.look ?? 0).slice(0, 1) : step.pictures
   const several = shown.length > 1
-  const mine = own?.(step, () => go(1), next, (n) => step.pictures[n] && <Picture key={`${version.current.n}:${step.pictures[n].url}`} src={picture(step.pictures[n].url)} alt={step.text} failed={failed} onError={onLost} />)
+  const mine = own?.(step, () => go(1), next, (n) => step.pictures[n] && <Picture key={`${version.current.n}:${step.pictures[n].url}`} src={best(step.pictures[n].url)} alt={step.text} failed={failed} onError={onLost} />)
   const first = mine?.first
   return (
     <section
@@ -185,7 +312,16 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
       aria-label="Assembly steps"
       className={clsx("panel z-10 outline-none flex min-h-0 flex-1 flex-col overflow-hidden", className)}
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6 max-[1100px]:p-4">
+      <div className="relative isolate flex min-h-0 flex-1 flex-col">
+      {MOVES_OPEN ? <div ref={playing.host} data-testid="moves" aria-hidden className={clsx("pointer-events-none absolute inset-0 -z-20 transition-opacity duration-300", !covers && "opacity-0")} /> : null}
+      <div ref={inside} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6 max-[1100px]:p-4">
+        {film.on ? (
+          <>
+            {/* As tall for every step, so the thing stays where it is. What else there is to say belongs to the step itself. */}
+            <p role="status" className="z-10 h-[52px] shrink-0 text-[20px] leading-[26px] font-semibold text-pretty text-ink">{film.step ? `${film.step.heading}. ${firstSentence(film.step.text)}` : film.over || playing.state.beat >= 0 ? steps[steps.length - 1].text : "This is what you’re making."}</p>
+            <div ref={playing.region} className="relative min-h-[200px] flex-1 cursor-grab touch-none active:cursor-grabbing"><Veil /></div>
+          </>
+        ) : <>
         {closing ? (
           <div className="flex flex-col gap-2">
             <p role="status" className="sr-only">{doneLine(count)}. {step.text}</p>
@@ -258,7 +394,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
             ) : (
               <li key={title} className="flex min-h-[150px] flex-1 items-center gap-8 py-4 max-[1100px]:gap-4">
                 <div className="relative h-full min-h-[118px] w-2/5 shrink-0">
-                  <Picture key={`${version.current.n}:${step.pictures[i].url}`} src={picture(step.pictures[i].url)} alt={title} failed={failed} onError={onLost} />
+                  <Picture key={`${version.current.n}:${step.pictures[i].url}`} src={best(step.pictures[i].url)} alt={title} failed={failed} onError={onLost} />
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <h3 className="text-[16px] leading-[22px] font-semibold text-ink">{title}</h3>
@@ -268,16 +404,17 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
             ))}
           </ul>
         ) : (
-        <div className={clsx("grid min-h-[200px] flex-1 gap-4", several && "grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))]")}>
+        <div ref={playing.region} className={clsx("relative grid min-h-[200px] flex-1 gap-4", covers && "cursor-grab touch-none active:cursor-grabbing", several && "grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))]")}>
           {shown.map(({ url, label }) => (
             // New steps can have new pictures at the same address.
-            <figure key={`${version.current.n}:${url}`} className="flex min-h-[150px] min-w-0 flex-col items-center gap-1">
-              <div className="relative min-h-0 w-full flex-1">
-                <Picture src={picture(url)} alt={label || step.text} failed={failed} onError={onLost} />
+            <figure key={`${version.current.n}:${url}`} className={clsx("flex min-h-[150px] min-w-0 flex-col items-center gap-1", MOVES_OPEN && "transition-opacity duration-300", covers && "opacity-0")}>
+              <div data-picture className="relative min-h-0 w-full flex-1">
+                <Picture src={best(url)} alt={label || step.text} failed={failed} onError={onLost} />
               </div>
               {label ? <figcaption className="text-label text-center font-normal text-ink-soft">{label}</figcaption> : null}
             </figure>
           ))}
+          {covers ? <Veil /> : null}
         </div>
         )}
         {step.compare ? (
@@ -330,21 +467,36 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
             {letGo.again ? <Button variant="accent" size="md" onClick={letGo.again}>Turn it again</Button> : null}
           </div>
         ) : null}
+        </>}
       </div>
-      <footer className="flex h-14 shrink-0 items-center justify-between border-t border-line-soft px-3">
+      </div>
+      <footer className={clsx("@container h-14 shrink-0 items-center border-t border-line-soft px-3", film.on ? "flex" : "grid grid-cols-[1fr_auto_1fr] gap-2")}>
+        {film.on ? <FilmBar playing={playing} /> : <>
+        <div className="flex gap-2">
         {first?.back ?? (trying?.phase === "asked" ? (
           <SilentButton trying={trying} onSilent={() => onFault?.(trying.wires ?? step.check?.wires ?? [])} />
         ) : (
-          <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
+          <Button size="md" className="min-w-20 @max-[480px]:min-w-0" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
         ))}
-        <span className="text-label font-normal text-muted tabular-nums">{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
+        {(at === 0 || closing) && film.there ? (
+          <Button size="md" className="min-w-40 @max-[480px]:min-w-0" disabled={film.waits} onClick={film.watch}>{film.waits ? "Getting it ready…" : "Watch it go together"}</Button>
+        ) : covers && !closing ? (
+          // One button, which says what it does next. Somebody who asks a third time didn't catch it, so then it goes slower.
+          <Button size="md" className="min-w-28 @max-[480px]:min-w-0" onClick={playing.press}>{playing.state.playing ? (playing.state.paused ? "Go on" : "Pause") : playing.state.seen > 1 ? "Play slower" : "Play again"}</Button>
+        ) : null}
+        </div>
+        <span className={clsx("text-label font-normal whitespace-nowrap text-muted tabular-nums", (covers || film.there) && "@max-[480px]:invisible @max-[480px]:w-0")}>{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
+        <div className="flex justify-end">
+        {covers && playing.state.turned ? <TurnBack onClick={playing.turnBack} /> : null}
         {mine?.button ? mine.button : trying && motor ? (
           <MotorButton ref={next} trying={trying} motor={motor} onHums={() => onStep(at + 1)} />
         ) : checking?.update ? (
           <Button ref={next} variant="accent" size="md" onClick={checking.update}>Update the board</Button>
         ) : (
-        <Button ref={next} disabled={shut} variant={closing ? "outline" : "ink"} size="md" className={closing ? "px-[18px]! text-ink!" : "min-w-20"} onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : way.last ? "Test it again" : step.joints ? jointsLine(step.joints, comparing) : "Next"}</Button>
+        <Button ref={next} disabled={shut} variant={closing ? "outline" : "ink"} size="md" className={closing ? "px-[18px]! text-ink!" : "min-w-20 @max-[480px]:min-w-0"} onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : way.last ? "Test it again" : step.joints ? jointsLine(step.joints, comparing) : "Next"}</Button>
         )}
+        </div>
+        </>}
       </footer>
     </section>
   )

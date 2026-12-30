@@ -8,10 +8,10 @@ import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { seenFrom } from "../src/viewer/facing.ts";
+import { ORANGE, bodyTints, surfaceOf } from "../src/viewer/tints.ts";
 
 // The app's look, kept in step with viewer/light.ts and viewer/scene.ts in packages/ui: Z up,
 // a soft room, one lamp overhead with its shadow on the bed, and a darker edge on every body.
-const BODIES = [0xff5230, 0xe6e1d8, 0x4f8a83, 0x8c6a9e, 0x5b6b80, 0xb98a6a];
 const stage = document.getElementById("stage");
 // A page that is dark at times says so: data-theme="dark", or "auto" for one that follows the system. Any other is light.
 const night = matchMedia("(prefers-color-scheme: dark)");
@@ -62,16 +62,8 @@ new GLTFLoader().load(stage.dataset.part, (gltf) => {
     const [paint, part, at] = (node.userData.name || node.name || (node.parent && node.parent.name) || "").split("@");
     return { node, paint, part, at: at === undefined ? null : Number(at), chosen: /^color-([0-9a-f]{6})-/.exec(paint), printed: paint !== "context" && !paint.startsWith("hardware-") };
   });
-  // Where nobody chose a color, each different piece of a set wears its own.
-  const anyChosen = told.some((one) => one.chosen);
-  const kind = (one) => one.part || "#" + one.at;
-  const kinds = [...new Set(told.filter((one) => one.printed && one.at !== null).sort((a, b) => a.at - b.at).map(kind))];
-  const tint = (one) => {
-    if (anyChosen) return 0;
-    if (one.at !== null) return kinds.length > 1 ? kinds.indexOf(kind(one)) : one.at % 2;
-    const body = /^body-\d+-(\d+)$/.exec(one.paint);
-    return body ? Number(body[1]) : 0;
-  };
+  const tints = bodyTints(told.map(({ node, paint, part, at }) => ({ paint, piece: at === null ? undefined : { part, index: at }, surface: surfaceOf(node.geometry, node.userData.placed) })));
+  told.forEach((one, i) => { one.tint = tints[i]; });
   const METAL = { "hardware-brass": 0xb5893b, "hardware-steel": 0x5b606a, "hardware-rubber": 0x28282c, "hardware-bulb": 0xf0bd55 };
   for (const one of told) {
     const { node, paint, chosen, printed } = one;
@@ -82,7 +74,7 @@ new GLTFLoader().load(stage.dataset.part, (gltf) => {
     // What the design says a thing is made of: a color, and whether it is see-through like glass.
     const look = node.userData.look;
     const clear = !!(look && look.clear);
-    const hex = METAL[paint] ?? (context ? (look && look.color ? parseInt(look.color.slice(1), 16) : 0xa9b4a2) : chosen ? parseInt(chosen[1], 16) : paint === "text" ? 0xf4f5f7 : /^piece-\d+-1$/.test(paint) ? 0xb93a1e : BODIES[tint(one) % BODIES.length]);
+    const hex = METAL[paint] ?? (context ? (look && look.color ? parseInt(look.color.slice(1), 16) : 0xa9b4a2) : chosen ? parseInt(chosen[1], 16) : paint === "text" ? 0xf4f5f7 : /^piece-\d+-1$/.test(paint) ? 0xb93a1e : one.tint ?? ORANGE);
     node.material = new THREE.MeshStandardMaterial({
       color: hex, metalness: 0, roughness: clear ? 0.2 : METAL[paint] ? 0.45 : 0.85, depthWrite: !clear,
       transparent: clear || (context && !look) || bulb, opacity: clear ? 0.4 : context && !look ? 0.9 : bulb ? 0.45 : 1, side: context ? THREE.DoubleSide : THREE.FrontSide,

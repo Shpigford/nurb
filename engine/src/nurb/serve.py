@@ -394,7 +394,7 @@ def _render_url(project_id, name, run_id):
 
 
 def _thumbnail_url(project_id, name, run_id):
-    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=5"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
+    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=6"  # what `raster` draws changed: a page keeps a picture for a year by its address, and a phone by its name in phone/ops.rs
 
 
 # Run id to the library card's picture. A run's geometry never changes, so neither
@@ -653,7 +653,16 @@ class _Miswired(_Refused):
 def _asked_size(request):
     """Twice the room a page has for a picture of the wiring, in pixels, or a size that suits a phone and a page."""
     asked = [request.query_params.get(k, "") for k in ("w", "h")]
-    return [2 * min(max(int(v), 240), 1600) for v in asked] if all(v.isascii() and v.isdecimal() and len(v) < 6 for v in asked) else (1432, 1300)
+    return [2 * min(max(int(v), 240), 2400) for v in asked] if all(v.isascii() and v.isdecimal() and len(v) < 6 for v in asked) else (1432, 1300)
+
+
+def _sharp(request, width, height):
+    """How many times more pixels each way than `width` by `height` a picture needs for the room it has on somebody's screen,
+    in half steps, so that windows of nearly one size share a picture. A page that doesn't say gets the plain size."""
+    room = request.query_params.get("room", "").split("x")
+    if len(room) != 2 or not all(v.isascii() and v.isdecimal() and len(v) < 6 for v in room):
+        return 1
+    return min(max(math.ceil(2 * min(int(room[0]) / width, int(room[1]) / height)) / 2, 1), SHARPEST)
 
 
 @dataclass
@@ -752,6 +761,7 @@ def _part_row(conn, part_id):
 # copy as well as the database. Model-site downloads are a few megabytes; a scan with
 # millions of triangles can be measured but is not something a part should rebuild.
 MESH_KEEP_LIMIT = 100 * 2**20
+SHARPEST = 3  # times the plain size of a step's picture, enough for a window as large as a 6K screen
 
 
 def _mesh_slot(conn, project_id, name, data):
@@ -3660,7 +3670,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
     # A page asks again whenever anything about its part may have moved, and does not call off
     # what it asked before. Each of those once worked the same steps out for itself, twenty at a
     # time beside a big assembly, and none of them ever finished.
-    one_plan, one_picture = asyncio.Lock(), asyncio.Lock()
+    # Sharp pictures for large windows take a few times longer, and nobody who goes on to the next step waits for one.
+    one_plan, one_picture, one_sharp, one_moving = asyncio.Lock(), asyncio.Lock(), asyncio.Lock(), threading.Lock()
+    # {run id: how the pieces of those steps move, or how far nurb is with working it out}
+    step_moving = {}
     step_pictures = {}
     PICTURES_KEPT = 400
 
@@ -3712,6 +3725,34 @@ def _routes(conn, lock, server, token, pid, lent=None):
             plans.pop(old, None)
         for old in [key for key in step_pictures if key[0] == run_id or key[0] not in plans]:
             step_pictures.pop(old, None)  # another name on a part is another plan, with other pictures
+        for old in [key for key in step_moving if key not in plans]:
+            step_moving.pop(old)
+        step_moving[run_id] = {"done": 0, "total": 0, "key": hashlib.sha256(its.glb).hexdigest() + json.dumps(basis, sort_keys=True, default=str)}
+
+    def work_out_moves(run_id, row, steps):
+        """How the pieces move in these steps, beside everything else and only once a page asked: it has their pictures already."""
+        from . import step_moves
+
+        def say(done, total):
+            if step_moving.get(run_id) is not row:
+                raise step_moves.Outdated
+            row.update(done=done, total=total)
+
+        try:
+            with one_moving:
+                say(0, 0)
+                found = step_moves.find(row["key"])
+                if found is None:
+                    found = step_moves.beside(steps, places.ids(steps), say, lambda: time.monotonic() - row["asked"] < 5)
+                    step_moves.keep(row["key"], found)
+                if found[0] and any("parts" in step for step in found[0]["steps"].values()):
+                    found = {**found[0], "eyes": step_moves.eyes(steps, places.ids(steps))}, found[1]
+            row["found"] = found
+        except step_moves.Outdated:
+            pass
+        except Exception:
+            traceback.print_exc()  # the steps stay as they are, with their pictures
+            row["found"] = None, b""
 
     async def part_steps(request):
         """The assembly steps for the page to show, each with where its pictures are."""
@@ -3722,7 +3763,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         url, names = f"/api/parts/{request.path_params['part_id']}/steps/{run_id}", places.ids(steps)
         place, unit = await query(lambda conn: (places.carried(conn, request.path_params["part_id"], steps), units.project(conn, _part_row(conn, request.path_params["part_id"])["project_id"])))
         steps = inches.told(steps, unit, titles=True)
-        return JSONResponse({"title": title, "place": place, "needs": steps[0]["needs"], **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
+        return JSONResponse({"title": title, "place": place, "needs": steps[0]["needs"], "moves": f"{url}/moves", "shapes": f"{url}/shapes", "moving": hashlib.sha256(step_moving[run_id]["key"].encode()).hexdigest()[:16], **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
             {
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
@@ -3741,6 +3782,26 @@ def _routes(conn, lock, server, token, pid, lent=None):
             }
             for n, step in enumerate(steps) if not step.get("paper")
         ]})
+
+    async def part_step_moves(request):
+        """How the pieces move in these steps, as `step_moves.told` has it: `state` is "working" until it is known, which starts with the first page that asks, and "none" when there is nothing to move."""
+        row = step_moving.get(request.path_params["run_id"])
+        if row is None:
+            return JSONResponse({"error": "those steps are out of date"}, status_code=404)
+        if "found" not in row:
+            new, row["asked"] = "asked" not in row, time.monotonic()
+            if new:
+                threading.Thread(target=work_out_moves, args=(request.path_params["run_id"], row, plans[request.path_params["run_id"]][1]), name="moves", daemon=True).start()
+            return JSONResponse({"state": "working", "done": row["done"], "total": row["total"]})
+        told, _ = row["found"]
+        return JSONResponse({"state": "ready", **told} if told else {"state": "none"})
+
+    async def part_step_shapes(request):
+        """The corners and triangles of what moves, for the numbers in `part_step_moves`."""
+        row = step_moving.get(request.path_params["run_id"])
+        if row is None or "found" not in row:
+            return JSONResponse({"error": "those steps are out of date"}, status_code=404)
+        return Response(row["found"][1], media_type="application/octet-stream", headers={"Cache-Control": "no-store"})  # the same run can get another plan, with other shapes
 
     async def part_step_way(request):
         """The way of a step's wire on its picture of the same size, for the page to draw it once."""
@@ -3761,13 +3822,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
         step = steps[params["step"]]
         big = params["picture"] < len(step["pictures"])
         # Twice what the page shows it at. Several share the page, so they are drawn smaller.
-        width, height = (instructions.STEP_PICTURE if len(step["pictures"]) == 1 else (720, 600)) if big else (240, 180)
+        width, height = (instructions.STEP_PICTURE if len(step["pictures"]) == 1 else instructions.SEVERAL) if big else (240, 180)
         dark = request.query_params.get("theme") == "dark"
         if big and isinstance(step["pictures"][params["picture"]][0], seat.Spot):
             width, height = seat.SIZE
         if big and hasattr(step["pictures"][params["picture"]][0], "pixels"):
             # One of the wiring lays itself out for the room it gets, and its words stay readable in it.
             width, height = _asked_size(request)
+        sharp = _sharp(request, width, height) if big else 1
         bare = bool(step.get("draws")) and big and request.query_params.get("bare") == "1"
         shot, look = step["pictures"][params["picture"]][0] if big else None, None
         if hasattr(shot, "painted"):
@@ -3782,14 +3844,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
             color = request.query_params.get("board")
             look = color if color in board_picture.COLORS else "green", *await query(name)
             step = {**step, "pictures": [(shot.painted(*look), None, "") if n == params["picture"] else one for n, one in enumerate(step["pictures"])]}
-        key = params["run_id"], params["step"], params["picture"], dark, width, height, bare, look
-        async with one_picture:  # the page asks for the next ones ahead, and may ask for one twice
+        key = params["run_id"], params["step"], params["picture"], dark, width, height, bare, look, sharp
+        async with one_sharp if sharp > 1 else one_picture:  # the page asks for the next ones ahead, and may ask for one twice
             body = step_pictures.get(key)
             if body is None and await request.is_disconnected():
                 return Response(status_code=204)  # went on to another step while this one waited
             if body is None:
                 try:
-                    body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark, bare)))
+                    body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark, bare, sharp)))
                 except raster.Unrenderable as exc:
                     raise _Refused(409, str(exc)) from None
                 if plans.get(params["run_id"], (None, None))[1] is steps:  # not for a plan that was made again meanwhile
@@ -3989,7 +4051,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return run["id"], record, run["glb"]
 
         run_id, record, glb = await query(read)
-        seen = await anyio.to_thread.run_sync(lambda: inside.kept(record, glb))
+        seen = await anyio.to_thread.run_sync(lambda: inside.seen(record, glb))
         if seen is None:
             raise _Refused(404, "no part in it says which way it looks")
         faces = [{**face, "picture_url": f"/api/inside/{run_id}/{face['called']}.png"} for face in seen["faces"]]
@@ -6247,6 +6309,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/steps/phone", endpoint=answering(part_phone_steps), methods=["POST"]),
         Route("/api/parts/{part_id}/steps/phone/{set}/{name}.png", endpoint=answering(part_phone_picture)),
         Route("/api/parts/{part_id}/place", endpoint=answering(part_place), methods=["GET", "POST"]),
+        Route("/api/parts/{part_id}/steps/{run_id}/moves", endpoint=answering(part_step_moves)),
+        Route("/api/parts/{part_id}/steps/{run_id}/shapes", endpoint=answering(part_step_shapes)),
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/way", endpoint=answering(part_step_way)),
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/{picture:int}.png", endpoint=answering(part_step_picture)),
         Route("/api/parts/{part_id}/instructions", endpoint=answering(part_instructions), methods=["POST"]),

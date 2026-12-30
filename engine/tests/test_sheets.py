@@ -138,7 +138,7 @@ def test_the_steps_say_how_high_boards_go_and_to_find_the_studs(tmp_path_factory
     found = build("rack", tmp_path_factory, source=RACK)
     plan = plan_of(found)
     said = " ".join(step["text"] for step in instructions.assembly_plan(found["glb_bytes"], "Rack", str, sawn=plan) if step["heading"].isdigit())
-    assert "measured up from the lower end of the two sides" in said and ": 0, 6 in and 12 in." in said
+    assert "measured up from the lower end of the two sides" in said and ": 6 in and 12 in." in said
     assert "Find two studs in the wall first" in said and "its screws 16 in apart" in said and "against the wall, level and as high as you want it" in said
 
 

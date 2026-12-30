@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import pathlib
+import queued
 import re
 import signal
 import socket
@@ -238,6 +239,20 @@ def project(state, name):
     return made
 
 
+def builds(asked):
+    """Whether the engine has to start or to make a shape for this, which keeps several processes busy."""
+    state = load()
+    if not ours(state.get("serve")) or state.get("engine") != newest(ENGINE) + (ROOT / "scripts/look_engine.py").stat().st_mtime:
+        return True
+    if not asked.design:
+        return False
+    name, _, part = (asked.design, "", "") if pathlib.Path(asked.design, "parts").is_dir() else asked.design.partition("/")
+    folder = designs()[0].get(name) or (pathlib.Path(name) if pathlib.Path(name, "parts").is_dir() else ENGINE / "starter_parts")
+    kept = state.get("projects", {}).get(name)
+    made = [one for one, engine in kept["built"].items() if engine == state["engine"]] if kept and kept["stamp"] == newest(folder) else []
+    return part not in made if part else not made
+
+
 def built(state, name, project_id, wanted):
     parts = ask(state, f"/api/projects/{project_id}")["parts"]
     # An assembly says more than one of its pieces.
@@ -373,6 +388,9 @@ if __name__ == "__main__":
     elif asked.design == "watch":
         watch()
     elif asked.design or asked.site:
+        # The engine is a server and stays warm, so it never holds a place in this computer's queue. This does, while it builds.
+        if builds(asked):
+            queued.again()
         look(asked)
     else:
         print(listed())

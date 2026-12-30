@@ -157,6 +157,32 @@ def test_both_sides_of_a_holder_print_and_keep_a_clue_in(tmp_path, way):
     assert [f["rule"] for f in found["open"]["findings"]] == ["held"]
 
 
+@pytest.mark.parametrize("way", BOTH)
+def test_the_two_sides_of_a_holder_never_share_any_plastic(way):
+    """A frame's skirt once ran into the posts that carry the board, so it never went all the way in."""
+    body, closes, place = BOTH[way]
+    space = {}
+    exec("from nurb import *\nfrom nurb.electronics import *\nK = known('clue')\n" + f"def body():\n    {body}\n\ndef closes():\n    return {place}({closes.removeprefix('return ')})\n", space)
+    turn = {"cover": "Rot(180, 0, 0)", "slide": "Rot(-90, 0, 0)"}.get(way, "Pos(0, 0, 0)")
+    both = eval(f"({turn} * body()) & closes()", space)
+    assert (getattr(both, "volume", 0) or 0) < 0.02
+
+
+def test_a_frame_goes_into_a_body_from_1_53_1():
+    """Its posts had square corners, which the frame of that version ran into. A new frame is enough."""
+    from nurb import Pos, seats
+    from nurb.electronics import known, snap_frame
+
+    for name in ("clue", "screen"):
+        board, (_, _, frame) = seats._Board(known(name), "a test"), snap_frame(known(name))
+        half = seats.POST / 2
+        for x, y in seats._spots(board.w, board.h, [seats._wider(box, 0.5) for box, _ in board.after]):
+            post = board.block((x - half, x + half, y - half, y + half), -8, 0)
+            for high in (0, 2, 4):
+                assert (getattr(post & (Pos(0, 0, high) * frame), "volume", 0) or 0) < 0.001, (name, x, y, high)
+        assert len(frame.solids()) == 1
+
+
 def test_no_holder_hides_the_lid_and_the_switch_of_the_batteries():
     from nurb.electronics import known, snap_frame
 

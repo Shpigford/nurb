@@ -98,6 +98,7 @@ def pictures(step, standing, record, leaves):
         trimesh.creation.box(bounds=[box[:3], box[3:]]) for box in stand["boxes"]], engine="manifold")
     boxes.metadata["how"] = "bought"  # its outline is a shade of its own gray
     boxes.apply_transform(trimesh.transformations.rotation_matrix(angle, UP))
+    standing = [m for m in standing if not m[1].metadata.get("lies")]  # the wires are inside, and it is closed
     whole = standing + [("color-C6CBD3-0", boxes)] if is_ != "drive" else standing
     shot = raster.Shot(whole)
     triangles = np.concatenate([np.asarray(m.triangles, dtype=float) for _, m in whole])

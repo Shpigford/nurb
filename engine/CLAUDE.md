@@ -14,7 +14,7 @@ engine/src/nurb/checks.py        printability rules, convexity, Finding/Context,
 engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbers
 engine/src/nurb/polish.py        the bisecting polish pass, and chamfer with real errors
 engine/src/nurb/pegboards.py     hooks and slots for SKÅDIS, openGrid and Multiboard: the board's lattice laid over a face, and the record of what went where
-engine/src/nurb/tclips.py        T-clips for SKÅDIS on that same lattice: the seats, the clip, both on the board for an assembly, and their checks
+engine/src/nurb/tclips.py        T-clips for SKÅDIS on that same lattice: the seats, the clip, both on the board for an assembly, and their checks. The shapes are somebody else's, to a hundredth of a mm: docs/makers/PEGBOARDS.md
 engine/src/nurb/springs.py       serpentine, leaf, spiral and centering springs, laid out from their travel and judged by strain
 engine/src/nurb/making.py        made(), which marks a piece as cut from sheet, bought or ordered, and what the page and the steps are told about it
 engine/src/nurb/inches.py        which unit a person reads a project in, by their own words, and nurb's sentences said in inches on their way out: `written_in` is the one place that decides, and everything else in the engine stays in mm
@@ -72,6 +72,7 @@ engine/src/nurb/wiring_words.py  what a wire's step says, only in names that are
 engine/src/nurb/wiring_desk.py   the wired boards cut out of that picture, for the step that puts the code on
 engine/src/nurb/wiring_steps.py  the wires as steps of Assemble: the table before the case, cables through first, each wire checked on the real board where `board_bench` can, USB out before the next wire, water before the plug; also the picture for a wire that may be loose
 engine/src/nurb/wiring_case.py   the steps once the wires are in: the box shut round its boards, then each piece where it hangs, lies or stands at the pot and the glass, in the words somebody would use
+engine/src/nurb/ropes.py         how a wire lies: from its contact, as long and as thick as it is, down on what is below it, with its middle in nothing. `inside.lying` asks it for the finished thing and `wiring_case` for each step, and only once a picture is drawn, because it takes seconds. One that can't lie anywhere is left out
 engine/src/nurb/phone_steps.py   the steps of Assemble as a phone keeps them for the bench: one sentence, a picture, what to pick up, under names that never mean other bytes
 engine/src/nurb/places.py        where somebody is in those steps, the same on this computer and on their phone: whoever moved last is right, also one who had no signal
 engine/src/nurb/reach.py         whether a screwdriver gets to every screw, beside the build: what changed last comes first, what is outdated is dropped, and `read_findings` waits for the answer. It asks the steps without their pictures (`Table(drawn=False)`), and `instructions.once` keeps what two pieces are to each other until one of them changes
@@ -98,7 +99,7 @@ engine/src/nurb/printers.toml    shipped printer profiles, named by a project's 
 engine/src/nurb/card.py          the card's AUTO block
 engine/src/nurb/extract.py       duplication across sibling parts, up to alpha-equivalence
 engine/src/nurb/mesh.py          import_stl(), the flat-faced meshes that can be a solid
-engine/src/nurb/stepfile.py      import_step(), a STEP file as its exact solids
+engine/src/nurb/stepfile.py      import_step(), a STEP file as its exact solids in the file's own colors. The colors are for looks: `LOOKS` and `seen` in color.py show them, and nothing that prints asks for them
 engine/src/nurb/meshpart.py      load_mesh() and Mesh, a part that stays triangles and is cut and joined with mesh booleans
 engine/src/nurb/attached_pdf.py  a PDF from the chat: its words, and pictures of the pages with drawings. A plain dimensioned drawing stays with the reader in callouts.py; a datasheet goes to the agent, with the sizes that reader found in it
 engine/src/nurb/scan.py          a mesh file measured, and described as words plus a picture for a chat attachment
@@ -119,7 +120,7 @@ engine/src/nurb/installed_fonts.py  the fonts installed on this computer: found 
 engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing kept with the project: SVG read, PNG traced
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
 engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder
-engine/src/nurb/tints.py        the colors that pieces wear when nobody chose any, for pictures, steps, plates and phones. The 3D views have the same rule in scene.ts and share/view.js, and tests/tints.json holds them together. A print file never names them
+engine/src/nurb/tints.py        the colors that pieces wear when nobody chose any, for pictures, steps, plates and phones: the biggest slate, the other big ones light gray, the small ones orange, worked out from the shape. A chosen color changes only its own piece, and what is bought has no say. The 3D views have the same rule in packages/ui/src/viewer/tints.ts, and tests/tints.json holds them together. A print file never names them
 engine/src/nurb/board_book.py    what nurb knows of each kind of board: by chip and by hand what its watchdog, its loader and its pins can do, and by board in board_data/boards.json, which scripts/gather_boards.py writes from the open projects' own sources, on GitHub (the workflow `board book`). Only the boards in TRIED are covered by tests
 engine/src/nurb/board_data/shapes.json  the size, holes, pins and larger parts of the most common boards, which scripts/shape_boards.py reads from their makers' board files or has from their drawings, each with its source; somebody looks at each one as nurb draws it
 engine/src/nurb/learned.py       a board, sensor, motor or display nurb had never heard of, once an agent looked it up (save_component): each number held against the words quoted for its pin and those against the page, kept on this computer, and handed back as the component() for a design. Never nurb's own list, and it can't soften a rule or say what gets loaded
@@ -178,7 +179,9 @@ engine/src/nurb/pdfium.py        one thread at a time in the library that draws 
 engine/src/nurb/letterhead.py    what every printed page has in common: its type, and nurb's mark with a link to nurb.app; a new kind of page takes both from here
 engine/src/nurb/document.py      pages with pictures of parts as a PDF, for export_document and for instructions.py
 engine/src/nurb/lettered.py      "Shelf A" and "Shelf B" for two prints with one name, the same in Print and Assemble
-engine/src/nurb/instructions.py  assembly steps from a build alone, for the Assemble view and its PDF: the order, the way each part goes on, what holds it
+engine/src/nurb/instructions.py  assembly steps from a build alone, for the Assemble view and its PDF: the order, the way each part goes on, what holds it. Nothing goes into empty air (`_held`): a piece waits until something is there that it touches, and what holds pieces together comes right after them. A design from before `made()` doesn't say what is bought, so its screws, nuts and dowels are known by their shape (`_holds_by_shape`), keep the names of pieces, and follow the same rules
+engine/src/nurb/step_moves.py    how the pieces of each step move, for a page to play: which one, on which way, from which side to look, and what goes pale meanwhile. Worked out in a process of its own that goes before nobody (`beside`), with two cores and only once a page asks, because Python stands still while solids are cut, and kept on disk; a step nurb isn't sure of says why and has no move, and so does one at whose end something hangs in the air (`_hanging`). nurb's own wires never move: each step says which lie there meanwhile and which afterwards (`_Lines`)
+engine/src/nurb/way_in.py        the way a piece gets into its place without going through anything: found backward from its place, straight, round a corner, turned or tilted, with real solids, springs that bend and threads at their pitch. What is refused here is never shown
 engine/src/nurb/alike.py         alike pieces of those steps in one step, and small assemblies built alike told once; which steps somebody would do in one go is decided there and nowhere else
 engine/src/nurb/doctrine.md      the doctrine itself, shipped in the package
 engine/src/nurb/topics/          one feature's how-to per file, read with read_guide(topic=...)

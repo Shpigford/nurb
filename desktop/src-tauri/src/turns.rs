@@ -53,7 +53,7 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn cancel(&self, session: &str);
     fn close(&self, session: &str);
     fn answer(&self, session: &str, request: u32, option: String) -> Result<(), String>;
-    fn check_files(&self, agent: &str, files: Vec<String>) -> Later<Result<(), String>>;
+    fn check_files(&self, project: &str, agent: &str, files: Vec<String>) -> Later<Result<(), String>>;
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>>;
     fn scan(&self, agent: &str, session: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>>;
     fn model(&self, agent: &str, session: &str) -> Option<String>;
@@ -805,11 +805,16 @@ impl Project {
                 End::Failed(trouble) => {
                     let refused = trouble.as_ref().is_some_and(|said| said.contains(crate::acp::MODEL_REFUSED));
                     live.extras.refused = refused;
-                    if refused {
+                    // Claude goes on with the same conversation on another model.
+                    if refused && live.status.agent.as_deref() == Some("codex") {
                         // Codex has the old model sum up the conversation before another one goes on with it, and
                         // that is turned down as well. So the next model starts a session of its own.
                         live.epoch += 1;
                         live.resume = None;
+                        if live.answered.is_some() {
+                            // It starts without the earlier messages, like another agent would.
+                            live.switched_from = live.status.agent.clone();
+                        }
                         if let Some(session) = live.status.session.take() {
                             self.host.close(&session);
                         }
@@ -960,7 +965,7 @@ impl Project {
             return End::Unsent(Some("That message was written for another agent. Send it again if this one should have it.".into()));
         }
         if !message.files.is_empty() {
-            if let Err(refused) = self.host.check_files(&agent, message.files.clone()).await {
+            if let Err(refused) = self.host.check_files(&self.id, &agent, message.files.clone()).await {
                 return End::Unsent(Some(refused));
             }
         }
@@ -1219,6 +1224,10 @@ impl Project {
             if live.epoch == epoch {
                 live.resume = None;
                 live.told = None;
+                if resume.is_some_and(|asked| asked != session) {
+                    // The old conversation could not go on, so this one has to read the saved part first.
+                    live.switched_from = Some(agent.to_string());
+                }
                 live.status.session = Some(session.clone());
                 live.tell_status();
                 None
@@ -1677,8 +1686,8 @@ impl Host for AppHost {
         crate::acp::respond_permission(&self.0, session, request, option)
     }
 
-    fn check_files(&self, agent: &str, files: Vec<String>) -> Later<Result<(), String>> {
-        Box::pin(crate::acp::check_attachments(files, agent == "claude", crate::phone::using_remote(&self.0)))
+    fn check_files(&self, project: &str, agent: &str, files: Vec<String>) -> Later<Result<(), String>> {
+        Box::pin(crate::acp::read_attachments(self.0.clone(), project.to_string(), files, agent == "claude", crate::phone::using_remote(&self.0)))
     }
 
     fn scan(&self, agent: &str, session: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>> {

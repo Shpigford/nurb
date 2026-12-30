@@ -1,4 +1,4 @@
-import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, InsideLook, Message, Param, Params, Sketch, SavedChange, Spec, ValueChange, Variant, Vec3 } from "@nurb/ui"
+import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, InsideLook, Message, Param, Params, Sketch, SavedChange, Spec, ValueChange, Variant, Vec3, Told } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -1430,6 +1430,11 @@ export interface AssemblyPlan {
   wires?: WireGroup[]
   /** Why there are no steps: a check of the wiring fails. */
   trouble?: string
+  /** Where to ask how the pieces move, and for their shapes. */
+  moves?: string
+  shapes?: string
+  /** What those belong to. It stays the same when the very same design is built again. */
+  moving?: string
 }
 
 /** A step where nurb looks at the board on the desk: a sensor feels, a motor runs for a moment, the cable comes out. */
@@ -1489,6 +1494,15 @@ export function fetchLooseWires(partId: string, wires: number[], closed: boolean
 
 export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {
   return post(partUrl(partId, "steps"), { values }, signal)
+}
+
+/** How the pieces move. The first to ask starts nurb working it out, and "none" says that nothing moves. */
+export const fetchMoves = (url: string): Promise<{ state: "working" | "none" } | ({ state: "ready" } & Told)> => get(url)
+
+export async function fetchShapes(url: string): Promise<ArrayBuffer> {
+  const res = await fetch(base + url)
+  if (!res.ok) throw await refusal(res, `${url} answered ${res.status}`)
+  return res.arrayBuffer()
 }
 
 export const fetchPlace = (partId: string): Promise<Place | null> => get<{ place: Place | null }>(partUrl(partId, "place")).then(({ place }) => place)

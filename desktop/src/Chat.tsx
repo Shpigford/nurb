@@ -518,6 +518,8 @@ function Chat({
   library = false,
   ideas,
   onSend,
+  onFiles,
+  onStart,
   fromLibrary = false,
   onClose,
 }: {
@@ -571,6 +573,10 @@ function Chat({
   ideas?: LibraryIdeas;
   // A message goes out.
   onSend?: () => void;
+  // Files were dropped on the library, whose column can be put away.
+  onFiles?: () => void;
+  // A message with files starts a design, because the library's conversation belongs to none that could keep them.
+  onStart?: (message: TurnMessage) => Promise<void>;
   // The library's agent is making this part right now, so its turn shows here.
   fromLibrary?: boolean;
   // The library's column can be put away; a part's conversation is always there.
@@ -616,7 +622,7 @@ function Chat({
   // The library's turn on this part broke off, and this is where the person is looking.
   const libraryTrouble = libraryTurn?.status.phase === "idle" ? libraryTurn.status.trouble : null;
   useEffect(() => {
-    if (libraryTrouble) setNote(modelRefused(libraryTrouble) !== null ? "ChatGPT can’t use the chosen model with your account. Choose another one above the chat." : claudeNote(libraryTrouble) || libraryTrouble);
+    if (libraryTrouble) setNote(modelRefused(libraryTrouble) !== null ? "The chosen model doesn’t work with your account. Choose another one above the chat." : claudeNote(libraryTrouble) || libraryTrouble);
   }, [libraryTrouble]);
   const opening = useRef<string | null>(null);
   const draftKey = chatId ?? `standalone-${projectId}`;
@@ -927,10 +933,11 @@ function Chat({
     onSeed?.();
   }, [hidden, seed, onSeed, addSpots]);
 
+  const onFilesRef = useRef(onFiles);
+  onFilesRef.current = onFiles;
   useEffect(() => {
     // OS file drags arrive as Tauri window events with paths, not HTML5 drops.
-    // A drop on the library is not for a conversation nobody can see.
-    if (hidden || library) return;
+    if (hidden) return;
     const unlisten = getCurrentWebview().onDragDropEvent((event) => {
       if (event.payload.type === "enter") setDropping(true);
       if (event.payload.type === "leave") setDropping(false);
@@ -938,12 +945,13 @@ function Chat({
         setDropping(false);
         const paths = event.payload.paths;
         attachmentDraft.add(paths);
+        onFilesRef.current?.();
       }
     });
     return () => {
       unlisten.then((stop) => stop()).catch(() => {});
     };
-  }, [hidden, library, attachmentDraft]);
+  }, [hidden, attachmentDraft]);
 
   const activePicker = useModelPicker(turn ? agent : null, path, session);
   const config = activePicker.rows;
@@ -1014,7 +1022,8 @@ function Chat({
       if (starts) opening.current = message.id;
       const outgoing = { ...message, files: taken, chatId, newPart: starts };
       try {
-        await invoke("turn_send", { projectId, message: outgoing });
+        if (onStart && taken.length > 0) await onStart(outgoing);
+        else await invoke("turn_send", { projectId, message: outgoing });
       } catch (e) {
         takeBack([outgoing]);
         setNote(String(e));
@@ -1592,7 +1601,7 @@ function Chat({
   const composer = (
         <form
           onSubmit={submit}
-          onDragEnter={library ? undefined : dragEnter}
+          onDragEnter={dragEnter}
           onDragOver={(event) => event.preventDefault()}
           onDragLeave={dragLeave}
           onDrop={dragDrop}
@@ -1692,7 +1701,7 @@ function Chat({
               readOnly={dictation.state !== "off"}
               onInput={typed}
               onKeyDown={keydown}
-              onPaste={library ? undefined : paste}
+              onPaste={paste}
             />
             <CyclingPlaceholder
               lines={FIRST_RUN_PLACEHOLDERS}
@@ -1702,12 +1711,12 @@ function Chat({
           </span>
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-0.5">
-              {library ? null : <IconButton
+              <IconButton
                 icon="plus"
                 label="Attach dimensioned drawings, photos, scans, logos or files"
                 className="size-6.5"
                 onClick={attach}
-              />}
+              />
               {dictation.available !== "none" && (
                 <IconButton
                   icon="microphone"

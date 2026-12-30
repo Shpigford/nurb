@@ -36,8 +36,8 @@ class Drawers:
     def draw(self, what, args, more):
         one = self.free.get()
         try:
-            _send(one.stdin, (what, args, more))
-            fine, said = _read(one.stdout)
+            send(one.stdin, (what, args, more))
+            fine, said = read(one.stdout)
         except (OSError, EOFError):
             fine, said = None, None
         finally:
@@ -97,14 +97,14 @@ def _known(what):
     return {"frame": raster.frame, "pointed_out": raster.pointed_out, "cutout": share.cutout}[what]
 
 
-def _send(to, it):
+def send(to, it):
     data = pickle.dumps(it, protocol=5)
     to.write(struct.pack("<Q", len(data)))
     to.write(data)
     to.flush()
 
 
-def _read(of):
+def read(of):
     head = of.read(8)
     if len(head) < 8:
         raise EOFError
@@ -118,9 +118,9 @@ def work():
     os.dup2(2, 1)  # whatever a library prints
     with contextlib.suppress(EOFError, OSError):
         while True:
-            what, args, more = _read(sys.stdin.buffer)
+            what, args, more = read(sys.stdin.buffer)
             try:
                 said = True, _known(what)(*args, **more)
             except ValueError as why:
                 said = False, why
-            _send(out, said)
+            send(out, said)

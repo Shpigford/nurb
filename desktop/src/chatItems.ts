@@ -302,7 +302,7 @@ export function claudeNote(message: string): string | null {
   return null;
 }
 
-/** The name of the model that the person's ChatGPT account can't use, empty when it isn't known, or null when that isn't the trouble. */
+/** The name of the model that the person's account can't use, empty when it isn't known, or null when that isn't the trouble. */
 export function modelRefused(message: string): string | null {
   return message.match(/model_refused:?\s*(.*)$/)?.[1] ?? null;
 }

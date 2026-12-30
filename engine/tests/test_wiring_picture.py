@@ -854,7 +854,7 @@ def test_each_screw_goes_in_while_somebody_can_still_reach_it():
         "Take the tub, its open side towards you.", "Put the bar into the tub. Fasten it with 2 screws.",
         "Close it with the lid.",
     ], said
-    assert steps[at + 4]["more"] == "Put it right beside the lid, so that no wire pulls."
+    assert steps[at + 4]["more"] == "The wires go over to the lid, so keep the two close together."
     assert not any("no straight way" in (s.get("more") or "") for s in steps)
     # Each half alone on its page, and the lid brings its board along.
     seen = lambda s: {id(mesh) for _, mesh in s["pictures"][0][0].meshes}  # noqa: E731
@@ -1110,7 +1110,7 @@ def test_the_page_gets_the_wires_and_their_pictures(page):
     assert yellow["text"] == "Yellow wire of the soil sensor: under the screw marked 1." and yellow["pictures"][0]["fits"] and "Yellow comes from AOUT." in yellow["says"]
     assert [g["title"] for g in said["wires"]] == ["Soil sensor", "Pump"]
     shot = yellow["pictures"][0]["url"]
-    for asked, size in (({"w": "598", "h": "400"}, (1196, 800)), ({}, (1432, 1300)), ({"w": "9999999999", "h": "-3"}, (1432, 1300)), ({"w": "1", "h": "99999"}, (480, 3200))):
+    for asked, size in (({"w": "598", "h": "400"}, (1196, 800)), ({}, (1432, 1300)), ({"w": "9999999999", "h": "-3"}, (1432, 1300)), ({"w": "1", "h": "99999"}, (480, 4800))):
         got = client.get(shot, params={"theme": "dark", **asked})
         assert Image.open(streams.BytesIO(got.content)).size == size
     # The page draws the wire onto the map without it, along the way the picture has.
@@ -1225,7 +1225,7 @@ def test_the_wires_stay_in_the_picture_while_the_box_fills():
     for n in cables:
         ends = {d for pair in made["joins"][n - 1]["pairs"] for d, _ in pair}
         assert between.count(ends) == 4, (ends, between)
-    assert sum("of cable is left over: lay it in a loop, as in the picture." in (s.get("more") or "") for s in steps) == len(cables)
+    assert sum("of cable is left over: lay it flat in a loop where there is room." in (s.get("more") or "") for s in steps) == len(cables)
 
 
 def test_usb_and_the_small_cable_have_a_socket_each_in_every_picture_with_a_usb_cable():
@@ -1303,11 +1303,11 @@ def test_a_wire_from_a_thing_on_the_lid_waits_for_the_box_it_leaves_by():
     case = types.SimpleNamespace(table=types.SimpleNamespace(devices={"p": "buzzer"}, lies=[it]), blocks={"front": {"leaves": {}}, "box": {"leaves": {}}, "b": {"leaves": {"p": 1}}}, spare=lambda *_: "")
     steps = lambda: [{"ids": ["front"]}, {"ids": ["b"]}, {"ids": ["box"], "apart": "front"}, {"ids": [], "brings": ("front", np.array([0, 0, 1.0]))}]  # noqa: E731
     _, on, box_, shut = waits = steps()
-    wiring_case._Case.lay(case, waits, "box", {"b"})
+    wiring_case._Case.lay(case, waits, "box", {"b"}, {"front", "b", "box"})
     assert list(on["looks"]) == ["buzzer-sensor from b"] and "then" not in on and "then" not in box_ and "looks" not in box_ and shut["then"] == [it.tube]
     # From a thing in the box itself it lies there at once.
     _, on, *_ = there = steps()
-    wiring_case._Case.lay(case, there, "box", set())
+    wiring_case._Case.lay(case, there, "box", set(), {"front", "b", "box"})
     assert on["then"] == [it.tube]
 
 
@@ -1456,6 +1456,16 @@ def test_the_arm_lies_in_the_groove_that_was_cut_for_it():
         low, high = arm.arm()[0][1].bounds
         assert high[1] - low[1] > 30 > 8 > high[0] - low[0] and abs(arm.high) < 1.5, (over, low, high)
         assert arm.through and arm.points([("lid", lid)], (0.7, -0.75, 0.6)) is None
+    # It goes down into its groove, also where it would find room across it higher up, and it is in no picture where it can't reach the shaft.
+    # Its collar goes over the shaft, so the shaft's end is as deep as it gets, however deep the groove is.
+    deep = trimesh.boolean.difference([plate.copy(), groove.copy().apply_translation((0, 0, 1)), hole]).apply_translation((0, 0, -0.5))
+    for turned in (0, 90):
+        lid = deep.copy().apply_transform(trimesh.transformations.rotation_matrix(np.radians(turned), (0, 0, 1)))
+        arm = wiring_arm.Arm(servo, [("lid", lid)], (0, 0, 1), "two sides", True)
+        wide = np.ptp(arm.arm()[0][1].bounds, axis=0)
+        assert arm.high == 0 and (wide[1] > 30) == (turned == 0), (turned, arm.high, wide)
+        assert trimesh.boolean.intersection([arm.arm()[0][1], servo[1][1]]).volume < 0.2
+    assert wiring_arm.Arm(servo, [("lid", plate.copy().apply_translation((0, 0, 12)))], (0, 0, 1), "two sides", True).arm() == []
 
 
 @pytest.mark.parametrize("label, called", [("Round, shallow food dish", "food dish"), ("Round cat bowl", "cat bowl"), ("Your steel bowl", "steel bowl"), ("M3 x 8 mm screw", None), ("Bowl base", None), ("Wall plate", None)])

@@ -1186,7 +1186,7 @@ def _copies_in_process(
     from build123d import Compound, Pos, Rot
 
     from . import nest, slicing, tower
-    from .color import bodies, moved
+    from .color import bodies, moved, seen
     from .magnets import pauses
     from .meshpart import Mesh
 
@@ -1216,7 +1216,7 @@ def _copies_in_process(
         for i, solid in enumerate(pieces):
             outlines.append(nest.shadow(builder.to_mesh(solid, tolerance)))
             # The viewer paints a mesh by its node's name, as `builder.plate_glb` does.
-            for n, (color, body) in enumerate(bodies(solid) or [(None, solid)]):
+            for n, (color, body) in enumerate(seen(bodies(solid), solid) or [(None, solid)]):
                 name = f"{i}:{builder.node_name(color, n)}"
                 scene.add_geometry(builder.to_mesh(body, tolerance), node_name=name, geom_name=name)
         supported = any(getattr(getattr(p, "_nurb_print", None), "supports", False) for p in pieces)
@@ -1557,13 +1557,13 @@ def _one_nozzle(root, name, solids, machine, kit, want, nozzle, finer):
 def _bed_glb(placed, rows, tolerance):
     """What stands on one plate, each piece with nodes of its own, so the page knows which
     piece a click is on. See `builder.to_glb` for what the names say."""
-    from .color import bodies
+    from .color import bodies, seen
 
     alone = len(rows) == 1
     nodes = {}
     for i, solid in placed:
         progress.say("drawing", rows[i][1]["name"], i + 1, len(rows))
-        split = bodies(solid)
+        split = seen(bodies(solid), solid)
         if alone and split is None and (getattr(solid, "_nurb_in_place", None) or inplace.pieces_of(solid)):
             for n, (tint, body) in enumerate(builder._tinted(solid)):
                 nodes[f"body-{n}-{tint}"] = [builder.to_mesh(body, tolerance)]
@@ -2718,6 +2718,7 @@ def rebuild_still(conn):
 # The assembly somebody has open, to have its parts at hand before the first change, and what was warmed last.
 _open_part = None
 _warmed = None
+_missed = None  # the last one that came to nothing: (part, the key of its build, why)
 _opened = threading.Event()
 
 
@@ -2759,8 +2760,11 @@ def warm_open(conn):
     computer and steps aside for whatever somebody asks. True when there may be more to do.
 
     What it comes to is also what this nurb says of the design. An older one may have known less, so when the two differ
-    the new answer takes the place of the old one: see `_say_again`."""
-    global _open_part, _warmed
+    the new answer takes the place of the old one: see `_say_again`.
+
+    A build that comes to nothing is tried once more. The design did build before, so the reason can be a passing one,
+    and otherwise the older nurb's answer would stay on the page until something changes."""
+    global _open_part, _warmed, _missed
     part_id, _open_part = _open_part, None
     row = part_id and conn.execute(
         "SELECT p.*, r.source FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ? AND p.archived = 0", (part_id,)).fetchone()
@@ -2784,9 +2788,15 @@ def warm_open(conn):
             _open_part = _open_part or part_id
         return False
     with own_work():
-        result, _ = _build_as_now(conn, row, run, overrides, key, quiet=True)
+        result, stands = _build_as_now(conn, row, run, overrides, key, quiet=True)
     if result.get("unwanted"):
         _open_part = _open_part or part_id  # again, once nobody waits
+        return True
+    if stands is None and not _imports_cad(conn, row["project_id"]) and (_missed or ())[:2] != (part_id, key):
+        why = (result["error"] or "").strip().splitlines()[-1:] or [f["message"] for f in result["findings"] if f["rule"] == "check"]
+        _missed = part_id, key, why[0] if why else "it read a file outside the project" if result.get("outside") else "the design changed meanwhile"
+        print(f"  the open part came to nothing ahead of time, so once more: {_missed[2]}", file=sys.stderr, flush=True)
+        _open_part = _open_part or part_id
         return True
     _warmed = there()
     return True
