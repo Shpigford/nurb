@@ -204,7 +204,7 @@ HELP = (
 def gather(conn, part, run):
     """What of this build would be published. Called with the store's lock held, it lets go of it while it works. Refused, or
     published.Refused for notes that can't be taken out, says why there is nothing."""
-    design = project_files.for_anybody(project_files.read(conn, part, run))
+    design = project_files.read(conn, part, run)
     row = next(one for one in db.parts_of(conn, part["project_id"]) if one["id"] == part["id"])
     fixed = help_ = None
     try:
@@ -220,6 +220,7 @@ def gather(conn, part, run):
     # What a published project holds is agreed with the site, and an Arduino's program isn't in there yet.
     if any(sketches.is_one(one["source"]) for one in whole.get("programs") or ()):
         raise Refused("nurb can't publish a project with a program for an Arduino yet.")
+    design = project_files.for_anybody(design)
     glb = run["glb"]
     sources = sources_of(conn, row, whole)
     with engine_run.store_released():
