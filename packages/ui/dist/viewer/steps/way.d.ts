@@ -144,6 +144,8 @@ export interface Timeline {
     phases: Phase[];
     seconds: number;
 }
+/** What is turned or pressed into a piece that sits already. */
+export declare const DRIVEN: string[];
 /** How long a piece stays orange once it sits, and takes to go quiet. */
 export declare const STAYS = 0.7;
 export declare const QUIET = 0.3;

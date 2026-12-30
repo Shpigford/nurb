@@ -767,7 +767,7 @@ def _order(blocks, place, screws):
     left, steps = [i for i in ids if i not in place], []
     # How many of what is still there stop each piece on each way. A piece that comes off is taken out of the count, so nobody
     # asks every pair again for each step: five hundred pieces took more than ten minutes that way.
-    stops, budget = stopped.sum(axis=2), [3000]
+    stops, budget = stopped.sum(axis=2), [8000]
     while left:
         here = [spot[i] for i in left]
         free = stops[:, here] == 0
@@ -792,7 +792,7 @@ def _order(blocks, place, screws):
         else:
             likely = sorted((i for same in kinds.values() for i in same), key=lambda i: -spans[i][0][2])
             # Nothing comes off straight. The one that gets out with a tilt or round a corner is next, and not only the highest.
-            off = [next((i for i in likely if _gets_out(blocks[i], [blocks[j] for j in place + left if j != i], budget)), likely[0])]
+            off, how = next((([i], how) for i in likely if (how := _gets_out(blocks[i], [blocks[j] for j in place + left if j != i], budget))), ([likely[0]], None))
         last, ways_out = steps[-1] if steps else None, together(off, ways_of(off), place + left)
         if last and easiest < 2 and not last["tilt"] and blocks[last["ids"][0]]["label"] == blocks[off[0]]["label"]:
             # One of the same came off just before: a stack is one step, not one a piece.
@@ -800,7 +800,7 @@ def _order(blocks, place, screws):
             last["ways"].update(ways_out)
             last["stack"] = True
         else:
-            steps.append({"ids": off, "ways": ways_out, "tilt": easiest >= 2})
+            steps.append({"ids": off, "ways": ways_out, "tilt": easiest >= 2, **({"how": how} if easiest >= 2 and how else {})})
         left = [i for i in left if i not in off]
         stops -= stopped[:, :, [spot[i] for i in off]].sum(axis=2)
     steps = steps[::-1]
@@ -816,18 +816,18 @@ def _order(blocks, place, screws):
 
 
 def _gets_out(block, others, budget):
-    """Is there any way to take this out of the others, also with a tilt? `budget` is what is left to look for all of a plan, because somebody waits for it."""
+    """How this gets out of the others, "straight", "corner" or "tilt", or None when there is no way. `budget` is what is left to look for all of a plan, because somebody waits for it."""
     import manifold3d
 
     if budget[0] <= 0:
-        return False
+        return None
     piece, solids = way_in.solid(block["meshes"]), [way_in.solid(other["meshes"]) for other in others if other["meshes"]]
     if piece is None or piece.num_tri() > way_in.MANY or any(solid is None for solid in solids):
-        return False
+        return None
     room = way_in.Room(piece, manifold3d.Manifold.batch_boolean(solids, manifold3d.OpType.Add))
-    found = way_in.find(room, [UP, *(sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), -UP], looks=min(2000, budget[0]))
+    found = way_in.find(room, [UP, *(sign * axis for axis in np.eye(3)[:2] for sign in (1, -1)), -UP], looks=min(4000, budget[0]))
     budget[0] -= room.looks
-    return found is not None
+    return found and found.kind
 
 
 def _held(steps, blocks, place, way_to, screws=()):
@@ -2530,4 +2530,4 @@ def _said(blocks, step, place, there, first):
     if held["teeth"] and not where:
         return f"Add {said}. Turn {'it' if one else 'them'} until the teeth mesh."
     return (f"Add {said}{',' if where and ',' in blocks[ids[-1]]['label'] else ''}{where}" + (", one at a time." if step.get("stack") else ".")
-            + (f" You may need to turn or tilt {'it' if one else 'them'} to get past the other parts." if step["tilt"] else ""))
+            + (f" Put {'it' if one else 'them'} in where there is room, then slide {'it' if one else 'them'} along." if step.get("how") == "corner" else "" if step.get("how") == "straight" else f" You may need to turn or tilt {'it' if one else 'them'} to get past the other parts." if step["tilt"] else ""))
