@@ -27,7 +27,7 @@ MB = 1024 * 1024
 LICENSES = ("CC-BY-4.0", "CC-BY-NC-4.0")
 KINDS = ("whole", "fixed")
 # How a piece is made. What is bought is in `buy`.
-HOWS = ("print", "sheet", "cnc", "laser", "cutter", "ordered")
+HOWS = ("print", "sheet", "cnc", "laser", "cutter", "leather", "ordered")
 # {kind of file: (what its path looks like, how many there may be)}
 FILES = {
     "design": (r"design\.json", 1),
@@ -518,7 +518,7 @@ def _design(data):
     shared = _json(data, "design", "design.json")
     if not isinstance(shared, dict) or isinstance(shared.get("format"), bool):
         raise Refused("design", "design.json")
-    if type(shared.get("format")) in (int, float) and shared["format"] > share.LARGE:
+    if type(shared.get("format")) in (int, float) and shared["format"] > share.LEATHER:
         raise Refused("newer", "design.json")
     try:
         json.dumps(shared, ensure_ascii=False).encode()  # half an emoji could not be saved
@@ -555,7 +555,7 @@ def _without_meshes(shared):
     rows = []
     for one in shared.get("files") or ():
         if "file" in one:
-            fine = shared["format"] == share.LARGE and "content" not in one and isinstance(one["file"], str) and re.fullmatch(FILES["mesh"][0], one["file"])
+            fine = shared["format"] in (share.LARGE, share.LEATHER) and "content" not in one and isinstance(one["file"], str) and re.fullmatch(FILES["mesh"][0], one["file"])
             if not fine or type(one.get("bytes")) is not int or one["bytes"] < 1 or one["file"].split(".")[1] != one["path"].rsplit(".", 1)[-1].lower():
                 raise ValueError("a mesh")
             one = {"path": one["path"], "content": b"", "executable": one.get("executable", False)}

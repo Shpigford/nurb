@@ -14,12 +14,13 @@ One folder each, with `list.json` as it is sent, byte for byte, and the files un
 | `riser` | a design with several pieces and a helper file, steps, and two sources |
 | `box` | cut on a laser |
 | `plate` | ordered as a DXF, with a page at true size |
+| `sheath` | sewn from leather, so its design has format 5. The pattern on Letter and A4, a DXF for each piece, a laser file and the steps |
 | `gadget` | a wired one with its programs, and the files of a circuit board, which is another design's |
 | `large` | the hook with its meshes beside the design, one of them under two names |
 
 `bench` has the two videos of its steps, made by nurb's own page, because Python can't: `scripts/people_fixtures.py` keeps them as they are.
 
-`bench`, `hook` and `gadget` have a plan with its pictures, and `gadget` has dark ones, chapters and a note in a step. The others have none, which is fine too.
+`bench`, `hook`, `sheath` and `gadget` have a plan with its pictures, and `gadget` has dark ones, chapters and a note in a step. The others have none, which is fine too.
 
 `uv run python ../scripts/people_fixtures.py [name]` in `engine/` writes them anew. The bytes change each time, so do it only when the format does.
 
