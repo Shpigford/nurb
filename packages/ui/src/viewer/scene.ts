@@ -28,6 +28,7 @@ import {
 } from "three"
 import type { Material, Object3D, PerspectiveCamera, Plane, Raycaster } from "three"
 import { Frustum } from "three"
+import { bodyTints, surfaceOf } from "./tints"
 import { seenFrom } from "./facing"
 import { LineMaterial } from "three/addons/lines/LineMaterial.js"
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
@@ -70,11 +71,6 @@ export const palette = {
 } as const
 
 export type Palette = typeof palette
-
-// What the pieces of a set wear when the person chose no colors, so one can be told from
-// the next. The first is the part's own. None is the blue of a plan, the red or amber of a
-// problem, or the sage of what the part is shown with. The share page has the same list.
-export const BODIES = [palette.part, 0xe6e1d8, 0x4f8a83, 0x8c6a9e, 0x5b6b80, 0xb98a6a] as const
 
 // The stage and the bed follow the theme; the part, its lights and the marks do not, so
 // a part looks the same printed colour in either. Dark mirrors --color-stage in tokens.css.
@@ -330,31 +326,8 @@ export function chosenColor(name: string): number | null {
   return found ? parseInt(found[1], 16) : null
 }
 
-// One body of a print-in-place part is `body-<i>-<tint>`: bodies made alike share a tint.
-const BODY_NODE = /^body-\d+-(\d+)$/
-
 /** The color a mesh of the part is drawn in. */
 export const bodyColor = (mesh: Object3D): number => mesh.userData.color as number
-
-/**
- * Which of BODIES each piece wears, in the order the meshes come, or null for a part in one
- * piece and for one whose colors somebody chose. Copies of one part are alike, and a set of
- * nothing but copies takes turns.
- */
-export function bodyTints(nodes: { paint: string; piece?: Piece }[]): (number | null)[] {
-  const printed = nodes.filter(({ paint }) => !notPrinted(paint))
-  const kinds = new Map<string, number>()
-  const kind = ({ part, index }: Piece) => part || `#${index}`
-  const ordered = printed.flatMap(({ piece }) => piece ?? []).sort((a, b) => a.index - b.index)
-  for (const piece of ordered) if (!kinds.has(kind(piece))) kinds.set(kind(piece), kinds.size)
-  const chosen = printed.some(({ paint }) => chosenColor(paint) !== null)
-  return nodes.map(({ paint, piece }) => {
-    if (chosen || paint === "text" || notPrinted(paint)) return null
-    if (piece) return kinds.size > 1 ? kinds.get(kind(piece))! % BODIES.length : piece.index % 2
-    const body = BODY_NODE.exec(paint)
-    return body ? Number(body[1]) % BODIES.length : null
-  })
-}
 
 /** Lines a hair over a pixel wide in CSS terms: WebGL's own are one device pixel, which a sharp screen all but loses. */
 const EDGE_WIDTH = 1.15
@@ -380,7 +353,7 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     // An assembly's piece names its part and its place after the paint: text@sign@2.
     // The loader numbers a name it has seen before, and a copy's paint is in its name.
     const [paint, part, at] = (src.userData.name || src.name || src.parent?.name || "").split("@") as string[]
-    return { paint, piece: at === undefined ? undefined : { part, index: Number(at) } }
+    return { paint, piece: at === undefined ? undefined : { part, index: Number(at) }, surface: surfaceOf(src.geometry, src.userData.placed) }
   })
   const tints = bodyTints(nodes)
   const group = new Group()
@@ -461,7 +434,7 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
       material.side = DoubleSide
     } else {
       const tint = tints[i]
-      const color = chosenColor(paint) ?? (paint === "text" ? pal.text : PIECE_NODE.test(paint) ? pal.pieceAlt : tint !== null ? BODIES[tint] : pal.part)
+      const color = chosenColor(paint) ?? (paint === "text" ? pal.text : PIECE_NODE.test(paint) ? pal.pieceAlt : (tint ?? pal.part))
       mesh.userData.color = color
       material.color.setHex(color)
       mesh.castShadow = mesh.receiveShadow = true

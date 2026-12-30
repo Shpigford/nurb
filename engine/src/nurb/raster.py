@@ -869,7 +869,7 @@ def _split(glb_bytes, scene=False):
             paint.append(np.tile(_paint_of(name), (len(mesh.faces), 1)))
             sculpted.append(np.full(len(mesh.faces), bool(mesh.metadata.get("sculpted"))))
     elif isinstance(loaded, trimesh.Scene):
-        worn = tints.worn([loaded.graph[node][1] for node in loaded.graph.nodes_geometry])
+        worn = tints.worn(tints.surfaces(loaded))
         for node in loaded.graph.nodes_geometry:
             transform, geom_name = loaded.graph[node]
             geom = loaded.geometry.get(geom_name)
