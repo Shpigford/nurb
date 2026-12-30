@@ -66,12 +66,14 @@ export declare class StepStage {
     private watch;
     private theme;
     private size;
+    /** For a video: where the thing goes, in place of the page's own room. */
+    private room;
     /** Throws where there is no WebGL. `region` is the room that the words leave. */
     constructor(host: HTMLElement, region: () => HTMLElement | null, thing: Thing, heard: {
         state: (state: StageState) => void;
         film: (at: number) => void;
         lost: () => void;
-    });
+    }, sharp?: number);
     private onLost;
     dispose(): void;
     /** Plays a step, from the picture that the page shows or from where the eye is. */
@@ -85,6 +87,11 @@ export declare class StepStage {
     press(): void;
     seek(at: number): void;
     hold(paused: boolean): void;
+    /** One moment of the film for a video, without a clock. The eye takes in all that is there, and not only what moves. `draws` is false for whoever only measures. */
+    still(at: number, room: Room, draws?: boolean): void;
+    get canvas(): HTMLCanvasElement;
+    /** How far all that is there goes in the picture, in CSS pixels, as the last moment had it. */
+    reach(): Room;
     turn(x: number, y: number): void;
     slide(x: number, y: number): void;
     /** Goes in or out at a point of the canvas. */
@@ -100,6 +107,8 @@ export declare class StepStage {
     private live;
     /** Where a point of the design is once it lies on the table, turned over or on its way there. */
     private onTable;
+    /** What a look has to have in the picture: what moves, and for a video all else there too. */
+    private taken;
     /** How the eye stands for a look: as near as everything that moves in it allows, and never nearer than a fifth of the thing. */
     private seen;
     private whole;
@@ -109,4 +118,6 @@ export declare class StepStage {
     /** Poses the pieces when they moved, and says how the eye stands now. */
     private set;
     draw(): void;
+    /** Puts everything in its place, the eye too. `false` where the page has no room. */
+    private aim;
 }

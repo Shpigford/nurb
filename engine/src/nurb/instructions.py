@@ -793,6 +793,11 @@ def _order(blocks, place, screws):
             likely = sorted((i for same in kinds.values() for i in same), key=lambda i: -spans[i][0][2])
             # Nothing comes off straight. The one that gets out with a tilt or round a corner is next, and not only the highest.
             off, how = next((([i], how) for i in likely if (how := _gets_out(blocks[i], [blocks[j] for j in place + left if j != i], budget))), ([likely[0]], None))
+        if easiest < 1 and len(off) == 1 and len(left) == 2 and not place:
+            # Nobody starts with a disk that leans in its stand and holds it up to put the stand round it. It goes into the stand from below.
+            [stays] = [i for i in left if i not in off]
+            if free[down][:, left.index(stays)].any() and _weight(blocks[stays]) < _weight(blocks[off[0]]) and _falls_over(blocks[stays]["meshes"]) and not _falls_over(blocks[off[0]]["meshes"]):
+                off = [stays]
         last, ways_out = steps[-1] if steps else None, together(off, ways_of(off), place + left)
         if last and easiest < 2 and not last["tilt"] and blocks[last["ids"][0]]["label"] == blocks[off[0]]["label"]:
             # One of the same came off just before: a stack is one step, not one a piece.
@@ -813,6 +818,20 @@ def _order(blocks, place, screws):
     if steps:
         steps = _held(steps, blocks, place, lambda i, there, under=False: next(((ways[d], rank) for rank, *_, d in best(i, [i, *there]) if (rank <= 1 and down[d] if under else rank < 1)), None), screws)
     return steps
+
+
+def _weight(block):
+    return sum(abs(float(mesh.volume)) for _, mesh in block["meshes"])
+
+
+def _falls_over(meshes):
+    """Would this fall over if somebody put it on the table as it is? What it weighs has to be over what it stands on."""
+    points = np.concatenate([mesh.vertices for _, mesh in meshes])
+    on = points[points[:, 2] < points[:, 2].min() + 1][:, :2]
+    weights = np.array([max(abs(float(mesh.volume)), 1e-9) for _, mesh in meshes])
+    middle = (weights[:, None] * np.array([mesh.center_mass if mesh.is_watertight else mesh.bounds.mean(axis=0) for _, mesh in meshes])).sum(axis=0)[:2] / weights.sum()
+    turns = np.arange(32) * np.pi / 16
+    return bool((((on - middle) @ np.stack([np.cos(turns), np.sin(turns)])).max(axis=0) < 0).any())
 
 
 def _gets_out(block, others, budget):
@@ -1186,7 +1205,8 @@ def _noun(name):
     out, after = [], False
     for n, word in enumerate(words):
         number = bool(re.search(rf"[\d{PARTS_OF_ONE}]", word))
-        if not number and word.lower() not in ("x", "by", "-") and not (after and UNITS.fullmatch(word) and n + 1 < len(words)):
+        # "smooth steel rod 3 mm x 60 mm" has said what it is before its size.
+        if not number and word.lower() not in ("x", "by", "-") and not (after and UNITS.fullmatch(word) and (out or n + 1 < len(words))):
             out.append(word)
         after = bool(re.fullmatch(rf"#?[\d{PARTS_OF_ONE}][\d{PARTS_OF_ONE}./-]*", word))
     out = [word for word in out if word not in ("DIN", "ISO", "EN")] or out
@@ -1284,7 +1304,9 @@ def _the(label, thing=False):
     """"the Lid", or a name that is already one: "Piece 2", "a full roll"."""
     if label[:4].lower() == "the ":
         return f"the {label[4:]}"
-    return label if re.fullmatch(r"(Piece|Row) \w+", label) or thing and label.split()[0].lower() in ("a", "an", "your", "some") else f"the {label}"
+    if thing and label.split()[0].lower() in ("a", "an", "your", "some"):
+        return label[0].lower() + label[1:]
+    return label if re.fullmatch(r"(Piece|Row) \w+", label) else f"the {label}"
 
 
 # ---- the pages ----
@@ -1865,7 +1887,7 @@ def _grouped(leaves, cut=None, beam=None, blade=None, bit=None):
             words = f"From {_listed(kinds)}." + (" There is no cutting file for it yet. Make says why." if blade is False else " Make has the files." + (f" The files aren't mirrored: cut the {_listed(flipped)} with Mirror on." if flipped else ""))
         elif how == "leather":
             title = f"Cut {n} piece{'s' * (n > 1)} of leather"
-            words = f"From {_listed(list(dict.fromkeys(_stock(same[0]) for same in rows.values())))}. Make has a paper pattern at real size, and a file for each machine on your list."
+            words = f"From {_listed(list(dict.fromkeys(_stock(same[0]) for same in rows.values())))}. Make has a paper pattern at real size, and a file for a laser or a cutting machine that can cut it."
         elif how is None:
             title, words = f"Print {n} part{'s' * (n > 1)}", each
         elif how == "ordered":

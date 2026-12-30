@@ -576,7 +576,7 @@ def own_board(pico, *parts, size):
     """
     if not boards_own.OPEN:
         raise ValueError(boards_own.NOT_YET)
-    from .known_parts import USED
+    from .known_parts import USED, chips_up
 
     rec, said = _said("own_board()")
     size = boards_own.size_ok(size)
@@ -603,6 +603,7 @@ def own_board(pico, *parts, size):
     rows = [{"called": name, "title": _title(said, name), "pins": pins, **({"solder": True} if _solders_in(said, name, [p for p, _, to in pins if to]) else {})} for name, pins in moved.items()]
     solder = {row["called"] for row in rows if "solder" in row}
     laid = boards_own.lay(size, (hub, here["runs"]), rows)
+    chips_up(pico, here)
     place = boards_own.under(pico, here["front"], here["top"])
     board = making.made(place * boards_own.solid(laid, hub, solder), "bought", f"Circuit board, {size[0]:g} × {size[1]:g} mm")
     board._nurb_called = "board"

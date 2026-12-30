@@ -1,14 +1,17 @@
 import { systemVersion } from "./platform";
 import ExecutionPermissions from "./ExecutionPermissions";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { homeDir } from "@tauri-apps/api/path";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Button, TaskSteps } from "@nurb/ui";
+import { TaskSteps } from "@nurb/ui";
 import EngineFile from "./EngineFile";
+import SetupFailed from "./SetupFailed";
+import type { ReadyUpdate } from "./UpdateFirst";
 import WrongMac from "./WrongMac";
 import { engineFailure, type EngineFailure } from "./engineFailure";
 import { whenBackOnline } from "./backOnline";
-import { isOffline, setupErrorMessage, setupReportUrl } from "./setupReport";
+import { isOffline, setupReportUrl } from "./setupReport";
 import { AIChoices, choiceName, FirstRunPanel } from "./ConnectAI";
 
 type ProvisionEvent =
@@ -40,6 +43,8 @@ export default function Setup({
   onDone,
   repair = false,
   picker,
+  update,
+  updateCard,
 }: {
   // The person already chose Try again, so what is missing is downloaded at once.
   repair?: boolean;
@@ -47,19 +52,31 @@ export default function Setup({
   // On a first install the AI is picked while the engine downloads; its sign-in
   // starts the moment setup finishes. Absent on a repair or an update.
   picker?: { picked: string | null; onPick: (id: string) => void };
+  // Only the main window offers an update otherwise, and nobody gets there without setup.
+  update?: ReadyUpdate;
+  // Offers the same update while setup is running.
+  updateCard?: ReactNode;
 }) {
   const [stage, setStage] = useState<string | null>(null);
   const [line, setLine] = useState("");
   const [error, setError] = useState<EngineFailure | null>(null);
+  const [repeated, setRepeated] = useState(false);
+  // The step this try has reached, and the one the last failed try stopped at.
+  const reached = useRef<string | null>(null);
+  const stoppedAt = useRef<string | null>(null);
   const started = useRef(false);
   // The Intel nurb on an Apple chip, before anything is downloaded for it.
   const [wrongMac, setWrongMac] = useState(false);
 
   const start = async (asked: boolean) => {
     setError(null);
+    setStage(null);
+    setLine("");
+    reached.current = "";
     const channel = new Channel<ProvisionEvent>();
     channel.onmessage = (event) => {
       if (event.kind === "stage") {
+        reached.current = event.stage;
         setStage(event.stage);
         setLine("");
       } else {
@@ -70,6 +87,8 @@ export default function Setup({
       await invoke("provision", { asked, onEvent: channel });
       onDone();
     } catch (e) {
+      setRepeated(stoppedAt.current === reached.current);
+      stoppedAt.current = reached.current;
       setError(engineFailure(e));
     }
   };
@@ -98,7 +117,8 @@ export default function Setup({
     } catch {
       // The report is still useful without version info.
     }
-    openUrl(setupReportUrl(version, error?.message ?? ""));
+    const home = await homeDir().catch(() => "");
+    openUrl(setupReportUrl(version, error?.message ?? "", home));
   };
 
   useEffect(() => {
@@ -110,7 +130,7 @@ export default function Setup({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const offline = Boolean(error && isOffline(error.message));
+  const offline = Boolean(error && isOffline(error.message) && !update?.installing);
   useEffect(() => (offline ? whenBackOnline(() => void start(true)) : undefined), [offline]);
 
   // Before the first stage event the first row is the one in flight.
@@ -118,7 +138,7 @@ export default function Setup({
 
   if (wrongMac) {
     return (
-      <FirstRunPanel label="Setting up">
+      <FirstRunPanel label="Setting up" updateCard={updateCard}>
         <WrongMac
           onAnyway={() => {
             setWrongMac(false);
@@ -132,13 +152,21 @@ export default function Setup({
   if (error?.file) {
     return (
       <FirstRunPanel label="Setting up">
-        <EngineFile file={error.file} onRetry={() => void start(true)} />
+        <EngineFile file={error.file} onRetry={() => void start(true)} update={update} />
+      </FirstRunPanel>
+    );
+  }
+
+  if (error) {
+    return (
+      <FirstRunPanel label="Setting up">
+        <SetupFailed message={error.message} repeated={repeated} update={update} steps={STAGES} current={current} onRetry={() => void start(true)} onReport={() => void report()} />
       </FirstRunPanel>
     );
   }
 
   return (
-    <FirstRunPanel label={picker ? "Getting ready" : "Setting up"}>
+    <FirstRunPanel label={picker ? "Getting ready" : "Setting up"} updateCard={updateCard}>
       {picker ? (
         <>
           <h1 className="font-display mt-5 text-[22px] leading-7 tracking-[-0.02em] text-ink">Which AI should do the modeling?</h1>
@@ -165,40 +193,22 @@ export default function Setup({
             label="Setup progress"
             steps={STAGES}
             current={current}
-            failed={Boolean(error)}
           />
         </>
       )}
-      {error ? (
-        <div className="mt-5 flex flex-col">
-          <div className="flex flex-col rounded-content bg-fail-wash p-3">
-            <div className="btn-label text-fail">Setup did not finish</div>
-            <p className="mt-1.5 text-[13px] leading-5 text-ink-soft">{setupErrorMessage(error.message)}</p>
-          </div>
-          <div className="mt-5 flex items-center gap-2">
-            <Button variant="accent" size="md" className="px-[18px]" onClick={() => void start(true)}>
-              Try again
-            </Button>
-            <Button variant="outline" size="md" className="px-[18px]" onClick={report}>
-              Report this
-            </Button>
-          </div>
+      <div className="mt-5 flex flex-col">
+        <div className="relative h-[3px] shrink-0 overflow-hidden rounded-full bg-line-soft">
+          <div className="animate-slide absolute top-0 left-0 h-[3px] w-24 rounded-full bg-accent" />
         </div>
-      ) : (
-        <div className="mt-5 flex flex-col">
-          <div className="relative h-[3px] shrink-0 overflow-hidden rounded-full bg-line-soft">
-            <div className="animate-slide absolute top-0 left-0 h-[3px] w-24 rounded-full bg-accent" />
-          </div>
-          <p className="mt-3 font-mono text-[10.5px] leading-[14px] font-medium text-muted">
-            {`${STAGE_COPY[stage ?? ""] ?? "Checking what's installed"}…`}
-          </p>
-          {/* The installer's own output, under the sentence rather than in
-              place of it, so the hobbyist words are always the ones on top. */}
-          {line ? (
-            <p className="mt-1 truncate font-mono text-[10.5px] leading-[14px] text-faint">{line}</p>
-          ) : null}
-        </div>
-      )}
+        <p className="mt-3 font-mono text-[10.5px] leading-[14px] font-medium text-muted">
+          {`${STAGE_COPY[stage ?? ""] ?? "Checking what's installed"}…`}
+        </p>
+        {/* The installer's own output, under the sentence rather than in
+            place of it, so the hobbyist words are always the ones on top. */}
+        {line ? (
+          <p className="mt-1 truncate font-mono text-[10.5px] leading-[14px] text-faint">{line}</p>
+        ) : null}
+      </div>
     </FirstRunPanel>
   );
 }

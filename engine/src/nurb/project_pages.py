@@ -176,7 +176,7 @@ def _tools(design, steps, named):
         beeps = any(message_offer.SOUNDS.search(device["name"]) for device in record["devices"].values())
         add("Phone with the nurb app, and Wi-Fi", f"It messages your phone: “{sentences[0]}”{' Without a phone, it only beeps.' if beeps else ''}")
     # Together what is picked up together, and otherwise in the order it is used.
-    rank = lambda one: next((n for n, words in enumerate((r"^(3D|CNC|Shaper|Laser|Cutting|Computer|Phone|Saw)", r"^Tape", r"^Drill$", r"drill bit", r"^Countersink")) if re.search(words, one[0])), 9)  # noqa: E731
+    rank = lambda one: next((n for n, words in enumerate((r"^(3D|CNC|Shaper|Laser|Cutting machine|Computer|Phone|Saw)", r"^Tape", r"^Drill$", r"drill bit", r"^Countersink")) if re.search(words, one[0])), 9)  # noqa: E731
     return sorted(out.values(), key=rank)
 
 

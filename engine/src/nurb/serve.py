@@ -2729,7 +2729,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return await acted(work)
 
     async def part_move(request):
-        """Carry a part into another project, its history and its chat with it."""
+        """Carry a part into another project, its history and its chat with it, and the parts it places."""
         sent = await body_of(request)
 
         def work(conn):
@@ -2744,14 +2744,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise _Refused(404, "no project")
             try:
                 with db.transaction(conn):
-                    source = db.move_part(conn, part_id, project_id)
-                    reset = source != project_id and fit_tests.reset_suggestions(conn, project_id, target["printer_toml"])
+                    before = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()[0]
+                    copies = db.move_design(conn, part_id, project_id)
+                    reset = before != project_id and fit_tests.reset_suggestions(conn, project_id, target["printer_toml"])
             except ValueError as exc:
                 raise _Refused(409, str(exc)) from None
             if reset:
                 # The incoming material can also invalidate a gap shared with siblings.
                 mcp_server.rebuild_print_checks(conn, project_id)
-            return {"id": part_id, "project_id": project_id}
+            if copies:
+                # Nothing has built a copy yet, so it has no picture.
+                engine_run.want_rebuild(list(copies.values()), project_id)
+            return {"id": copies.get(part_id, part_id), "project_id": project_id}
 
         return await acted(work)
 
@@ -3761,10 +3765,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
         except step_moves.Outdated:
             pass
         except Exception:
-            traceback.print_exc()  # what was found until then stays, and without anything the steps keep their pictures
-            if row.get("told"):
-                row["told"] = {k: v for k, v in row["told"].items() if k != "more"}
-            row.update(told=row.get("told"), over=True)
+            traceback.print_exc()  # what was found until then stays, and a film of pieces that appear in their places is there in any case
+            try:
+                if row.get("told"):
+                    row.update(told={k: v for k, v in row["told"].items() if k != "more"}, over=True)
+                else:
+                    answer(step_moves.at_once(steps, ids))
+            except Exception:
+                traceback.print_exc()  # the steps keep their pictures
+                row.update(told=None, over=True)
 
     async def part_steps(request):
         """The assembly steps for the page to show, each with where its pictures are."""

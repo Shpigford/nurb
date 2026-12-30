@@ -10,7 +10,7 @@ import itertools
 import json
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import board_files, board_page, circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, going_online, laser, leather_files, making, moving, ordered, origin, own_board, progress, programs, sheets, sketches, true_size, typed, units, weeks
 from .board_finding import called
@@ -304,7 +304,7 @@ class Design:
     stats: dict
     names: dict
     identity: tuple
-    plans: dict  # {"cut", "beam", "blade", "bit", "wires": the plan, None for nothing, False for a refusal}
+    plans: dict  # {"cut", "beam", "blade", "bit", "leather", "wires": the plan, None for nothing, False for a refusal}
     order: tuple
     together: Together
     boards: list  # [{"device", "runs", "code", "files"}]
@@ -364,9 +364,11 @@ def read(conn, part, run):
     wires = tried("Wiring, code and steps", lambda: wires_of(conn, part, run))
     plans["wires"] = wires or None
     boards = _boards(conn, part, stats, wires, lost) if wires else []
+    steps = None if wires is False else together(conn, part, run, **plans)
+    plans["leather"] = tried("Leather pattern", lambda: leather_of(run, have, say=True))
     return Design(
         dict(part), key, titled(part), values, stats, names_in(conn, part["project_id"]), engine_run.part_identity(conn, part["id"]),
-        plans, order, None if wires is False else together(conn, part, run, **plans), boards, lost,
+        plans, order, steps, boards, lost,
     )
 
 
@@ -405,6 +407,16 @@ def collect(conn, part, run):
     return files, lost
 
 
+def for_anybody(design):
+    """The same for people nobody knows. What goes online says what a design takes and never what its maker owns, and leather
+    takes a knife and a printed pattern."""
+    if not (design.together and design.together.hides):
+        return design
+    machines = (design.plans["leather"] or {}).get("machines") or {}
+    hides = {**design.together.hides, "laser": False, "by_hand": {"laser": "plan" in machines.get("laser", {})}}
+    return replace(design, together=replace(design.together, hides=hides))
+
+
 def make(design):
     """The files of a design as `read` found it. Whatever fails is named, and the rest goes on."""
     from . import raster
@@ -426,7 +438,7 @@ def make(design):
         files.append(File(path, kind, label[:100], _short(note), data, {k: v for k, v in about.items() if v not in (None, [], ())}))
 
     for what, work in (
-        ("Cut list", _cut_lists), ("CNC files", _cnc_files), ("Laser files", _laser_files), ("Cutting files", _cutter_files), ("Print files", _print_files),
+        ("Cut list", _cut_lists), ("CNC files", _cnc_files), ("Laser files", _laser_files), ("Cutting files", _cutter_files), ("Leather pattern", _leather_pattern), ("Leather files", _leather_files), ("Print files", _print_files),
         ("Files for the cutting service", _order_files), ("Circuit board", _own_board), ("Building steps", _steps), ("Shopping list", _shopping), ("Wiring", _wiring), ("Code", _code),
     ):
         try:
@@ -504,8 +516,9 @@ def _unknown(machine, what):
         raise Refused(f"nurb doesn't know which {what} this is for. {NOT_PICKED}")
 
 
-def _laser_files(design, add, lose):
-    plan = design.plans["beam"]
+def _laser_files(design, add, lose, plan=None, first=()):
+    """`first` is what to know before the rest of the note."""
+    plan = plan or design.plans["beam"]
     if not plan:
         return
     unit, does = plan["unit"], {"engrave": "engrave black", "score": "score blue", "inside": "cut red first", "outside": "cut magenta last"}
@@ -513,6 +526,7 @@ def _laser_files(design, add, lose):
 
     def says(sheet, told):
         stock = sheet["stock"]
+        yield from first
         yield f"For {_thick(stock, unit)}. {_cap(', '.join(does[c['kind']] for c in told['colors']))}."
         kerf = f"{sheets.measured(stock['kerf'], unit)} {unit}"
         yield f"Drawn for a cut {kerf} wide{', a guess' if stock['kerf_guess'] else ''}, so turn kerf off{' and try one joint in scrap' if plan['joined'] else ''}."
@@ -545,14 +559,15 @@ def _cnc_files(design, add, lose):
     _sheets(design, add, cnc, plan, "sheet", says)
 
 
-def _cutter_files(design, add, lose):
-    plan = design.plans["blade"]
+def _cutter_files(design, add, lose, plan=None, first=()):
+    plan = plan or design.plans["blade"]
     if not plan:
         return
     shown = cutter.shown(plan)
     _unknown(shown["machine"], "cutting machine")
 
     def says(sheet, told):
+        yield from first
         yield f"For {sheet['material']} on {_an(shown['machine']['mat'])} mat."
         if sheet["mirrored"]:
             yield "Turn Mirror on before you cut: this file isn't mirrored yet, and without it everything comes out backward."
@@ -562,6 +577,31 @@ def _cutter_files(design, add, lose):
             yield "Set the fold lines to score, and attach them to the outline."
 
     _sheets(design, add, cutter, plan, "mat", says)
+
+
+def _leather_pattern(design, add, lose):
+    if not (plan := design.plans["leather"]):
+        return
+    names, left = [row["name"] for row in plan["rows"]], []
+    for paper, words in PAPERS.items():
+        body, left = leather_files.paper(plan, design.title, paper)
+        add(f"leather pattern {paper}", "pdf", "true-size", f"Leather pattern, {words}", "Print it at 100% and measure the bar on it. Every piece at real size, with its stitching holes and folds.", body, **{"for": names}, paper=paper)
+    for why in left:
+        lose(why)
+
+
+def _leather_files(design, add, lose):
+    if not (plan := design.plans["leather"]):
+        return
+    unit = plan["unit"]
+    for row in plan["rows"]:
+        count = len(row["pieces"])
+        note = f"The clean outline for whoever makes a cutting die, without stitching holes. The file is in {'inches' if unit == 'in' else 'mm'}. Cut {count} of {row['material']}, {row['thick']:g} mm thick."
+        add(f"die {row['name']}", "dxf", "dxf", f"Die outline, {row['name']}", note, leather_files.for_die(row, unit), **{"for": [row["name"]]}, unit=unit, copies=count)
+    for way, files, first in (("laser", _laser_files, "Lay the leather with its smooth side down."), ("cutter", _cutter_files, "It has no stitching holes: punch those through the paper pattern.")):
+        # Nothing is missing without one: the paper pattern is how leather is cut, and Make says why a machine can't.
+        if ready := (plan["machines"].get(way) or {}).get("plan"):
+            files(design, add, lose, ready, [first])
 
 
 def on_the_bed(design):

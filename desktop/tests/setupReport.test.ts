@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REPORT_URL_MAX_LENGTH, setupErrorMessage, setupReportUrl } from "../src/setupReport.ts";
+import { REPORT_URL_MAX_LENGTH, setupErrorMessage, setupNext, setupReportUrl, withoutName } from "../src/setupReport.ts";
 
 test("setup reports preserve ordinary errors", () => {
   const url = new URL(setupReportUrl("app 0.22.1", "Claude CLI failed"));
@@ -37,4 +37,20 @@ test("Windows Application Control blocks are distinct from download failures", (
   assert.equal(new URL(setupReportUrl("", error)).searchParams.get("output"), error);
   const other = "the CAD engine download failed: operation timed out";
   assert.equal(setupErrorMessage(other), other);
+});
+
+test("a report has nobody's name in it", () => {
+  const said = String.raw`File "C:\Users\Jo Smith\AppData\Lib\ssl.py" / denied: 'C:\\Users\\JOSMIT~1\\x.log' / /Users/jo/Library / /home/jo: gone / D:\Profiles\Jo.S\nurb`;
+  const sent = new URL(setupReportUrl("", said, String.raw`D:\Profiles\jo.s`)).searchParams.get("output");
+  assert.equal(sent, String.raw`File "C:\Users\you\AppData\Lib\ssl.py" / denied: 'C:\\Users\\you\\x.log' / /Users/you/Library / /home/you: gone / D:\Profiles\you\nurb`);
+  assert.equal(withoutName("/opt/joanna/jo", "/srv/jo"), "/opt/joanna/you");
+});
+
+test("the one button after setup stopped: again, then the report, and an update before both", () => {
+  const next = (update: { failed: boolean } | undefined, repeated: boolean, error = "warmup failed") => setupNext(error, { update, repeated }).button;
+  assert.equal(next(undefined, false), "again");
+  assert.equal(next(undefined, true), "report");
+  assert.equal(next({ failed: false }, false), "update");
+  assert.equal(next({ failed: true }, true), "update");
+  assert.equal(next(undefined, true, "Could not reach the internet for it"), "again");
 });
