@@ -19,8 +19,6 @@ CLOSE = 0.3  # mm between a post of the lid and the board
 RIM, HIGH, LONG = 2.0, 1.2, 8.0  # mm: how thick the rim is, how far it stands past the board, how long each piece of it is
 POST = 5.0  # mm across
 DEEP = 60.0  # mm: farther than this from the board, nobody means that wall
-PLUG = (12.8, 8.4)  # mm: a common USB plug with a millimeter round it
-PLUG_LONG = 44.0  # mm: that plug and the bend of its cable, as `cords.PLUGS` and `cords.BEND` have them
 BEHIND = 7.0  # mm free behind a board, for the plugs that lie there
 
 PLATE, LOOSE = 2.4, 0.2  # mm: how thick a frame or cover is, and the gap round it
@@ -44,12 +42,14 @@ class _Board:
 
     def __init__(self, kind, who):
         from .board_paint import lit
-        from .cords import PORTS
+        from .cords import BEND, PLUGS, PORTS, THICK
         from .known_parts import standing
 
         recipe = getattr(kind, "record", {}).get("face")
         if not recipe:
             raise ValueError(f'{who} needs a board nurb knows, like known("clue")')
+        if "runs" not in kind.record and "batter" in kind.name.lower():
+            raise ValueError(f"{who} is for boards, and would hide the lid and the switch of a battery holder. Give the holder a pocket as deep as it is, open at its switch and its wire, and snap_cover() over the side with its lid")
         face, back = part_face.of(kind.record), BACKS.get(recipe.get("name"), [])
         self.name, self.w, self.h, self.thick, self.corner = recipe.get("name", kind.name), face.w, face.h, face.thick, min(recipe.get("corner", 0.5), 5.0)
         w, h = self.w, self.h
@@ -73,6 +73,10 @@ class _Board:
         for (x, y), (ox, oy) in self.ports:
             (self.after if below else self.before).append(((x - 7, x + 7, max(0, y - 6), min(h, y + 8)) if oy else (max(0, x - 8), min(w, x + 8), y - 7, y + 7), 3.0))
         self.port_z = -1.35 if below else self.thick + 1.35
+        # The way for a plug: as wide and thick as it is with a millimeter round it, and as long as it is with the bend of its cable.
+        plug = next((pin["end"] for pin in kind.record["pins"].values() if pin.get("end") in PLUGS), "usb-micro")
+        wide, thick, *stiff = PLUGS[plug]
+        self.plug, self.plug_long = (wide + 2, thick + 2), sum(stiff) + BEND + THICK[plug] + 2
         self.holes = [(it["across"], x, y) for it in recipe["pieces"] if it["piece"] == "hole" for x, y in it["at"] if it["across"] >= 2.0]
 
     def spot(self, x, y, z=0.0):
@@ -160,7 +164,7 @@ def snap_frame(kind, cable=True):
     pocket -= ledges
     way = Part()
     for port in b.ports if cable else ():
-        way += _way_out(b, port, PLUG_LONG, -DEEP, under)
+        way += _way_out(b, port, b.plug_long, -DEEP, under)
     for box, high in b.before:
         if high > LOOSE:
             deep = min(b.thick + high + 0.4, under + PLATE - 0.8)
@@ -183,7 +187,7 @@ def _way_out(b, port, long, low, high):
     from build123d import Box
 
     (x, y), (ox, oy) = port
-    size = (PLUG[0], long + 6, high - low) if oy else (long + 6, PLUG[0], high - low)
+    size = (b.plug[0], long + 6, high - low) if oy else (long + 6, b.plug[0], high - low)
     return b.spot(x + ox * (long - 6) / 2, y + oy * (long - 6) / 2, (low + high) / 2) * Box(*size)
 
 
@@ -257,7 +261,7 @@ def slide_in(kind, way="down", length=20.0, through=12.0):
     for port in b.ports:
         (_, _), (ox, oy) = port
         if (ox, oy) == {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}[way]:
-            ways_out += _way_out(b, port, length + 10, b.port_z - PLUG[1] / 2, b.port_z + PLUG[1] / 2)
+            ways_out += _way_out(b, port, length + 10, b.port_z - b.plug[1] / 2, b.port_z + b.plug[1] / 2)
     stopper = (out * (stopper - lift)) - ways_out
     return out * slot + windows + ways_out, stopper.solids().sort_by(lambda one: one.volume)[-1]
 
@@ -327,7 +331,7 @@ def hold_board(body, kind, at, wall="behind", closes=False, through=12.0):
     if front:
         cuts += b.windows(b.thick, b.thick + through)
     for port in b.ports:
-        cuts += _way_out(b, port, through, b.port_z - PLUG[1] / 2, b.port_z + PLUG[1] / 2)
+        cuts += _way_out(b, port, through, b.port_z - b.plug[1] / 2, b.port_z + b.plug[1] / 2)
     out = at * (out - cuts)
     return _screws(out, at, b.holes, b.spot, b.thick, front) if screwed else out
 
