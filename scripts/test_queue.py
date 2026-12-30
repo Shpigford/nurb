@@ -16,7 +16,7 @@ class QueueTests(unittest.TestCase):
     def test_without_a_queue_the_command_just_runs(self):
         for limit in ([], ["-m", "40"], ["-m", "40", "--sim", "nurb x"]):
             ran = self.run_it("build", *limit, "sh", "-c", 'echo "$1 $NURB_QUEUED"; exit 3', "sh", "two words")
-            self.assertEqual((ran.stdout, ran.returncode), ("two words 1\n", 3))
+            self.assertEqual((ran.stdout, ran.returncode), ("two words none\n", 3))
 
     def test_a_queue_gets_the_kind_the_limit_and_the_command(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -25,6 +25,8 @@ class QueueTests(unittest.TestCase):
             queue.chmod(0o755)
             ran = self.run_it("test", "-m", "40", "make", "two words", queue=str(queue))
             self.assertEqual((ran.stdout, ran.returncode), ("6 --kind test -m 40 make two words\n", 75))
+            self.assertEqual(self.run_it("build", "make", queue=str(queue)).stdout, "5 --kind build -m 10 make\n")
+            self.assertEqual(self.run_it("release", "make", queue=str(queue)).stdout, "3 --kind release make\n")
             self.assertEqual(self.run_it("sim", "nurb x", queue=str(queue)).stdout, "2 sim nurb x\n")
-            again = subprocess.run([sys.executable, "-c", "import queued; queued.again(5); print('went on')", "two words"], cwd=HERE, env={"PATH": os.environ["PATH"], "NURB_QUEUE": str(queue)}, capture_output=True, text=True)
-            self.assertRegex(again.stdout, r"^8 --kind test -m 5 \S+ -c import queued.* two words\n$")
+            again = subprocess.run([sys.executable, "-c", "import queued; queued.again(); print('went on')", "two words"], cwd=HERE, env={"PATH": os.environ["PATH"], "NURB_QUEUE": str(queue)}, capture_output=True, text=True)
+            self.assertRegex(again.stdout, r"^8 --kind test -m 10 \S+ -c import queued.* two words\n$")

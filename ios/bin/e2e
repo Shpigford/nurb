@@ -2,13 +2,14 @@
 # The whole chain on this Mac: a local relay, a debug build of the desktop app with a
 # scratch library, and the iOS app in a simulator. Pairs them, then checks from both sides.
 #
-#   (cd desktop && ../scripts/queue.sh build -m 40 npm run tauri -- build --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}')
+#   (cd desktop && ../scripts/queue.sh build npm run tauri -- build --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}')
 #   ios/bin/e2e                 run the checks and stop everything
 #   ios/bin/e2e --keep          leave it all running, and say how to use it
 #   ios/bin/e2e --pair          pair them and leave it running, before any of the other checks
 #   ios/bin/e2e --things        only pairing, and then something that sends messages to the phone
 #   NURB_E2E_HOME="$HOME" ios/bin/e2e --pair   the same with your own agents, which use your own plans, and your own slicer
 #   NURB_E2E_SIM="nurb x" ios/bin/e2e   use the simulator with that name, or make it
+#   NURB_QUEUE_MINUTES=40 ios/bin/e2e   where a queue ends jobs after 10 minutes: all the checks, right before a release
 #   NURB_E2E_EXPIRY=1 ios/bin/e2e   also wait out a code, which takes five minutes
 #
 # Never touches the real library: the desktop app gets its own NURB_DESKTOP_DATA. It gets
@@ -44,7 +45,7 @@ if [ -z "${NURB_E2E_ON:-}" ]; then
   [ -n "$sim" ] || sim=$(xcrun simctl create "$sim_name" "$sim_type" 2>/dev/null)
   # The empty $() keeps xcconfig from reading // as a comment.
   echo "NURB_RELAY_URL = ws:/\$()/127.0.0.1:$tap_port" >"$root/ios/Configs/Relay.local.xcconfig"
-  "$root/scripts/queue.sh" build -m 40 bash -c 'log=$1; shift; exec "$@" >"$log" 2>&1' build "$out/xcodebuild.log" \
+  "$root/scripts/queue.sh" build bash -c 'log=$1; shift; exec "$@" >"$log" 2>&1' build "$out/xcodebuild.log" \
     xcodebuild build -quiet -project "$root/ios/nurb.xcodeproj" -scheme nurb -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$root/ios/build" $([ "${1:-}" != "--things" ] || echo NURB_THINGS=THINGS) \
     || { code=$?; case $code in 75 | 124) ;; *) echo "FAIL: the app did not build; see $out/xcodebuild.log" >&2 ;; esac; exit "$code"; }
   export NURB_E2E_ON="$sim"
@@ -53,9 +54,9 @@ if [ -z "${NURB_E2E_ON:-}" ]; then
       # It stays on for whoever tries things by hand, unless the checks fail.
       xcrun simctl list devices booted | grep -F "$sim" >/dev/null || trap 'xcrun simctl shutdown "$sim" 2>/dev/null || true' EXIT
       "$root/scripts/queue.sh" sim "$sim"
-      "$root/scripts/queue.sh" test -m 40 "$root/ios/bin/e2e" "$@"
+      "$root/scripts/queue.sh" test "$root/ios/bin/e2e" "$@"
       trap - EXIT ;;
-    *) "$root/scripts/queue.sh" test -m 40 --sim "$sim" "$root/ios/bin/e2e" "$@" ;;
+    *) "$root/scripts/queue.sh" test --sim "$sim" "$root/ios/bin/e2e" "$@" ;;
   esac
   exit 0
 fi
