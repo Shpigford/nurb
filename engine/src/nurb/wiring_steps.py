@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import board_bench, board_finding, circuit, cords, first_steps, message_offer, solder_picture, step_tools, wiring_case, wiring_words
+from . import batteries, board_bench, board_finding, circuit, cords, first_steps, message_offer, solder_picture, step_tools, wiring_case, wiring_words
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
@@ -141,6 +141,7 @@ class Table:
         self.pours = {}
         self.power = None  # how the power gets into the closed box, from the same place
         self.lies, self.faces = [], {}  # the wires in the box, each a `Lies`, and the painted faces, once the case is worked out
+        self.lid = None  # what closes the box the wires are in, by its name
         self.cable = []  # what `power_cable` drew, which goes in with the last plug
         self.nowhere = []  # what sticks to something, and the design doesn't show to what
         self.rim = 0.0  # how high the glass is that the pump lies in
@@ -280,7 +281,11 @@ class Table:
             self.know, power = None, True
         if power:
             out.append(self._unplug(last, None))
-        return self._leds(out)
+        # Only now, so nothing has power while somebody's hands are on the wires, or from two sides at once.
+        return self._leds(out + batteries.fill(self.record, self._said_of))
+
+    def _said_of(self, called):
+        return f"the {wiring_words.spoken(self.map, called)}" if "holder" in wiring_words.spoken(self.map, called) else "their holder"
 
     def _feels(self):
         """The step that finds out what dry is for this sensor in this soil, as [it] or []: the board is on the computer and
@@ -542,6 +547,10 @@ class Table:
         if first_steps.drives(self.record):  # its code comes after its stand, and its own words after neither
             return out + plugs + first_steps.words(self.record)
         tried = wiring_words.tried(self.record)
+        if packs := batteries.holders(self.record):
+            boxed = any(set(packs) & set(it.ends) and not it.leaves for it in self.lies)
+            plugs += [{**tried, "more": " ".join(filter(None, ["Switch the batteries on first.", tried.get("more")])), "pictures": None}] if tried else []
+            return out + plugs + batteries.change(self.record, self._said_of, self.lid if boxed else None)
         return out + plugs + ([{**tried, "pictures": None}] if tried and not any("watch" in step for step in out) else [])
 
     def _watch(self):

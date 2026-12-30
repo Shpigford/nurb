@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import circuit, color, going_online, making, moving, own_board as boards_own, own_words, part_face, quotes
+from . import batteries, circuit, color, going_online, making, moving, own_board as boards_own, own_words, part_face, quotes
 from .assembly import _recorder, obstacle
 from .scenery import glass_of_water, potted_plant
 
@@ -138,7 +138,7 @@ class Component:
     record: dict
 
 
-def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs_like=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), feels=None, pumps=None, face=None, comes_with=()):
+def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs_like=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), feels=None, pumps=None, face=None, comes_with=(), cells=None):
     """What one thing to buy is: its pins, their limits, and who says so.
 
     name: what to ask for in the shop.
@@ -162,6 +162,7 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs
     pumps: ml of water a pump gives in a second, for the same.
     face: what it looks like: read_guide(topic="part-faces"). Without it, a plain board with its names.
     comes_with: what else its package has for this, like [("screw", 5)].
+    cells: for a battery holder, what goes in, how many and how it opens: ("AA battery", 3, "Slide its lid off.").
     """
     if not isinstance(name, str) or not name.strip():
         raise ValueError("component() needs the name to ask for in the shop")
@@ -219,6 +220,10 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, runs
             record["face"] = part_face.clean(face)
         except ValueError as exc:
             raise ValueError(f"{name}: {exc}") from None
+    if cells is not None:
+        if not (isinstance(cells, (tuple, list)) and len(cells) == 3 and all(isinstance(one, str) and one.strip() for one in (cells[0], cells[2])) and type(cells[1]) is int and 0 < cells[1] <= 16):
+            raise ValueError(f'{name}: cells is what goes in, how many and how it opens, like ("AA battery", 3, "Slide its lid off.")')
+        record["cells"] = list(cells)
     if same:
         record["same"] = groups(same, "same")
     if one_of:
@@ -434,7 +439,7 @@ def power_cable(power, board, pin="USB", *, via=(), floor=0.0, away=None, kind=N
     points = cords.sampled(pieces)
     low = np.flatnonzero(points[:, 2] < floor + r + 0.1)
     row = {
-        "from": ends[1], "pin": pin, "power": ends[0], "kind": kind, "r": r, "bend": cords.BEND, "stiff": stiff, "floor": float(floor),
+        "from": ends[1], "pin": pin, "power": ends[0], "kind": kind, "r": r, "bend": cords.BEND, "weight": cords.WEIGHT[kind], "stiff": stiff, "floor": float(floor),
         "long": round(float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum()), 1), "points": [[round(float(v), 3) for v in one] for one in points],
         "held": [[float(v) for v in one] for one in via], "lies": int(low[0]) if len(low) else None,
     }
@@ -851,6 +856,8 @@ def settled(rec, returned, at):
                 raise ValueError(f"{getattr(on, 'label', '') or 'the piece'!r} in servo_arm() is not one of the pieces returned. Call it last, with the piece exactly as you return it")
             record = {**record, "arm": {**arm, "piece": str(at[id(on)])}}
         add(called, record)
+    if any(solid is not None and (made := making.of(solid)) and re.search(r"\bAAA?\b.*\bbatter(y|ies)\b", made.name) and not re.search(r"holder|box|case", made.name, re.I) for solid in returned):
+        devices = {called: {k: v for k, v in record.items() if k != "cells"} for called, record in devices.items()}  # it draws them itself
     for join, pairs, through in said.joins:
         for (nest, _), _ in [end for pair in pairs for end in pair]:
             if nest is not None and nest not in prefix:
@@ -885,7 +892,9 @@ def looks(scene):
     """What a person sees round the electronics: the names of what is only shown, and whether every printed piece still has nurb's own color."""
     printed = [solid for solid in (*scene.statics, *(hinge.solid for hinge in scene.hinges)) if getattr(solid, "_nurb_instances", ())]
     colored = any(one for solid in printed for one, *_ in color.placed_bodies(solid) or ())
-    return {"shown": [str(solid.label)[:60] for solid in scene.obstacles][:20], "plain": bool(printed) and not colored}
+    fed = {row["power"] for row in scene.circuit.get("cords", ())}
+    cable = next((label for solid in (*scene.obstacles, *scene.statics) if not fed and not hasattr(solid, "_nurb_called") and batteries.CABLE.search(label := str(solid.label)[:60])), None)
+    return {"shown": [str(solid.label)[:60] for solid in scene.obstacles][:20], "plain": bool(printed) and not colored, **({"cable": cable} if cable else {})}
 
 
 def unseen(shape, hardware=()):

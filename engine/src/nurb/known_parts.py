@@ -293,7 +293,10 @@ def _batteries():
         sources=[("What three batteries give", link, "the output will range from 4.5V with new batteries to 3.3V at the end of life")],
         unsure=["How much red may give. Three good AA batteries give 1000 mA, and nurb plans with that"],
         face={"name": "Batteries", "size": [48.3, 77.6], "color": "black", "corner": 3, "thick": 18, "pieces": [
-            {"piece": "lead", "names": ["red", "black"], "at": [30, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [24, 42], "says": "3 AA", "high": 6}]},
+            {"piece": "lead", "names": ["red", "black"], "at": [41, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [24, 52], "says": "3 AA", "high": 6},
+            # Its switch is in the narrow side, and only the words for it are on this one. The lid under the line slides off.
+            {"piece": "word", "at": [6, 4.4], "says": "ON", "high": 2.4}, {"piece": "word", "at": [21, 4.4], "says": "OFF", "high": 2.4}, {"piece": "line", "from": [0, 20.5], "to": [48.3, 20.5]}, {"piece": "word", "at": [24, 27], "says": "OPEN", "high": 3}]},
+        cells=("AA battery", 3, "Slide the holder's lid off, the way its arrow points."),
     )
 
 
@@ -305,7 +308,9 @@ def _batteries_with_wires():
         sources=[("What three batteries give", link, "Use with any alkaline or rechargeable batteries for about 4.5V output")],
         unsure=["How much red may give. Three good AA batteries give 1000 mA, and nurb plans with that"],
         face={"name": "Batteries", "size": [63, 77], "color": "black", "corner": 4, "thick": 20, "pieces": [
-            {"piece": "lead", "names": ["red", "black"], "at": [44, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [31, 42], "says": "3 AA", "high": 6}]},
+            {"piece": "lead", "names": ["red", "black"], "at": [44, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [31, 42], "says": "3 AA", "high": 6},
+            {"piece": "round", "at": [17, 6], "across": 5, "kind": "plain", "color": "gray"}, {"piece": "word", "at": [17, 13], "says": "ON OFF", "high": 2}]},
+        cells=("AA battery", 3, "Open the holder's four small screws."),
     )
 
 
@@ -780,7 +785,9 @@ def _batteries_4():
                  ("Even thinner leads, of 26 gauge, carry 4.1 A on a holder, says Takachi, who makes such holders too", "https://www.takachi-el.co.jp/assets/attachments/images/aa_battey_holder_2022-2024.pdf", "26AWGは4.1A、24AWGは")],
         unsure=["How much its contacts and its switch carry. Its maker doesn't say it. Another one, Keystone, names 1 A for the contacts of its AA holders, and nurb found no lower number, so it plans with 1000 mA, a quarter of what the cells and the wires do"],
         face={"name": "Batteries", "size": [65, 71], "color": "black", "corner": 3, "thick": 20, "pieces": [
-            {"piece": "lead", "names": ["red", "black"], "at": [50, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [32, 38], "says": "4 AA", "high": 6}], "guessed": ["where its wires come out"]},
+            {"piece": "lead", "names": ["red", "black"], "at": [8, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [32, 38], "says": "4 AA", "high": 6},
+            {"piece": "box", "at": [47.5, 2.2], "size": [7, 3.6], "color": "gray", "high": 0.4}, {"piece": "word", "at": [51, 9.4], "says": "OFF ON", "high": 2.2}]},
+        cells=("Rechargeable AA battery (NiMH)", 4, "Slide the holder's lid off."),
     )
 
 
@@ -1050,7 +1057,7 @@ def _pins(piece):
 
 # How far each kind of piece stands out of its board, in mm, and what a part has that differs.
 TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, "usb": 2.7, "shield": 3.3}
-OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Gear motor": {"round": 10.0}, "Wheel": {"round": 0}, "Robot board": {"pins": 8.5, "usb": 3.3}, "Lights": {"box": 1.6}, "Uno": {"usb": 10.9}}
+OTHER = {"Batteries": {"round": 0}, "Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Gear motor": {"round": 10.0}, "Wheel": {"round": 0}, "Robot board": {"pins": 8.5, "usb": 3.3}, "Lights": {"box": 1.6}, "Uno": {"usb": 10.9}}
 
 
 # What a body seen from the front has only at its back: the rest of that spot is free, from this height over its back on.

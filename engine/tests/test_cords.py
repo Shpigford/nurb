@@ -13,10 +13,12 @@ from nurb.electronics import device, known, plug, power_cable, true_shape
 CLUE, CHARGER, PICO = known("clue"), known("charger"), known("pico", soldered=True)
 
 
-def built(kind=CLUE, at=Pos(0, 0, 40) * Rot(90, 0, 0), front="-Y", keep=True, joins={"USB": "USB", "GND": "USB GND"}, **how):
+def built(board=CLUE, at=Pos(0, 0, 40) * Rot(90, 0, 0), front="-Y", keep=True, joins={"USB": "USB", "GND": "USB GND"}, **how):
+    what = board
+
     @assembly
     def thing():
-        board, charger = device(kind, at * true_shape(kind), called="board", front=front), device(CHARGER, called="charger")
+        board, charger = device(what, at * true_shape(what), called="board", front=front), device(CHARGER, called="charger")
         plug(charger, board, joins)
         cable = [power_cable(charger, board, **how)] if keep else []
         return [Pos(0, 30, 5) * Box(20, 20, 10), board, *cable]
@@ -38,7 +40,7 @@ def radius(points):
     return min(out)
 
 
-@pytest.mark.parametrize("how", [{}, {"via": [(0, 40, 90), (0, 60, 30)]}, {"away": "+X"}, {"floor": -20.0}])
+@pytest.mark.parametrize("how", [{}, {"via": [(0, 50, 100), (0, 60, 40)]}, {"away": "+X"}, {"floor": -20.0}])
 def test_it_leaves_the_port_bends_no_tighter_than_a_cable_does_and_comes_down_to_the_table(how):
     one = row(built(**how))
     points = np.array(one["points"])
@@ -96,3 +98,16 @@ def test_a_cable_through_a_wall_is_a_finding_and_one_through_its_opening_is_none
     (one,) = said(wall)
     assert one["rule"] == "cable_blocked" and one["where"][1] == pytest.approx(60, abs=2)
     assert said(wall - Box(12, 10, 24)) == []
+
+
+def test_a_place_too_close_to_the_plug_says_how_far_it_has_to_be():
+    with pytest.raises(ValueError, match="at least that far from the plug"):
+        built(via=[(0, 20, 60)])
+
+
+@pytest.mark.parametrize("kind", list(cords.PLUGS))
+def test_every_plug_is_one_solid_with_its_metal_in_the_port(kind):
+    shape = built(kind=kind, board=CLUE)
+    (cable,) = shape._nurb_scene.obstacles
+    assert len(cable.solids()) == 1 and row(shape)["weight"] == cords.WEIGHT[kind]
+    assert cable.bounding_box().min.Y < 1.3 < cable.bounding_box().max.Y
