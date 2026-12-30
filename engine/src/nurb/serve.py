@@ -3763,7 +3763,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         url, names = f"/api/parts/{request.path_params['part_id']}/steps/{run_id}", places.ids(steps)
         place, unit = await query(lambda conn: (places.carried(conn, request.path_params["part_id"], steps), units.project(conn, _part_row(conn, request.path_params["part_id"])["project_id"])))
         steps = inches.told(steps, unit, titles=True)
-        return JSONResponse({"title": title, "place": place, "needs": steps[0]["needs"], "moves": f"{url}/moves", "shapes": f"{url}/shapes", **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
+        return JSONResponse({"title": title, "place": place, "needs": steps[0]["needs"], "moves": f"{url}/moves", "shapes": f"{url}/shapes", "moving": hashlib.sha256(step_moving[run_id]["key"].encode()).hexdigest()[:16], **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
             {
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),

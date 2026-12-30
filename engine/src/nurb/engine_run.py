@@ -2722,6 +2722,7 @@ def rebuild_still(conn):
 # The assembly somebody has open, to have its parts at hand before the first change, and what was warmed last.
 _open_part = None
 _warmed = None
+_missed = None  # the last one that came to nothing: (part, the key of its build, why)
 _opened = threading.Event()
 
 
@@ -2763,8 +2764,11 @@ def warm_open(conn):
     computer and steps aside for whatever somebody asks. True when there may be more to do.
 
     What it comes to is also what this nurb says of the design. An older one may have known less, so when the two differ
-    the new answer takes the place of the old one: see `_say_again`."""
-    global _open_part, _warmed
+    the new answer takes the place of the old one: see `_say_again`.
+
+    A build that comes to nothing is tried once more. The design did build before, so the reason can be a passing one,
+    and otherwise the older nurb's answer would stay on the page until something changes."""
+    global _open_part, _warmed, _missed
     part_id, _open_part = _open_part, None
     row = part_id and conn.execute(
         "SELECT p.*, r.source FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ? AND p.archived = 0", (part_id,)).fetchone()
@@ -2788,9 +2792,15 @@ def warm_open(conn):
             _open_part = _open_part or part_id
         return False
     with own_work():
-        result, _ = _build_as_now(conn, row, run, overrides, key, quiet=True)
+        result, stands = _build_as_now(conn, row, run, overrides, key, quiet=True)
     if result.get("unwanted"):
         _open_part = _open_part or part_id  # again, once nobody waits
+        return True
+    if stands is None and not _imports_cad(conn, row["project_id"]) and (_missed or ())[:2] != (part_id, key):
+        why = (result["error"] or "").strip().splitlines()[-1:] or [f["message"] for f in result["findings"] if f["rule"] == "check"]
+        _missed = part_id, key, why[0] if why else "it read a file outside the project" if result.get("outside") else "the design changed meanwhile"
+        print(f"  the open part came to nothing ahead of time, so once more: {_missed[2]}", file=sys.stderr, flush=True)
+        _open_part = _open_part or part_id
         return True
     _warmed = there()
     return True
