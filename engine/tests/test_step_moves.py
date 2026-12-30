@@ -12,7 +12,7 @@ import once
 import pytest
 import trimesh
 
-from nurb import builder, circuit, instructions, places, ropes, raster, step_moves, way_in, wiring_steps
+from nurb import builder, circuit, instructions, places, raster, ropes, step_moves, way_in, wiring_steps
 
 ENGINE = pathlib.Path(__file__).parents[1]
 MOST = 0.16  # mm: what `way_in` allows where something slides or springs, and the rounding of what is sent
