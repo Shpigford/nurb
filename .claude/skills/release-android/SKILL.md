@@ -46,8 +46,8 @@ Set `ANDROID_SERIAL` to the emulator first, for every command here. Without it G
 
 ```bash
 cd android
-./gradlew testDebugUnitTest lintDebug
-./gradlew connectedDebugAndroidTest -Pfresh
+../scripts/queue.sh build ./gradlew testDebugUnitTest lintDebug
+../scripts/queue.sh test ./gradlew connectedDebugAndroidTest -Pfresh
 bin/release                                    # needs the upload key and its Keychain password
 adb install app/build/outputs/apk/release/app-release.apk
 ```
