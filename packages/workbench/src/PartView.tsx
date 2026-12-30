@@ -619,6 +619,8 @@ export default function PartView({
   const openPrint = (fill?: string) => {
     stopShowing.current()
     setFillFor(fill ?? null)
+    // Whoever is getting this part printed stays with it.
+    if (part) onSelectPart?.(part.name)
     setOpen("print")
   }
   const openAssemble = () => {
