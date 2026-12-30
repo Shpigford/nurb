@@ -3667,12 +3667,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
         its, steps = await steps_of(request)
         return its.run_id, its.title, steps
 
-    async def steps_of(request):
+    async def steps_of(request, *, on_a_phone=False):
+        """A phone gets the steps of the shape it shows, also when the source has moved on since or doesn't build now."""
         sent = await body_of(request)
 
         def prepare(conn):
             part = _part_row(conn, request.path_params["part_id"])
-            run = _run_for(conn, part, _values(conn, part, sent.get("values")))
+            run = _shown(conn, part, db.latest_run(conn, part["id"])) if on_a_phone else None
+            run = run or _run_for(conn, part, _values(conn, part, sent.get("values")))
             if run["glb"] is None:
                 raise _Refused(409, failures.said(run["error"]))
             try:
@@ -3801,7 +3803,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         from . import phone_steps
 
         try:
-            its, steps = await steps_of(request)
+            its, steps = await steps_of(request, on_a_phone=True)
         except _Miswired as why:
             raise _Refused(409, why.said) from None
 

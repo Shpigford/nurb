@@ -240,6 +240,22 @@ def test_the_steps_on_the_page_are_the_steps_in_the_pdf(conn, client, monkeypatc
     assert client.post(f"/api/parts/{parts['lid']}/steps", json={}).status_code == 409
 
 
+def test_a_phone_keeps_the_steps_of_the_shape_it_shows(conn, client):
+    """A check that fails and a change that doesn't build are no reason to take the steps from somebody at the bench."""
+    parts = make(conn, lid=LID, body=BODY, box=BOX)
+    url = f"/api/parts/{parts['box']}/steps/phone"
+    before = client.post(url, json={"values": {}}).json()
+    assert before["steps"]
+    run = db.latest_run(conn, parts["box"])
+    conn.execute("UPDATE build_runs SET findings = ? WHERE id = ?", (json.dumps([{"rule": "held", "severity": "fail", "message": "The lid could fall off."}]), run["id"]))
+    assert client.post(url, json={"values": {}}).json()["steps"] == before["steps"]
+    db.add_revision(conn, parts["box"], BOX.replace('use("body")', 'use("nothing")'))
+    assert client.post(url, json={"values": {}}).json()["steps"] == before["steps"]  # not built yet
+    engine_run.run_build(conn, parts["box"])
+    assert db.latest_run(conn, parts["box"])["status"] != "ok"
+    assert client.post(url, json={"values": {}}).json()["steps"] == before["steps"]
+
+
 def test_steps_asked_for_many_times_are_worked_out_once(conn, client, monkeypatch):
     """A page asks again on every change it hears of, and what it asked before goes on."""
     import concurrent.futures

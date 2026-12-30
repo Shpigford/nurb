@@ -285,7 +285,7 @@ struct LibraryScreen: View {
                     .foregroundStyle(Theme.onStageMuted)
                     .padding(.top, 8)
             } else {
-                CardGrid(cards: library.cards, asked: asked)
+                CardGrid(cards: library.cards, asked: asked, going: Set(state.bench.jobs.filter { $0.place?.begun == true }.map(\.part)))
             }
         } else if state.reach == .connecting || state.reach == .connected {
             ProgressView("Reading your parts")
@@ -324,6 +324,8 @@ struct ProjectScreen: View {
 struct CardGrid: View {
     let cards: [Library.Card]
     var asked: [Outgoing] = []
+    /// The ones somebody is building, which have a card of their own above.
+    var going: Set<String> = []
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var type
     @State private var fold: Fold?
@@ -357,13 +359,52 @@ struct CardGrid: View {
             ForEach(asked) { message in NavigationLink(value: Place.new(message.chat)) { AskedCard(message: message) } }
             ForEach(cards) { card in
                 switch card {
-                case .part(let part): NavigationLink(value: Place.part(part.id)) { PartCard(part: part) }
+                case .part(let part):
+                    VStack(spacing: 8) {
+                        NavigationLink(value: Place.part(part.id)) { PartCard(part: part) }
+                        if !going.contains(part.id) { CardSteps(part: part) }
+                    }
                 case .project(let project, let parts):
-                    NavigationLink(value: Place.project(project)) { ProjectCard(project: project, parts: parts) }
+                    // Which one it means is clear only when there is one.
+                    let whole = parts.filter { $0.assembles == true }
+                    VStack(spacing: 8) {
+                        NavigationLink(value: Place.project(project)) { ProjectCard(project: project, parts: parts) }
+                        if whole.count == 1, !going.contains(whole[0].id) { CardSteps(part: whole[0]) }
+                    }
                 }
             }
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Straight to the steps from a card. While they can't come it leads to the part, which says why.
+private struct CardSteps: View {
+    let part: Part
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        if let way = state.assembling(part) {
+            Group {
+                if way.look == .off {
+                    NavigationLink(value: Place.part(part.id)) { label }
+                } else {
+                    Button { state.bench.open(part) } label: { label }
+                }
+            }
+            .accessibilityLabel("Assemble \(part.name)")
+            .accessibilityIdentifier("assemble-\(part.slug)")
+        }
+    }
+
+    private var label: some View {
+        Text("Assemble")
+            .font(Theme.text(16, .callout).weight(.semibold))
+            .foregroundStyle(Theme.ink)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Theme.ground, in: .rect(cornerRadius: Theme.radius))
+            .overlay { RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.panelEdge, lineWidth: 1) }
+            .contentShape(.rect)
     }
 }
 

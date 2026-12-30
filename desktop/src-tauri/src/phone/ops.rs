@@ -698,6 +698,9 @@ fn entry(part: &Value) -> Value {
         "mixed": build["stats"]["making"].is_object(),
         // There is something to put together, so there are steps, and where somebody is who is at it.
         "assembles": build["stats"]["assembles"] == true,
+        // `steps.get` answers for the shape on screen, whatever its checks say. False while a size isn't saved, and an
+        // older nurb leaves this out: it may refuse once a change doesn't build.
+        "steps": (build["stats"]["assembles"] == true && run.is_some()).then(|| part["not_saved"].is_null()),
         "place": part["place"],
         "size_mm": build["stats"]["bbox"],
         "built_at": build["finished_at"],
@@ -875,6 +878,19 @@ mod tests {
         let failed = &said["parts"][2];
         assert_eq!((&failed["state"], &failed["verdict"], &failed["glb"]), (&json!("failed"), &json!("fail"), &json!("glb2.b3.lid.r1")));
         assert!(!said.to_string().contains("secret source"));
+    }
+
+    #[test]
+    fn a_phone_hears_whether_the_steps_can_come() {
+        let mut raw = read();
+        for at in [0, 2] {
+            raw["parts"][at]["build"]["stats"]["assembles"] = json!(true);
+        }
+        let said = library(&raw);
+        // The last one didn't build, and the shape before that is still there.
+        assert_eq!((&said["parts"][0]["steps"], &said["parts"][1]["steps"], &said["parts"][2]["steps"]), (&json!(true), &Value::Null, &json!(true)));
+        raw["parts"][0]["not_saved"] = json!(["width"]);
+        assert_eq!(library(&raw)["parts"][0]["steps"], false);
     }
 
     #[test]

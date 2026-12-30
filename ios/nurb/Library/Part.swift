@@ -34,6 +34,8 @@ struct Part: Codable, Identifiable, Hashable, Sendable {
     var mixed: Bool?
     /// It has something to put together, so it has steps. Nil from an older computer.
     var assembles: Bool?
+    /// The computer has its steps for the shape on screen. False while a size isn't saved there, nil from an older computer.
+    var steps: Bool?
     /// Where somebody is who is building it.
     var place: StepPlace?
 
@@ -199,6 +201,11 @@ struct Library: Codable, Equatable, Sendable {
 
     func pieces(of part: Part) -> [Part] {
         sorted(parts.filter { $0.project.id == part.project.id && $0.assembly == part.slug })
+    }
+
+    /// What a piece belongs to.
+    func whole(of part: Part) -> Part? {
+        part.assembly.flatMap { slug in parts.first { $0.project.id == part.project.id && $0.slug == slug } }
     }
 
     func part(_ id: String) -> Part? { parts.first { $0.id == id } }
