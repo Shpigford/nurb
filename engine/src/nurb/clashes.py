@@ -48,7 +48,7 @@ def _pieces(shape):
     out = []
     for place, _, solid in builder.printed_parts(shape):
         made = making.of(solid)
-        if solid.is_empty or (made is not None and made.how in making.CUT):
+        if solid.is_empty or (made is not None and made.how in making.CUT and made.how != "leather"):
             continue
         out.append(_Piece(place, made.name if made else making._spoken(solid) or "A piece without a name", solid, made))
     # A circuit board that a part was given is drawn with it. The part itself has a check of its own for it.

@@ -175,10 +175,10 @@ def report():
         if summary:
             lines.append(f"    {summary}")
     if claimed:
-        lines += ["", "  And these, each documented in a topic. Read it first:", ""]
+        lines += ["", '  And these, each documented in a topic. Read it first, with read_guide(topic="<name>"):', ""]
         for slug, (functions, _, _) in guide.topics().items():
             if functions:
-                lines.append(f'  read_guide(topic="{slug}"): {", ".join(functions)}')
+                lines.append(f"  {slug}: {', '.join(functions)}")
     if shadowed:
         lines += _section(
             "  And it replaces these build123d names with its own. Read the summary:", shadowed

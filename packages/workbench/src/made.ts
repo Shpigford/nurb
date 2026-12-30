@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react"
-import { fetchCnc, fetchCutter, fetchLaser, fetchOrder, fetchSheets, makingOf, type Part } from "./api"
+import { fetchCnc, fetchCutter, fetchLaser, fetchLeather, fetchOrder, fetchSheets, makingOf, type Part } from "./api"
 import { useLive } from "./live"
 import { verdictOf } from "./verdict"
 
 /** How pieces are made that aren't printed or bought, in the order somebody does them. */
-export type Way = "sheet" | "cnc" | "laser" | "cutter" | "ordered"
-export const WAYS: Way[] = ["sheet", "cnc", "laser", "cutter", "ordered"]
+export type Way = "sheet" | "cnc" | "laser" | "cutter" | "leather" | "ordered"
+export const WAYS: Way[] = ["sheet", "cnc", "laser", "cutter", "leather", "ordered"]
 
 /** One file that Make saves for a design: a sheet by its number, or an ordered piece by its name. */
 export type MadeFile = { sheet: number } | { name: string }
@@ -57,6 +57,12 @@ async function ask(part: Part, way: Way, signal: AbortSignal): Promise<Known> {
       state: good.length ? "ready" : "refused", unit, /* The build says them with their thickness. */ materials: [],
       files: good.map(({ name }) => ({ name })), why: pieces.flatMap((piece) => (piece.refused ? [piece.refused] : [])),
     }
+  }
+  if (way === "leather") {
+    const leather = await fetchLeather(part.id, {}, signal)
+    // The pattern is one PDF, whatever it is cut with.
+    return "refused" in leather ? { state: "refused", materials: [], files: [], why: leather.refused }
+      : { state: "ready", unit: leather.plan.unit, materials: once(leather.plan.pieces.map((piece) => piece.material)), files: [{ sheet: 1 }], why: [] }
   }
   const found = await { sheet: fetchSheets, cnc: fetchCnc, laser: fetchLaser, cutter: fetchCutter }[way](part.id, {}, signal)
   const { unit, ...sizes } = "refused" in found ? found : found.plan

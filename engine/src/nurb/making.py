@@ -11,14 +11,15 @@ import copy
 import re
 from dataclasses import dataclass
 
-WAYS = ("sheet", "cnc", "laser", "cutter", "bought", "ordered")
+WAYS = ("sheet", "cnc", "laser", "cutter", "leather", "bought", "ordered")
 # The ones cut flat at home, which share one run of letters.
-CUT = ("sheet", "cnc", "laser", "cutter")
+CUT = ("sheet", "cnc", "laser", "cutter", "leather")
 # What a person does about each, in the order they do it. None is a print.
-ORDER = ("sheet", "cnc", "laser", "cutter", None, "ordered", "bought")
+ORDER = ("sheet", "cnc", "laser", "cutter", "leather", None, "ordered", "bought")
 # The color of a piece nobody gave one, when it is not a print: wood, then metal.
 WOOD = "#dcb582"
 METAL = "#8e9299"
+LEATHER = "#a86f42"
 WOODS = ("ply", "wood", "mdf", "osb", "birch", "oak", "pine", "maple", "walnut", "cedar", "fir", "melamine", "particle")
 
 # The color a material's own name says, the longer names first, for vinyl, card and felt.
@@ -84,7 +85,7 @@ def made(solid, how, name, material=None, grain=None):
 
     how: "sheet" for a flat piece cut from sheet with a saw, like plywood. "cnc" for one cut on
         the person's own CNC router. "laser" for one cut on their own laser. "cutter" for vinyl, iron-on, card, felt and the like, cut on their own
-        cutting machine, such as a Cricut. "bought" for a finished thing from a shop, like a screw or a caster.
+        cutting machine, such as a Cricut. "leather" for a piece from leather() and the calls like it. "bought" for a finished thing from a shop, like a screw or a caster.
         "ordered" for one a cutting service makes.
     name: what the person calls it. For something bought, what to ask for in the shop, like
         "#8 × 2 in wood screw". What is in the package of another thing says so, like "Tube, comes with
@@ -100,18 +101,20 @@ def made(solid, how, name, material=None, grain=None):
     if how not in WAYS:
         if how == "printed":
             raise ValueError("leave out made() for a printed piece: a piece is printed unless made() says otherwise")
-        raise ValueError(f'made() needs how="sheet", "cnc", "laser", "cutter", "bought" or "ordered", not {how!r}')
+        raise ValueError(f'made() needs how="sheet", "cnc", "laser", "cutter", "leather", "bought" or "ordered", not {how!r}')
     if not isinstance(name, str) or not name.strip():
         raise ValueError('made() needs the name the person will read, like made(panel, "sheet", "Left end", material="3/4 in plywood")')
     if how == "bought" and material is not None:
         raise ValueError("a bought piece has no material: put what to ask for in its name")
     if how != "bought" and (not isinstance(material, str) or not material.strip()):
-        like = {"sheet": "3/4 in plywood", "cnc": "3/4 in plywood", "laser": "1/8 in birch plywood", "cutter": "red iron-on vinyl"}.get(how, "3 mm mild steel")
+        like = {"sheet": "3/4 in plywood", "cnc": "3/4 in plywood", "laser": "1/8 in birch plywood", "cutter": "red iron-on vinyl", "leather": "vegetable-tanned leather"}.get(how, "3 mm mild steel")
         raise ValueError(f'made({name!r}) needs its material, like material="{like}"')
     if grain is not None and (how != "sheet" or grain not in GRAINS):
         raise ValueError(f'made({name!r}): grain is "long", "short" or "any", and only for a piece cut from sheet')
     if getattr(solid, "volume", 0) <= 0:
         raise ValueError(f"made({name!r}) needs a solid")
+    if (how == "leather") != hasattr(solid, "hide"):
+        raise ValueError(f'made({name!r}): "leather" is for the pieces that leather(), leather_fold(), leather_mold() and leather_gusset() make, and those are always "leather", however they are cut')
     if getattr(solid, "_nurb_scene", None) is not None:
         raise ValueError("made() is for one piece, not an assembly: mark each piece it returns")
     if hasattr(solid, "_nurb_instances"):
@@ -368,6 +371,7 @@ def _sheet_rows(found, cut):
     """{piece: letter and size} for what is cut from sheet: one letter for every panel that is
     the same, the longest first, as somebody writes it on the wood and finds it in the steps."""
     from . import cutter_read, panels
+    from .leather_known import alike as same_leather
 
     kinds = []
     for one in found:
@@ -375,7 +379,7 @@ def _sheet_rows(found, cut):
             continue
         mark = one["made"]
         key = mark.name, mark.material, grain(mark), mark.how
-        same = next((kind for kind in kinds if kind["key"] == key and (cutter_read.alike(kind["read"], read) if mark.how == "cutter" else panels.alike(kind["read"], read) and _marked(kind["read"], read) if "at" in read else kind["read"].get("problem") == read["problem"] and size(kind["solid"]) == size(one["solid"]))), None)
+        same = next((kind for kind in kinds if kind["key"] == key and (cutter_read.alike(kind["read"], read) if mark.how == "cutter" else same_leather(kind["read"], read) if mark.how == "leather" else panels.alike(kind["read"], read) and _marked(kind["read"], read) if "at" in read else kind["read"].get("problem") == read["problem"] and size(kind["solid"]) == size(one["solid"]))), None)
         if same:
             same["pieces"].append(one["piece"])
         else:
@@ -481,13 +485,17 @@ def to_cut(found, cut, rows, how="sheet"):
     return [out[key] for key in sorted(out, key=lambda k: (len(k), k))]
 
 
-def summary(found, rows, glues=()):
+def summary(found, rows, glues=(), more=()):
     """What the page needs before anything is laid out: how many prints there are, and a row
     for everything else, the same ones in the same order as the steps list them. `glues` is `glue` of
     the same build, a row to buy for each kind, with a count of 0, which is "some". A panel comes
-    without its size: that is a number somebody cuts to, and only the checked plan gives those."""
+    without its size: that is a number somebody cuts to, and only the checked plan gives those. `more` are rows to buy
+    that no piece stands for, like the hide leather is cut from."""
     listed, along = {}, []
-    for row in rows.values():
+    seams = {one["piece"] for one in found if hasattr(one["solid"], "_nurb_seam")} if more else ()
+    for piece, row in rows.items():
+        if piece in seams:
+            continue  # thread is bought by its length
         if row["how"] == "bought" and ALONG.search(row["called"]):
             along.append(row["called"])
             continue
@@ -496,6 +504,8 @@ def summary(found, rows, glues=()):
         listed.setdefault((row["how"], row["called"]), {**row, "name": row["called"], "count": 0})["count"] += 1
     for group in glues:
         listed.setdefault(("bought", group["glue"].lower()), {"how": "bought", "name": group["glue"], "count": 0})
+    for name in more:
+        listed.setdefault(("bought", name.lower()), {"how": "bought", "name": name, "count": 0})
     way = {how: n for n, how in enumerate(ORDER)}
     return {
         "printed": sum(one["made"] is None and not loose(one) for one in found),
@@ -514,6 +524,10 @@ def color(mark):
     """What a piece that is not printed is drawn in when nobody chose."""
     if mark.how == "cutter" and (said := named_color(mark.material)):
         return said
+    if mark.name.startswith("Waxed thread"):
+        return "#ead9b8"
+    if mark.how == "leather":
+        return named_color(mark.material) or LEATHER
     return WOOD if mark.how in CUT and any(wood in mark.material.lower() for wood in WOODS) else METAL
 
 
@@ -623,7 +637,7 @@ def nothing_printed(stats):
 def no_file(name, shape):
     """Why there is no print file: none of it is printed."""
     mark = of(shape)
-    ways = {"sheet": "cut from sheet", "cnc": "cut on a CNC router", "laser": "cut on a laser", "cutter": "cut on a cutting machine", "bought": "bought", "ordered": "ordered"}
+    ways = {"sheet": "cut from sheet", "cnc": "cut on a CNC router", "laser": "cut on a laser", "cutter": "cut on a cutting machine", "leather": "cut from leather", "bought": "bought", "ordered": "ordered"}
     if mark is not None:
         return f"{mark.name} is {ways[mark.how]}, not printed, so it has no print file."
     return f"Nothing in {name.replace('_', ' ')} is printed, so it has no print file."
