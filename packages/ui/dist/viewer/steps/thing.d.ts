@@ -1,4 +1,5 @@
 import { Box3, Group, Vector3 } from 'three';
+import { Grade } from './grade';
 import { Way, Look, Part, Phase, Timeline, Laid, Told } from './way';
 /** One step of the thing: what stands there, what comes, and when. */
 export interface Step {
@@ -46,6 +47,7 @@ export declare class Thing {
     private gone;
     /** Every piece wears its own color all the time, see `wearOwn`. */
     private real;
+    private grade;
     /** Its film would be too fast to follow with a visit to every screw. */
     short: boolean;
     constructor(told: Told, numbers: ArrayBuffer, order: string[]);
@@ -73,6 +75,10 @@ export declare class Thing {
     /** Makes what these need, a little at a time so that the page stays usable. `false` when it was thrown away meanwhile. */
     prepare(objects: number[], still?: () => boolean): Promise<boolean>;
     ready(objects: number[]): boolean;
+    private lit;
+    private edged;
+    /** From now on it is drawn like this, with all that is made already. */
+    draw(grade: Grade): void;
     private make;
     /** Makes a wire, a round line along its points. */
     private lead;

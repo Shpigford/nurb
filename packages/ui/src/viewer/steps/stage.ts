@@ -1,6 +1,7 @@
 import { Box3, BufferGeometry, MathUtils, Mesh, Matrix4, PerspectiveCamera, Quaternion, Scene, Vector3, type WebGLRenderer } from "three"
 import { Studio } from "../light"
 import { leaveRenderer, takeRenderer } from "../renderer"
+import { gradeFor, GRADES, WELL, type Grade } from "./grade"
 import type { Before, Step, Stood, Thing } from "./thing"
 import { inOut, span, vec, type Look, type PictureEye } from "./way"
 
@@ -113,6 +114,25 @@ export function filmOf(thing: Thing) {
 }
 export type Film = ReturnType<typeof filmOf>
 
+/** A stage that this computer keeps up with, or null when it can't, or has no WebGL. All pieces of the thing have to be made. It is decided
+ * once for each design, in well under a second for most, and before anything moves. */
+export async function stageFor(design: string, make: (grade: Grade) => StepStage, still: () => boolean): Promise<StepStage | null> {
+  let stage: StepStage | null = null
+  const on = (grade: Grade) => {
+    if (stage?.grade === grade) return stage
+    stage?.dispose()
+    return (stage = make(grade))
+  }
+  try {
+    const grade = await gradeFor(design, async (grade) => (still() ? on(grade).takes() : null))
+    if (grade && still()) return on(grade)
+  } catch {
+    // no WebGL
+  }
+  ;(stage as StepStage | null)?.dispose()
+  return null
+}
+
 /** Draws a thing being put together, and only while something in it moves. */
 export class StepStage {
   readonly film: Film
@@ -148,10 +168,10 @@ export class StepStage {
   private room: Room | null = null
 
   /** Throws where there is no WebGL. `region` is the room that the words leave. */
-  constructor(private host: HTMLElement, private region: () => HTMLElement | null, private thing: Thing, private heard: { state: (state: StageState) => void; film: (at: number) => void; lost: () => void }, sharp = Math.min(window.devicePixelRatio || 1, 2)) {
+  constructor(private host: HTMLElement, private region: () => HTMLElement | null, private thing: Thing, private heard: { state: (state: StageState) => void; film: (at: number) => void; lost: () => void }, readonly grade: Grade = GRADES[0], private sharp = Math.min(window.devicePixelRatio || 1, 2)) {
     this.film = filmOf(thing)
-    this.renderer = takeRenderer()
-    this.renderer.setPixelRatio(sharp)
+    thing.draw(grade)
+    this.renderer = takeRenderer(grade.smooth)
     this.renderer.setClearColor(0x000000, 0)
     const canvas = this.renderer.domElement
     canvas.className = "block h-full w-full"
@@ -159,7 +179,8 @@ export class StepStage {
     host.appendChild(canvas)
     ;(host as HTMLElement & { __nurbSteps?: StepStage }).__nurbSteps = this
     this.studio = new Studio(this.scene)
-    this.studio.furnish(this.renderer)
+    this.studio.furnish(this.renderer, !grade.plain)
+    this.studio.simple(this.renderer, grade)
     this.lens.up.set(0, 0, 1)
     this.scene.add(thing.root)
     const reach = thing.told.whole
@@ -175,6 +196,30 @@ export class StepStage {
   }
 
   private onLost = () => this.heard.lost()
+
+  /** How many ms one picture of the whole thing takes here until it is really drawn, or null when the page was hidden meanwhile. Nobody sees it. */
+  async takes(): Promise<number | null> {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext
+    let best = Infinity
+    // The first one also gets everything ready, which it does only once.
+    for (let n = 0; n < 4; n++) {
+      if (document.hidden) return null
+      const from = performance.now()
+      this.thing.finish(COLORS)
+      this.renderer.shadowMap.needsUpdate = true
+      this.eye = null
+      this.draw(this.whole())
+      const drawn = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!
+      gl.flush()
+      while (gl.getSyncParameter(drawn, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost()) await new Promise((done) => setTimeout(done, 1))
+      gl.deleteSync(drawn)
+      if (n) best = Math.min(best, performance.now() - from)
+      if (best <= WELL) break
+    }
+    this.posed = false
+    this.eye = null
+    return document.hidden ? null : best
+  }
 
   dispose() {
     cancelAnimationFrame(this.raf)
@@ -510,20 +555,21 @@ export class StepStage {
     return this.from ? between(this.from, this.whole(), inOut(span(this.t, 0, 1.1))) : this.whole()
   }
 
-  draw() {
-    if (this.aim()) this.renderer.render(this.scene, this.lens)
+  draw(from?: Eye) {
+    if (this.aim(from)) this.renderer.render(this.scene, this.lens)
   }
 
   /** Puts everything in its place, the eye too. `false` where the page has no room. */
-  private aim(): boolean {
+  private aim(from?: Eye): boolean {
     const { renderer, lens, hand, host, thing } = this
     const [w, h] = [host.clientWidth, host.clientHeight]
     if (!w || !h) return false
     if (this.size.w !== w || this.size.h !== h) {
       this.size = { w, h }
+      renderer.setPixelRatio(Math.min(this.sharp, Math.sqrt(this.grade.pixels / (w * h))))
       renderer.setSize(w, h, false)
     }
-    const eye = (this.eye = this.set())
+    const eye = (this.eye = from ?? this.set())
     // Turned over in the air, not through the table.
     const lift = Math.sin(eye.over * Math.PI) * thing.told.whole * 0.22
     const { middle } = thing

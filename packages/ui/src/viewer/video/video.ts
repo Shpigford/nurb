@@ -1,3 +1,4 @@
+import { GRADES } from "../steps/grade"
 import lockup from "../../../brand/nurb-lockup.svg?raw"
 import { isDark } from "../../theme"
 import { StepStage, type Room } from "../steps/stage"
@@ -85,7 +86,7 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
     await thing.prepare([...new Set([...thing.needs(), ...thing.film.flatMap((step) => thing.needs(step))])])
     signal?.throwIfAborted()
     document.body.append(host)
-    const it = (stage = new StepStage(host, () => host, thing, { state: () => {}, film: () => {}, lost: () => (lost = true) }, most ? 2 : sharp))
+    const it = (stage = new StepStage(host, () => host, thing, { state: () => {}, film: () => {}, lost: () => (lost = true) }, GRADES[0], most ? 2 : sharp))
     await turn()
     signal?.throwIfAborted()
     const lasts = pace(natural())
