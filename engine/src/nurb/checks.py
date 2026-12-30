@@ -68,6 +68,12 @@ LABELS = {
     "cnc_flat": "no router file",
     "laser_flat": "no laser file",
     "cutter_flat": "no cut file",
+    "leather_edge": "hole near edge",
+    "leather_holes": "stitch holes",
+    "leather_fold": "tight fold",
+    "leather_hardware": "wrong length",
+    "leather_forming": "puckers",
+    "leather_plain": "not leather",
     "panel_overlap": "panels overlap",
     "panels_meet": "panels apart",
     "panel_loose": "nothing holds",
@@ -189,6 +195,7 @@ RULES = {}
 # assembly moves, how a print-in-place set holds apart, what the material makes of a
 # living hinge, the screws and inserts `fasten` placed, metal beside an NFC tag, plastic near a bulb, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, the springs, how pegboard hooks print, bearing pockets, and a vase part's outline. Each still has a label.
 WOOD = ("panel_flat", "cnc_flat", "laser_flat", "cutter_flat", "panel_overlap", "panels_meet", "panel_loose", "screw_hold", "screw_through", "screw_bite", "screw_side", "screw_split", "screw_hidden", "screw_size", "screws_meet", "hole_edge", "tipping")
+LEATHER = ("leather_edge", "leather_holes", "leather_fold", "leather_hardware", "leather_forming", "leather_plain")
 ACROSS = (
     "opening",  # A pocket and the real sizes that pass through it.
     "motion",
@@ -199,6 +206,7 @@ ACROSS = (
     "how_made",  # A piece of a mixed assembly nobody will print, cut or buy.
     "glue",  # A piece somebody is told to glue on that touches nothing it is glued to.
     *WOOD,
+    *LEATHER,
     "in_place",
     "living_hinge",
     "screw_fit",
@@ -281,7 +289,7 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         return inplace.judge(shape, ctx or Context(), only)
     if (rules := beyond_print(shape)) is not None:
         found = [f for name in rules if not only or name in only for f in RULES[name](shape, ctx or Context())]
-        return found + _wood(shape, only)
+        return found + _wood(shape, only) + _leather(shape, only)
     if isinstance(shape, meshpart.Mesh):
         solid = None
         if getattr(shape, "_nurb_hardware", None) is not None:
@@ -327,6 +335,7 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         if not only or {"how_made", "glue"} & set(only):
             found.extend(f for f in making.findings(shape) if not only or f.rule in only)
         found.extend(_wood(shape, only))
+        found.extend(_leather(shape, only))
         # Sorted like every other part's findings: a jam reads before a pass that rubs.
         return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
     ctx = ctx or Context()
@@ -432,6 +441,15 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         placed = placed_hardware(shape)
         found = [f for f in found if f.rule != "bed_bevel" or not at_insert_mouth(f.where, placed)]
     return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
+
+
+def _leather(shape, only):
+    """What goes wrong in leather, in a design that has some."""
+    if only and not set(only) & set(LEATHER):
+        return []
+    from . import hides
+
+    return hides.findings(shape, only)
 
 
 def _wood(shape, only):

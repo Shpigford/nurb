@@ -48,6 +48,10 @@ def survey(found, obstacles=()):
     from . import cutter_read, laser_read
 
     out = cutter_read.survey(found, obstacles)
+    if any(one["made"] is not None and one["made"].how == "leather" for one in found):
+        from . import hides
+
+        out |= {one["piece"]: {**hides.read(one["solid"]), "at": np.eye(4)} for one in found if one["made"] is not None and one["made"].how == "leather"}
     for one in found:
         if one["made"] is not None and one["made"].how in ("laser", "cnc"):
             read = laser_read.read(one["solid"], one["made"].how)
@@ -229,7 +233,7 @@ class Shop:
     def __init__(self, shape, found):
         every, whole = survey(found), found
         # Vinyl on a panel, or card in a box, is not wood that has to meet, hold a screw or stand.
-        rows, found = making.told(found, every), [one for one in found if one["made"] is None or one["made"].how != "cutter"]
+        rows, found = making.told(found, every), [one for one in found if one["made"] is None or one["made"].how not in ("cutter", "leather")]
         self.found = found
         scene = getattr(shape, "_nurb_scene", None)
         # What it is drawn against, like the wall it hangs on.

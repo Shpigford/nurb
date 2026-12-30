@@ -28,6 +28,7 @@ const TOOLS: Record<Way, { picture: string; button: string; many: string; none: 
   cnc: { picture: "cnc-machine", button: "CNC files", many: "CNC files", none: "CNC file", sheet: "sheet", act: (n) => `CNC cut ${n}`, before: "cutting" },
   laser: { picture: "laser-cutter", button: "Laser files", many: "Laser files", none: "laser file", sheet: "sheet", act: (n) => `Laser cut ${n}`, before: "cutting" },
   cutter: { picture: "cricut", button: "Cricut files", many: "Cricut files", none: "cutting file", sheet: "mat", act: (n) => `Cut ${n}`, before: "cutting" },
+  leather: { picture: "other", button: "Leather", many: "Leather", none: "leather pattern", sheet: "pattern", act: (n) => `Cut ${n} of leather`, before: "cutting" },
   ordered: { picture: "cutting-service", button: "Order", many: "Order", none: "file to order it", sheet: "piece", act: (n) => `Order ${n}`, before: "ordering" },
 }
 
@@ -266,7 +267,7 @@ function Buy({ rows, onCopy, onManage }: { rows: ToBuy[]; onCopy?: (text: string
 
 /** What Export saves, in a line. */
 function filesSaid(ways: Way[], several: (way: Way) => boolean, prints: boolean, steps: boolean, board: boolean) {
-  const cut = ways.map((way) => ({ sheet: several(way) ? "cut lists" : "cut list", cnc: "CNC files", laser: "laser files", cutter: "cutting files", ordered: "order files" })[way])
+  const cut = ways.map((way) => ({ sheet: several(way) ? "cut lists" : "cut list", cnc: "CNC files", laser: "laser files", cutter: "cutting files", leather: "leather patterns", ordered: "order files" })[way])
   if (cut.length + Number(prints) > 2) return `Every file above${steps ? ", and steps" : ""}`
   const all = [...(prints ? ["print files"] : []), ...cut, ...(board ? ["board files"] : []), ...(steps && cut.length ? ["steps"] : []), "3D files"].slice(0, 3)
   return (all.length < 3 ? all.join(" and ") : all.join(", ")).replace(/^[a-z](?![A-Z])/, (c) => c.toUpperCase())
@@ -340,7 +341,7 @@ export default function MakeProject({ projectId, parts, plateKey, counts, printe
               </div>
             ) : null}
             <ul>
-              {(["sheet", "cnc", "laser", "cutter"] as const).map(row)}
+              {(["sheet", "cnc", "laser", "cutter", "leather"] as const).map(row)}
               {prints.length ? <PrintRow parts={prints} all={parts} many={many} broken={broken} printer={printer} plates={plates} marked={marked} onMark={onMark} onOpen={onOpen} onPlate={onPlate} onAddPrinter={onAddPrinter} /> : null}
               {row("ordered")}
               {onOrder ? boards.map((part) => <BoardRow key={part.id} part={part} many={many} onOrder={onOrder} />) : null}

@@ -594,8 +594,8 @@ pub fn sized(read: &mut Value, id: &str, laid: &Value) {
 /// One piece that is not printed, as a row of the phone's hardware list, with how to get it as its note.
 fn made_row(row: &Value) -> Option<Value> {
     let how = row["how"].as_str()?;
-    // A phone lists what a router, a laser or a cutting machine cuts with the rest of what is cut, and the note says how.
-    let kind = if matches!(how, "cnc" | "laser" | "cutter") { "sheet" } else { how };
+    // A phone lists what a router, a laser or a cutting machine cuts, and leather, with the rest of what is cut, and the note says how.
+    let kind = if matches!(how, "cnc" | "laser" | "cutter" | "leather") { "sheet" } else { how };
     // Glue has no amount, which is a 0 here, and every phone writes the number down: one bottle.
     let mut said = json!({ "kind": kind, "name": row["name"], "count": row["count"].as_u64().map(|n| n.max(1)) });
     let from = match how {
@@ -609,6 +609,7 @@ fn made_row(row: &Value) -> Option<Value> {
         "cnc" => format!("Cut on your CNC router from {}", row["material"].as_str()?),
         "laser" => format!("Cut on your laser from {}", row["material"].as_str()?),
         "cutter" => format!("Cut on your cutting machine from {}", row["material"].as_str()?),
+        "leather" => format!("Cut from {}", row["material"].as_str()?),
         "ordered" => format!("Order it in {}", row["material"].as_str()?),
         // Their own circuit board is in no shop, and a phone has no steps that lead to it.
         _ => {

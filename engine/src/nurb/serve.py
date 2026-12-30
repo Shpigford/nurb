@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inches, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inches, inside, labels, laser, leather_files, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -2729,7 +2729,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return await acted(work)
 
     async def part_move(request):
-        """Carry a part into another project, its history and its chat with it."""
+        """Carry a part into another project, its history and its chat with it, and the parts it places."""
         sent = await body_of(request)
 
         def work(conn):
@@ -2744,14 +2744,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise _Refused(404, "no project")
             try:
                 with db.transaction(conn):
-                    source = db.move_part(conn, part_id, project_id)
-                    reset = source != project_id and fit_tests.reset_suggestions(conn, project_id, target["printer_toml"])
+                    before = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()[0]
+                    copies = db.move_design(conn, part_id, project_id)
+                    reset = before != project_id and fit_tests.reset_suggestions(conn, project_id, target["printer_toml"])
             except ValueError as exc:
                 raise _Refused(409, str(exc)) from None
             if reset:
                 # The incoming material can also invalidate a gap shared with siblings.
                 mcp_server.rebuild_print_checks(conn, project_id)
-            return {"id": part_id, "project_id": project_id}
+            if copies:
+                # Nothing has built a copy yet, so it has no picture.
+                engine_run.want_rebuild(list(copies.values()), project_id)
+            return {"id": copies.get(part_id, part_id), "project_id": project_id}
 
         return await acted(work)
 
@@ -3761,10 +3765,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
         except step_moves.Outdated:
             pass
         except Exception:
-            traceback.print_exc()  # what was found until then stays, and without anything the steps keep their pictures
-            if row.get("told"):
-                row["told"] = {k: v for k, v in row["told"].items() if k != "more"}
-            row.update(told=row.get("told"), over=True)
+            traceback.print_exc()  # what was found until then stays, and a film of pieces that appear in their places is there in any case
+            try:
+                if row.get("told"):
+                    row.update(told={k: v for k, v in row["told"].items() if k != "more"}, over=True)
+                else:
+                    answer(step_moves.at_once(steps, ids))
+            except Exception:
+                traceback.print_exc()  # the steps keep their pictures
+                row.update(told=None, over=True)
 
     async def part_steps(request):
         """The assembly steps for the page to show, each with where its pictures are."""
@@ -4136,7 +4145,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             raise _Refused(409, failures.said(run["error"]))
         stats = json.loads(run["stats"] or "{}")
         ways = {row["how"] for row in (stats.get("making") or {}).get("rows", ())}
-        if any(key not in stats and how in ways for key, how in (("_cut", "sheet"), ("_cnc", "cnc"), ("_laser", "laser"), ("_cutter", "cutter"), ("_order", "ordered"))):
+        if any(key not in stats and how in ways for key, how in (("_cut", "sheet"), ("_cnc", "cnc"), ("_laser", "laser"), ("_cutter", "cutter"), ("_leather", "leather"), ("_order", "ordered"))):
             # Built by a nurb from before it read flat pieces off a design.
             run_id, _ = engine_run.run_build(conn, part["id"], overrides=values or None)
             run = _run_row(conn, run_id)
@@ -4238,6 +4247,42 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         filename, body = await query(work)
         return Response(body, media_type="image/svg+xml", headers={"Content-Disposition": _named(filename), "Cache-Control": "no-store"})
+
+    async def part_leather(request):
+        """The flat pieces of leather, or why there is no pattern and what to do about it."""
+        sent = await body_of(request)
+
+        def work(conn):
+            _, _, run = cut_run(conn, request, sent)
+            try:
+                plan = project_files.leather_of(run, units.of_part(conn, request.path_params["part_id"]), say=True)
+            except sheets.Refused as why:
+                return {"refused": str(why).split("\n")}
+            if plan is None:
+                raise _Refused(409, "Nothing in this design is leather.")
+            return {"plan": leather_files.shown(plan)}
+
+        return await acted(work)
+
+    async def part_leather_file(request):
+        """One file to cut leather by: the paper pattern, a machine's sheet, or the outlines for a die maker."""
+        sent = await body_of(request)
+        way, sheet, paper = sent.get("way"), sent.get("sheet", 1), sent.get("paper", "letter")
+        if way not in ("paper", "die", "laser", "cutter") or type(sheet) is not int or paper not in cutlist.PAPERS:
+            raise _Refused(400, "way must be paper, die, laser or cutter, with the sheet’s number, or letter or a4 for paper.")
+
+        def work(conn):
+            part, _, run = cut_run(conn, request, sent)
+            try:
+                plan = project_files.leather_of(run, units.of_part(conn, request.path_params["part_id"]), say=True)
+                if plan is None:
+                    raise sheets.Refused("Nothing in this design is leather.")
+                return leather_files.file(plan, way, project_files.titled(part), sheet=sheet, size=paper)
+            except sheets.Refused as why:
+                raise _Refused(409, str(why).replace("\n", " ")) from None
+
+        filename, body, kind = await query(work)
+        return Response(body, media_type=kind, headers={"Content-Disposition": _named(filename), "Cache-Control": "no-store"})
 
     async def part_cnc(request):
         """The pieces laid out for the CNC router, or why there is no file and what to do about it."""
@@ -6335,6 +6380,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/cnc/file", endpoint=answering(part_cnc_file), methods=["POST"]),
         Route("/api/parts/{part_id}/cnc/stick", endpoint=answering(part_cnc_stick), methods=["POST"]),
         Route("/api/sticks", endpoint=answering(usb_sticks), methods=["GET"]),
+        Route("/api/parts/{part_id}/leather", endpoint=answering(part_leather), methods=["POST"]),
+        Route("/api/parts/{part_id}/leather/file", endpoint=answering(part_leather_file), methods=["POST"]),
         Route("/api/parts/{part_id}/cutter", endpoint=answering(part_cutter), methods=["POST"]),
         Route("/api/parts/{part_id}/cutter/file", endpoint=answering(part_cutter_file), methods=["POST"]),
         Route("/api/parts/{part_id}/order", endpoint=answering(part_order), methods=["POST"]),

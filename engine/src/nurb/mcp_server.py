@@ -1062,6 +1062,8 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
         payload["cutting_machine"] = blade
     elif writing and payload.get("status") == "ok" and (hint := _cut_instead(part_row, payload)):
         payload["cutting_machine"] = hint
+    if payload.get("status") == "ok" and (hides := _leather(conn, run_id)):
+        payload["leather"] = hides
     if payload.get("status") == "ok" and (order := _order(conn, run_id)):
         payload["order"] = order
     if closed:
@@ -1227,6 +1229,32 @@ def _cutter(conn, run_id):
         "tell_the_person": tell,
         "note": "nurb checked the files against the design, and Make has them with what to do in the machine's own program. Point there and don't repeat its steps. Your last message carries what is in tell_the_person. "
                 "Give no pressure, speed or blade setting: they pick their material in the machine's own program." + none,
+    }
+
+
+def _leather(conn, run_id):
+    """The flat pieces nurb worked out for leather, which is what the person has under Make."""
+    from . import leather_files, sheets
+
+    run = conn.execute("SELECT b.stats, b.findings, b.glb, r.part_id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id WHERE b.id = ?", (run_id,)).fetchone()
+    stats = json.loads(run["stats"] or "{}")
+    if not stats.get("_leather"):
+        return None
+    try:
+        with engine_run.store_released():
+            plan = leather_files.shown(leather_files.made(stats, json.loads(run["findings"] or "[]"), run["glb"], units.of_part(conn, run["part_id"])))
+    except sheets.Refused as why:
+        return {"refused": str(why).split("\n"), "note": "The person sees this in place of the pattern. Fix the design and build again."}
+    tell = [f"no {'laser' if way == 'laser' else 'cutting machine'} file: {' '.join(found['refused'])}" for way, found in plan["machines"].items() if "refused" in found]
+    if any(p["after"] for p in plan["pieces"]):
+        tell.append("the piece that is formed wet gets its holes after that, through the ones in the piece behind it")
+    return {
+        "sizes_in": plan["unit"], "flat_pieces": [f"{p['letter']} {p['name']} x{p['count']}: {p['size']}, {p['holes']} holes" for p in plan["pieces"]],
+        "seams": [f"{s['holes']} holes in {s['with'] if s['with'] > 1 else 'both layers of one'} {'pieces' if s['with'] > 1 else 'piece'}, {min(s['gaps']):.2f} to {max(s['gaps']):.2f} mm apart, {s['needs'] / 1000:.1f} m of thread" for s in stats["_leather"]["sewn"]["seams"]],
+        **({"holes_from_the_fold": holes} if (holes := leather_files.from_the_fold(stats["_leather"]["rows"])) else {}),
+        "files": ["paper pattern", *(f"{way} file" for way, found in plan["machines"].items() if "refused" not in found), "outline for a die maker"],
+        "tell_the_person": tell,
+        "note": "nurb worked these out from the finished shape, folds and thickness included. Make has the files and Assemble the steps, so point there and don't repeat sizes to cut. Your last message carries what is in tell_the_person.",
     }
 
 

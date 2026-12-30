@@ -206,11 +206,12 @@ export function FirstRunPanel({ label, children }: { label: string; children: Re
         aria-hidden="true"
         className="pointer-events-none absolute top-1/2 left-1/2 -z-10 h-[900px] w-[1440px] max-w-none -translate-1/2 select-none"
       />
-      <div className="panel flex w-[520px] flex-col overflow-hidden">
+      {/* On a small screen Windows lets the window reach under the taskbar, so there is room to spare. */}
+      <div className="panel flex max-h-[calc(100dvh-120px)] w-[520px] flex-col overflow-hidden">
         <div className="flex h-[30px] shrink-0 items-center border-b border-line-soft px-4">
           <span className="text-label chrome text-muted">{label}</span>
         </div>
-        <div className="flex flex-col p-7">
+        <div className="flex min-h-0 flex-col overflow-y-auto p-7">
           <img src={brand.markSmall} alt="" aria-hidden="true" className="size-10 shrink-0" />
           {children}
         </div>

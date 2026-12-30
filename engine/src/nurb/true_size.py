@@ -19,6 +19,7 @@ LAP = 10.0
 # More sheets than this is no way to check a size.
 MOST = 40
 CUT, MARK = 1.1, 0.5
+DASHES = {"fold": (6, 3), "skive": (1, 2.5), "arrow": None}
 
 
 def pages(size, paper):
@@ -68,9 +69,10 @@ def _clipped(points, low, high):
     return [*out, now] if now else out
 
 
-def pdf(row, outer, inner, title, said, paper, sunk=()):
+def pdf(row, outer, inner, title, said, paper, sunk=(), marks=(), note=None):
     """The page or pages. `outer` and `inner` are the loops of the file, `said` the line under the name, and
-    `sunk` each wider mouth of a hole as (u, v, how wide, what it says: "Countersink 11 mm")."""
+    `sunk` each wider mouth of a hole as (u, v, how wide, what it says: "Countersink 11 mm"). `marks` are open lines that
+    nobody cuts, as (a kind in `DASHES`, points), and `note` is written on the piece: (u, v, how wide it may be, words)."""
     size = [max(p[axis] for p in outlines.corners(outer)) - min(p[axis] for p in outlines.corners(outer)) for axis in (0, 1)]
     sheet, columns, rows, room = pages(size, paper)
     if columns * rows > MOST:
@@ -99,6 +101,9 @@ def pdf(row, outer, inner, title, said, paper, sunk=()):
                 for a, b in (((u - arm, v), (u + arm, v)), ((u, v - arm), (u, v + arm))):
                     for part in _clipped([a, b], low, high):
                         ink.path([at(p) for p in part], line=MARK)
+            for kind, points in marks:
+                for part in _clipped(points, low, high):
+                    ink.path([at(p) for p in part], line=MARK, dash=DASHES[kind])
             for u, v, wide, words in sunk:
                 ring = outlines.corners(outlines.ring([u, v, wide / 2]), 0.05)
                 for part in _clipped([*ring, ring[0]], low, high):
@@ -106,6 +111,11 @@ def pdf(row, outer, inner, title, said, paper, sunk=()):
                 x, y = at((u, v + wide / 2))
                 if low[0] < u < high[0] and low[1] < v < high[1]:
                     ink.text(x, y - 3, words, 7.5, align="middle")
+            if note and low[0] < note[0] < high[0] and low[1] < note[1] < high[1]:
+                x, y = at(note[:2])
+                said_there = ink.wrap(note[3], note[2] * POINT, 10)
+                for k, words in enumerate(said_there):
+                    ink.text(x, y + (k - len(said_there) / 2 + 0.7) * 13.5, words, 10, align="middle")
             if not one:
                 _joins(ink, at, corner, room, across, down, columns, rows)
             _foot(ink, row, title, said, n, columns, rows, across, down)
@@ -145,8 +155,12 @@ def _foot(ink, row, title, said, n, columns, rows, across, down):
     ink.path([(left, top), (end, top)], line=0.4, ink=cutlist.RULE)
     room = end - left - 16 - ink.text(end, top + 15, f"Page {n} of {many}" if many > 1 else "True size", 9, ink=cutlist.SOFT, align="right")
     ink.text(left, top + 15, cutlist._cut(ink, name if title.casefold() == name.casefold() else f"{name} · {title}", room, 11, True), 11, True)
-    ink.text(left, top + 28, said, 9, ink=cutlist.SOFT)
-    ink.words(left, top + 41, words, end - left - (0 if many == 1 else 60), 9)
+    if len(ink.wrap(said, end - left, 9)) < 2:
+        ink.text(left, top + 28, said, 9, ink=cutlist.SOFT)
+        ink.words(left, top + 41, words, end - left - (0 if many == 1 else 60), 9)
+    else:  # closer together, so that all of it stays over the ruler
+        after = ink.words(left, top + 26, said, end - left - 60, 8.5, ink=cutlist.SOFT, step=1.2)
+        ink.words(left, after, words, end - left - 60, 8.5, step=1.2)
     base = high - BOTTOM * POINT - 6
     ink.mark(end, base + 3)
     # One line with two scales, mm above it and inches below.

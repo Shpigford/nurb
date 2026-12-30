@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import board_files, board_page, circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, going_online, laser, making, moving, ordered, origin, own_board, progress, programs, sheets, sketches, true_size, typed, units, weeks
+from . import board_files, board_page, circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, going_online, laser, leather_files, making, moving, ordered, origin, own_board, progress, programs, sheets, sketches, true_size, typed, units, weeks
 from .board_finding import called
 from .lettered import letter
 
@@ -69,6 +69,10 @@ def cutter_of(run, have, *, say=False):
 
 def cnc_of(run, have, *, say=False):
     return _checked(run, "cnc", lambda *build: cnc.made(*build, have), say, "CNC file")
+
+
+def leather_of(run, have, *, say=False):
+    return _checked(run, "leather", lambda *build: leather_files.made(*build, have), say, "leather pattern")
 
 
 def order_of(run, have, name=None):
@@ -151,6 +155,7 @@ class Together:
     blade: object = None
     bit: object = None
     wires: dict = None
+    hides: dict = None
 
     def steps(self):
         from . import instructions, wiring_steps  # trimesh and the page fonts, only when asked
@@ -159,7 +164,7 @@ class Together:
         with progress.heard(engine_run._telling(self.waiting)):
             return instructions.assembly_plan(
                 glb, self.title, lambda name: self.names.get(name, name.replace("_", " ").capitalize()), hardware=self.hardware,
-                sawn=self.cut, beamed=self.beam, bladed=self.blade, routed=self.bit, wired=self.wires and wiring_steps.of(self.wires),
+                sawn=self.cut, beamed=self.beam, bladed=self.blade, routed=self.bit, wired=self.wires and wiring_steps.of(self.wires), hides=self.hides,
             )
 
 
@@ -175,7 +180,7 @@ def together(conn, part, run, **plans):
     names = names_in(conn, part["project_id"])
     return Together(
         run["id"], names.get(part["name"], part["name"]), run["glb"], names, json.loads(run["stats"] or "{}").get("hardware") or [],
-        (engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")), {"project_id": part["project_id"], "part_name": part["name"]}, **plans,
+        (engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")), {"project_id": part["project_id"], "part_name": part["name"]}, **plans, hides=(kept := json.loads(run["stats"] or "{}").get("_leather")) and {**kept, "laser": laser.machine_of(have) is not None},
     )
 
 

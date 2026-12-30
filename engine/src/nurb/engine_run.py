@@ -296,7 +296,11 @@ def _build_in_process(
         if ways := making.leaves(shape):
             cut = wood.survey(ways, scene.obstacles if scene else ())
             told = making.told(ways, cut)
-            stats["making"] = making.summary(ways, told, making.glue(shape, ways))
+            if any(one["made"] and one["made"].how == "leather" for one in ways):
+                from . import hides
+
+                stats["_leather"] = hides.told(ways, making.to_cut(ways, cut, told, "leather"))
+            stats["making"] = making.summary(ways, told, making.glue(shape, ways), stats["_leather"]["buy"] if "_leather" in stats else ())
             if cut:
                 if sawn := making.to_cut(ways, cut, told):
                     stats["_cut"] = sawn
