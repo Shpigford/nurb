@@ -63,6 +63,8 @@ BOARD, BOARD_OPEN = MB, 8 * MB
 FILM, FILM_SIDE, FILM_RATE, FILM_LEAST, FILM_MOST = 5 * MB, 720, 30, 90, 900
 # An encoder's parameters are a few numbers.
 FILM_SETS = 64
+# How the colors of a video are to be read: as the page's own. And what an encoder makes them with, BT.709 or BT.601.
+SRGB, MATRICES = 13, (1, 6)
 # A mesh of the design in a file of its own: packed, unpacked, and all of them unpacked.
 MESH, MESH_OPEN, MESHES_OPEN = 90 * MB, 200 * MB, 300 * MB
 # What a 3MF or a list inside a file may grow to once it is unpacked.
@@ -1178,13 +1180,13 @@ def _u32(*numbers):
     return struct.pack(f">{len(numbers)}I", *numbers)
 
 
-def film_head(side, sps, pps, sizes, keys):
+def film_head(side, sps, pps, sizes, keys, matrix=1):
     """Everything before the pictures of a video, as `head` in packages/ui/src/viewer/video/mp4.ts writes it. It follows from
     these numbers alone, so whoever compares has looked at every byte: there is no room for a time, a name or anything else."""
     count, even = len(sizes), _u32(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000)
     high = b"\xfd\xf8\xf8\0" if sps[1] == 100 else b""
     avcc = _box(b"avcC", b"\1", sps[1:4], b"\xff\xe1", struct.pack(">H", len(sps)), sps, b"\1", struct.pack(">H", len(pps)), pps, high)
-    colr = _box(b"colr", b"nclx", struct.pack(">3H", 1, 1, 1), b"\0")
+    colr = _box(b"colr", b"nclx", struct.pack(">3H", 1, SRGB, matrix), b"\0")
     avc1 = _box(b"avc1", bytes(6), b"\0\1", bytes(16), struct.pack(">2H", side, side), _u32(0x480000, 0x480000, 0), b"\0\1", bytes(32), struct.pack(">2H", 24, 0xFFFF), avcc, colr)
 
     def moov(first):
@@ -1204,8 +1206,8 @@ def film_head(side, sps, pps, sizes, keys):
     return start + moov(before) + _u32(sum(sizes) + 8) + b"mdat"
 
 
-def _sides(sps):
-    """How wide and tall the pictures are, by the parameters that a player goes by."""
+def _pictures(sps):
+    """(wide, tall, what is said of the colors) by the parameters that a player goes by. The colors are (the range, 1 for full, then the primaries, the curve and the matrix), or None."""
     plain = sps[4:].replace(b"\0\0\3", b"\0\0")
     bits, at = "".join(f"{one:08b}" for one in plain), 0
 
@@ -1237,7 +1239,15 @@ def _sides(sps):
     if not whole:
         raise ValueError
     cut = (ue(), ue(), ue(), ue()) if u(1) else (0, 0, 0, 0)
-    return wide - 2 * (cut[0] + cut[1]), tall - 2 * (cut[2] + cut[3])
+    colors = None
+    if u(1):  # what else there is to say
+        if u(1) and u(8) == 255:
+            u(32)
+        if u(1):
+            u(1)
+        if u(1) and (u(3), (full := u(1)), u(1))[2]:
+            colors = full, u(8), u(8), u(8)
+    return wide - 2 * (cut[0] + cut[1]), tall - 2 * (cut[2] + cut[3]), colors
 
 
 def film(data, path):
@@ -1253,7 +1263,10 @@ def film(data, path):
         if not FILM_LEAST <= count <= FILM_MOST:
             raise ValueError
         sizes = struct.unpack(f">{count}I", data[at + 4 : at + 4 + 4 * count])
-        if max(len(sps), len(pps)) > FILM_SETS or sps[0] & 31 != 7 or pps[0] & 31 != 8 or sps[1] not in (66, 77, 100) or _sides(sps) != (FILM_SIDE, FILM_SIDE):
+        if max(len(sps), len(pps)) > FILM_SETS or sps[0] & 31 != 7 or pps[0] & 31 != 8 or sps[1] not in (66, 77, 100):
+            raise ValueError
+        wide, tall, colors = _pictures(sps)
+        if (wide, tall) != (FILM_SIDE, FILM_SIDE) or colors not in [(0, 1, SRGB, one) for one in MATRICES]:
             raise ValueError
         start = at = data.index(b"mdat", data.index(b"stco")) + 4
         keys = []
@@ -1269,7 +1282,7 @@ def film(data, path):
                 raise ValueError
             if kinds == {5}:
                 keys.append(number)
-        if at != len(data) or keys[:1] != [1] or data[:start] != film_head(FILM_SIDE, sps, pps, sizes, keys):
+        if at != len(data) or keys[:1] != [1] or data[:start] != film_head(FILM_SIDE, sps, pps, sizes, keys, colors[3]):
             raise ValueError
     except (ValueError, IndexError, struct.error):
         raise Refused("film", path) from None
