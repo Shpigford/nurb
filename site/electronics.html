@@ -87,6 +87,19 @@
   .drink blockquote { padding-top: 26px; font-size: 26px; line-height: 34px; font-weight: 600; color: #fff; }
   .drink picture { flex: 0 1 640px; } .drink img { width: 100%; height: auto; }
 
+  /* What a phone shows when the gadget has something to say. */
+  .tells { flex-direction: row; align-items: center; justify-content: space-between; gap: 56px; }
+  .tells .copy { flex: 0 1 560px; }
+  .tells .needs { padding-top: 18px; font-size: 16px; line-height: 24px; color: var(--ink-soft); }
+  .lock { flex: 0 1 420px; height: 440px; overflow: hidden; }
+  .lock > div { height: 620px; padding: 52px 14px 0; border: 11px solid #12161e; border-radius: 62px; background: #24405c; color: #fff; text-align: center; }
+  @media (prefers-color-scheme: dark) { .lock > div { border-color: #3a4452; } }
+  .lock .day { font-size: 18px; line-height: 24px; }
+  .lock .hour { font-size: 84px; line-height: 88px; font-weight: 500; }
+  .lock .heard { display: flex; align-items: flex-start; gap: 14px; margin-top: 44px; padding: 16px; border-radius: 24px; background: #f2f7fb; color: #12161e; text-align: left; font-size: 17px; line-height: 24px; }
+  .lock .heard img { flex: none; width: 46px; height: 46px; padding: 8px; border-radius: 11px; background: #fff; }
+  .lock .heard b { display: block; }
+
   .wishes { list-style: none; display: grid; grid-template-columns: repeat(30, 1fr); gap: 56px 0; }
   .wishes li { grid-column: span 6; padding-right: 28px; }
   .wishes .l { grid-column: span 10; }
@@ -120,6 +133,7 @@
     .chap .head { align-items: flex-start; margin-bottom: 24px; }
     .drink .wrap { flex-direction: column; align-items: stretch; padding-top: 56px; padding-bottom: 48px; } .drink .wrap > div::before { left: 4px; width: 4px; }
     .drink .wrap > div, .drink picture { flex: none; } .drink .wrap > div { padding-left: 32px; } .drink h2 { font-size: 36px; line-height: 40px; } .drink blockquote { font-size: 22px; line-height: 30px; }
+    .tells { flex-direction: column; align-items: stretch; gap: 32px; } .tells .copy, .lock { flex: none; } .lock { width: 100%; max-width: 360px; height: 360px; margin: 0 auto; }
     .wishes { gap: 36px 0; } .wishes li { grid-column: span 15; padding-right: 16px; } .wishes .l { grid-column: 1 / -1; } .wishes li:last-child { grid-column: 1 / -1; }
     .wishes .thing { height: 130px; margin-bottom: 16px; --h: 115px; } .wishes .thing > picture img { max-height: 125px; } .wishes .l .thing { height: 220px; --h: 200px; } .wishes h3 { font-size: 16px; line-height: 22px; } .wishes .l h3 { font-size: 21px; line-height: 28px; } .wishes p { font-size: 15px; line-height: 22px; }
     .need { flex-direction: column; gap: 20px; } .need h2 { font-size: 34px; line-height: 38px; } .need dl { flex: none; } .need dl > div { grid-template-columns: 1fr; gap: 4px; padding: 16px 0; }
@@ -220,6 +234,19 @@
     </div>
     <picture><img src="shots/basil-drink.webp" width="1120" height="980" loading="lazy" alt="The basil’s first drink in nurb: blue water runs through the tube from the glass to the pot, and the yellow box smiles"></picture>
   </div>
+</section>
+
+<section class="wrap sec tells" id="messages">
+  <div class="copy">
+    <h2>Your gadget can message your phone.</h2>
+    <p class="lead">The freezer gets warm, and your phone says so. Your computer can be off. Your phone asks you first.</p>
+    <p class="needs">It takes a board with Wi-Fi, which nurb puts on your list, and the nurb app on your iPhone.</p>
+  </div>
+  <div class="lock" role="img" aria-label="A phone’s lock screen with a message from the freezer alarm: The freezer is getting warm."><div aria-hidden="true">
+    <p class="day">Friday, January 15</p>
+    <p class="hour">6:04</p>
+    <div class="heard"><img src="/vendor/brand/favicon.svg" alt=""><p><b>Freezer alarm</b>The freezer is getting warm.</p></div>
+  </div></div>
 </section>
 
 <section class="wrap sec" id="more">
