@@ -3713,11 +3713,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
             step_pictures.pop(old, None)  # another name on a part is another plan, with other pictures
         for old in [key for key in step_moving if key not in plans]:
             step_moving.pop(old)
-        step_moving[run_id] = row = {"done": 0, "total": 0}
-        threading.Thread(target=work_out_moves, args=(run_id, row, steps, its.glb, basis), name="moves", daemon=True).start()
+        step_moving[run_id] = {"done": 0, "total": 0, "key": hashlib.sha256(its.glb).hexdigest() + json.dumps(basis, sort_keys=True, default=str)}
 
-    def work_out_moves(run_id, row, steps, glb, basis):
-        """How the pieces move in these steps, beside everything else: the page has their pictures already."""
+    def work_out_moves(run_id, row, steps):
+        """How the pieces move in these steps, beside everything else and only once a page asked: it has their pictures already."""
         from . import step_moves
 
         def say(done, total):
@@ -3728,11 +3727,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         try:
             with one_moving:
                 say(0, 0)
-                key = hashlib.sha256(glb).hexdigest() + json.dumps(basis, sort_keys=True, default=str)
-                found = step_moves.find(key)
+                found = step_moves.find(row["key"])
                 if found is None:
-                    found = step_moves.beside(steps, places.ids(steps), say)
-                    step_moves.keep(key, found)
+                    found = step_moves.beside(steps, places.ids(steps), say, lambda: time.monotonic() - row["asked"] < 5)
+                    step_moves.keep(row["key"], found)
             row["found"] = found
         except step_moves.Outdated:
             pass
@@ -3770,11 +3768,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
         ]})
 
     async def part_step_moves(request):
-        """How the pieces move in these steps, as `step_moves.told` has it: `state` is "working" until it is known, and "none" when there is nothing to move."""
+        """How the pieces move in these steps, as `step_moves.told` has it: `state` is "working" until it is known, which starts with the first page that asks, and "none" when there is nothing to move."""
         row = step_moving.get(request.path_params["run_id"])
         if row is None:
             return JSONResponse({"error": "those steps are out of date"}, status_code=404)
         if "found" not in row:
+            new, row["asked"] = "asked" not in row, time.monotonic()
+            if new:
+                threading.Thread(target=work_out_moves, args=(request.path_params["run_id"], row, plans[request.path_params["run_id"]][1]), name="moves", daemon=True).start()
             return JSONResponse({"state": "working", "done": row["done"], "total": row["total"]})
         told, _ = row["found"]
         return JSONResponse({"state": "ready", **told} if told else {"state": "none"})

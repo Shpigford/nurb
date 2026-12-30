@@ -17,6 +17,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import threading
 import time
 import traceback
 import zipfile
@@ -127,9 +128,10 @@ def told(steps, ids, say=lambda done, total: None):
 # ---- in a process of its own ----
 
 
-def beside(steps, ids, say):
+def beside(steps, ids, say, waits=lambda: False):
     """`told`, made by a process that goes before nobody else on this computer. The solids are worked out on several cores at
-    once, and Python stands still meanwhile, which the engine must never do. It ends with the answer, or when `say` raises."""
+    once, and Python stands still meanwhile, which the engine must never do. It has two cores, and four as
+    long as somebody `waits`: half a minute more bothers nobody, and a loud fan does. It ends with the answer, or when `say` raises."""
     slim = [{k: step[k] for k in ("puts", "whole") if k in step} for step in steps]
     everyone = [puts for step in slim for puts in step.values()]
     # What is a wire, or only shown, is told by the ids of its meshes, and those are others over there.
@@ -143,6 +145,7 @@ def beside(steps, ids, say):
     try:
         crew.lower(one)
         drawers.send(one.stdin, (slim, ids, meshes))
+        many = 2
         while True:
             what, said = drawers.read(one.stdout)
             if what == "found":
@@ -150,6 +153,9 @@ def beside(steps, ids, say):
             if what == "failed":
                 raise RuntimeError(said)
             say(*said)
+            if many != (many := 4 if waits() else 2):
+                one.stdin.write(bytes([many]))
+                one.stdin.flush()
     finally:
         one.kill()
         one.wait()
@@ -161,7 +167,15 @@ def work():
     """What that process does. It says how far it is every now and then, and ends when nobody is there to hear it."""
     out = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)  # whatever a library prints
+    import manifold3d
+
     steps, ids, meshes = drawers.read(sys.stdin.buffer)
+    # It counts the cores when it is first used, and has to know of all four by then.
+    crew.cores(4)
+    ball = manifold3d.Manifold.sphere(1, 400)
+    (ball - ball.translate((0.5, 0, 0))).volume()
+    crew.cores(2)
+    threading.Thread(target=lambda: [crew.cores(many[0]) for many in iter(lambda: sys.stdin.buffer.read(1), b"")], daemon=True).start()
     for puts in (puts for step in steps for puts in step.values()):
         puts.wires = {id(meshes[i]) for i in puts.wires if i in meshes}
         puts.shown = {id(meshes[i]): name for i, name in puts.shown.items() if i in meshes}

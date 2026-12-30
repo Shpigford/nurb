@@ -225,9 +225,15 @@ def test_a_piece_laid_on_its_side_lies_that_way_in_its_assembly(conn, client):
     assert sizes == {"body": [20, 30, 40], "lid": [40, 30, 3]}
 
 
-def test_the_page_gets_how_the_pieces_move_once_nurb_knows(conn, client):
+def test_the_page_gets_how_the_pieces_move_once_nurb_knows(conn, client, monkeypatch):
+    from nurb import step_moves
+
+    started, real = [], step_moves.beside
+    monkeypatch.setattr(step_moves, "beside", lambda *args: started.append(1) or real(*args))
     parts = make(conn, lid=LID, body=BODY, box=BOX)
     shown = client.post(f"/api/parts/{parts['box']}/steps", json={}).json()
+    time.sleep(0.3)
+    assert not started  # nobody's computer works for a page that shows only pictures
     until = time.monotonic() + 30
     while (said := client.get(shown["moves"]).json())["state"] == "working" and time.monotonic() < until:
         time.sleep(0.02)
