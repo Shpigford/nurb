@@ -41,7 +41,7 @@ if [ "${1:-}" != "--no-build" ]; then
   . "$desktop/../scripts/dev-env.sh"
   # Debug bundles only need the host sidecar.
   export NURB_BUILD_TARGET="$(rustc -vV | sed -n 's/^host: //p')"
-  (cd "$desktop" && ../scripts/queue.sh build -m 40 npm run tauri -- build --debug --bundles app)
+  (cd "$desktop" && ../scripts/queue.sh build npm run tauri -- build --debug --bundles app)
 fi
 [ -x "$bin" ] || { echo "dev: no bundle at $app" >&2; exit 1; }
 

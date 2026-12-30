@@ -437,6 +437,7 @@ Compare the previous single lap with adaptive visual guidance on the same LiDAR 
 - `axe tap` can do nothing on a busy Mac. `--tap-style physical` holds the touch long enough.
 - The agent's sandbox lets it write almost nowhere, so a stand-in writes its log in the folder it was started in.
 - To show the simulator's keyboard with a hardware one attached: `defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO` inside it.
+- `ios/bin/e2e --things` is shaky on a busy Mac. In four runs on 2026-12-30 everything up to the library passed each time, and none got to the end. The question about messages took 34 seconds once, and it isn't known why. A tap on the way back from a thing's messages did nothing once, and once `axe` found two elements called `BackButton` there and tapped neither. What comes after that step (changed words, taken off without a connection) didn't run that day. iOS asks for permission only once per simulator, even when the app was removed in between.
 - Piping `ios/bin/e2e --pair` into `tail` never ends, because what it leaves running holds the pipe. Send its output to a file.
 - A keyboard that is already up keeps its kind when `keyboardType` changes. `reloadInputViews` sent to the first responder changes it.
 - Three letters turn up by luck in megabytes of ciphertext. Look for something longer when checking that nothing can be read.

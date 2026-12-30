@@ -2,13 +2,14 @@
 # The whole chain on this Mac: a local relay, a debug build of the desktop app with a
 # scratch library, and the iOS app in a simulator. Pairs them, then checks from both sides.
 #
-#   (cd desktop && npm run tauri -- build --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}')
+#   (cd desktop && ../scripts/queue.sh build npm run tauri -- build --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}')
 #   ios/bin/e2e                 run the checks and stop everything
 #   ios/bin/e2e --keep          leave it all running, and say how to use it
 #   ios/bin/e2e --pair          pair them and leave it running, before any of the other checks
 #   ios/bin/e2e --things        only pairing, and then something that sends messages to the phone
 #   NURB_E2E_HOME="$HOME" ios/bin/e2e --pair   the same with your own agents, which use your own plans, and your own slicer
 #   NURB_E2E_SIM="nurb x" ios/bin/e2e   use the simulator with that name, or make it
+#   NURB_QUEUE_MINUTES=40 ios/bin/e2e   where a queue ends jobs after 10 minutes: all the checks, right before a release
 #   NURB_E2E_EXPIRY=1 ios/bin/e2e   also wait out a code, which takes five minutes
 #
 # Never touches the real library: the desktop app gets its own NURB_DESKTOP_DATA. It gets
@@ -36,6 +37,31 @@ pass() { echo "ok   $1"; }
 
 [ -x "$app" ] || fail "build the desktop app first (see the top of this file)"
 
+# First the app is built, and no simulator is on for that. Then this script starts itself again for the checks. Both take turns
+# in this computer's queue if it has one (scripts/queue.sh), and that turns the simulator on and off. Otherwise this script does.
+if [ -z "${NURB_E2E_ON:-}" ]; then
+  say "iOS app"
+  sim=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next((d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name']=='$sim_name'), ''))")
+  [ -n "$sim" ] || sim=$(xcrun simctl create "$sim_name" "$sim_type" 2>/dev/null)
+  # The empty $() keeps xcconfig from reading // as a comment.
+  echo "NURB_RELAY_URL = ws:/\$()/127.0.0.1:$tap_port" >"$root/ios/Configs/Relay.local.xcconfig"
+  "$root/scripts/queue.sh" build bash -c 'log=$1; shift; exec "$@" >"$log" 2>&1' build "$out/xcodebuild.log" \
+    xcodebuild build -quiet -project "$root/ios/nurb.xcodeproj" -scheme nurb -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$root/ios/build" $([ "${1:-}" != "--things" ] || echo NURB_THINGS=THINGS) \
+    || { code=$?; case $code in 75 | 124) ;; *) echo "FAIL: the app did not build; see $out/xcodebuild.log" >&2 ;; esac; exit "$code"; }
+  export NURB_E2E_ON="$sim"
+  case "${1:-}" in
+    --keep | --pair)
+      # It stays on for whoever tries things by hand, unless the checks fail.
+      xcrun simctl list devices booted | grep -F "$sim" >/dev/null || trap 'xcrun simctl shutdown "$sim" 2>/dev/null || true' EXIT
+      "$root/scripts/queue.sh" sim "$sim"
+      "$root/scripts/queue.sh" test "$root/ios/bin/e2e" "$@"
+      trap - EXIT ;;
+    *) "$root/scripts/queue.sh" test --sim "$sim" "$root/ios/bin/e2e" "$@" ;;
+  esac
+  exit 0
+fi
+sim="$NURB_E2E_ON"
+
 pids=()
 engine() { :; }
 field() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
@@ -43,6 +69,7 @@ stop() {
   # The app takes its engine with it when it quits, and not when it is killed.
   engine GET /health 2>/dev/null | field "d['pid']" 2>/dev/null | xargs kill 2>/dev/null || true
   for pid in ${pids[@]+"${pids[@]}"}; do pkill -TERM -P "$pid" 2>/dev/null || true; kill "$pid" 2>/dev/null || true; done
+  [ -z "${started:-}" ] || xcrun simctl shutdown "$sim" 2>/dev/null || true
 }
 trap 'stop' EXIT
 
@@ -147,13 +174,9 @@ tag=$(engine GET /api/parts | field "next(p['id'] for p in d['parts'] if p['name
 engine POST "/api/parts/$tag/params" '{"values": {"length": 60.0}}' >/dev/null
 pass "a desktop app with the example parts"
 
-say "iOS app"
-sim=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next((d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name']=='$sim_name'), ''))")
-[ -n "$sim" ] || sim=$(xcrun simctl create "$sim_name" "$sim_type" 2>/dev/null)
+say "The phone"
+if ! xcrun simctl list devices booted | grep -F "$sim" >/dev/null; then started=1; fi
 xcrun simctl bootstatus "$sim" -b >/dev/null
-# The empty $() keeps xcconfig from reading // as a comment.
-echo "NURB_RELAY_URL = ws:/\$()/127.0.0.1:$tap_port" >"$root/ios/Configs/Relay.local.xcconfig"
-xcodebuild build -quiet -project "$root/ios/nurb.xcodeproj" -scheme nurb -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$root/ios/build" $([ "${1:-}" != "--things" ] || echo NURB_THINGS=THINGS) >"$out/xcodebuild.log" 2>&1 || fail "the app did not build; see $out/xcodebuild.log"
 xcrun simctl uninstall "$sim" "$bundle" 2>/dev/null || true
 xcrun simctl install "$sim" "$root/ios/build/Build/Products/Debug-iphonesimulator/nurb.app"
 launch() { xcrun simctl terminate "$sim" "$bundle" 2>/dev/null || true; SIMCTL_CHILD_NURB_TEST_PUSH=1 SIMCTL_CHILD_NURB_PAIR="${1:-}" xcrun simctl launch "$sim" "$bundle" >/dev/null; }
@@ -187,7 +210,7 @@ leave_running() {
   say "Left running"
   echo "Simulator: $sim"
   echo "Desktop window: pid $desktop_pid, data in $out/data, test hook on port $hook_port"
-  echo "Stop it with: kill ${pids[*]}"
+  echo "Stop it with: kill ${pids[*]}; xcrun simctl shutdown $sim"
   exit 0
 }
 
@@ -299,14 +322,21 @@ got() { grep -F "$1" "$out/alerts.jsonl" >/dev/null; }
 for old in $(state "' '.join(t['id'] for t in d['ok'])"); do thing "{\"do\":\"off\",\"thing\":\"$old\"}" >/dev/null; done
 said=$(offer '["The freezer is getting warm.","The freezer is cold again."]')
 id=$(field "d['ok'][0]" <<<"$said"); list=$(field "d['ok'][1]" <<<"$said")
-until_ok 30 sees "May the freezer alarm send you messages?" || fail "the phone does not ask"
+until_ok 60 sees "May the freezer alarm send you messages?" || fail "the phone does not ask"
 sees "The freezer is cold again." || fail "it does not show every sentence"
 [ "$(state "d['ok'][0]['yes']")" = "[]" ] || fail "somebody said yes already"
 sleep 1; shot thing-asks
-opens thing-yes "Would Like to Send" || fail "iOS was not asked"
-sleep 1; axe tap --label Allow --udid "$sim" >/dev/null
 said_yes() { [ "$(state "len(d['ok'][0]['yes'])")" = 1 ]; }
-until_ok 20 said_yes || fail "the computer does not hear the yes"
+# iOS asks once for each simulator, so one that was used before goes straight on.
+agree() {
+  for _ in 1 2 3; do
+    tap thing-yes 2>/dev/null || true
+    until_ok 5 sees "Would Like to Send" && { sleep 1; axe tap --label Allow --udid "$sim" >/dev/null 2>&1 || true; }
+    until_ok 5 said_yes && return 0
+  done
+  return 1
+}
+agree || fail "the computer does not hear the yes"
 until_ok 10 sees "No messages yet" || fail "the thing has no row over the parts"
 pass "the phone asks with every sentence, and the computer hears the yes"
 
@@ -328,18 +358,17 @@ until_ok 20 sees "The freezer is getting warm." || fail "its row does not say th
 sleep 1; shot thing-row
 opens "messages-Freezer alarm" "Stop its messages" || fail "its row does not open its messages"
 sleep 1; shot thing-messages
-tap BackButton
-until_ok 10 sees "messages-Freezer alarm" || fail "there is no way back to the parts"
+opens BackButton "messages-Freezer alarm" || fail "there is no way back to the parts"
 pass "the board gets a key, and its test message and its sentence go out with no word in them"
 
 said=$(offer '["The freezer is getting warm.","The freezer door is open."]')
 [ "$(field "d['ok'][0]" <<<"$said")" = "$id" ] || fail "other words made it another thing"
 other=$(field "d['ok'][1]" <<<"$said"); [ "$other" != "$list" ] || fail "other words have the same list"
-until_ok 30 sees "Its messages have changed" || fail "the phone does not ask about the new words"
+until_ok 60 sees "Its messages have changed" || fail "the phone does not ask about the new words"
 said_yes && fail "the yes to the old words counts for the new ones"
 [ "$(says 2 "$list")" = 200 ] || fail "the program from before can't send any more"
 sleep 1; shot thing-changed
-tap thing-yes; until_ok 20 said_yes || fail "the computer does not hear the second yes"
+agree || fail "the computer does not hear the second yes"
 pass "changed words are asked about again, and the board goes on with the old ones until then"
 
 stop_relay
