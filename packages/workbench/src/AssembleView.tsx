@@ -4,7 +4,9 @@ import { motion, useReducedMotion } from "motion/react"
 import { Button, duration, EmptyProject, HardwareList, plainRow, StageBuilding, StageColumn, StageWaiting, type HardwareItem, type Params } from "@nurb/ui"
 import { circuitOf, fetchSteps, type AssemblyPlan, type AssemblyStep, type LooseWires, type Needed, type Part } from "./api"
 import AssemblySteps from "./AssemblySteps"
-import type { FilmOffer } from "./useMoves"
+import { MOVES_OPEN, type FilmOffer } from "./useMoves"
+import { SaveVideoDialog, useCantSave, VideoProgress } from "./SaveVideo"
+import { filmFor, saveVideo, useVideoWork, type Film } from "./savedVideo"
 import type { Desk } from "./board"
 import { TakeOff, usePlaces } from "./onHand"
 import { withClosing, type ShownStep } from "./closing"
@@ -129,7 +131,7 @@ function grouped(pieces: Needed[], title: string): { title: string; items: Neede
 const heading = "text-label px-4 pb-1.5 font-semibold text-ink"
 
 /** How do I put it together? One step at a time in place of the design, beside what the job takes. */
-export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, fault = null, onFault, toCode = false, toBoard = false, onShowFolder, onAsk, onKeepFile, onBuilt, onOpenLink, onMake, onShopping, closing }: {
+export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, fault = null, onFault, toCode = false, toBoard = false, onShowFolder, onShareVideo, onAsk, onKeepFile, onBuilt, onOpenLink, onMake, onShopping, closing }: {
   ref?: Ref<HTMLDivElement>
   part: Part
   projectId: string
@@ -160,6 +162,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
   toBoard?: boolean
   /** Shows a folder on this computer. */
   onShowFolder?: (path: string) => void
+  /** Opens the Mac's own Share menu for a video that was saved. */
+  onShareVideo?: (path: string) => void
   /** Writes a message in the chat for the person to send. */
   onAsk?: (text: string) => void
   /** Puts a file on this computer, and says where when it knows. */
@@ -225,6 +229,21 @@ export default function AssembleView({ ref, part, named, values, building, progr
   // While the film plays, the list is the pieces and marks what goes on in it.
   const [watching, setWatching] = useState<string[] | null>(null)
   const [film, setFilm] = useState<FilmOffer | null>(null)
+  // Less motion hides the film, and somebody can want to send one all the same.
+  const several = (plan?.needs.pieces.reduce((sum, { count }) => sum + Math.max(count, 1), 0) ?? 0) + (plan?.needs.things.length ?? 0) > 1
+  const filmed = !!onKeepFile && !!plan?.moves && (film !== null || (MOVES_OPEN && still && several))
+  const [saving, setSaving] = useState<{ film: Film | null } | null>(null)
+  // One that is being made shows wherever somebody is, and what became of it only beside its own design.
+  const work = useVideoWork()
+  const video = work?.state === "making" || work?.ask.of === part.id ? work : null
+  const cant = useCantSave()
+  useEffect(() => {
+    if (!saving || saving.film || !plan) return
+    const off = new AbortController()
+    // What nurb knows by now is enough to see the shape. The video itself waits for all of it.
+    filmFor(plan, steps, off.signal, false).then((film) => film && setSaving((was) => was && { film }), () => {})
+    return () => off.abort()
+  }, [saving, plan, steps])
   const using = (!failed && (watching ?? steps[at]?.uses)) || []
   const counts = new Map<string, number>()
   for (const { part: of } of expected) if (of) counts.set(of, (counts.get(of) ?? 0) + 1)
@@ -337,9 +356,14 @@ export default function AssembleView({ ref, part, named, values, building, progr
             {film && !trouble && !fault && !loose ? (
               <Button size="md" disabled={film.waits || building || busy} onClick={film.watch}>{film.waits ? "Getting it ready…" : "Watch it go together"}</Button>
             ) : null}
+            {video && !fault ? <VideoProgress work={video} onShow={onShowFolder} onShare={onShareVideo} /> : null}
+            <div className="flex gap-2">
+            {filmed && !trouble && !fault && !loose && video?.state !== "making" ? (
+              <Button size="md" className="flex-1 px-2!" disabled={!!cant || building || busy} aria-describedby={cant ? "cant-save-video" : undefined} onClick={() => setSaving({ film: null })}>Save video</Button>
+            ) : null}
             <Button
               size="md"
-              icon="download"
+              className="flex-1 px-2!"
               disabled={drawing || building || busy || !plan || !!trouble}
               onClick={() => {
                 setDrawing(true)
@@ -349,6 +373,19 @@ export default function AssembleView({ ref, part, named, values, building, progr
             >
               {drawing ? "Drawing pages…" : "Download PDF"}
             </Button>
+            </div>
+            {cant && filmed && !fault ? <p id="cant-save-video" className="text-[12px] leading-4 text-pretty text-muted">{cant}</p> : null}
+            {saving && plan ? (
+              <SaveVideoDialog
+                title={named(part.name)}
+                film={saving.film}
+                onClose={() => setSaving(null)}
+                onSave={(ask) => {
+                  setSaving(null)
+                  saveVideo({ ...ask, of: part.id }, (signal) => filmFor(plan, steps, signal), onKeepFile!)
+                }}
+              />
+            ) : null}
             {/* Under both, so nothing moves when it goes. */}
             {film?.looking && !trouble && !fault && !loose ? <p role="status" className="text-[12px] leading-4 text-pretty text-muted">nurb is still working out how some pieces go in.</p> : null}
             </>

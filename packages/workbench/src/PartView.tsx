@@ -346,6 +346,7 @@ export default function PartView({
   onPickFeature,
   onOpenInSlicer,
   onShowFolder,
+  onShareVideo,
   wifiDoor = null,
   onCopyText,
   onOpenLink,
@@ -436,6 +437,8 @@ export default function PartView({
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
   /** Shows a folder that the engine made on this computer. */
   onShowFolder?: (path: string) => void
+  /** Opens the Mac's own Share menu for a video that was saved. */
+  onShareVideo?: (path: string) => void
   /** What the app has for a board that goes online. A browser has none. */
   wifiDoor?: WifiDoor | null
   /** The desktop's clipboard and browser; a page in a browser uses its own. */
@@ -2213,6 +2216,7 @@ export default function PartView({
           onDesign={() => setOpen("design")}
           desk={desk}
           onShowFolder={onShowFolder}
+          onShareVideo={onShareVideo}
           fault={fault}
           toCode={toCode}
           toBoard={toBoard}
