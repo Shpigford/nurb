@@ -70,6 +70,7 @@ A field that may be left out may also be `null`.
 | `picture` | `picture.png` | needed. What an older nurb shows before opening |
 | `social` | `social.png` | needed. For a link in a message |
 | `photo` | `photos/1.jpg` to `photos/8.jpg` | up to 8 |
+| `film` | `film.mp4` and `film-dark.mp4` | the video of the thing going together, for a light and for a dark page, see The video. The dark one only beside the light one, and both only together with a `plan` that has `steps` |
 | `stl`, `3mf`, `dxf`, `svg` | `files/<name>` with that ending | |
 | `cut-list`, `steps`, `true-size` | `files/<name>.pdf` | |
 | `shopping` | `files/<name>.pdf` or `.txt` | |
@@ -86,7 +87,7 @@ Each entry has `path`, `kind`, `bytes` and `sha256`. It can say what it is for: 
 
 **A file that was sent for an earlier version** isn't sent again, and still is looked at again under its new path and kind. When the yes comes, the site looks at the whole version together, with every file in it.
 
-**Limits:** 40 MB for a file, 20 MB for `design.json`, 1 MB for a `board` and 8 MB for it unpacked, 90 MB for a packed `mesh`, 200 MB for one unpacked and 300 MB for all of a version unpacked, 5 MB for a photo, 1 MB for `plan.json`, 300 KB for a picture of the plan and 60 MB for all of those, 250 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
+**Limits:** 40 MB for a file, 20 MB for `design.json`, 1 MB for a `board` and 8 MB for it unpacked, 90 MB for a packed `mesh`, 200 MB for one unpacked and 300 MB for all of a version unpacked, 5 MB for a photo, 5 MB for each video, 1 MB for `plan.json`, 300 KB for a picture of the plan and 60 MB for all of those, 250 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
 
 No two entries share a path. Two entries may have the same bytes, and then they have the same kind.
 
@@ -101,6 +102,7 @@ No two entries share a path. Two entries may have the same bytes, and then they 
 | PNG of the plan | the same, and only the chunks `IHDR`, `PLTE`, `tRNS`, `IDAT` and `IEND` |
 | `plan.json` | what The plan says |
 | JPEG photo | at most 8,000 pixels a side. Before the picture only JFIF and a color profile: no EXIF, XMP, IPTC or comment. The app takes them off |
+| MP4 | exactly what nurb writes, see The video. Otherwise `film` |
 | STL | binary, and exactly as long as its number of triangles says |
 | 3MF | stored or deflated, nothing encrypted, no name twice in any spelling of its capitals, at most 1,000 files and 200 MB unpacked. The files stand one right after the other and then the directory, with the same names in both places, no comment and nothing in between. All but the empty file below are clean XML in UTF-8, without a zero byte, DOCTYPE or ENTITY, and all but the models are at most 1 MB. A `.rels` has no `TargetMode` and no `Target` with a colon, so nothing leads out of the file. Only `[Content_Types].xml`, `_rels/.rels`, models and their relations under `3D/`, and `Metadata/model_settings.config`, whose elements are `config`, `object`, `part` and `metadata`, with the keys `name`, `extruder`, `wall_loops` and `sparse_infill_density`. No slicer project, because that holds the person's printer and its start commands. For a pause, PrusaSlicer's `Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml` together with an empty `Metadata/Slic3r_PE.config`, never one without the other: at least one `code` element, each with `type` 1 and `gcode` M601. XML is compared by what it means and not by how it is spelled |
 | ZIP of a `board` | packed as strictly as a 3MF, and exactly these eight files: `board.GTL`, `board.GBL`, `board.GTS`, `board.GBS`, `board.GTO`, `board.GBO`, `board.GKO` and `board.drl`. Each is ASCII with `\n` after every line, and each line is one of those that nurb writes: `GERBER` and `DRILL` in `published.py` are the whole list. The last line is `M02*`, in `board.drl` `M30`. So there is no comment and no name of anybody in it. Otherwise `type` |
@@ -110,6 +112,34 @@ No two entries share a path. Two entries may have the same bytes, and then they 
 | TXT, code | UTF-8 without a zero byte. Code at most 200,000 characters |
 
 Each program under `code/` is, letter for letter, the program of that name in the design. There are two exceptions, both written by nurb. What a board starts with, `code/code.py` or `code/code_<board>.py`, is exactly `# Starts <program>.py, which is the program.` and `import <program>`, a line each, and that program is in the design. And what comes from the wires, `code/wiring.py` or `code/wiring_<board>.py`: its first line, `import board`, and names for pins (`SOIL_DATA = board.GP4`), nothing else. Whether they are the right pins only a build can say. So nurb never puts this file on a board: it writes its own from the design.
+
+### The video
+
+nurb can draw a thing going together, piece by piece, and makes a video of it on the person's computer. On the project's page it stands in the place of the picture. A page without one shows the picture as before, so it may always be missing: older projects, a design of one piece, or a computer that can't make one.
+
+**What it is:** H.264, 720 × 720 pixels, 30 pictures a second, 90 to 900 pictures (3 to 30 seconds), at most 5 MB (5,242,880 bytes), no sound. nurb aims at 1 to 2 MB. Both videos of a project have the same number of pictures.
+
+**What it shows:** the finished thing for about a second, then each step, then the finished thing in its own colors for about four seconds. The words in it are the project's title, the names of pieces, and "Made with nurb" at the end. The ground is `#E5F0FB` in `film.mp4` and `#141A22` in `film-dark.mp4`, which are the colors that the left side of the page has, and the topmost 32 rows of every picture are nothing but that ground.
+
+**No file has room for anything else.** An ordinary MP4 says when and with what it was made, and an encoder can leave notes between the pictures. So nurb writes the file itself, and whoever checks puts its head together again from five things and compares every byte: the encoder's two sets of parameters (SPS and PPS), the size of each picture, which of them are whole pictures, and where the pictures begin. `film_head` in `published.py` and `head` in `packages/ui/src/viewer/video/mp4.ts` write the same bytes.
+
+- The file is `ftyp`, `moov` and `mdat`, in this order and nothing after. `ftyp` is `isom`, version 0x200, with `isom`, `iso2`, `avc1` and `mp41`.
+- `moov` has `mvhd` and one `trak`, for pictures. The times of making and changing are 0, the language is `und`, the handler has no name, `compressorname` is empty, and every clock runs at 30 a second. There is no `udta`, `meta`, `uuid`, `free`, `edts` or `ctts`.
+- All pictures lie in one chunk, one right after the other and in the order they are shown. The first is a whole one.
+- `avc1` has one `avcC` with one SPS and one PPS, each at most 64 bytes, and `colr` with `nclx` 1, 1, 1 and the usual range. The profile is Baseline, Main or High, with 4:2:0 and 8 bits. The SPS itself says 720 × 720, whole frames and no scaling lists.
+- A picture is made of NAL units with their length in four bytes. All of them are slices of kind 1, or all of kind 5 in a whole picture. So no SEI (6), which is where an encoder writes its name and settings, no parameters in between (7, 8), no marks (9) and no filling (12). The app takes them off.
+
+**What the site looks at besides,** because a file can keep to all of this and still show something else:
+
+1. **The ground.** It takes at least 12 moments out of each video: the first picture, the last, and the others at moments it picks anew each time, spread over the whole length. In each, the topmost 32 rows are the ground's color, within 16 of 255 for red, green and blue. An ordinary video fails here, without a look that costs money. It is refused with `film`.
+2. **The look that every picture gets.** The same moments go to it on one sheet, beside `picture.png`, with the same questions as for a photo, and with one more: is this the thing in `picture.png` being put together out of its pieces, and are the words in it the title and names of pieces from the list? A clear "no" holds the version for a person, as with any other clear answer.
+3. **Both videos.** What was looked at in the light one says nothing about the dark one.
+
+What lies between two moments isn't seen, so somebody could hide a flash there. That is why the moments are never the same, and why a video can be reported and hidden like a picture. A hidden video is missing in the list the site hands out, and the page shows the picture. When the site hides `picture`, it hides the videos too, because they show the same thing.
+
+The site hands a video out as it came, or makes it anew, as it does with photos. It isn't one of the files to download, and not in the ZIP of those. It may stand in `og:video`: Messages on a Mac or an iPhone plays an MP4 there by itself when everything in the preview is under 10 MB together.
+
+**Nobody has to have it.** When a video can't be made or stays too large, the app publishes without one and says so. When the site refuses it with `film`, the app offers to send the version without it.
 
 ### Inside `design.json`
 
@@ -254,6 +284,7 @@ The site answers 422 with `{"error": "a sentence for the person", "code": "…",
 | `svg` | a drawing with more than the table allows |
 | `pdf` | a page with more than the table allows |
 | `photo` | a photo that still has EXIF or the like |
+| `film` | a video that isn't one nurb made, stands beside a plan without steps, or whose dark one has another length |
 | `code` | a program that isn't the one in the design |
 | `notes` | the design still has notes in it, see Notes stay at home |
 | `plan` | the plan has a field nobody knows, a value that isn't allowed, or pictures that don't fit it. `where` is a JSON Pointer into it, or the path of the picture |
@@ -263,7 +294,7 @@ The site answers 422 with `{"error": "a sentence for the person", "code": "…",
 | | What happens |
 | :-- | :-- |
 | A field the reader doesn't know | It is left out. The site never hands out a field it doesn't know, because nobody looked at it, and tells the app in `ignored`, as JSON Pointers like `/files/4/color`. So the app can say what won't show before the person says yes. What was left out when the version was made stays left out, also when the site learns the field before the yes |
-| A kind of file the site doesn't know | Refused with `kind`: nobody could look at it. When the list has a `board`, the app then sends it once more without that file, and says so in its question before the yes. The yes is to the second list |
+| A kind of file the site doesn't know | Refused with `kind`: nobody could look at it. When the list has a `board` or a `film`, the app then sends it once more without the kinds the site doesn't know, and says so in its question before the yes. The yes is to the second list |
 | A kind of file or a `how` the app doesn't know, in a list from the site | The file is left out, the piece is shown without its `how`. The rest opens |
 | `nurb` higher than the reader knows | "Update nurb, then open it again." This number goes up only when leaving something out would be wrong |
 | `design.json` in a format the nurb doesn't know | The same sentence. The page and its files work without nurb |
@@ -344,7 +375,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 
 The site makes `address` from the first title. It never changes with a title, but it does with the person's name. So the app never puts one together or keeps it as the truth.
 
-**What the site may change** between what was sent and what it hands out, and nothing else: photos, `picture`, `social` and a picture of the wiring (`wiring` as `.png`) are made anew, so their `bytes` and `sha256` are different. A JPEG stays a JPEG and a PNG a PNG, and one with a side over 2,400 pixels is made smaller to fit. The pictures of the plan are handed out as they came. Fields it doesn't know are gone. A picture it has hidden is gone. The app checks what it downloads against the list the site hands out. It holds the person's yes against the mark.
+**What the site may change** between what was sent and what it hands out, and nothing else: photos, `picture`, `social` and a picture of the wiring (`wiring` as `.png`) are made anew, so their `bytes` and `sha256` are different. A JPEG stays a JPEG and a PNG a PNG, and one with a side over 2,400 pixels is made smaller to fit. The pictures of the plan are handed out as they came, and so is a video unless it is made anew. Fields it doesn't know are gone. A picture it has hidden is gone. The app checks what it downloads against the list the site hands out. It holds the person's yes against the mark.
 
 **Why something was refused or waits** comes in a form that the app has its own words for:
 

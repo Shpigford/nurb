@@ -631,6 +631,76 @@ def test_moving_a_loose_part_takes_its_whole_chat_and_its_measurements(tmp_path)
         conn.close()
 
 
+def test_moving_an_assembly_takes_its_parts_and_leaves_the_others_what_they_need(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        home, target = (db.create_project(conn, name, folder=True) for name in ("home", "target"))
+        source = "from nurb import *\n\n@{}\ndef {}():\n    return {}\n".format
+        ids = {}
+        for name, kind, returned in (
+            ("screw", "part", "Box(1, 1, measured('long'))"), ("lid", "part", "Box(9, 9, 1)"), ("hinge", "assembly", "[use('screw')]"),
+            ("chest", "assembly", "[use('lid'), use('hinge')]"), ("shelf", "assembly", "[use('screw')]"), ("spare", "part", "Box(1, 1, 1)"),
+        ):
+            ids[name] = db.create_part(conn, home, name, source(kind, name, returned))
+        db.set_measurement(conn, home, "long", 12, "calipers")
+
+        # A part of that name is there already, so nothing moves at all.
+        taken = db.create_part(conn, target, "screw", source("part", "screw", "Box(2, 2, 2)"))
+        with pytest.raises(ValueError, match="already has a part called screw"):
+            db.move_design(conn, ids["chest"], target)
+        assert {row["name"]: row["id"] for row in db.parts_of(conn, home)} == ids
+        assert [row["id"] for row in db.parts_of(conn, target)] == [taken]
+        db.delete_part(conn, taken)
+
+        copies = db.move_design(conn, ids["chest"], target)
+
+        there = {row["name"]: row["id"] for row in db.parts_of(conn, target)}
+        assert set(there) == {"chest", "lid", "hinge", "screw"}
+        # The shelf still needs its screw, so the chest got one of its own.
+        assert {row["name"]: row["id"] for row in db.parts_of(conn, home)} == {name: ids[name] for name in ("screw", "shelf", "spare")}
+        assert copies == {ids["screw"]: there["screw"]} and (there["chest"], there["lid"]) == (ids["chest"], ids["lid"])
+        assert [row["name"] for row in db.measurements_of(conn, target)] == ["long"]
+    finally:
+        conn.close()
+
+
+def test_a_moved_assembly_keeps_its_conversation_its_shared_files_its_fit_tests_and_its_credit(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        home, target, other = (db.create_project(conn, name, folder=True) for name in ("home", "target", "other"))
+        source = "from nurb import *\n{}\n@{}\ndef {}():\n    return {}\n".format
+        for project, wall in ((home, 2), (other, 3)):
+            db.create_part(conn, project, "sizes", f"from more import x\nwall = {wall}\nlong = measured('long')\n", kind="module")
+        db.create_part(conn, home, "more", "x = 1\n", kind="module")
+        db.set_measurement(conn, home, "long", 12, "calipers")
+        ids = {name: db.create_part(conn, home, name, source(top, kind, name, returned)) for name, kind, top, returned in (
+            ("pin", "part", "", "Box(1, 1, 5)"), ("lid", "part", "from sizes import wall", "Box(9, 9, wall)"),
+            ("lid_fit_test", "part", "", "cut_from('lid', Box(5, 5, 5))"), ("chest", "assembly", "", "[use('lid'), use('pin')]"),
+            ("shelf", "assembly", "", "[use('pin')]"),
+        )}
+        db.add_origin(conn, ids["pin"], {"host": "nurb.app", "id": "abc", "name": "Tom"})
+        db.add_message(conn, target, "user", "before", {})
+        for text, part in (("1", "chest"), ("2", "lid"), ("3", "shelf"), ("4", "chest"), ("5", "lid")):
+            db.add_message(conn, home, "user", text, {}, part=part)
+
+        def said(project):
+            return [row["content"] for row in conn.execute("SELECT content FROM messages WHERE project_id = ? ORDER BY sequence_number", (project,))]
+
+        # The other project's file of that name says something else, so the lid would come out thicker there.
+        with pytest.raises(ValueError, match="different shared file called sizes"):
+            db.move_design(conn, ids["chest"], other)
+        assert said(home) == ["1", "2", "3", "4", "5"] and len(db.parts_of(conn, home)) == 7
+
+        copies = db.move_design(conn, ids["chest"], target)
+        assert said(target) == ["before", "1", "2", "4", "5"] and said(home) == ["3"]
+        assert {row["name"] for row in db.parts_of(conn, target)} == {"chest", "lid", "lid_fit_test", "pin", "sizes", "more"}
+        assert {row["name"] for row in db.parts_of(conn, home)} == {"pin", "shelf", "sizes", "more"}
+        assert [row["name"] for row in db.measurements_of(conn, target)] == ["long"]
+        assert db.origin_of(conn, copies[ids["pin"]])["name"] == "Tom"
+    finally:
+        conn.close()
+
+
 def test_moving_a_part_out_of_a_folder_takes_the_measurements_it_reads(tmp_path):
     conn = db.connect(tmp_path / "x.db")
     try:
@@ -885,5 +955,48 @@ def test_builds_from_the_old_kernel_are_dropped_so_the_library_rebuilds(tmp_path
     try:
         assert conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM part_revisions").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_a_project_is_written_out_anew_without_taking_its_folders_away(tmp_path):
+    """Windows deletes no folder that anything has open. So the ones that are needed again stay, and nothing else does."""
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        project = db.create_project(conn, "p")
+        part = db.create_part(conn, project, "shelf", "one")
+        db.add_project_file(conn, project, "art/logos/a.svg", b"<svg/>")
+        root = materialize.materialize(conn, project, into=tmp_path / "scratch")
+        folders = [root / "parts", root / "art", root / "art" / "logos"]
+        (root / "parts" / "gone.py").write_text("old")
+        (root / "parts" / "__pycache__").mkdir()
+        (root / "parts" / "__pycache__" / "shelf.pyc").write_text("old")
+        (root / "art" / "old").mkdir()
+        (root / "art" / "old" / "b.svg").write_text("old")
+        (root / "left.toml").write_text("old")
+        before = [f.stat().st_ino for f in folders]
+        db.add_revision(conn, part, "two")
+        materialize.materialize(conn, project, into=root)
+        assert [f.stat().st_ino for f in folders] == before
+        assert {f.relative_to(root).as_posix() for f in root.rglob("*")} == {"parts", "parts/shelf.py", "art", "art/logos", "art/logos/a.svg", "measurements.toml"}
+        assert (root / "parts" / "shelf.py").read_text() == "two"
+    finally:
+        conn.close()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="an ordinary account makes no links there")
+def test_a_link_in_place_of_a_folder_is_taken_away_and_never_followed(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        project = db.create_project(conn, "p")
+        db.create_part(conn, project, "shelf", "one")
+        theirs = tmp_path / "theirs"
+        theirs.mkdir()
+        (theirs / "mine.py").write_text("keep")
+        root = tmp_path / "scratch"
+        root.mkdir()
+        (root / "parts").symlink_to(theirs)
+        materialize.materialize(conn, project, into=root)
+        assert not (root / "parts").is_symlink() and [f.name for f in theirs.iterdir()] == ["mine.py"]
     finally:
         conn.close()

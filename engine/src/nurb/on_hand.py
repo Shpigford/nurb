@@ -27,6 +27,7 @@ import uuid
 import mcp_types as types
 
 from . import db, inventory, private_line, step_tools, workshop
+from .platform_support import patiently
 
 _SAYS = json.loads(pathlib.Path(__file__).with_name("on_hand.json").read_text(encoding="utf-8"))
 # A debug app signs in to a pretend one, which it names to the engine it starts.
@@ -85,7 +86,7 @@ def _write(**news):
         _file().parent.mkdir(parents=True, exist_ok=True)
         scratch = _file().with_suffix(".tmp")
         scratch.write_text(json.dumps(said), encoding="utf-8")
-        os.replace(scratch, _file())
+        patiently(lambda: os.replace(scratch, _file()))
     db.changed("workshop", "workshop", None)
 
 

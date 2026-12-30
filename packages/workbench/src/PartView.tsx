@@ -137,6 +137,7 @@ import { spokenName } from "./cards"
 import { verdictOf } from "./verdict"
 import { useParamBuild } from "./useParamBuild"
 import type { CopiesPrinter } from "./Copies"
+import { useMovesAhead } from "./useMoves"
 import AssembleView from "./AssembleView"
 import { drinking, screenOf, useBoard } from "./board"
 import type { WifiDoor } from "./wifi"
@@ -164,6 +165,7 @@ const BOARDS = {
 // and only that one. Reading and claiming the key in one step means two builds
 // landing together cannot both think they were first.
 const FIRST_BUILD_KEY = "nurb-first-build"
+const NONE: never[] = []
 const CONVERSATION_HIDDEN_KEY = "nurb.conversation-hidden"
 const LABELS_HIDDEN_KEY = "nurb.labels-hidden"
 
@@ -581,15 +583,17 @@ export default function PartView({
   const showValue = useRef<(name: string, value: Params[string], variant: string | null, saved?: boolean) => void>(() => {})
   const values = useMemo(() => (Object.keys(typed.patch.values).length ? { ...shownValues, ...typed.patch.values } : shownValues), [shownValues, typed.patch])
   const build = part?.build ?? null
-  const hardware = build?.stats?.hardware ?? []
-  const pegboard = build?.stats?.pegboard ?? []
-  const printSettings = build?.stats?.print_settings ?? []
+  // The same empty list each time. A new one is new hardware to whoever compares, and Assemble drew every picture again for it.
+  const hardware = build?.stats?.hardware ?? NONE
+  const pegboard = build?.stats?.pegboard ?? NONE
+  const printSettings = build?.stats?.print_settings ?? NONE
   const savedHardware = project?.hardware ?? null
   const listed = project?.on_hand
   const ownedList = useMemo(() => (projectId && listed ? { projectId, list: listed, door: onHandDoor } : null), [projectId, listed, onHandDoor])
   // There is always one list, so nurb's own can't be added to while the other one is connected.
   const manageHardware = isConnected(listed) ? undefined : onManageHardware
   const runId = build?.id ?? null
+  useMovesAhead(build?.status === "ok" && !build.checking && build.stats?.assembles ? (part?.id ?? null) : null, runId, values)
   // The shape is new and the checks have not come back. Nothing on the page may judge it yet.
   const checking = !!build?.checking
   // The wait a person sees ends when the shape at these values is on the stage.

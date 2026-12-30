@@ -24,6 +24,7 @@ import zipfile
 from dataclasses import dataclass
 
 from . import __version__, db, engine_run, failures, others, packing, private_line, project_files, published, requirements, typed
+from .platform_support import patiently
 
 FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list}
 
@@ -135,7 +136,7 @@ def _write(part_id, name, said):
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     new = folder / f"{name}.new"
     new.write_text(json.dumps(said, ensure_ascii=False), "utf-8")
-    new.replace(folder / name)
+    patiently(lambda: new.replace(folder / name))
 
 
 def draft(part_id):

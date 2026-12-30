@@ -13,9 +13,14 @@ which takes longer to load than all the rest of nurb, and the serve shows somebo
 """
 
 import importlib.metadata as _metadata
+import os as _os
 import pathlib as _pathlib
 import sys as _sys
 import types as _types
+
+# Python writes the keys of every secure connection to this file, and can't connect at all when it may not open it (#1444).
+# Before anything of nurb's is imported, because some of it gets ready to connect right then.
+_os.environ.pop("SSLKEYLOGFILE", None)
 
 # The version lives in pyproject.toml and nowhere else; a second copy here would drift.
 try:

@@ -57,11 +57,21 @@ def migrate_windows_home():
 PRIVATE = 0o777 if os.name == "nt" else 0o700
 
 
-def temporary_folder(within, prefix="tmp"):
+class _Throwaway(tempfile.TemporaryDirectory):
+    """One that never costs somebody their result because another program still looks into it as it goes away."""
+
+    def cleanup(self):
+        try:
+            patiently(super().cleanup)
+        except HeldOpen as exc:
+            print(f"  a temporary folder stays, because another program uses it: {exc}", file=sys.stderr, flush=True)
+
+
+def temporary_folder(within=None, prefix="tmp"):
     """A `TemporaryDirectory` inside another folder, open to whoever may open that one."""
-    folder = tempfile.TemporaryDirectory(dir=within, prefix=prefix)
+    folder = _Throwaway(dir=within, prefix=prefix)
     if os.name == "nt":  # made again, for the reason above
-        os.rmdir(folder.name)
+        patiently(lambda: os.rmdir(folder.name))
         os.mkdir(folder.name)
     return folder
 
@@ -72,13 +82,14 @@ class HeldOpen(PermissionError):
 
 def patiently(act, seconds=2.0):
     """`act` on a file, again for a moment while Windows says no. It refuses to delete, replace or even read a file
-    that another program has open in a certain way, and virus scanners and backups do that all the time, briefly."""
+    that another program has open in a certain way, and virus scanners and backups do that all the time, briefly. A folder
+    also counts as full (145) until the last one lets go of a file that was deleted in it."""
     until = time.monotonic() + seconds
     while True:
         try:
             return act()
-        except PermissionError as exc:
-            if os.name != "nt":
+        except OSError as exc:
+            if os.name != "nt" or not isinstance(exc, PermissionError) and getattr(exc, "winerror", None) != 145:
                 raise
             if time.monotonic() >= until:
                 raise HeldOpen(*exc.args) from exc
