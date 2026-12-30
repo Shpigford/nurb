@@ -204,7 +204,7 @@ HELP = (
 def gather(conn, part, run):
     """What of this build would be published. Called with the store's lock held, it lets go of it while it works. Refused, or
     published.Refused for notes that can't be taken out, says why there is nothing."""
-    design = project_files.read(conn, part, run)
+    design = project_files.for_anybody(project_files.read(conn, part, run))
     row = next(one for one in db.parts_of(conn, part["project_id"]) if one["id"] == part["id"])
     fixed = help_ = None
     try:

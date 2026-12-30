@@ -10,7 +10,7 @@ import itertools
 import json
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import board_files, board_page, circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, going_online, laser, leather_files, making, moving, ordered, origin, own_board, progress, programs, sheets, sketches, true_size, typed, units, weeks
 from .board_finding import called
@@ -405,6 +405,16 @@ def collect(conn, part, run):
     if not unchanged(conn, design):
         raise Refused(CHANGED)
     return files, lost
+
+
+def for_anybody(design):
+    """The same for people nobody knows. What goes online says what a design takes and never what its maker owns, and leather
+    takes a knife and a printed pattern."""
+    if not (design.together and design.together.hides):
+        return design
+    machines = (design.plans["leather"] or {}).get("machines") or {}
+    hides = {**design.together.hides, "laser": False, "by_hand": {"laser": "plan" in machines.get("laser", {})}}
+    return replace(design, together=replace(design.together, hides=hides))
 
 
 def make(design):

@@ -1865,7 +1865,7 @@ def _grouped(leaves, cut=None, beam=None, blade=None, bit=None):
             words = f"From {_listed(kinds)}." + (" There is no cutting file for it yet. Make says why." if blade is False else " Make has the files." + (f" The files aren't mirrored: cut the {_listed(flipped)} with Mirror on." if flipped else ""))
         elif how == "leather":
             title = f"Cut {n} piece{'s' * (n > 1)} of leather"
-            words = f"From {_listed(list(dict.fromkeys(_stock(same[0]) for same in rows.values())))}. Make has a paper pattern at real size, and a file for each machine on your list."
+            words = f"From {_listed(list(dict.fromkeys(_stock(same[0]) for same in rows.values())))}. Make has a paper pattern at real size, and a file for a laser or a cutting machine that can cut it."
         elif how is None:
             title, words = f"Print {n} part{'s' * (n > 1)}", each
         elif how == "ordered":
