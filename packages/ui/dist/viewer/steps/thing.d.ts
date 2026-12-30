@@ -33,7 +33,7 @@ export declare class Thing {
     box: Box3;
     middle: Vector3;
     steps: Step[];
-    /** The steps with those nurb has no way for in between, whose pieces are simply there. */
+    /** All of them. A piece that nurb has no way in for appears in its place. */
     film: Step[];
     private pieces;
     private shapes;
