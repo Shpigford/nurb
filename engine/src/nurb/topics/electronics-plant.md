@@ -17,7 +17,7 @@ These parts, wires and programs were tried together: the wiring has only the not
 
 ### The program
 
-Never write the watering yourself. `save_code(name="waterer", source="ready")` takes nurb's own for a Pico, with `watering` and `memory` beside it, and `save_code(name="thirsty", source="ready")` the one for a CLUE, which has a face on its screen, learns its sensor with the two buttons and needs `signal="soil"` on the sensor's wire. Both want the pump `called="pump"`. "Less water" is `PULSE` in `watering`, the seconds of one drink.
+Never write the watering yourself. `save_code(name="waterer", source="ready")` takes nurb's own for a Pico, with `watering` and `memory` beside it, and `save_code(name="thirsty", source="ready")` the one for a CLUE, which has a face on its screen, learns its sensor with the two buttons and needs `signal="soil"` on the sensor's wire. Its CLUE stands on its head, for a cable that leaves low? Then `UPSIDE_DOWN = True` in it. Both want the pump `called="pump"`. "Less water" is `PULSE` in `watering`, the seconds of one drink.
 
 ### The design
 
