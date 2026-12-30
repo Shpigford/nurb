@@ -724,9 +724,6 @@ fn uv(paths: &Paths) -> Result<Command, String> {
         .env("UV_CACHE_DIR", paths.uv_cache())
         .env("UV_NO_CONFIG", "1")
         .env("UV_NO_PROGRESS", "1")
-        // Either one forbids the download that this is for. An index or a mirror of a company stays.
-        .env_remove("UV_OFFLINE")
-        .env_remove("UV_PYTHON_DOWNLOADS")
         // uv's defaults (30 s per read, 3 retries) fail a first launch on a slow
         // or congested connection, mid-download of ~500 MB (#503).
         .env("UV_HTTP_TIMEOUT", "120")

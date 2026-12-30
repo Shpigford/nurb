@@ -36,13 +36,6 @@ pub fn clean_environment() {
     // Some programs set this for the whole computer, to a file only they may open. Python then fails at
     // every secure connection, and with it the engine (#1444). It holds the keys of those connections.
     std::env::remove_var("SSLKEYLOGFILE");
-    // Companies need these, so they stay, unless nothing is there any more: curl and uv then trust nobody.
-    for name in ["SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE"] {
-        let gone = |value: std::ffi::OsString| std::env::split_paths(&value).all(|path| matches!(path.try_exists(), Ok(false)));
-        if std::env::var_os(name).is_some_and(gone) {
-            std::env::remove_var(name);
-        }
-    }
 }
 
 pub fn command(program: impl AsRef<OsStr>) -> Command {
