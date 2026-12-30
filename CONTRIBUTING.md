@@ -108,6 +108,8 @@ Use Ctrl+C to stop a foreground process on other platforms. On native Windows us
 
 The root checks and Mac launcher leave worker counts to the tools by default. On shared machines, use `NURB_WORKERS=3 npm run check` to limit frontend tests, Rust builds and tests, and the full pytest run. Set `NURB_PYTEST_WORKERS` separately for memory-heavy engine tests; `auto` takes as many processes as the computer has free. Existing `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` take precedence. The full check and Mac launcher use an installed `sccache` unless `RUSTC_WRAPPER` is already set.
 
+Scripts that build or test a lot start through `scripts/queue.sh`. If your computer has a queue for heavy jobs, `~/.local/bin/slot` or the program that `NURB_QUEUE` names, they take their turn in it. Without one, which is the normal case, they simply run. `NURB_QUEUE=` with nothing after it leaves the queue out.
+
 The server uses `.nurb-dev/home` in this checkout and chooses a free port. Override these with `NURB_HOME` and `NURB_PORT`. The Mac debug launcher uses `~/.nurb-dev` unless you set `NURB_DESKTOP_DATA`. Use scratch paths to keep test projects out of your personal library.
 
 With `CONDUCTOR_PORT` set, the server defaults to that port and both launchers use separate scratch directories under `.context/tmp/dev`. Outside CI, this also defaults the local scripts to three workers and two pytest workers. Explicit settings still win. Direct workspace commands and Cargo retain their own worker defaults.

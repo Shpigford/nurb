@@ -2,6 +2,9 @@
 # Keep the heavy stages serial across workspaces.
 set -eu
 cd "$(dirname "$0")/.."
+if [ "$1" != fast ] && [ -z "${NURB_QUEUED:-}" ]; then
+  exec scripts/queue.sh test -m 60 sh scripts/check.sh "$@"
+fi
 
 . ./scripts/dev-env.sh
 unset NURB_TEST_SHARD
