@@ -805,11 +805,16 @@ impl Project {
                 End::Failed(trouble) => {
                     let refused = trouble.as_ref().is_some_and(|said| said.contains(crate::acp::MODEL_REFUSED));
                     live.extras.refused = refused;
-                    if refused {
+                    // Claude goes on with the same conversation on another model.
+                    if refused && live.status.agent.as_deref() == Some("codex") {
                         // Codex has the old model sum up the conversation before another one goes on with it, and
                         // that is turned down as well. So the next model starts a session of its own.
                         live.epoch += 1;
                         live.resume = None;
+                        if live.answered.is_some() {
+                            // It starts without the earlier messages, like another agent would.
+                            live.switched_from = live.status.agent.clone();
+                        }
                         if let Some(session) = live.status.session.take() {
                             self.host.close(&session);
                         }
@@ -1219,6 +1224,10 @@ impl Project {
             if live.epoch == epoch {
                 live.resume = None;
                 live.told = None;
+                if resume.is_some_and(|asked| asked != session) {
+                    // The old conversation could not go on, so this one has to read the saved part first.
+                    live.switched_from = Some(agent.to_string());
+                }
                 live.status.session = Some(session.clone());
                 live.tell_status();
                 None
