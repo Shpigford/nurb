@@ -4122,7 +4122,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             raise _Refused(409, failures.said(run["error"]))
         stats = json.loads(run["stats"] or "{}")
         ways = {row["how"] for row in (stats.get("making") or {}).get("rows", ())}
-        if any(key not in stats and how in ways for key, how in (("_cut", "sheet"), ("_cnc", "cnc"), ("_laser", "laser"), ("_cutter", "cutter"), ("_order", "ordered"))):
+        if any(key not in stats and how in ways for key, how in (("_cut", "sheet"), ("_cnc", "cnc"), ("_laser", "laser"), ("_cutter", "cutter"), ("_leather", "leather"), ("_order", "ordered"))):
             # Built by a nurb from before it read flat pieces off a design.
             run_id, _ = engine_run.run_build(conn, part["id"], overrides=values or None)
             run = _run_row(conn, run_id)
@@ -4224,6 +4224,42 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         filename, body = await query(work)
         return Response(body, media_type="image/svg+xml", headers={"Content-Disposition": _named(filename), "Cache-Control": "no-store"})
+
+    async def part_leather(request):
+        """The flat pieces of leather, or why there is no pattern and what to do about it."""
+        sent = await body_of(request)
+
+        def work(conn):
+            _, _, run = cut_run(conn, request, sent)
+            try:
+                plan = project_files.leather_of(run, units.of_part(conn, request.path_params["part_id"]), say=True)
+            except sheets.Refused as why:
+                return {"refused": str(why).split("\n")}
+            if plan is None:
+                raise _Refused(409, "Nothing in this design is leather.")
+            return {"plan": leather_files.shown(plan)}
+
+        return await acted(work)
+
+    async def part_leather_file(request):
+        """One file to cut leather by: the paper pattern, a machine's sheet, or the outlines for a die maker."""
+        sent = await body_of(request)
+        way, sheet, paper = sent.get("way"), sent.get("sheet", 1), sent.get("paper", "letter")
+        if way not in ("paper", "die", "laser", "cutter") or type(sheet) is not int or paper not in cutlist.PAPERS:
+            raise _Refused(400, "way must be paper, die, laser or cutter, with the sheet’s number, or letter or a4 for paper.")
+
+        def work(conn):
+            part, _, run = cut_run(conn, request, sent)
+            try:
+                plan = project_files.leather_of(run, units.of_part(conn, request.path_params["part_id"]), say=True)
+                if plan is None:
+                    raise sheets.Refused("Nothing in this design is leather.")
+                return leather_files.file(plan, way, project_files.titled(part), sheet=sheet, size=paper)
+            except sheets.Refused as why:
+                raise _Refused(409, str(why).replace("\n", " ")) from None
+
+        filename, body, kind = await query(work)
+        return Response(body, media_type=kind, headers={"Content-Disposition": _named(filename), "Cache-Control": "no-store"})
 
     async def part_cnc(request):
         """The pieces laid out for the CNC router, or why there is no file and what to do about it."""
@@ -6321,6 +6357,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/cnc/file", endpoint=answering(part_cnc_file), methods=["POST"]),
         Route("/api/parts/{part_id}/cnc/stick", endpoint=answering(part_cnc_stick), methods=["POST"]),
         Route("/api/sticks", endpoint=answering(usb_sticks), methods=["GET"]),
+        Route("/api/parts/{part_id}/leather", endpoint=answering(part_leather), methods=["POST"]),
+        Route("/api/parts/{part_id}/leather/file", endpoint=answering(part_leather_file), methods=["POST"]),
         Route("/api/parts/{part_id}/cutter", endpoint=answering(part_cutter), methods=["POST"]),
         Route("/api/parts/{part_id}/cutter/file", endpoint=answering(part_cutter_file), methods=["POST"]),
         Route("/api/parts/{part_id}/order", endpoint=answering(part_order), methods=["POST"]),

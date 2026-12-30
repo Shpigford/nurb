@@ -19,6 +19,7 @@ LAP = 10.0
 # More sheets than this is no way to check a size.
 MOST = 40
 CUT, MARK = 1.1, 0.5
+DASHES = {"fold": (6, 3), "skive": (1, 2.5), "arrow": None}
 
 
 def pages(size, paper):
@@ -68,9 +69,10 @@ def _clipped(points, low, high):
     return [*out, now] if now else out
 
 
-def pdf(row, outer, inner, title, said, paper, sunk=()):
+def pdf(row, outer, inner, title, said, paper, sunk=(), marks=()):
     """The page or pages. `outer` and `inner` are the loops of the file, `said` the line under the name, and
-    `sunk` each wider mouth of a hole as (u, v, how wide, what it says: "Countersink 11 mm")."""
+    `sunk` each wider mouth of a hole as (u, v, how wide, what it says: "Countersink 11 mm"). `marks` are open lines that
+    nobody cuts, as (a kind in `DASHES`, points)."""
     size = [max(p[axis] for p in outlines.corners(outer)) - min(p[axis] for p in outlines.corners(outer)) for axis in (0, 1)]
     sheet, columns, rows, room = pages(size, paper)
     if columns * rows > MOST:
@@ -99,6 +101,9 @@ def pdf(row, outer, inner, title, said, paper, sunk=()):
                 for a, b in (((u - arm, v), (u + arm, v)), ((u, v - arm), (u, v + arm))):
                     for part in _clipped([a, b], low, high):
                         ink.path([at(p) for p in part], line=MARK)
+            for kind, points in marks:
+                for part in _clipped(points, low, high):
+                    ink.path([at(p) for p in part], line=MARK, dash=DASHES[kind])
             for u, v, wide, words in sunk:
                 ring = outlines.corners(outlines.ring([u, v, wide / 2]), 0.05)
                 for part in _clipped([*ring, ring[0]], low, high):

@@ -82,7 +82,7 @@ HINGE = re.compile(r"\bhinges?\b", re.I)
 TOUCH = 1.0
 NEAR = 5.0
 # What the first page says to do with each kind of piece, in order. None is a print.
-WAYS = {"sheet": "Cut", "cnc": "CNC", "laser": "Laser", "cutter": "Cutter", None: "Print", "ordered": "Order", "bought": "Buy"}
+WAYS = {"sheet": "Cut", "cnc": "CNC", "laser": "Laser", "cutter": "Cutter", "leather": "Leather", None: "Print", "ordered": "Order", "bought": "Buy"}
 # The pages only the PDF has.
 PAPER = tuple(WAYS.values())
 GRID = 400  # pixels across the assembly, for seeing what is in the way
@@ -1329,7 +1329,7 @@ class Nothing(ValueError):
     """A design that has no steps, and needs none."""
 
 
-def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, bladed=None, routed=None, wired=None):
+def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, bladed=None, routed=None, wired=None, hides=None):
     """Flat-pack instructions from a build alone, as [{heading, text, pictures, hardware}]
     in `document.page`'s own terms: a page of every part and how many, a
     page of the hardware, a page for each part that inserts, magnets or a board go into
@@ -1350,7 +1350,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     it refused, so no size to cut is shown, and None when nobody asked. `beamed` is the same for the laser,
     from `laser.plan`, `bladed` for the cutting machine, from `cutter.plan`,
     and `routed` for the CNC router, from `cnc.plan`. `wired` is the table with the electronics on it, from
-    `wiring_steps.of`: its wires go in before the case, each a step with `more` to say and the number of its `wire`."""
+    `wiring_steps.of`: its wires go in before the case, each a step with `more` to say and the number of its `wire`.
+    `hides` is what a build says about its leather, whose steps `leather_steps` has."""
     leaves, things = _leaves(glb_bytes)
     if not leaves:
         raise Nothing("there is nothing here to put together")
@@ -1358,6 +1359,18 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     _called(list(leaves.values()), named, title)
     leaves = _whole_hinges(leaves)
     every, bought = leaves, {}
+    sewing = []
+    if hides:
+        from . import leather_steps
+
+        sewing = leather_steps.pages(leaves, hides, _scene, CORNERS[0])
+        # What holds leather goes in while it is sewn, and thread is bought by its length.
+        thread, fixed = {s["piece"] for s in hides["sewn"]["seams"]}, {f["piece"] for f in hides["fixings"]}
+        whole = [m for leaf in leaves.values() for m in leaf["meshes"]]
+        every = {place: leaf for place, leaf in leaves.items() if place not in thread}
+        if all(leaf.get("how") in ("leather", "bought") for leaf in leaves.values()):
+            return _of_leather(every, hides, sewing, whole)
+        leaves = {place: leaf for place, leaf in every.items() if place not in fixed}
     if wired:
         leaves, things = _magnets(*_dishes(leaves, things, wired.devices), wired)
         things = wired.takes_its_cable(things)
@@ -1445,6 +1458,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         plan = [first, *pages, *more]
     else:
         plan = _with_hardware(plan[0], hardware, items, inside, shown, bring)
+    plan += sewing
     puts = []  # (the first picture of a step, what moves in it)
     plan += _readied(leaves, inside, puts)
     chapters = {}  # {where one begins: its name}
@@ -1632,6 +1646,28 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             # Each piece with its size, to take to the saw or the shop. The app has the same list beside every step.
             if step["heading"] in PAPER:
                 step["paper"] = True
+    return plan
+
+
+def _of_leather(leaves, hides, sewing, whole):
+    """The plan for a thing that is all leather and what is bought for it."""
+    overview, pages, rows, buy = _ways(leaves)
+    more = [{"name": name, "count": 0, "how": "bought"} for name in hides["buy"]]
+    plan = [{"heading": "Parts", "text": "Get these ready.", "pictures": overview}, *({"heading": heading, "text": text, "pictures": pictures, "paper": True} for heading, text, pictures, *_ in pages), *sewing,
+            {"heading": "Done", "text": "Compare yours with this picture.", "pictures": [(_scene(whole), CORNERS[0], "")]}]
+    numbers = itertools.count(1)
+    plan = [{"hardware": (), "uses": [], **step, "heading": step["heading"] or str(next(numbers))} for step in plan]
+    plan[0]["needs"] = {"pieces": rows, "things": buy + more}
+    plan[0]["groups"] = [{"title": label, "text": words} for _, _, label, words in _grouped(leaves)]
+    for group in plan[0]["groups"]:
+        if group["title"] == "Buy these":
+            break
+    else:
+        plan[0]["groups"].append(group := {"title": "Buy these", "text": ""})
+    group["text"] = " ".join(filter(None, [group["text"], f"{'Also ' if group['text'] else ''}{'; '.join(hides['buy'])}."]))
+    for step in plan:
+        step["text"] = plain(step["text"])
+        step["pictures"] = [(shot, view, plain(label)) for shot, view, label in step["pictures"]]
     return plan
 
 
@@ -1825,6 +1861,9 @@ def _grouped(leaves, cut=None, beam=None, blade=None, bit=None):
             flipped = sorted({_inside_a_sentence(s["material"]) for s in blade["sheets"] if s["mirrored"]}) if blade else []
             title = f"Cut {n} piece{'s' * (n > 1)} on your cutting machine"
             words = f"From {_listed(kinds)}." + (" There is no cutting file for it yet. Make says why." if blade is False else " Make has the files." + (f" The files aren't mirrored: cut the {_listed(flipped)} with Mirror on." if flipped else ""))
+        elif how == "leather":
+            title = f"Cut {n} piece{'s' * (n > 1)} of leather"
+            words = f"From {_listed(list(dict.fromkeys(_stock(same[0]) for same in rows.values())))}. Make has a paper pattern at real size, and a file for each machine on your list."
         elif how is None:
             title, words = f"Print {n} part{'s' * (n > 1)}", each
         elif how == "ordered":
