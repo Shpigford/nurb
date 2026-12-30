@@ -963,7 +963,7 @@ pub(crate) async fn prompt(
         app.state::<crate::sessions::SessionStore>().mark_stored(&session_id);
         // The part and the audience live in the CLI's system prompt, set when
         // the session started, so the turn carries the user's words and files.
-        let meshes = describe_meshes(app, &project_key(&driver.project), &attachments).await?;
+        let meshes = described(app, &project_key(&driver.project), &attachments).await?;
         let mut content = crate::claude::user_content(text, &attachments, &meshes)?;
         if let Some(note) = updated {
             content = crate::claude::with_note(content, &note);
@@ -1003,7 +1003,7 @@ pub(crate) async fn prompt(
     if !text.trim().is_empty() {
         blocks.push(ContentBlock::Text(TextContent::new(text)));
     }
-    let meshes = describe_meshes(app, &project_name, &attachments).await?;
+    let meshes = described(app, &project_name, &attachments).await?;
     for path in &attachments {
         blocks.push(attachment_block(std::path::Path::new(path))?);
         // The agent gets the file, and also the view Claude gets, since none of
@@ -1090,6 +1090,19 @@ pub(crate) fn is_svg(path: &std::path::Path) -> bool {
 /// along the same way: the words that name it as artwork, and its outlines.
 pub(crate) type Meshes = HashMap<String, (String, Vec<u8>)>;
 
+/// What `check_attachments` read of a project's files, for the turn that is about to go out with them.
+#[derive(Default)]
+pub(crate) struct Described(Mutex<HashMap<String, (Vec<String>, Meshes)>>);
+
+async fn described(app: &tauri::AppHandle, project_id: &str, attachments: &[String]) -> Result<Meshes, String> {
+    use tauri::Manager;
+    let read = app.state::<Described>().0.lock().unwrap().remove(project_id);
+    match read {
+        Some((files, meshes)) if files == attachments => Ok(meshes),
+        _ => describe_meshes(app, project_id, attachments).await,
+    }
+}
+
 /// The serve keeps each mesh with the project as it describes it, so a part can
 /// open the file in this conversation and later ones, and the words say where.
 async fn describe_meshes(
@@ -1125,7 +1138,7 @@ async fn describe_meshes(
         }
         let (mut text, png) = mcp::describe_mesh(&serve, path, project_id)
             .await
-            .map_err(|error| format!("cannot read {name}: {error}"))?;
+            .map_err(|error| if error.starts_with(&name) { error } else { format!("cannot read {name}: {error}") })?;
         // A mesh someone attaches is almost always the thing the part is for, so it
         // is kept as the project's object and the agent is told what to call it. The
         // description still goes when keeping it fails.
@@ -1193,7 +1206,16 @@ fn photo_name(name: &str, mime: &str) -> String {
 }
 
 /// Run before a turn starts, so a file that cannot go leaves the message in the
-/// composer instead of in the transcript as if it had been sent.
+/// composer instead of in the transcript as if it had been sent. A model that can't be
+/// read is one of those, so it is read here, once for the whole turn.
+pub(crate) async fn read_attachments(app: tauri::AppHandle, project_id: String, attachments: Vec<String>, claude: bool, remote: bool) -> Result<(), String> {
+    use tauri::Manager;
+    check_attachments(attachments.clone(), claude, remote).await?;
+    let meshes = describe_meshes(&app, &project_id, &attachments).await?;
+    app.state::<Described>().0.lock().unwrap().insert(project_id, (attachments, meshes));
+    Ok(())
+}
+
 pub(crate) async fn check_attachments(attachments: Vec<String>, claude: bool, remote: bool) -> Result<(), String> {
     if remote {
         for path in &attachments {

@@ -53,7 +53,7 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn cancel(&self, session: &str);
     fn close(&self, session: &str);
     fn answer(&self, session: &str, request: u32, option: String) -> Result<(), String>;
-    fn check_files(&self, agent: &str, files: Vec<String>) -> Later<Result<(), String>>;
+    fn check_files(&self, project: &str, agent: &str, files: Vec<String>) -> Later<Result<(), String>>;
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>>;
     fn scan(&self, agent: &str, session: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>>;
     fn model(&self, agent: &str, session: &str) -> Option<String>;
@@ -947,7 +947,7 @@ impl Project {
             return End::Unsent(Some("That message was written for another agent. Send it again if this one should have it.".into()));
         }
         if !message.files.is_empty() {
-            if let Err(refused) = self.host.check_files(&agent, message.files.clone()).await {
+            if let Err(refused) = self.host.check_files(&self.id, &agent, message.files.clone()).await {
                 return End::Unsent(Some(refused));
             }
         }
@@ -1658,8 +1658,8 @@ impl Host for AppHost {
         crate::acp::respond_permission(&self.0, session, request, option)
     }
 
-    fn check_files(&self, agent: &str, files: Vec<String>) -> Later<Result<(), String>> {
-        Box::pin(crate::acp::check_attachments(files, agent == "claude", crate::phone::using_remote(&self.0)))
+    fn check_files(&self, project: &str, agent: &str, files: Vec<String>) -> Later<Result<(), String>> {
+        Box::pin(crate::acp::read_attachments(self.0.clone(), project.to_string(), files, agent == "claude", crate::phone::using_remote(&self.0)))
     }
 
     fn scan(&self, agent: &str, session: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>> {
