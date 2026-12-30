@@ -3731,7 +3731,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 key = hashlib.sha256(glb).hexdigest() + json.dumps(basis, sort_keys=True, default=str)
                 found = step_moves.find(key)
                 if found is None:
-                    found = step_moves.told(steps, places.ids(steps), say)
+                    found = step_moves.beside(steps, places.ids(steps), say)
                     step_moves.keep(key, found)
             row["found"] = found
         except step_moves.Outdated:

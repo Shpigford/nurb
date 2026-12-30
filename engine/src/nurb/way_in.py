@@ -15,7 +15,8 @@ import itertools
 
 import numpy as np
 
-SLIDES = 0.1  # mm that a piece may be pressed into what it slides along
+SLIDES = 0.12  # mm that a piece may be pressed into what it slides along: a tenth, and what rounding adds
+CUTS = 0.2  # mm for a screw or a pin: it cuts its own way, and the corners of a round thing drawn with few of them don't line up
 FINE = 0.1  # mm between two looks while it touches something
 NONE = np.eye(3)
 MANY = 20_000  # triangles. A lumpy piece with more, like a sculpted plant, takes one look minutes, and Python stands still meanwhile
@@ -145,7 +146,7 @@ class Room:
     """One piece among all that stands there already. `springs` are what gives way on the piece, and `others` is
     [(solid, springs)] for what gives way and stands."""
 
-    def __init__(self, piece, stands, springs=(), others=(), until=None):
+    def __init__(self, piece, stands, springs=(), others=(), until=None, most=SLIDES):
         import manifold3d
 
         self.rigid = stands
@@ -161,7 +162,7 @@ class Room:
         self.size = float(np.linalg.norm(high - low))
         self.its_low, self.its_high = np.reshape(stands.bounding_box(), (2, 3))
         self.looks, self.cost = 0.0, 1 + (piece.num_tri() + stands.num_tri() / 8) / 3000
-        self.most = SLIDES
+        self.most = most
         # A press fit is drawn a little into what it is pressed into, and a screw into its thread. That much is cut out of what
         # stands there, once, and there is no other allowance: the wall behind it is as hard as any.
         self.shared = [one for one in (self.piece ^ stands).decompose() if one.volume() > 1e-4]
@@ -186,7 +187,7 @@ class Room:
             while high - low > 1:  # as little as it takes, in sixteenths, so each shape is bent once
                 middle = (low + high) // 2
                 low, high = (low, middle) if self.bent(pose, middle / 16) <= self.most else (middle, high)
-            self.give = high / 16
+            self.give = min(high + 1, 16) / 16  # and a little more, so it doesn't scrape
             return self.bent(pose, self.give), None
         return deep, shared
 
@@ -214,7 +215,7 @@ class Room:
 
     def _thick(self, one):
         self._spend((1 + one.num_tri() / 500) / self.cost)  # looking for room in it is a look of its own
-        return _thick(one)
+        return _thick(one, self.most)
 
     def box(self, pose):
         at = self.corners @ pose.turn.T + self.middle + pose.off
@@ -412,17 +413,17 @@ def _all(points, springs, share):
     return points
 
 
-def _thick(shared):
+def _thick(shared, most=SLIDES):
     """How thick a bit of overlap is where it is thickest. Two faces that touch leave a film, which is wide and yet no depth,
     and a post that stands in such a film is as deep as it is."""
     low, high = np.reshape(shared.bounding_box(), (2, 3))
     thin = float((high - low).min())
-    if thin <= SLIDES:
+    if thin <= most:
         return thin
     even = shared.volume() / shared.surface_area()
-    if 2 * even > SLIDES:  # it is that thick all over
+    if 2 * even > most:  # it is that thick all over
         return min(thin, 6 * even)
-    return min(thin, max(6 * even, 2 * SLIDES)) if _holds(shared, SLIDES) else min(2 * even, SLIDES)
+    return min(thin, max(6 * even, 2 * most)) if _holds(shared, most) else min(2 * even, most)
 
 
 def _holds(shared, size):
@@ -547,7 +548,7 @@ def keys(room, way, whole):
         # Only where a spring moves, and a stop just before and after.
         for n, (u, give) in enumerate(gives):
             around = [g for _, g in gives[max(n - 1, 0) : n + 2]]
-            if max(around) > 0 and (n % 2 == 0 or min(around) == 0 or give == max(g for _, g in gives)):
+            if max(around) > 0:
                 out.append((between(a, b, u), give))
         if not gives:  # with springs each tenth of a millimeter was just looked at
             worst = max(worst, room.goes(a, b)[1])

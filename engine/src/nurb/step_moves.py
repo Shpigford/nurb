@@ -13,12 +13,17 @@ import dataclasses
 import hashlib
 import json
 import os
+import pathlib
 import re
+import subprocess
+import sys
+import time
+import traceback
 import zipfile
 
 import numpy as np
 
-from . import db, raster, way_in
+from . import crew, db, drawers, raster, way_in
 
 LOOK = 150  # pixels across the whole thing, for what can be seen from where
 ROOM = 200_000_000  # bytes on disk in all
@@ -117,6 +122,63 @@ def told(steps, ids, say=lambda done, total: None):
         out[i] = {"before": pool.objects(pool.clean(puts.before)), "parts": parts, "looks": looks}
     low, high = _span(final)
     return {"whole": round(eyes.size, 1), "box": _short([low, high], 2), "end": pool.objects(final), **pool.told(), "steps": out}, bytes(pool.numbers)
+
+
+# ---- in a process of its own ----
+
+
+def beside(steps, ids, say):
+    """`told`, made by a process that goes before nobody else on this computer. The solids are worked out on several cores at
+    once, and Python stands still meanwhile, which the engine must never do. It ends with the answer, or when `say` raises."""
+    slim = [{k: step[k] for k in ("puts", "whole") if k in step} for step in steps]
+    everyone = [puts for step in slim for puts in step.values()]
+    # What is a wire, or only shown, is told by the ids of its meshes, and those are others over there.
+    marked = {i for puts in everyone for i in (*puts.wires, *puts.shown)}
+    meshes = {id(mesh): mesh for puts in everyone for some in (puts.before, *puts.pieces.values(), *puts.hold.values()) for _, mesh in some if id(mesh) in marked}
+    # Isolated, so nothing in the person's environment is imported.
+    one = subprocess.Popen(
+        [sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from nurb import step_moves; step_moves.work()", str(pathlib.Path(__file__).parents[1])],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    )
+    try:
+        crew.lower(one)
+        drawers.send(one.stdin, (slim, ids, meshes))
+        while True:
+            what, said = drawers.read(one.stdout)
+            if what == "found":
+                return said
+            if what == "failed":
+                raise RuntimeError(said)
+            say(*said)
+    finally:
+        one.kill()
+        one.wait()
+        one.stdin.close()
+        one.stdout.close()
+
+
+def work():
+    """What that process does. It says how far it is every now and then, and ends when nobody is there to hear it."""
+    out = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)  # whatever a library prints
+    steps, ids, meshes = drawers.read(sys.stdin.buffer)
+    for puts in (puts for step in steps for puts in step.values()):
+        puts.wires = {id(meshes[i]) for i in puts.wires if i in meshes}
+        puts.shown = {id(meshes[i]): name for i, name in puts.shown.items() if i in meshes}
+    last = [0.0]
+
+    def say(*far):
+        if time.monotonic() - last[0] > 0.3:
+            last[0] = time.monotonic()
+            drawers.send(out, ("far", far))
+
+    try:
+        answer = "found", told(steps, ids, say)
+    except OSError:
+        return  # nobody listens any more
+    except Exception:
+        answer = "failed", traceback.format_exc()
+    drawers.send(out, answer)
 
 
 # ---- kept on disk ----
@@ -334,13 +396,18 @@ def _goes_in(puts, some, bodies, stands, eyes, solids):
         return "thread", [(out.poses[1], 0.0), (out.poses[0], 0.0)], room, found[1], {"pitch": pitch, "threaded": round(far, 2)}
     way = way_in.quarter(room, own) if any(i in puts.turned for i in some) else way_in.find(room, ways)
     if way is None:
-        return "blocked"
+        return _stuck(room)
     keys, deep = way_in.keys(room, way, eyes.size)
     if deep > way_in.SLIDES + 1e-6:
-        return "blocked"
+        return _stuck(room)
     snapped = any(give for _, give in keys)
     kind = "snap" if snapped else "turn" if any(i in puts.turned for i in some) else {"tilt": "tilt", "corner": "corner"}.get(way.kind)
     return kind, keys, room, deep, {"_gives": [(whole, springs), *((meshes, its) for meshes, its in moved)]} if snapped else {}
+
+
+def _stuck(room):
+    """Why there is no way. Only of two things that the design draws beside each other can nurb say that one can't get in."""
+    return "drawn" if room.bites(2 * way_in.SLIDES) else "blocked"
 
 
 def _sides(own, leaves, whole, stands):
@@ -387,13 +454,13 @@ def _drives(meshes, way, stands, solids, eyes, driven):
         return "open"
     if piece.num_tri() > way_in.MANY:
         return "big"
-    room = way_in.Room(piece, solids.all(rigid))
+    room = way_in.Room(piece, solids.all(rigid), most=way_in.CUTS if driven else way_in.SLIDES)
     if not driven and room.bites(BITES):
         return "drawn"
     long = float(np.abs(way) @ np.subtract(*_span(meshes)[::-1]))
     found = way_in.drive(room, way, long + max(long, 0.1 * eyes.size)) if driven else way_in.find(room, _sides(way, (), meshes, stands), looks=2000)
     if found is None:
-        return "blocked"
+        return _stuck(room)
     if driven:
         return [(found.poses[1], 0.0), (found.poses[0], 0.0)], room, found.deep
     keys, deep = way_in.keys(room, found, eyes.size * 0.6)

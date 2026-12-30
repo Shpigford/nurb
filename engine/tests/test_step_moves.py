@@ -14,7 +14,7 @@ import pytest
 from nurb import builder, circuit, instructions, places, step_moves, way_in, wiring_steps
 
 ENGINE = pathlib.Path(__file__).parents[1]
-MOST = 0.13  # mm: what `way_in` allows where something slides or springs, and the rounding of what is sent
+MOST = 0.16  # mm: what `way_in` allows where something slides or springs, and the rounding of what is sent
 
 MADE = "def cut(body, name):\n    return made(body, 'sheet', name, material='wood')\n"
 SCREW = MADE + """
@@ -227,7 +227,7 @@ def test_all_that_moves_is_in_the_picture_and_four_screws_are_one_shape(moves):
 def test_a_straight_move_misses_nothing_thin():
     """Looked at every now and then, a thin sheet falls between two looks. All that is passed through at once doesn't."""
     cube = manifold3d.Manifold.cube((10, 10, 1), True)
-    sheet = manifold3d.Manifold.cube((30, 30, 0.12), True).translate((0, 0, 23.217))
+    sheet = manifold3d.Manifold.cube((30, 30, 0.2), True).translate((0, 0, 23.217))
     room = way_in.Room(cube, manifold3d.Manifold.batch_boolean([sheet, manifold3d.Manifold.cube((30, 30, 5), True).translate((0, 0, -4))], manifold3d.OpType.Add))
     got, _ = room.goes(way_in.HOME, way_in.Pose(way_in.NONE, np.array([0, 0, 60.0])))
     assert 20 < got * 60 < 23.3
@@ -258,6 +258,21 @@ def test_the_first_robot():
     # The cells lie in a holder that is drawn as one block, and nobody can say how they get into that.
     assert {text: step["still"] for text, step in by.items() if "still" in step and step["still"] != "nothing"} == {"Put the batteries on the battery plate": "drawn"}
     assert max(part["deepest"] for step in by.values() for part in step.get("parts", ())) <= way_in.SLIDES + 1e-6
+
+
+def test_a_process_of_its_own_finds_the_same_and_ends_when_nobody_wants_it():
+    found = once.build(ENGINE / "examples" / "electronics" / "robot", "floor_robot", {"look": "Cat"})
+    record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    plan = instructions.assembly_plan(found["glb_bytes"], "Robot", lambda name: name.replace("_", " "), hardware=found["stats"].get("hardware") or [], wired=wiring_steps.of(record))
+    ids, heard = places.ids(plan), []
+
+    def nobody(done, total):
+        raise step_moves.Outdated
+
+    with pytest.raises(step_moves.Outdated):
+        step_moves.beside(plan, ids, nobody)
+    # Wires and what is only shown are known by ids, which are others in another process.
+    assert step_moves.beside(plan, ids, lambda *far: heard.append(far)) == step_moves.told(plan, ids) and heard
 
 
 def test_what_was_worked_out_is_kept_and_a_damaged_file_is_not_believed(tmp_path, monkeypatch):
