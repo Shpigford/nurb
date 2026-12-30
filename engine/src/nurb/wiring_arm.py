@@ -21,7 +21,9 @@ class Arm:
         self.out, self.kind, self.over = np.asarray(top, dtype=float) / np.linalg.norm(top), kind, over
         points = np.concatenate([np.asarray(mesh.vertices) for _, mesh in servo])
         far = points @ self.out
-        self.tip = points[far > far.max() - 0.3].mean(axis=0)
+        end = points[far > far.max() - 0.3]
+        self.tip = end.mean(axis=0)
+        self.teeth = min(float(np.linalg.norm(end - self.tip - np.outer((end - self.tip) @ self.out, self.out), axis=1).max()), 3.0)  # what its collar goes over
         self.side = np.cross(self.out, [1.0, 0, 0] if abs(self.out[0]) < 0.9 else [0, 1.0, 0])
         self.side /= np.linalg.norm(self.side)
         near = _near(piece, (self.tip - 1, self.tip + 1), 24)
@@ -42,7 +44,8 @@ class Arm:
             return 0.3, 0.0
         turns = range(0, 360 if self.kind == "one side" else 180, 10)
         if self.over:
-            # It is pressed down onto the piece, so it lies where it goes deepest: in its groove, and not across it.
+            # It is pressed down onto the piece, so it lies where it could go deepest: in its groove, and not across it.
+            # The shaft ends in its collar, so it never goes deeper than that.
             way, found = _flat(self.kind, 0, FREE) + _round(3.4, -COLLAR, THICK), {}
             for turn in turns:
                 for high in np.arange(3.0, -COLLAR + 0.4, -0.25):
@@ -51,7 +54,7 @@ class Arm:
                     found[turn] = float(high)
             self.known = bool(found)
             turn = min(found, key=found.get, default=0)
-            return found.get(turn, 0.3), float(turn)
+            return max(found.get(turn, 0.3), 0.0), float(turn)
         # The way it takes until it lies there, and the collar under it.
         way = _flat(self.kind, -FREE, THICK) + _round(3.4, -FREE, THICK)
         tries = [(high, turn) for high in sorted(np.arange(-3, 8.1, 0.5), key=lambda h: abs(h - 0.3)) for turn in turns]
@@ -67,7 +70,7 @@ class Arm:
     def arm(self, lift=0.0):
         if not self.known:
             return []
-        solid = _flat(self.kind, 0, THICK) + _round(3.4, -COLLAR, THICK) - _round(1.3, -COLLAR - 1, THICK + 1)
+        solid = _flat(self.kind, 0, THICK) + _round(3.4, -COLLAR, THICK) - _round(1.3, -COLLAR - 1, THICK + 1) - _round(self.teeth, -COLLAR - 1, 0)
         for x, y in _ends(self.kind):
             for k in (0.45, 0.65, 0.85):
                 solid -= _round(0.5, -1, THICK + 1).translate((x * k, y * k, 0))

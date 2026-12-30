@@ -23,7 +23,7 @@ def robot_insides(head_turn=0.0):
     deck = Pos(0, 0, 24.0) * use("motor_deck")
     pin = Pos(19.0, 18.4, 17.1) * use("wake_pin")
     plate = Pos(0, 0, 38.7) * use("battery_plate")
-    holder = head * Pos(0, 0, 31.4) * use("face_holder")
+    holder = head * Pos(0, 0, 30.6) * use("face_holder")
 
     robot = device(ROBOT, Pos(0, 62.6, 12.0) * Rot(0, 0, 90) * true_shape(ROBOT), called="robot", front="+Z", top="-X")
     # its shaft is round and not as deep as its body
