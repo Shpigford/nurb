@@ -1202,6 +1202,8 @@ export interface PrintPiece {
   label: string | null
   /** What points up as it prints, in the part's own axes. */
   up: [number, number, number]
+  /** The other hand of its part, whose sides are the part's own the other way round. */
+  mirrored?: boolean
   /** Why it can only print the way it was designed. */
   fixed: string | null
   size: [number, number, number]
@@ -1314,7 +1316,7 @@ export function changeByHand(partId: string, asked: { plan: string; size: number
 
 /** Lays a part on the flat side that faces `normal`, as it stands with `up` pointing up, or
  * back the way it was designed for null. */
-export function setPrintSide(partId: string, side: { normal: number[]; up: number[] } | null): Promise<{ side: number[] | null }> {
+export function setPrintSide(partId: string, side: { normal: number[]; up: number[]; mirrored?: boolean } | null): Promise<{ side: number[] | null }> {
   return post(partUrl(partId, "side"), side ?? { normal: null })
 }
 

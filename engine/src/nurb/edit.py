@@ -330,6 +330,64 @@ def hand_place(source, name):
     return fn, returns[0]
 
 
+# The axis each plane stands across, and which way it is moved by a positive offset.
+PLANES = {"Plane.YZ": (0, 1), "Plane.XZ": (1, -1), "Plane.XY": (2, 1)}
+
+
+@dataclasses.dataclass
+class OtherHand:
+    """How a part makes its mirrored twin: `return mirror(made, about=Plane.YZ) if mirrored else made`, or the same into
+    a name when something comes after it, like words that read right on both."""
+    body: str  # what is mirrored
+    setting: str  # the setting that asks for it
+    axis: int  # which of x, y and z turns round
+    offset: float  # where the plane is on it
+    line: int  # the first line of that statement
+    default: object = None  # what the setting is when nobody says
+
+    def asked(self, values):
+        return bool(values.get(self.setting, self.default))
+
+    def point(self, at):
+        return [2 * self.offset - v if i == self.axis else v for i, v in enumerate(at)]
+
+    def way(self, normal):
+        return [(-v if i == self.axis else v) + 0.0 for i, v in enumerate(normal)]
+
+    def row(self, row):
+        """What `hand._record` wrote down before the mirror, as it is on the mirrored part."""
+        ways = [self.way(f) for f in row["facing"]] if row["kind"] == "round" else self.way(row["facing"])
+        return {**row, "at": self.point(row["at"]), "facing": ways, **({"line": [self.point(p) for p in row["line"]]} if "line" in row else {})}
+
+
+def other_hand(source, name):
+    """The part's `OtherHand`, or None. A change by hand goes before it, so that both hands get it."""
+    try:
+        fn = _part_function(ast.parse(source), name)
+    except (SyntaxError, EditError):
+        return None
+    found, defaults = [both for node in fn.body if (both := _other_hand(node))], _defaults(fn)
+    if len(found) != 1 or found[0].setting not in defaults:
+        return None
+    return dataclasses.replace(found[0], default=_literal(defaults[found[0].setting]))
+
+
+def _other_hand(node):
+    match node.value if isinstance(node, (ast.Return, ast.Assign)) else None:
+        case ast.IfExp(
+            test=ast.Name(id=setting), orelse=ast.Name(id=body),
+            body=ast.Call(func=ast.Name(id="mirror"), args=[ast.Name(id=mirrored)], keywords=[ast.keyword(arg="about", value=plane)]),
+        ) if mirrored == body:
+            offset = 0.0
+            if isinstance(plane, ast.Call) and isinstance(plane.func, ast.Attribute) and plane.func.attr == "offset" and len(plane.args) == 1 and not plane.keywords:
+                offset, plane = _number(plane.args[0]), plane.func.value
+            said = ast.unparse(plane)
+            if offset is not None and said in PLANES:
+                axis, way = PLANES[said]
+                return OtherHand(body, setting, axis, float(way * offset), node.lineno)
+    return None
+
+
 def _numbered(values):
     return "(" + ", ".join(f"{round(float(v), 4) + 0.0:g}" for v in values) + ")"
 
@@ -410,14 +468,21 @@ def _with_hand_step(source, name, step):
         raise EditError(UNCLEAR)
     facing = "(" + ", ".join(_numbered(f) for f in step.facing) + ")" if step.kind == "round" else _numbered(step.facing)
     what = f"Edge between {step.where} rounded" if step.kind == "round" and " and " in step.where else f"Edge on {step.where} rounded" if step.kind == "round" else f"Hole on {step.where} added"
-    body = last.value.id if isinstance(last.value, ast.Name) else _free("made", taken)
+    both = other_hand(source, name)
+    if both and lines[both.line - 1][: last.col_offset] != pad:
+        raise EditError(UNCLEAR)
+    body = both.body if both else last.value.id if isinstance(last.value, ast.Name) else _free("made", taken)
     text = [
         f"{pad}# {what} by hand. Keep this step when you change the part.\n",
         f'{pad}{body} = {call}({body}, "{param}", near={step.near}, facing={facing}, {size}={param})\n',
         f"{pad}return {body}\n",
     ]
     end = last.end_lineno
-    if isinstance(last.value, ast.Name):
+    if both:
+        # Before the mirror, and what comes after it stays as it is.
+        lines[both.line - 1 : both.line - 1] = text[:-1]
+        text = None
+    elif isinstance(last.value, ast.Name):
         # A comment beside the return stays beside it.
         text[-1] = "".join(lines[last.lineno - 1 : end])
         if not text[-1].endswith("\n"):
@@ -427,7 +492,8 @@ def _with_hand_step(source, name, step):
         if not whole.endswith("\n"):
             whole += "\n"
         text.insert(0, pad + body + " =" + whole[len(pad) + len("return") :])
-    lines[last.lineno - 1 : end] = text
+    if text:
+        lines[last.lineno - 1 : end] = text
     out = _add_param("".join(lines), fn, param, step.size)
     out = _add_imports(out, call, step.needs)
     check = _part_function(ast.parse(out), name)

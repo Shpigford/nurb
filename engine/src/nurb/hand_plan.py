@@ -509,6 +509,9 @@ def plan(root, name, values, kind, at, normal, piece, seconds):
     name, values, at, normal = _target(root, name, values or {}, at, normal, piece)
     source = (root / "parts" / f"{name}.py").read_text(encoding="utf-8")
     _editable(source, name, kind)
+    if both := checks.other_hand(root / "parts" / f"{name}.py", values):
+        # Clicked on the mirrored one. The change goes into the shape that both hands are made from.
+        values, at, normal = {**values, both.setting: False}, tuple(both.point(at)), normal and tuple(both.way(normal))
     bench = Bench(root, name, values, deadline)
     try:
         shape, _, params = bench.build()
@@ -688,7 +691,7 @@ def write(root, made, size, stay, seconds, saved=(), assemblies=()):
         shape, done, _ = _edited(bench, source, {}, param)
         row = next((r for r in done if r["name"] == param), None)
         off = None if row is None else math.dist(row["at"], made["at"])
-        if off is None or off > 0.05:
+        if off is None or off > 0.05 or edit.other_hand(source, name) and not hand.still_there(shape, row):
             raise No("nurb could not write this in a way that stays in its place.")
         if _bodies(shape) != _bodies(plain):
             raise No("This part is printed in several colors, and a change by hand would lose them.")

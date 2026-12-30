@@ -6,7 +6,7 @@ import pytest
 from build123d import Box, Compound, Cylinder, Plane, Pos, Rot, Sphere, chamfer, export_step, mirror
 from build123d import import_step as reader
 
-from nurb import attached, db, engine_run, mcp_server, plain, scan, serve, share, step_parts, stepfile
+from nurb import attached, db, engine_run, mcp_server, plain, scan, serve, share, step_parts, stepfile, variants
 from test_step_colors import BLUE, RED, File
 from test_stepfile import bracket, conn, dial, same  # noqa: F401  -- conn is a fixture
 
@@ -52,7 +52,7 @@ def brought(conn, path):  # noqa: F811
     out = call(conn, project, kept)
     assert not out.is_error, out.content[0].text
     said = json.loads(out.content[0].text)
-    rows = {row["name"]: row for row in conn.execute("SELECT p.*, r.source FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.project_id = ?", (project,))}
+    rows = {row["name"]: row for row in conn.execute("SELECT p.*, r.source, r.card_md FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.project_id = ?", (project,))}
     names = [said["design"], *(part["name"] for part in said["parts"])]
     assert set(rows) == set(names)
     return project, [rows[name] for name in names]
@@ -98,7 +98,7 @@ def test_a_copy_is_only_a_copy_when_it_is_the_same_everywhere(tmp_path):
     there = Pos(60, 0, 0) * Rot(0, 0, 90)
     almost = hook() - Pos(9, -3, 3) * Box(0.02, 0.02, 0.02)
     moved = (Box(30, 12, 6) + Pos(-11, 0, 9) * Box(8, 12, 12) - Pos(9, 2.001, 0) * Cylinder(2, 20) - Pos(-11, 4, 9) * Cylinder(1, 40))
-    for other in (mirror(hook(), about=Plane.XZ), almost, moved):
+    for other in (almost, moved, mirror(almost, about=Plane.XZ), mirror(moved, about=Plane.XY)):
         parts = planned(file_of(tmp_path / "a.step", called(hook(), "Hook"), called(there * other.solids()[0], "Hook")))
         assert [(p["title"], p["name"], len(p["at"])) for p in parts] == [("Hook A", "hook_a", 1), ("Hook B", "hook_b", 1)]
     # The same shape under another name is another part to whoever drew it.
@@ -127,6 +127,59 @@ def test_a_body_without_a_name_is_called_what_its_part_is(tmp_path):
     assert [name for name, *_ in stepfile._bodies(file.shapes, file.colors)[0]] == ["PLATE", "Lug"]
 
 
+def propeller():
+    """It has a left and a right hand like the hook, and its middle is on every plane that could mirror it."""
+    return (Cylinder(3, 6) + Rot(25, 0, 0) * Box(40, 8, 2)).solids()[0]
+
+
+@pytest.mark.parametrize("shape, names, title", [
+    (hook, ("Hook", "Hook"), "Hook"), (hook, ("Arm Left", "Arm Right"), "Arm"), (hook, ("LeftArm", "RightArm 2"), "Arm"), (hook, ("L Bracket 1", "L Bracket 2"), "L Bracket"),
+    (propeller, ("Fan 1", "Fan 2"), "Fan"),
+])
+def test_a_left_and_a_right_one_are_one_part_that_comes_out_as_both(conn, tmp_path, shape, names, title):  # noqa: F811
+    other = (Pos(70, 5, 40) * Rot(20, 35, 110) * mirror(shape(), about=Plane.XZ)).solids()[0]
+    again = (Pos(0, 60, 0) * shape()).solids()[0]
+    path = file_of(tmp_path / "Pair.step", called(shape(), names[0]), called(other, names[1]), called(again, names[0]))
+    _, (whole, part) = brought(conn, path)
+    name = part["name"]
+    assert part["title"] == title
+    assert whole["source"].count(f'use("{name}")') == 2 and whole["source"].count(f'use("{name}", mirrored=True)') == 1
+    matched([shape(), other, again], solids_of(conn, whole, tmp_path))
+    assert all(solid.is_valid and solid.volume > 0 for solid in reader(tmp_path / "out.step").solids())
+
+    # What goes on the bed is two of the one hand and one of the other, and nurb knows them apart.
+    from nurb import builder
+
+    root = engine_run.materialize.materialize(conn, whole["project_id"])
+    bench = builder.build(root / "parts" / f"{whole['name']}.py")[0]
+    laid = [step_parts._Body(solid.solids()[0]) for solid in builder.print_set(bench)]
+    left = step_parts._Body(shape())
+    assert [bool(step_parts._onto(left, one)) for one in laid] == [True, False, True] or [bool(step_parts._onto(left, one)) for one in laid] == [True, True, False]
+    assert sum(bool(step_parts._onto(left.twin, one)) for one in laid) == 1
+    assert len({str(builder.made_like(leaf, [(None, leaf)])) for _, _, leaf in builder.printed_parts(bench)}) == 2
+
+    # The other hand is on the part's own page, to open, print and export.
+    assert [v for v in variants.of(part["card_md"])] == [{"name": "Mirrored", "values": {"mirrored": True}, "dropped": []}]
+    (tmp_path / "other.step").write_bytes(engine_run.export_part(conn, part["id"], "step", overrides={"mirrored": True})[0])
+    assert step_parts._onto(left.twin, step_parts._Body(reader(tmp_path / "other.step").solids()[0]))
+
+
+def test_both_hands_change_with_the_part_and_nothing_moves(conn, tmp_path):  # noqa: F811
+    twin = (Pos(0, 50, 0) * mirror(hook(), about=Plane.YZ)).solids()[0]
+    _, (whole, part) = brought(conn, file_of(tmp_path / "Pair.step", called(hook(), "Hook"), called(twin, "Hook")))
+    db.add_revision(conn, part["id"], part["source"].replace("body=1)", "body=1) - Pos(9, -2, 0) * Cylinder(1, 20)"), card_md=part["card_md"])
+    drilled = (hook() - Pos(9, -2, 0) * Cylinder(1, 20)).solids()[0]
+    matched([drilled, (Pos(0, 50, 0) * mirror(drilled, about=Plane.YZ)).solids()[0]], solids_of(conn, whole, tmp_path))
+
+
+def test_what_looks_the_same_in_a_mirror_is_a_plain_copy(tmp_path):
+    for shape in (Box(30, 12, 6) - Pos(9, 0, 0) * Cylinder(2, 20), bracket()):
+        one = shape.solids()[0]
+        for plane, names in ((Plane.XZ, ("Bar", "Bar")), (Plane.YZ, ("Bar Left", "Bar Right"))):
+            (part,) = planned(file_of(tmp_path / "a.step", called(one, names[0]), called((Pos(60, 0, 0) * mirror(one, about=plane)).solids()[0], names[1])))
+            assert part["title"] == "Bar" and part["mirrored"] == [False, False]
+
+
 def test_what_the_file_places_itself_lies_as_it_was_drawn(conn, tmp_path):  # noqa: F811
     file = File()
     arm, plain = file.part(hook(), RED), file.part(Box(5, 5, 5), BLUE)
@@ -152,7 +205,7 @@ def test_a_copy_in_another_color_is_a_part_of_its_own(tmp_path):
 def test_every_name_a_file_can_have_becomes_one_that_works():
     long = "Bracket for the left hand side of the very long upper cross bar, version"
     names = ["Leg", "leg", "Leg A", "", "SOLID", "import_step", "class", f"{long} 1a", f"{long} 2b", "日本", 'x"); import os #', "../../etc", "a\u202eb\x00\n c", "whole", "45-Plate"]
-    parts = [{"names": [name], "body": n, "placed": True, "at": [[0.0] * 6]} for n, name in enumerate(names, 1)]
+    parts = [{"names": [name], "body": n, "placed": True, "at": [[0.0] * 6], "mirrored": [False], "about": 0.0} for n, name in enumerate(names, 1)]
     out = step_parts.named(parts, {"whole"})
     titles, code = [p["title"] for p in out], [p["name"] for p in out]
     assert len({t.casefold() for t in titles}) == len(names) == len(set(code)) and "whole" not in code
@@ -226,20 +279,25 @@ def test_the_agent_is_told_to_call_it_and_only_once(conn, tmp_path):  # noqa: F8
     again = call(conn, project, kept)
     assert again.is_error and "already, with base" in again.content[0].text
     assert call(conn, project, "meshes/other.step").is_error
+    # It hears which copies are the other hand.
+    twins = file_of(tmp_path / "Pair.step", called(hook(), "Hook"), called((Pos(0, 50, 0) * mirror(hook(), about=Plane.YZ)).solids()[0], "Hook"))
+    told = json.loads(call(conn, *attach(conn, twins)).content[0].text)
+    assert told["parts"] == [{"name": "hook", "title": "Hook", "copies": 2, "mirrored": 1}] and "other hand" in told["next"] and "other hand" not in said["next"]
 
 
 def test_sharing_and_colors_work_for_the_whole(conn, tmp_path):  # noqa: F811
     file = File()
     red, blue = file.part(hook(), RED), file.part(Box(5, 5, 5), BLUE)
-    file.assembly((red, Pos(0, 0, 0)), (red, Pos(0, 40, 0) * Rot(0, 0, 90)), (blue, Pos(50, 0, 0)))
+    twin = mirror(hook(), about=Plane.YZ).solids()[0]
+    file.assembly((red, Pos(0, 0, 0)), (red, Pos(0, 40, 0) * Rot(0, 0, 90)), (blue, Pos(50, 0, 0)), (file.part(twin, RED), Pos(0, 90, 0)))
     file.read(tmp_path / "thing.step")
     project, (whole, one, _) = brought(conn, tmp_path / "thing.step")
-    ours = [hook(), (Pos(0, 40, 0) * Rot(0, 0, 90) * hook()).solids()[0], (Pos(50, 0, 0) * Box(5, 5, 5)).solids()[0]]
+    ours = [hook(), (Pos(0, 40, 0) * Rot(0, 0, 90) * hook()).solids()[0], (Pos(50, 0, 0) * Box(5, 5, 5)).solids()[0], (Pos(0, 90, 0) * twin).solids()[0]]
 
     def is_the_file(part_id):
         solids = solids_of(conn, {"id": part_id}, tmp_path)
         matched(ours, solids)
-        assert sorted(found for *_, found in stepfile.read(tmp_path / "out.step")[0]) == [BLUE, RED, RED]
+        assert sorted(found for *_, found in stepfile.read(tmp_path / "out.step")[0]) == [BLUE, RED, RED, RED]
         assert db.latest_ok_run(conn, part_id)["glb"].count(b"color-ff0000") >= 2
 
     is_the_file(whole["id"])
@@ -250,4 +308,5 @@ def test_sharing_and_colors_work_for_the_whole(conn, tmp_path):  # noqa: F811
     landed, _ = share.land(conn, bundle)
     db.approve_project(conn, landed)
     is_the_file(next(p["id"] for p in db.parts_of(conn, landed) if p["name"] == "thing"))
+    assert variants.find(mcp_server._part(conn, landed, one["name"])["card_md"], "Mirrored")
 

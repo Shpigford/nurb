@@ -726,12 +726,20 @@ def import_step_file(conn, args, base_url):
     rows = [conn.execute("SELECT name, title FROM parts WHERE id = ?", (one,)).fetchone() for one in made]
     whole = rows[0]["name"]
     _record(conn, project["id"], "import_step_file", args.get("note"), f"imported {file.name}", {"part_name": whole})
-    return _ok({
-        "design": whole,
-        "parts": [{"name": row["name"], "title": row["title"], "copies": len(part["at"])} for row, part in zip(rows[1:], found["parts"])],
-        "next": f"{whole} is the assembly that puts the parts where the file has them. Call run_build on {whole} for its picture, "
-        "then say how many parts it has and which are used more than once. After a change to a part, build the assembly again too.",
-    })
+    parts = [
+        {"name": row["name"], "title": row["title"], "copies": len(part["at"]), **({"mirrored": sum(part["mirrored"])} if any(part["mirrored"]) else {})}
+        for row, part in zip(rows[1:], found["parts"])
+    ]
+    then = (
+        f"{whole} is the assembly that puts the parts where the file has them. Call run_build on {whole} for its picture, "
+        "then say how many parts it has and which are used more than once. After a change to a part, build the assembly again too."
+    )
+    if any("mirrored" in part for part in parts):
+        then += (
+            " Where `mirrored` is given, that many of the copies are the other hand of the same part. Say which parts those are, and that a change to one side shows mirrored on the other. "
+            "Before a change to one of them, read what read_guide(topic=\"meshes\") says about mirrored parts."
+        )
+    return _ok({"design": whole, "parts": parts, "next": then})
 
 
 def compare_print(conn, args, base_url):

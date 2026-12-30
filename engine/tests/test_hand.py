@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from nurb import builder, db, edit, engine_run, hand, hand_plan, mcp_server
+from nurb import builder, db, edit, engine_run, hand, hand_plan, mcp_server, variants
 
 BASE = "http://127.0.0.1:7373"
 
@@ -356,6 +356,79 @@ def pair():
     engine_run.run_build(conn, part)
     [made] = json.loads(db.latest_run(conn, part)["stats"])["hand_edits"]
     assert made["at"] == pytest.approx([15, 0, 2])
+
+
+@pytest.mark.parametrize("plane, there", [("Plane.YZ", (-15, 5, 2)), ("Plane.YZ.offset(10)", (5, 5, 2)), ("Plane.XZ.offset(10)", (15, -25, 2))])
+def test_a_change_to_either_hand_is_on_both(conn, client, plane, there):
+    hand_source = f'''from nurb import *
+
+
+@part
+def arm(mirrored=False):
+    made = Box(40, 30, 4) - Pos(-12, 9, 0) * Box(6, 4, 9)
+    return mirror(made, about={plane}) if mirrored else made
+'''
+    pair = '''from nurb import *
+
+
+@assembly
+def pair():
+    return use("arm"), Pos(0, 0, 30) * use("arm", mirrored=True)
+'''
+    x, y, z = there
+    clicks = [("part", {"at": [15, 5, 2]}), ("part", {"at": [x, y, z], "values": {"mirrored": True}}),
+              ("pair", {"at": [15, 5, 2], "piece": "arm"}), ("pair", {"at": [x, y, z + 30], "piece": "arm"})]
+    sources = set()
+    for on, click in clicks:
+        project = db.create_project(conn, "Arms", folder=True)
+        part = db.create_part(conn, project, "arm", hand_source, card_md=variants.save("", "Mirrored", {"mirrored": True}))
+        both = db.create_part(conn, project, "pair", pair)
+        for one in (part, both):
+            engine_run.run_build(conn, one)
+        out = by_hand(client, part if on == "part" else both, **click)
+        assert "refused" not in out, out
+        sources.add(current(conn, part)["source"])
+        # On the page of each hand it is where that hand has it, and still there.
+        for values, at in (({}, (15, 5, 2)), ({"mirrored": True}, there)):
+            engine_run.run_build(conn, part, overrides=values)
+            [row] = json.loads(db.latest_run(conn, part)["stats"])["hand_edits"]
+            assert row["at"] == pytest.approx(at) and row["param"] == "added_hole" and "gone" not in row
+    [source] = sources
+    assert source.index("hand_hole(made") < source.index("return mirror(made") and source.count("return") == 1
+
+
+def test_words_after_the_mirror_leave_a_change_by_hand_on_both(root):
+    source = '''from nurb import *
+
+
+@part
+def arm(mirrored=False):
+    made = Pos(30, 0, 0) * Box(40, 30, 4)
+    body = mirror(made, about=Plane.YZ) if mirrored else made
+    return add_text(body, "UP", size=6)
+'''
+    out = add(root, "arm", source, "hole", (45, 10, 2), (0, 0, 1), 3.0)
+    assert out["source"].index("hand_hole(made") < out["source"].index("body = mirror(made") < out["source"].index("return add_text(body")
+    other = built(root, "arm", out["source"], mirrored=True)
+    row = edit.other_hand(out["source"], "arm").row(other._nurb_hand[0])
+    assert row["at"] == pytest.approx([-45, 10, 2]) and hand.still_there(other, row)
+
+
+def test_a_rounded_edge_is_on_both_hands_too(root):
+    source = '''from nurb import *
+
+
+@part
+def arm(mirrored=False):
+    made = Pos(30, 0, 0) * Box(40, 30, 4)
+    return mirror(made, about=Plane.YZ) if mirrored else made
+'''
+    out = add(root, "arm", source, "round", (50, 0, 2), (1, 0, 0), 1.0)
+    one, other = (built(root, "arm", out["source"], mirrored=m) for m in (False, True))
+    assert one.volume == pytest.approx(other.volume) and one.volume < 40 * 30 * 4 - 1
+    both = edit.other_hand(out["source"], "arm")
+    row = both.row(other._nurb_hand[0])
+    assert row["at"] == pytest.approx([-50, 0, 2]) and hand.still_there(other, row) and [-1, 0, 0] in [[round(v) for v in f] for f in row["facing"]]
 
 
 def call(conn, tool, project, **args):

@@ -2551,6 +2551,24 @@ def card_or_default(part_path):
         return Context()
 
 
+def for_hand(ctx, part_path, values):
+    """`ctx` for the part at these values. A card names one side to print on, and a part's mirrored twin
+    lies on the same face when that side is mirrored with it."""
+    from .sides import Z_UP
+
+    both = values and tuple(ctx.up) != Z_UP and other_hand(part_path, values)
+    return replace(ctx, up=tuple(both.way(ctx.up))) if both else ctx
+
+
+def other_hand(part_path, values):
+    """How the part at these values mirrors itself, an `edit.OtherHand`, or None when it doesn't."""
+    from . import edit
+
+    path = pathlib.Path(part_path)
+    both = edit.other_hand(path.read_text(encoding="utf-8"), path.stem)
+    return both if both and both.asked(values) else None
+
+
 def configurations(part_path, base=None):
     """Every configuration a part ships, as (name, overrides, ctx).
 

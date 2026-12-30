@@ -412,6 +412,37 @@ def test_a_price_or_another_page_never_takes_the_plates_away(conn, client):
         assert client.get(plate["glb_url"]).status_code == 200
 
 
+def test_a_part_and_its_mirrored_twin_lie_on_the_same_side(conn, client):
+    # Wide at one end, so that it stands well on that end only.
+    foot = '''from nurb import *
+
+
+@part
+def foot(mirrored=False):
+    made = Pos(20, 0, 0) * Box(40, 6, 6) + Pos(1, 4, 0) * Box(2, 30, 20)
+    return mirror(made, about=Plane.YZ) if mirrored else made
+'''
+    pair = '''from nurb import *
+
+
+@assembly
+def pair():
+    return use("foot"), Pos(0, 50, 0) * use("foot", mirrored=True)
+'''
+    parts = make(conn, foot=foot, pair=pair)
+    before = view(client, parts["pair"])["pieces"]
+    assert [p.get("mirrored", False) for p in before] == [False, True]
+    sides = []
+    # The wide end faces -X on the part and +X on its twin. Chosen on either, both stand on it.
+    for normal, more in (([-1, 0, 0], {}), ([1, 0, 0], {"mirrored": True})):
+        client.post(f"/api/parts/{parts['foot']}/side", json={"normal": None})
+        sides.append(client.post(f"/api/parts/{parts['foot']}/side", json={"normal": normal, "up": [0, 0, 1], **more}).json()["side"])
+        pieces = view(client, parts["pair"])["pieces"]
+        assert [p["up"] for p in pieces] == [[1, 0, 0], [-1, 0, 0]] and [p["supports"] for p in pieces] == [None, None]
+        assert view(client, parts["foot"], values={"mirrored": True})["pieces"][0]["up"] == [-1, 0, 0]
+    assert sides == [[1, 0, 0], [1, 0, 0]]
+
+
 def test_a_side_that_is_not_one_is_refused(conn, client):
     tee = make(conn, tee=TEE)["tee"]
     for bad in ({"normal": [0, 0]}, {"normal": [0, 0, 0]}, {"normal": "up"}, {"normal": [0, 0, 1], "up": [0, 0, 0]}, {"normal": [0, None, 1]}):

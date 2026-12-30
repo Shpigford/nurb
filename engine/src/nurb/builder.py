@@ -445,7 +445,7 @@ def lies(instance):
     """The settings one printed piece is judged with and laid on the bed by: its card's."""
     from . import checks
 
-    return instance.ctx or checks.card_or_default(instance.path)
+    return instance.ctx or checks.for_hand(checks.card_or_default(instance.path), instance.path, dict(instance.overrides))
 
 
 def made_like(leaf, bodies):

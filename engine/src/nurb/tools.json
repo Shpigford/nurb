@@ -4000,7 +4000,7 @@
  {
   "name": "import_step_file",
   "title": "Import a STEP file",
-  "description": "Make a kept STEP file with several bodies a design: a part for each body, named as in the file, and an assembly that places them. Exact copies become one part used several times. Call this first when the person attaches such a file to open, copy, print or change it, and make their changes in the parts afterwards. Not for a file that is only what a new part is made for.",
+  "description": "Make a kept STEP file with several bodies a design: a part for each body, named as in the file, and an assembly that places them. Exact copies become one part used several times, and so do a left and a right one. Call this first when the person attaches such a file to open, copy, print or change it, and make their changes in the parts afterwards. Not for a file that is only what a new part is made for.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

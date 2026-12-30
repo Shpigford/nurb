@@ -5,7 +5,9 @@
 
 A part that is in the file several times becomes one part used several times, so that a change to it is a change to each.
 That is only right when the copies really are one shape, so two are held against each other everywhere (`_onto`) unless
-the file itself says that they are one. A mirrored twin is another shape: nothing turns a left hand into a right one.
+the file itself says that they are one. A left and a right hand are one part too: the part has a `mirrored` setting, and the
+assembly asks for the one it needs. The mirror is in the part and not in the assembly, since an assembly prints each piece
+the way the part made it and would print the same hand twice.
 """
 
 import functools
@@ -16,7 +18,7 @@ import pathlib
 import re
 import unicodedata
 
-from . import db, lettered, platform_support
+from . import db, lettered, platform_support, variants
 
 # More parts than this come in as one design. Each is a page, a picture and a build of its own, so a file with
 # hundreds would keep nurb busy for minutes and fill the library with screws.
@@ -31,6 +33,13 @@ MOST_FACES = 400
 MOST_TURNS = 200
 
 TITLE = 60
+# Closer than this to the plane it is mirrored in, a part is mirrored in one further out. Two hands with their middles at one
+# spot, and the same volume, would pass for one thing to print.
+ASIDE = 1.0
+FURTHER = 10.0
+# The word that says which hand a part is, as in "Arm Left", "Left Arm", "LeftArm" and "Arm_RH".
+SIDE = re.compile(r"(?<![^\W_])(?i:left|right|lh|rh|l|r|mirrored)(?![^\W_])|(?<![^\W_])(?:Left|Right)(?=[A-Z])|(?<=[a-z0-9])(?:Left|Right)(?![a-z])")
+
 # What the kernel and some programs call a shape that nobody named.
 NAMELESS = re.compile(r"(solid|compound|compsolid|shape|shell|none|unnamed|open cascade step translator.*)?", re.I)
 # The number a program puts behind a copy: "Leg 2", "Leg:2", "Leg (2)", "Leg2".
@@ -38,14 +47,17 @@ COPY = re.compile(r"[\s_\-.:#(]*\d+\)*$")
 # The same where only a number that stands apart counts, so that "Screw M3" stays one.
 COUNTED = re.compile(r"[\s_\-.:#(]+(\d+)\)*$")
 # What a design made here calls itself. Taking one of these names would hide the word from its own code.
-TAKEN = {"part", "assembly", "import_step", "use"}
+TAKEN = {"part", "assembly", "import_step", "mirror", "use"}
+# What the other hand of a part is called where its page lists its sizes, so it can be opened, printed and exported there.
+OTHER_HAND = "Mirrored"
 
 
 def plan(found):
     """{"parts": [...]} for what `stepfile._bodies` found, or {"many": why} when there are more than nurb takes apart.
 
     Each part is {"names": what the file calls its copies, "body": the number of the first, "placed": whether it stays where
-    the file has it, "at": [[x, y, z, turn x, turn y, turn z] for each copy]}.
+    the file has it, "at": [[x, y, z, turn x, turn y, turn z] for each copy], "mirrored": [whether it is the other hand, for each
+    copy], "about": how far from the middle the plane is that makes the other hand}.
     """
     parts = []
     if len(found) > MOST_PLACES:
@@ -54,20 +66,45 @@ def plan(found):
         place = _written(at)
         # A place that nurb can't say in its own words, like one that scales: the part stays where the file has it.
         key, one = (_stem(name), color, place is not None), _Body(solid if place else solid.moved(at))
-        for part in parts:
-            if place and part["key"] == key and (turned := _onto(part["one"], one)) and (spot := _written(at * turned)):
-                part["names"].append(name)
-                part["at"].append(spot)
-                break
+        handless = (_handless(name), *key[1:])
+        # A left and a right one that are the same shape are plain copies.
+        found_in = place and (_among(parts, "key", key, one, at) or _among(parts, "handless", handless, one, at) or _among(parts, "handless", handless, one, at, mirrored=True))
+        if found_in:
+            part, spot, mirrored = found_in
+            part["names"].append(name)
+            part["at"].append(spot)
+            part["mirrored"].append(mirrored)
         else:
-            parts.append({"key": key, "one": one, "names": [name], "body": number, "placed": place is None or not any(place), "at": [place or [0.0] * 6]})
+            parts.append({
+                "key": key, "handless": handless, "one": one, "names": [name], "body": number,
+                "placed": place is None or not any(place), "at": [place or [0.0] * 6], "mirrored": [False], "about": one.about if place else 0.0,
+            })
             if len(parts) > MOST:
                 return {"many": "parts"}
-    return {"parts": [{k: part[k] for k in ("names", "body", "placed", "at")} for part in parts]}
+    return {"parts": [{k: part[k] for k in ("names", "body", "placed", "at", "mirrored", "about")} for part in parts]}
+
+
+def _among(parts, by, key, one, at, mirrored=False):
+    """(part, place, mirrored) of the part whose `by` is `key` that `one` is a copy of, or with `mirrored` the other hand of, or None."""
+    for part in parts:
+        if part[by] != key or not (part["one"].solid.wrapped.IsPartner(one.solid.wrapped) or _measures(part["one"], one)):
+            continue
+        if (turned := _onto(part["one"].twin if mirrored else part["one"], one)) and (spot := _written(at * turned)):
+            return part, spot, mirrored
+    return None
 
 
 def _stem(name):
     return (COPY.sub("", name) or name).casefold()
+
+
+def _handless(name):
+    """The name without its number and without the word for a side, the same for "Arm Left" and "Arm Right 2"."""
+    return _sideless(COPY.sub("", name) or name).casefold() or _stem(name)
+
+
+def _sideless(name):
+    return " ".join(re.sub(r"[\s_\-.:#]+", " ", SIDE.sub(" ", name)).split())
 
 
 def _written(at):
@@ -112,6 +149,20 @@ class _Body:
         return self.solid.volume
 
     @functools.cached_property
+    def about(self):
+        """Where the plane is that makes its other hand: across X, so what lies on the bed stays there."""
+        from build123d import CenterOf
+
+        return 0.0 if abs(self.solid.center(CenterOf.MASS).X) >= ASIDE else FURTHER
+
+    @functools.cached_property
+    def twin(self):
+        """The other hand, made the way the part's own design makes it."""
+        from build123d import Plane, mirror
+
+        return _Body(mirror(self.solid, about=Plane.YZ.offset(self.about)).solids()[0])
+
+    @functools.cached_property
     def marks(self):
         """[(kind, how much of it, where, the shape)] for its faces, edges and corners."""
         from build123d import CenterOf
@@ -127,6 +178,11 @@ def _alike(a, b):
     return a[0] == b[0] and abs(a[1] - b[1]) <= NEAR + 1e-6 * max(a[1], b[1])
 
 
+def _measures(a, b):
+    """Could they be one shape, by what is quick to measure?"""
+    return a.count == b.count and a.count[0] <= MOST_FACES and abs(a.volume - b.volume) <= NEAR + 1e-6 * a.volume
+
+
 def _onto(a, b):
     """The move that takes one body exactly onto the other, or None when there is none."""
     import numpy as np
@@ -138,7 +194,7 @@ def _onto(a, b):
         if one.Orientation() != two.Orientation():
             return None
         return Location(two.Location()) * Location(one.Location()).inverse()
-    if a.count != b.count or a.count[0] > MOST_FACES or abs(a.volume - b.volume) > NEAR + 1e-6 * a.volume:
+    if not _measures(a, b):
         return None
     ours, theirs = a.marks, b.marks
     spots, others = np.array([m[2] for m in ours]), np.array([m[2] for m in theirs])
@@ -267,10 +323,10 @@ def add(conn, project_id, path, parts, draft_id=None):
     title = " ".join(re.sub(r"[_-]+", " ", stem).split())[: db.NAME_LIMIT] or "Imported"
     note = f"Imported {pathlib.PurePosixPath(path).name}"
 
-    def made(name, title, source, draft=None):
+    def made(name, title, source, draft=None, card=None):
         if draft:
             db.adopt_draft(conn, draft, name, source, note=note)
-        part_id = draft or db.create_part(conn, project_id, name, source, note=note)
+        part_id = draft or db.create_part(conn, project_id, name, source, card_md=card, note=note)
         conn.execute("UPDATE parts SET title = ? WHERE id = ?", (title, part_id))
         return part_id
 
@@ -284,7 +340,11 @@ def add(conn, project_id, path, parts, draft_id=None):
         name = _free(name_for(stem), taken)
         parts = named(parts, {*taken, name})
         whole, each = sources(name, path, parts)
-        ids = [made(name, title, whole, draft_id), *(made(part["name"], part["title"], source) for part, source in zip(parts, each))]
+        other = variants.save("", OTHER_HAND, {"mirrored": True})
+        ids = [
+            made(name, title, whole, draft_id),
+            *(made(part["name"], part["title"], source, card=other if any(part["mirrored"]) else None) for part, source in zip(parts, each)),
+        ]
         if not folder:
             conn.execute("UPDATE projects SET name = ? WHERE id = ?", (title, project_id))
     return ids
@@ -318,6 +378,9 @@ def named(parts, taken):
         # Some programs write the name of the last copy on all of them: 24 screws, each called "Screw 24".
         if len(names) > 1 and (last := COUNTED.search(said)) and int(last[1]) <= len(names):
             said = said[: last.start()] or said
+        if any(_stem(name) != _stem(names[0]) for name in names):
+            # "Arm Left" and "Arm Right" are the one part "Arm".
+            said = _sideless(said) or said
         labels.append({"label": said[:TITLE].strip() or "Part"})
     # "Leg" and "leg" would be hard to tell apart, so the first spelling counts for both.
     spelled = {}
@@ -342,17 +405,32 @@ def _plain(name):
 def sources(name, path, parts):
     """(the assembly's source, [each part's source]) for `parts` as `named` gives them."""
     of = json.dumps(path)
-    each = [
-        f"from nurb import *\n\n\n@part\ndef {part['name']}():\n    return import_step({of}, body={part['body']}{'' if part['placed'] else ', placed=False'})\n"
-        for part in parts
+    each = []
+    for part in parts:
+        opened = f"import_step({of}, body={part['body']}{'' if part['placed'] else ', placed=False'})"
+        if any(part["mirrored"]):
+            plane = f"Plane.YZ.offset({_number(part['about'])})" if part["about"] else "Plane.YZ"
+            setting, body = "mirrored=False", (
+                "    # Used as it is and mirrored. A change before the return is on both, and there text reads backwards on the mirrored one.\n"
+                f"    made = {opened}\n    return mirror(made, about={plane}) if mirrored else made\n"
+            )
+        else:
+            setting, body = "", f"    return {opened}\n"
+        each.append(f"from nurb import *\n\n\n@part\ndef {part['name']}({setting}):\n{body}")
+    lines = [
+        f"        {_place(at)}use(\"{part['name']}\"{', mirrored=True' if mirrored else ''}),\n"
+        for part in parts for at, mirrored in zip(part["at"], part["mirrored"])
     ]
-    lines = [f"        {_place(at)}use(\"{part['name']}\"),\n" for part in parts for at in part["at"]]
     return f"from nurb import *\n\n\n@assembly\ndef {name}():\n    return [\n{''.join(lines)}    ]\n", each
+
+
+def _number(value):
+    return repr(int(value) if value == int(value) else value)
 
 
 def _place(at):
     said = ""
     for word, three in (("Pos", at[:3]), ("Rot", at[3:])):
         if any(three):
-            said += f"{word}({', '.join(repr(int(v) if v == int(v) else v) for v in three)}) * "
+            said += f"{word}({', '.join(map(_number, three))}) * "
     return said

@@ -3202,8 +3202,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
             row = _part_row(conn, request.path_params["part_id"])
             part = mcp_server._part(conn, row["project_id"], row["name"])
+            side = sides.side_down(up, normal) if normal else None
+            if side and sent.get("mirrored") is True and (both := edit.other_hand(part["source"], part["name"])):
+                # Read off the mirrored one, and the card says it of the part itself.
+                side = tuple(both.way(side))
             try:
-                revision_id = mcp_server.choose_side(conn, part, sides.side_down(up, normal) if normal else None)
+                revision_id = mcp_server.choose_side(conn, part, side)
             except mcp_server.Refused as exc:
                 raise _Refused(400, str(exc)) from None
             if revision_id is not None:

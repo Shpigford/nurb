@@ -47,7 +47,7 @@ def _cut(cut):
     return (axis, float(position.removesuffix("mm")) if position else None)
 
 
-def _up(root, path):
+def _up(root, path, overrides=None):
     """The part's print direction, which is how the viewer stands it up too.
 
     A bad card is reported by the check pass and must not cost the picture, so a card
@@ -56,7 +56,7 @@ def _up(root, path):
     from . import checks
 
     try:
-        return checks.from_card(path, base=checks.printer(root)).up
+        return checks.for_hand(checks.from_card(path, base=checks.printer(root)), path, overrides).up
     except Exception:
         return (0.0, 0.0, 1.0)
 
@@ -89,7 +89,7 @@ def snapshots(root, shots, timeout=None):
         if key not in glbs:
             try:
                 shape, _, _ = builder.build(path, overrides=overrides)
-                glbs[key] = builder.to_glb(shape, up=_up(root, path))
+                glbs[key] = builder.to_glb(shape, up=_up(root, path, overrides))
             except Exception as exc:
                 raise BuildError(f"{name}: {exc}") from exc
 

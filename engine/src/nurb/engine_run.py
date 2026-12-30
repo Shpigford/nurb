@@ -353,7 +353,10 @@ def _build_in_process(
         if polished:
             stats["polish"] = polished
         if by_hand:
-            settings = {s["name"]: s["param"] for s in edit.hand_steps(path.read_text(encoding="utf-8"))}
+            source = path.read_text(encoding="utf-8")
+            settings = {s["name"]: s["param"] for s in edit.hand_steps(source)}
+            if both := checks.other_hand(path, overrides or {}):
+                by_hand = [both.row(row) for row in by_hand]
             stats["hand_edits"] = [
                 {**row, "param": settings.get(row["name"]), **({} if hand.still_there(shape, row) else {"gone": True})} for row in by_hand
             ]
@@ -601,12 +604,14 @@ def _context(root, path, profile, params=None):
     # The v1 watcher's rule: a variant is what the sliders show when every parameter
     # equals that variant's override, or its own default where the variant is silent.
     rows = {p["name"]: p for p in params or []}
+    values = {name: p["value"] for name, p in rows.items()}
     for _, overrides, variant_ctx in configs[1:]:
         if overrides and set(overrides) <= set(rows) and all(
             p["value"] == overrides.get(name, p["default"]) for name, p in rows.items()
         ):
-            return variant_ctx, None
-    return configs[0][2], None
+            # A side of its own is said as that variant lies, and the part's own as the part does.
+            return variant_ctx if variant_ctx.up != configs[0][2].up else checks.for_hand(variant_ctx, path, values), None
+    return checks.for_hand(configs[0][2], path, values), None
 
 
 # The last part built whole, with everything its build recorded on it. Print, the estimate and
@@ -1382,7 +1387,10 @@ def _print_in_process(
             else:
                 called = {"make": 0}
             flat._nurb_wears = wears.get(str(i - 1) if split else prints[i - 1][1].split(".")[0] if scene else None)
-            rows.append((flat, {**seen[alike], **called}))
+            # A side chosen on the mirrored one is said to the part the other way round.
+            of, at = (prints[i - 1][0].path, dict(prints[i - 1][0].overrides)) if scene else (root / "parts" / f"{part_name}.py", overrides or {})
+            other = {"mirrored": True} if at and not split and checks.other_hand(of, at) else {}
+            rows.append((flat, {**seen[alike], **called, **other}))
             materials.append(its.material or ctx.material)
         _prints.clear()
         # Only said where the person can pick: whether the pieces print together, as assembled.

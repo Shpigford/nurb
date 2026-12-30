@@ -353,7 +353,7 @@ export default function PrintView({
     if (!picked || !piece) return setSide({ said: "It can’t stand on that spot. Click a flat side on the outside." })
     if (piece.fixed) return setSide({ said: piece.fixed })
     if (picked.normal[2] < -0.9999) return setSide({ said: "That side is on the bed already." })
-    await lay([{ piece, side: { normal: picked.normal, up: piece.up } }])
+    await lay([{ piece, side: { normal: picked.normal, up: piece.up, mirrored: piece.mirrored } }])
   }
   const lay = async (sides: { piece: PrintPiece; side: Parameters<typeof setPrintSide>[1] }[]) => {
     setSide({ busy: true })
