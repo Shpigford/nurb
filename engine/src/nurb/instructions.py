@@ -468,7 +468,8 @@ def _moved(meshes, by):
 
 
 def _span(meshes):
-    bounds = np.array([m.bounds for _, m in meshes])
+    # A wire that still has to be laid is in the middle of everything, and laying it takes seconds.
+    bounds = np.array([mesh.bounds for _, mesh in meshes if not mesh.metadata.get("lies")] or [mesh.bounds for _, mesh in meshes])
     return bounds[:, 0].min(axis=0), bounds[:, 1].max(axis=0)
 
 

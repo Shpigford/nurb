@@ -4051,7 +4051,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return run["id"], record, run["glb"]
 
         run_id, record, glb = await query(read)
-        seen = await anyio.to_thread.run_sync(lambda: inside.kept(record, glb))
+        seen = await anyio.to_thread.run_sync(lambda: inside.seen(record, glb))
         if seen is None:
             raise _Refused(404, "no part in it says which way it looks")
         faces = [{**face, "picture_url": f"/api/inside/{run_id}/{face['called']}.png"} for face in seen["faces"]]

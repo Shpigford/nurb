@@ -1225,7 +1225,7 @@ def test_the_wires_stay_in_the_picture_while_the_box_fills():
     for n in cables:
         ends = {d for pair in made["joins"][n - 1]["pairs"] for d, _ in pair}
         assert between.count(ends) == 4, (ends, between)
-    assert sum("of cable is left over: lay it in a loop, as in the picture." in (s.get("more") or "") for s in steps) == len(cables)
+    assert sum("of cable is left over: lay it flat in a loop where there is room." in (s.get("more") or "") for s in steps) == len(cables)
 
 
 def test_usb_and_the_small_cable_have_a_socket_each_in_every_picture_with_a_usb_cable():
