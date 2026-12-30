@@ -384,7 +384,8 @@ def test_a_process_of_its_own_finds_the_same_and_ends_when_nobody_wants_it():
     some = []
     assert step_moves.beside(plan, ids, lambda *far: heard.append(far), so_far=some.append) == step_moves.told(plan, ids) and heard
     # The film is there before it is known how the wires lie, which can take half a minute.
-    assert "wires" not in some[0][0] and "wires" in some[1][0] and some[0][0]["steps"].keys() == some[1][0]["steps"].keys()
+    first, _ = step_moves.first(plan, ids)
+    assert "wires" not in first and "wires" in some[0][0] and first["steps"].keys() == some[0][0]["steps"].keys()
 
 
 def test_what_was_worked_out_is_kept_and_a_damaged_file_is_not_believed(tmp_path, monkeypatch):

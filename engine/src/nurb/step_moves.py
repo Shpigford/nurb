@@ -207,12 +207,6 @@ def _limp(puts):
     return limp | {i for i, name in puts.shown.items() if GIVES.search(name)}
 
 
-def _wired(steps):
-    from .wiring_steps import Wire
-
-    return any(isinstance(mesh, Wire) for step in steps for k in ("puts", "whole") if (puts := step.get(k)) is not None for _, mesh in (*puts.before, *(puts.after or ())))
-
-
 def _wireless(step, laid=True):
     """What this needs of a step, with nurb's own wires as lines beside it and not among the things: nothing is held against them,
     and they are worked out here, where the pictures have them already. Without `laid` there are none, because how they lie can take half a minute."""
@@ -288,10 +282,12 @@ def beside(steps, ids, say, waits=lambda: False, so_far=None):
     """`told`, made by a process that goes before nobody else on this computer. The solids are worked out on several cores at
     once, and Python stands still meanwhile, which the engine must never do. It has two cores, and four as
     long as somebody `waits`: half a minute more bothers nobody, and a loud fan does. Only the first answer, which takes a moment, comes before that. It ends with the answer, or when `say` raises."""
-    if so_far and _wired(steps):
-        # The film doesn't wait until it is known how the wires lie. They come with the next answer.
-        so_far(_process([_wireless(step, laid=False) for step in steps], ids, say, waits, None, first=True))
     return _process([_wireless(step) for step in steps], ids, say, waits, so_far)
+
+
+def first(steps, ids):
+    """The first answer, by such a process. It doesn't wait until it is known how the wires lie, and they come with the next one."""
+    return _process([_wireless(step, laid=False) for step in steps], ids, lambda *far: None, lambda: False, None, first=True)
 
 
 def at_once(steps, ids):

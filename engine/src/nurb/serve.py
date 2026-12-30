@@ -3676,6 +3676,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
     # time beside a big assembly, and none of them ever finished.
     # Sharp pictures for large windows take a few times longer, and nobody who goes on to the next step waits for one.
     one_plan, one_picture, one_sharp, one_moving = asyncio.Lock(), asyncio.Lock(), asyncio.Lock(), threading.Lock()
+    # The designs that wait until nurb looks for their ways in.
+    wanted = []
     # {run id: how the pieces of those steps move, or how far nurb is with working it out}
     step_moving = {}
     step_pictures = {}
@@ -3733,6 +3735,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             step_moving.pop(old)
         step_moving[run_id] = {"done": 0, "total": 0, "shapes": [], "key": hashlib.sha256(its.glb).hexdigest() + json.dumps(basis, sort_keys=True, default=str)}
 
+    UNASKED = 10  # s. A page asks every few seconds for as long as it is open
+
     def work_out_moves(run_id, row, steps):
         """How the pieces move in these steps, beside everything else and only once a page asked: it has their pictures already."""
         from . import step_moves
@@ -3740,6 +3744,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def say(done, total):
             if step_moving.get(run_id) is not row:
                 raise step_moves.Outdated
+            if wanted and time.monotonic() - row["asked"] > UNASKED:
+                raise TimeoutError  # nobody looks at these any more, and somebody waits for others
             row.update(done=done, total=total)
 
         ids, eyes = places.ids(steps), {}
@@ -3755,15 +3761,21 @@ def _routes(conn, lock, server, token, pid, lent=None):
             row.update(told=told, over=not more)
 
         try:
-            with one_moving:
-                say(0, 0)
-                found = step_moves.find(row["key"])
-                if found is None:
+            found = step_moves.find(row["key"])
+            if found is None:
+                if not row.get("told"):  # for a film right away, whatever else nurb is looking for
+                    answer(step_moves.first(steps, ids), more=True)
+                wanted.append(row)
+                with one_moving:
+                    wanted.remove(row)
+                    say(0, 0)
                     found = step_moves.beside(steps, ids, say, lambda: time.monotonic() - row["asked"] < 5, lambda some: answer(some, more=True))
-                    step_moves.keep(row["key"], found)
-                answer(found)
+                step_moves.keep(row["key"], found)
+            answer(found)
         except step_moves.Outdated:
             pass
+        except TimeoutError:
+            row.pop("asked")  # the next page that asks starts it again
         except Exception:
             traceback.print_exc()  # what was found until then stays, and a film of pieces that appear in their places is there in any case
             try:

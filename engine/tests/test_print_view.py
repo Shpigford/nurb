@@ -258,6 +258,39 @@ def test_the_film_is_there_even_when_nurb_fails_to_look_for_ways(conn, client, m
     assert client.get(f"{shown['shapes']}?n={said['n']}").content
 
 
+def test_a_film_waits_for_no_other_design_and_the_open_one_goes_first(conn, client, monkeypatch):
+    import threading
+
+    from nurb import step_moves
+
+    parts = make(conn, lid=LID, body=BODY, box=BOX, other=BOX.replace("def box", "def other"))
+    left, order, real = threading.Event(), [], step_moves.beside
+
+    def slow(steps, ids, say, *more):
+        order.append(len(order))
+        while len(order) == 1:  # the first design takes for ever, until it is told to make room
+            say(0, 1)
+            time.sleep(0.01)
+        left.set()
+        return real(steps, ids, say, *more)
+
+    monkeypatch.setattr(step_moves, "beside", slow)
+    one, two = (client.post(f"/api/parts/{parts[name]}/steps", json={}).json() for name in ("box", "other"))
+
+    def ready(shown, more):
+        until = time.monotonic() + 40
+        while (said := client.get(shown["moves"]).json())["state"] == "working" or (not more and said.get("more")):
+            assert time.monotonic() < until
+            time.sleep(0.02)
+        return said
+
+    assert ready(one, more=True)["more"]
+    clock = time.monotonic
+    assert ready(two, more=True)["more"]  # its film is there while nurb still looks for the first one's ways
+    monkeypatch.setattr(time, "monotonic", lambda: clock() + (20 if threading.current_thread().name == "moves" and not left.is_set() else 0))
+    assert "more" not in ready(two, more=False) and "more" not in ready(one, more=False)
+
+
 def test_the_steps_on_the_page_are_the_steps_in_the_pdf(conn, client, monkeypatch):
     parts = make(conn, lid=LID, body=BODY, box=BOX)
     shown = client.post(f"/api/parts/{parts['box']}/steps", json={}).json()["steps"]
