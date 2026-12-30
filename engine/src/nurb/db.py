@@ -927,21 +927,73 @@ def move_part(conn, part_id, project_id):
                 "UPDATE messages SET project_id = ?, part = ?, sequence_number = ? WHERE id = ?",
                 (project_id, part["name"], last + offset, row["id"]),
             )
-        reads = measurement_names(part["source"])
-        for row in measurements_of(conn, was):
-            if part["folder"] and row["name"] not in reads:
-                continue
-            conn.execute(
-                "INSERT OR IGNORE INTO measurements"
-                " (id, project_id, name, value, unit, how, provisional, value_changed_at, fit_family, fit_axis, fit_origin)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (new_id(), project_id, row["name"], row["value"], row["unit"], row["how"],
-                 row["provisional"], row["value_changed_at"], row["fit_family"], row["fit_axis"], row["fit_origin"]),
-            )
+        _carry_measurements(conn, was, project_id, part["source"], everything=not part["folder"])
     changed("part", part_id, project_id)
     changed("project", was, was)
     changed("project", project_id, project_id)
     return was
+
+
+def move_design(conn, part_id, project_id):
+    """Carry a part into another project with the parts it places, so that it still builds there.
+
+    One that a design left behind places as well is copied and stays where it is too: taken away, it would break that one.
+    Returns the copies, each under the id of the part it was made from.
+    """
+    from . import shared
+
+    part = conn.execute("SELECT project_id, name FROM parts WHERE id = ?", (part_id,)).fetchone()
+    if part is None:
+        raise ValueError(f"no part {part_id!r}")
+    if part["project_id"] == project_id:
+        return {}
+    rows = {row["name"]: row for row in parts_of(conn, part["project_id"]) if row["kind"] == "part"}
+
+    def with_pieces(names):
+        found, left = {}, list(names)
+        while left:
+            name = left.pop()
+            if name in rows and name not in found:
+                found[name] = True
+                left += shared.placed(rows[name]["source"])
+        return found
+
+    going = with_pieces([part["name"]])
+    needed = with_pieces([name for name in rows if name not in going])
+    copies = {}
+    with transaction(conn):
+        for name in going:
+            if name in needed:
+                copies[rows[name]["id"]] = _copy_part(conn, rows[name], project_id)
+            else:
+                move_part(conn, rows[name]["id"], project_id)
+    return copies
+
+
+def _copy_part(conn, part, project_id):
+    """The part as it is now, in another project, without its history."""
+    if conn.execute("SELECT 1 FROM parts WHERE project_id = ? AND name = ?", (project_id, part["name"])).fetchone():
+        raise ValueError(f"that project already has a part called {part['name']}; rename one of them first")
+    for carry in (_carry_meshes, _carry_programs, _carry_measurements):
+        carry(conn, part["project_id"], project_id, part["source"], everything=False)
+    part_id = create_part(conn, project_id, part["name"], part["source"], card_md=part["card_md"])
+    conn.execute("UPDATE parts SET title = ? WHERE id = ?", (part["title"], part_id))
+    return part_id
+
+
+def _carry_measurements(conn, was, project_id, source, everything):
+    """Copy a hidden container's measurements, or the ones this part reads out of a folder."""
+    reads = measurement_names(source)
+    for row in measurements_of(conn, was):
+        if not everything and row["name"] not in reads:
+            continue
+        conn.execute(
+            "INSERT OR IGNORE INTO measurements"
+            " (id, project_id, name, value, unit, how, provisional, value_changed_at, fit_family, fit_axis, fit_origin)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (new_id(), project_id, row["name"], row["value"], row["unit"], row["how"],
+             row["provisional"], row["value_changed_at"], row["fit_family"], row["fit_axis"], row["fit_origin"]),
+        )
 
 
 def _carry_meshes(conn, was, project_id, source, everything):
