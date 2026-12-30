@@ -134,6 +134,17 @@ class Modules:
         return self.items == other.items
 
 
+def imported(source):
+    """The files a source imports, by name."""
+    out = []
+    for node in ast.walk(_tree(source)):
+        if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            out.append(node.module)
+        elif isinstance(node, ast.Import):
+            out += [alias.name for alias in node.names]
+    return out
+
+
 def _tree(source):
     try:
         return ast.parse(source or "")
