@@ -1,0 +1,258 @@
+"""How a wire really lies: from its contact, as long as it is, bent no tighter than it can be, down on what is below it, and
+never in anything.
+
+A wire is a row of points a little way apart. They fall, the wire keeps its length and its smallest bend, and whatever is in
+the way pushes them out. That is worked out in small steps until it is at rest, always in the same way, so every computer finds
+the same. What can't be laid without being in something is left out by whoever asked: no wire is better than a wrong one.
+"""
+
+import math
+
+import numpy as np
+
+STEP = 1.5  # mm between two points of a wire
+BEND = 3.0  # mm: the smallest radius of its middle. Four times half its thickness, as thin wire with a soft skin takes it
+SOFT = 0.25  # how much it straightens everywhere, from 0 to 1
+AIR = 0.3  # mm that is kept from everything, a little more than the grid of a room is off
+FALLS = 0.12  # mm in one step
+MOST = 0.35  # mm that a point moves in one step, so it never jumps through a thin wall
+CELL = 0.6
+DEEP = 0.12  # mm that a wire may be pressed into what it lies on
+
+
+class Room:
+    """How far it is to the next thing from everywhere in a box: less than nothing inside of one."""
+
+    def __init__(self, solid, low, high, floor=None, cell=CELL):
+        from PIL import Image, ImageDraw
+        from scipy.ndimage import distance_transform_edt
+
+        self.floor = floor
+        cell = max(cell, (float(np.prod(np.asarray(high) - low)) / 4_000_000) ** (1 / 3))
+        self.low, self.cell = np.asarray(low, dtype=float), cell
+        self.shape = np.maximum(np.ceil((np.asarray(high) - low) / cell).astype(int) + 1, 2)
+        full = np.zeros(self.shape, dtype=bool)
+        size = tuple(int(n) for n in self.shape[:2])
+        for z in range(self.shape[2]):
+            drawn = None
+            for loop in solid.slice(float(self.low[2] + z * cell)).to_polygons():
+                one = Image.new("1", size)
+                ImageDraw.Draw(one).polygon([tuple(p) for p in (np.asarray(loop) - self.low[:2]) / cell], fill=1)
+                drawn = np.asarray(one) if drawn is None else drawn ^ np.asarray(one)  # a hole is a loop in a loop
+            if drawn is not None:
+                full[..., z] = drawn.T
+        far = distance_transform_edt(~full) if full.any() else np.full(self.shape, 1e3)
+        self.far = ((far - 0.5 * ~full) - (distance_transform_edt(full) - 0.5) * full).astype(np.float32) * cell
+
+    def __call__(self, points):
+        """(how far each point is from the next thing, the way out of it)."""
+        at = np.clip((points - self.low) / self.cell, 0, self.shape - 1.001)
+        near = at.astype(int)
+        f = (at - near).astype(np.float32)
+        i, j, k = near.T
+        c = [[[self.far[i + a, j + b, k + d] for d in (0, 1)] for b in (0, 1)] for a in (0, 1)]
+        x, y, z = f.T
+        mix = lambda a, b, t: a + (b - a) * t  # noqa: E731
+        yz = [mix(mix(c[a][0][0], c[a][0][1], z), mix(c[a][1][0], c[a][1][1], z), y) for a in (0, 1)]
+        xz = [mix(mix(c[0][b][0], c[0][b][1], z), mix(c[1][b][0], c[1][b][1], z), x) for b in (0, 1)]
+        xy = [mix(mix(c[0][0][d], c[0][1][d], y), mix(c[1][0][d], c[1][1][d], y), x) for d in (0, 1)]
+        way = np.stack([yz[1] - yz[0], xz[1] - xz[0], xy[1] - xy[0]], axis=1)
+        way /= np.maximum(np.linalg.norm(way, axis=1), 1e-6)[:, None]
+        far = mix(yz[0], yz[1], x)
+        # Nobody knows what is outside of this room, so nothing goes there.
+        ends = self.low + (self.shape - 1) * self.cell
+        beyond = np.maximum(np.maximum(self.low - points, points - ends), 0)
+        if (gone := beyond.max(axis=1) > 0).any():
+            far = np.where(gone, -beyond.max(axis=1), far)
+            way = np.where(gone[:, None], np.sign(self.low + ends - 2 * points) * (beyond > 0), way)
+        if self.floor is not None:
+            high = points[:, 2] - self.floor
+            lower = high < far
+            far, way = np.where(lower, high, far), np.where(lower[:, None], (0.0, 0.0, 1.0), way)
+        return far, way
+
+
+class Ropes:
+    """Some wires that lie beside each other. `ways` are their points, STEP apart, `held` how many points at each end stay where they are."""
+
+    def __init__(self, ways, held, r, tied=None):
+        self.at = np.concatenate(ways).astype(float)
+        self.cuts = np.cumsum([0, *map(len, ways)])
+        self.r = np.repeat(np.broadcast_to(r, len(ways)), [len(way) for way in ways]).astype(float)
+        self.of = np.repeat(np.arange(len(ways)), [len(way) for way in ways])
+        self.free = np.ones(len(self.at), dtype=bool)
+        for a, b, (first, last) in zip(self.cuts, self.cuts[1:], held):
+            self.free[a : a + first] = False
+            self.free[b - last : b] = False
+        for a, some in zip(self.cuts, tied or ()):
+            if some is not None:
+                self.free[a + some[0] : a + some[1]] = False
+        same = lambda n: np.flatnonzero(self.of[:-n] == self.of[n:])  # noqa: E731
+        self.one, self.two = same(1), same(2)
+        self.pairs, self.air, self.soft = np.empty((0, 2), dtype=int), AIR, SOFT
+
+    def ways(self):
+        return [self.at[a:b].copy() for a, b in zip(self.cuts, self.cuts[1:])]
+
+    def settle(self, rooms, steps, falls=FALLS, pull=None):
+        """Let them go for so many steps. `rooms` say how far things are, each with the pose it is in or None."""
+        speed = np.zeros_like(self.at)
+        for n in range(steps):
+            was = self.at.copy()
+            speed *= 0.9
+            speed[:, 2] -= falls * 0.12
+            if pull is not None:
+                speed += pull(self.at) * 0.01
+            self.at += np.clip(speed, -MOST, MOST) * self.free[:, None]
+            if n % 8 == 0:
+                self._neighbors()
+            self.soft = 0.6 if n < steps * 0.4 else SOFT  # first the long bends, and then how it lies
+            for _ in range(4):
+                self._stretch()
+                self._bend()
+                self._apart()
+                self._out(rooms)
+            move = self.at - was
+            long = np.linalg.norm(move, axis=1)
+            if (fast := long > MOST).any():
+                self.at[fast] = was[fast] + move[fast] * (MOST / long[fast])[:, None]
+            # Its middle never gets into anything, or it would come out on the other side of a wall.
+            lost = self._inside(rooms) & ~self._inside(rooms, was)
+            self.at[lost] = was[lost]
+            speed = (self.at - was) * self.free[:, None]
+            if n > 40 and long.max() < 0.002:
+                break
+        for _ in range(30):
+            was = self.at.copy()
+            self._stretch()
+            self._bend()
+            self._apart()
+            self._out(rooms)
+            lost = self._inside(rooms) & ~self._inside(rooms, was)
+            self.at[lost] = was[lost]
+
+    def _inside(self, rooms, at=None):
+        at = self.at if at is None else at
+        return np.any([room(at if pose is None else (at - pose[1]) @ pose[0])[0] < 0.1 for room, pose in rooms], axis=0) & self.free
+
+    def _give(self, rows, much):
+        """Move these points by so much, each by the middle of all that is asked of it."""
+        out, many = np.zeros_like(self.at), np.zeros(len(self.at))
+        np.add.at(out, rows, much)
+        np.add.at(many, rows, 1)
+        self.at += out / np.maximum(many, 1)[:, None] * self.free[:, None]
+
+    def _stretch(self):
+        for odd in (0, 1):  # neighbors one after the other, so none of them pulls against itself
+            a = self.one[self.one % 2 == odd]
+            between = self.at[a + 1] - self.at[a]
+            long = np.maximum(np.linalg.norm(between, axis=1), 1e-9)
+            here, there = self.free[a].astype(float), self.free[a + 1].astype(float)
+            share = between * ((long - STEP) / long / np.maximum(here + there, 1))[:, None]
+            self.at[a] += share * here[:, None]
+            self.at[a + 1] -= share * there[:, None]
+
+    def _bend(self):
+        a, b = self.two, self.two + 2
+        between = self.at[b] - self.at[a]
+        long = np.maximum(np.linalg.norm(between, axis=1), 1e-9)
+        # Stiff where it is bent too tightly, and a little everywhere, so it runs in wide bends.
+        middle = (self.at[a] + self.at[b]) / 2 - self.at[a + 1]
+        k = np.where(long < 2 * STEP * math.cos(STEP / BEND / 2), np.maximum(0.5, self.soft), self.soft)[:, None]
+        self._give(np.concatenate([a + 1, a, b]), np.concatenate([middle * k, -middle * k / 2, -middle * k / 2]))
+
+    def _neighbors(self):
+        from scipy.spatial import cKDTree
+
+        pairs = cKDTree(self.at).query_pairs(2 * float(self.r.max()) + 2.5, output_type="ndarray")
+        a, b = pairs.T if len(pairs) else (np.empty(0, int), np.empty(0, int))
+        far = (self.of[a] != self.of[b]) | (np.abs(a - b) * STEP > math.pi * BEND)
+        self.pairs = pairs[far] if len(pairs) else pairs
+
+    def _apart(self):
+        if not len(self.pairs):
+            return
+        a, b = self.pairs.T
+        between = self.at[b] - self.at[a]
+        long = np.maximum(np.linalg.norm(between, axis=1), 1e-9)
+        deep = self.r[a] + self.r[b] + 0.05 - long
+        on = deep > 0
+        if on.any():
+            push = between[on] * (deep[on] / long[on] / 2)[:, None]
+            self._give(np.concatenate([a[on], b[on]]), np.concatenate([-push, push]))
+
+    def _out(self, rooms):
+        # Between two points too, or a corner of something comes in there.
+        middle = self.one[self.free[self.one] | self.free[self.one + 1]]
+        points = np.concatenate([self.at, (self.at[middle] + self.at[middle + 1]) / 2])
+        need = np.concatenate([self.r, self.r[middle]]) + self.air
+        for room, pose in rooms:
+            there = points if pose is None else (points - pose[1]) @ pose[0]
+            far, way = room(there)
+            deep = np.minimum(need - far, MOST)
+            on = deep > 0
+            if not on.any():
+                continue
+            push = (way if pose is None else way @ pose[0].T) * np.maximum(deep, 0)[:, None]
+            n = len(self.at)
+            self.at[on[:n]] += push[:n][on[:n]] * self.free[on[:n], None]
+            if (rest := on[n:]).any():
+                self._give(np.concatenate([middle[rest], middle[rest] + 1]), np.concatenate([push[n:][rest]] * 2))
+
+
+def spaced(way, long=None):
+    """The points of a way STEP apart. One that is as `long` as that and lies on a shorter way has them closer together, and makes room for itself."""
+    way = np.asarray(way, dtype=float)
+    far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1))])
+    keep = np.concatenate([[True], np.diff(far) > 1e-9])
+    way, far = way[keep], far[keep]
+    at = np.linspace(0, far[-1], max(4, round((long or far[-1]) / STEP)) + 1)
+    return np.stack([np.interp(at, far, way[:, i]) for i in range(3)], axis=1)
+
+
+def tube(way, r, sides=8):
+    """The solid of a wire, to hold it against others."""
+    import manifold3d
+
+    balls = manifold3d.Manifold.sphere(r, sides)
+    bits = [manifold3d.Manifold.batch_hull([balls.translate(tuple(a)), balls.translate(tuple(b))]) for a, b in zip(way, way[1:])]
+    return manifold3d.Manifold.batch_boolean(bits, manifold3d.OpType.Add)
+
+
+TRIES = ((0.8, 0.4, 400), (0.5, AIR, 120), (0.4, 0.45, 160))  # how finely it is laid, and the next ones only for what isn't right yet
+
+
+def lie(ways, held, solid, r, floor=None, pull=None, more=0.0, long=None, tied=None):
+    """[the way of each wire as it lies among these solids, or None when it can't without being in something].
+    `tied` is (from, to) in mm of its way for each that is tied together there: that part stays as it is."""
+    long = long or [float(np.linalg.norm(np.diff(way, axis=0), axis=1).sum()) + more for way in ways]
+    ways = [spaced(way, mm) for way, mm in zip(ways, long)]
+    fast = [some and (round(some[0] / STEP), round(some[1] / STEP) + 1) for some in tied] if tied else None
+    low, high = np.min([way.min(axis=0) for way in ways], axis=0) - 6, np.max([way.max(axis=0) for way in ways], axis=0) + 6
+    # It can fall as far as there is anything to fall on.
+    low[2] = min(low[2], (solid.bounding_box()[2] if floor is None else floor) - 2)
+    near = within(solid, low, high)
+    for cell, air, steps in TRIES:
+        ropes = Ropes(ways, held, r, fast)
+        ropes.air = air
+        ropes.settle([(Room(near, low, high, floor, cell), None)], steps, pull=pull)
+        ways = ropes.ways()
+        right = [clear(way, thick, solid) for way, thick in zip(ways, np.broadcast_to(r, len(ways)))]
+        if all(right):
+            break
+    return [way if fine else None for way, fine in zip(ways, right)]
+
+
+def within(solid, low, high):
+    for axis in np.eye(3):
+        solid = solid.trim_by_plane(tuple(axis), float(low @ axis)).trim_by_plane(tuple(-axis), -float(high @ axis))
+    return solid
+
+
+def clear(way, r, solid):
+    """Is it in nothing? Its first millimeters are in its contact: a plug, a clamp or solder."""
+    from .way_in import _thick
+
+    way = way[2:-2]
+    shared = tube(way, r) ^ within(solid, way.min(axis=0) - 2 * r, way.max(axis=0) + 2 * r)
+    return shared.is_empty() or max((_thick(one, DEEP) for one in shared.decompose() if one.volume() > 1e-4), default=0.0) <= DEEP
