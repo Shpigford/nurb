@@ -107,9 +107,9 @@ def _flat(w, h, r, low, high):
     return Pos(0, 0, low) * extrude(RectangleRounded(w, h, max(0.1, min(r, min(w, h) / 2 - 0.1))), high - low)
 
 
-def _snapped(w, h, r, busy=(), rim=3.0, lift=-1):
-    """(block, room, plate) for a plate with a skirt that snaps into an opening of w x h: its outside at z = 0, everything else
-    below. `busy` are the sides something else comes through: "x" or "y", and `lift` the end with the notch that opens it."""
+def _snapped(w, h, r, busy=(), lift=-1):
+    """(room, plate) for a plate with a skirt that snaps into an opening of w x h: its outside at z = 0, everything else
+    below. `busy` are the sides something else comes through: "x" or "y", and `lift` the end with the notch that opens it, 0 for none."""
     from build123d import Box, Plane, Polygon, Pos, Rot, extrude
 
     out_w, out_h, low = w + 2 * (BORDER - GAP), h + 2 * (BORDER - GAP), -PLATE - UNDER - BOW_HIGH
@@ -130,9 +130,9 @@ def _snapped(w, h, r, busy=(), rim=3.0, lift=-1):
         bump = [(-0.2, middle + 2.0), (HOOK, middle + 1.25), (HOOK, middle + 0.25), (-0.2, middle + 0.25 - LEAD)]
         plate += at * (Plane.XZ * extrude(Polygon(*bump, align=None), 4, both=True))
         room += at * Pos(LOOSE / 2 + 0.3, 0, middle) * Box(LOOSE + 0.6, 9, 4.6)
-    # A fingernail or a coin goes in here and lifts it.
-    room += Pos(0, lift * (out_h / 2 + 0.6), -PLATE / 2 - 0.4) * Box(16, 2.4, PLATE + 0.8) if side == "x" else Pos(lift * (out_w / 2 + 0.6), 0, -PLATE / 2 - 0.4) * Box(2.4, 16, PLATE + 0.8)
-    return _flat(out_w + 2 * rim, out_h + 2 * rim, r + BORDER + 2, low - 2, 0), room, plate
+    if lift:  # a fingernail or a coin goes in here
+        room += Pos(0, lift * (out_h / 2 + 0.6), -PLATE / 2 - 0.4) * Box(16, 2.4, PLATE + 0.8) if side == "x" else Pos(lift * (out_w / 2 + 0.6), 0, -PLATE / 2 - 0.4) * Box(2.4, 16, PLATE + 0.8)
+    return room, plate
 
 
 def snap_frame(kind, cable=True):
@@ -155,7 +155,8 @@ def snap_frame(kind, cable=True):
     lift = Pos(0, 0, under + PLATE)
     busy = {"y" if oy else "x" for _, (_, oy) in b.ports} if cable else ()
     lift_at = next((ox - oy for _, (ox, oy) in b.ports), -1)  # the notch goes where the cable leaves, which is the side nobody looks at
-    block, room, plate = (lift * one for one in _snapped(b.w + 2 * GAP, b.h + 2 * GAP, b.corner, busy, lift=lift_at))
+    room, plate = (lift * one for one in _snapped(b.w + 2 * GAP, b.h + 2 * GAP, b.corner, busy, lift=lift_at))
+    block = lift * _flat(b.w + 2 * BORDER + 6, b.h + 2 * BORDER + 6, b.corner + BORDER + 2, -PLATE - UNDER - BOW_HIGH - 2, 0)
     pocket = room + _flat(b.w + 2 * GAP, b.h + 2 * GAP, b.corner, -BEHIND, under + 0.01)
     half, taken = POST / 2, [box for box, _ in b.after]
     ledges = Part()
@@ -191,24 +192,110 @@ def _way_out(b, port, long, low, high):
     return b.spot(x + ox * (long - 6) / 2, y + oy * (long - 6) / 2, (low + high) / 2) * Box(*size)
 
 
-def snap_cover(width, height, corner=3.0, rim=3.0):
-    """A cover that snaps over an opening: `(block, opening, cover)`, for the back or the bottom of a hollow body.
+def snap_opening(body, width, height, at, corner=3.0, cable=None, down=False):
+    """`body` with an opening that snap_cover() closes: at the back or the bottom of a hollow body, or in its front. Returns the new body.
 
-    width, height: the opening, big enough for what goes in through it. All three lie round its middle, with the cover's outside
-    at z = 0 looking to +Z. In the body's file `body + at * block - at * opening`, with `at` on the body's outside and +Z out of
-    it. The cover is a part of its own, flush with the body, and prints with that side down, `Rot(180, 0, 0) * cover`.
-    rim: how much plastic the block has round the cover. Enough that it reaches into the body's walls: it grows out of them at
-    45 degrees, so the body prints without supports with its other end down.
-    A notch at its lower edge takes a fingernail or a coin. Let the cable out through the cover, low, with a cut of your own.
-    hold_board(..., closes=True) puts posts on it that keep a board in its seat."""
-    from build123d import Part, Pos, RectangleRounded, extrude, loft
+    body: the printed piece, hollow, in its own file. An opening that is there already may be as large as it likes.
+    width, height: the opening, big enough for what goes in through it. The frame round it reaches the body's walls by itself.
+    at: the middle of the opening on the body's outside, with +Z out of it and +Y up: `Pos(0, 40, 56) * Rot(-90, 0, 0) * Rot(0, 0, 180)`
+        for a back that looks at +Y.
+    cable: a way for a power cable under the cover, at its lower edge: (kind, place) of the board it goes into, as in
+        `(CLUE, AT)`, or how many mm it is from the middle to the right, seen from outside. Give snap_cover() the same.
+    down: True when this opening looks at the bed as the body prints, like one in a front that prints face down. Otherwise the
+        body prints with its other end down. Neither needs supports."""
+    from build123d import Box, Face, Part, Plane, Pos, RectangleRounded, extrude, loft, section
 
-    block, room, cover = _snapped(width + 1, height + 1, corner, rim=rim)
-    through = _flat(width, height, corner, -PLATE - UNDER - BOW_HIGH - 2.01, 0.01)
-    low, out = -PLATE - UNDER - BOW_HIGH - 2, BORDER - GAP + 0.5 + rim
-    slope = loft([Pos(0, 0, low - out) * RectangleRounded(width + 2 * out - 0.1, height + 2 * out - 0.1, corner + out), Pos(0, 0, low) * RectangleRounded(width, height, corner)])
-    block = Part() + block + Pos(0, 0, low - out) * extrude(RectangleRounded(width + 2 * out, height + 2 * out, corner + BORDER + 2), out)
-    return block - slope - _flat(width, height, corner, low, 1), room + through, cover
+    x = _cable_at(cable, at)
+    room, _ = _snapped(width + 1, height + 1, corner, {"y"} if x is not None else (), 0 if x is not None else -1)
+    local, edge = at.inverse() * body, BORDER - GAP + 0.5 + LOOSE  # from the opening to the outside of what goes in
+    low = -PLATE - UNDER - BOW_HIGH - 0.1  # where the cover's skirt ends
+    ledge = low - (edge + 1 if down else 2)
+
+    def filled(z):
+        """The body's outline at this height, with all that is inside it."""
+        faces = section(local, section_by=Plane.XY.offset(z)).faces()
+        return Pos(0, 0, -z) * max((Face(face.outer_wire()) for face in faces), key=lambda face: face.area) if faces else None
+
+    inside = [face for z in (-0.5, low / 2, ledge) if (face := filled(z))]
+    if not inside:
+        raise ValueError("snap_opening(): there is nothing of the body at that place. Check at: it lies on the body's outside, with +Z out of it")
+    least = inside[0]  # the narrowest of them, where the walls lean or have an edge
+    for face in inside[1:]:
+        least = least & face or least
+    box = least.bounding_box()
+    needs = edge + 1.2
+
+    def fits(w, h, r):
+        over = RectangleRounded(w + 2 * needs, h + 2 * needs, r + needs) - least
+        return not over or over.area < 0.5
+
+    if not fits(width, height, corner):
+        # What would: rounder corners first, as the case has them, and then a smaller opening.
+        found = next(((width - less, height - less, r) for less in range(0, int(min(width, height)) - 16, 2) for r in range(3, 25) if 2 * r < min(width, height) - less and fits(width - less, height - less, r)), None)
+        hint = "Move it to the middle of the body" if found is None else f"Take {found[0]:g} x {found[1]:g} mm with corner={found[2]}, here and in snap_cover()"
+        raise ValueError(
+            f"snap_opening(): a cover for {width:g} x {height:g} mm with corner={corner:g} doesn't fit the body there, which is {box.size.X:.0f} x {box.size.Y:.0f} mm, from ({box.min.X:.0f}, {box.min.Y:.0f}) to "
+            f"({box.max.X:.0f}, {box.max.Y:.0f}) round the middle of the opening. It takes {needs:.1f} mm more than the opening on each side. {hint}"
+        )
+    if down:
+        wide = corner + BORDER + LOOSE  # the room for the skirt has these corners, and the slope under it narrows them with the rest
+        corner = max(0.1, wide - edge)
+        least = least & RectangleRounded(width + 2 * needs + 3, height + 2 * needs + 3, corner + needs)  # it stands on the front itself, and a ring is enough
+    frame = Pos(0, 0, ledge) * extrude(least, -ledge) - _flat(width, height, corner, ledge - 1, 1)
+    if down:
+        # The skirt ends on a slope, because a ledge would hang in the air there.
+        frame -= loft([Pos(0, 0, low - edge) * RectangleRounded(width, height, corner), Pos(0, 0, low) * RectangleRounded(width + 2 * edge, height + 2 * edge, wide)])
+    else:
+        # It grows out of the walls at 45 degrees, from as deep as they are away.
+        round_ = min(corner, min(width, height) / 2 - 0.1)
+        away = lambda p: np.hypot(max(abs(p.X) - width / 2 + round_, 0), max(abs(p.Y) - height / 2 + round_, 0)) - round_  # noqa: E731
+        far = max(away(edge_ @ t) for edge_ in least.edges() for t in np.linspace(0, 1, 9)) + 0.1
+        deep = filled(ledge - far) or least
+        cone = loft([Pos(0, 0, ledge - far) * RectangleRounded(width + 2 * far, height + 2 * far, corner + far), Pos(0, 0, ledge) * RectangleRounded(width, height, corner)])
+        slope = Pos(0, 0, ledge - far) * extrude(least & deep, far) - cone
+        frame += slope
+    if x is not None:
+        frame -= Pos(x, -height / 2 - 100, -100) * Box(CORD, 200.1, 220)
+    cut = Part() + room + _flat(width, height, corner, ledge - 0.01, 1)
+    return at * (local + frame - cut)
+
+
+CORD = 12.8  # mm: wide enough that a plug goes through too
+
+
+def snap_cover(width, height, corner=3.0, cable=None, at=None):
+    """The cover for snap_opening(), with the same numbers. A part of its own, flush with the body.
+
+    It lies round the middle of the opening, its outside at z = 0 looking to +Z, so `at * cover` puts it in its place. It prints with
+    that side down, `Rot(180, 0, 0) * cover`. A notch at its lower edge takes a fingernail or a coin, or the way of the cable does.
+    cable: the same as in snap_opening(). With the place of a board it needs at too, the one of snap_opening().
+    hold_board(cover, ..., closes=True) puts posts on it that keep a board in its seat."""
+    from build123d import Box, Pos
+
+    x = _cable_at(cable, at)
+    _, cover = _snapped(width + 1, height + 1, corner, {"y"} if x is not None else ())
+    if x is None:
+        return cover
+    up = -height / 2 + 8.4  # a plug lies in there, however low the opening is
+    return cover - Pos(x, up - 50, 0) * Box(CORD, 100, 60)
+
+
+def _cable_at(cable, at):
+    """How far to the right of the opening's middle a cable goes out, or None without one."""
+    if cable is None or isinstance(cable, (int, float)):
+        return cable
+    if at is None:
+        raise ValueError("snap_cover(): with the place of a board as cable, give at too, the same as in snap_opening()")
+    kind, place = cable
+    b = _Board(kind, "snap_opening()")
+    if not b.ports:
+        raise ValueError(f"nurb doesn't know where the port of the {kind.name} is. Say cable= in mm from the middle of the opening to the right")
+    (x, y), (ox, oy) = b.ports[0]
+    turn = at.inverse() * place
+    start, end = ((turn * b.spot(x + ox * d, y + oy * d, b.port_z)).position for d in (0, 10))
+    if start.Y - end.Y < 9:
+        raise ValueError("snap_opening(): the board's port doesn't look at the lower edge of the opening, so its cable can't leave there by itself. Turn the board, or say cable= in mm from the middle to the right")
+    return round(float(start.X), 2)
 
 
 def slide_in(kind, way="down", length=20.0, through=12.0):
@@ -276,7 +363,7 @@ def _wedge(side, tip, low, high, grow):
     return Pos(0, 0, low) * extrude(Polygon(*line, align=None), high - low, dir=(0, 0, 1))
 
 
-def hold_board(body, kind, at, wall="behind", closes=False, through=12.0):
+def hold_board(body, kind, at, wall="behind", closes=False, through=12.0, clear=()):
     """`body` with a seat inside it for a board nurb knows. Returns the new body.
 
     body: the printed piece, in its own file.
@@ -286,6 +373,8 @@ def hold_board(body, kind, at, wall="behind", closes=False, through=12.0):
         for its screen, or "behind" for the floor or the back it stands on.
     closes: True for the lid or cover that goes on last. It gets only posts, which end 0.3 mm before the board.
     through: how many mm the openings go outward from the board. More for a thick wall.
+    clear: what else is there, as solids in this piece's own file, like the board behind this one: `[AT_2 * true_shape(PUMP_BOARD)]`.
+        The posts and the rim stay 0.6 mm away from it.
 
     The first piece gets posts under the board and a rim round it, or posts with pilot holes when the board has holes for
     screws, and those screws are drawn and listed. Then nothing has to close it. A board without holes needs both pieces."""
@@ -297,7 +386,11 @@ def hold_board(body, kind, at, wall="behind", closes=False, through=12.0):
     front, way = wall == "front", 1 if wall == "front" else -1
     mine = [*b.before, *b.pressed] if front else b.after
     screwed = not closes and len(b.holes) > 1
-    spots = [(x, y) for _, x, y in b.holes] if screwed else _spots(b.w, b.h, [_wider(box, 0.5) for box, _ in mine])
+    others = _solids(at, clear)
+    # A post goes from the board to the wall, and the rim from the wall past the board.
+    post = lambda box: _apart(b, others, box, *((b.thick, DEEP) if front else (-DEEP, 0)))  # noqa: E731
+    rim = lambda box: _apart(b, others, box, *((-HIGH, DEEP) if front else (-DEEP, b.thick + HIGH)))  # noqa: E731
+    spots = _corners(b) if screwed else _spots(b.w, b.h, [_wider(box, 0.5) for box, _ in mine], post)
     gap = CLOSE if closes else 0.0
     start = b.thick + gap if front else -gap
     frame = at.inverse() * body
@@ -309,7 +402,9 @@ def hold_board(body, kind, at, wall="behind", closes=False, through=12.0):
         left = [one for one in (b.block(box, *sorted((start, start + way * DEEP))) - frame).solids() if abs(near(one) - start) < 0.01]
         far = max((abs(ends(one) - start) for one in left), default=0.0)
         if far > DEEP - 0.01:
-            raise ValueError(f"hold_board(): this piece has no wall {'in front of' if front else 'behind'} the board within {DEEP:g} mm. Check at, which is the place the board has in this piece's own file, and wall")
+            there = (b.block(box, *sorted((b.thick - start, b.thick - start - way * DEEP))) & frame) if not closes else None
+            hint = f"It has one on the other side, so take wall={'behind' if front else 'front'!r}, or turn the board over" if there else "Check at, which is the place the board has in this piece's own file, and wall"
+            raise ValueError(f"hold_board(): this piece has no wall {'in front of' if front else 'behind'} the board within {DEEP:g} mm. {hint}")
         return left
 
     half = POST / 2
@@ -319,7 +414,7 @@ def hold_board(body, kind, at, wall="behind", closes=False, through=12.0):
             out += one
     if not closes and not screwed:
         past = b.thick if front else 0.0
-        for box in _rim(b.w, b.h, [box for box, high in (*b.before, *b.pressed, *b.after) if high > 0.5]):
+        for box in _rim(b.w, b.h, [box for box, high in (*b.before, *b.pressed, *b.after) if high > 0.5], rim):
             for one in grown(box):
                 out += one
             out += b.block(box, *sorted((past, past - way * (b.thick + HIGH))))
@@ -333,7 +428,31 @@ def hold_board(body, kind, at, wall="behind", closes=False, through=12.0):
     for port in b.ports:
         cuts += _way_out(b, port, through, b.port_z - b.plug[1] / 2, b.port_z + b.plug[1] / 2)
     out = at * (out - cuts)
-    return _screws(out, at, b.holes, b.spot, b.thick, front) if screwed else out
+    return _screws(out, at, [(b.holes[0][0], x, y) for x, y in spots], b.spot, b.thick, front) if screwed else out
+
+
+def _corners(b):
+    """The hole nearest to each corner: four screws hold any board, however many holes it has."""
+    return list(dict.fromkeys(min(((x, y) for _, x, y in b.holes), key=lambda p: np.hypot(p[0] - x, p[1] - y)) for x, y in ((0, 0), (b.w, 0), (0, b.h), (b.w, b.h))))
+
+
+def _solids(at, clear):
+    """What a seat keeps clear of, round the board."""
+    from .builder import to_mesh
+    from .standing import _solid
+
+    return [_solid(to_mesh(at.inverse() * one, 0.1)) for one in clear]
+
+
+def _apart(b, others, box, low, high):
+    """Is this box over the face free of them, with room round it?"""
+    import manifold3d
+
+    if not others:
+        return True
+    x0, x1, y0, y1 = _wider(box, 0.6)
+    room = manifold3d.Manifold.cube((x1 - x0, y1 - y0, high - low)).translate((x0 - b.w / 2, b.h / 2 - y1, low))
+    return all((room ^ one).volume() < 1e-6 for one in others)
 
 
 def _screws(body, at, holes, spot, thick, front):
@@ -378,10 +497,10 @@ def _free(box, taken):
     return all(x1 <= a or x0 >= b or y1 <= c or y0 >= d for a, b, c, d in taken)
 
 
-def _spots(w, h, taken):
+def _spots(w, h, taken, free=lambda box: True):
     """Up to four places for a post, each as near to its corner as there is room."""
     half, out = POST / 2, []
-    places = [(x, y) for x in np.arange(half, w - half + 0.01, 0.5) for y in np.arange(half, h - half + 0.01, 0.5) if _free((x - half, x + half, y - half, y + half), taken)]
+    places = [(x, y) for x in np.arange(half, w - half + 0.01, 0.5) for y in np.arange(half, h - half + 0.01, 0.5) if _free(box := (x - half, x + half, y - half, y + half), taken) and free(box)]
     for corner in ((0, 0), (w, 0), (0, h), (w, h)):
         near = [(x, y) for x, y in places if all(abs(x - a) >= POST or abs(y - b) >= POST for a, b in out) and abs(x - corner[0]) <= w / 2 and abs(y - corner[1]) <= h / 2]
         if near:
@@ -391,7 +510,7 @@ def _spots(w, h, taken):
     return [(float(x), float(y)) for x, y in out]
 
 
-def _rim(w, h, taken):
+def _rim(w, h, taken, clear=lambda box: True):
     """Two pieces of rim along each edge, as near to its ends as nothing sticks out there, and shorter where that leaves little room."""
     grown = lambda x0, x1, y0, y1: (x0 - 0.7, x1 + 0.7, y0 - 0.6, y1 + 0.6) if abs(y1 - y0 - RIM) < 1e-6 else (x0 - 0.6, x1 + 0.6, y0 - 0.7, y1 + 0.7)  # noqa: E731
     for edge, box in (
@@ -399,7 +518,7 @@ def _rim(w, h, taken):
         (h, lambda a, b: (-GAP - RIM, -GAP, a, b)), (h, lambda a, b: (w + GAP, w + GAP + RIM, a, b)),
     ):
         for long in (LONG, 5.0, 2.6):
-            free = [float(a) for a in np.arange(0, edge - long + 0.01, 0.1) if _free(grown(*box(a, a + long)), taken)]
+            free = [float(a) for a in np.arange(0, edge - long + 0.01, 0.1) if _free(grown(*box(a, a + long)), taken) and clear(box(a, a + long))]
             if free:
                 yield from (box(a, a + long) for a in dict.fromkeys((free[0], free[-1])))
                 break

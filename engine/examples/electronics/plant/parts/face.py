@@ -13,14 +13,10 @@ def face(draft=False):
     front = Rot(90, 0, 0) * Pos(0, H / 2, -D)
     outer = front * extrude(RectangleRounded(W, H, 12), D)
     body = outer - Rot(90, 0, 0) * Pos(0, H / 2, -D) * extrude(RectangleRounded(W - 2 * WALL, H - 2 * WALL, 12 - WALL), D - WALL)
-    body = hold_board(body, CLUE, CLUE_AT, wall="front")
-    # the pump board's terminal stands right above the CLUE, where the seat has its rim
-    body -= block(-26, -12, WALL, 20, CLUE_Z + 21.05, CLUE_Z + 32)
-    # the back's frame, which reaches into the walls
-    rim, opening, _ = snap_cover(OPEN_W, OPEN_H, rim=5.0)
-    body += (COVER_AT * rim) & outer
-    body -= COVER_AT * opening
-    body -= block(-6.2, 6.2, WALL + 10, D + 1, WALL, 16)  # the cable lies on the floor and leaves under the cover
+    # the pump board's terminal stands right above the CLUE, so its seat keeps clear of that
+    body = hold_board(body, CLUE, CLUE_AT, wall="front", clear=[BUCKAROO_AT * true_shape(BUCKAROO)])
+    # the back snaps in here, and the cable lies on the floor and leaves under it
+    body = snap_opening(body, OPEN_W, OPEN_H, COVER_AT, cable=(CLUE, CLUE_AT))
     # the cheeks: a fingertip reaches each button
     for x in (-19.9, 19.9):
         body -= Pos(x, WALL / 2, CLUE_Z) * Rot(90, 0, 0) * Cylinder(5.0, WALL + 1)

@@ -5,7 +5,7 @@ from system import *
 @part
 def back(draft=False):
     """The back: it snaps in, presses the board against the face, and lets air through. A coin at its lower edge opens it."""
-    cover = BACK_AT * snap_cover(BACK_W, BACK_H)[2]
+    cover = BACK_AT * snap_cover(BACK_W, BACK_H)
     inside = D - 2.0
     # four feet on the board's corners, a hair short
     long = inside - FRONT - BOARD_T - 0.3
