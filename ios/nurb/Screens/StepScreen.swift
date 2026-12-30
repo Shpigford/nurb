@@ -417,13 +417,13 @@ struct GoOnCard: View {
                 Picture(part: part).frame(width: 84, height: 72)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(part.name).font(Theme.text(20, .title3).weight(.semibold)).foregroundStyle(Theme.ink)
-                    Text(words).font(Theme.text(16, .callout)).foregroundStyle(Theme.inkSoft).accessibilityIdentifier("go-on-place")
+                    Text(place?.words ?? "").font(Theme.text(16, .callout)).foregroundStyle(Theme.inkSoft).accessibilityIdentifier("go-on-place")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityElement(children: .combine)
             Button(action: go) {
-                Text("Go on building")
+                Text(place?.n.map { "Go to step \($0)" } ?? "Go on")
                     .font(Theme.text(18).weight(.semibold))
                     .foregroundStyle(Theme.ground)
                     .frame(maxWidth: .infinity, minHeight: 56)
@@ -437,10 +437,5 @@ struct GoOnCard: View {
         .frame(maxWidth: 560)
         .background(Theme.ground, in: .rect(cornerRadius: Theme.radius))
         .overlay { RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.panelEdge, lineWidth: 1) }
-    }
-
-    private var words: String {
-        guard let n = place?.n, let of = place?.of else { return "You're getting things ready" }
-        return "You're at step \(n) of \(of)"
     }
 }

@@ -23,6 +23,8 @@ Somebody at the workbench follows Assemble on the phone (`StepScreen`), one step
 - The phone moves first and tells the computer after. A move made without a signal is kept with its time, also when the app is closed meanwhile, and goes out as "that long ago".
 - A step this app doesn't know is shown with "Do this one at your computer". So a new kind of step needs no new app.
 - An older computer has no `steps.get`, and then nothing about building shows. An older app reads past `place`, `assembles` and the `place` event.
+- After 1.10.0 the way there is one button, Assemble (`Assembling` and `AssembleButton`), always first under a part's name and size, and its second line says how things stand. A piece leads to what it belongs to, and a card in the library has it too. It can be read while a check fails, while nurb is working and after a change that doesn't build, because the computer now gives a phone the steps of the shape it shows. It is gray only when the steps can't come: the computer is away and they aren't on the phone, or a size isn't saved there.
+- `steps` on each part in `library.list` says that the computer does this. Without it, from an older one, the phone offers only the steps of a design that is built and has nothing to fix.
 - Not there: a page for the wire tests and the first try, hearing "next", and following without a computer of one's own. When all steps were followed on the phone with nurb's window closed, the computer doesn't ask "Publish it?", because only its own page counts how long somebody stayed on a step.
 
 ### Phase 1: Turns that outlive the window
