@@ -474,6 +474,7 @@ def _build(path, overrides, draft):
 
     params = describe(defn, kwargs)
 
+    from .color import follow
     from .measurements import STEPPED
 
     started = time.perf_counter()
@@ -491,6 +492,7 @@ def _build(path, overrides, draft):
         if isinstance(shape, sdf.Field):
             shape = shape.mesh()
         making.settled(shape)
+        follow(shape)
         # Letters put on pieces that were joined afterwards are still letters: found
         # again here, they keep their color and stay out of the geometry rules.
         if shape is not None and text.lettering(shape) is None and not hasattr(shape, "_nurb_pieces") and not hasattr(shape, "_nurb_scene"):
