@@ -12,6 +12,7 @@ UNKNOWN = "The shape can't be made this way. A size may be too big or too small 
 SILENT = "This did not build, and the part gave no reason."
 MISTAKE = "There's a mistake in this part's design."
 FAULT = "nurb hit a problem of its own and couldn't build this. Your design is saved."
+HELD = "Another program is using this design's files, so nurb couldn't build it. Your design is saved. Ask nurb to build it again."
 # For the agent, in the stored traceback, and how `said` knows whose fault it was.
 OURS = (
     "This failed inside nurb, not in the part's code. Do not change the part to work around it: "

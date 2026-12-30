@@ -30,7 +30,7 @@ import traceback
 from dataclasses import replace
 
 from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, wood
-from .platform_support import PRIVATE
+from .platform_support import PRIVATE, HeldOpen, patiently, temporary_folder
 
 BUILD_TIMEOUT_SECONDS = 240
 # Where the build worker leaves its stack when the kernel crashes it, inside its work folder.
@@ -1831,7 +1831,7 @@ def _settings_for(room):
     have = {f.name: f for f in checks.global_file().parent.glob("*.toml") if f.name != checks.LOGINS}
     for old in folder.iterdir():
         if old.name not in have:
-            old.unlink()
+            patiently(lambda: old.unlink(missing_ok=True))
     for name, file in have.items():
         copy_ = folder / name
         try:
@@ -1841,7 +1841,7 @@ def _settings_for(room):
         if not copy_.is_file() or copy_.read_bytes() != said:
             part = copy_.with_suffix(f".{threading.get_ident()}")
             part.write_bytes(said)
-            part.replace(copy_)
+            patiently(lambda: part.replace(copy_))
 
 
 def _make_room(scratch):
@@ -1966,14 +1966,15 @@ class _EngineWorker:
     """One process that builds one project. Another project gets another, because the walls go
     up once and a part can leave anything behind in memory."""
 
-    def __init__(self):
+    def __init__(self, helper=False):
+        self.helper = helper  # of another worker, see `crew`
         self.connection = None
         self.process = None
         self.room = None
         self.busy = False  # with a project's work, so it may not be stopped or given to another
         self.wanted = None  # that project, while this worker has not settled in it yet
         self.ending = False  # stopped on purpose, which is no crash
-        self.crew = crew.Crew(_EngineWorker)
+        self.crew = crew.Crew(lambda: _EngineWorker(helper=True))
         # Which attempt at a size is on the worker, and the ticket that names that run.
         self.trying = (None, 0)
         self.talking = threading.Lock()
@@ -2059,7 +2060,10 @@ class _EngineWorker:
             if isinstance(self.process, _Walled):
                 # A folder outside nurb's own, like the copy that a shared part is made from, has a room of its own beside it.
                 own = [] if pathlib.Path(os.path.realpath(root)).is_relative_to(room.parent) else [pathlib.Path(root)]
-                self.process.settle(read=[*own, room, pathlib.Path(f"{room}.trials"), pathlib.Path(f"{room}.settings")], change=[pathlib.Path(f"{room}.work"), fonts])
+                # A helper has its copy among the trials. To let it read the project's own folder too would only be in the way of
+                # the next build, which writes that folder anew while helpers come and go.
+                mine = [] if self.helper else [room]
+                self.process.settle(read=[*own, *mine, pathlib.Path(f"{room}.trials"), pathlib.Path(f"{room}.settings")], change=[pathlib.Path(f"{room}.work"), fonts])
             self.connection.send({"room": {"root": str(root), "room": str(room), "fonts": str(fonts)}})
             self.room = room
 
@@ -2108,8 +2112,13 @@ class _EngineWorker:
                 config = request.pop("export_config", None)
                 if config is not None:
                     (pathlib.Path(request["scratch_root"]) / "printer.toml").write_text(config, encoding="utf-8")
-            except Exception as exc:
-                return _empty_result(str(exc) if isinstance(exc, ValueError) else f"{type(exc).__name__}: {exc}")
+            except HeldOpen:
+                return _empty_result(failures.HELD)
+            except ValueError as exc:
+                return _empty_result(str(exc))
+            except Exception as exc:  # never the design's fault, so it must not read like one
+                print(f"  could not write the project out: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                return _empty_result(f"{failures.OURS}\n{type(exc).__name__}: {exc}" if request.get("op", "build") == "build" else failures.FAULT)
         root, kits = request["scratch_root"], []
         try:
             self._settle(root)
@@ -2178,6 +2187,9 @@ class _EngineWorker:
         except answers.Garbled as exc:
             self._stop()
             return _empty_result(str(exc))
+        except HeldOpen:  # the settings it reads, before it had anything to do
+            self._stop()
+            return _empty_result(failures.HELD)
         except (BrokenPipeError, EOFError, OSError):
             process, dump = self.process, ""
             if process is not None:
@@ -3106,13 +3118,11 @@ def _with_settings(data, filename, finish, timeout, *, required=False):
     """A bare 3MF rewritten by the slicer to carry its print settings, and the note to
     show. Here rather than in the worker: the slicer cannot start inside the walls,
     and it only ever reads the file, never the part's code."""
-    import tempfile
-
     from . import slicing
 
     machine, process, filament, exe = finish["kit"]
     notes = list(finish["notes"])
-    with tempfile.TemporaryDirectory() as scratch:
+    with temporary_folder() as scratch:
         target = pathlib.Path(scratch) / filename
         target.write_bytes(data)
         try:
