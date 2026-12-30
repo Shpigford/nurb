@@ -56,6 +56,11 @@ def spoiled(case):
             new[path] = out.getvalue()
         else:
             new[path] = body["text"].encode() if "text" in body else base64.b64decode(body["base64"])
+    for path, (at, body) in case.get("bytes", {}).items():
+        data = bytearray(files[path])
+        at += data.index(b"mdat") + 5 if at < 0 else 0
+        data[at : at + len(body) // 2] = bytes.fromhex(body)
+        new[path] = bytes(data)
     for part in ("design", "plan"):
         if part in case:
             inner = json.loads(files[f"{part}.json"])
@@ -107,6 +112,23 @@ def test_what_is_refused_and_why(case):
     with pytest.raises(published.Refused) as why:
         published.check(raw, files)
     assert why.value.code == case["code"]
+
+
+def test_a_video_stands_beside_steps_and_the_dark_one_is_as_long():
+    raw, files = project("bench")
+    said = json.loads(raw)
+    published.agree(said, files)
+    assert published.film(files["film.mp4"], "film.mp4") == published.film(files["film-dark.mp4"], "film-dark.mp4")
+    plan = json.loads(files["plan.json"])
+    plan |= {"steps": [], "pictures": {"sheet-1": plan["pictures"]["sheet-1"]}}
+    with pytest.raises(published.Refused, match="video"):
+        published.agree(said, files | {"plan.json": json.dumps(plan).encode()})
+
+
+def test_the_video_of_any_system_says_how_large_it_is():
+    """What the encoders of Windows and of Linux wrote for 1080 x 1080, which isn't the size of a page's video."""
+    for sps in ("67640c20ac18d0088044f2cb3506060607844235", "67640020acb40220113cb2e02d4040405000000300100000030028f1832a"):
+        assert published._sides(bytes.fromhex(sps)) == (1080, 1080)
 
 
 def test_every_reason_is_tried_and_written_down():
