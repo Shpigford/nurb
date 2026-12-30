@@ -46,6 +46,9 @@ const wanted = (shape: VideoShape, size: VideoSize, bitrate: number, hurry = fal
 /** Whether this computer's web view can make a video that every site takes. On Linux that hangs on what is installed. */
 export async function canMakeVideo(): Promise<boolean> {
   if (typeof VideoEncoder === "undefined") return false
+  // WebKitGTK 2.50 on Ubuntu 22.04 freezes the page for good when this is the first thing its media part is asked. Any other question starts that part properly.
+  if (typeof MediaRecorder === "undefined") document.createElement("video").canPlayType("video/mp4")
+  else MediaRecorder.isTypeSupported("video/mp4")
   return VideoEncoder.isConfigSupported(wanted("upright", 1080, BITS[1080])).then(({ supported }) => !!supported, () => false)
 }
 
@@ -81,7 +84,7 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
     await thing.prepare([...new Set([...thing.needs(), ...thing.film.flatMap((step) => thing.needs(step))])])
     signal?.throwIfAborted()
     document.body.append(host)
-    const it = (stage = new StepStage(host, () => host, thing, { state: () => {}, film: () => {}, lost: () => (lost = true) }, 2))
+    const it = (stage = new StepStage(host, () => host, thing, { state: () => {}, film: () => {}, lost: () => (lost = true) }, most ? 2 : sharp))
     await turn()
     signal?.throwIfAborted()
     const lasts = pace(natural())

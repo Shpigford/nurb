@@ -14146,7 +14146,7 @@ const Ra = {
   square: { w: 540, h: 540, room: { left: 0, top: 72, width: 540, height: 408 }, words: [32, 52], letters: 27, mark: { size: 15, low: 514, right: !0 } }
 }, u0 = { 1080: 4e6, 720: 2e6 }, a6 = 5e5, l6 = "avc1.640028", c6 = 4, Va = 0.15, u6 = 'Satoshi, "Instrument Sans", system-ui, sans-serif', d0 = (e, t, n, i = !1) => ({ codec: l6, width: Ra[e].w * t / 540, height: Ra[e].h * t / 540, bitrate: n, framerate: fn, latencyMode: i ? "realtime" : "quality", avc: { format: "avc" } });
 async function TA() {
-  return typeof VideoEncoder > "u" ? !1 : VideoEncoder.isConfigSupported(d0("upright", 1080, u0[1080])).then(({ supported: e }) => !!e, () => !1);
+  return typeof VideoEncoder > "u" ? !1 : (typeof MediaRecorder > "u" ? document.createElement("video").canPlayType("video/mp4") : MediaRecorder.isTypeSupported("video/mp4"), VideoEncoder.isConfigSupported(d0("upright", 1080, u0[1080])).then(({ supported: e }) => !!e, () => !1));
 }
 const wf = (e) => Math.round(e * 1e6 / fn), Ia = () => new Promise((e) => {
   const { port1: t, port2: n } = new MessageChannel();
@@ -14166,7 +14166,7 @@ async function d6(e, t, n, { shape: i, title: r, made: s, size: o = 1080, most: 
     N().reduce((X, le) => X + le, 0) / (c0 - oi - La) > 1.6 && w.shorten(), await w.prepare([.../* @__PURE__ */ new Set([...w.needs(), ...w.film.flatMap((X) => w.needs(X))])]), l?.throwIfAborted(), document.body.append(b);
     const C = v = new U4(b, () => b, w, { state: () => {
     }, film: () => {
-    }, lost: () => k = !0 }, 2);
+    }, lost: () => k = !0 }, a ? 2 : u);
     await Ia(), l?.throwIfAborted();
     const E = o6(N()), A = E.reduce((X, le) => [...X, X[X.length - 1] + le], [oi]), T = A[E.length], V = T + La, { marks: F, end: $ } = C.film, ue = (X) => X < oi ? -1 : X >= T ? E.length : A.findIndex((le, be) => X >= le && X < A[be + 1]), ae = (X) => {
       const le = ue(X);
