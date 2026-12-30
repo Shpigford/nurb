@@ -1,0 +1,228 @@
+"""How the pieces move in the steps of Assemble: each on a way on which it goes through nothing, and no move at all where there
+is none. The way is played here from the numbers a page gets, with sums of its own, and held against everything every tenth of a
+millimeter."""
+
+import json
+import pathlib
+import shutil
+
+import manifold3d
+import numpy as np
+import once
+import pytest
+
+from nurb import builder, circuit, instructions, places, step_moves, way_in, wiring_steps
+
+ENGINE = pathlib.Path(__file__).parents[1]
+MOST = 0.13  # mm: what `way_in` allows where something slides or springs, and the rounding of what is sent
+
+MADE = "def cut(body, name):\n    return made(body, 'sheet', name, material='wood')\n"
+SCREW = MADE + """
+def screw(x, y, z, turn=(0, 0, 0)):
+    return made(Pos(x, y, z) * Rot(*turn) * (Pos(0, 0, -10) * Cylinder(1.5, 20) + Pos(0, 0, 1) * Cylinder(3, 2)), "bought", "M3 x 20 mm screw")
+"""
+DESIGNS = {
+    # A lid with a rim that reaches into its box.
+    "lid": MADE + """
+@assembly
+def thing():
+    base = Pos(0, 0, 10) * Box(60, 40, 20) - Pos(0, 0, 12) * Box(56, 36, 20)
+    return [cut(base, "Base"), cut(Pos(0, 0, 21) * Box(60, 40, 2) + Pos(0, 0, 18) * Box(55.6, 35.6, 4), "Lid")]
+""",
+    # A table on a floor that is only shown.
+    "table": SCREW + """
+@assembly
+def thing():
+    top = Pos(0, 0, 45) * Box(100, 100, 10) - [Pos(x, y, 45) * Cylinder(1.6, 12) for x in (-40, 40) for y in (-20, 20)]
+    legs = [cut(Pos(x, 0, 20) * Box(10, 80, 40) - [Pos(x, y, 35) * Cylinder(1.5, 12) for y in (-20, 20)], "Leg") for x in (-40, 40)]
+    return [cut(top, "Top"), *legs, *[screw(x, y, 50) for x in (-40, 40) for y in (-20, 20)], obstacle(Pos(0, 0, -5) * Box(400, 400, 10), "Your floor")]
+""",
+    # A wheel on a shaft, free above it and yet only to get there from the side.
+    "wheel": MADE + """
+@assembly
+def thing():
+    block = Pos(0, 0, 30) * Box(40, 60, 60) + Pos(35, 0, 30) * Rot(0, 90, 0) * Cylinder(4, 40)
+    return [cut(block, "Block"), cut(Pos(45, 0, 30) * Rot(0, 90, 0) * (Cylinder(25, 10) - Cylinder(4.1, 12)), "Wheel")]
+""",
+    # A drive whose edge goes under a lip before it folds down.
+    "tilt": MADE + """
+@assembly
+def thing():
+    tray = Pos(0, 0, 9) * Box(100, 46, 18) - Pos(0, 0, 13) * Box(92, 38, 18) + Pos(-43, 0, 17) * Box(6, 38, 2) - Pos(48, 0, 16) * Box(10, 38, 12)
+    return [cut(tray, "Tray"), cut(Pos(0, 0, 9.4) * Box(91, 37, 10), "Drive")]
+""",
+    # A key that goes in from above and then along a slot.
+    "corner": MADE + """
+@assembly
+def thing():
+    plate = Pos(0, 0, 15) * Box(110, 40, 30) - Pos(20, 0, 27) * Box(24, 24, 40) - Pos(-8, 0, 12) * Box(80, 24, 10) - Pos(-8, 0, 25) * Box(80, 10, 30)
+    return [cut(plate, "Plate"), cut(Pos(-34, 0, 0) * (Pos(0, 0, 12) * Box(22, 23, 9.2) + Pos(0, 0, 26) * Box(9, 9, 24) + Pos(0, 0, 40) * Cylinder(11, 6)), "Key")]
+""",
+    # Nobody gets that block in there.
+    "shut": MADE + """
+@assembly
+def thing():
+    return [cut(Box(40, 40, 40) - Box(30, 30, 30), "Shell"), cut(Box(20, 20, 20), "Block")]
+""",
+    # A buckle of nurb's own, whose two arms bend.
+    "snap": """
+@assembly
+def thing():
+    return [Rot(0, 90, 0) * Pos(0, 0, 1) * use("buckle_socket"), use("buckle_tongue")]
+""",
+}
+
+
+@pytest.fixture(scope="module")
+def moves(tmp_path_factory):
+    kept = {}
+
+    def of(name):
+        if name not in kept:
+            root = tmp_path_factory.mktemp(name)
+            (root / "parts").mkdir()
+            for file in (ENGINE / "examples" / "snaps" / "parts").glob("buckle*.py") if name == "snap" else ():
+                shutil.copy(file, root / "parts")
+            (root / "parts" / "thing.py").write_text("from nurb import *\n" + DESIGNS[name])
+            shape, *_ = builder.build(root / "parts" / "thing.py")
+            plan = instructions.assembly_plan(builder.to_glb(shape), "Thing", str.capitalize)
+            told, numbers = step_moves.told(plan, places.ids(plan))
+            kept[name] = json.loads(json.dumps(told)), numbers
+        told, numbers = kept[name]
+        return list(told["steps"].values()), told, numbers
+
+    return of
+
+
+def solids(told, numbers):
+    out = []
+    for thing in told["objects"]:
+        shape = told["shapes"][thing["shape"]]
+        (at, many), (first, faces) = shape["corners"], shape["triangles"]
+        corners = np.frombuffer(numbers, "<u2", many * 3, at).reshape(-1, 3) / 65535 * shape["size"] + thing["at"]
+        out.append((corners.astype(np.float32), np.frombuffer(numbers, "<u4" if shape.get("wide") else "<u2", faces * 3, first).reshape(-1, 3).astype(np.uint32)))
+    return out
+
+
+def deepest(told, numbers):
+    """How far one piece is in another on the ways that are told, in mm, beyond where the design has it."""
+    shapes, worst = solids(told, numbers), 0.0
+    solid = lambda ids, part, give: manifold3d.Manifold.batch_boolean([manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(bent(shapes[o][0], o, part, give), dtype=np.float32), tri_verts=shapes[o][1])) for o in ids], manifold3d.OpType.Add)  # noqa: E731
+    for step in told["steps"].values():
+        there = list(step.get("before", ()))
+        for group in range(len(step.get("looks", ()))):
+            for part in (parts := [part for part in step["parts"] if part["group"] == group]):
+                about = np.array(part["about"])
+                for a, b in zip(part["way"], part["way"][1:]) if there else ():
+                    off, to = np.array(a["off"]), np.array(b["off"])
+                    for u in np.linspace(0, 1, max(2, int(np.linalg.norm(to - off) / 0.1))):
+                        give, turn = a.get("give", 0) + (b.get("give", 0) - a.get("give", 0)) * u, np.eye(3)
+                        if "turn" in a or "turn" in b:
+                            turn = way_in.between(pose(a), pose(b), u).turn
+                        put = np.column_stack([turn, about + off + (to - off) * u - turn @ about])
+                        shared = solid(part["objects"], part, round(give, 2)).transform(put) ^ solid(there, part, round(give, 2))
+                        for one in shared.decompose():
+                            low, high = np.reshape(one.bounding_box(), (2, 3))
+                            if one.volume() > 1e-3:
+                                worst = max(worst, min(float((high - low).min()), 6 * one.volume() / one.surface_area()))
+            there += [o for part in parts for o in part["objects"]]
+    return worst
+
+
+def pose(row):
+    turn = row.get("turn", [0, 0, 1, 0])
+    return way_in.Pose(way_in.turned(turn[:3], turn[3]), np.array(row["off"]))
+
+
+def bent(corners, thing, part, give):
+    for gives in part.get("gives", ()) if give else ():
+        for spring in gives["springs"] if thing in gives["objects"] else ():
+            corners = way_in.given(corners, spring, give)
+    return corners
+
+
+@pytest.mark.parametrize("name, kinds", [("lid", ["set", "press"]), ("tilt", ["set", "tilt"]), ("corner", ["set", "corner"]), ("snap", ["set", "snap"]), ("wheel", ["set", "press"])])
+def test_each_piece_gets_there_through_nothing(moves, name, kinds):
+    steps, told, numbers = moves(name)
+    assert [part["kind"] for step in steps for part in step["parts"]] == kinds
+    assert deepest(told, numbers) < MOST and max(part["deepest"] for step in steps for part in step["parts"]) <= way_in.SLIDES + 1e-6
+    for step in steps:
+        for part in step["parts"]:
+            assert part["way"][-1] == {"off": [0, 0, 0]} and np.linalg.norm(part["way"][0]["off"]) > 0.1 * told["whole"]
+
+
+def test_what_cannot_get_there_does_not_move(moves):
+    assert moves("shut")[0][-1] == {"still": "blocked"}
+
+
+def test_a_spring_gives_way_only_where_it_has_to(moves):
+    [part] = moves("snap")[0][-1]["parts"]
+    gives = [row.get("give", 0) for row in part["way"]]
+    assert gives[0] == gives[-1] == 0 and 0.5 < max(gives) <= 1 and [len(one["springs"]) for one in part["gives"]] == [2]
+
+
+def test_a_wheel_comes_from_the_side_of_its_shaft(moves):
+    off = np.array(moves("wheel")[0][-1]["parts"][0]["way"][0]["off"])
+    assert off[0] > 15 and abs(off[1]) + abs(off[2]) < 1e-6
+
+
+def test_all_that_moves_is_in_the_picture_and_four_screws_are_one_shape(moves):
+    steps, told, numbers = moves("table")
+    screws = [part for step in steps for part in step["parts"] if part["kind"] == "screw"]
+    assert len(screws) == 4 and len({told["objects"][o]["shape"] for part in screws for o in part["objects"]}) == 1 and all(part["way"][0]["off"][2] > 20 for part in screws)
+    shapes = solids(told, numbers)
+    for step in steps:
+        for part in step["parts"]:
+            low, high = np.array(step["looks"][part["group"]]["box"])
+            for row in part["way"]:
+                at = np.concatenate([shapes[o][0] for o in part["objects"]]) + np.array(row["off"])
+                assert (at > low - 0.2).all() and (at < high + 0.2).all()
+    # The floor is only there to look at, and the page has one of its own.
+    assert told["box"][0][2] == pytest.approx(0, abs=0.1) and told["box"][1][0] < 60
+
+
+def test_a_straight_move_misses_nothing_thin():
+    """Looked at every now and then, a thin sheet falls between two looks. All that is passed through at once doesn't."""
+    cube = manifold3d.Manifold.cube((10, 10, 1), True)
+    sheet = manifold3d.Manifold.cube((30, 30, 0.12), True).translate((0, 0, 23.217))
+    room = way_in.Room(cube, manifold3d.Manifold.batch_boolean([sheet, manifold3d.Manifold.cube((30, 30, 5), True).translate((0, 0, -4))], manifold3d.OpType.Add))
+    got, _ = room.goes(way_in.HOME, way_in.Pose(way_in.NONE, np.array([0, 0, 60.0])))
+    assert 20 < got * 60 < 23.3
+    # A ring over a post is passed through by neither.
+    ring = manifold3d.Manifold.cylinder(4, 12, 12, 48) - manifold3d.Manifold.cylinder(4, 6, 6, 48)
+    assert way_in.swept(ring, np.array([0, 0, 30.0])).volume() == pytest.approx(ring.volume() * 34 / 4, rel=1e-3)
+    assert way_in.swept(ring, np.array([40.0, 0, 0])).volume() == pytest.approx(ring.volume() + 4 * 40 * 24, rel=0.1)
+
+
+def test_a_screw_whose_head_touches_what_its_thread_is_in_comes_out():
+    """The head leaves a film of overlap that made the thread look thinner than it is, and then nothing got out."""
+    bar = manifold3d.Manifold.cube((54, 10, 3), True)
+    screw = manifold3d.Manifold.cylinder(6, 1, 1, 48).translate((0, 0, -4.5)) + manifold3d.Manifold.cylinder(2, 2, 2, 48).translate((0, 0, 1.4999))
+    assert way_in.drive(way_in.Room(screw, bar), np.array([0, 0, 1.0]), 20).deep <= way_in.SLIDES
+
+
+def test_the_first_robot():
+    found = once.build(ENGINE / "examples" / "electronics" / "robot", "floor_robot", {"look": "Cat"})
+    record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    plan = instructions.assembly_plan(found["glb_bytes"], "Robot", lambda name: name.replace("_", " "), hardware=found["stats"].get("hardware") or [], wired=wiring_steps.of(record))
+    ids = places.ids(plan)
+    told, _ = step_moves.told(plan, ids)
+    by = {step["text"].split(".")[0]: told["steps"][i] for i, step in zip(ids, plan) if i in told["steps"]}
+    kinds = lambda text: [part["kind"] for part in by[text]["parts"]]  # noqa: E731
+    assert kinds("Put the robot board into the robot base") == ["set"] + ["screw"] * 4 and kinds("Put the left motor into the motor deck") == ["press", "stick"]
+    assert by["Put the left wheel on the left motor from the side"]["parts"][0]["way"][0]["off"][0] > 10
+    assert by["Fasten the front foot to the box"]["looks"][0]["over"] and not by["Put the left motor into the motor deck"]["looks"][-1]["over"]
+    # The cells lie in a holder that is drawn as one block, and nobody can say how they get into that.
+    assert {text: step["still"] for text, step in by.items() if "still" in step and step["still"] != "nothing"} == {"Put the batteries on the battery plate": "drawn"}
+    assert max(part["deepest"] for step in by.values() for part in step.get("parts", ())) <= way_in.SLIDES + 1e-6
+
+
+def test_what_was_worked_out_is_kept_and_a_damaged_file_is_not_believed(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    found = {"steps": {"a": {"still": "blocked"}}}, b"12345678"
+    assert step_moves.find("one") is None
+    step_moves.keep("one", found)
+    assert step_moves.find("one") == found and step_moves.find("two") is None
+    [file] = (tmp_path / "moves").iterdir()
+    file.write_bytes(file.read_bytes()[:40])
+    assert step_moves.find("one") is None

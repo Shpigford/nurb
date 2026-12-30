@@ -167,6 +167,7 @@ def recording(path):
     from .gridfinity import USED
     from .holes import HARDWARE
     from .channels import CHANNELS
+    from .seats import HOOKS
     from .snaps import SNAPS
     from .threads import THREADS
     from .hand import DONE
@@ -192,6 +193,7 @@ def recording(path):
     teeth = TEETH.set(set())
     hardware = HARDWARE.set([])
     snaps = SNAPS.set([])
+    hooks = HOOKS.set(set())
     threads = THREADS.set(set())
     channels = CHANNELS.set([])
     springs = SPRINGS.set([])
@@ -203,6 +205,7 @@ def recording(path):
         yield
     finally:
         SNAPS.reset(snaps)
+        HOOKS.reset(hooks)
         THREADS.reset(threads)
         CHANNELS.reset(channels)
         SPRINGS.reset(springs)
@@ -231,6 +234,7 @@ def build(path, overrides=None, draft=False):
     from .gridfinity import USED
     from .holes import HARDWARE
     from .channels import CHANNELS
+    from .seats import HOOKS
     from .snaps import SNAPS
     from .threads import THREADS
     from .hand import DONE
@@ -259,6 +263,8 @@ def build(path, overrides=None, draft=False):
         if SNAPS.get() and shape is not None:
             # Like the hardware, in the part's own frame: a later move of the whole part counts.
             shape._nurb_snaps = list(SNAPS.get())
+        if HOOKS.get() and shape is not None:
+            shape._nurb_seat_hooks = sorted(HOOKS.get())
         if THREADS.get() and shape is not None:
             shape._nurb_threads = sorted(THREADS.get())
         if CHANNELS.get() and shape is not None:
@@ -872,7 +878,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     from build123d import Pos
 
     from .color import is_clear, placed_bodies
-    from .snaps import placed_snaps
+    from .snaps import bends, placed_snaps
     from .tclips import way_out
 
     # A placed part keeps its colors and text, as nodes of its own piece.
@@ -901,6 +907,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             stood = [[round(v, 5) for v in (leaf.location * Pos(*axis)).position - leaf.location.position] for axis in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
             clear = is_clear(leaf)
             whole.update(way_out(leaf))
+            if springy := bends(leaf):
+                whole["bends"] = springy
             for color, body in bodies:
                 key = f"{node_name(color, i)}@{piece}@{i}"
                 if clear:

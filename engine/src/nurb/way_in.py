@@ -1,0 +1,651 @@
+"""How a piece really gets to its place: a way on which it goes through nothing.
+
+It is looked for backwards. The piece sits where the design has it, and is taken out with nothing in its way; that way turned
+round is how it goes in. The simplest one wins: straight, then straight and round a corner, then with a tilt.
+
+Nothing here is sampled and hoped for. A straight move is held against what stands there as one solid, everything the piece
+passes through (`swept`). While it turns, it moves no farther between two looks than the gap that was measured round it, and
+where it touches something it is looked at every tenth of a millimeter. The solids are the design's own.
+"""
+
+import dataclasses
+import heapq
+import itertools
+
+import numpy as np
+
+SLIDES = 0.1  # mm that a piece may be pressed into what it slides along, more than it is in its place already
+FINE = 0.1  # mm between two looks while it touches something
+NONE = np.eye(3)
+
+
+@dataclasses.dataclass
+class Pose:
+    """Turned about the middle of the piece, and then moved."""
+
+    turn: np.ndarray
+    off: np.ndarray
+
+    def matrix(self, middle):
+        out = np.empty((3, 4))
+        out[:, :3], out[:, 3] = self.turn, middle + self.off - self.turn @ middle
+        return out
+
+
+HOME = Pose(NONE, np.zeros(3))
+
+
+def turned(axis, angle):
+    axis = np.asarray(axis, dtype=float) / np.linalg.norm(axis)
+    x, y, z = axis
+    cross = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    return NONE + np.sin(angle) * cross + (1 - np.cos(angle)) * cross @ cross
+
+
+def between(a, b, u):
+    """The pose this far from one to the other: even, round one axis. The page does the same sum."""
+    axis, angle = spin(b.turn @ a.turn.T)
+    return Pose(turned(axis, angle * u) @ a.turn if angle else a.turn, a.off + (b.off - a.off) * u)
+
+
+def spin(turn):
+    """(axis, angle) of a rotation."""
+    angle = float(np.arccos(np.clip((np.trace(turn) - 1) / 2, -1, 1)))
+    if angle < 1e-7:
+        return np.array([0, 0, 1.0]), 0.0
+    axis = np.array([turn[2, 1] - turn[1, 2], turn[0, 2] - turn[2, 0], turn[1, 0] - turn[0, 1]])
+    if np.linalg.norm(axis) < 1e-6:  # half a turn
+        axis = np.sqrt(np.maximum(np.diag(turn) + 1, 0))
+    return axis / np.linalg.norm(axis), angle
+
+
+def solid(meshes):
+    """These meshes as one solid, or None when a part of them doesn't close and nobody can say what is inside."""
+    import manifold3d
+    import trimesh
+
+    def closed(some):
+        whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in some])
+        whole.merge_vertices(digits_vertex=3)
+        made = manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(whole.vertices, dtype=np.float32), tri_verts=np.asarray(whole.faces, dtype=np.uint32)))
+        return None if made.is_empty() else made
+
+    alone = [closed([one]) for one in meshes]
+    done, open_ = [one for one in alone if one is not None], [m for m, one in zip(meshes, alone) if one is None]
+    if open_:  # two colors of one body close only together
+        rest = closed(open_)
+        if rest is None:
+            return None
+        done.append(rest)
+    return done[0] if len(done) == 1 else manifold3d.Manifold.batch_boolean(done, manifold3d.OpType.Add)
+
+
+def given(points, spring, share):
+    """These points with a spring pushed back by this share of its hook. The page does the same sum on what it draws."""
+    at, along, out = (np.asarray(spring[k], dtype=float) for k in ("at", "along", "out"))
+    off, much = points - at, spring["deep"] * share
+    x, moved = off @ along, np.zeros(len(points))
+    if spring["kind"] == "ring":  # the skirt round a bead widens, the most at its open end
+        across = off - np.outer(x, along)
+        far = np.linalg.norm(across, axis=1)
+        near = np.abs(far - spring["long"] / 2) < 5
+        moved[near] = much * np.clip(1 - x[near] / spring["reach"], 0, 1.3)
+        return points + across / np.maximum(far, 1e-9)[:, None] * moved[:, None]
+    y, z = off @ out, off @ np.cross(along, out)
+    near = (y > -spring["thick"] - 0.06) & (y < spring["deep"] + 0.2) & (np.abs(z) < spring["wide"] / 2 + 0.3)
+    if spring["kind"] == "bow":  # fixed at both ends
+        u = np.abs(x) / (spring["long"] / 2)
+        bent = np.where(u < 1, (1 - np.minimum(u, 1) ** 2) ** 2, 0)
+    else:
+        u = np.clip(x / spring["long"], 0, 1)
+        bent = u * u * (3 - u) / 2 + 1.5 * np.maximum(x / spring["long"] - 1, 0)
+        near &= x < spring["long"] * 1.5
+    return points - np.outer(np.where(near, bent * much, 0), out)
+
+
+def swept(piece, move):
+    """The solid of everything this passes through on a straight move: itself, and the faces that look ahead drawn out by the move."""
+    import manifold3d
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    mesh = piece.to_mesh()
+    points, faces = np.asarray(mesh.vert_properties, dtype=float)[:, :3], np.asarray(mesh.tri_verts, dtype=np.int64)
+    across = np.cross(points[faces[:, 1]] - points[faces[:, 0]], points[faces[:, 2]] - points[faces[:, 0]])
+    ahead = faces[across @ move > 1e-7 * np.linalg.norm(across, axis=1) * np.linalg.norm(move)]
+    if not len(ahead):
+        return piece
+    many = len(points)
+    start, end = ahead.ravel(), np.roll(ahead, -1, axis=1).ravel()
+    key, back = start * many + end, end * many + start
+    order = np.argsort(key)
+    at = np.clip(np.searchsorted(key[order], back), 0, len(key) - 1)
+    twin = np.where(key[order][at] == back, order[at], -1)  # the same edge in the face beside it, or none at the rim
+    # A corner where two patches only touch is two corners.
+    inner, corner = np.flatnonzero(twin >= 0), np.arange(len(start))
+    after = lambda n: n - n % 3 + (n + 1) % 3  # noqa: E731
+    rows, cols = np.concatenate([corner[inner], after(inner)]), np.concatenate([after(twin[inner]), twin[inner]])
+    count, name = connected_components(coo_matrix((np.ones(len(rows)), (rows, cols)), shape=(len(start),) * 2), directed=False)
+    where = np.empty((count, 3))
+    where[name] = points[start]
+    bottom, rim = name.reshape(-1, 3), np.flatnonzero(twin < 0)
+    a, b = name[rim], name[after(rim)]
+    walls = np.concatenate([np.stack([a, b, b + count], axis=1), np.stack([a, b + count, a + count], axis=1)])
+    drawn = manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.concatenate([where, where + move]).astype(np.float32), tri_verts=np.concatenate([bottom[:, ::-1], bottom + count, walls]).astype(np.uint32)))
+    if drawn.is_empty():
+        return None
+    return manifold3d.Manifold.batch_boolean([piece, *drawn.decompose()], manifold3d.OpType.Add)
+
+
+class Room:
+    """One piece among all that stands there already. `springs` are what gives way on the piece, and `others` is
+    [(solid, springs)] for what gives way and stands."""
+
+    def __init__(self, piece, stands, springs=(), others=(), until=None):
+        import manifold3d
+
+        self.rigid = stands
+        self.springy = [(solid.refine_to_length(2.5), its) for solid, its in others]
+        stands = manifold3d.Manifold.batch_boolean([stands, *(solid for solid, _ in others)], manifold3d.OpType.Add) if others else stands
+        self.piece, self.stands, self.until, self.springs, self.kept, self.facing, self.parts = piece.as_original(), stands, until, list(springs), {}, {}, {}
+        self.fine = piece.refine_to_length(2.5) if springs else None
+        self.give = 0.0  # how far the springs are pushed back in the pose that was looked at last, from 0 to 1
+        low, high = np.reshape(piece.bounding_box(), (2, 3))
+        self.low, self.high, self.middle = low, high, (low + high) / 2
+        corners = np.asarray(piece.hull().to_mesh().vert_properties)[:, :3] - self.middle
+        self.corners, self.reach = corners, float(np.linalg.norm(corners, axis=1).max())
+        self.size = float(np.linalg.norm(high - low))
+        self.its_low, self.its_high = np.reshape(stands.bounding_box(), (2, 3))
+        self.looks, self.cost = 0.0, 1 + (piece.num_tri() + stands.num_tri() / 8) / 3000
+        self.home, self.most = [], SLIDES
+        # A press fit is drawn a little into what it is pressed into, and a screw into its thread. That much is allowed there, and nowhere else.
+        _, shared = _meet(self.piece, self.stands, self.home, HOME)
+        self.home = [(*np.reshape(one.bounding_box(), (2, 3)), _solidly(one)) for one in (shared.decompose() if shared is not None else ()) if one.volume() > 1e-4]
+        self.tight = max((thick for *_, thick in self.home), default=0.0)
+
+    def at(self, pose):
+        return self.piece.transform(pose.matrix(self.middle))
+
+    def deep(self, pose):
+        """(how deep it is in something, what they share or None)."""
+        self._spend(1)
+        self.give = 0.0
+        deep, shared = _meet(self.at(pose), self.near(*self.box(pose)), self.home, pose)
+        if deep > self.most and (self.springs or self.springy) and self.bent(pose, 1.0) <= self.most:
+            low, high = 0, 16
+            while high - low > 1:  # as little as it takes, in sixteenths, so each shape is bent once
+                middle = (low + high) // 2
+                low, high = (low, middle) if self.bent(pose, middle / 16) <= self.most else (middle, high)
+            self.give = high / 16
+            return self.bent(pose, self.give), None
+        return deep, shared
+
+    def bent(self, pose, share):
+        """How deep it is in something with its springs, and those of what stands there, pushed back this far."""
+        import manifold3d
+
+        key = round(share, 4)
+        if key not in self.kept:
+            push = lambda solid, springs: solid.warp_batch(lambda points: _all(points, springs, share))  # noqa: E731
+            there = [push(solid, its) for solid, its in self.springy]
+            self.kept[key] = push(self.fine, self.springs) if self.springs else self.piece, manifold3d.Manifold.batch_boolean([self.rigid, *there], manifold3d.OpType.Add) if there else self.stands
+        piece, stands = self.kept[key]
+        return _meet(piece.transform(pose.matrix(self.middle)), stands, self.home, pose)[0]
+
+    def box(self, pose):
+        at = self.corners @ pose.turn.T + self.middle + pose.off
+        return at.min(axis=0), at.max(axis=0)
+
+    def outside(self, pose, air=0.0):
+        low, high = self.box(pose)
+        return bool((low > self.its_high + air).any() or (high < self.its_low - air).any())
+
+    def goes(self, a, b):
+        """(how far from a to b it gets, from 0 to 1, the deepest it was in something on the way)."""
+        _, angle = spin(b.turn @ a.turn.T)
+        travel = float(np.linalg.norm(b.off - a.off)) + self.reach * angle
+        if travel < 1e-6:
+            return 1.0, self.deep(b)[0]
+        if not angle and (found := self._slides(a, b)) is not None:
+            return found
+        u, worst, look = 0.0, 0.0, 1.0
+        while u < 1:
+            pose = between(a, b, u)
+            if self.outside(pose):
+                low, high = self.box(pose)
+                gap = float(max((low - self.its_high).max(), (self.its_low - high).max()))
+            else:
+                self._spend(1)
+                low, high = self.box(pose)
+                near = self.near(low - look, high + look)
+                gap = self.at(pose).min_gap(near, look) if not near.is_empty() else look  # looking far costs the most, so only as far as it was free before
+                look = min(max(4 * gap, 0.5), travel, self.size)
+            if gap < FINE:
+                deep = self.deep(pose)[0]
+                worst = max(worst, deep)
+                if deep > self.most:
+                    return max(0.0, u - FINE / travel), worst
+            u += max(gap * 0.99, FINE) / travel
+        deep = self.deep(b)[0]
+        return (1.0 if deep <= self.most else max(0.0, 1 - FINE / travel)), max(worst, deep)
+
+    def _slides(self, a, b):
+        """`goes` for a straight move, in one look at all it passes through. None when a spring has to give way for it."""
+        key = tuple(a.turn.ravel().round(6))
+        if key not in self.facing:
+            self.facing[key] = self.piece.transform(Pose(a.turn, np.zeros(3)).matrix(self.middle))
+        piece, move = self.facing[key], b.off - a.off
+        if not move.any():
+            return None
+
+        long = float(np.linalg.norm(move))
+
+        def shut(far):
+            """Is it in something this far along? Quick, and says nothing of the way there."""
+            return self._look(Pose(a.turn, a.off + move * (far / long))) > self.most
+
+        def clear(far):
+            """How deep it gets on the whole way there, exactly."""
+            self._spend(8)
+            solid = swept(piece, move * (far / long))
+            if solid is None:
+                return None
+            low, high = np.reshape(solid.bounding_box(), (2, 3))
+            shared = solid.translate(tuple(map(float, a.off))) ^ self.near(low + a.off, high + a.off)
+            if shared.is_empty() or shared.volume() < 1e-4:
+                return 0.0
+            return max((_more(one, self.home, Pose(NONE, b.off)) for one in shared.decompose() if one.volume() > 1e-4), default=0.0)
+
+        bends = self.springs or self.springy
+        free, wall = 0.0, None
+        for far in (0.3, 1.0, 3.0, 8.0, 20.0, 50.0, long):
+            if min(far, long) > free:
+                if shut(min(far, long)):
+                    wall = min(far, long)
+                    break
+                free = min(far, long)
+        if wall is not None and bends and self.bent(Pose(a.turn, a.off + move * (wall / long)), 1.0) <= self.most:
+            return None  # a spring lets it by
+        if wall is None:
+            deep = clear(long)
+            if deep is None:
+                return None
+            if deep > self.most and bends and any(self.bent(at, 1.0) <= self.most < self._look(at) for at in (Pose(a.turn, a.off + move * u) for u in np.arange(0.5, long, 0.5) / long)):
+                return None
+            if deep <= self.most:
+                return 1.0, deep
+            bends, free, wall = False, 0.0, long
+        while wall - free > FINE:
+            middle = (free + wall) / 2
+            free, wall = (free, middle) if shut(middle) else (middle, wall)
+        # The looks may have jumped over something thin. The exact one says so, and then where.
+        low, high, deep = 0.0, free, clear(free) if free > FINE else 0.0
+        if deep is None:
+            return None
+        if deep <= self.most:
+            return free / long, deep
+        worst = 0.0
+        while high - low > FINE:
+            middle = (low + high) / 2
+            if (deep := clear(middle)) is None:
+                return None
+            low, high, worst = (middle, high, deep) if deep <= self.most else (low, middle, worst)
+        return low / long, worst
+
+    def _look(self, pose):
+        self._spend(1)
+        return _meet(self.at(pose), self.near(*self.box(pose)), self.home, pose)[0]
+
+    def _spend(self, looks):
+        """The search ends after so much work and not after so many seconds, so every computer finds the same."""
+        self.looks += looks * self.cost
+        if self.until is not None and self.looks > self.until:
+            raise TimeoutError
+
+    def meets(self, keys, other):
+        """Does it go through this on its way?"""
+        if other is None:
+            return False
+        poses = [pose for pose, _ in keys]
+        for n in range(len(poses) - 2, 0, -1):  # the stops for a spring lie on one line
+            a, b, c = poses[n - 1 : n + 2]
+            if not spin(c.turn @ a.turn.T)[1] and np.linalg.norm(np.cross(_unit(b.off - a.off), _unit(c.off - b.off))) < 1e-3:
+                del poses[n]
+        for a, b in zip(poses, poses[1:]):
+            if spin(b.turn @ a.turn.T)[1]:
+                travel = float(np.linalg.norm(b.off - a.off)) + self.reach * spin(b.turn @ a.turn.T)[1]
+                if any((self.at(between(a, b, u)) ^ other).volume() > 0.01 for u in np.linspace(0, 1, max(2, int(travel)))):
+                    return True
+            elif (move := b.off - a.off).any():
+                solid = swept(self.piece.transform(Pose(a.turn, np.zeros(3)).matrix(self.middle)), move)
+                if solid is not None and (solid.translate(tuple(map(float, a.off))) ^ other).volume() > 0.01:
+                    return True
+        return False
+
+    def near(self, low, high):
+        """What stands there, only as much of it as can be reached, because each look takes as long as there are triangles."""
+        import manifold3d
+
+        low, high = np.floor((low - 1) / 8) * 8, np.ceil((high + 1) / 8) * 8
+        if (low <= self.its_low).all() and (high >= self.its_high).all():
+            return self.stands
+        key = tuple(low), tuple(high)
+        if key not in self.parts:
+            if len(self.parts) > 40:
+                self.parts.clear()
+            box = manifold3d.Manifold.cube(tuple(map(float, high - low))).translate(tuple(map(float, low)))
+            self.parts[key] = self.stands ^ box
+        return self.parts[key]
+
+    def push(self, pose, more=8):
+        """The nearest pose in which it is in nothing, or None: out of each thing it is in, straight or with a turn."""
+        for _ in range(more):
+            deep, shared = self.deep(pose)
+            if deep <= self.most:
+                return pose
+            rows, want, middle = [], [], self.middle + pose.off
+            for one in shared.decompose() if shared is not None else ():
+                thick = _more(one, self.home, pose)
+                if thick <= SLIDES / 2:
+                    continue
+                way, at = self._out(one)
+                if way is None:
+                    return None
+                rows.append(np.concatenate([way, np.cross(at - middle, way) / self.reach]))
+                want.append(min(thick, 3.0) + 0.02)
+            if not rows:
+                return None
+            rows, want = np.array(rows), np.array(want)
+            step = rows.T @ np.linalg.solve(rows @ rows.T + 0.02 * np.eye(len(rows)), want)
+            angle = float(np.linalg.norm(step[3:])) / self.reach
+            pose = Pose(turned(step[3:], angle) @ pose.turn if angle > 1e-6 else pose.turn, pose.off + step[:3])
+        return pose if self.deep(pose)[0] <= self.most else None
+
+    def _out(self, shared):
+        """(the way out of what stands there, where), off the faces of it that lie inside the piece."""
+        mesh = shared.to_mesh()
+        points, faces = np.asarray(mesh.vert_properties)[:, :3], np.asarray(mesh.tri_verts)
+        ids, starts = np.asarray(mesh.run_original_id), np.asarray(mesh.run_index) // 3
+        mine = np.zeros(len(faces), dtype=bool)
+        for n, one in enumerate(ids):
+            if one == self.piece.original_id():
+                mine[starts[n] : starts[n + 1]] = True
+        across = np.cross(points[faces[:, 1]] - points[faces[:, 0]], points[faces[:, 2]] - points[faces[:, 0]]) / 2
+        for some, sign in ((~mine, 1.0), (mine, -1.0)):
+            total = across[some].sum(axis=0) * sign
+            if np.linalg.norm(total) > 0.2 * np.linalg.norm(across[some], axis=1).sum() and np.linalg.norm(total) > 1e-9:
+                return total / np.linalg.norm(total), points.mean(axis=0)
+        return None, None
+
+
+def _all(points, springs, share):
+    points = np.asarray(points, dtype=float)
+    for spring in springs:
+        points = given(points, spring, share)
+    return points
+
+
+def _meet(piece, stands, home, pose):
+    """(how deep they are in each other, more than the design has them, what they share or None)."""
+    shared = piece ^ stands
+    if shared.is_empty() or shared.volume() < 1e-4:
+        return 0.0, None
+    return max((_more(one, home, pose) for one in shared.decompose() if one.volume() > 1e-4), default=0.0), shared
+
+
+def _more(one, home, pose):
+    """How thick this bit of overlap is, less what the design has at that spot and along the way it goes in there."""
+    thick = _thick(one)
+    if thick > SLIDES and home:
+        low, high = np.reshape(one.bounding_box(), (2, 3))
+        for its_low, its_high, its in home:
+            if (low > np.minimum(its_low, its_low + pose.off) - 0.3).all() and (high < np.maximum(its_high, its_high + pose.off) + 0.3).all():
+                return max(0.0, thick - its)
+    return thick
+
+
+def _thick(shared):
+    """How thick a bit of overlap is. A long rod right through a wall is as thick as the rod or the wall, never less."""
+    low, high = np.reshape(shared.bounding_box(), (2, 3))
+    thin = float((high - low).min())
+    if thin <= SLIDES / 2:
+        return thin
+    area = shared.surface_area()
+    round_ = 6 * shared.volume() / area if area else 0.0
+    if round_ >= thin:
+        return thin
+    # A film that lies slanted or round a rod: thinner than its box, and never thicker than this.
+    return max(round_, 0.0)
+
+
+def _solidly(shared):
+    """`_thick` without the films on it, like the one under a screw's head, which only touches what its thread is in."""
+    thick = _thick(shared)
+    for side in np.eye(3) * 0.02:
+        if not (rest := shared ^ shared.translate(tuple(side))).is_empty():
+            thick = max([thick, *(_thick(one) for one in rest.decompose() if one.volume() > 1e-4)])
+    return thick
+
+
+# ---- looking for one ----
+
+
+@dataclasses.dataclass
+class Way:
+    poses: list  # from its place outward
+    deep: float  # the deepest it is in something on the way, mm
+    kind: str  # "straight", "corner" or "tilt"
+
+
+def find(room, ways, looks=6000):
+    """The simplest way out, or None. `ways` are the sides to try, the ones a hand would take first. `looks` is how much work
+    it may take, where one look at two simple shapes is one: about ten seconds in all."""
+    room.until = room.looks + looks
+    try:
+        return _straight(room, ways) or _corner(room, ways) or _tilt(room, ways)
+    except TimeoutError:
+        return None
+    finally:
+        room.until = None
+
+
+def _far(room, pose, way):
+    """How far this way until it is clear of everything."""
+    low, high = room.box(pose)
+    ends = [(room.its_high[k] - low[k]) / way[k] if way[k] > 0 else (room.its_low[k] - high[k]) / way[k] for k in range(3) if abs(way[k]) > 0.05]
+    return max(float(min(ends)), 0.0) + 0.5 if ends else room.size
+
+
+def _leaves(room, pose, ways):
+    """(the pose outside, how deep it was on the way) straight from here, or None."""
+    for way in ways:
+        end = Pose(pose.turn, pose.off + way * _far(room, pose, way))
+        got, deep = room.goes(pose, end)
+        if got >= 1:
+            return end, deep
+    return None
+
+
+def drive(room, way, far):
+    """Straight along itself, as far as a hand and a driver need, or None. A screw may well be turned in from inside a box."""
+    end = Pose(NONE, way * min(far, _far(room, HOME, way)))
+    got, deep = room.goes(HOME, end)
+    return Way([HOME, end], deep, "straight") if got >= 1 else None
+
+
+def quarter(room, way):
+    """Out of a slot that it was turned behind, a quarter round and then straight, or None."""
+    for sign in (1, -1):
+        poses = [Pose(turned(way, sign * angle), np.zeros(3)) for angle in np.radians((0, 45, 90))]
+        worst = 0.0
+        for a, b in zip(poses, poses[1:]):
+            got, deep = room.goes(a, b)
+            worst = max(worst, deep)
+            if got < 1:
+                break
+        else:
+            if found := _leaves(room, poses[-1], [way]):
+                return Way([*poses, found[0]], max(worst, found[1]), "turn")
+    return None
+
+
+def helix(room, way, pitch, looks=6000):
+    """Out of a thread: turned as far as its pitch asks while it moves, until it comes off straight. (how far it is turned out, the deepest it was in something), or None."""
+    room.until = room.looks + looks
+    try:
+        off, worst = 0.0, 0.0
+        while off < room.size:
+            pose = Pose(turned(way, 2 * np.pi * off / pitch), way * off)
+            deep = room.deep(pose)[0]
+            worst = max(worst, deep)
+            if deep > room.most:
+                return None
+            if off and round(off / FINE) % 10 == 0 and room._look(Pose(pose.turn, pose.off + way * pitch / 2)) <= room.most and (found := _leaves(room, pose, [way])):
+                return off, max(worst, found[1])
+            off += FINE
+    except TimeoutError:
+        pass
+    finally:
+        room.until = None
+    return None
+
+
+def keys(room, way, whole):
+    """(the poses on the way in, from where it starts, each with how far the springs give; the deepest it is in something on
+    exactly this way). It starts clear of everything, in a big design close enough to be seen."""
+    poses = list(way.poses)
+    a, b = poses[-2:]
+    # Farther out it is as free as at the end of the way.
+    b = poses[-1] = Pose(b.turn, b.off + _unit(b.off - a.off) * 0.2 * whole)
+    leg = float(np.linalg.norm(b.off - a.off))
+    if leg:
+        for far in np.arange(0.05, 1, 0.05):
+            here = between(a, b, far)
+            if far * leg > 0.12 * whole and (room.outside(here, 0.02 * whole) or far * leg > 0.75 * whole) and room.at(here).min_gap(room.stands, 0.05 * whole) >= 0.02 * whole:
+                poses[-1] = here
+                break
+    poses, out, worst = poses[::-1], [], 0.0
+    for a, b in zip(poses, poses[1:]):
+        travel = float(np.linalg.norm(b.off - a.off)) + room.reach * spin(b.turn @ a.turn.T)[1]
+        out.append((a, 0.0))
+        gives = []
+        for u in np.arange(FINE / 2, travel, FINE) / travel if room.springs or room.springy else ():
+            here = between(a, b, u)
+            if room.outside(here):
+                continue
+            deep = room.deep(here)[0]
+            gives.append((u, room.give))
+            worst = max(worst, deep)
+        # Only where a spring moves, and a stop just before and after.
+        for n, (u, give) in enumerate(gives):
+            around = [g for _, g in gives[max(n - 1, 0) : n + 2]]
+            if max(around) > 0 and (n % 2 == 0 or min(around) == 0 or give == max(g for _, g in gives)):
+                out.append((between(a, b, u), give))
+        if not gives:  # with springs each tenth of a millimeter was just looked at
+            worst = max(worst, room.goes(a, b)[1])
+    out.append((poses[-1], 0.0))
+    return out, worst
+
+
+def _straight(room, ways):
+    found = _leaves(room, HOME, ways)
+    return found and Way([HOME, found[0]], found[1], "straight")
+
+
+def _corner(room, ways, bends=2):
+    """Two or three straight pieces: along one side until another one is free."""
+    seen, todo, count = [np.zeros(3)], [(0.0, 0, [HOME], 0.0)], itertools.count(1)
+    step = max(room.size / 24, 1.0)
+    while todo:
+        _, _, poses, deep = heapq.heappop(todo)
+        for way in ways:
+            if len(poses) > 1 and abs(way @ _unit(poses[-1].off - poses[-2].off)) > 0.99:
+                continue
+            end = Pose(NONE, poses[-1].off + way * _far(room, poses[-1], way))
+            got, _ = room.goes(poses[-1], end)
+            long = float(np.linalg.norm(end.off - poses[-1].off)) * got
+            if long < 0.5:
+                continue
+            stops = np.unique(np.append(np.arange(step, long, step), long * 0.999))
+            for far in stops:
+                here = Pose(NONE, poses[-1].off + way * far)
+                if min(np.linalg.norm(here.off - other) for other in seen) < step * 0.6:
+                    continue
+                seen.append(here.off)
+                across = [other for other in ways if abs(other @ way) < 0.99]
+                if found := _leaves(room, here, across):
+                    worst = max(room.goes(poses[-1], here)[1], deep, found[1])
+                    return _tidy(room, Way([*poses, here, found[0]], worst, "corner"), ways)
+                if len(poses) < bends:
+                    heapq.heappush(todo, (far + 1000 * len(poses), next(count), [*poses, here], deep))
+    return None
+
+
+def _unit(v):
+    return v / max(float(np.linalg.norm(v)), 1e-9)
+
+
+def _tilt(room, ways):
+    """Turned about one axis while it moves: small steps, each pushed off what it runs into, the most promising first."""
+    move, count = max(room.size / 20, 1.0), itertools.count()
+    angle = min(np.radians(5), move / room.reach)
+    todo, seen = [], {}
+    size = np.array([move * 0.7] * 3)
+
+    def key(axis, pose):
+        axis_now, turn = spin(pose.turn)
+        return axis, tuple(np.round(pose.off / size * 3).astype(int)), int(round(turn * np.sign(axis_now @ np.eye(3)[axis] or 1) / angle * 3))
+
+    def worth(pose, steps):
+        low, high = room.box(pose)
+        inside = float(np.prod(np.clip(np.minimum(high, room.its_high) - np.maximum(low, room.its_low), 0, None)) / max(np.prod(high - low), 1e-9))
+        return 1.5 * inside + 0.02 * steps + 0.15 * spin(pose.turn)[1]
+
+    for axis in np.argsort(-np.ptp([room.low, room.high], axis=0)):
+        heapq.heappush(todo, (0.0, next(count), int(axis), HOME, (HOME,)))
+    while todo:
+        _, _, axis, pose, path = heapq.heappop(todo)
+        about = np.eye(3)[axis]
+        flat = [way for way in ways if abs(way @ about) < 0.1]
+        tries = [Pose(pose.turn, pose.off + way * move * much) for way in flat for much in (1.0, 0.2)]
+        for sign in (1, -0.2, 0.2, -1):
+            turn = turned(about, sign * angle)
+            tries.append(Pose(turn @ pose.turn, pose.off))
+            for way in np.eye(3)[[n for n in range(3) if n != axis]]:  # round one of its own ends
+                for end in (1, -1):
+                    arm = pose.turn @ (way * end * np.ptp([room.low, room.high], axis=0) / 2)
+                    tries.append(Pose(turn @ pose.turn, pose.off + arm - turn @ arm))
+        for next_ in tries:
+            if spin(next_.turn)[1] > np.radians(100) or np.linalg.norm(next_.off) > room.size * 2:
+                continue
+            next_ = room.push(next_)
+            if next_ is None or (name := key(axis, next_)) in seen:
+                continue
+            seen[name] = True
+            if room.goes(pose, next_)[0] < 1:
+                continue
+            steps = (*path, next_)
+            local = [*ways, *(next_.turn @ way for way in ways)]
+            if found := _leaves(room, next_, local):
+                return _tidy(room, Way([*steps, found[0]], 0.0, "tilt"), ways)
+            heapq.heappush(todo, (worth(next_, len(steps)), next(count), axis, next_, steps))
+    return None
+
+
+def _tidy(room, way, ways):
+    """The same way with as few stops as it can do with."""
+    poses = list(way.poses)
+    again = True
+    while again and len(poses) > 2:
+        again = False
+        for wide in range(len(poses) - 1, 1, -1):
+            for at in range(len(poses) - wide):
+                if room.goes(poses[at], poses[at + wide])[0] >= 1:
+                    del poses[at + 1 : at + wide]
+                    again = True
+                    break
+            if again:
+                break
+    deep = max(room.goes(a, b)[1] for a, b in zip(poses, poses[1:]))
+    turns = any(spin(pose.turn)[1] > 1e-3 for pose in poses)
+    return Way(poses, deep, "tilt" if turns else "corner" if len(poses) > 2 else "straight")
