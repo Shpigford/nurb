@@ -62,6 +62,8 @@ class Puts:
     turned: set = dataclasses.field(default_factory=set)  # clips that are turned once they are in
     glued: bool = False
     shown: dict = dataclasses.field(default_factory=dict)  # {id of a mesh that is only there to look at: what it is}
+    after: list | None = None  # all that stands there when it is done, or None when no wire lies otherwise then
+    lies: tuple | None = None  # (nurb's own wires as they lie before, and after): each (color, radius, points)
 
 
 def told(steps, ids, say=lambda done, total: None):
@@ -80,6 +82,11 @@ def told(steps, ids, say=lambda done, total: None):
     something on it, in mm, more than the design has them in each other. With a `pitch` it has turned back by one round for each
     pitch it is off its place, up to `threaded` mm off, and no more than that beyond. `aside` are loose wires that are out of
     the way until the part sits. An object that is `limp` is a wire or a tube: it bends, and nothing is held against it. `gives` says which objects bend, and `way_in.given` how.
+
+    nurb's own wires are no objects. `wires` has each way that one lies at some time: {"color", "r", "points"}, a round line of
+    that radius. A step has {"during", "after"}, numbers of those: the ones that lie there while pieces move, and all that lie
+    there once every piece of the step sits. They never move along: a wire of a piece that comes, one that would be in its way, and one
+    that lies otherwise afterwards are only in `after`. `laid` are those of the finished thing. One that can't lie anywhere is in none.
 
     An object is a shape at a place in a color. A shape is where its corners and its triangles start in the bytes, how many
     of them there are, and the size of 1.0: corners are three uint16 of that size, triangles uint16 or uint32.
@@ -102,7 +109,7 @@ def told(steps, ids, say=lambda done, total: None):
         now[:] = n, len(moving) * 2
         say(*now)
         found.append(_parts(puts, pool, eyes, solids))
-    over, out, last = _turned(found), {}, None
+    over, out, last, lines = _turned(found), {}, None, _Lines()
     # What bends is drawn in small triangles, or it would only fold.
     pool.fine = {id(mesh) for groups in found if not isinstance(groups, str) for group in groups for part in group for meshes, its in part.get("_gives", ()) if its for _, mesh in meshes}
     for n, ((i, puts), groups) in enumerate(zip(moving, found)):
@@ -111,7 +118,7 @@ def told(steps, ids, say=lambda done, total: None):
         if isinstance(groups, str):
             # What stands there once it is done, for the film of all steps.
             there = [*puts.before, *(m for its in puts.pieces.values() for m in its), *(m for item in puts.items for m in item.get("meshes") or [item["mesh"]])]
-            out[i] = {"still": groups, **({"there": pool.objects(pool.clean(there))} if groups != "nothing" else {})}
+            out[i] = {"still": groups, **({"there": pool.objects(pool.clean(there))} if groups != "nothing" else {}), **lines.of(puts, (), solids)}
             continue
         before, looks, parts = pool.clean(puts.before), [], []
         for g, group in enumerate(groups):
@@ -126,16 +133,65 @@ def told(steps, ids, say=lambda done, total: None):
                 aside = pool.objects(part.get("_aside", ()))
                 parts.append({**({"aside": aside} if aside else {}), **{k: v for k, v in part.items() if k[0] != "_"}, "group": g, "objects": pool.objects(part["_meshes"]), **({"gives": gives} if gives else {})})
             before = before + [m for part in group for m in part["_meshes"]]
-        out[i] = {"before": pool.objects(pool.clean(puts.before)), "parts": parts, "looks": looks}
+        out[i] = {"before": pool.objects(pool.clean(puts.before)), "parts": parts, "looks": looks, **lines.of(puts, [part for group in groups for part in group], solids)}
     low, high = _span(final)
-    return {"whole": round(eyes.size, 1), "box": _short([low, high], 2), "end": pool.objects(final), **pool.told(), "steps": out}, bytes(pool.numbers)
+    laid = lines.numbers(end.lies[1])
+    return {"whole": round(eyes.size, 1), "box": _short([low, high], 2), "end": pool.objects(final), **pool.told(), "steps": out, **({"wires": lines.known, "laid": laid} if lines.known else {})}, bytes(pool.numbers)
 
 
 def _wireless(step):
-    """What this needs of a step, without the wires that nurb draws: they don't move along yet, and one that hangs still while
-    its part comes in would be wrong."""
+    """What this needs of a step, with nurb's own wires as lines beside it and not among the things: nothing is held against them,
+    and they are worked out here, where the pictures have them already."""
+    from .wiring_steps import Wire
+
     hard = lambda meshes: [m for m in meshes if not m[1].metadata.get("wire")]  # noqa: E731
-    return {k: dataclasses.replace(step[k], before=hard(step[k].before), pieces={i: hard(meshes) for i, meshes in step[k].pieces.items()}) for k in ("puts", "whole") if k in step}
+    lies = lambda meshes: [line for _, mesh in meshes if isinstance(mesh, Wire) and (line := mesh.line()) is not None]  # noqa: E731
+    return {
+        k: puts if puts.lies is not None else dataclasses.replace(puts, before=hard(puts.before), pieces={i: hard(meshes) for i, meshes in puts.pieces.items()}, after=None, lies=(lies(puts.before), lies(puts.before if puts.after is None else puts.after)))
+        for k in ("puts", "whole") if (puts := step.get(k)) is not None
+    }
+
+
+class _Lines:
+    """Each way that a wire lies, once."""
+
+    def __init__(self):
+        self.known, self.by = [], {}
+
+    def numbers(self, lies):
+        out = []
+        for color, r, points in lies:
+            row = {"color": color, "r": r, "points": _short(points, 1)}
+            out.append(self.by.setdefault(json.dumps(row), len(self.known)))
+            if out[-1] == len(self.known):
+                self.known.append(row)
+        return out
+
+    def of(self, puts, parts, solids):
+        """The `wires` of a step in which these parts move."""
+        before, after = puts.lies
+        during = [line for line in before if not any(_through(part, line, solids) for part in parts)]
+        return {"wires": {"during": self.numbers(during), "after": self.numbers(after)}} if before or after else {}
+
+
+def _through(part, line, solids):
+    """Does this part go through a wire on its way? Lying on it, or touching it, is fine."""
+    from . import ropes
+
+    _, r, points = line
+    middle = np.array(part["about"])
+    poses = [way_in.Pose(way_in.turned(row["turn"][:3], row["turn"][3]) if "turn" in row else way_in.NONE, np.array(row["off"], dtype=float)) for row in part["way"]]
+    piece = solids.of(part["_meshes"])
+    if piece is None:
+        return True
+    low, high = np.reshape(piece.bounding_box(), (2, 3))
+    reach = float(np.linalg.norm(high - low)) / 2 + float(np.linalg.norm((low + high) / 2 - middle))
+    offs = np.array([pose.off for pose in poses])
+    # Most wires are nowhere near.
+    if (points.max(axis=0) < middle + offs.min(axis=0) - reach).any() or (points.min(axis=0) > middle + offs.max(axis=0) + reach).any():
+        return False
+    thin = ropes.tube(points, max(r - ropes.DEEP - 0.05, 0.1))
+    return way_in.crosses(piece, middle, reach, poses, thin)
 
 
 def eyes(steps, ids):

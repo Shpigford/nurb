@@ -38,6 +38,10 @@ def test_its_steps_start_with_the_wires_and_end_on_the_floor():
     # The pin goes into the deck from below, and only then is it turned over for the motors on its top. From below they would hide behind it.
     more = {step["text"]: step.get("more") or "" for step in steps}
     assert "Take the motor deck, the side for the wake pin towards you." in said and more["Put the left motor into the motor deck. Fasten it with tape."].startswith("Turn the motor deck over first.")
+    # The eyes hang on their cable from the start and get their place long after the box is closed.
+    assert "of cable is left over" in more["Put the robot board into the robot base. Fasten it with 4 Phillips pan-head self-tapping screws."]
+    assert more["Close it with the motor deck. Fasten it with 4 Phillips pan-head self-tapping screws."].startswith("Let the distance sensor hang out on its cable.")
+    assert more["Lay the face holder over the shaft of the servo."].startswith("Lead the cable of the distance sensor through its opening.") and not more["Put the distance sensor in the face holder."]
     # The tape goes over the motor's end when that is in its place, so it isn't in the hand with it.
     blue = lambda meshes: any("3f6fb0" in name.lower() for name, _ in meshes)  # noqa: E731
     where, placed = [shot for shot, *_ in next(step for step in steps if step["text"].startswith("Put the left motor into"))["pictures"][:2]]
