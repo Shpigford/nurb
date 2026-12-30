@@ -5,7 +5,7 @@ import pathlib
 import re
 
 SITE = pathlib.Path(__file__).parents[2] / "site"
-PAGES = ["index", "3d-printing", "woodworking", "laser-cutting", "electronics", "can-do", "changelog", "ios", "windows", "linux", "privacy", "made/desk-lamp", "404"]
+PAGES = ["index", "3d-printing", "woodworking", "laser-cutting", "electronics", "can-do", "changelog", "ios", "windows", "linux", "chatgpt", "privacy", "made/desk-lamp", "404"]
 
 
 # Profiles, projects and accounts are pages of another program, and these addresses are handed to it.

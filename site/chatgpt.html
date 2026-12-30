@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Start with ChatGPT · nurb</title>
+<meta name="description" content="Start nurb with your ChatGPT account: which account you need, how to sign in, how to choose a model, and what to do when ChatGPT doesn’t answer.">
+<meta property="og:title" content="Start with ChatGPT · nurb">
+<meta property="og:description" content="Start nurb with your ChatGPT account: which account you need, how to sign in, how to choose a model, and what to do when ChatGPT doesn’t answer.">
+<meta property="og:url" content="https://nurb.app/chatgpt">
+<meta property="og:image" content="https://nurb.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://nurb.app/chatgpt">
+<link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="vendor/fonts/InstrumentSans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+<style>
+  .hero .copy { display: flex; flex-direction: column; align-items: flex-start; gap: 24px; padding-top: 56px; padding-bottom: 72px; }
+  .hero .lede { max-width: 520px; font-size: 19px; }
+  .first { display: flex; align-items: center; gap: 96px; padding-top: 112px; padding-bottom: 112px; }
+  .first .copy { display: flex; flex-direction: column; gap: 32px; width: 520px; flex: none; }
+  .first dl > div { padding: 18px 0; border-top: 1px solid var(--line); }
+  .first dt { font-size: 17px; line-height: 26px; font-weight: 600; color: var(--ink); }
+  .first dd { line-height: 25px; color: var(--ink-soft); text-wrap: pretty; }
+  .first .shot { flex: 1; min-width: 0; display: flex; justify-content: center; padding: 48px 40px 0; border-radius: 10px; background: #e7f0fa; }
+  .first .shot img { width: 328px; height: auto; }
+  /* The app's own ground, so the picture has no edge of its own. */
+  @media (prefers-color-scheme: dark) { .first .shot { background: #0f1217; } }
+  .help { border-top: 1px solid var(--line); }
+  .help .wrap { display: flex; gap: 96px; padding-top: 96px; padding-bottom: 112px; }
+  .help .side { display: flex; flex-direction: column; gap: 20px; width: 400px; flex: none; }
+  .help dl { display: flex; flex-direction: column; gap: 32px; max-width: 760px; }
+  .help dt { font-size: 18px; line-height: 28px; font-weight: 600; color: var(--ink); }
+  .help dd { margin-top: 4px; font-size: 17px; line-height: 26px; color: var(--ink-soft); text-wrap: pretty; }
+  @media (max-width: 1180px) {
+    .first, .help .wrap { gap: 56px; }
+    .first .copy { width: 420px; }
+    .help .side { width: 280px; }
+  }
+  @media (max-width: 900px) {
+    .hero .copy { padding-top: 40px; padding-bottom: 48px; }
+    .hero .lede { font-size: 17px; }
+    .first { flex-direction: column; align-items: stretch; gap: 40px; padding-top: 64px; padding-bottom: 64px; }
+    .first .copy { width: auto; }
+    .first .shot { padding: 32px 16px 0; }
+    .help .wrap { flex-direction: column; gap: 32px; padding-top: 56px; padding-bottom: 64px; }
+    .help .side { width: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="hero stage">
+  <header class="site-head">
+    <div class="wrap masthead">
+      <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="94" height="26" alt="nurb"></picture></a>
+      <nav id="menu" popover aria-label="Main">
+        <a href="/#how">How it works</a>
+        <a href="/can-do">What you can make</a>
+        <a href="/projects">Find something to make</a>
+        <a href="/changelog">What’s new</a>
+        <a href="https://github.com/Shpigford/nurb">GitHub</a>
+        <a href="/account">Sign in</a>
+      </nav>
+      <a class="btn ink head-get" href="/#start"><span class="long">Download</span><span class="short">Get nurb</span></a>
+      <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </header>
+  <div class="wrap">
+    <div class="copy">
+      <h1>Start with ChatGPT</h1>
+      <p class="lede">nurb designs together with an AI, and that can be your ChatGPT. A free account works, and nurb is free too.</p>
+    </div>
+  </div>
+</div>
+
+<main>
+  <section class="wrap first">
+    <div class="copy">
+      <h2>Three steps</h2>
+      <dl>
+        <div><dt>Sign in</dt><dd>Open nurb and choose ChatGPT. nurb sets it up, and then your browser opens. Sign in there with your ChatGPT account. If you don’t have one, choose Sign up on that page.</dd></div>
+        <div><dt>Say what you want to make</dt><dd>Write it in the chat, for example “a hook for my headphones”. nurb designs it and asks when it needs to know something.</dd></div>
+        <div><dt>Choose a model, if you like</dt><dd>You don’t have to. nurb starts with one that your account has. To change it, press the button that says ChatGPT at the top of the chat. Bigger models use up your plan faster.</dd></div>
+      </dl>
+    </div>
+    <div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/chatgpt-model-dark.webp"><img src="pictures/chatgpt-model.webp" width="656" height="1296" alt="The menu at the top of the chat in nurb, with ChatGPT chosen and its models below"></picture></div>
+  </section>
+
+  <section class="help" id="help">
+    <div class="wrap">
+      <div class="side">
+        <h2>If ChatGPT doesn’t answer</h2>
+        <p class="lede">Still stuck? Write to <a class="link" href="mailto:hello@nurb.app">hello@nurb.app</a>.</p>
+      </div>
+      <dl>
+        <div><dt>nurb says ChatGPT can’t use a model with my account</dt><dd>Your account doesn’t have that model. Press Choose another model in the chat and pick one. nurb sends your message again.</dd></div>
+        <div><dt>I’ve reached my limit</dt><dd>ChatGPT limits how much you can use, and a paid plan gives you more. Wait until your limit resets, or choose another AI at the top of the chat.</dd></div>
+        <div><dt>nurb says ChatGPT isn’t signed in</dt><dd>Press Sign in, right there in the chat. You can also sign in and out in Settings, under Agents.</dd></div>
+        <div><dt>Do I need an API key, or Codex?</dt><dd>No, neither. If you do use Codex on this computer, nurb shares its sign-in. So if you sign out in nurb, Codex is signed out too.</dd></div>
+      </dl>
+    </div>
+  </section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="72" height="20" alt="nurb" loading="lazy"></picture></a>
+    <nav aria-label="More">
+      <a href="/changelog">What’s new</a>
+      <a href="/ios">iPhone and iPad</a>
+      <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="/rules">House rules</a>
+      <a href="/terms">Terms</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>One screw left over. There always is.</p>
+  </div>
+</footer>
+
+</body>
+</html>

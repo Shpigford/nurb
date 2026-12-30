@@ -19,6 +19,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { openFileDialog } from "./dialogs";
 import PixelStatus from "@nurb/workbench/PixelStatus";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import clsx from "clsx";
 import {
   ApprovalCard,
@@ -1907,6 +1908,11 @@ function Chat({
                 .filter((option) => option.value !== modelRow?.value)
                 .map((option) => ({ label: option.name, title: option.description, onSelect: () => void useModel(option.value) }))}
             />
+            {agent === "codex" && (
+              <button type="button" className="text-caption font-medium text-accent-ink hover:underline" onClick={() => void openUrl("https://nurb.app/chatgpt").catch((e) => setNote(String(e)))}>
+                How to start with ChatGPT
+              </button>
+            )}
           </div>
         )}
         {signInNeeded && (
