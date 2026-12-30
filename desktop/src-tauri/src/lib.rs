@@ -46,6 +46,7 @@ mod private_window;
 mod process;
 mod provision;
 mod sessions;
+mod share_menu;
 mod spacemouse;
 mod supervisor;
 mod turns;
@@ -757,6 +758,7 @@ pub fn run() {
             serve_info,
             serve_log,
             phone::open_in_slicer,
+            share_menu::share_video,
             project_dir,
             library_chat,
             take_v1_folders,

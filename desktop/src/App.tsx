@@ -1,4 +1,4 @@
-import { desktopPlatform, shortcut, shortcutAction, updates, type PlatformCapabilities } from "./platform";
+import { desktopPlatform, isMac, shortcut, shortcutAction, updates, type PlatformCapabilities } from "./platform";
 import { finished, seenNow, type Seen } from "./buildNews";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -1551,6 +1551,7 @@ function App() {
           onSuggestExportSettings={(input) => invoke("suggest_export_settings", { agent: defaultAgent, input })}
           onOpenInSlicer={ownEngine ? openInSlicer : undefined}
           onShowFolder={ownEngine ? showFolder : undefined}
+          onShareVideo={isMac ? (path) => void invoke("share_video", { path }).catch(() => showFolder(path)) : undefined}
           wifiDoor={wifiDoor}
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
