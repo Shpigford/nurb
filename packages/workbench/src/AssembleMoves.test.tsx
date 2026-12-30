@@ -1,0 +1,59 @@
+import { act, render, screen } from "@testing-library/react"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import type { AssemblyPlan, AssemblyStep } from "./api"
+
+const step = (n: number): AssemblyStep => ({ id: `s${n}`, heading: String(n), text: `Step ${n}`, uses: [], pictures: [{ url: `/s/${n}.png`, label: "" }], hardware: [] })
+const steps = [step(1), step(2)]
+const plan = { title: "Box", steps, needs: { pieces: [], things: [] }, moves: "/moves", shapes: "/shapes" } as AssemblyPlan
+const look = { toward: [0.6, -0.6, 0.5], over: false, box: [[0, 0, 0], [10, 10, 10]] }
+const told = {
+  state: "ready", whole: 20, box: [[0, 0, 0], [10, 10, 10]], end: [0, 1],
+  shapes: [{ corners: [0, 3], triangles: [20, 1], size: 10 }],
+  objects: [{ shape: 0, at: [0, 0, 0] }, { shape: 0, at: [0, 0, 5] }],
+  steps: Object.fromEntries([0, 1].map((n) => [`s${n + 1}`, { before: n ? [0] : [], looks: [look], parts: [{ kind: "set", name: "", objects: [n], way: [{ off: [0, 0, 9] }, { off: [0, 0, 0] }], about: [0, 0, 0], group: 0 }] }])),
+}
+const numbers = new Uint8Array(28)
+new Uint16Array(numbers.buffer).set([0, 0, 0, 65535, 0, 0, 0, 65535, 0, 0, 0, 1, 2])
+
+// The library asks the system once and keeps the answer.
+let less = false
+vi.mock("motion/react", async (original) => ({ ...(await original<object>()), useReducedMotion: () => less }))
+
+let asked: string[]
+beforeEach(() => {
+  asked = []
+  vi.stubGlobal("fetch", async (url: string) => {
+    asked.push(url)
+    return url === "/moves" ? new Response(JSON.stringify(told)) : url === "/shapes" ? new Response(numbers) : new Response("{}", { status: 404 })
+  })
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  vi.resetModules()
+})
+async function open(calm = false) {
+  less = calm
+  const { default: AssemblySteps } = await import("./AssemblySteps")
+  render(<AssemblySteps projectId="p1" steps={steps} plan={plan} at={0} onStep={() => {}} onRetry={() => {}} />)
+  await act(() => new Promise((done) => setTimeout(done, 60)))
+}
+
+it("asks for no moves while they are switched off, or for somebody who wants less motion", async () => {
+  vi.stubEnv("VITE_NURB_MOVES", "")
+  await open()
+  expect(asked.filter((url) => url === "/moves")).toEqual([])
+  vi.resetModules()
+  vi.stubEnv("VITE_NURB_MOVES", "1")
+  await open(true)
+  expect(asked.filter((url) => url === "/moves")).toEqual([])
+})
+
+it("keeps the picture where the page can't draw in 3D", async () => {
+  vi.stubEnv("VITE_NURB_MOVES", "1")
+  await open()
+  expect(asked).toContain("/shapes")
+  expect(screen.getByAltText("Step 1").closest("figure")).not.toHaveClass("opacity-0")
+  expect(screen.queryByRole("button", { name: "Pause" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Watch it go together" })).toBeNull()
+})

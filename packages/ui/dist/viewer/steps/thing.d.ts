@@ -1,0 +1,69 @@
+import { Box3, Group, Vector3 } from 'three';
+import { Way, Look, Part, Phase, Timeline, Told } from './way';
+/** One step of the thing: what stands there, what comes, and when. */
+export interface Step {
+    id: string;
+    before: number[];
+    parts: {
+        part: Part;
+        way: Way;
+    }[];
+    looks: Look[];
+    /** Nothing stood there before it. */
+    first: boolean;
+}
+/** Where something is seen: standing or turned over, and how low it reaches. */
+export interface Stood {
+    over: boolean;
+    low: number;
+}
+/** The thing somebody puts together, out of the engine's numbers. A piece is made when a step first needs it. */
+export declare class Thing {
+    readonly told: Told;
+    private numbers;
+    root: Group<import('three').Object3DEventMap>;
+    box: Box3;
+    middle: Vector3;
+    steps: Step[];
+    /** The steps with those nurb has no way for in between, whose pieces are simply there. */
+    film: Step[];
+    private pieces;
+    private shapes;
+    private bends;
+    private screws;
+    private marks;
+    private glue;
+    private lines;
+    private gone;
+    constructor(told: Told, numbers: ArrayBuffer, order: string[]);
+    get end(): number[];
+    has(id: string | undefined): boolean;
+    /** All that is in the picture once a step is done. */
+    after(step: Step): number[];
+    private around;
+    timeline(step: Step, film: boolean): Timeline;
+    /** How it stands on the table in a phase: turned over or not, and its lowest point then. */
+    stood(step: Step, timeline: Timeline, phase: Phase): Stood;
+    lowest(objects: number[], over: boolean): number;
+    /** Makes what these need, a little at a time so that the page stays usable. `false` when it was thrown away meanwhile. */
+    prepare(objects: number[], still?: () => boolean): Promise<boolean>;
+    ready(objects: number[]): boolean;
+    private make;
+    /** The drive on a screw's head, because one that is drawn as a plain cylinder doesn't show that it turns. */
+    private markOf;
+    /** Puts everything where it is `t` seconds into a step. `was` is what the page showed before, which fades over. `crossed` is how
+     * far the step's drawn picture has gone, 0 to 1: its new pieces were on that, so they are here at once. */
+    pose(step: Step, t: number, film: boolean, crossed: number, was: {
+        all: Set<number>;
+        fresh: Set<number>;
+        own?: boolean;
+    } | null): void;
+    /** The finished thing, `t` seconds after it was: each piece gets its own color back, from the table up. */
+    finish(t: number): void;
+    private move;
+    private wear;
+    /** Draws a piece with its springs pushed back. */
+    private bend;
+    private glueOn;
+    dispose(): void;
+}

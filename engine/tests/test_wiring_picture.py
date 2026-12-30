@@ -1110,7 +1110,7 @@ def test_the_page_gets_the_wires_and_their_pictures(page):
     assert yellow["text"] == "Yellow wire of the soil sensor: under the screw marked 1." and yellow["pictures"][0]["fits"] and "Yellow comes from AOUT." in yellow["says"]
     assert [g["title"] for g in said["wires"]] == ["Soil sensor", "Pump"]
     shot = yellow["pictures"][0]["url"]
-    for asked, size in (({"w": "598", "h": "400"}, (1196, 800)), ({}, (1432, 1300)), ({"w": "9999999999", "h": "-3"}, (1432, 1300)), ({"w": "1", "h": "99999"}, (480, 3200))):
+    for asked, size in (({"w": "598", "h": "400"}, (1196, 800)), ({}, (1432, 1300)), ({"w": "9999999999", "h": "-3"}, (1432, 1300)), ({"w": "1", "h": "99999"}, (480, 4800))):
         got = client.get(shot, params={"theme": "dark", **asked})
         assert Image.open(streams.BytesIO(got.content)).size == size
     # The page draws the wire onto the map without it, along the way the picture has.

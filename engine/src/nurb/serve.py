@@ -3745,6 +3745,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 if found is None:
                     found = step_moves.beside(steps, places.ids(steps), say, lambda: time.monotonic() - row["asked"] < 5)
                     step_moves.keep(row["key"], found)
+                if found[0] and any("parts" in step for step in found[0]["steps"].values()):
+                    found = {**found[0], "eyes": step_moves.eyes(steps, places.ids(steps))}, found[1]
             row["found"] = found
         except step_moves.Outdated:
             pass
@@ -3820,7 +3822,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         step = steps[params["step"]]
         big = params["picture"] < len(step["pictures"])
         # Twice what the page shows it at. Several share the page, so they are drawn smaller.
-        width, height = (instructions.STEP_PICTURE if len(step["pictures"]) == 1 else (720, 600)) if big else (240, 180)
+        width, height = (instructions.STEP_PICTURE if len(step["pictures"]) == 1 else instructions.SEVERAL) if big else (240, 180)
         dark = request.query_params.get("theme") == "dark"
         if big and isinstance(step["pictures"][params["picture"]][0], seat.Spot):
             width, height = seat.SIZE
