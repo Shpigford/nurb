@@ -171,7 +171,9 @@ class _Case:
             first[0]["apart"] = list(small)[-1]
             first = self.packed(small) + first
         steps = self.set_down(first, carried, then)
-        return self.with_arms(steps, len(steps) - len(carried) - len(then)) if self.arms else steps
+        steps = self.with_arms(steps, len(steps) - len(carried) - len(then)) if self.arms else steps
+        self.lay(steps, *self.boxed)
+        return steps
 
     def set_down(self, first, carried, then=()):
         """All steps. A wall or a desk is not in the picture before the box gets there."""
@@ -390,7 +392,7 @@ class _Case:
             if self.boards not in halves[hold]:
                 how["more"] = f"{out['more']} {how['more']}"
             steps.append(self.closes(i, f"Put {self.name(i)} on {self.name(hold)}, over the opening.", -way, i in brings, **how))
-        self.lay(steps, None if through in halves and through != hold else hold, {i for half in halves if half != hold for i in halves[half]})
+        self.boxed = None if through in halves and through != hold else hold, {i for half in halves if half != hold for i in halves[half]}, {i for step in steps for i in step["ids"]}
         return steps, {i for step in steps for i in step["ids"]}
 
     def open_try(self, there, way):
@@ -428,9 +430,10 @@ class _Case:
             there += step["ids"]
         return steps
 
-    def lay(self, steps, hold, brought):
+    def lay(self, steps, hold, brought, box):
         """The wires while the box fills: one hangs from its thing until the other end is in too, and then it lies in its place.
-        One that goes out through `hold`, from a thing that is `brought` on another piece, waits until the two are together."""
+        One that goes out through `hold`, from a thing that is `brought` on another piece, waits until the two are together. One that
+        leaves the `box` lies in its place once that much of it is there, and one to a thing that comes later, like the eyes of a head, waits for that."""
         from .wiring_steps import wire
 
         home = {self.table.devices[p]: i for step in steps for i in step["ids"] for p in self.blocks[i]["leaves"] if p in self.table.devices}
@@ -438,7 +441,10 @@ class _Case:
         for it in self.table.lies:
             groups.setdefault(frozenset(it.ends), []).append(it)
         on, loose = {}, {}  # {the key of a wire whose other end is still free: [(it, from its first end, its way, what it lies on)]}
-        there, aside, waits = set(), {}, {ends: {home[d] for d in ends if d in home} for ends in groups}
+        there, aside, waits = set(), {}, {ends: {home[d] for d in ends if d in home and (home[d] in box or not any(it.leaves for it in its))} for ends, its in groups.items()}
+        # What comes after the box hangs on its cable all the while, so that comes out before the box closes and is led along.
+        late = {ends: next(iter(blocks - box)) for ends, blocks in waits.items() if blocks - box and blocks & box}
+        self.late, led = {id(it) for ends in late for it in groups[ends]}, False
         for ends, blocks in waits.items():
             if hold is not None and blocks & brought and any(it.leaves for it in groups[ends]):
                 blocks.add(hold)
@@ -460,27 +466,44 @@ class _Case:
                     step["settles"] = [*step.get("settles", []), *(f"{'-'.join(sorted(ends))} from {i}" for i in blocks)]
                     if blocks - comes:
                         hang += [(it, home.get(it.ends[0]) in comes) for it in groups[ends]]
-                    if (said := self.spare(ends, groups[ends], "brings" in step)) and "left over" not in (step.get("more") or "") and "Loop the" not in (step.get("more") or ""):
+                    if ends not in late and (said := self.spare(ends, groups[ends], "brings" in step)) and "left over" not in (step.get("more") or "") and "Loop the" not in (step.get("more") or ""):
                         step["more"] = " ".join(filter(None, [step.get("more"), said]))
                 elif step["ids"] and (i := step["ids"][0]) in blocks and i != hold:
                     new[f"{'-'.join(sorted(ends))} from {i}"] = [(it, home.get(it.ends[0]) == i) for it in groups[ends]]
                     on[f"{'-'.join(sorted(ends))} from {i}"] = i
+                    if ends in late and (said := self.spare(ends, groups[ends], False)):
+                        step["more"] = " ".join(filter(None, [step.get("more"), said]))
             if hang:
                 step["between"] = lambda by, hang=hang, stood=frozenset(stood), comes=frozenset(comes): self.spans([(it, not first) for it, first in hang], stood, comes, by)
             for key in step.get("settles", ()):
                 loose.pop(key, None)
             # One that lies there already is laid anew when what comes would be in it. Nobody works that out before a picture needs it.
             moved = {key: rows for key, rows in loose.items() if on[key] in there}
-            if new or moved:
-                rows = [(key, it, first, None) for key, its in new.items() for it, first in its] + [(key, it, first, way) for key, its in moved.items() for it, first, way in its]
+            # One that is led along is laid from its own way again when something comes to where that is, and never stays under it.
+            for key, rows in moved.items():
+                if id(rows[0][0]) in self.late and comes and self.passes(rows, comes):
+                    moved[key] = [(it, first, None) for it, first, _ in rows]
+                    if led and "Lead the cable" not in (step.get("more") or ""):
+                        step["more"] = " ".join(filter(None, [f"Lead the cable of {self.name(late[frozenset(rows[0][0].ends)])} through its opening.", step.get("more")]))
+            if not led and "under the rim" in (step.get("more") or "") and (out := [i for ends, i in late.items() if ends in waits]):
+                step["more"] = " ".join([*(f"Let {self.name(i)} hang out on its cable." for i in dict.fromkeys(out)), step["more"]])
+                led = True
+            hung = [(key, it, first, None) for key, its in new.items() for it, first in its] + [(key, it, first, way) for key, its in moved.items() for it, first, way in its]
+            for led_along in (False, True):  # apart, so the others needn't be laid anew with it
+                rows = [row for row in hung if (id(row[1]) in self.late) is led_along]
                 ways = functools.cache(lambda rows=rows, there=frozenset(there): self.lies_loose([row[1:] for row in rows], there))
-                for key in {**new, **moved}:
+                for key in dict.fromkeys(key for key, *_ in rows):
                     loose[key] = [(it, first, lambda n=n, ways=ways: ways()[n]) for n, (mine, it, first, _) in enumerate(rows) if mine == key]
                     tubes = [wire(way, it.color, it.points[0 if first else -1], it.r) for it, first, way in loose[key]]
                     if key in new:
                         step["looks"] = {**step.get("looks", {}), key: tubes}
                     else:
                         step["settles"], step["rests"] = [*step.get("settles", []), key], {**step.get("rests", {}), key: tubes}
+
+    def passes(self, rows, ids):
+        """Do these wires run through where these are?"""
+        low, high = _span([m for i in ids for m in self.meshes(i)])
+        return any(((it.points > low) & (it.points < high)).all(axis=1).any() for it, *_ in rows)
 
     def solids(self, ids):
         """What these are together, to lay a wire on."""
@@ -498,8 +521,8 @@ class _Case:
         middle, inner = (low + high) / 2, (high - low) / 2 - 5
         for it, first, way in rows:
             points = it.points if first else it.points[::-1]
-            if way is None and it.tied:
-                way = points  # its loop is tied already, and only the end hangs free
+            if way is None and (it.tied or id(it) in self.late):
+                way = points  # its loop is tied already, or it is led out, and only the end hangs free
             if way is None:
                 long = float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
                 off, start = points[1] - points[0], points[0]

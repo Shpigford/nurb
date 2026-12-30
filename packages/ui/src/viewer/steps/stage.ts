@@ -1,7 +1,7 @@
 import { Box3, MathUtils, Matrix4, PerspectiveCamera, Quaternion, Scene, Vector3, type WebGLRenderer } from "three"
 import { Studio } from "../light"
 import { leaveRenderer, takeRenderer } from "../renderer"
-import type { Step, Stood, Thing } from "./thing"
+import type { Before, Step, Stood, Thing } from "./thing"
 import { inOut, span, vec, type Look, type PictureEye } from "./way"
 
 /** A place on the page, in CSS pixels from the left top of the canvas. */
@@ -107,8 +107,8 @@ export class StepStage {
   private crosses = false
   private from: Eye | null = null
   private eye: Eye | null = null
-  private was: { all: Set<number>; fresh: Set<number>; own?: boolean } | null = null
-  private there: { all: Set<number>; fresh: Set<number>; own?: boolean } | null = null
+  private was: Before | null = null
+  private there: Before | null = null
   private hand = { yaw: 0, pitch: 0, zoom: 1, x: 0, y: 0, home: false }
   private going: { to: Eye; t: number; done: () => void } | null = null
   /** The finished thing had its colors before it was shown. */
@@ -417,7 +417,8 @@ export class StepStage {
     this.posed = true
     if (pose) this.renderer.shadowMap.needsUpdate = true
     if (going) return between(this.from!, going.to, inOut(span(going.t, 0, LEAVES)))
-    const known = (step: Step) => ({ all: new Set(thing.after(step)), fresh: new Set(step.parts.flatMap(({ part }) => part.objects)) })
+    const known = (step: Step) => ({ all: new Set(thing.after(step)), fresh: new Set(step.parts.flatMap(({ part }) => part.objects)), wires: step.wires.after })
+    const whole: Before = { all: new Set(thing.end), fresh: new Set(), wires: thing.told.laid ?? [], own: true }
     if (state.mode === "film") {
       const { marks, rate, end } = this.film
       const n = this.beatAt(this.at)
@@ -425,13 +426,13 @@ export class StepStage {
       const yaw = (eye: Eye, by: number) => ({ ...eye, dir: eye.dir.clone().applyAxisAngle(new Vector3(0, 0, 1), by) })
       if (n < 0 || n >= steps.length) {
         const t = n < 0 ? 99 : this.at - end
-        if (pose) thing.finish(t)
-        this.there = { all: new Set(thing.end), fresh: new Set(), own: true }
+        if (pose) thing.finish(t, n < 0 ? null : known(steps[n - 1]))
+        this.there = whole
         if (n < 0) return yaw(this.whole(), (1 - this.at / OPENS) * -0.25)
         return yaw(between(this.lastOf(steps[n - 1]), this.whole(), inOut(span(t, 0, 1.1))), -0.35 * (1 - Math.cos(Math.min(t / CLOSES, 1) * Math.PI)))
       }
       const t = (this.at - marks[n]) * rate
-      if (pose) thing.pose(steps[n], t, true, 0, n ? known(steps[n - 1]) : { all: new Set(thing.end), fresh: new Set(), own: true })
+      if (pose) thing.pose(steps[n], t, true, 0, n ? known(steps[n - 1]) : whole)
       this.there = known(steps[n])
       return this.through(steps[n], t, true, n ? this.lastOf(steps[n - 1]) : this.whole())
     }
@@ -440,8 +441,8 @@ export class StepStage {
       this.there = known(this.step)
       return this.through(this.step, this.t, false, this.from ?? this.whole())
     }
-    if (pose) thing.finish(this.bare ? COLORS : this.t)
-    this.there = { all: new Set(thing.end), fresh: new Set(), own: true }
+    if (pose) thing.finish(this.bare ? COLORS : this.t, this.was)
+    this.there = whole
     return this.from ? between(this.from, this.whole(), inOut(span(this.t, 0, 1.1))) : this.whole()
   }
 

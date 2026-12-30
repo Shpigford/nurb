@@ -1303,11 +1303,11 @@ def test_a_wire_from_a_thing_on_the_lid_waits_for_the_box_it_leaves_by():
     case = types.SimpleNamespace(table=types.SimpleNamespace(devices={"p": "buzzer"}, lies=[it]), blocks={"front": {"leaves": {}}, "box": {"leaves": {}}, "b": {"leaves": {"p": 1}}}, spare=lambda *_: "")
     steps = lambda: [{"ids": ["front"]}, {"ids": ["b"]}, {"ids": ["box"], "apart": "front"}, {"ids": [], "brings": ("front", np.array([0, 0, 1.0]))}]  # noqa: E731
     _, on, box_, shut = waits = steps()
-    wiring_case._Case.lay(case, waits, "box", {"b"})
+    wiring_case._Case.lay(case, waits, "box", {"b"}, {"front", "b", "box"})
     assert list(on["looks"]) == ["buzzer-sensor from b"] and "then" not in on and "then" not in box_ and "looks" not in box_ and shut["then"] == [it.tube]
     # From a thing in the box itself it lies there at once.
     _, on, *_ = there = steps()
-    wiring_case._Case.lay(case, there, "box", set())
+    wiring_case._Case.lay(case, there, "box", set(), {"front", "b", "box"})
     assert on["then"] == [it.tube]
 
 

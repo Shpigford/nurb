@@ -41,7 +41,13 @@ export interface Look {
     box: [Vec3, Vec3];
     pale?: number[];
 }
+/** Which of `Told.wires` lie there while pieces move, and once they sit. */
+export interface Laid {
+    during: number[];
+    after: number[];
+}
 export interface Moves {
+    wires?: Laid;
     before: number[];
     parts: Part[];
     looks: Look[];
@@ -72,7 +78,16 @@ export interface Told {
     steps: Record<string, Moves | {
         still: string;
         there?: number[];
+        wires?: Laid;
     }>;
+    /** Each way that a wire lies at some time. It never moves: one that lies otherwise later is another one. */
+    wires?: {
+        color: string;
+        r: number;
+        points: Vec3[];
+    }[];
+    /** Those of the finished thing. */
+    laid?: number[];
     eyes?: Record<string, (PictureEye | null)[]>;
 }
 export declare const vec: (a: readonly number[]) => Vector3;
