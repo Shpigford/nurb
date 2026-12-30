@@ -430,6 +430,8 @@ def _blocks(leaves, things, named, boards=(), bought=()):
             blocks[f"thing{n}"] = {"leaves": {f"thing{n}": thing}, "label": thing["name"], "thing": True}
     for block in blocks.values():
         block["meshes"] = [m for leaf in block["leaves"].values() for m in leaf["meshes"]]
+        if len(block["leaves"]) == 1 and (out := next(iter(block["leaves"].values())).get("turns")):
+            block["turns"] = np.array(out)
     return blocks
 
 
@@ -541,7 +543,8 @@ def _order(blocks, place, screws):
     axes = [np.array(a, dtype=float) for a in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
     slants = [np.array(a) for b in blocks.values() for leaf in b["leaves"].values() for a in leaf.get("axes") or ()]
     clicks = {i: [np.array(a) for leaf in b["leaves"].values() for a in leaf.get("clicks") or ()] for i, b in blocks.items()}
-    for slant in [*slants, *itertools.chain(*clicks.values()), *(item["way"] for item in screws)]:
+    turns = {i: b["turns"] for i, b in blocks.items() if "turns" in b}
+    for slant in [*slants, *itertools.chain(*clicks.values()), *turns.values(), *(item["way"] for item in screws)]:
         if len(axes) < 8 and all(abs(a @ slant) < 0.999 for a in axes):
             axes.append(slant)
     ways = [sign * axis for axis in axes for sign in (1, -1)]
@@ -563,6 +566,10 @@ def _order(blocks, place, screws):
     # The screws a part holds the heads of come off it outwards, and so does the part.
     pulled = {i: {tuple(np.round(-s["way"], 2)) for s in screws if s["piece"] in blocks[i]["leaves"]} for i in ids}
     stopped = caught > allowed
+    for i, out in turns.items():
+        # A clip that turns behind a slot is caught every way, and comes out of its front once it is turned back.
+        for d, way in enumerate(ways):
+            stopped[d, spot[i]] = way @ out < 0.999
     down = np.array([way[2] < -0.7 for way in ways])
 
     def forced(d, i, q):
@@ -637,6 +644,12 @@ def _order(blocks, place, screws):
         left = [i for i in left if i not in off]
         stops -= stopped[:, :, [spot[i] for i in off]].sum(axis=2)
     steps = steps[::-1]
+    if turns and place:
+        # What the clips hold is held flat against the board, from where they go in.
+        out = next(iter(turns.values()))
+        front = next((d for d, way in enumerate(ways) if way @ out > 0.999), None)
+        for step in steps:
+            step["ways"].update({i: out for i in step["ids"] if front is not None and i not in turns and not stopped[front, spot[i], [spot[j] for j in place]].any()})
     if any(leaf.get("mixed") for b in blocks.values() for leaf in b["leaves"].values()):
         steps = _held(steps, blocks, place, lambda i, there: next(((ways[d], rank) for rank, *_, d in best(i, [i, *there]) if rank < 1), None))
     return steps
@@ -713,7 +726,10 @@ def _place(blocks, driven=()):
     """The wall, desk or pegboard the thing is put on, never something put on it: called
     one or bigger than any printed part, and under them all or a flat thing beside them. A cabinet or a desk over
     them is one when a screw among `driven` goes up into it: anything else up there only stands on the thing."""
-    printed = [b["meshes"] for b in blocks.values() if not b["thing"]]
+    # Without the clips that reach behind it: a pegboard still stands behind what they hold.
+    printed = [b["meshes"] for b in blocks.values() if not b["thing"] and "turns" not in b]
+    if not printed:
+        return []
     # A design that is all prints reads as it always did.
     places = PLACES if any("how" in leaf for b in blocks.values() for leaf in b["leaves"].values()) else PRINTED_PLACES
     low, high = _span([m for meshes in printed for m in meshes])
@@ -1809,7 +1825,8 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             if "said" in step:  # seen from the side the next piece comes from
                 looking = max(corners, key=lambda c: (sum(way @ c > 0 for way in step["ways"].values()), c is corner))
         else:
-            apart = _apart(*(({"ids": [0], "ways": {0: step["brings"][1]}}, {0: added}) if "brings" in step else (step, now)), standing, size)
+            drawn = {i: _turned_back(meshes, blocks[i]["turns"]) if "turns" in blocks.get(i, ()) else meshes for i, meshes in now.items()}
+            apart = _apart(*(({"ids": [0], "ways": {0: step["brings"][1]}}, {0: added}) if "brings" in step else (step, drawn)), standing, size)
             # From where each comes off towards the eye, when the usual corner is behind them all.
             sides = [step["from"]] if "from" in step else list(step["ways"].values())
             if sides and all(way @ looking < -0.1 for way in sides):
@@ -1840,7 +1857,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         pictures += step.get("beside", [])
         mine = [item for item in joins if when(item) == n]
         said, glues = _glued(blocks, ids, there)
-        plainly = not first and "said" not in step and not step.get("joint") and not (place and there == place)
+        plainly = not first and "said" not in step and not step.get("joint") and not (place and there == place) and not all("turns" in blocks[i] for i in ids)
         # The screws of a hinge that goes on in this step are said with it.
         its = [item for item in mine if any(item.get("hinge") is other for other in mine)] if plainly else []
         one, held = _in_one(blocks, step, there, [item for item in mine if not any(item is other for other in its)], home, said) if plainly else (None, False)
@@ -2155,6 +2172,14 @@ def _some(blocks, some, among):
     return _listed(said)
 
 
+def _turned_back(meshes, axis):
+    """A clip as somebody pushes it in, a quarter turn before it holds."""
+    import trimesh
+
+    turn = trimesh.transformations.rotation_matrix(np.pi / 2, axis, np.mean(_span(meshes), axis=0))
+    return [(name, mesh.copy().apply_transform(turn)) for name, mesh in meshes]
+
+
 def _apart(step, meshes_of, standing, size):
     """What a step adds, drawn clear of what stands there on the side it comes from."""
     low, high = _span(standing)
@@ -2183,6 +2208,12 @@ def _said(blocks, step, place, there, first):
         return f"Start with {said}." if first else f"Add {said}. {JOINTS[step['joint']].format(it='it' if one else 'them')}"
     if first:
         return f"Start with {said}." if one else f"Lay out {said}."
+    if all("turns" in blocks[i] for i in ids):
+        it = "it" if one else "each one"
+        pliers = " with pliers" if any(leaf.get("pliers") for i in ids for leaf in blocks[i]["leaves"].values()) else ""
+        return f"Push {said} through the round seat{'' if one else 's'} and the board, then turn {it} clockwise{pliers} until it stops."
+    if place and there == place and any("turns" in b for b in blocks.values()):
+        return f"Hold {said} against {_the(blocks[place[0]]['label'], True)}, each round seat over a slot."
     if place and there == place:
         return f"Put {said} on {_the(blocks[place[0]]['label'], True)}."
     ways, where = list(step["ways"].values()), _from(step)
