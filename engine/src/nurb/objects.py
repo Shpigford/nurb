@@ -283,7 +283,8 @@ def told(found):
         f'`{found["name"]} = scanned("{found["name"]}")`.'
     )
     if found.get("exact"):
-        line += " It came as a STEP model, so measure_object and .fit() read its holes and faces exactly."
+        line += (" It came as a STEP model, so measure_object and .fit() read its holes and faces exactly. Use the object only for "
+                 "something made to fit it. To recreate, copy or change the thing itself, start from the STEP file with import_step.")
     else:
         line += (' For fit, read_guide(topic="scanned-objects") and profile_object before designing. '
                  'Read submitted sizes and read_measurements. For an open holder with short guides or a curved lip, '

@@ -45,6 +45,7 @@ from .printsettings import pause_at, print_settings  # noqa: E402
 from .qr import add_qr  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
 from .meshpart import Mesh, load_mesh  # noqa: E402
+from .stepfile import import_step  # noqa: E402  -- must win too
 from .objects import scanned  # noqa: E402
 from .orient import stand  # noqa: E402
 from .pieces import split_for_bed  # noqa: E402
@@ -192,6 +193,8 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # anything. It is also the first name a model tries when a downloaded
 # file lands in a project. This one returns a real solid for the flat-faced meshes that
 # survive the trip, and refuses the rest pointing at measurement.
+# `import_step` shadows build123d's because that one reads a path from the process's own
+# folder, so the path a file is kept under was never found and the part got drawn again.
 # `load_mesh` is the other door for a downloaded file, the one with no size limit: the
 # mesh stays triangles and is cut and joined with mesh booleans, because the files
 # people want to change are curved and dense, and converting those to a solid costs

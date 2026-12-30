@@ -11,7 +11,7 @@ from . import db, fit_tests
 RUNTIME = sys.stdlib_module_names | {"nurb", "build123d", "numpy", "trimesh", "nanocct", "PIL", "manifold3d",
                                   # They come with build123d, so everybody who has nurb has them.
                                   "scipy", "ezdxf", "svgpathtools", "webcolors", "anytree"}
-READS = {"use", "cut_from", "measured", "fit_steps", "load_mesh", "import_stl", "scanned",
+READS = {"use", "cut_from", "measured", "fit_steps", "load_mesh", "import_stl", "import_step", "scanned",
          "artwork", "add_artwork", "read_text", "read_bytes", "open", "__import__", "import_module"}
 
 

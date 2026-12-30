@@ -72,7 +72,7 @@ SPECIAL = {f"__{one}__" for one in (
 )}
 # Words that read a file by its path, and how many plain values they take before the path. On Windows a path can lead to
 # another computer, and signs in there. They, and what takes any name, are only ever called on the spot.
-FILES = {"load_mesh": 0, "import_stl": 0, "Text": 3}
+FILES = {"load_mesh": 0, "import_stl": 0, "import_step": 0, "Text": 3}
 ON_THE_SPOT = {*FILES, "SimpleNamespace"}
 # Words of build123d that a design has no use for: they write files, or take fonts from anywhere.
 KEPT = {"Export2D", "ExportDXF", "ExportSVG", "Mesher", "FontManager", "pack"}
@@ -150,7 +150,7 @@ def _vocabulary(name):
     """What `from nurb import *` and the like may give a design: everything but modules, and what reads or writes by a path."""
     module = importlib.import_module(name)
     words = {one for one in module.__all__ if not one.startswith(("_", "export_", "import_")) and one not in KEPT and not isinstance(getattr(module, one, None), types.ModuleType)}
-    return words | ({"sdf", "import_stl"} if name == "nurb" else set())
+    return words | ({"sdf", "import_stl", "import_step"} if name == "nurb" else set())
 
 
 @functools.cache
