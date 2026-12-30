@@ -21,7 +21,6 @@ export declare const palette: {
     readonly bulb: 15777109;
 };
 export type Palette = typeof palette;
-export declare const BODIES: readonly [16732720, 15131096, 5212803, 9202334, 5991296, 12159594];
 export declare const stageColors: () => {
     stage: number;
     gridMinor: number;
@@ -77,15 +76,6 @@ export declare const notPrinted: (name: string) => boolean;
 export declare function chosenColor(name: string): number | null;
 /** The color a mesh of the part is drawn in. */
 export declare const bodyColor: (mesh: Object3D) => number;
-/**
- * Which of BODIES each piece wears, in the order the meshes come, or null for a part in one
- * piece and for one whose colors somebody chose. Copies of one part are alike, and a set of
- * nothing but copies takes turns.
- */
-export declare function bodyTints(nodes: {
-    paint: string;
-    piece?: Piece;
-}[]): (number | null)[];
 /** Whether a color is so dark that a darker line on it would not be seen. */
 export declare const nearBlack: (color: Color) => boolean;
 export declare function edgeOf(hex: number, shade?: number): Color;

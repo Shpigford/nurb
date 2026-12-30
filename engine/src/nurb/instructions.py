@@ -58,6 +58,7 @@ PRINTED_PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door)$")
 UP = np.array([0.0, 0.0, 1.0])
 # The four corners above, then the four below: the first that shows the most wins.
 STEP_PICTURE = 1200, 900  # pixels, of a step with one picture on the page
+SEVERAL = 720, 600  # of one with several, which share it
 CORNERS = [np.array([x, y, z]) for z in (0.6, -0.6) for x, y in ((0.7, -0.75), (-0.7, -0.75), (0.7, 0.75), (-0.7, 0.75))]
 # Things a part holds or hangs on, light grey beside the plastic.
 THING = "color-C6CBD3-0"

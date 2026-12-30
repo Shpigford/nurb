@@ -1,0 +1,36 @@
+import { Vector3 } from "three"
+import { expect, it } from "vitest"
+import springs from "../../../../../engine/tests/springs_given.json"
+import { bendOf, given, timelineOf, vec, Way, type Look, type Part, type Spring } from "./way"
+
+// The engine held every step against these sums. A page that bends a hook in another way draws it through the wall.
+it("bends a spring just as the engine does", () => {
+  for (const { spring, share, points, bent } of springs) {
+    points.forEach((point, n) => {
+      const now = given(vec(point), [bendOf(spring as unknown as Spring)], share)
+      expect(now.distanceTo(vec(bent[n]))).toBeLessThan(1e-4)
+    })
+  }
+})
+
+const screw = (group: number, name = "screw"): Part => ({ kind: "screw", name, objects: [group], way: [{ off: [0, 0, 30] }, { off: [0, 0, 0] }], about: [0, 0, 0], held: 8, group })
+const look = (x: number): Look => ({ toward: [0.6, -0.6, 0.5], over: false, box: [[x, 0, 0], [x + 5, 5, 40]] })
+const line = (looks: Look[], parts: Part[]) => timelineOf({ looks, parts: parts.map((part) => ({ part, way: new Way(part, 5) })), first: false }, 100, null, false)
+
+it("lets alike pieces overlap in time only where their ways can't meet", () => {
+  const far = line([look(0), look(20)], [screw(0), screw(1)])
+  expect(far.phases).toHaveLength(1)
+  expect(far.phases[0].items[1].start).toBeLessThan(far.phases[0].items[0].end)
+  const near = line([look(0), look(3)], [screw(0), screw(1)])
+  expect(near.phases[0].items[1].start).toBeGreaterThanOrEqual(near.phases[0].items[0].end)
+  // Other pieces come after it, with a look of their own.
+  const other = line([look(0), look(20)], [screw(0), screw(1, "nut")])
+  expect(other.phases[1].items[0].start).toBeGreaterThan(other.phases[0].items[0].end)
+})
+
+it("moves evenly between two poses, and a lid on a thread turns one round for each pitch", () => {
+  const lid = new Way({ ...screw(0), kind: "thread", pitch: 4, threaded: 8 }, 5)
+  expect(lid.pose(lid.long).turn.angleTo(lid.pose(lid.long - 4).turn)).toBeCloseTo(0, 5)
+  expect(lid.pose(lid.long).turn.angleTo(lid.pose(lid.long - 2).turn)).toBeCloseTo(Math.PI, 5)
+  expect(lid.pose(lid.long - 12).off.distanceTo(new Vector3(0, 0, 12))).toBeLessThan(1e-9)
+})
