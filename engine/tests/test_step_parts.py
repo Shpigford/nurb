@@ -152,6 +152,13 @@ def test_every_name_a_file_can_have_becomes_one_that_works():
     assert many[0]["title"] == "Screw A" and many[30]["title"] == "Screw 31"
 
 
+def test_the_number_of_the_last_copy_is_no_name_for_all_of_them():
+    def title(name, copies):
+        return step_parts.named([{"names": [name] * copies, "body": 1, "placed": True, "at": [[0.0] * 6] * copies}], set())[0]["title"]
+
+    assert [title(*one) for one in (("Screw 24", 24), ("Leg:2", 4), ("Leg 4", 1), ("Screw M3", 8), ("Rail 2040", 4), ("7", 9))] == ["Screw", "Leg", "Leg 4", "Screw M3", "Rail 2040", "7"]
+
+
 def test_too_many_parts_stay_one_design_and_the_agent_hears_why(conn, tmp_path, monkeypatch):  # noqa: F811
     solids = [called(Pos(20 * n, 0, 0) * Box(5 + n, 5, 5), f"Plate {n}") for n in range(3)]
     path = file_of(tmp_path / "Lots.step", *solids)

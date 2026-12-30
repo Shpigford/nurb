@@ -35,6 +35,8 @@ TITLE = 60
 NAMELESS = re.compile(r"(solid|compound|compsolid|shape|shell|none|unnamed|open cascade step translator.*)?", re.I)
 # The number a program puts behind a copy: "Leg 2", "Leg:2", "Leg (2)", "Leg2".
 COPY = re.compile(r"[\s_\-.:#(]*\d+\)*$")
+# The same where only a number that stands apart counts, so that "Screw M3" stays one.
+COUNTED = re.compile(r"[\s_\-.:#(]+(\d+)\)*$")
 # What a design made here calls itself. Taking one of these names would hide the word from its own code.
 TAKEN = {"part", "assembly", "import_step", "use"}
 
@@ -313,6 +315,9 @@ def named(parts, taken):
     for part in parts:
         names = [_plain(name) for name in part["names"]]
         said = names[0] if len(set(names)) == 1 else COPY.sub("", names[0]) or names[0]
+        # Some programs write the name of the last copy on all of them: 24 screws, each called "Screw 24".
+        if len(names) > 1 and (last := COUNTED.search(said)) and int(last[1]) <= len(names):
+            said = said[: last.start()] or said
         labels.append({"label": said[:TITLE].strip() or "Part"})
     # "Leg" and "leg" would be hard to tell apart, so the first spelling counts for both.
     spelled = {}
