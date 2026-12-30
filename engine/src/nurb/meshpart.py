@@ -136,6 +136,9 @@ class Mesh:
             out._nurb_print = self._nurb_print
         out.moved = location if self.moved is None else location * self.moved
         out.sculpted, out.fielded = self.sculpted, self.fielded
+        from .color import carry_along
+
+        carry_along(self, out, location)
         return out
 
     # --- shape -----------------------------------------------------------------
