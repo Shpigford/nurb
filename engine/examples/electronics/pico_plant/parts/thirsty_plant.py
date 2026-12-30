@@ -75,13 +75,13 @@ def thirsty_plant(pot_height=120.0, jar_height=80.0):
     lid = Pos(jx, jy, jar_height + 3) * Rot(180, 0, 0) * use("jar_lid")
     top = jar_height + 3
     hat = Pos(jx, jy + 4, top + 13) * Rot(180, 0, 0) * use("hat")
-    pump = device(PUMP, add_color(Pos(jx, jy, 4) * (Pos(0, 0, 12) * Rot(90, 0, 0) * Cylinder(11.7, 40) + Pos(0, -14, 12) * Cylinder(3.5, 20, align=SEAT)), "#f1ecd9"), called="pump")
-    driver = device(DRIVER, add_color(Pos(jx, jy + 4, top) * (Box(25.4, 17.7, 1.6, align=SEAT) + Pos(-8, 0, 1.6) * Box(8, 9, 5.6, align=SEAT) + Pos(8, 0, 1.6) * Box(7, 11, 5.6, align=SEAT)), "#23272d"), called="driver", front="+Z")
+    pump = device(PUMP, Pos(jx, jy, 4) * Rot(0, 0, 90) * true_shape(known("pump")), called="pump")
+    driver = device(DRIVER, Pos(jx, jy + 4, top) * true_shape(known("driver")), called="driver", front="+Z", top="+Y")
     clip = Location(Plane((0, POT_Y - 60, rim + 5), x_dir=(1, 0, 0), z_dir=(0, 0, -1))) * use("pot_clip")
     sensor_at = Pos(-10.8, POT_Y - 60 + 10.4, rim + 5)
     sensor = device(SOIL, add_color(sensor_at * (Pos(0, 0, -57) * Box(14, 1.6, 62, align=SEAT) + Pos(0, 0, 0.2) * Box(14, 7, 14, align=SEAT)), "#23272d"), called="soil", front="-Y")
     tube_at = (13.0, POT_Y - 60 + 11, outlet)
-    tube = made(add_color(pipe([(jx, jy - 14, 34), (jx, jy - 17, jar_height + 25), (74, 74, rim + 36), (30, tube_at[1], rim + 34), (tube_at[0], tube_at[1], rim + 8), tube_at], 3.5), "#cfd8e0", clear=True), "bought", "Tube, 5 mm inside, cut from the meter that comes with the pump")
+    tube = made(add_color(pipe([(jx, jy - 14, 27.5), (jx, jy - 17, jar_height + 25), (74, 74, rim + 36), (30, tube_at[1], rim + 34), (tube_at[0], tube_at[1], rim + 8), tube_at], 3.5), "#cfd8e0", clear=True), "bought", "Tube, 5 mm inside, cut from the meter that comes with the pump")
 
     # both cables start on the free pins behind the little pot
     row = PINS_Y

@@ -33,14 +33,11 @@ def thirsty_plant(pot_height=120.0, jar_height=80.0):
         reject(f"the glass holds {glass_ml:.0f} ml and the saucer {saucer_ml:.0f} ml. Use a smaller glass or a bigger saucer.", param="jar_height")
     face = STAND * use("face")
     back = STAND * Pos(0, 0, D) * Rot(0, 180, 0) * use("back")
-    screen = scanned_box()
-    eyes = None
-    for x in (-6.4, 5.2):
-        eye = Pos(x, -2.2, 27) * Rot(90, 0, 0) * (Cylinder(3.6, 0.5) - Pos(1, -1, 0) * Cylinder(1.5, 1))
-        eyes = eye if eyes is None else eyes + eye
-    mouth = Pos(-0.6, -2.2, 20) * Rot(90, 0, 0) * (Cylinder(2.6, 0.5) - Pos(0, 3, 0) * Box(9, 6, 2))
-    screen = add_color(add_color(add_color(screen, "#16181c"), "#ffffff", eyes), "#ff8fa3", mouth)
-    clue = device(CLUE, STAND * clue_at() * screen, called="clue", front="-Y")
+    # what the program shows when all is well, on the real board
+    smile = make_face(Polyline((-2.6, -4.5), (2.6, -4.5), (1.8, -6.4), (0, -7.1), (-1.8, -6.4), close=True))
+    happy = [(Pos(x, 2.5) * Circle(3.6), "#ffffff") for x in (-6, 5.6)] + [(Pos(x, 3.5) * Circle(1.5), "#16181c") for x in (-5, 6.6)] + [(Pos(-0.2, 0) * smile, "#ff8fa3")]
+    real = Pos(0, 0.9, 21) * Rot(90, 0, 0) * true_shape(known("clue"), screen=happy)
+    clue = device(CLUE, STAND * clue_at() * real, called="clue", front="-Y")
     pump_board = device(BUCKAROO, STAND * buckaroo(), called="buckaroo", front="-Y")
     charger = device(CHARGER, called="charger")      # nothing to draw: it is bought and plugged in
     # its cable, up from the board, over and out through the slot in the back
@@ -53,9 +50,9 @@ def thirsty_plant(pot_height=120.0, jar_height=80.0):
     jx, jy = JAR
     glass = Pos(jx, jy, 0) * (Cylinder(31, jar_height, align=SEAT) - Pos(0, 0, 4) * Cylinder(28, jar_height, align=SEAT))
     lid = Pos(jx, jy, jar_height + 3) * Rot(180, 0, 0) * use("jar_lid", mouth=56.0)
-    pump = device(PUMP, add_color(Pos(jx, jy, 4) * (Pos(0, 0, 12) * Rot(90, 0, 0) * Cylinder(11.7, 46) + Pos(0, -14, 12) * Cylinder(4, 22, align=SEAT)), "#f1ecd9"), called="pump")
+    pump = device(PUMP, Pos(jx, jy, 4) * Rot(0, 0, 90) * true_shape(known("pump_3v")), called="pump")
     clip = Location(Plane((60, POT_Y, rim + 5), x_dir=(0, 1, 0), z_dir=(0, 0, -1))) * use("pot_clip")
-    tube = made(add_color(pipe([(jx, jy - 14, 38), (jx, jy - 14, jar_height + 25), (92, 105, rim + 42), (52, POT_Y, rim + 30), (49.5, POT_Y, rim + 5), (49.5, POT_Y, outlet)], 3.9), "#cfd8e0", clear=True), "bought", "Soft tube, 6 mm inside, 30 cm")
+    tube = made(add_color(pipe([(jx, jy - 14, 27.5), (jx, jy - 14, jar_height + 25), (92, 105, rim + 42), (52, POT_Y, rim + 30), (49.5, POT_Y, rim + 5), (49.5, POT_Y, outlet)], 3.9), "#cfd8e0", clear=True), "bought", "Soft tube, 6 mm inside, 30 cm")
     sensor = device(SOIL, add_color(Pos(60 - 21.8, POT_Y, rim + 16 - 98) * Box(1.6, 23, 98, align=SEAT), "#23272d"), called="soil", front="+X")
     leaves = None
     for k, (turn, lean, long) in enumerate(((0, 25, 95), (75, 35, 80), (150, 22, 105), (220, 38, 78), (290, 28, 92))):
