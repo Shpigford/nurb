@@ -3716,10 +3716,19 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return its, plans[its.run_id][1]
 
     async def make_plan(its, basis):
-        from . import raster
+        from . import instructions, raster, step_moves
+
+        def make():
+            key = hashlib.sha256(its.glb).hexdigest()
+            instructions.recall(known := step_moves.facts(key))
+            try:
+                return its.steps()
+            finally:
+                if (new := instructions.remembered()).keys() - known.keys():
+                    step_moves.keep_facts(key, new)
 
         try:
-            steps = await anyio.to_thread.run_sync(its.steps)
+            steps = await anyio.to_thread.run_sync(make)
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
         except Exception:
@@ -3769,7 +3778,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 with one_moving:
                     wanted.remove(row)
                     say(0, 0)
-                    found = step_moves.beside(steps, ids, say, lambda: time.monotonic() - row["asked"] < 5, lambda some: answer(some, more=True))
+                    found = step_moves.beside(steps, ids, say, lambda: time.monotonic() - row["asked"] < 5, lambda some: answer(some, more=True), lambda: ids.index(row["at"]) if row.get("at") in ids else None)
                 step_moves.keep(row["key"], found)
             answer(found)
         except step_moves.Outdated:
@@ -3818,12 +3827,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def part_step_moves(request):
         """How the pieces move in these steps, as `step_moves.told` has it: `state` is "working" until something is known, which starts with the first page that asks, and "none" when there is nothing to put together.
-        With `more` nurb still looks for better ways, and `n` says which shapes belong to this answer."""
+        With `more` nurb still looks for better ways, at the step `at` first, and `n` says which shapes belong to this answer."""
         row = step_moving.get(request.path_params["run_id"])
         if row is None:
             return JSONResponse({"error": "those steps are out of date"}, status_code=404)
         if not row.get("over"):
             new, row["asked"] = "asked" not in row, time.monotonic()
+            row["at"] = request.query_params.get("at")
             if new:
                 threading.Thread(target=work_out_moves, args=(request.path_params["run_id"], row, plans[request.path_params["run_id"]][1]), name="moves", daemon=True).start()
             if not row.get("told") or request.query_params.get("after") == str(row["told"]["n"]):  # the page has that one

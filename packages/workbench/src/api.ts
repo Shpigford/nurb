@@ -1526,8 +1526,8 @@ export function fetchSteps(partId: string, values: Params, signal?: AbortSignal)
 }
 
 /** How the pieces move. The first to ask starts nurb working it out, and "none" says that nothing moves. */
-/** With `after`, the number of the answer that is here already, only a newer one comes back. `more`: nurb still looks for ways in. */
-export const fetchMoves = (url: string, after?: number): Promise<{ state: "working" | "none" } | ({ state: "ready"; n: number; more?: boolean } & Told)> => get(after === undefined ? url : `${url}?after=${after}`)
+/** `at` is the step somebody is at, which nurb looks at first. With `after`, the number of the answer that is here already, only a newer one comes back. `more`: nurb still looks for ways in. */
+export const fetchMoves = (url: string, at?: string, after?: number): Promise<{ state: "working" | "none" } | ({ state: "ready"; n: number; more?: boolean } & Told)> => get(`${url}?${new URLSearchParams({ ...(at ? { at } : {}), ...(after === undefined ? {} : { after: String(after) }) })}`)
 
 export async function fetchShapes(url: string): Promise<ArrayBuffer> {
   const res = await fetch(base + url)

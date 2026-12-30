@@ -505,6 +505,8 @@ def find(room, ways, looks=6000):
 
 def plain(room, ways, more):
     """The straight way out of a piece with too many triangles for anything but its outlines, from `more` mm beyond the end, or None."""
+    # A few looks along each say which can't be one at all.
+    ways = [way for way in ways if all(room._look(Pose(NONE, way * far)) <= room.most for far in (0.5, 2.0, 6.0, 15.0, 40.0))]
     for many in (1, 24):
         for way in ways:
             far = way * (_far(room, HOME, way) + more)
@@ -592,6 +594,10 @@ def keys(room, way, whole):
     for a, b in zip(poses, poses[1:]):
         travel = float(np.linalg.norm(b.off - a.off)) + room.reach * spin(b.turn @ a.turn.T)[1]
         out.append((a, 0.0))
+        # Most of the way no spring has to give, and one look says so for all of it.
+        if (room.springs or room.springy) and not spin(b.turn @ a.turn.T)[1] and (free := room._slides(a, b)) is not None and free[0] >= 1:
+            worst = max(worst, free[1])
+            continue
         gives = []
         for u in np.arange(FINE / 2, travel, FINE) / travel if room.springs or room.springy else ():
             here = between(a, b, u)

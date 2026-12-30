@@ -60,7 +60,7 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
     const ask = async () => {
       const { moves, shapes } = urls.current
       if (!moves || !shapes) return
-      const told = await fetchMoves(moves, had)
+      const told = await fetchMoves(moves, here.current, had)
       if (!live) return
       if (told.state === "working") return again()
       if (told.state !== "ready" || !Object.values(told.steps).some((step) => "parts" in step)) return setNone(true)

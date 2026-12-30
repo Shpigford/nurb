@@ -65,6 +65,10 @@ def conn(tmp_path, monkeypatch):
 
 @pytest.fixture
 def client(conn):
+    return started(conn)
+
+
+def started(conn):
     from starlette.applications import Starlette
     from starlette.testclient import TestClient
 
@@ -289,6 +293,18 @@ def test_a_film_waits_for_no_other_design_and_the_open_one_goes_first(conn, clie
     assert ready(two, more=True)["more"]  # its film is there while nurb still looks for the first one's ways
     monkeypatch.setattr(time, "monotonic", lambda: clock() + (20 if threading.current_thread().name == "moves" and not left.is_set() else 0))
     assert "more" not in ready(two, more=False) and "more" not in ready(one, more=False)
+
+
+def test_steps_are_there_at_once_after_a_restart(conn, client, monkeypatch):
+    """A design of forty pieces took half a minute each time nurb was opened."""
+    box = make(conn, lid=LID, body=BODY, box=BOX)["box"]
+    before = [step["text"] for step in client.post(f"/api/parts/{box}/steps", json={}).json()["steps"]]
+    for kept in (instructions._measured, instructions._closed):  # a restart
+        kept.clear()
+    monkeypatch.setattr(instructions, "_gap", lambda *_: pytest.fail("measured again"))
+    monkeypatch.setattr(instructions, "_met", lambda *_: pytest.fail("measured again"))
+    again = started(conn)
+    assert [step["text"] for step in again.post(f"/api/parts/{box}/steps", json={}).json()["steps"]] == before
 
 
 def test_the_steps_on_the_page_are_the_steps_in_the_pdf(conn, client, monkeypatch):
@@ -520,6 +536,7 @@ def test_one_piece_on_a_desk_is_nothing_to_put_together(conn, client):
 
 
 def test_a_page_that_waits_for_the_steps_hears_how_far_they_are(conn, client, monkeypatch):
+    instructions._measured.clear()  # another test may have made the same box
     parts = make(conn, lid=LID, body=BODY, box=BOX)
     heard = []
     monkeypatch.setattr(engine_run, "_telling", lambda request: lambda what: heard.append((request["part_name"], what)))
