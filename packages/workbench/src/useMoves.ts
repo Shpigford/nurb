@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
-import { isDark, type Params, StepStage, Thing, handOn, type Shown, type StageState } from "@nurb/ui"
+import { isDark, type Params, stageFor, StepStage, Thing, handOn, type Shown, type StageState } from "@nurb/ui"
 import { useReducedMotion } from "motion/react"
 import { absolute, fetchMoves, fetchShapes, fetchSteps, type AssemblyPlan } from "./api"
 import type { ShownStep } from "./closing"
@@ -171,26 +171,29 @@ export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: Assembl
     area.current = element
   }, [on])
 
+  // The stage is made once all pieces are, and the computer has shown that it keeps up. Until then the pictures stay, and for good where it doesn't.
+  const [fitted, setFitted] = useState<StepStage | null>(null)
   useEffect(() => {
     setLost(false)
+    if (!thing) return
+    let live = true
+    void (async () => {
+      if (!(await thing.prepare([...new Set([...thing.needs(), ...thing.film.flatMap((one) => thing.needs(one))])], () => live)) || !host.current) return
+      const it = await stageFor(plan?.moving ?? "", (grade) => new StepStage(host.current!, () => area.current, thing, { state: setState, film: (now) => hear.current?.(now), lost: () => setLost(true) }, grade), () => live)
+      if (!live) return it?.dispose()
+      stage.current = it
+      if (it) setFitted(it)
+      else setLost(true)
+    })()
     return () => {
+      live = false
       stage.current?.dispose()
       stage.current = null
+      setFitted(null)
       setCovers(false)
       setFilming(false)
       setState(OFF)
     }
-  }, [thing])
-
-  /** The stage, made when the first step needs it. Null where there is no WebGL. */
-  const stageOf = useCallback(() => {
-    if (!thing || !host.current) return null
-    try {
-      stage.current ??= new StepStage(host.current, () => area.current, thing, { state: setState, film: (now) => hear.current?.(now), lost: () => setLost(true) })
-    } catch {
-      setLost(true)
-    }
-    return stage.current
   }, [thing])
 
   /** The first picture that the page has for a step, and where it is. */
@@ -209,62 +212,33 @@ export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: Assembl
       setFilming(false)
       return setCovers(false)
     }
-    if (!thing || !step || filming) return
+    const it = stage.current
+    if (!thing || !it || !step || filming) return
     const moves = plain ? thing.steps.find(({ id }) => id === step.id) : undefined
-    const whole = plain && !!step.closing
-    if (!moves && !whole) {
-      if (stage.current && stage.current.state.mode !== "off") stage.current.leave(plain ? picture(step) : null, () => setCovers(false))
-      else setCovers(false)
-    }
-    let live = true
-    const shows = moves ? thing.needs(moves) : whole ? thing.needs() : []
-    const show = (from: Shown | null) => {
-      const it = stageOf()
-      if (!it) return
-      if (moves) it.play(moves, from)
-      else it.end(from)
-      setCovers(true)
-    }
-    const next = () => {
-      const after = thing.steps.find(({ id }) => id === steps[at + 1]?.id)
-      if (live && after) void thing.prepare(thing.needs(after), () => live)
-    }
-    if (!shows.length) next()
-    else if (thing.ready(shows)) {
-      show(stage.current && stage.current.state.mode !== "off" ? null : picture(step))
-      next()
-    } else {
-      setCovers(false)
-      void thing.prepare(shows, () => live).then((made) => {
-        if (!made || !live) return
-        show(picture(step))
-        next()
-      })
-    }
-    return () => void (live = false)
-  }, [thing, step?.id, at, plain, filming, lost])
+    const from = it.state.mode !== "off" ? null : picture(step)
+    if (moves) it.play(moves, from)
+    else if (plain && step.closing) it.end(from)
+    else return it.state.mode === "off" ? setCovers(false) : it.leave(plain ? picture(step) : null, () => setCovers(false))
+    setCovers(true)
+  }, [thing, step?.id, at, plain, filming, lost, fitted])
 
   const film = stage.current?.film ?? null
   const beat = filming && thing ? thing.film[state.beat] : undefined
+  // A computer that didn't keep up may have been busy looking for the ways in, and is tried again with the next answer.
+  useEffect(() => void (lost && take()), [lost, looking])
   // Somebody asked for it, also before there was anything to show.
   const watch = () => {
     setWaits(true)
     take()
   }
   useEffect(() => {
-    if (!waits || !thing) return
-    let live = true
-    void thing.prepare([...new Set([...thing.needs(), ...thing.film.flatMap((one) => thing.needs(one))])]).then((made) => {
-      if (!made || !live) return
-      setWaits(false)
-      const it = stageOf()
-      if (!it) return
-      setFilming(true)
-      setCovers(true)
-      it.watchFilm()
-    })
-    return () => void (live = false)
-  }, [waits, thing])
+    // A better answer can have taken the stage away a moment ago, and then the next one plays it.
+    if (!waits || !fitted || stage.current !== fitted) return
+    setWaits(false)
+    setFilming(true)
+    setCovers(true)
+    fitted.watchFilm()
+  }, [waits, fitted])
   // Two things that come together make a film. Until the first answer, what the list says counts.
   const several = thing ? thing.end.length > 1 && thing.film.length > 0 : (plan?.needs.pieces.reduce((sum, { count }) => sum + Math.max(count, 1), 0) ?? 0) + (plan?.needs.things.length ?? 0) > 1
   const offered = on && !!plan?.moves && !none && !lost && several
