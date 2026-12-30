@@ -40,6 +40,15 @@ COLORS = part_face.SMALL_PLUG
 CABLE = tuple(COLORS)  # the small plug's four, in their order, on every board that has one
 
 
+def chips_up(piece, record):
+    """Turns the shape of a Pico over that sits in a board, its pins down: there its chips and its port look to the front. `true_shape()`
+    can't know that. Only what goes on to join the two does."""
+    if (paint := board_paint.of(piece)) is None or not paint.left:
+        return
+    shape = piece.location * paint.location.inverse() * true_shape(Component(record["name"], {**record, "face": part_face.clean(FROM_ABOVE)}))
+    piece.wrapped, piece._nurb_color, piece._nurb_paint = shape.wrapped, shape._nurb_color, shape._nurb_paint
+
+
 # ---------------------------------------------------------------- boards a program goes on
 
 
@@ -1047,6 +1056,7 @@ def chain(*boards, far=()):
         _, said = _said("chain()")
         how = "Its USB port goes over the small white socket, and all forty pins into the two black rows" if "GP4 screw" in second else "Its USB port looks out at row 1, and its pins go into the columns c and h"
         plug(boards[0], boards[1], {p: p for p in USED if p in first}, how=how)
+        chips_up(boards[0], said.devices[boards[0]._nurb_called])
         said.devices[boards[0]._nurb_called]["face"] = part_face.clean(FROM_ABOVE)
         boards = boards[1:]
     for n, (a, b) in enumerate(zip(boards, boards[1:]), 1):
@@ -1128,12 +1138,16 @@ def measures(name):
     face, recipe = part_face.of(record), record["face"]
     w, h, thick = face.w, face.h, face.thick
     num = lambda v: f"{round(v, 1) + 0:g}"  # noqa: E731
-    spot = lambda x, y: f"({num(x - w / 2)}, {num(h / 2 - y)})"  # noqa: E731
-    said, top = [], thick
+    spot = lambda x, y: f"({num(x - w / 2)}, {num(face.h / 2 - y)})"  # noqa: E731
+    said, top, below = [], thick, part_face.from_below(record, face)
     for it in recipe["pieces"]:
         if it["piece"] == "hole":
             said.append(f"holes of {num(it['across'])} at {', '.join(spot(*p) for p in it['at'])}")
     for it, (x0, x1, y0, y1), high in standing(recipe, w, h):
+        if it["piece"] == "usb" and below:
+            said.append(f"usb at {spot((x0 + x1) / 2, (y0 + y1) / 2)}, {num(x1 - x0)} wide, below the board from Z 0 to -2.7 and 1.3 out over its edge, the middle of its opening at Z -1.35")
+            h, top = h + 1.3, top + 2.7
+            continue
         top = max(top, thick + high)
         big = f"{num(x1 - x0)} across" if it["piece"] == "round" else f"{num(x1 - x0)} x {num(y1 - y0)}"
         said.append(f"{it['piece']} at {spot((x0 + x1) / 2, (y0 + y1) / 2)}, {big}, up to Z {num(thick + high)}" + (f", the middle of its opening at Z {num(thick + it['middle'])}" if "middle" in it else ""))
@@ -1215,8 +1229,9 @@ def true_shape(kind, screen=()):
     if recipe.get("name") in NOT_THERE:
         (x, y), (across, down), low = NOT_THERE[recipe["name"]]
         solid -= at(x + across / 2, y + down / 2, low + thick / 2) * Box(across, down, thick)
-    # The port of a Pico without pins is on the other side, below.
-    away = [n for n, it in enumerate(recipe["pieces"], 1) if it["piece"] == "usb" and kind.name in {name for name, _ in WITHOUT_PINS.values()}]
+    # The port of a Pico is on the side with its chips, and that is below while its pins look up.
+    below = part_face.from_below(kind.record, face)
+    away = [n for n, it in enumerate(recipe["pieces"], 1) if it["piece"] == "usb" and below]
     stands = []
     for it, (x0, x1, y0, y1), high in standing(recipe, w, h):
         if any(it is recipe["pieces"][n - 1] for n in away):
@@ -1230,13 +1245,14 @@ def true_shape(kind, screen=()):
         solid += body
         stands.append((color, body))
     # What the solder needs on the side without the names: its points stand 2 mm out there, so nothing else may.
-    for it in recipe["pieces"] if any(pin.get("end") == "hole" for pin in kind.record["pins"].values()) else ():
-        if it["piece"] == "pins" and not it.get("header"):
+    holes = any(pin.get("end") == "hole" for pin in kind.record["pins"].values())
+    for it in recipe["pieces"]:
+        if holes and it["piece"] == "pins" and not it.get("header"):
             (x0, y0), (x1, y1) = it["from"], it["to"]
             points = at((x0 + x1) / 2, (y0 + y1) / 2, -TIN / 2) * Box(abs(x1 - x0) + 2, abs(y1 - y0) + 2, TIN)
             solid += points
             stands.append(("#c6ced8", points))
-        elif it["piece"] == "usb" and kind.record.get("runs", "").startswith("raspberry_pi_pico"):  # its port is on that side too
+        elif it["piece"] == "usb" and below:
             port = at(w / 2, 2.8 - 1.3, -1.35) * Box(8, 5.6, 2.7)
             solid += port
             stands.append(("#c2c8cf", port))

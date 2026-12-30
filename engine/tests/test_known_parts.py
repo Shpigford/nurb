@@ -164,7 +164,8 @@ def test_its_true_shape_is_one_solid_as_big_as_its_face(name):
     shape, (w, h) = true_shape(kind), kind.record["face"]["size"]
     size = shape.bounding_box().size
     assert len(shape.solids()) == 1 and shape.is_valid
-    assert abs(size.X - w) < 0.05 and abs(size.Y - h) < 0.05
+    out = 1.3 if name.startswith("pico") else 0  # the port of a Pico reaches out over its edge
+    assert abs(size.X - w) < 0.05 and abs(size.Y - h - out) < 0.05
     assert color.coloring(shape) is not None
     x, y, z = re.search(r"at Z 0: ([\d.]+) x ([\d.]+) x ([\d.]+)", known_parts.measures(name)).groups()
     assert max(abs(float(x) - size.X), abs(float(y) - size.Y), abs(float(z) - size.Z)) < 0.06
