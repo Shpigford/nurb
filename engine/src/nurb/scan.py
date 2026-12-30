@@ -475,10 +475,15 @@ def _exact_said(kept, bodies):
         f"{opened}, the exact shape in its own place. Never draw it again from measurements, pictures or load_mesh. "
         "Holes, cuts, fillets, chamfers and STEP export work on it like on any solid."
     ]
+    lines.append(
+        "When the person says nothing with it, or only that it is their part or design, that is the request: make it from the file now, unchanged, "
+        "and build it, before you ask anything. Then say what it is and that they can ask for a change. In a chat that already has a part, ask what the file is for instead."
+    )
     if bodies > 1:
         lines.append(
             f'One body is {opened[:-1]}, body=1), by number or by name, and makes one part. For all of them in their places, '
-            f"write an @assembly that returns {opened}.children."
+            "write a part for each body and an @assembly that returns use() of each, without a move, because every body is in its place already. "
+            f"Only what use() places can be printed. For more than a dozen bodies, the @assembly returns {opened}.children instead."
         )
     lines.append(
         "A STEP file holds the finished shape and not how it was drawn, so it brings no sizes to change. Say that plainly. "
