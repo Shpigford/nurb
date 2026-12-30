@@ -7,6 +7,7 @@ own body the way `add_text` keeps letters, so the viewer shows it in its color a
 it: that is what prints, so it is what every check judges.
 """
 
+import contextvars
 import copy
 import dataclasses
 import math
@@ -21,6 +22,10 @@ FilamentColor = Annotated[str, COLOR_TAG]
 
 # The color a part's text prints in when it names none, as its own filament.
 TEXT_COLOR = "#ffffff"
+
+# The colors that import_step gave out in this build. They ride on build123d's own `color`, which survives a cut, and a
+# `color` that isn't among them was set by the design itself and has never been shown.
+LOOKS = contextvars.ContextVar("nurb_looks", default=None)
 
 
 @dataclass
@@ -152,6 +157,53 @@ def coloring(shape):
     if found is None or wrapped is None or not wrapped.IsPartner(found.owner) or shape.location != found.location:
         return None
     return found
+
+
+def keep_looks(shape):
+    """Notes on each piece of a finished build the colors its file gave it, as `_nurb_look`: one for each of its solids.
+
+    Done once at the end, when nothing cuts the piece any more. A note survives being placed and moved."""
+    given = LOOKS.get()
+    if not given or shape is None:
+        return
+    from .stepfile import hexed
+
+    scene = getattr(shape, "_nurb_scene", None)
+    split = getattr(shape, "_nurb_pieces", None)
+    for piece in [h.solid for h in scene.hinges] + scene.statics if scene else [*split] if split else [shape]:
+        if getattr(piece, "color", None) is None or hasattr(piece, "_nurb_look") or getattr(piece, "_nurb_scene", None):
+            continue
+        said = hexed(piece.color)
+        ends = [node for node in getattr(piece, "descendants", ()) if not node.children] or [piece]
+        looks = [hexed(node.color) if node.color is not None else said for node in ends for _ in node.solids()]
+        if len(looks) != len(piece.solids()):
+            looks = [said]
+        if given.issuperset(looks):
+            piece._nurb_look = looks
+
+
+def look(shape):
+    """The one color a piece from a file is mostly shown in, or None."""
+    found = getattr(shape, "_nurb_look", None)
+    return max(found, key=found.count) if found else None
+
+
+def seen(rows, shape):
+    """`rows`, the (color, solid) pairs of a piece or None for one in one color, as they are drawn: what nobody chose a
+    color for is in the color of the file it came from. For the eye only, so nothing that prints asks here."""
+    found = getattr(shape, "_nurb_look", None)
+    if not found:
+        return rows
+    if rows is not None:
+        return [(color or look(shape), body) for color, body in rows]
+    if len(set(found)) == 1:
+        return [(found[0], shape)]
+    from build123d import Compound
+
+    by = {}
+    for color, solid in zip(found, shape.solids()):
+        by.setdefault(color, []).append(solid)
+    return [(color, held[0] if len(held) == 1 else Compound(held)) for color, held in by.items()]
 
 
 def is_clear(shape):
