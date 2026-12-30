@@ -1,4 +1,5 @@
 import { expect, it } from "vitest"
+import { neat } from "./shape"
 import { Thing } from "./thing"
 import type { Told } from "./way"
 
@@ -61,4 +62,14 @@ it("wears the design's own colors all the time in a video, and only when somebod
   expect((await colors("#7ac52c", false))[1]).toBe("ff5230")
   // nurb's automatic slate.
   expect(await colors("#6f7b8b", true)).toEqual(await colors("#6f7b8b", false))
+})
+
+it("leaves out the loose bits of a line, and keeps a long one and a small hole", () => {
+  const long = [0, 0, 0, 50, 0, 0]
+  const bit = [10, 10, 0, 11, 10, 0]
+  const ring = (x: number, wide: number) => [x, 30, 0, x + wide, 30, 0, x + wide, 30, 0, x + wide, 30 + wide, 0, x + wide, 30 + wide, 0, x, 30, 0]
+  const kept = [...neat(Float32Array.from([...long, ...bit, ...ring(30, 2), ...ring(60, 0.5)]), 100)]
+  expect(kept.slice(0, 6)).toEqual(long)
+  expect(kept).toHaveLength(6 * 4)
+  expect(Math.max(...kept.filter((_, i) => i > 5 && i % 3 === 0))).toBe(32)
 })

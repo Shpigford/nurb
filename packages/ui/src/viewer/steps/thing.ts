@@ -313,9 +313,9 @@ export class Thing {
     const n = this.told.objects[i].shape
     const bends = this.bends.has(i)
     let shape = this.shapes.get(n)
-    if (!shape) this.shapes.set(n, (shape = shapeOf(this.told.shapes[n], this.numbers)))
+    if (!shape) this.shapes.set(n, (shape = shapeOf(this.told.shapes[n], this.numbers, this.real)))
     // What bends has a shape of its own.
-    const own = bends ? shapeOf(this.told.shapes[n], this.numbers) : shape
+    const own = bends ? shapeOf(this.told.shapes[n], this.numbers, this.real) : shape
     const mesh = new Mesh(own.mesh, this.lit(0.85, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))
     mesh.castShadow = mesh.receiveShadow = true
     const line = own.lines.length && !piece.soft ? this.edged(own) : null
