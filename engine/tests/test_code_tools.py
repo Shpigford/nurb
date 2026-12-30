@@ -227,7 +227,7 @@ def test_a_program_goes_back_to_an_earlier_revision(conn, project):
 ])
 def test_a_password_in_a_program_is_never_saved_or_repeated(conn, project, line):
     said = call(conn, "save_code", project, name="thirsty", source="import time\n" + line + "\n")
-    assert "Line 2 has a password in it" in said and "can't do Wi-Fi yet" in said and "hunter" not in said
+    assert "Line 2 has a password in it" in said and "the person types it in a window of the app" in said and "hunter" not in said
     assert db.programs_of(conn, project) == []
     # One that came in with a folder or by sync can't go on a board.
     [found] = [row for row in programs.check("x", {"x": line}) if row["rule"] == "no_wifi"]
@@ -238,7 +238,9 @@ def test_a_password_in_a_program_is_never_saved_or_repeated(conn, project, line)
     ("import wifi", True), ("from adafruit_requests import Session", True), ('import os\nos.getenv("CIRCUITPY_WIFI_SSID")', True), ('import os\nos.getenv("MY_PASSWORD")', True),
     ('token = "ready"', False), ('key = "left"', False), ('password = ""', False), ("password = typed()", False), ('os.getenv("BRIGHTNESS")', False), ('ssid = "x"', False), ('print("password")', False), ("passed = 'yes'", False),
 ])
-def test_a_program_that_asks_for_wifi_goes_on_no_board_yet(line, asks):
+def test_a_program_goes_online_only_through_nurbs_own_piece(line, asks, monkeypatch):
+    assert rules(programs.check("x", {"x": line})) == ([("fail", "own_network")] if asks else [])
+    monkeypatch.setattr(going_online, "OPEN", False)
     assert rules(programs.check("x", {"x": line})) == ([("fail", "no_wifi")] if asks else [])
 
 

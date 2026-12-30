@@ -26,7 +26,7 @@ from collections import defaultdict
 
 import numpy as np
 
-from . import threemf
+from . import stepfile, threemf
 
 PHONE_HEADER = "nurb scan units=mm"
 UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4}
@@ -116,7 +116,7 @@ def load(path, units=None):
     return mesh, unit, source
 
 
-STEP = (".step", ".stp")
+STEP = stepfile.SUFFIXES
 
 
 def _load_step(path):
@@ -125,35 +125,20 @@ def _load_step(path):
     A board or a fan downloaded from its maker is exact, so the triangles are only for
     drawing and the checks; whatever reads a size or a hole reads the solids.
     """
-    from build123d import Compound, import_step
+    from build123d import Compound
 
     from . import builder
 
-    unreadable = (
-        f"{path.name} could not be read as a STEP model. The download may be cut short or not a STEP file at all; "
-        "download it again, or look for the same model as STL"
-    )
-    try:
-        shape = import_step(str(path))
-    except Exception:
-        raise ValueError(unreadable) from None
-    # A file the reader cannot parse comes back as nothing rather than an error.
-    if not shape.faces() and not shape.edges():
-        raise ValueError(unreadable)
-    solids = shape.solids()
-    if not solids:
-        raise ValueError(
-            f"{path.name} has no solids in it, only surfaces or lines, so it has no inside to measure or fit around. "
-            "Look for a download of the same model marked solid, or use its STL instead"
-        )
+    bodies, loose = stepfile.read(path)
     # Only the solids, gathered fresh: a reader's assembly keeps names and colours the
     # STEP writer will not take back, and loose surfaces would read as walls with no inside.
-    brep = Compound(solids)
+    brep = Compound([solid for _, solid in bodies])
     # Coarse around curves: these triangles are only drawn see-through and checked
     # against, and a board's hundreds of tiny holes at the default take a minute.
     mesh = builder.to_mesh(brep, 0.1, angular=0.5)
     mesh.units = "mm"
     mesh.metadata["brep"] = brep
+    mesh.metadata["bodies"], mesh.metadata["loose"] = bodies, loose
     # The tessellation splits every corner where two faces meet; welded, the solid is
     # closed again, which the cut check's inside-or-out test depends on.
     mesh.merge_vertices(merge_tex=True, merge_norm=True, digits_vertex=4)
@@ -432,7 +417,12 @@ def describe(path, kept=None):
         "The picture shows it from four sides: ISO from the front-left corner above, BACK "
         "from the back-right corner above, TOP straight down, UNDER from below."
     )
-    if kept:
+    exact = mesh.metadata.get("brep") is not None
+    if exact:
+        lines += _bodies_said(mesh)
+    if kept and exact:
+        lines += _exact_said(kept, len(mesh.metadata["bodies"]))
+    elif kept:
         opened = f'load_mesh("{kept}", object=1)' if len(objects) > 1 else f'load_mesh("{kept}")'
         lines.append(
             f"Kept with this project as {kept}. To change it as it is (cut away, join to "
@@ -440,7 +430,7 @@ def describe(path, kept=None):
             + (", naming one object by its number or name" if len(objects) > 1 else "")
             + ", which keeps it as a mesh at any size; read_guide(topic=\"meshes\") has the rules."
         )
-        if path.suffix.lower() in (*STEP, ".stl") and mesh.metadata.get("header") != PHONE_HEADER:
+        if path.suffix.lower() == ".stl" and mesh.metadata.get("header") != PHONE_HEADER:
             lines.append(
                 "For a downloaded plate, offer editable sizes and hole spacing. To edit the plate itself, "
                 "call recover_part with the kept mesh before modeling. Confirm unitless STL units first. "
@@ -459,6 +449,43 @@ def describe(path, kept=None):
         )
     picture = raster.composite(_thinned(pictured, PICTURED).export(file_type="glb"))
     return "\n".join(lines), picture
+
+
+def _bodies_said(mesh):
+    """How many solids a STEP file holds, by the number and the name `import_step` picks one by."""
+    bodies, loose = mesh.metadata["bodies"], mesh.metadata["loose"]
+    lines = []
+    if len(bodies) > 1:
+        lines.append(f"It holds {len(bodies)} separate bodies. Sizes are x by y by z:")
+        for i, (name, solid) in enumerate(bodies[: stepfile.NAMED], 1):
+            size = solid.bounding_box().size
+            lines.append(f"  {i}. {name or 'unnamed'}: {size.X:.4g} x {size.Y:.4g} x {size.Z:.4g} mm")
+        if len(bodies) > stepfile.NAMED:
+            lines.append(f"  and {len(bodies) - stepfile.NAMED} more")
+    if loose:
+        lines.append(f"{loose} loose {'surface' if loose == 1 else 'surfaces'} in the file belong to no solid and are left out. Tell the person.")
+    return lines
+
+
+def _exact_said(kept, bodies):
+    """What a kept STEP file is for. Said here and not only in a guide, because "recreate this" sounds like an order to draw."""
+    opened = f'import_step("{kept}")'
+    lines = [
+        f"Kept with this project as {kept}. The file is the design: to recreate, copy, import or change it, a part starts from "
+        f"{opened}, the exact shape in its own place. Never draw it again from measurements, pictures or load_mesh. "
+        "Holes, cuts, fillets, chamfers and STEP export work on it like on any solid."
+    ]
+    if bodies > 1:
+        lines.append(
+            f'One body is {opened[:-1]}, body=1), by number or by name, and makes one part. For all of them in their places, '
+            f"write an @assembly that returns {opened}.children."
+        )
+    lines.append(
+        "A STEP file holds the finished shape and not how it was drawn, so it brings no sizes to change. Say that plainly. "
+        "For a simple flat plate, offer a version with sizes to change next to the exact shape. When the person wants one, call "
+        "recover_part, which makes it and checks it against the file. When it refuses, keep the exact shape, say why, and offer to draw a new version that will differ."
+    )
+    return lines
 
 
 def _size(mesh):

@@ -1581,6 +1581,12 @@ def _project_file(**request):
     return project_export.build(**request)
 
 
+def _attached_in_process(**request):
+    from . import attached
+
+    return attached.run(**request)
+
+
 def _hand_in_process(**request):
     """A change made by hand on the part. See `hand_plan`."""
     from . import hand_plan
@@ -1588,7 +1594,7 @@ def _hand_in_process(**request):
     return hand_plan.run(**request, unwanted=_unwanted)
 
 
-OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process}
+OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process, "attached": _attached_in_process}
 
 
 # In the worker, the way to hand over a shape whose checks have not run yet.

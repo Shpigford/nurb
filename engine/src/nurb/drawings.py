@@ -333,6 +333,11 @@ def read(data, filename, name=None):
         out = io.BytesIO()
         image.save(out, "PNG")
         data = out.getvalue()
+    if kind == "svg":  # the CAD kernel draws it
+        from . import attached
+
+        hint = "so export it again or use a PNG"
+        return name, kind, data, Drawing(*attached.read("drawing", data, pathlib.PurePath(filename).name, hint=hint))
     return name, kind, data, drawing_of(data, kind)
 
 

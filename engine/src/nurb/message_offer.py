@@ -1,6 +1,6 @@
 """How somebody hears that a thing can message their phone, without asking for it in the right words: nurb says it in its
-first answer, with two buttons, and later there is a step for a thing that notices something worth telling. All of it waits
-for going_online.OPEN.
+first answer, with two buttons, and later there is a step for a thing that notices something worth telling. All of it goes
+by going_online.OPEN.
 """
 
 import json

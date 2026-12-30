@@ -1514,3 +1514,13 @@ def test_a_board_pushed_onto_another_is_never_a_knot_of_wires():
     (step,) = wiring_steps.Table(record).before({})
     assert step["text"] == "Push the expander onto the Pico."
     step["pictures"][0][0].pixels(300, 240)
+
+
+def test_a_board_with_nothing_but_its_cable_lies_on_the_desk():
+    """Written after its charger, as the guide does it. The step that puts the code on waits for this picture."""
+    from nurb import wiring_desk
+    from nurb.electronics import known
+    from test_circuit import table
+
+    record = table({"charger": known("charger"), "clue": known("clue")}, ["charger.USB > clue.USB, charger.GND > clue.USB GND"], {"clue": "main"})
+    assert Map(record).hub == "clue" and wiring_desk.told(Map(record), "clue")["size"][0] > 50
