@@ -76,6 +76,10 @@ class _Case:
             self.kept[key] = _gap(self.solid[a], self.solid[b], self.meshes(a), self.meshes(b)) < TOUCH or bool(self.stuck(a, b))
         return self.kept[key]
 
+    def sits(self, a, b):
+        """Do they really touch, and not only come close?"""
+        return self.touch(a, b) and _gap(self.solid[a], self.solid[b], self.meshes(a), self.meshes(b)) < 0.1
+
     def stuck(self, a, b):
         """The tape between something and what is only shown, like a box on somebody's jar. It is as thick as it is."""
         if not (a in self.things or b in self.things):
@@ -326,7 +330,7 @@ class _Case:
         halves = self.halves(ends, [self.boards, *tucked, *behind])
         side = {half: way if half == hold or half not in shuts else -way for half in ends}  # where each lies open
         # One in the middle of a stack carries things on the side away from the boards, like motors on the lid of their box.
-        side.update({half: way for half, ids in halves.items() if ids and all(np.array_equal(side[half], -way) and self.blocked(i, half, -way, 0.3) and not self.blocked(i, half, way, 0.3) for i in ids)})
+        side.update({half: way for half, ids in halves.items() if ids and all(np.array_equal(side[half], -way) and self.blocked(i, half, -way, 0.3) and not self.blocked(i, half, way, 0.3) for i in [i for i in ids if self.bought(i)] or ids)})
         units = self.units(halves, side)
         deep = lambda i, out: float(self.span(i).mean(axis=0) @ out)  # noqa: E731
         for half, ids in halves.items():
@@ -337,7 +341,7 @@ class _Case:
             steps += self.lying(i, on, from_, f"Take {self.name(i)}.", steps)
         for half in [i for i in ends if i != hold and halves[i]] + [hold]:
             more = {"more": f"Put it right beside {self.name(last)}, so that no wire pulls."} if last and half == hold else {}
-            steps += self.lying(half, halves[half], side[half], f"Take {self.name(half)}, {f'the side for {self.name(halves[half][0])}' if half in shuts and side[half] is way else 'its open side' if half == hold else 'its inner side'} towards you.", steps, units, **more)
+            steps += self.lying(half, halves[half], side[half], f"Take {self.name(half)}, {f'the side for {self.name(halves[half][0])}' if half in shuts and side[half] is way else 'its open side' if half == hold else 'its inner side'} towards you.", steps, units, shown=half in shuts and side[half] is way, **more)
             if half != hold:
                 brings[half] = last = half
         boards = next(step for step in steps if self.boards in step["ids"])
@@ -575,10 +579,13 @@ class _Case:
         shuts = [i for i in shuts if i == through or (wide(i) > 0.4 * wide(hold)).any() or any(self.screwed(i, j) for j in (hold, *others) if j != i)]
         return (hold, shuts, way) if shuts else None
 
-    def lying(self, i, on, way, said, before, units=(), **more):
-        """The steps that put things on a piece while it lies open on the table, apart from what these steps have there already."""
+    def lying(self, i, on, way, said, before, units=(), shown=False, **more):
+        """The steps that put things on a piece while it lies open on the table, apart from what these steps have there already.
+        `shown`: the words name the side of the first of them."""
         apart = next((step["ids"][0] for step in reversed(before) if "takes" in step), None)
-        steps = [self.step([i], said, way, takes=True, **more, **({} if apart is None else {"apart": apart}))]
+        first = self.held(on[0], i, way) if shown and on else None
+        up = way if first is None else first["way"]
+        steps = [self.step([i], said, up, takes=True, **more, **({} if apart is None else {"apart": apart}))]
         eyes = {}
         for j in on:
             what = "the boards" if j == self.boards and len(self.blocks[j]["leaves"]) > 1 else self.name(j)
@@ -593,6 +600,9 @@ class _Case:
                 by = found["by"]
                 if held := seat.words(found, what.endswith("s"), by and self.name(by), by in self.ends):
                     step["more"] = held
+            if from_ @ up < -0.5:
+                step["more"] = " ".join(filter(None, [f"Turn {self.name(i)} over first.", step.get("more")]))
+            up = from_
             front = self.table.record["devices"].get(self.device(j), {}).get("front")
             if front and what.endswith(" lights"):  # from behind they are a plain board
                 step["more"] = " ".join(filter(None, [step.get("more"), seat.facing(front, from_)]))
@@ -639,6 +649,8 @@ class _Case:
         while more := {i: of[j] for i in loose if i not in of for j in of if self.screwed(i, j)}:
             of.update(more)
         of.update({i: ends[0] for i in loose if i not in of and self.touch(i, ends[0])})
+        # A printed piece that sits in another piece of the box goes in there, however close it comes to a board.
+        of.update({i: on for i in loose if i not in of and self.printed(i) and (on := next((end for end in ends[1:] if self.sits(i, end)), None)) is not None})
         while more := {i: ends[0] if ends[0] in on else on[0] for i in loose if i not in of and (on := [of[j] for j in of if self.touch(i, j)])}:
             of.update(more)
         return {end: [i for i in loose if of.get(i, ends[0]) == end] for end in ends}
