@@ -434,6 +434,7 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
             &[
                 &item("shortcut:new-part", "New Part", "CmdOrCtrl+N")?,
                 &item("shortcut:import-folder", "Import Folder…", "CmdOrCtrl+O")?,
+                &item("shortcut:import-file", "Import STEP File…", "CmdOrCtrl+Shift+O")?,
                 &PredefinedMenuItem::separator(app)?,
                 &item("shortcut:close-tab", "Close Tab", "CmdOrCtrl+W")?,
                 &item("app:close-window", "Close Window", "CmdOrCtrl+Shift+W")?,

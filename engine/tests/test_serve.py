@@ -1694,6 +1694,21 @@ def test_a_project_is_made_named_or_not(home):
         assert {p["id"] for p in listed} == {named["id"], unnamed["id"]}
 
 
+def test_a_step_file_is_imported_as_a_design_of_its_own(home, tmp_path):
+    from build123d import Box, export_step
+
+    export_step(Box(30, 20, 10), tmp_path / "Lid.step")
+    (tmp_path / "bad.step").write_bytes(b"hello")
+    with serving(home, free_port()) as url:
+        came = json.loads(post(f"{url}/api/import/file", {"path": str(tmp_path / "Lid.step")})[2])
+        assert (came["part"], came["bodies"]) == ("lid", 1)
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            post(f"{url}/api/import/file", {"path": str(tmp_path / "bad.step")})
+        assert refused.value.code == 400
+        assert json.loads(refused.value.read())["error"].startswith("bad.step could not be read as a STEP model")
+        assert [p["id"] for p in json.loads(get(f"{url}/api/projects")[2])["projects"]] == [came["id"]]
+
+
 def test_a_folder_is_imported_and_a_folder_without_parts_is_refused(home, tmp_path):
     with serving(home, free_port()) as url:
         imported = json.loads(post(f"{url}/api/import", {"path": str(NOTCH)})[2])

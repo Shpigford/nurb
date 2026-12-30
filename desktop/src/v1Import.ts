@@ -28,5 +28,5 @@ export function broughtOver(count: number): string {
 
 export function notBroughtOver(refused: string[]): string {
   const count = refused.length;
-  return `${count} ${count === 1 ? "project" : "projects"} from nurb 0.x didn't come over: ${refused.join("; ")}. Use Import folder to try again.`;
+  return `${count} ${count === 1 ? "project" : "projects"} from nurb 0.x didn't come over: ${refused.join("; ")}. Choose Folder under Import to try again.`;
 }

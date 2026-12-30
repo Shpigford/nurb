@@ -2096,6 +2096,11 @@ export function importFolder(path: string): Promise<{ id: string; name: string; 
   return post("/api/import", { path })
 }
 
+/** A STEP file on this computer as a new design with the file's exact shape. */
+export function importFile(path: string): Promise<{ id: string; part: string; bodies: number }> {
+  return post("/api/import/file", { path })
+}
+
 /** Call a project something else. The name is a label, so nothing on disk moves. */
 /** A project read as a system: its shared files with their settings (the plain
  * numbers at the top of each) and pieces (the functions parts call), and its

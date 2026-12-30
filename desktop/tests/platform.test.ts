@@ -24,6 +24,7 @@ test("Windows answers the menu bar's shortcuts from the keyboard", () => {
   const key = (code: string, extra: Partial<{ shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean }> = {}) =>
     shortcutAction({ code, ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, ...extra });
   assert.equal(key("KeyN"), "new-part");
+  assert.equal(key("KeyO", { shiftKey: true }), "import-file");
   assert.equal(key("KeyW"), "close-tab");
   assert.equal(key("KeyW", { shiftKey: true }), "close-window");
   assert.equal(key("BracketRight", { shiftKey: true }), "next-tab");

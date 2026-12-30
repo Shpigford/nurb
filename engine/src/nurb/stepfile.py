@@ -120,3 +120,16 @@ def import_step(file_name, body=None):
     listed = ", ".join(f"{i}. {name or 'unnamed'}" for i, name in enumerate(names[:NAMED], 1)) + (", ..." if len(names) > NAMED else "")
     why = "several bodies called" if body in names else "no body"
     raise ValueError(f"{given.name} has {why} {body!r}; it holds {listed}. Pick one by its number")
+
+
+def bodies(data, filename):
+    """How many solids a file brought in from outside holds. Raises ValueError with a sentence that names the file."""
+    from . import attached
+
+    return attached.read("bodies", data, filename, hint="so export it again, with less detail if it is large, or look for the same model as STL")
+
+
+def source(name, path, bodies):
+    """The design that is the file at `path`: one part, or its bodies where the file puts them."""
+    kind, all_of_them = ("assembly", ".children") if bodies > 1 else ("part", "")
+    return f'from nurb import *\n\n\n@{kind}\ndef {name}():\n    return import_step("{path}"){all_of_them}\n'

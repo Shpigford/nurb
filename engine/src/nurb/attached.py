@@ -64,6 +64,12 @@ def _describe(path, kept):
     return scan.describe(path, kept)
 
 
+def _bodies(path):
+    from . import stepfile
+
+    return len(stepfile.read(path)[0])
+
+
 def _mesh(path):
     import numpy as np
 
@@ -103,4 +109,4 @@ def _drawing(path):
     return drawing.loops, drawing.holes, drawing.thin
 
 
-WORK = {"describe": _describe, "mesh": _mesh, "object": _object, "spot": _spot, "recover": _recover, "drawing": _drawing}
+WORK = {"describe": _describe, "bodies": _bodies, "mesh": _mesh, "object": _object, "spot": _spot, "recover": _recover, "drawing": _drawing}

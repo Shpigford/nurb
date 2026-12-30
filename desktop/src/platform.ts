@@ -57,6 +57,7 @@ type Keys = { code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean
 const SHORTCUTS: Record<string, string> = {
   KeyN: "new-part",
   KeyO: "import-folder",
+  "Shift+KeyO": "import-file",
   KeyW: "close-tab",
   "Shift+KeyW": "close-window",
   KeyF: "find",

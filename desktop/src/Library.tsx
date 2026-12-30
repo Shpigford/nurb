@@ -3,7 +3,7 @@ import { libraryIdeas, type LibraryIdeas } from "@nurb/workbench/libraryIdeas";
 import { ConnectDialog } from "./Printers";
 import Tools from "./Tools";
 import { useOwned } from "@nurb/workbench/useOwned";
-import { shortcut } from "./platform";
+import { isMac, shortcut } from "./platform";
 import WindowControls, { TrafficLights } from "./WindowControls";
 import { haveOf, knownOf, reachOf, tickedOf, tickedReach } from "@nurb/workbench/starterPicks";
 import { usePrinters } from "@nurb/workbench/printerStatus";
@@ -112,7 +112,7 @@ type Props = {
   updateCard?: ReactNode;
   /** Brings the card back after Later, so the chip is never a dead end. */
   onShowUpdate: () => void;
-  importing: boolean;
+  importing: "folder" | "file" | null;
   error: string | null;
   onSelectAll: () => void;
   onSelectArchived: () => void;
@@ -128,6 +128,7 @@ type Props = {
   onAddToProject: (part: LibraryPart) => void;
   /** Absent while this computer uses another one's engine, which can't read or write a folder here. Export as folder goes with it. */
   onImportFolder?: () => void;
+  onImportFile?: () => void;
   /** The project that went, or null when only a part inside one did. */
   onRemoved: (id: string | null) => void;
   /** The shell moves the part's conversation and its selection to the new name. */
@@ -168,6 +169,7 @@ export default function Library({
   onCreateProject,
   onAddToProject,
   onImportFolder,
+  onImportFile,
   onRemoved,
   onPartRenamed,
   onOpenProject,
@@ -418,6 +420,12 @@ export default function Library({
     }
   };
 
+  // Everything that can come in, once for the header's menu and once for a right-click.
+  const imports = [
+    ...(onImportFile ? [{ label: "STEP file", icon: "file" as const, title: `Import STEP file (${isMac ? "⇧⌘O" : "Ctrl+Shift+O"})`, inContext: "Import STEP file…", onSelect: onImportFile }] : []),
+    ...(onImportFolder ? [{ label: "Folder", icon: "folder" as const, title: `Import folder (${shortcut("O")})`, inContext: "Import folder…", onSelect: onImportFolder }] : []),
+  ];
+
   const header = (
     <FloatingHeader
       dragRegion
@@ -453,10 +461,20 @@ export default function Library({
               Chat
             </Button>
           )}
-          {onImportFolder ? (
-            <Button variant="outline" size="md" icon="folder" onClick={onImportFolder} disabled={importing} title={`Import folder (${shortcut("O")})`}>
-              {importing ? "Importing…" : "Import folder"}
-            </Button>
+          {imports.length > 0 ? (
+            <Menu
+              label={importing ? "Importing…" : "Import"}
+              disabled={Boolean(importing)}
+              gap={4}
+              triggerClassName="btn-label h-9 shrink-0 gap-2 border border-line bg-ground pr-2.5 pl-3 text-ink-soft hover:border-panel-edge hover:text-ink aria-expanded:border-panel-edge aria-expanded:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+              trigger={() => (
+                <>
+                  {importing ? "Importing…" : "Import"}
+                  <Icon name="chevron-down" />
+                </>
+              )}
+              items={imports}
+            />
           ) : null}
           <Button
             variant="accent"
@@ -655,13 +673,13 @@ export default function Library({
           context.open(e, [
             { label: "New part", onSelect: () => onNewPart() },
             { label: "New project", onSelect: startCreate },
-            ...(onImportFolder ? [{ label: "Import folder…", disabled: importing, onSelect: onImportFolder }] : []),
+            ...imports.map(({ onSelect, inContext }) => ({ label: inContext, disabled: Boolean(importing), onSelect })),
           ])
         }
       >
         {importing ? (
           <div className="shrink-0 pr-4 pb-3">
-            <ProgressBar value={null} label="Importing folder" pendingLabel="Reading the parts" />
+            <ProgressBar value={null} label={importing === "file" ? "Importing STEP file" : "Importing folder"} pendingLabel={importing === "file" ? "Reading the shape" : "Reading the parts"} />
           </div>
         ) : null}
         {loading ? (

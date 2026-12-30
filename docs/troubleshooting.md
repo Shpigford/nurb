@@ -4,7 +4,7 @@
 
 **There’s no print time.** Install a slicer that has a profile for your printer and nozzle. If you have several, choose one in Settings. For a Flashforge Creator 5 Pro, choose Flash Studio. On Linux, put the unpacked app’s `bin` folder on your `PATH` so nurb can find `flash studio`. You can download the 3MF either way.
 
-**You’re coming from nurb 0.x.** Your projects come across the first time the new version opens, and **Import folder** brings over any that don’t. Old chats stay behind. The `nurb` command line and the PyPI package are gone.
+**You’re coming from nurb 0.x.** Your projects come across the first time the new version opens, and **Import › Folder** in the library brings over any that don’t. Old chats stay behind. The `nurb` command line and the PyPI package are gone.
 
 **Windows says it protected your PC.** Click **More info**, check that the publisher is Josh Pigford, then **Run anyway**. There’s more help at [nurb.app/windows](https://nurb.app/windows).
 

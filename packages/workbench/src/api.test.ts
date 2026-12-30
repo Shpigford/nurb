@@ -7,6 +7,7 @@ import {
   createProject,
   deleteProject,
   fetchProjects,
+  importFile,
   importFolder,
 } from "./api"
 
@@ -69,11 +70,13 @@ describe("api", () => {
     await createProject()
     await createProject("Second", true)
     await importFolder("/Users/someone/parts")
+    await importFile("/Users/someone/bracket.step")
     await deleteProject("p 1")
     expect(calls).toEqual([
       { url: "/api/projects", method: "POST", body: { folder: false } },
       { url: "/api/projects", method: "POST", body: { name: "Second", folder: true } },
       { url: "/api/import", method: "POST", body: { path: "/Users/someone/parts" } },
+      { url: "/api/import/file", method: "POST", body: { path: "/Users/someone/bracket.step" } },
       { url: "/api/projects/p%201", method: "DELETE", body: null },
     ])
   })

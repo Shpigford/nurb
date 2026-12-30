@@ -15,6 +15,7 @@ import {
   configure,
   createProject,
   fetchProjects,
+  importFile,
   importFolder,
   listParts,
   absolute,
@@ -184,7 +185,7 @@ function App() {
   const [tabs, setTabs] = useState<Tabs>(readTabs);
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<"folder" | "file" | null>(null);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const listSeq = useRef(0);
 
@@ -776,7 +777,7 @@ function App() {
       else if (action === "text-reset") setTextSize(1);
       else shortcuts.current[action]?.();
     };
-    const unlisten = ["new-part", "import-folder", "find", "library", "settings", "close-tab", "next-tab", "previous-tab", "text-bigger", "text-smaller", "text-reset"].map((action) =>
+    const unlisten = ["new-part", "import-folder", "import-file", "find", "library", "settings", "close-tab", "next-tab", "previous-tab", "text-bigger", "text-smaller", "text-reset"].map((action) =>
       listen(`menu:${action}`, () => run(action)),
     );
     // Windows and Linux have no menu bar to carry the keys, so the window listens for them.
@@ -1001,27 +1002,31 @@ function App() {
   );
 
   const runImport = useCallback(
-    async (path: string) => {
+    async (path: string, what: "folder" | "file" = "folder") => {
       setLibraryError(null);
-      setImporting(true);
+      setImporting(what);
       try {
-        const imported = await importFolder(path);
+        const [id, part] = what === "file" ? await importFile(path).then((it) => [it.id, it.part] as const) : [(await importFolder(path)).id, null];
         await loadProjects();
-        openPart(imported.id, null);
+        openPart(id, part);
       } catch (e) {
         setLibraryError(e instanceof Error ? e.message : String(e));
       } finally {
-        setImporting(false);
+        setImporting(null);
       }
     },
     [loadProjects, openPart],
   );
 
-  const pickAndImport = useCallback(async () => {
+  const pickAndImport = useCallback(async (what: "folder" | "file") => {
     setLibraryError(null);
     try {
-      const picked = await openFileDialog({ directory: true, title: "Choose a folder to import" });
-      if (typeof picked === "string") await runImport(picked);
+      const picked = await openFileDialog(
+        what === "file"
+          ? { title: "Choose a STEP file to import", filters: [{ name: "STEP", extensions: ["step", "stp", "STEP", "STP"] }] }
+          : { directory: true, title: "Choose a folder to import" },
+      );
+      if (typeof picked === "string") await runImport(picked, what);
     } catch (e) {
       setLibraryError(e instanceof Error ? e.message : String(e));
     }
@@ -1187,7 +1192,7 @@ function App() {
         const found = projectsRef.current.find((p) => p.name === event.payload);
         if (found) openPart(found.id, null);
       }),
-      listen<string>("test-import", (event) => void runImport(event.payload)),
+      listen<string>("test-import", (event) => void runImport(event.payload, /\.(step|stp)$/i.test(event.payload) ? "file" : "folder")),
       listen<string>("test-part", (event) => {
         const found = partsRef.current.find((p) => p.name === event.payload);
         if (found) openPart(found.project_id, found.name);
@@ -1329,7 +1334,13 @@ function App() {
             if (!ownEngine) return;
             leaveOverlays();
             setScreen("library");
-            void pickAndImport();
+            void pickAndImport("folder");
+          },
+          "import-file": () => {
+            if (!ownEngine || importing) return;
+            leaveOverlays();
+            setScreen("library");
+            void pickAndImport("file");
           },
           find: () => {
             leaveOverlays();
@@ -1640,7 +1651,8 @@ function App() {
             setMoveError(null);
             setPicking(part);
           }}
-          onImportFolder={ownEngine ? () => void pickAndImport() : undefined}
+          onImportFolder={ownEngine ? () => void pickAndImport("folder") : undefined}
+          onImportFile={ownEngine ? () => void pickAndImport("file") : undefined}
           onPartRenamed={partRenamed}
           onRemoved={(id) => {
             if (id === projectId) setProjectId(null);

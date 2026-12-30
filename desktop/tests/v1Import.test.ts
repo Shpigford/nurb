@@ -23,5 +23,5 @@ test("a folder that refuses does not stop the others", async () => {
 test("the notice counts projects in plain words", () => {
   assert.equal(broughtOver(1), "Brought over 1 project from nurb 0.x");
   assert.equal(broughtOver(3), "Brought over 3 projects from nurb 0.x");
-  assert.equal(notBroughtOver(["bad (why)"]), "1 project from nurb 0.x didn't come over: bad (why). Use Import folder to try again.");
+  assert.equal(notBroughtOver(["bad (why)"]), "1 project from nurb 0.x didn't come over: bad (why). Choose Folder under Import to try again.");
 });

@@ -1822,6 +1822,25 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def file_imported(request):
+        """A file from another CAD program, on this computer, as a new design that is that file. No agent takes part."""
+        from . import file_import
+
+        path = word(await body_of(request), "path", "path must be the file to import")
+        if not path:
+            raise _Refused(400, "path must be the file to import")
+        try:
+            found = await anyio.to_thread.run_sync(file_import.read, path, MESH_KEEP_LIMIT)
+        except ValueError as exc:
+            raise _Refused(400, str(exc)) from None
+
+        def work(conn):
+            project_id, part_id = file_import.keep(conn, found, _mesh_slot)
+            engine_run.want_rebuild([part_id], project_id)
+            return {"id": project_id, "part": found["name"], "bodies": found["bodies"]}
+
+        return await acted(work)
+
     async def project_rewind(request):
         """Every part and shared file back as it stood at one chat message."""
 
@@ -6122,6 +6141,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/needed/{message_id}/{n:int}.png", endpoint=answering(needed_picture)),
         Route("/api/projects", endpoint=answering(project_create), methods=["POST"]),
         Route("/api/import", endpoint=answering(project_import), methods=["POST"]),
+        Route("/api/import/file", endpoint=answering(file_imported), methods=["POST"]),
         Route("/api/projects/{project_id}", endpoint=project),
         Route("/api/projects/{project_id}", endpoint=answering(project_rename), methods=["PATCH"]),
         Route("/api/projects/{project_id}", endpoint=answering(changing_shares(project_delete)), methods=["DELETE"]),

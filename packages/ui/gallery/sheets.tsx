@@ -181,8 +181,8 @@ function LibraryHeader({ desktop = false }: { desktop?: boolean }) {
           <HeaderDivider />
           <HeaderCell className="gap-3">
             <SearchBox />
-            <Button variant="outline" icon="plus">
-              Import folder
+            <Button variant="outline" trailingIcon="chevron-down">
+              Import
             </Button>
             <Button variant="accent" icon="plus">
               New project
