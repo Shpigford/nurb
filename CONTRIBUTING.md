@@ -166,7 +166,7 @@ xcodebuild test -project ios/nurb.xcodeproj -scheme nurb -destination "platform=
 ios/bin/e2e
 ```
 
-The last one runs all three together on one Mac with a scratch library. It shuts the simulator down again if it was off before. Never commit signing files, keys or a team id; `.gitignore` covers the usual names.
+The last one runs all three together on one Mac with a scratch library. Never commit signing files, keys or a team id; `.gitignore` covers the usual names.
 
 ## Debugging the workbench
 

@@ -27,4 +27,3 @@ class QueueTests(unittest.TestCase):
             self.assertEqual((ran.stdout, ran.returncode), ("6 --kind test -m 40 make two words\n", 75))
             again = subprocess.run([sys.executable, "-c", "import queued; queued.again(5); print('went on')", "two words"], cwd=HERE, env={"PATH": os.environ["PATH"], "NURB_QUEUE": str(queue)}, capture_output=True, text=True)
             self.assertRegex(again.stdout, r"^8 --kind test -m 5 \S+ -c import queued.* two words\n$")
-            self.assertEqual(self.run_it("sim", "nurb x", queue=str(queue)).stdout, "2 sim nurb x\n")

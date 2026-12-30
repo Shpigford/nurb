@@ -2,7 +2,7 @@
 # The whole chain on this Mac: a local relay, a debug build of the desktop app with a
 # scratch library, and the iOS app in a simulator. Pairs them, then checks from both sides.
 #
-#   (cd desktop && ../scripts/queue.sh build -m 40 npm run tauri -- build --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}')
+#   (cd desktop && npm run tauri -- build --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}')
 #   ios/bin/e2e                 run the checks and stop everything
 #   ios/bin/e2e --keep          leave it all running, and say how to use it
 #   ios/bin/e2e --pair          pair them and leave it running, before any of the other checks
@@ -35,28 +35,6 @@ fail() { echo "FAIL: $1" >&2; [ -z "${sim:-}" ] || xcrun simctl io "$sim" screen
 pass() { echo "ok   $1"; }
 
 [ -x "$app" ] || fail "build the desktop app first (see the top of this file)"
-
-# First the simulator and the app, each with its own turn in this computer's queue (scripts/queue.sh). Then this script starts
-# itself again for the checks, which take a turn too. A simulator that was off is off again afterwards.
-if [ -z "${NURB_E2E_ON:-}" ]; then
-  say "iOS app"
-  sim=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next((d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name']=='$sim_name'), ''))")
-  [ -n "$sim" ] || sim=$(xcrun simctl create "$sim_name" "$sim_type" 2>/dev/null)
-  if ! xcrun simctl list devices booted | grep -F "$sim" >/dev/null; then
-    trap 'xcrun simctl shutdown "$sim" 2>/dev/null || true' EXIT
-    "$root/scripts/queue.sh" sim "$sim"
-  fi
-  xcrun simctl bootstatus "$sim" -b >/dev/null
-  # The empty $() keeps xcconfig from reading // as a comment.
-  echo "NURB_RELAY_URL = ws:/\$()/127.0.0.1:$tap_port" >"$root/ios/Configs/Relay.local.xcconfig"
-  "$root/scripts/queue.sh" build -m 40 bash -c 'log=$1; shift; exec "$@" >"$log" 2>&1' build "$out/xcodebuild.log" \
-    xcodebuild build -quiet -project "$root/ios/nurb.xcodeproj" -scheme nurb -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$root/ios/build" $([ "${1:-}" != "--things" ] || echo NURB_THINGS=THINGS) \
-    || { code=$?; case $code in 75 | 124) ;; *) echo "FAIL: the app did not build; see $out/xcodebuild.log" >&2 ;; esac; exit "$code"; }
-  NURB_E2E_ON="$sim" "$root/scripts/queue.sh" simulator -m 40 "$root/ios/bin/e2e" "$@"
-  case "${1:-}" in --keep | --pair) trap - EXIT ;; esac
-  exit 0
-fi
-sim="$NURB_E2E_ON"
 
 pids=()
 engine() { :; }
@@ -169,7 +147,13 @@ tag=$(engine GET /api/parts | field "next(p['id'] for p in d['parts'] if p['name
 engine POST "/api/parts/$tag/params" '{"values": {"length": 60.0}}' >/dev/null
 pass "a desktop app with the example parts"
 
-say "The phone"
+say "iOS app"
+sim=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next((d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name']=='$sim_name'), ''))")
+[ -n "$sim" ] || sim=$(xcrun simctl create "$sim_name" "$sim_type" 2>/dev/null)
+xcrun simctl bootstatus "$sim" -b >/dev/null
+# The empty $() keeps xcconfig from reading // as a comment.
+echo "NURB_RELAY_URL = ws:/\$()/127.0.0.1:$tap_port" >"$root/ios/Configs/Relay.local.xcconfig"
+xcodebuild build -quiet -project "$root/ios/nurb.xcodeproj" -scheme nurb -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$root/ios/build" $([ "${1:-}" != "--things" ] || echo NURB_THINGS=THINGS) >"$out/xcodebuild.log" 2>&1 || fail "the app did not build; see $out/xcodebuild.log"
 xcrun simctl uninstall "$sim" "$bundle" 2>/dev/null || true
 xcrun simctl install "$sim" "$root/ios/build/Build/Products/Debug-iphonesimulator/nurb.app"
 launch() { xcrun simctl terminate "$sim" "$bundle" 2>/dev/null || true; SIMCTL_CHILD_NURB_TEST_PUSH=1 SIMCTL_CHILD_NURB_PAIR="${1:-}" xcrun simctl launch "$sim" "$bundle" >/dev/null; }
@@ -203,7 +187,7 @@ leave_running() {
   say "Left running"
   echo "Simulator: $sim"
   echo "Desktop window: pid $desktop_pid, data in $out/data, test hook on port $hook_port"
-  echo "Stop it with: kill ${pids[*]}; xcrun simctl shutdown $sim"
+  echo "Stop it with: kill ${pids[*]}"
   exit 0
 }
 
