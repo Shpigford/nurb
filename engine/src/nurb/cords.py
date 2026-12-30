@@ -28,6 +28,7 @@ PLUGS = {"usb-micro": (10.8, 6.4, 17.0, 8.0), "usb-c": (12.4, 6.6, 20.0, 8.0), "
 THICK = {"usb-micro": 1.8, "usb-c": 2.0, "usb-b": 2.2, "barrel": 1.8}  # half of it
 BEND, SOFT = 15.0, 32.0  # mm: the smallest bend nurb plans with, and the one it lies in where there is room
 STEP = 2.0
+NAMES = ("The USB cable", "The power cable")  # what a picture calls it
 LIES = 60.0  # mm of it on the ground: enough to see where it goes, and the thing stays what counts
 MOST_POINTS = 2000
 SIDES = 16  # a really round one takes 27,000 triangles, and nobody sees the difference
@@ -173,6 +174,36 @@ def turned(row, location):
     points = moved(row["points"])
     floor = min(p[2] for p in points) - row["r"] if row["lies"] is not None else row["floor"] + float(at[2, 3])
     return {**row, "points": points, "held": moved(row["held"]), "floor": round(floor, 3)}
+
+
+def blocked(record, glb):
+    """The findings where a cable runs through a piece of the design, by its middle: beside a clip or in a tight slot it touches and is fine."""
+    import manifold3d
+
+    from .inside import _pieces
+    from .wiring_case import _closed
+
+    placed, out = _pieces(glb)[0], []
+    for row in record["cords"]:
+        points = np.array(row["points"])
+        bits = manifold3d.Manifold.compose([manifold3d.Manifold.cube((0.2,) * 3, True).translate(tuple(p)) for p in points.tolist()])
+        for place, piece in placed.items():
+            if place == record["devices"][row["from"]].get("piece") or (solid := _closed(_meshes(piece))) is None:
+                continue
+            if (hit := solid ^ bits).volume() < 0.5 * 0.2**3:
+                continue
+            at = np.mean(np.reshape(hit.bounding_box(), (2, 3)), axis=0)
+            name = " ".join("".join(c for c in piece.name if c.isprintable()).replace("_", " ").split())[:40] or "case"
+            spot = ", ".join(f"{v:.0f}" for v in at)
+            out.append({"rule": "cable_blocked", "label": "cable blocked", "severity": "fail", "where": at.round(2).tolist(), "face": None,
+                        "message": f"The cable runs through the {name} at ({spot}). Cut an opening for it there, or lead it round with via= in power_cable()."})
+    return out
+
+
+def _meshes(piece):
+    import trimesh
+
+    return [(node, trimesh.Trimesh(t.reshape(-1, 3), np.arange(len(t) * 3).reshape(-1, 3), process=False)) for node, t in piece.parts]
 
 
 def missing(record):

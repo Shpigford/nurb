@@ -1,5 +1,5 @@
 functions: room, left_out, servo_arm, power_cable
-rules: plug_blocked
+rules: plug_blocked, cable_blocked
 covers: a case around boards: which way they look, room for plugs and cables, and the see-through look inside
 
 ## A case around electronics
@@ -14,7 +14,7 @@ covers: a case around boards: which way they look, room for plugs and cables, an
 
 **Decide it first, together with where the cable leaves,** because it sets the size of the case. The cable is part of the design, and without it, or its batteries in their place, the design isn't finished.
 
-- **A cable:** `cable = power_cable(charger, clue, via=[(0, 24, 40)])`, returned with the pieces. nurb draws the plug in the board's port and the cable over the places you name, down to the table and along it, `away="+Y"` to the back. Name in `via` the middle of the opening it leaves by and of each clip or channel that holds it. It bends no tighter than 15 mm, and nurb says where there is less room. Then `plug(charger, clue, {...})` as before. Never draw one yourself.
+- **A cable:** `cable = power_cable(charger, clue, via=[(0, 24, 40)])`, returned with the pieces. nurb draws the plug in the board's port and the cable over the places you name, down to the table and along it, `away="+Y"` to the back. Name in `via` the middle of the opening it leaves by and of each clip or channel that holds it. It bends no tighter than 15 mm, and nurb says where there is less room. `cable_blocked` means that it runs through a wall: cut an opening there, 5 mm wide or more, or lead it round. Then `plug(charger, clue, {...})` as before. Never draw one yourself.
 - **A thing that can tip over holds its cable low and at the back:** a slot or a clip near the table, and its place in `via`.
 - **Batteries:** their holder with `true_shape()`, in a place of its own that holds it, its switch within reach and a lid or an opening to change them.
 

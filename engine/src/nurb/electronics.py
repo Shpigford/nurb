@@ -438,7 +438,7 @@ def power_cable(power, board, pin="USB", *, via=(), floor=0.0, away=None, kind=N
         "long": round(float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum()), 1), "points": [[round(float(v), 3) for v in one] for one in points],
         "held": [[float(v) for v in one] for one in via], "lies": int(low[0]) if len(low) else None,
     }
-    solid = obstacle(cords.drawn(pieces, found[1], found[2], kind, r), "The USB cable" if kind != "barrel" else "The power cable")
+    solid = obstacle(cords.drawn(pieces, found[1], found[2], kind, r), cords.NAMES[kind == "barrel"])
     said.cords.append((row, solid))
     return solid
 

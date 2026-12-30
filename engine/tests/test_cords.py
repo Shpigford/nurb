@@ -1,6 +1,5 @@
 """The cable of a design: one way that nurb works out, and one description of it."""
 
-import itertools
 import math
 
 import numpy as np
@@ -80,3 +79,20 @@ def test_a_design_without_its_cable_is_not_finished():
     assert said(built()) == []
     (without,) = said(built(keep=False))
     assert "power_cable(charger, board)" in without
+
+
+def test_a_cable_through_a_wall_is_a_finding_and_one_through_its_opening_is_none():
+    def said(wall):
+        @assembly
+        def thing():
+            board, charger = device(PICO, Pos(0, 0, 10) * true_shape(PICO), called="board", front="+Z", top="+Y"), device(CHARGER, called="charger")
+            plug(charger, board, {"USB": "USB", "GND": "USB GND"})
+            return [Pos(0, 60, 15) * wall, board, power_cable(charger, board)]
+
+        shape = thing()
+        return cords.blocked(circuit.clean(shape._nurb_scene.circuit), builder.to_glb(shape))
+
+    wall = Box(60, 3, 30)
+    (one,) = said(wall)
+    assert one["rule"] == "cable_blocked" and one["where"][1] == pytest.approx(60, abs=2)
+    assert said(wall - Box(12, 10, 24)) == []
