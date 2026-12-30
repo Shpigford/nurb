@@ -10,6 +10,8 @@ covers: what holds a board, a battery or a phone in its place: ready-made holder
 
 nurb pushes and tips each thing after every build and says `held` with every side at once. **Fix all of them in one change.** A rail behind a board that could fall forward only turns the problem round. Say that something fits, sits snugly or was checked only when the reply has `stays_put`.
 
+**"It wiggles" is never solved with less clearance.** Under 0.2 mm on each side a printed pocket doesn't take the board any more. Ask what is missing on the side it moves to, and leave the clearance of the ready-made holders alone.
+
 ### Which holder
 
 **Nothing of it shows on a face.** No screws, brackets, clamps or bars on the front of something: screws go to the back or underneath, where it's opened often or carries weight, or where the person asked for them. One idea that holds every side beats four that hold one each. **If it looks like a repair, it's wrong.** Take the first that fits:
@@ -26,12 +28,12 @@ Everything of a holder lies where `true_shape(kind)` lies, so the board's own pl
 
 ```python
 CLUE = known("clue")
-AT = Pos(0, -12, 66) * Rot(90, 0, 0) * Rot(0, 0, 180)      # stands, looks at -Y, on its head: the USB port is at the bottom
+AT = Pos(0, -12, 74) * Rot(90, 0, 0) * Rot(0, 0, 180)      # stands, looks at -Y, on its head: the USB port is at the bottom
 
 @part
-def figure():                                              # its own file. The face is at Y = -12 - 4.2, and the body 95 high, 32 deep
+def figure():                                              # its own file. The face is at Y = -12 - 4.2, and the body 103 high, 32 deep
     block, pocket, _ = snap_frame(CLUE)
-    body = Pos(0, 0, 47.5) * Box(72, 32.4, 95)             # draw the figure here. Ears, paws and a nose stay out of the pocket
+    body = Pos(0, 0, 51.5) * Box(72, 32.4, 103)           # draw the figure here. Ears, paws and a nose stay out of the pocket
     return Rot(-90, 0, 0) * (body + AT * block - AT * pocket)      # on its back, the face up
 
 @part
@@ -45,7 +47,7 @@ frame = AT * Rot(180, 0, 0) * use("frame")
 cable = power_cable(charger, clue, away="+Y")               # down inside, and out low at the back
 ```
 
-The body's face lies 4.2 mm before the board's back, and the pocket needs 10 mm behind that and 44 mm below the board for the plug and the bend of its cable, open at the back. What the program shows is turned with `clue_own.upside_down()`. Its A and B change sides, so say "the left button".
+The body's face lies 4.2 mm before the board's back, and the pocket needs 10 mm behind that and 52 mm below the board for the plug and the bend of its cable, open at the back. What the program shows is turned with `clue_own.upside_down()`. Its A and B change sides, so say "the left button".
 
 ### A Pico in a box
 
