@@ -689,6 +689,51 @@ def import_artwork(conn, args, base_url):
     return _ok({**found, "note": drawings.told(found)}, image=_image(drawings.picture(drawing)))
 
 
+def import_step_file(conn, args, base_url):
+    """A kept STEP file with several bodies as a part for each and the assembly that places them, in one step."""
+    from . import attached, step_parts, stepfile
+
+    project, path = _project(conn, args["project_id"]), args["mesh"]
+    file = pathlib.PurePosixPath(path)
+    if file.suffix.lower() not in stepfile.SUFFIXES or path not in db.mesh_paths(conn, project["id"]):
+        raise Refused("Choose a kept STEP file from get_project's meshes.")
+    before = conn.execute(
+        "SELECT p.name FROM parts p JOIN part_revisions r ON r.part_id = p.id WHERE p.project_id = ? AND p.archived = 0"
+        " AND r.note = ? AND instr(r.source, ?) ORDER BY p.created_at LIMIT 1", (project["id"], f"Imported {file.name}", f'"{path}"'),
+    ).fetchone()
+    if before:
+        raise Refused(f"{file.name} is in this project already, with {before['name']}. Change those parts, or delete them first when the person wants to start over.")
+    try:
+        found = attached.read("parts", bytes(db.project_file(conn, project["id"], path)["content"]), file.name)
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    opened = f'import_step("{path}")'
+    if "many" in found:
+        most = f"{step_parts.MOST} different parts" if found["many"] == "parts" else f"{step_parts.MOST_PLACES:,} pieces"
+        raise Refused(
+            f"{file.name} has more than {most}, so it stays one design: write an @assembly that returns {opened}.children. Tell the person that "
+            "this is why its parts can't be opened or printed one by one, and that a file with fewer of them comes in part by part."
+        )
+    if sum(len(part["at"]) for part in found["parts"]) == 1:
+        raise Refused(f"{file.name} holds one body, so it is one part: write an @part that returns {opened}.")
+    chat = db.active_chat(conn, project["id"]) if project["folder"] else None
+    draft = _part(conn, project["id"], chat["part"]) if chat else db.draft_of(conn, project["id"])
+    if draft and (draft["current_revision_id"] or draft["archived"]):
+        draft = None
+    with consent.from_here(conn, project["id"]):
+        made = step_parts.add(conn, project["id"], path, found["parts"], draft["id"] if draft else None)
+    engine_run.want_rebuild(made, project["id"])
+    rows = [conn.execute("SELECT name, title FROM parts WHERE id = ?", (one,)).fetchone() for one in made]
+    whole = rows[0]["name"]
+    _record(conn, project["id"], "import_step_file", args.get("note"), f"imported {file.name}", {"part_name": whole})
+    return _ok({
+        "design": whole,
+        "parts": [{"name": row["name"], "title": row["title"], "copies": len(part["at"])} for row, part in zip(rows[1:], found["parts"])],
+        "next": f"{whole} is the assembly that puts the parts where the file has them. Call run_build on {whole} for its picture, "
+        "then say how many parts it has and which are used more than once. After a change to a part, build the assembly again too.",
+    })
+
+
 def compare_print(conn, args, base_url):
     from . import print_compare
 
@@ -4246,6 +4291,7 @@ HANDLERS = {
     "set_label": set_label,
     "add_object": add_object,
     "import_artwork": import_artwork,
+    "import_step_file": import_step_file,
     "profile_object": profile_object,
     "measure_object": measure_object,
     "delete_label": delete_label,

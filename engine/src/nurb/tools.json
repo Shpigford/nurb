@@ -3998,6 +3998,37 @@
   }
  },
  {
+  "name": "import_step_file",
+  "title": "Import a STEP file",
+  "description": "Make a kept STEP file with several bodies a design: a part for each body, named as in the file, and an assembly that places them. Exact copies become one part used several times. Call this first when the person attaches such a file to open, copy, print or change it, and make their changes in the parts afterwards. Not for a file that is only what a new part is made for.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "mesh"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "mesh": {
+     "type": "string",
+     "description": "Exact meshes/ path from get_project."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "profile_object",
   "title": "Compare scan widths",
   "description": "Before designing a holder, compare outside spans at several sections of a stored object. Choose axes in its original project orientation. Returns numbers and a marked view at at_mm (default near the middle). Use it to distinguish contact surfaces from rims, handles and controls. Confirm critical spans with ask_measurement, then use show_with with insert and access to check the design.",

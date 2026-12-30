@@ -67,14 +67,14 @@ def hexed(color):
 
 
 def _bodies(shapes, colors):
-    """([(name, solid, color or None)], loose faces, whether there is anything at all) in the file's own order, each where the
-    whole file puts it.
+    """([(name, solid, color or None, where)], loose faces, whether there is anything at all) in the file's own order. A solid is
+    as its own part was drawn, and `where` is the place the whole file gives it.
 
     A color can stand on one placed copy, on a body, on a part, on its faces or on an assembly, and they count in that order:
     a copy was recolored on purpose, and what an assembly says is for whatever says nothing itself. Read here, because
     build123d's reader misses a color on one body of several and gives an assembly the color of its largest face.
     """
-    from build123d import Location, Shape, Solid
+    from build123d import Location, Shape
     from nanocct.NCollection import NCollection_Sequence
     from nanocct.TCollection import TCollection_AsciiString
     from nanocct.TDataStd import TDataStd_Name
@@ -87,7 +87,8 @@ def _bodies(shapes, colors):
         found, said = label.FindAttribute(TDataStd_Name.GetID_s()) if label.IsAttribute(TDataStd_Name.GetID_s()) else (False, None)
         said = TCollection_AsciiString(said.Get()).ToCString() if found else ""
         said = "".join(ch for ch in said if unicodedata.category(ch)[0] != "C").replace("/", "_").strip()
-        return said if said and not said.startswith("=>[") else name  # what the kernel calls a copy that has no name
+        # What the kernel calls a copy or a body that has no name of its own: then the name of the part around it counts.
+        return name if not said or said.startswith("=>[") or name and said in ("SOLID", "COMPOUND", "COMPSOLID", "SHELL") else said
 
     def on(label):
         return _said_color(lambda kind, found: colors.GetColor_s(label, kind, found))
@@ -131,7 +132,7 @@ def _bodies(shapes, colors):
         own = inside_of(path) or own
         for solid in solids:
             color = own or painted.get(solid.wrapped) or (whole if len(solids) == 1 else None) or _mostly(solid, painted, whole) or whole or inherited
-            out.append((name, Solid(solid.moved(at).wrapped), color))
+            out.append((name, solid, color, at))
 
     free = Labels()
     shapes.GetFreeShapes(free)
@@ -153,6 +154,18 @@ def _mostly(solid, painted, otherwise):
 
 def read(path):
     """([(name, solid, color or None)], how many loose faces were left out) for a STEP file, in mm."""
+    found, loose = unplaced(path)
+    return [(name, _placed(solid, at), color) for name, solid, color, at in found], loose
+
+
+def _placed(solid, at):
+    from build123d import Solid
+
+    return Solid(solid.moved(at).wrapped)
+
+
+def unplaced(path):
+    """`read`, with each solid as its own part was drawn and its place in the file behind the color."""
     path = pathlib.Path(path)
     unreadable = (
         f"{path.name} could not be read as a STEP model. The download may be cut short or not a STEP file at all; "
@@ -176,15 +189,16 @@ def read(path):
 
 @functools.lru_cache(maxsize=KEPT)
 def _read_once(path, digest):
-    return tuple(read(path)[0])
+    return tuple(unplaced(path)[0])
 
 
-def import_step(file_name, body=None):
+def import_step(file_name, body=None, placed=True):
     """A STEP file's exact solid.
 
     It is in mm and where the file puts it. A relative path is read from the project, where
     a file attached in chat is kept under `meshes/`. One body comes back as a Solid. Several come back as a Compound with a child
-    for each, and `body` picks one, by its number from 1 or by its name in the file.
+    for each, and `body` picks one, by its number from 1 or by its name in the file. With `placed=False` that one is where its
+    own part was drawn instead, which is how it lies before an assembly moves it.
 
     Each is shown in the color the file gives it, if it gives any, which is for looks and asks for no filament. `add_color` chooses another.
     """
@@ -209,11 +223,11 @@ def import_step(file_name, body=None):
     with path.open("rb") as file:
         found = _read_once(path, hashlib.file_digest(file, "sha256").hexdigest())
 
-    looks, colored = LOOKS.get(), any(color for _, _, color in found)
+    looks, colored = LOOKS.get(), any(color for _, _, color, _ in found)
 
-    def own(name, solid, color):
+    def own(name, solid, color, at):
         # A new Solid each time, so that a label or a color a part gives it stays in that build.
-        out = Solid(solid.wrapped)
+        out = _placed(solid, at) if placed else Solid(solid.wrapped)
         out.label = name
         if colored:
             # The kernel's own color, because build123d carries it through cuts, fillets and moves.
@@ -222,6 +236,8 @@ def import_step(file_name, body=None):
                 looks.add(hexed(out.color))
         return out
 
+    if body is None and not placed and len(found) > 1:
+        raise ValueError("placed=False is for one body. Say which with body=1")
     if body is None:
         solids = [own(*one) for one in found]
         if len(solids) == 1:
@@ -230,7 +246,7 @@ def import_step(file_name, body=None):
         # For when all of them are cut as one, which leaves one color.
         out.color = max(solids, key=lambda solid: solid.volume).color
         return out
-    names = [name for name, _, _ in found]
+    names = [name for name, *_ in found]
     if isinstance(body, int) and not isinstance(body, bool) and 1 <= body <= len(found):
         return own(*found[body - 1])
     if names.count(body) == 1:

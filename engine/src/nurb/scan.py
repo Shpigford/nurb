@@ -484,9 +484,9 @@ def _exact_said(kept, bodies):
     )
     if bodies > 1:
         lines.append(
-            f'One body is {opened[:-1]}, body=1), by number or by name, and makes one part. For all of them in their places, '
-            "write a part for each body and an @assembly that returns use() of each, without a move, because every body is in its place already. "
-            f"Only what use() places can be printed. For more than a dozen bodies, the @assembly returns {opened}.children instead."
+            f'To make it, call import_step_file with mesh="{kept}". It makes a part for each body, with the file\'s names, and an assembly that '
+            "places them. Bodies that are exact copies become one part used several times. Never write those parts yourself. For a change, edit the "
+            f"parts it made. For one body inside another design, use {opened[:-1]}, body=1), by number or by name."
         )
     lines.append(
         "A STEP file holds the finished shape and not how it was drawn, so it brings no sizes to change. Say that plainly. "
