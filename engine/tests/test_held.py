@@ -106,6 +106,16 @@ def test_a_ready_made_seat_holds_the_board(tmp_path, what):
         assert "pieces_overlap" not in said and ("held" in said) == (not closed and what != "co2"), found["findings"]
 
 
+def test_nobody_hears_that_a_board_in_the_plastic_was_checked():
+    from nurb import mcp_server
+
+    space = {}
+    exec(HEAD + "\n@assembly\ndef thing():\n    return board(), Pos(0, 0, 40) * Box(60, 14, 60)\n", space)
+    loose, names = held.findings(space["thing"]())
+    assert loose == [] and names == {"unsure": ["Adafruit CLUE"]}
+    assert "can't tell whether Adafruit CLUE would stay" in mcp_server._stays(names) and mcp_server._stays({}) is None
+
+
 def test_a_case_much_larger_than_its_board_is_said():
     space = {}
     exec(HEAD + "\n@assembly\ndef small():\n    return board(), Pos(0, 0, 40) * (Box(60, 16, 60) - Box(54, 2, 50))\n\n@assembly\ndef large():\n    return board(), Pos(0, 0, 40) * (Box(140, 90, 90) - Box(134, 84, 84))\n", space)
@@ -143,7 +153,7 @@ def test_both_sides_of_a_holder_print_and_keep_a_clue_in(tmp_path, way):
     found = {name: engine_run._build_in_process(tmp_path, name, {}, defer_render=True) for name in ("body", "closes", "whole", "open")}
     assert all(one["error"] is None for one in found.values()), [one["error"] for one in found.values()]
     assert not [f for name in ("body", "closes", "whole") for f in found[name]["findings"]]
-    assert found["whole"]["stats"]["held"] == ["Adafruit CLUE"]
+    assert found["whole"]["stats"]["held"] == {"stays": ["Adafruit CLUE"]}
     assert [f["rule"] for f in found["open"]["findings"]] == ["held"]
 
 
@@ -174,4 +184,4 @@ def test_the_example_of_the_guide_is_a_whole_gadget(tmp_path):
         found = engine_run._build_in_process(tmp_path, name, {}, defer_render=True)
         assert found["error"] is None and found["findings"] == [], (name, found["error"], found["findings"])
     record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
-    assert found["stats"]["held"] == ["Adafruit CLUE"] and cords.blocked(record, found["glb_bytes"]) == [] and inside.ports(record, found["glb_bytes"]) == [{"device": "clue", "open": True}]
+    assert found["stats"]["held"] == {"stays": ["Adafruit CLUE"]} and cords.blocked(record, found["glb_bytes"]) == [] and inside.ports(record, found["glb_bytes"]) == [{"device": "clue", "open": True}]

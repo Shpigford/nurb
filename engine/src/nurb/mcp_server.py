@@ -465,6 +465,14 @@ NOT_HELD = (
 )
 
 
+def _stays(held):
+    """What the agent may say of how things sit, from what the check found, and what not."""
+    out = [f"nurb pushed and tipped {', '.join(held['stays'])}: held on every side. That is all you may say about how they sit."] if held.get("stays") else []
+    if held.get("unsure"):
+        out.append(f"nurb can't tell whether {', '.join(held['unsure'])} would stay, because it is drawn into the piece round it. Cut its room out, and until then never say that it fits or was checked.")
+    return " ".join(out) or None
+
+
 def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     """Build one part and shape the run into what the model reads back."""
     if saved:
@@ -483,7 +491,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         **_hidden_note(result["glb_bytes"]),
         **_real_part_note(result["stats"]),
         "before_you_answer": " ".join(note for rule, note in (("held", NOT_HELD), ("hardware_shown", NO_STEP)) if any(f["rule"] == rule for f in findings)) or None,
-        "stays_put": f"nurb pushed and tipped {', '.join(held)}: held on every side. That is all you may say about how they sit." if status == "ok" and (held := result["stats"].get("held")) else None,
+        "stays_put": _stays(result["stats"].get("held") or {}) if status == "ok" else None,
         "error": result.get("traceback") or result["error"],
         "findings": findings,
         "guides": guide.for_findings(findings) or None,

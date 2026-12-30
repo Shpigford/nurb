@@ -75,24 +75,24 @@ class _Piece:
 
 
 def findings(shape, name="", root=None):
-    """(what is loose, or a case that is too big, the names of what nurb looked at and found in its place)."""
+    """(what is loose, or a case that is too big, {"stays": the names of what nurb found in its place, "unsure": of what it can't tell})."""
     from .checks import FAIL, WARN, Finding
     from .standing import _used
 
     if _used(name, root):
-        return [], []  # a piece of another design: what holds its boards may be in that one
+        return [], {}  # a piece of another design: what holds its boards may be in that one
     title = re.sub(r"[_\W]+", " ", name)
-    out, stay, pieces = [], [], _pieces(shape, title)
+    out, names, pieces = [], {"stays": [], "unsure": []}, _pieces(shape, title)
     for told in look(shape, True, title, pieces):
         if not told["loose"]:
-            stay.append(told["name"])
+            names["unsure" if told.get("unsure") else "stays"].append(told["name"])
             continue
         plain, message = words(told)
         out.append(Finding("held", FAIL, message, value=told["most"], where=told["where"], plain=plain))
     if (times := roomy(shape, pieces)) > ROOMY:
         plain = f"The case is about {times:.0f} times as big as what is in it needs"
         out.append(Finding("dead_space", WARN, f"{plain}, with room for wires and walls counted. Make it smaller and move the boards together, or leave it when its size has a reason you can name: its shape, a hand, its weight", value=round(times, 1), plain=plain))
-    return out, [] if any(f.rule == "held" for f in out) else list(dict.fromkeys(stay))
+    return out, {} if any(f.rule == "held" for f in out) else {how: list(dict.fromkeys(some)) for how, some in names.items() if some}
 
 
 def roomy(shape, pieces=None):
@@ -341,7 +341,7 @@ def _look(group, pieces, turned):
     tries = [_shaken(whole, wall, stands) for wall in walls]
     told = min(tries, key=lambda told: (told["loose"], told["most"]))
     if not told["loose"] and sum((whole.solid ^ p.solid).volume() for p in near if p.kind != "holds") > INTO:
-        return None  # it is drawn into the plastic, and what holds it there isn't real
+        return {**told, "unsure": True}  # it is drawn into the plastic, and what holds it there isn't real
     return told
 
 

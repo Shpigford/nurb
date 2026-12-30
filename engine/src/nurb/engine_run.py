@@ -441,10 +441,10 @@ def _build_in_process(
                 from . import held
 
                 try:
-                    loose, stay = held.findings(shape, part_name, root)
+                    loose, names = held.findings(shape, part_name, root)
                     found.extend(loose)
-                    if stay:
-                        stats["held"] = stay
+                    if names:
+                        stats["held"] = names
                 except Exception as exc:
                     reports.report("helper_failed", helper="nurb.held", error=type(exc).__name__)
             rows = probe.finding_faces(shape, ctx, found) if found else []
