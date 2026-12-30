@@ -1131,6 +1131,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     every, bought = leaves, {}
     if wired:
         leaves, things = _magnets(*_dishes(leaves, things, wired.devices), wired)
+        things = wired.takes_its_cable(things)
     if mixed := any("how" in leaf for leaf in every.values()):
         bought = _in_reach(leaves, wired.devices if wired else ())
         for leaf in leaves.values():
@@ -1321,7 +1322,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             off_floor = [m for m in standing if id(m[1]) not in shown]
             plan.append(first_steps.pictures(step, standing if step["first"]["is"] == "drive" else off_floor, wired.record, every))
             continue
-        step = {**step, "pictures": step["pictures"] or [(_scene(seen), _corners(blocks, eyes)[0], "")]}
+        seen_from = _corners(blocks, eyes)
+        eye = max(seen_from, key=lambda c: float(c @ step["towards"])) if step.get("towards") is not None else seen_from[0]
+        step = {**{k: v for k, v in step.items() if k != "towards"}, "pictures": step["pictures"] or [(_scene(seen), eye, "")]}
         if "watch" in step and (flow := _flowing(step["pictures"][0], wired, leaves)):
             step["watch"] = {**step["watch"], "flow": flow}
         plan.append(step)

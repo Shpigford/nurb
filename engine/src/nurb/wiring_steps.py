@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import board_bench, board_finding, circuit, first_steps, message_offer, solder_picture, step_tools, wiring_case, wiring_words
+from . import board_bench, board_finding, circuit, cords, first_steps, message_offer, solder_picture, step_tools, wiring_case, wiring_words
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
@@ -141,6 +141,7 @@ class Table:
         self.pours = {}
         self.power = None  # how the power gets into the closed box, from the same place
         self.lies, self.faces = [], {}  # the wires in the box, each a `Lies`, and the painted faces, once the case is worked out
+        self.cable = []  # what `power_cable` drew, which goes in with the last plug
         self.nowhere = []  # what sticks to something, and the design doesn't show to what
         self.rim = 0.0  # how high the glass is that the pump lies in
         self.know = None  # the step before the first plug-in, while nothing has been plugged in
@@ -521,6 +522,12 @@ class Table:
             plugs[0]["with"] = self.power.get("cable") or [] if not self.power["inside"] else []
             if self.power["inside"]:
                 plugs[0]["text"] = "Plug in the other end of the USB cable."
+        if self.cable and len(plugs) == 1:
+            (row,) = self.record["cords"]
+            points = np.array(row["points"])
+            plugs[0].update({"with": self.cable, "pictures": None, "towards": points[-1] - points[0]})
+            if row["held"]:
+                plugs[0]["more"] = " ".join(filter(None, ["Lead the cable the way it lies in the picture.", plugs[0]["more"]]))
         if any("submersible" in device["name"].lower() for device in self.record["devices"].values()):
             lid, glass = self.lifts or (None, None)
             how = [*([f"Lift {lid} for that."] if lid else []), *(wiring_words.fill(self.map, row) for row in self.record.get("water", ()))]
@@ -560,6 +567,13 @@ class Table:
         stay = " and ".join([", ".join(things[:-1]), things[-1]] if len(things) > 1 else things)
         shot, view = _pushed(leaves[place]["meshes"], self._middle(leaves), [(self.map.places[c].kind(next(iter(self.map.places[c].face.pins))) == "lead", colors) for c, colors in cables.items()])
         return {"text": f"Push {what} through the {name[:1].lower() + name[1:]}.", "more": f"From the outside in. {stay[:1].upper() + stay[1:]} {'stay' if len(things) > 1 else 'stays'} outside.", "pictures": [(shot, view, "")], "uses": [name]}
+
+    def takes_its_cable(self, things):
+        """The things beside the design without the cable that feeds it: that comes with its own step, and nothing stands on it."""
+        cables = self.record.get("cords", ())
+        mine = [thing for thing in things if thing["name"] in cords.NAMES] if len(cables) == 1 else []
+        self.cable = [mesh for thing in mine for mesh in thing["meshes"]]
+        return [thing for thing in things if thing not in mine]
 
     def painted(self, leaves):
         """{place: [the painted face]} of the parts that say which way they look."""

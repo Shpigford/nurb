@@ -26,12 +26,12 @@ Everything of a holder lies where `true_shape(kind)` lies, so the board's own pl
 
 ```python
 CLUE = known("clue")
-AT = Pos(0, -12, 56) * Rot(90, 0, 0) * Rot(0, 0, 180)      # stands, looks at -Y, on its head: the USB port is at the bottom
+AT = Pos(0, -12, 66) * Rot(90, 0, 0) * Rot(0, 0, 180)      # stands, looks at -Y, on its head: the USB port is at the bottom
 
 @part
-def figure():                                              # its own file. The face is at Y = -12 - 4.2, and the body 85 high, 30 deep
+def figure():                                              # its own file. The face is at Y = -12 - 4.2, and the body 95 high, 32 deep
     block, pocket, _ = snap_frame(CLUE)
-    body = Pos(0, 0, 42.5) * Box(72, 32.4, 85)             # draw the figure here. Ears, paws and a nose stay out of the pocket
+    body = Pos(0, 0, 47.5) * Box(72, 32.4, 95)             # draw the figure here. Ears, paws and a nose stay out of the pocket
     return Rot(-90, 0, 0) * (body + AT * block - AT * pocket)      # on its back, the face up
 
 @part
@@ -42,9 +42,10 @@ def frame():                                               # its own file, print
 figure = Rot(90, 0, 0) * use("figure")
 clue = device(CLUE, AT * true_shape(CLUE), called="clue", front="-Y", top="-Z")
 frame = AT * Rot(180, 0, 0) * use("frame")
+cable = power_cable(charger, clue, away="+Y")               # down inside, and out low at the back
 ```
 
-The body's face lies 4.2 mm before the board's back, and the pocket needs 10 mm behind that and 36 mm below the board for the plug, open at the back. 20 mm are enough with an angled plug, `plug=20`. What the program shows is turned with `clue_own.upside_down()`. Its A and B change sides, so say "the left button".
+The body's face lies 4.2 mm before the board's back, and the pocket needs 10 mm behind that and 44 mm below the board for the plug and the bend of its cable, open at the back. What the program shows is turned with `clue_own.upside_down()`. Its A and B change sides, so say "the left button".
 
 ### A Pico in a box
 

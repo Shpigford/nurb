@@ -151,3 +151,27 @@ def test_what_springs_in_a_holder_stays_within_what_pla_takes_often():
     from nurb import seats, snaps
 
     assert max(seats.BOW_STRAIN, seats.ARM_STRAIN) < snaps.strain_limit("pla", often=True)[0] * 1.03
+
+
+def test_the_example_of_the_guide_is_a_whole_gadget(tmp_path):
+    """The figure with a CLUE on its head: it prints, holds its board, and its cable gets in and out low at the back."""
+    import json
+    import re
+
+    from nurb import circuit, cords, guide, inside
+
+    code = re.search(r"```python\n(.*?)```", guide.topic_text("holding"), re.S)[1]
+    first, parts, whole = code[: code.index("@part")], code[code.index("@part") : code.index("# In the assembly")], code[code.index("# In the assembly") :]
+    head = "from nurb import *\nfrom nurb.electronics import *\n" + first
+    (tmp_path / "parts").mkdir()
+    for name, text in zip(("figure", "frame"), parts.split("@part")[1:]):
+        (tmp_path / "parts" / f"{name}.py").write_text(head + "@part" + text, encoding="utf-8")
+    body = "".join(f"    {line}\n" for line in whole.splitlines()[1:])
+    (tmp_path / "parts" / "gadget.py").write_text(
+        f"{head}@assembly\ndef gadget():\n    charger = device(known('charger'), called='charger')\n{body}    plug(charger, clue, {{'USB': 'USB', 'GND': 'USB GND'}})\n"
+        "    return figure, clue, frame, cable, obstacle(Pos(0, 0, -5) * Box(300, 300, 10), 'Your desk')\n", encoding="utf-8")
+    for name in ("figure", "frame", "gadget"):
+        found = engine_run._build_in_process(tmp_path, name, {}, defer_render=True)
+        assert found["error"] is None and found["findings"] == [], (name, found["error"], found["findings"])
+    record = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    assert found["stats"]["held"] == ["Adafruit CLUE"] and cords.blocked(record, found["glb_bytes"]) == [] and inside.ports(record, found["glb_bytes"]) == [{"device": "clue", "open": True}]

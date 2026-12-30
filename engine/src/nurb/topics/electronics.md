@@ -31,8 +31,7 @@ CLUE = known("clue")
     plug(charger, clue, {"USB": "USB", "GND": "GND"}, how="Plug it in last")
     wire((sensor, "AOUT"), (clue, "1"), "yellow", signal="soil", how="under the screw", through=back)
     runs(clue, "thirsty")
-    room(clue, "above", 30, "For the USB plug and its bend")
-    return [clue, sensor, back]
+    return [clue, sensor, back, power_cable(charger, clue, via=[(0, 24, 40)])]
 ```
 
 ### What a thing is

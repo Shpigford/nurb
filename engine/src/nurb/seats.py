@@ -21,7 +21,7 @@ RIM, HIGH, LONG = 2.0, 1.2, 8.0  # mm: how thick the rim is, how far it stands p
 POST = 5.0  # mm across
 DEEP = 60.0  # mm: farther than this from the board, nobody means that wall
 PLUG = (12.8, 8.4)  # mm: a common USB plug with a millimeter round it
-PLUG_LONG = 36.0  # mm: that plug, the bend of its cable, and the way it is pulled out
+PLUG_LONG = 44.0  # mm: that plug and the bend of its cable, as `cords.PLUGS` and `cords.BEND` have them
 BEHIND = 7.0  # mm free behind a board, for the plugs that lie there
 
 PLATE, LOOSE = 2.4, 0.2  # mm: how thick a frame or cover is, and the gap round it
@@ -34,12 +34,9 @@ ARM, ARM_LONG, LEAD = 1.2, 11.0, 2.6  # mm: an arm of the stopper from its root 
 ARM_STRAIN = (HOOK - SLACK) * ARM / (0.67 * ARM_LONG**2)  # 0.6 % too
 
 # What stands on the back of a board, which its face from the front can't say: (left, right, top, bottom) on the face as one
-# looks at its front, and how far out, with room. "usb" is the port. Places from the maker's board file, known_parts.CLUE_BOARD.
+# looks at its front, and how far out, with room. Places from the maker's board file, known_parts.CLUE_BOARD. Its port is in `cords.PORTS`.
 BACKS = {
-    "CLUE": {
-        "usb": (25.6, 0.0, (0, -1)),
-        "parts": [((21.0, 30.2, 0, 7), 3.2), ((31.0, 38.0, 0, 5.5), 3.2), ((2.0, 10.4, 0, 8), 6.0), ((12.6, 18.6, 0.5, 6), 2.2), ((35.8, 51.4, 2.5, 13.6), 2.4), ((2.0, 8.6, 23.5, 30.5), 3.0)],
-    },
+    "CLUE": [((21.0, 30.2, 0, 7), 3.2), ((31.0, 38.0, 0, 5.5), 3.2), ((2.0, 10.4, 0, 8), 6.0), ((12.6, 18.6, 0.5, 6), 2.2), ((35.8, 51.4, 2.5, 13.6), 2.4), ((2.0, 8.6, 23.5, 30.5), 3.0)],
 }
 
 
@@ -48,12 +45,13 @@ class _Board:
 
     def __init__(self, kind, who):
         from .board_paint import lit
+        from .cords import PORTS
         from .known_parts import standing
 
         recipe = getattr(kind, "record", {}).get("face")
         if not recipe:
             raise ValueError(f'{who} needs a board nurb knows, like known("clue")')
-        face, back = part_face.of(kind.record), BACKS.get(recipe.get("name"), {})
+        face, back = part_face.of(kind.record), BACKS.get(recipe.get("name"), [])
         self.name, self.w, self.h, self.thick, self.corner = recipe.get("name", kind.name), face.w, face.h, face.thick, min(recipe.get("corner", 0.5), 5.0)
         w, h = self.w, self.h
         stands = list(standing(recipe, w, h))
@@ -69,9 +67,10 @@ class _Board:
                 for x, y in it["at"] if isinstance(it["at"][0], (list, tuple)) else [it["at"]]:
                     self.pressed.append(((x - r, x + r, y - r, y + r), high))
                     self.looks.append((it["piece"], (x - r, x + r, y - r, y + r)))
-        self.after = [(box, 2.0) for box in _soldered(recipe, kind)] + list(back.get("parts", ()))
-        below = part_face.from_below(kind.record, face) or "usb" in back
-        self.ports = [(face.pins[pin], face.outs[pin]) for pin, end in face.ends.items() if end == "port" and pin.startswith("USB") and "GND" not in pin] or ([(back["usb"][:2], back["usb"][2])] if "usb" in back else [])
+        self.after = [(box, 2.0) for box in _soldered(recipe, kind)] + back
+        hidden = PORTS.get(kind.record["name"], {})  # ports that its face doesn't show, on its back
+        below = part_face.from_below(kind.record, face) or bool(hidden)
+        self.ports = [(face.pins[pin], face.outs[pin]) for pin, end in face.ends.items() if end == "port" and pin.startswith("USB") and "GND" not in pin] or [(at, way) for at, way, _ in hidden.values()]
         for (x, y), (ox, oy) in self.ports:
             (self.after if below else self.before).append(((x - 7, x + 7, max(0, y - 6), min(h, y + 8)) if oy else (max(0, x - 8), min(w, x + 8), y - 7, y + 7), 3.0))
         self.port_z = -1.35 if below else self.thick + 1.35
@@ -133,7 +132,7 @@ def _snapped(w, h, r, busy=(), rim=3.0, lift=-1):
     return _flat(out_w + 2 * rim, out_h + 2 * rim, r + BORDER + 2, low - 2, 0), room, plate
 
 
-def snap_frame(kind, cable=True, plug=PLUG_LONG):
+def snap_frame(kind, cable=True):
     """A board behind a thin frame that snaps in from the front: `(block, pocket, frame)`.
 
     All three lie where `true_shape(kind)` lies, so place each with the board's own place, `at`. In the body's file
@@ -143,7 +142,7 @@ def snap_frame(kind, cable=True, plug=PLUG_LONG):
     `at * Rot(180, 0, 0) * use("frame")`. Print the body on its back, so that the pocket looks up.
 
     cable: a way for a USB plug from the port, open to the back, so that it can be plugged in when all is together. False when it
-        gets its power another way. plug: how long that way is. 20 is enough for a plug with an angle.
+        gets its power another way.
     The cable leaves on the side of the board's port. When that is the top, turn the board round, `at * Rot(0, 0, 180)`, and
     turn the picture in its program."""
     from build123d import Part, Pos
@@ -162,7 +161,7 @@ def snap_frame(kind, cable=True, plug=PLUG_LONG):
     pocket -= ledges
     way = Part()
     for port in b.ports if cable else ():
-        way += _way_out(b, port, plug, -DEEP, under)
+        way += _way_out(b, port, PLUG_LONG, -DEEP, under)
     for box, high in b.before:
         if high > LOOSE:
             deep = min(b.thick + high + 0.4, under + PLATE - 0.8)
