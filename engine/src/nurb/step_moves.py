@@ -129,7 +129,9 @@ def told(steps, ids, say=lambda done, total: None):
             for part in group:
                 if part["_first"] and over[n, g]:  # it is laid down from above as well, with that side down
                     part["way"][0]["off"] = _short(-np.array(part["way"][0]["off"]), 3)
-            last = eyes.best(group, before, over[n, g], last)
+            # "Take the box, its open side towards you."
+            named = [side for side in puts.ways.values() if side is not None] if group[0]["_first"] else []
+            last = eyes.best(group, before, over[n, g], last, named[0] if len(named) == 1 else None)
             hides = pool.objects(eyes.hiding(group, before, last))
             looks.append({**({"pale": hides} if hides else {}), "toward": _short(last * (OVER if over[n, g] else 1), 3), "over": over[n, g], "box": _short(_box(group), 1)})
             for part in group:
@@ -786,9 +788,9 @@ class _Eyes:
                     out[id(mesh)] = (name, mesh)
         return list(out.values())
 
-    def best(self, group, before, over, last):
+    def best(self, group, before, over, last, named=None):
         """The side to look from, in the design's own axes: where the piece is seen on its way and in its place, not from its
-        edge, and near where the eye is already."""
+        edge, and near where the eye is already. `named` is the side of it that the words want towards somebody."""
         meshes, places = [m for part in group for m in part["_meshes"]], _places(group)
         path = np.mean([np.array(part["way"][0]["off"]) for part in group], axis=0)
         flip = OVER if over else np.ones(3)
@@ -800,7 +802,7 @@ class _Eyes:
             side = SIDES[n]
             real = side * flip
             turn = 0.0 if was is None else float(np.arccos(np.clip(side @ was, -1, 1)))
-            return (1.2 * min(0.6, *(self.seen(its, before, real, off) for its, off in places)) / 0.6 + 0.8 * self.seen(meshes, before, real, path / 2) + 0.9 * sizes[n] / max(*sizes, 1)
+            return (-3.0 * (named is not None and float(real @ named) < 0.1) + 1.2 * min(0.6, *(self.seen(its, before, real, off) for its, off in places)) / 0.6 + 0.8 * self.seen(meshes, before, real, path / 2) + 0.9 * sizes[n] / max(*sizes, 1)
                     + 0.5 * np.sqrt(max(0.0, 1 - float(toward @ side) ** 2)) + 0.35 * (float(toward @ side) > -0.05) - 0.45 * turn - 0.3 * float(np.arccos(np.clip(side @ home, -1, 1))))
 
         return SIDES[max(range(len(SIDES)), key=good)] * flip

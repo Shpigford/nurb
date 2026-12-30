@@ -24,23 +24,32 @@ import { progressLine, progressWords, type Progress } from "./progress"
 /** Whether nurb has to talk to the board at this step. */
 const needsBoard = (step: ShownStep) => !!(step.code || step.try || step.feels || step.watch || step.turn || step.first?.is === "wheels" || (step.check && step.check.test !== "unplug"))
 
-/** The steps, worked out again whenever the part's build changes. The old ones stay until the new are here. */
+/** The steps, worked out again whenever the part's build changes. The old ones stay until the new are here, and `busy` says so
+ * unless they are for the very same shape: nurb builds that again by itself after an update, and nobody has to wait for it. */
 function usePlan(part: Part, values: Params, failed: boolean) {
   const [plan, setPlan] = useState<AssemblyPlan | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
   const [again, setAgain] = useState(0)
   const at = JSON.stringify(values)
+  // The same shape keeps its address, whichever build it is from.
+  const shape = part.build?.glb_url ? `${part.build.glb_url} ${at}` : null
+  const shown = useRef<string | null>(null)
   useEffect(() => {
     if (failed) return setBusy(false)
     const controller = new AbortController()
-    setBusy(true)
+    setBusy(!shape || shown.current !== shape)
     setError(null)
     fetchSteps(part.id, values, controller.signal)
       .then(
-        (now) => !controller.signal.aborted && setPlan(now),
+        (now) => {
+          if (controller.signal.aborted) return
+          shown.current = shape
+          setPlan(now)
+        },
         (failure) => {
           if (controller.signal.aborted) return
+          shown.current = null
           setPlan(null)
           setError(failure instanceof Error ? failure.message : "The steps did not load.")
         }
@@ -48,7 +57,10 @@ function usePlan(part: Part, values: Params, failed: boolean) {
       .finally(() => !controller.signal.aborted && setBusy(false))
     return () => controller.abort()
   }, [part.id, part.build?.id, at, failed, again])
-  return { plan, error, busy, refresh: () => setAgain((n) => n + 1) }
+  return { plan, error, busy, refresh: () => {
+    shown.current = null
+    setAgain((n) => n + 1)
+  } }
 }
 
 const words = (step: AssemblyStep) => `${step.heading} ${step.text}`
