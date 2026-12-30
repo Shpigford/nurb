@@ -455,8 +455,9 @@ def leather_fold(path, width, thick, grain="out", skive=None, cut=(), outline=No
     width: across, in mm, centred on y = 0.
     grain: "out" for the smooth side outside of a bend that turns up, "in" for inside.
     skive: {place in the path: thickness} where it is thinned first, like {1: 1.0} for the bend above.
-    cut: [(place in the path, sketch), ...]: what is cut out, drawn round the middle of that leg or bend as it lies
-        flat, x along the path. A buckle's slot is (1, SlotOverall(25, 5)).
+    cut: [(place in the path, sketch), ...]: what is cut out. On a straight leg x runs from where that leg starts, so
+        on the first one it is x in the finished thing: (0, Pos(100, 0) * Circle(2)). On a bend it runs from the middle
+        of the bend: a buckle's slot is (1, SlotOverall(25, 5)).
     outline: a sketch as it lies flat, x from 0 along the path, in place of a plain strip, for shaped ends.
     bend: what leather_bend() gave for this leather, once somebody has folded a piece of it.
     """
@@ -481,7 +482,8 @@ def leather_fold(path, width, thick, grain="out", skive=None, cut=(), outline=No
         if type(place) is not int or not -len(path) <= place < len(path):
             raise ValueError(f"cut= names a place in the path by number, 0 to {len(path) - 1}, not {place!r}")
         k = place % len(path)
-        loops += [put(loop, float(across.ends[k] + across.ends[k + 1]) / 2) for loop in _loops(sketch, "cut=")[:1]]
+        start = across.ends[k] if across.legs[k][1] == 0 else (across.ends[k] + across.ends[k + 1]) / 2
+        loops += [put(loop, float(start)) for loop in _loops(sketch, "cut=")[:1]]
     whole = _region(loops[:1])
     if sum((_region([loop]) - whole).area() for loop in loops[1:]) > 0.01:
         raise ValueError("something in cut= runs over the edge of the piece. Move it in, or make the piece wider")
@@ -496,7 +498,8 @@ def leather_length(path, thick, skive=None, bend=None):
 def leather_bend(too_long, path, thick, skive=None, bend=None):
     """How this leather bends, from a piece that somebody cut and folded: the number for bend= in the other calls.
 
-    too_long: how much longer than drawn it came out, in mm, less than 0 for too short.
+    too_long: how much of the flat piece was too much, in mm: what they would cut off one end for it to come out as
+        drawn. Less than 0 for too short.
     path, thick, skive, bend: what that piece was made with. Write them as numbers, so that a later change to the
         design doesn't change what the test said.
     """

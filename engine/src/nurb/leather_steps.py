@@ -41,7 +41,7 @@ def pages(leaves, kept, scene, view):
     formed = [row for row in rows if row["forms"]]
     flat = [row for row in rows if row["rounds"]]
     if beam := kept.get("laser"):
-        say("Lay the leather in the laser with its smooth side down. The file shows every piece from the back, so the smoke lands where nobody looks. Tape over the smooth side keeps that clean too.", [], use="Laser cutter and wide masking tape")
+        say("Lay the leather in the laser with its smooth side down. The file shows every piece from the back, so the smoke lands where nobody looks. Tape over the smooth side keeps that clean too.", each(rows), use="Laser cutter and wide masking tape")
     if flat:
         wide = max(seam["hole"] for seam in seams) if seams else None
         stitch = any(kind == "stitch" for row in flat for kind in row["kinds"])
@@ -57,7 +57,7 @@ def pages(leaves, kept, scene, view):
         parts = [f"{names([row])} to {_mm(min(s['to'] for s in row['skives']))}" for row in thin]
         say(f"Thin {_and(parts)} between the dotted lines on the pattern. Shave the back, never the smooth side, a little at a time.", each(thin), use="Skiving knife")
     if len(rows) > 1:
-        say("Smooth the edges that you can’t reach once it is sewn, like the top of a pocket. Sand them, dampen them or put edge finish on, and rub them with something round and smooth.", [], use="Fine sandpaper and an edge slicker, or a smooth wooden dowel")
+        say("Smooth the edges that you can’t reach once it is sewn, like the top of a pocket. Sand them, dampen them or put edge finish on, and rub them with something round and smooth.", each(rows), use="Fine sandpaper and an edge slicker, or a smooth wooden dowel")
     if formed:
         rim = "Hold it down with clips or a frame round the edge"
         say(f"Form {names(formed)}. Wrap what goes in it in cling film. Hold the leather in lukewarm water until it is soft right through, lay it over with the smooth side up, and press it down round the edges with your fingers and something smooth. {rim}, and let it dry overnight, away from heat.", each(formed), use="Cling film, clips and something smooth, like a spoon")
@@ -101,5 +101,5 @@ def pages(leaves, kept, scene, view):
         say(f"Push {_and([f'{many} × {what}' for what, many in kinds.items()])} through the holes and set {'it' if len(rivets) == 1 else 'them'} on something hard.", [(seen(dict.fromkeys(held)), view, "Where they go")], uses=list(kinds), use="Rivet setter and a mallet")
     veg = any(leather_known.tanned(row["material"]) != "chrome" for row in rows)
     how = "Finish the outside edges. Sand them level, round them a little, dampen them or put gum on, and rub them until they shine." if veg else "Finish the outside edges. Trim them level and paint them with two thin coats of edge paint."
-    say(how, [], use="Fine sandpaper and an edge slicker" if veg else "Edge paint")
+    say(how, [(seen([*row_of, *done]), view, "")], use="Fine sandpaper and an edge slicker" if veg else "Edge paint")
     return out

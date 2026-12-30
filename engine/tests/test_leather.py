@@ -114,6 +114,7 @@ def test_the_belt_is_as_long_as_its_size(build):
     holes = sorted(c[0] for loop in row["openings"] if (c := outlines.circle(loop)))
     assert np.diff(holes) == pytest.approx([25] * 4, abs=0.01)
     assert not rules(build("belt")) & {"leather_edge", "leather_hardware", "leather_holes"}
+    assert leather_files.from_the_fold([row])["Belt"].count("900 mm") == 1
     # From the middle of the bar, which is the middle of the big fold, to the middle hole. Bent, the bar is nearer than flat.
     big = max(row["folds"], key=lambda f: f["degrees"])
     bar = sum(line[0][0] for line in big["lines"]) / 2
@@ -313,7 +314,7 @@ def test_the_steps_go_in_the_order_leather_is_worked_in(build):
     # The leather, the thread and the rest are on the list to buy, and thread by its length.
     buy = [row["name"] for row in found["stats"]["making"]["rows"] if row["how"] == "bought"]
     assert any(re.match(r"Vegetable-tanned leather, 2 mm \(5 oz\), [\d.]+\ssq\sft", name) for name in buy) and any(re.match(r"Waxed thread, 0.8 mm, [\d.]+ m", name) for name in buy)
-    assert "scrap" not in " ".join(said)
+    assert "scrap" not in " ".join(said) and all(step["pictures"] for step in steps)
 
 
 def test_leather_has_its_own_way_and_color():

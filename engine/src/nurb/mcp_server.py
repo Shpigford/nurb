@@ -1251,6 +1251,7 @@ def _leather(conn, run_id):
     return {
         "sizes_in": plan["unit"], "flat_pieces": [f"{p['letter']} {p['name']} x{p['count']}: {p['size']}, {p['holes']} holes" for p in plan["pieces"]],
         "seams": [f"{s['holes']} holes in {s['with'] if s['with'] > 1 else 'both layers of one'} {'pieces' if s['with'] > 1 else 'piece'}, {min(s['gaps']):.2f} to {max(s['gaps']):.2f} mm apart, {s['needs'] / 1000:.1f} m of thread" for s in stats["_leather"]["sewn"]["seams"]],
+        **({"holes_from_the_fold": holes} if (holes := leather_files.from_the_fold(stats["_leather"]["rows"])) else {}),
         "files": ["paper pattern", *(f"{way} file" for way, found in plan["machines"].items() if "refused" not in found), "outline for a die maker"],
         "tell_the_person": tell,
         "note": "nurb worked these out from the finished shape, folds and thickness included. Make has the files and Assemble the steps, so point there and don't repeat sizes to cut. Your last message carries what is in tell_the_person.",

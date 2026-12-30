@@ -63,6 +63,21 @@ def _inside(line, outline):
     return out
 
 
+def from_the_fold(rows):
+    """What an agent compares with the size somebody asked for, like a belt's: how far each round hole of a strap is from
+    what its biggest fold goes round, once it is folded."""
+    out = {}
+    for row in rows:
+        folds = [f for f in row["folds"] if abs(f["degrees"]) >= 170]
+        holes = sorted(c[0] for loop in row["openings"] if (c := outlines.circle(loop)))
+        if not holes or len(folds) != 1:
+            continue
+        a, b = sorted(line[0][0] for line in folds[0]["lines"])
+        # Folded, the middle of the bar lies level with where the fold starts.
+        out[row["name"]] = [f"{a - x if x < a else x - b:.0f} mm" for x in holes if not a <= x <= b]
+    return out
+
+
 # ---- on paper ----
 
 

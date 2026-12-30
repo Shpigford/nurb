@@ -25,8 +25,14 @@ def key_fob(strap=25.0, thick=2.0, long=75.0, ring_bar=3.0):
 **The calls**
 
 - `leather(sketch, thick)`: a flat piece on z = 0, grain up. Cut-outs belong in the sketch.
-- `leather_fold(path, width, thick, ...)`: bends along straight lines. The path is the face on the inside of the bends: numbers are straight, `(degrees, inside radius)` turns up. `skive={place: mm}` thins a part of it, `cut=[(place, sketch)]` cuts a slot, `outline=` gives shaped ends. A wallet is `[95, (180, 3), 95]`: its inside radius is half of what lies in it.
-- `leather_loop(bar, seam, below, above, thick=)`: the path round a ring or a buckle's bar. A belt's buckle end: `leather_loop(5, 16, 400, 60, thick=3.4)`, its tongue slot in `cut=[(3, SlotOverall(25, 6))]`. Its size runs from the bar to the middle of five holes 25 mm apart, with 100 mm more to the tip, `above` skived to half at its end. The buckle is `made(..., "bought")`.
+- `leather_fold(path, width, thick, ...)`: bends along straight lines. The path is the face on the inside of the bends: numbers are straight, `(degrees, inside radius)` turns up. `skive={place: mm}` thins a part of it, `cut=[(place, sketch)]` cuts something out, x from the start of that straight leg, or from the middle of that bend, `outline=` gives shaped ends. A wallet is `[95, (180, 3), 95]`: its inside radius is half of what lies in it.
+- `leather_loop(bar, seam, below, above, thick=)`: the path round a ring or a buckle's bar. A belt runs from its tip at x = 0 to the buckle, and its size is from the buckle's bar to the middle hole:
+  ```python
+  below = 100 + size - 18  # the bar is at x = below + 18
+  path = leather_loop(4, 18, below, 50, thick=3.4)
+  holes = [(0, Pos(100 + n * 25, 0) * Circle(2)) for n in range(-2, 3)]
+  body = leather_fold(path, 35, 3.4, skive={3: 2.2}, cut=[*holes, (3, SlotOverall(25, 6))])
+  ```
 - `leather_pocket(width, depth, side, thick=)`: the path across a pocket that stands off to hold something, laid over it with `grain="in"`. For loops and pockets in a tool roll or a bag.
 - `leather_mold(sketch, depth, thick, rim)`: a pocket formed wet over a phone, a knife or pliers, from their real outline as seen from the front, the way in at +y. What goes in stands on z = 0. It has one depth, so it suits pliers, a phone or a multitool, and not a knife whose handle is much thicker than its blade. `leather_back(front, thick)` is the flat piece behind it with the same edge, and `leather_edge(back, 5, open="top")` the line to sew.
 - `leather_gusset(panel, depth, thick, flange)`: the strip that gives a bag its depth, bent round a panel's edge. Round the panel's corners 35 mm or more. The second panel is `Pos(0, 0, depth + thickness) * panel`.
