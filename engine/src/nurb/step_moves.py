@@ -294,6 +294,11 @@ def beside(steps, ids, say, waits=lambda: False, so_far=None):
     return _process([_wireless(step) for step in steps], ids, say, waits, so_far)
 
 
+def at_once(steps, ids):
+    """The first answer, made right here, for when that process fails: each piece appears in its place, so there is a film all the same."""
+    return told([_wireless(step, laid=False) for step in steps], ids, first=True)
+
+
 def _process(slim, ids, say, waits, so_far, first=False):
     everyone = [puts for step in slim for puts in step.values()]
     # What is a wire, or only shown, is told by the ids of its meshes, and those are others over there.

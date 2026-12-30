@@ -246,6 +246,18 @@ def test_the_page_gets_how_the_pieces_move_once_nurb_knows(conn, client, monkeyp
     assert client.get(shown["moves"].replace("/steps/", "/steps/another")).status_code == 404
 
 
+def test_the_film_is_there_even_when_nurb_fails_to_look_for_ways(conn, client, monkeypatch):
+    from nurb import step_moves
+
+    monkeypatch.setattr(step_moves, "_process", lambda *args, **more: 1 / 0)
+    shown = client.post(f"/api/parts/{make(conn, lid=LID, body=BODY, box=BOX)['box']}/steps", json={}).json()
+    until = time.monotonic() + 30
+    while (said := client.get(shown["moves"]).json())["state"] == "working" and time.monotonic() < until:
+        time.sleep(0.02)
+    assert said["state"] == "ready" and "more" not in said and all(part["kind"] in ("there", "set") for step in said["steps"].values() for part in step["parts"])
+    assert client.get(f"{shown['shapes']}?n={said['n']}").content
+
+
 def test_the_steps_on_the_page_are_the_steps_in_the_pdf(conn, client, monkeypatch):
     parts = make(conn, lid=LID, body=BODY, box=BOX)
     shown = client.post(f"/api/parts/{parts['box']}/steps", json={}).json()["steps"]
