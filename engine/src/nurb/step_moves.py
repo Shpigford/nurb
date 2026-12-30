@@ -11,6 +11,7 @@ never drawn going through another one.
 import contextlib
 import dataclasses
 import hashlib
+import itertools
 import json
 import os
 import pathlib
@@ -28,7 +29,8 @@ from . import crew, db, drawers, raster, way_in
 
 LOOK = 150  # pixels across the whole thing, for what can be seen from where
 ROOM = 200_000_000  # bytes on disk in all
-MOST = 1_000_000  # triangles. A page would have to draw all of them sixty times a second
+MOST = 400_000  # triangles that a page draws sixty times a second. A thing with more is drawn with fewer (`_Lighter`)
+OFTEN = 2.5  # s between two answers while nurb still looks for ways in
 BITES = 1.0  # mm two pieces can be drawn into each other for a press fit. A cell in a holder that is drawn as a block is in deeper
 SCREW = re.compile(r"\b(screw|bolt|nut|lag|confirmat)s?\b", re.I)
 NAIL = re.compile(r"\b(nail|brad|staple|rivet|dowel)s?\b", re.I)
@@ -66,13 +68,15 @@ class Puts:
     lies: tuple | None = None  # (nurb's own wires as they lie before, and after): each (color, radius, points)
 
 
-def told(steps, ids, say=lambda done, total: None):
+def told(steps, ids, say=lambda done, total: None, so_far=None):
     """({"whole", "box", "shapes", "objects", "end", "steps"}, the shapes' numbers as bytes). Every length is in mm.
 
     `steps` has the name of each step in which something is put somewhere: {"before": the objects there, "parts": [{"kind",
     "objects", "way", "about", "deepest", "group"}], "looks": one for each group, {"toward": where the eye is, "over": it lies
-    turned over, "box": what has to be in the picture, "pale": the objects that hide the place from there}}, or {"still": why nothing moves}: "blocked" when there is no way in, "drawn" when the design has it
-    deep in something, "open" when a shape doesn't close, "soft" for wires and tubes, "big", "loose" when something hangs in the air once it is done, or "nothing". With it comes `there`, the objects that are there after that step, without what hangs in the air. Groups go one after the other, and
+    turned over, "box": what has to be in the picture, "pale": the objects that hide the place from there}}. Where nurb has no way in for them its parts have the kind "there" and appear in
+    their places, and `still` says why: "blocked" when there is no way, "drawn" when the design has it deep in something, "open" when a shape doesn't close,
+    "soft" for wires and tubes, "big", "loose" when something hangs in the air once it is done (that comes with the step that holds it), "failed", and "looking" as long as
+    nurb looks for one. A step in which nothing is put anywhere has only {"still": "nothing"}. Groups go one after the other, and
     only screws of one group go in side by side.
 
     `way` is where the part is, from where it starts to its place: {"off": moved, "turn": [axis, angle] before that, about
@@ -88,6 +92,8 @@ def told(steps, ids, say=lambda done, total: None):
     there once every piece of the step sits. They never move along: a wire of a piece that comes, one that would be in its way, and one
     that lies otherwise afterwards are only in `after`. `laid` are those of the finished thing. One that can't lie anywhere is in none.
 
+    `so_far` hears all of this at once with no way known yet, which takes a moment, and then again every few seconds with the ways found until then.
+
     An object is a shape at a place in a color. A shape is where its corners and its triangles start in the bytes, how many
     of them there are, and the size of 1.0: corners are three uint16 of that size, triangles uint16 or uint32.
     """
@@ -95,40 +101,68 @@ def told(steps, ids, say=lambda done, total: None):
     end = steps[-1].get("whole")
     if end is None:
         return None, b""
-    pool = _Pool(_floor(end))
-    final = pool.clean(end.before)
+    without = _floor(end)
+    final = _Pool(without).clean(end.before)
     if not final:
         return None, b""
-    if sum(len(mesh.faces) for _, mesh in final) > MOST:
-        return {"steps": {i: {"still": "big"} for i, step in zip(ids, steps) if "puts" in step}}, b""
-    eyes, solids, now = _Eyes(final), _Solids(), [0, 1]
+    eyes, solids, now, lighter = _Eyes(final), _Solids(), [0, 1], _Lighter(final)
     way_in.STOP.set(lambda: say(*now))  # one step can take ten seconds, and by then nobody may want it
     moving = [(i, step["puts"]) for i, step in zip(ids, steps) if "puts" in step]
-    found = []
-    for n, (i, puts) in enumerate(moving):
-        now[:] = n, len(moving) * 2
-        say(*now)
-        found.append(_parts(puts, pool, eyes, solids))
+    hanging = [set()] * len(moving)
+    limp = {i for _, puts in moving for i in _limp(puts)}
+    found = ["looking"] * len(moving)
+
+    def put():
+        return _put(moving, [groups if groups == "nothing" else "loose" if hang else groups for hang, groups in zip(hanging, found)], hanging, final, end, _Pool(without, limp, lighter), eyes, solids)
+
+    if so_far:
+        # Somebody may wait for this one, so it leaves out what takes long in a design of forty pieces.
+        eyes.few = True
+        so_far(put())
+        eyes.few = False
     hanging = _hanging([puts for _, puts in moving], end)
-    # A piece nobody holds yet would hang in the air when the step is done, and a picture says that less loudly.
-    found = ["loose" if hang and groups != "nothing" else groups for hang, groups in zip(hanging, found)]
-    over, out, last = _turned(found, [pool.clean(puts.before) for _, puts in moving]), {}, None
+    told, new = time.monotonic(), False
+    for n, (_, puts) in enumerate(moving):
+        now[:] = n, len(moving)
+        say(*now)
+        if so_far and new and time.monotonic() - told > OFTEN:
+            so_far(put())
+            told, new = time.monotonic(), False
+        try:
+            found[n] = _parts(puts, _Pool(without, limp), eyes, solids)
+        except (OSError, Outdated):
+            raise
+        except Exception:
+            traceback.print_exc()
+            found[n] = "failed"
+        new = new or not isinstance(found[n], str)
+    now[:] = len(moving), len(moving)
+    return put()
+
+
+def _put(moving, found, hanging, final, end, pool, eyes, solids):
+    """What a page gets of all this. A step without a way in has its pieces appear in their places."""
+    waiting, before_all = set(), [pool.clean(puts.before) for _, puts in moving]
+    whys, rows = [groups if isinstance(groups, str) else None for groups in found], []
+    for (_, puts), groups, hang, before in zip(moving, found, hanging, before_all):
+        # What hung in the air comes with the step that holds it.
+        late = [m for m in before if id(m[1]) in waiting - hang]
+        waiting = waiting - {id(mesh) for _, mesh in late} | hang
+        if isinstance(groups, str):
+            groups = [] if groups == "nothing" else _appear(puts, pool, hang)
+        rows.append(([[_part("there", "", late, straight=(UP, 0.0))]] if late else []) + groups)
+    before_all = [[m for m in before if id(m[1]) not in {id(one) for group in groups for part in group for _, one in part["_meshes"]}] for before, groups in zip(before_all, rows)]
+    over, out, last = _turned(rows, before_all), {}, None
     lines = _Lines()
     # What bends is drawn in small triangles, or it would only fold.
-    pool.fine = {id(mesh) for groups in found if not isinstance(groups, str) for group in groups for part in group for meshes, its in part.get("_gives", ()) if its for _, mesh in meshes}
-    for n, ((i, puts), groups, hang) in enumerate(zip(moving, found, hanging)):
-        now[:] = len(moving) + n, len(moving) * 2
-        say(*now)
-        if isinstance(groups, str):
-            # What stands there once it is done, for the film of all steps.
-            there = [m for m in [*puts.before, *(m for its in puts.pieces.values() for m in its), *(m for item in puts.items for m in item.get("meshes") or [item["mesh"]])] if id(m[1]) not in hang]
-            out[i] = {"still": groups, **({"there": pool.objects(pool.clean(there))} if groups != "nothing" else {}), **lines.of(puts, (), solids)}
+    pool.fine = {id(mesh) for groups in rows for group in groups for part in group for meshes, its in part.get("_gives", ()) if its for _, mesh in meshes}
+    for n, ((i, puts), groups, why) in enumerate(zip(moving, rows, whys)):
+        still = {"still": why} if why else {}
+        if not groups:
+            out[i] = {"still": why or "nothing", **lines.of(puts, (), solids)}
             continue
-        before, looks, parts = pool.clean(puts.before), [], []
+        before, looks, parts = before_all[n], [], []
         for g, group in enumerate(groups):
-            for part in group:
-                if part["_first"] and over[n, g]:  # it is laid down from above as well, with that side down
-                    part["way"][0]["off"] = _short(-np.array(part["way"][0]["off"]), 3)
             # "Take the box, its open side towards you."
             named = [side for side in puts.ways.values() if side is not None] if group[0]["_first"] else []
             last = eyes.best(group, before, over[n, g], last, named[0] if len(named) == 1 else None)
@@ -137,12 +171,37 @@ def told(steps, ids, say=lambda done, total: None):
             for part in group:
                 gives = [{"objects": pool.objects(meshes), "springs": its} for meshes, its in part.get("_gives", ()) if its]
                 aside = pool.objects(part.get("_aside", ()))
-                parts.append({**({"aside": aside} if aside else {}), **{k: v for k, v in part.items() if k[0] != "_"}, "group": g, "objects": pool.objects(part["_meshes"]), **({"gives": gives} if gives else {})})
+                row = {**({"aside": aside} if aside else {}), **{k: v for k, v in part.items() if k[0] != "_"}, "group": g, "objects": pool.objects(part["_meshes"]), **({"gives": gives} if gives else {})}
+                if part["_first"] and over[n, g]:  # it is laid down from above as well, with that side down
+                    row["way"] = [{**row["way"][0], "off": _short(-np.array(row["way"][0]["off"]), 3)}, *row["way"][1:]]
+                parts.append(row)
             before = before + [m for part in group for m in part["_meshes"]]
-        out[i] = {"before": pool.objects(pool.clean(puts.before)), "parts": parts, "looks": looks, **lines.of(puts, [part for group in groups for part in group], solids)}
+        out[i] = {**still, "before": pool.objects(before_all[n]), "parts": parts, "looks": looks, **lines.of(puts, [part for group in groups for part in group if part["kind"] != "there"], solids)}
     low, high = _span(final)
     laid = lines.numbers(end.lies[1])
     return {"whole": round(eyes.size, 1), "box": _short([low, high], 2), "end": pool.objects(final), **pool.told(), "steps": out, **({"wires": lines.known, "laid": laid} if lines.known else {})}, bytes(pool.numbers)
+
+
+def _appear(puts, pool, hang):
+    """The pieces of a step, and then its hardware, each simply there. They say which side they belong on, so the eye looks from there."""
+    groups = []
+    for some in ([(puts.ways.get(i), meshes) for i, meshes in puts.pieces.items()], [(-np.asarray(item["way"], dtype=float), item.get("meshes") or [item["mesh"]]) for item in puts.items]):
+        parts = []
+        for way, meshes in some:
+            if meshes := [m for m in pool.clean(meshes) if id(m[1]) not in hang]:
+                parts.append(_part("there", "", meshes, straight=(UP, 0.0)))
+                if way is not None and not puts.first:
+                    parts[-1]["_from"] = np.asarray(way, dtype=float)
+        if parts:
+            groups.append(parts)
+    return groups
+
+
+def _limp(puts):
+    """The ids of what hangs and bends: wires, cables and tubes, and what gives way in somebody's own things."""
+    limp = puts.wires | {id(mesh) for leaves in puts.leaves.values() for leaf in leaves if yields(_name(leaf)) for _, mesh in leaf["meshes"]}
+    # Somebody's own pot, glass or door is as hard as the design. Earth, water and leaves are not.
+    return limp | {i for i, name in puts.shown.items() if GIVES.search(name)}
 
 
 def _wireless(step):
@@ -216,10 +275,10 @@ def eyes(steps, ids):
 # ---- in a process of its own ----
 
 
-def beside(steps, ids, say, waits=lambda: False):
+def beside(steps, ids, say, waits=lambda: False, so_far=None):
     """`told`, made by a process that goes before nobody else on this computer. The solids are worked out on several cores at
     once, and Python stands still meanwhile, which the engine must never do. It has two cores, and four as
-    long as somebody `waits`: half a minute more bothers nobody, and a loud fan does. It ends with the answer, or when `say` raises."""
+    long as somebody `waits`: half a minute more bothers nobody, and a loud fan does. Only the first answer, which takes a moment, comes before that. It ends with the answer, or when `say` raises."""
     slim = [_wireless(step) for step in steps]
     everyone = [puts for step in slim for puts in step.values()]
     # What is a wire, or only shown, is told by the ids of its meshes, and those are others over there.
@@ -231,15 +290,21 @@ def beside(steps, ids, say, waits=lambda: False):
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
     )
     try:
-        crew.lower(one)
         drawers.send(one.stdin, (slim, ids, meshes))
-        many = 2
+        many, low = 2, False
         while True:
             what, said = drawers.read(one.stdout)
             if what == "found":
                 return said
             if what == "failed":
                 raise RuntimeError(said)
+            if what == "so far":
+                if not low:
+                    crew.lower(one)  # from here on nobody waits for it
+                    low = True
+                if so_far:
+                    so_far(said)
+                continue
             say(*said)
             if many != (many := 4 if waits() else 2):
                 one.stdin.write(bytes([many]))
@@ -275,7 +340,7 @@ def work():
             drawers.send(out, ("far", far))
 
     try:
-        answer = "found", told(steps, ids, say)
+        answer = "found", told(steps, ids, say, lambda some: drawers.send(out, ("so far", some)))
     except OSError:
         return  # nobody listens any more
     except Exception:
@@ -378,13 +443,10 @@ def _parts(puts, pool, eyes, solids):
         if not yields(item["name"]) and (its := [m for m in pool.clean(item.get("meshes") or [item["mesh"]]) if id(m[1]) in here]):
             stands[f"placed {n}"] = its
     pieces = {i: clean for i, meshes in puts.pieces.items() if (clean := pool.clean(meshes))}
-    limp = puts.wires | {id(mesh) for leaves in puts.leaves.values() for leaf in leaves if yields(_name(leaf)) for _, mesh in leaf["meshes"]}
-    # Somebody's own pot, glass or door is as hard as the design. Earth, water and leaves are not.
-    limp |= {i for i, name in puts.shown.items() if GIVES.search(name)}
+    limp = _limp(puts)
     for name, mesh in before:
         if id(mesh) in puts.shown and id(mesh) not in limp:
             stands.setdefault(f"shown {puts.shown[id(mesh)]}", []).append((name, mesh))
-    pool.limp |= limp
     known = {id(mesh) for meshes in stands.values() for _, mesh in meshes} | limp
     if rest := [(name, mesh) for name, mesh in before if id(mesh) not in known]:
         stands["else"] = rest  # whatever else is in the picture is in the way too
@@ -512,8 +574,6 @@ def _goes_in(puts, some, bodies, stands, eyes, solids):
     piece = solids.of(whole)
     if piece is None:
         return "open"
-    if piece.num_tri() > way_in.MANY:
-        return "big"
     own = np.asarray(puts.ways[some[0]], dtype=float)
     ways = _sides(own, leaves, whole, stands)
     springs = [bend for leaf in leaves for bend in leaf.get("bends") or () if bend["kind"] != "ring"]
@@ -534,9 +594,16 @@ def _goes_in(puts, some, bodies, stands, eyes, solids):
     room = way_in.Room(piece, solids.all(rigid), springs, others)
     if room.bites(BITES):
         return "drawn"
+    if piece.num_tri() > way_in.MANY:
+        found = way_in.plain(room, ways, 0.2 * eyes.size)
+        return (None, [(found.poses[1], 0.0), (found.poses[0], 0.0)], room, 0.0, {}) if found else "big"
     if pitch := _pitch(puts, some, stands):
-        found = way_in.helix(room, own, pitch)
-        if found is None:
+        # Round the thread and not round the middle of a crank that has it at one end, and for a left-hand thread the other way.
+        for at, pitch in itertools.product(_axes(whole, [m for i, its in stands.items() for m in its if _pitch(puts, some, {i: its})]), (pitch, -pitch)):  # noqa: B020, PLW2901
+            room.round(at)
+            if found := way_in.helix(room, own, pitch):
+                break
+        else:
             return "blocked"
         far = float(found[0])
         out = way_in.Way([way_in.HOME, way_in.Pose(way_in.NONE, own * (far + 0.2 * eyes.size))], found[1], "straight")
@@ -551,6 +618,18 @@ def _goes_in(puts, some, bodies, stands, eyes, solids):
     snapped = any(give for _, give in keys)
     kind = "snap" if snapped else "turn" if any(i in puts.turned for i in some) else {"tilt": "tilt", "corner": "corner"}.get(way.kind)
     return kind, keys, room, deep, {"_gives": [(whole, springs), *((meshes, its) for meshes, its in moved)]} if snapped else {}
+
+
+def _axes(piece, holds):
+    """Points that the axis of a thread may go through, the likeliest first. One of the two is a rod, and there the middle of the
+    rod is it: of all of a piece, or of as much of it as lies in the other."""
+    out = []
+    for some, other in ((piece, holds), (holds, piece)):
+        points = np.concatenate([mesh.vertices for _, mesh in some])
+        low, high = _span(other)
+        near = points[((points > low - 0.1) & (points < high + 0.1)).all(axis=1)]
+        out += [(its.min(axis=0) + its.max(axis=0)) / 2 for its in (near, points) if len(its)]
+    return [at for n, at in enumerate(out) if all(np.linalg.norm(at - other) > 0.05 for other in out[:n])]
 
 
 def _stuck(room):
@@ -737,6 +816,7 @@ class _Eyes:
         self.low, self.high = _span(final)
         self.size = float(np.linalg.norm(self.high - self.low))
         self.middle, self.kept, self.along = (self.low + self.high) / 2, {}, {}
+        self.few = False  # only the sides at the usual height
 
     def depth(self, mesh, side):
         """How near this comes to the eye in each pixel, or -inf, only where it is, and where that is."""
@@ -794,7 +874,7 @@ class _Eyes:
         meshes, places = [m for part in group for m in part["_meshes"]], _places(group)
         path = np.mean([np.array(part["way"][0]["off"]) for part in group], axis=0)
         flip = OVER if over else np.ones(3)
-        sizes = [int(np.isfinite(self.all(meshes, side * flip)).sum()) for side in SIDES]
+        sizes = [int(np.isfinite(self.all(meshes, side * flip)).sum()) for side in (SIDES[:4] if self.few else SIDES)]
         home, was = SIDES[0], None if last is None else last * flip
         toward = path * flip / max(float(np.linalg.norm(path)), 1e-6)
 
@@ -805,7 +885,7 @@ class _Eyes:
             return (-3.0 * (named is not None and float(real @ named) < 0.1) + 1.2 * min(0.6, *(self.seen(its, before, real, off) for its, off in places)) / 0.6 + 0.8 * self.seen(meshes, before, real, path / 2) + 0.9 * sizes[n] / max(*sizes, 1)
                     + 0.5 * np.sqrt(max(0.0, 1 - float(toward @ side) ** 2)) + 0.35 * (float(toward @ side) > -0.05) - 0.45 * turn - 0.3 * float(np.arccos(np.clip(side @ home, -1, 1))))
 
-        return SIDES[max(range(len(SIDES)), key=good)] * flip
+        return SIDES[max(range(len(sizes)), key=good)] * flip
 
 
 def _places(group):
@@ -832,9 +912,9 @@ def _shifted(grid, down, right):
 class _Pool:
     """Each shape once, however often it is there: four screws are one shape at four places."""
 
-    def __init__(self, without):
+    def __init__(self, without, limp=(), lighter=None):
         self.without, self.shapes, self.list, self.known, self.by, self.numbers = without, {}, [], [], {}, bytearray()
-        self.fine, self.limp = set(), set()  # ids of what bends in small triangles, and of wires and tubes
+        self.fine, self.limp, self.lighter = set(), limp, lighter  # ids of what bends in small triangles, and of wires and tubes
 
     def clean(self, meshes):
         # Two triangles are a flat picture on a part, which needs its image.
@@ -851,6 +931,8 @@ class _Pool:
                 if fine is not None:
                     fine = fine.refine_to_length(2.5).to_mesh()
                     at, faces = np.asarray(fine.vert_properties, dtype=float)[:, :3], np.asarray(fine.tri_verts)
+            elif self.lighter:
+                at, faces = self.lighter.of(name, mesh)
             low = at.min(axis=0)
             corners = (at - low).round(2)
             key = corners.tobytes(), faces.tobytes()
@@ -880,6 +962,31 @@ class _Pool:
 
     def told(self):
         return {"shapes": self.list, "objects": [{k: v for k, v in row.items() if k != "_keep"} for row in self.known]}
+
+
+class _Lighter:
+    """Shapes with fewer triangles, for a thing with more than a page can draw sixty times a second. For looks alone: nothing is held against them."""
+
+    def __init__(self, final):
+        self.many, self.size, self.kept = sum(len(mesh.faces) for _, mesh in final), float(np.linalg.norm(np.subtract(*_span(final)[::-1]))), {}
+
+    def of(self, name, mesh):
+        at, faces = np.asarray(mesh.vertices), np.asarray(mesh.faces)
+        if self.many <= MOST or len(faces) < 1000:
+            return at, faces
+        if id(mesh) not in self.kept:
+            best = at, faces
+            if (solid := way_in.solid([(name, mesh)])) is not None:
+                # As coarse as it takes. What is lost first is smaller than a pixel.
+                for much in (4000, 2000, 1000, 500):
+                    less = solid.simplify(self.size / much).to_mesh()
+                    if not len(less.tri_verts):
+                        break
+                    best = np.asarray(less.vert_properties, dtype=float)[:, :3], np.asarray(less.tri_verts)
+                    if len(best[1]) <= len(faces) * MOST / self.many:
+                        break
+            self.kept[id(mesh)] = *best, mesh
+        return self.kept[id(mesh)][:2]
 
 
 def _floor(end):

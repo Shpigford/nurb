@@ -1,18 +1,49 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
-import { StepStage, Thing, handOn, type Shown, type StageState } from "@nurb/ui"
-import { fetchMoves, fetchShapes, type AssemblyPlan } from "./api"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { isDark, type Params, StepStage, Thing, handOn, type Shown, type StageState } from "@nurb/ui"
+import { useReducedMotion } from "motion/react"
+import { absolute, fetchMoves, fetchShapes, fetchSteps, type AssemblyPlan } from "./api"
 import type { ShownStep } from "./closing"
+import { pageOf } from "./place"
 
 /** The switch for steps that move. `VITE_NURB_MOVES=0` closes it for one build. While it is off, Assemble shows its pictures as before and never asks the engine for moves. */
 export const MOVES_OPEN: boolean = import.meta.env.VITE_NURB_MOVES !== "0"
 
-const ASKS = 1500
+const ASKS = 700
+/** An agent at work builds again and again. */
+const CALM = 5000
 /** What a drawn picture of a step measures, alone on the page and beside others (`instructions.STEP_PICTURE`). */
 const [ALONE, BESIDE] = [1200 / 900, 720 / 600]
 
-/** How the pieces of these steps move, once nurb has worked it out. Null until then, where nothing moves, and when something went wrong. */
-function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null, steps: ShownStep[], on: boolean): Thing | null {
+/** The film for whoever offers it beside the steps. */
+export interface FilmOffer {
+  /** Somebody asked for it, and it starts as soon as it can. */
+  waits: boolean
+  /** nurb still looks for ways in, and until it has one a piece just appears in its place. */
+  looking: boolean
+  /** Plays it from the start. */
+  watch: () => void
+}
+
+/** Does this answer have a way for the step, or is it sure that there is none? */
+const knows = (thing: Thing | null, id: string | undefined) => !!id && !!thing?.has(id)
+
+/** How the pieces of these steps move. The first answer is here in a moment and the ways in come one after the other, so there can be a better `next` one: `take` goes over to it.
+ * Null until then, where there is nothing to put together, and when something went wrong. */
+function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null, steps: ShownStep[], at: string | undefined, on: boolean) {
   const [thing, setThing] = useState<Thing | null>(null)
+  const [looking, setLooking] = useState(true)
+  const [none, setNone] = useState(false)
+  const now = useRef<Thing | null>(null)
+  const next = useRef<Thing | null>(null)
+  const here = useRef(at)
+  here.current = at
+  const take = () => {
+    if (!next.current) return now.current
+    now.current = next.current
+    next.current = null
+    setThing(now.current)
+    return now.current
+  }
   const { moves, shapes, moving = moves } = plan ?? {}
   const urls = useRef({ moves, shapes })
   urls.current = { moves, shapes }
@@ -21,29 +52,71 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
   useEffect(() => {
     if (!on || !moving) return
     let live = true
-    let made: Thing | null = null
+    let had: number | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
+    setLooking(true)
+    setNone(false)
+    const again = () => void (timer = setTimeout(() => ask().catch(() => setLooking(false)), ASKS))
     const ask = async () => {
       const { moves, shapes } = urls.current
       if (!moves || !shapes) return
-      const told = await fetchMoves(moves)
+      const told = await fetchMoves(moves, had)
       if (!live) return
-      if (told.state === "working") return void (timer = setTimeout(() => ask().catch(() => {}), ASKS))
-      if (told.state !== "ready") return
-      if (!Object.values(told.steps).some((step) => "parts" in step)) return
-      const numbers = await fetchShapes(shapes)
-      if (live) setThing((made = new Thing(told, numbers, order.split(" "))))
+      if (told.state === "working") return again()
+      if (told.state !== "ready" || !Object.values(told.steps).some((step) => "parts" in step)) return setNone(true)
+      const numbers = await fetchShapes(`${shapes}?n=${told.n}`)
+      if (!live) return
+      had = told.n
+      next.current?.dispose()
+      next.current = new Thing(told, numbers, order.split(" "))
+      // At once for the first one and for a step that waits for its way. A step that is being played isn't torn away.
+      if (!now.current || (!knows(now.current, here.current) && knows(next.current, here.current))) take()
+      if (told.more) again()
+      else setLooking(false)
     }
-    // The pictures stay, so nobody has to hear of it.
-    ask().catch(() => {})
+    // The pictures stay, and the film is gone from the list.
+    ask().catch(() => live && setNone(true))
     return () => {
       live = false
       clearTimeout(timer)
+      next.current?.dispose()
+      next.current = now.current = null
       setThing(null)
-      made?.dispose()
     }
   }, [moving, order, on])
-  return thing
+  useEffect(() => () => thing?.dispose(), [thing])
+  // Somebody went on to a step that only the newer answer knows.
+  useLayoutEffect(() => void (!knows(now.current, at) && knows(next.current, at) && take()), [at])
+  return { thing, looking, none, take }
+}
+
+/** Has the engine work out how the pieces of an open design go together before somebody asks for it, once nothing has changed for a while. */
+export function useMovesAhead(partId: string | null, buildId: string | null, values: Params) {
+  const on = MOVES_OPEN && !useReducedMotion()
+  const at = JSON.stringify(values)
+  useEffect(() => {
+    if (!on || !partId || !buildId) return
+    const calledOff = new AbortController()
+    let timer = setTimeout(async () => {
+      const plan = await fetchSteps(partId, values, calledOff.signal).catch(() => null)
+      if (!plan || calledOff.signal.aborted) return
+      const { moves } = plan
+      // The engine draws a picture when it is first asked for, so the page they will open on has its one by then.
+      const first = plan.steps[plan.place ? pageOf(plan.place, plan.steps) : 0]?.pictures[0]
+      if (first && !first.fits) new Image().src = `${absolute(first.url)}?theme=${isDark() ? "dark" : "light"}`
+      const ask = async () => {
+        if (!moves || calledOff.signal.aborted) return
+        const told = await fetchMoves(moves).catch(() => null)
+        // Asked seldom, the engine takes its time and leaves the computer alone.
+        if (told && !calledOff.signal.aborted && (told.state === "working" || (told.state === "ready" && told.more))) timer = setTimeout(ask, 6000)
+      }
+      void ask()
+    }, CALM)
+    return () => {
+      calledOff.abort()
+      clearTimeout(timer)
+    }
+  }, [partId, buildId, at, on])
 }
 
 export interface Playing {
@@ -57,16 +130,13 @@ export interface Playing {
   press: () => void
   turnBack: () => void
   film: {
-    /** There is one, and nothing keeps it from being watched. */
-    there: boolean
+    /** What to offer beside the steps, or null where there is no film. */
+    offer: FilmOffer | null
     on: boolean
-    /** Its pieces are being made. */
-    waits: boolean
     seconds: number
     /** The step it shows, or null while it shows the whole thing. */
     step: ShownStep | null
     over: boolean
-    watch: () => void
     stop: () => void
     seek: (at: number) => void
     hold: (paused: boolean) => void
@@ -81,7 +151,7 @@ const OFF: StageState = { mode: "off", playing: false, paused: false, seen: 0, t
 
 /** Plays the steps on the page. A step without moves keeps its picture, and so does every one until its pieces are here. `plain` is a step that shows nothing but pictures. */
 export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: AssemblyPlan | null; steps: ShownStep[]; at: number; plain: boolean; on: boolean; onStep: (at: number) => void }): Playing {
-  const thing = useThing(plan, steps, on)
+  const { thing, looking, none, take } = useThing(plan, steps, steps[at]?.id, on)
   const host = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement | null>(null)
   const stage = useRef<StepStage | null>(null)
@@ -108,7 +178,6 @@ export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: Assembl
       stage.current = null
       setCovers(false)
       setFilming(false)
-      setWaits(false)
       setState(OFF)
     }
   }, [thing])
@@ -177,11 +246,16 @@ export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: Assembl
 
   const film = stage.current?.film ?? null
   const beat = filming && thing ? thing.film[state.beat] : undefined
+  // Somebody asked for it, also before there was anything to show.
   const watch = () => {
-    if (!thing || waits) return
     setWaits(true)
+    take()
+  }
+  useEffect(() => {
+    if (!waits || !thing) return
+    let live = true
     void thing.prepare([...new Set([...thing.needs(), ...thing.film.flatMap((one) => thing.needs(one))])]).then((made) => {
-      if (!made) return
+      if (!made || !live) return
       setWaits(false)
       const it = stageOf()
       if (!it) return
@@ -189,7 +263,14 @@ export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: Assembl
       setCovers(true)
       it.watchFilm()
     })
-  }
+    return () => void (live = false)
+  }, [waits, thing])
+  // Two things that come together make a film. Until the first answer, what the list says counts.
+  const several = thing ? thing.end.length > 1 && thing.film.length > 0 : (plan?.needs.pieces.reduce((sum, { count }) => sum + Math.max(count, 1), 0) ?? 0) + (plan?.needs.things.length ?? 0) > 1
+  const offered = on && !!plan?.moves && !none && !lost && several
+  const press = useRef(watch)
+  press.current = watch
+  const offer = useMemo(() => (offered ? { waits, looking, watch: () => press.current() } : null), [offered, waits, looking])
   return {
     host,
     region,
@@ -198,13 +279,11 @@ export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: Assembl
     press: () => stage.current?.press(),
     turnBack: () => stage.current?.turnBack(),
     film: {
-      there: !!thing && !lost && thing.steps.length > 1,
+      offer,
       on: filming,
-      waits,
       seconds: film?.seconds ?? 0,
       step: beat ? (steps.find(({ id }) => id === beat.id) ?? null) : null,
       over: filming && !!film && !state.playing && state.beat >= film.marks.length,
-      watch,
       stop: () => {
         const to = beat ? steps.findIndex(({ id }) => id === beat.id) : -1
         setFilming(false)

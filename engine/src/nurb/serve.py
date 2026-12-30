@@ -3727,7 +3727,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             step_pictures.pop(old, None)  # another name on a part is another plan, with other pictures
         for old in [key for key in step_moving if key not in plans]:
             step_moving.pop(old)
-        step_moving[run_id] = {"done": 0, "total": 0, "key": hashlib.sha256(its.glb).hexdigest() + json.dumps(basis, sort_keys=True, default=str)}
+        step_moving[run_id] = {"done": 0, "total": 0, "shapes": [], "key": hashlib.sha256(its.glb).hexdigest() + json.dumps(basis, sort_keys=True, default=str)}
 
     def work_out_moves(run_id, row, steps):
         """How the pieces move in these steps, beside everything else and only once a page asked: it has their pictures already."""
@@ -3738,21 +3738,33 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise step_moves.Outdated
             row.update(done=done, total=total)
 
+        ids, eyes = places.ids(steps), {}
+
+        def answer(found, more=False):
+            told, shapes = found
+            if told:
+                # The first of several is for somebody who waits for the film, which goes on from no picture.
+                if not (more and not row["shapes"]):
+                    eyes.update(eyes or step_moves.eyes(steps, ids))
+                told = {**told, "eyes": eyes, "n": len(row["shapes"]), **({"more": True} if more else {})}
+            row["shapes"].append(shapes)
+            row.update(told=told, over=not more)
+
         try:
             with one_moving:
                 say(0, 0)
                 found = step_moves.find(row["key"])
                 if found is None:
-                    found = step_moves.beside(steps, places.ids(steps), say, lambda: time.monotonic() - row["asked"] < 5)
+                    found = step_moves.beside(steps, ids, say, lambda: time.monotonic() - row["asked"] < 5, lambda some: answer(some, more=True))
                     step_moves.keep(row["key"], found)
-                if found[0] and any("parts" in step for step in found[0]["steps"].values()):
-                    found = {**found[0], "eyes": step_moves.eyes(steps, places.ids(steps))}, found[1]
-            row["found"] = found
+                answer(found)
         except step_moves.Outdated:
             pass
         except Exception:
-            traceback.print_exc()  # the steps stay as they are, with their pictures
-            row["found"] = None, b""
+            traceback.print_exc()  # what was found until then stays, and without anything the steps keep their pictures
+            if row.get("told"):
+                row["told"] = {k: v for k, v in row["told"].items() if k != "more"}
+            row.update(told=row.get("told"), over=True)
 
     async def part_steps(request):
         """The assembly steps for the page to show, each with where its pictures are."""
@@ -3784,24 +3796,26 @@ def _routes(conn, lock, server, token, pid, lent=None):
         ]})
 
     async def part_step_moves(request):
-        """How the pieces move in these steps, as `step_moves.told` has it: `state` is "working" until it is known, which starts with the first page that asks, and "none" when there is nothing to move."""
+        """How the pieces move in these steps, as `step_moves.told` has it: `state` is "working" until something is known, which starts with the first page that asks, and "none" when there is nothing to put together.
+        With `more` nurb still looks for better ways, and `n` says which shapes belong to this answer."""
         row = step_moving.get(request.path_params["run_id"])
         if row is None:
             return JSONResponse({"error": "those steps are out of date"}, status_code=404)
-        if "found" not in row:
+        if not row.get("over"):
             new, row["asked"] = "asked" not in row, time.monotonic()
             if new:
                 threading.Thread(target=work_out_moves, args=(request.path_params["run_id"], row, plans[request.path_params["run_id"]][1]), name="moves", daemon=True).start()
-            return JSONResponse({"state": "working", "done": row["done"], "total": row["total"]})
-        told, _ = row["found"]
-        return JSONResponse({"state": "ready", **told} if told else {"state": "none"})
+            if not row.get("told") or request.query_params.get("after") == str(row["told"]["n"]):  # the page has that one
+                return JSONResponse({"state": "working", "done": row["done"], "total": row["total"]})
+        return JSONResponse({"state": "ready", **row["told"]} if row["told"] else {"state": "none"})
 
     async def part_step_shapes(request):
         """The corners and triangles of what moves, for the numbers in `part_step_moves`."""
         row = step_moving.get(request.path_params["run_id"])
-        if row is None or "found" not in row:
+        n = request.query_params.get("n", "")
+        if row is None or not n.isdecimal() or int(n) >= len(row["shapes"]):
             return JSONResponse({"error": "those steps are out of date"}, status_code=404)
-        return Response(row["found"][1], media_type="application/octet-stream", headers={"Cache-Control": "no-store"})  # the same run can get another plan, with other shapes
+        return Response(row["shapes"][int(n)], media_type="application/octet-stream", headers={"Cache-Control": "no-store"})  # the same run can get another plan, with other shapes
 
     async def part_step_way(request):
         """The way of a step's wire on its picture of the same size, for the page to draw it once."""
