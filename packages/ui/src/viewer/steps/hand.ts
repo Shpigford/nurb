@@ -12,7 +12,7 @@ export function handOn(element: HTMLElement, host: HTMLElement, stage: () => Ste
   }
   const on = <T extends Event>(name: string, act: (event: T) => void, passive = true) => element.addEventListener(name, act as EventListener, { signal, passive })
   on<PointerEvent>("pointerdown", (event) => {
-    if (held || event.button > 2 || (event.target as Element).closest("button, a, input")) return
+    if (held || !stage() || event.button > 2 || (event.target as Element).closest("button, a, input")) return
     held = { id: event.pointerId, x: event.clientX, y: event.clientY, slides: event.button > 0 || event.shiftKey }
     element.setPointerCapture(event.pointerId)
   })
@@ -29,8 +29,10 @@ export function handOn(element: HTMLElement, host: HTMLElement, stage: () => Ste
   }
   on<PointerEvent>("pointerup", release)
   on<PointerEvent>("pointercancel", release)
-  on<Event>("contextmenu", (event) => event.preventDefault(), false)
+  on<Event>("contextmenu", (event) => stage() && event.preventDefault(), false)
   on<WheelEvent>("wheel", (event) => {
+    // Over a picture it scrolls the page, as ever.
+    if (!stage()) return
     event.preventDefault()
     const lines = event.deltaMode === 1 ? 16 : 1
     stage()?.zoom(Math.exp(-Math.max(-60, Math.min(60, event.deltaY * lines)) * (event.ctrlKey ? 0.012 : 0.0025)), ...spot(event))

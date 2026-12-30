@@ -13934,7 +13934,7 @@ function OS(e, t, n) {
     return [u.clientX - d.left, u.clientY - d.top];
   }, l = (u, d, f = !0) => e.addEventListener(u, d, { signal: r, passive: f });
   l("pointerdown", (u) => {
-    s || u.button > 2 || u.target.closest("button, a, input") || (s = { id: u.pointerId, x: u.clientX, y: u.clientY, slides: u.button > 0 || u.shiftKey }, e.setPointerCapture(u.pointerId));
+    s || !n() || u.button > 2 || u.target.closest("button, a, input") || (s = { id: u.pointerId, x: u.clientX, y: u.clientY, slides: u.button > 0 || u.shiftKey }, e.setPointerCapture(u.pointerId));
   }), l("pointermove", (u) => {
     if (s?.id !== u.pointerId) return;
     const [d, f] = [u.clientX - s.x, u.clientY - s.y];
@@ -13943,7 +13943,8 @@ function OS(e, t, n) {
   const c = (u) => {
     s?.id === u.pointerId && (s = null);
   };
-  return l("pointerup", c), l("pointercancel", c), l("contextmenu", (u) => u.preventDefault(), !1), l("wheel", (u) => {
+  return l("pointerup", c), l("pointercancel", c), l("contextmenu", (u) => n() && u.preventDefault(), !1), l("wheel", (u) => {
+    if (!n()) return;
     u.preventDefault();
     const d = u.deltaMode === 1 ? 16 : 1;
     n()?.zoom(Math.exp(-Math.max(-60, Math.min(60, u.deltaY * d)) * (u.ctrlKey ? 0.012 : 25e-4)), ...a(u));

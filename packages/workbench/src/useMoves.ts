@@ -132,8 +132,11 @@ export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: Assembl
   }
 
   useLayoutEffect(() => {
+    if (lost) {
+      setFilming(false)
+      return setCovers(false)
+    }
     if (!thing || !step || filming) return
-    if (lost) return setCovers(false)
     const moves = plain ? thing.steps.find(({ id }) => id === step.id) : undefined
     const whole = plain && !!step.closing
     if (!moves && !whole) {
