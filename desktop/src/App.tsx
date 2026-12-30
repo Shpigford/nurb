@@ -275,6 +275,9 @@ function App() {
   const [update, setUpdate] = useState<Update | null>(null);
   const [updating, setUpdating] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  // Setup offers it only once it is downloaded.
+  const [updateDownloaded, setUpdateDownloaded] = useState(false);
+  const [updateFailed, setUpdateFailed] = useState(false);
   const found = useRef<{ update: Update; ready: Promise<boolean> } | null>(null);
 
   useEffect(() => {
@@ -717,6 +720,7 @@ function App() {
     if (next && !found.current) {
       found.current = { update: next, ready: next.download().then(() => true, () => false) };
       setUpdate(next);
+      void found.current.ready.then(setUpdateDownloaded);
     }
     return next;
   }, [canUpdate]);
@@ -736,6 +740,7 @@ function App() {
   const installUpdate = useCallback(async () => {
     if (!found.current || updating) return;
     setUpdating(true);
+    setUpdateFailed(false);
     setError(null);
     try {
       const pending = found.current;
@@ -744,6 +749,7 @@ function App() {
       await invoke("relaunch_app");
     } catch (e) {
       setError(String(e));
+      setUpdateFailed(true);
       setUpdating(false);
     }
   }, [updating]);
@@ -1795,6 +1801,7 @@ function App() {
           <Setup
             repair={repair}
             onDone={() => setReady(true)}
+            update={updateDownloaded ? { installing: updating, failed: updateFailed, onInstall: () => void installUpdate() } : undefined}
             picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
           />
         ) : gate === "connect" ? (
