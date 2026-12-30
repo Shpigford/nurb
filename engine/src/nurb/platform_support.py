@@ -10,6 +10,8 @@ import sys
 import tempfile
 import time
 
+from . import only_a_test
+
 
 def _windows_homes():
     profile = pathlib.Path.home()
@@ -19,22 +21,23 @@ def _windows_homes():
 
 def user_config_dir():
     """The workshop settings and, unless NURB_HOME overrides it, the library."""
+    legacy, roaming = usual = _windows_homes()
     if base := os.environ.get("XDG_CONFIG_HOME"):
-        return pathlib.Path(base) / "nurb"
-    if os.name != "nt":
-        return pathlib.Path.home() / ".config" / "nurb"
-    legacy, roaming = _windows_homes()
+        folder = pathlib.Path(base) / "nurb"
     # The supervisor uses the same rule before spawning us to recover the saved port.
-    if legacy.is_dir() and not (roaming / "nurb.db").is_file():
-        return legacy
-    return roaming
+    elif os.name != "nt" or legacy.is_dir() and not (roaming / "nurb.db").is_file():
+        folder = legacy  # ~/.config/nurb
+    else:
+        folder = roaming
+    return only_a_test.settings(folder, usual)
 
 
 def migrate_windows_home():
     """Move the entire closed library before the serve takes its lock."""
     if os.name != "nt" or os.environ.get("NURB_HOME") or os.environ.get("XDG_CONFIG_HOME"):
         return
-    legacy, roaming = _windows_homes()
+    legacy, roaming = usual = _windows_homes()
+    only_a_test.settings(legacy, usual)
     if roaming.exists() or not legacy.is_dir() or legacy.is_symlink() or legacy.is_junction():
         return
     try:

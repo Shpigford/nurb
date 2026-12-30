@@ -186,6 +186,7 @@ def installed_slicer(request, monkeypatch):
     if not exe:
         pytest.skip("no compatible slicer installed")
     # A warm worker from an ordinary test still has its isolated environment.
+    monkeypatch.setenv("NURB_INSTALLED_SLICERS", "1")
     worker = engine_run._EngineWorker()
     monkeypatch.setattr(engine_run, "_WORKER", worker)
     try:

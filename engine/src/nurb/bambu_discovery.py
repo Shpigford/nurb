@@ -7,6 +7,8 @@ import select
 import socket
 import time
 
+from . import only_a_test
+
 GROUP = "239.255.255.250"
 SERVICE = "urn:bambulab-com:device:3dprinter:1"
 PORTS = (2021, 1990)
@@ -44,6 +46,7 @@ def announcement(data, host):
 
 
 def discover(seconds=5):
+    only_a_test.printer(GROUP)
     # Some versions of Studio hold 2021 exclusively. Keep listening for unicast
     # replies on our own socket even when the broadcast listener is unavailable.
     found = {}
