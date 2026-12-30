@@ -26,6 +26,7 @@ class Arm:
         self.side /= np.linalg.norm(self.side)
         near = _near(piece, (self.tip - 1, self.tip + 1), 24)
         self.near = near and _closed(near)
+        self.known = True  # is there a place for it at all? Without one it is in no picture
         self.high, self.turn = self._place()
         self.through = over or self.near is None or (self._put(_round(1.0, self.high, 60)) ^ self.near).volume() < 0.5
 
@@ -39,10 +40,21 @@ class Arm:
         """(how far over the shaft's end the arm lies, how it is turned)."""
         if self.near is None:
             return 0.3, 0.0
+        turns = range(0, 360 if self.kind == "one side" else 180, 10)
+        if self.over:
+            # It is pressed down onto the piece, so it lies where it goes deepest: in its groove, and not across it.
+            way, found = _flat(self.kind, 0, FREE) + _round(3.4, -COLLAR, THICK), {}
+            for turn in turns:
+                for high in np.arange(3.0, -COLLAR + 0.4, -0.25):
+                    if (self._put(way, high, turn) ^ self.near).volume() > 0.5:
+                        break
+                    found[turn] = float(high)
+            self.known = bool(found)
+            turn = min(found, key=found.get, default=0)
+            return found.get(turn, 0.3), float(turn)
         # The way it takes until it lies there, and the collar under it.
-        way = _flat(self.kind, 0, FREE) if self.over else _flat(self.kind, -FREE, THICK)
-        way += _round(3.4, -COLLAR, THICK) if self.over else _round(3.4, -FREE, THICK)
-        tries = [(high, turn) for high in sorted(np.arange(-3, 8.1, 0.5), key=lambda h: abs(h - 0.3)) for turn in range(0, 360 if self.kind == "one side" else 180, 10)]
+        way = _flat(self.kind, -FREE, THICK) + _round(3.4, -FREE, THICK)
+        tries = [(high, turn) for high in sorted(np.arange(-3, 8.1, 0.5), key=lambda h: abs(h - 0.3)) for turn in turns]
         best = None
         for high, turn in tries:
             hit = (self._put(way, high, turn) ^ self.near).volume()
@@ -53,6 +65,8 @@ class Arm:
         return best[1:]
 
     def arm(self, lift=0.0):
+        if not self.known:
+            return []
         solid = _flat(self.kind, 0, THICK) + _round(3.4, -COLLAR, THICK) - _round(1.3, -COLLAR - 1, THICK + 1)
         for x, y in _ends(self.kind):
             for k in (0.45, 0.65, 0.85):
@@ -60,6 +74,8 @@ class Arm:
         return [(BLACK, _mesh(self._put(solid, self.high + lift, self.turn)))]
 
     def screw(self, lift=0.0):
+        if not self.known:
+            return []
         solid = _round(1.9, THICK, THICK + 1.3) + _round(0.9, -4, THICK)
         return [(STEEL, _mesh(self._put(solid, self.high + lift)))]
 

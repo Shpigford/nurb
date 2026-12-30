@@ -305,6 +305,14 @@ def hardware_picture(item):
     return _scene(stood)
 
 
+def _comes_last(item, thing, way):
+    """Does this tape go over a thing that is in its place already? Then it comes off towards the eye without it."""
+    from . import way_in
+
+    tape, solid = way_in.solid(_of([item])), way_in.solid([m for m in thing if "-paint" not in m[0]])
+    return tape is not None and solid is not None and seat.travel(tape, [solid], way) == float("inf")
+
+
 def _of(items):
     """What `items` are drawn with. A bought thing can come in several colors."""
     return [mesh for item in items for mesh in item.get("meshes") or [item["mesh"]]]
@@ -1891,7 +1899,8 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
             hanging = [m for meshes in looks.values() for m in meshes]
             thing = [m for m in added if not any(m[1] is mesh for _, mesh in hanging)]
             under = [item for item in joins if when(item) == n and TAPE.search(item["name"]) and any(home[p] in step["names"] if "names" in step else home[p] in ids for p in item["through"])]
-            pictures.append((seat.Spot(step["eye"], standing, thing, hanging + _of(under), shines=step.get("shines")), None, "Where it goes"))
+            over = [item for item in under if _comes_last(item, thing, step["eye"].way)]
+            pictures.append((seat.Spot(step["eye"], standing, thing, hanging + _of([item for item in under if not any(item is other for other in over)]), shines=step.get("shines")), None, "Where it goes"))
         elif not alone:
             # A wire that is fastened at both ends already hangs between what stands there and what comes.
             between = step["between"](_span(apart)[0] - _span(added)[0]) if "between" in step and not first else []
@@ -1923,7 +1932,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
         if into:
             # Screws that go in from the side somebody looks in from are in the second picture, and any other has one of its own.
             front = [item for item in _driven(mine) if not TAPE.search(item["name"]) and -item["way"] @ step["eye"].way > 0.5]
-            pictures.append((seat.Spot(step["eye"], before + step.get("then", []) + hanging, thing, screws=front, shines=step.get("shines")), None, "In its place" + (f", with its screw{'s' * (len(front) > 1)}" if front else "")))
+            pictures.append((seat.Spot(step["eye"], before + step.get("then", []) + hanging + _of(under), thing, screws=front, shines=step.get("shines")), None, "In its place" + (f", with its screw{'s' * (len(front) > 1)}" if front else "")))
         shut_off = None
         if mine:
             them = "them" if len(ids) > 1 or ids and blocks[ids[0]].get("wired") else "it"

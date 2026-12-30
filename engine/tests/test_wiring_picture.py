@@ -1456,6 +1456,14 @@ def test_the_arm_lies_in_the_groove_that_was_cut_for_it():
         low, high = arm.arm()[0][1].bounds
         assert high[1] - low[1] > 30 > 8 > high[0] - low[0] and abs(arm.high) < 1.5, (over, low, high)
         assert arm.through and arm.points([("lid", lid)], (0.7, -0.75, 0.6)) is None
+    # It goes down into its groove, also where it would find room across it higher up, and it is in no picture where it can't reach the shaft.
+    deep = trimesh.boolean.difference([plate.copy(), groove.copy().apply_translation((0, 0, 1)), hole]).apply_translation((0, 0, -0.5))
+    for turned in (0, 90):
+        lid = deep.copy().apply_transform(trimesh.transformations.rotation_matrix(np.radians(turned), (0, 0, 1)))
+        arm = wiring_arm.Arm(servo, [("lid", lid)], (0, 0, 1), "two sides", True)
+        wide = np.ptp(arm.arm()[0][1].bounds, axis=0)
+        assert -1.6 < arm.high < -1.1 and (wide[1] > 30) == (turned == 0), (turned, arm.high, wide)
+    assert wiring_arm.Arm(servo, [("lid", plate.copy().apply_translation((0, 0, 12)))], (0, 0, 1), "two sides", True).arm() == []
 
 
 @pytest.mark.parametrize("label, called", [("Round, shallow food dish", "food dish"), ("Round cat bowl", "cat bowl"), ("Your steel bowl", "steel bowl"), ("M3 x 8 mm screw", None), ("Bowl base", None), ("Wall plate", None)])
