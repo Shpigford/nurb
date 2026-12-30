@@ -47,7 +47,8 @@ def port(solid, record, pin):
 
     if (paint := board_paint.of(solid)) is None or "face" not in record:
         return None
-    face = part_face.of(record)
+    # Its shape says what it shows, and on a board of its own the record has another face for it, seen with the plug to the left.
+    face = part_face._drawn(paint.recipe)
     if pin in PORTS.get(record["name"], {}):
         (x, y), (ox, oy), z = PORTS[record["name"]][pin]
         z += face.thick

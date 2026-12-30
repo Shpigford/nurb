@@ -8,7 +8,7 @@ from build123d import Box, Pos, Rot
 
 from nurb import builder, circuit, cords
 from nurb.assembly import assembly
-from nurb.electronics import device, known, plug, power_cable, true_shape
+from nurb.electronics import chain, device, known, plug, power_cable, true_shape
 
 CLUE, CHARGER, PICO = known("clue"), known("charger"), known("pico", soldered=True)
 
@@ -58,6 +58,38 @@ def test_a_flat_board_has_its_cable_go_straight_out():
     points = np.array(row(built(PICO, Pos(0, 0, 10), "+Z"))["points"])
     assert points[0] == pytest.approx([0, 26.8, 8.65], abs=0.6)
     assert points[20][1] > points[0][1] + 30 and points[-1][2] == pytest.approx(1.8, abs=1e-3)
+
+
+def _sockets(joined):
+    """How high the port of a Pico is over its underside, by its cable and by its shape: (cable, lowest, highest)."""
+
+    @assembly
+    def thing():
+        pico = device(known("pico"), Pos(0, 0, 40) * true_shape(known("pico")), called="pico", front="+Z", top="+Y")
+        charger, button = device(CHARGER, called="charger"), device(known("button"), Pos(60, 0, 40) * true_shape(known("button")), called="button", front="+Z", top="+Y")
+        plug(charger, pico, {"USB": "USB", "GND": "USB GND"})
+        parts = joined(pico, button)
+        return [pico, button, *parts, power_cable(charger, pico)]
+
+    shape = thing()
+    pico = next(one for one in shape._nurb_scene.statics if getattr(one, "_nurb_called", None) == "pico").bounding_box()
+    return shape._nurb_scene.circuit["cords"][0]["points"][0], pico.min.Z - 40, pico.max.Z - 40
+
+
+def test_a_pico_has_its_port_on_the_side_with_its_chips():
+    """Raspberry Pi's drawing: a single sided board, its pins out of the other side."""
+    at, low, high = _sockets(lambda *_: [])
+    assert at == pytest.approx([0, 25.5, 38.65], abs=1.4) and at[2] == pytest.approx(38.65, abs=0.1)
+    assert (low, high) == pytest.approx((-2.7, 1.6), abs=0.01)
+
+    def screws(pico, button):
+        board = device(known("screws"), Pos(0, 0, 25) * true_shape(known("screws")), called="screws", front="+Z", top="+Y")
+        chain(pico, board, button)
+        return [board]
+
+    at, low, high = _sockets(screws)  # its pins go down into that one, and its chips look up
+    assert at[2] == pytest.approx(42.95, abs=0.1) and at[1] > 24
+    assert (low, high) == pytest.approx((0, 4.3), abs=0.01)
 
 
 def test_a_bend_with_too_little_room_is_said_with_its_place():
