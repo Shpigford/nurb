@@ -1085,17 +1085,19 @@ def drawn(plan, title, number=1):
             yield one
 
 
-def picture(step, n, width, height, dark=False, bare=False):
-    """The nth picture of a step by itself, for the app: its pictures, then its hardware."""
+def picture(step, n, width, height, dark=False, bare=False, sharp=1):
+    """The nth picture of a step by itself, for the app: its pictures, then its hardware. With `sharp` it is the same picture in
+    that many times more pixels each way, for a large window; the wiring is laid out for its room and has enough already."""
     shots = [(glb, view, raster.SHADOW_DARK if dark else raster.SHADOW) for glb, view, _ in step["pictures"]] + [(glb, None, None) for glb, *_ in (*step["hardware"], *step.get("things", ()))]
     glb, view, shadow = shots[n]
     if hasattr(glb, "pixels"):  # the wiring, drawn to the page's own size
         return glb.pixels(width / 2, height / 2, dark, **({"bare": True} if bare else {}))
+    width, height = round(width * sharp), round(height * sharp)
     if hasattr(glb, "drawn"):  # a look into a box
-        return glb.drawn(width, height, dark)
+        return glb.drawn(width, height, dark, sharp)
     if not isinstance(glb, tuple):
-        return raster.frame(glb, view, width, height, shadow=shadow, page=raster.PAGE[dark])
-    return raster.pointed_out(*glb, view, width, height, dark=dark)
+        return raster.frame(glb, view, width, height, shadow=shadow, page=raster.PAGE[dark], sharp=sharp)
+    return raster.pointed_out(*glb, view, width, height, dark=dark, sharp=sharp)
 
 
 class Nothing(ValueError):

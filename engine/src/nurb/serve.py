@@ -653,7 +653,16 @@ class _Miswired(_Refused):
 def _asked_size(request):
     """Twice the room a page has for a picture of the wiring, in pixels, or a size that suits a phone and a page."""
     asked = [request.query_params.get(k, "") for k in ("w", "h")]
-    return [2 * min(max(int(v), 240), 1600) for v in asked] if all(v.isascii() and v.isdecimal() and len(v) < 6 for v in asked) else (1432, 1300)
+    return [2 * min(max(int(v), 240), 2400) for v in asked] if all(v.isascii() and v.isdecimal() and len(v) < 6 for v in asked) else (1432, 1300)
+
+
+def _sharp(request, width, height):
+    """How many times more pixels each way than `width` by `height` a picture needs for the room it has on somebody's screen,
+    in half steps, so that windows of nearly one size share a picture. A page that doesn't say gets the plain size."""
+    room = request.query_params.get("room", "").split("x")
+    if len(room) != 2 or not all(v.isascii() and v.isdecimal() and len(v) < 6 for v in room):
+        return 1
+    return min(max(math.ceil(2 * min(int(room[0]) / width, int(room[1]) / height)) / 2, 1), SHARPEST)
 
 
 @dataclass
@@ -752,6 +761,7 @@ def _part_row(conn, part_id):
 # copy as well as the database. Model-site downloads are a few megabytes; a scan with
 # millions of triangles can be measured but is not something a part should rebuild.
 MESH_KEEP_LIMIT = 100 * 2**20
+SHARPEST = 3  # times the plain size of a step's picture, enough for a window as large as a 6K screen
 
 
 def _mesh_slot(conn, project_id, name, data):
@@ -3656,7 +3666,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
     # A page asks again whenever anything about its part may have moved, and does not call off
     # what it asked before. Each of those once worked the same steps out for itself, twenty at a
     # time beside a big assembly, and none of them ever finished.
-    one_plan, one_picture = asyncio.Lock(), asyncio.Lock()
+    # Sharp pictures for large windows take a few times longer, and nobody who goes on to the next step waits for one.
+    one_plan, one_picture, one_sharp = asyncio.Lock(), asyncio.Lock(), asyncio.Lock()
     step_pictures = {}
     PICTURES_KEPT = 400
 
@@ -3764,6 +3775,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         if big and hasattr(step["pictures"][params["picture"]][0], "pixels"):
             # One of the wiring lays itself out for the room it gets, and its words stay readable in it.
             width, height = _asked_size(request)
+        sharp = _sharp(request, width, height) if big else 1
         bare = bool(step.get("draws")) and big and request.query_params.get("bare") == "1"
         shot, look = step["pictures"][params["picture"]][0] if big else None, None
         if hasattr(shot, "painted"):
@@ -3778,14 +3790,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
             color = request.query_params.get("board")
             look = color if color in board_picture.COLORS else "green", *await query(name)
             step = {**step, "pictures": [(shot.painted(*look), None, "") if n == params["picture"] else one for n, one in enumerate(step["pictures"])]}
-        key = params["run_id"], params["step"], params["picture"], dark, width, height, bare, look
-        async with one_picture:  # the page asks for the next ones ahead, and may ask for one twice
+        key = params["run_id"], params["step"], params["picture"], dark, width, height, bare, look, sharp
+        async with one_sharp if sharp > 1 else one_picture:  # the page asks for the next ones ahead, and may ask for one twice
             body = step_pictures.get(key)
             if body is None and await request.is_disconnected():
                 return Response(status_code=204)  # went on to another step while this one waited
             if body is None:
                 try:
-                    body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark, bare)))
+                    body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark, bare, sharp)))
                 except raster.Unrenderable as exc:
                     raise _Refused(409, str(exc)) from None
                 if plans.get(params["run_id"], (None, None))[1] is steps:  # not for a plan that was made again meanwhile
