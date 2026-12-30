@@ -329,6 +329,8 @@ def _look(group, pieces, turned):
     middle = box.mean(axis=0)
     if not any(((p.box[0] - 1 < middle) & (p.box[1] + 1 > middle)).all() or _gap(whole, p, 1.0) < 1.0 for p in own):
         return None  # it stands in the person's glass, or beside the design
+    if stands and any(turned.get(id(p)) and _gap(whole, p, 1.0) < 1 for p in near):
+        return None  # it lies on a lid or an arm, and nobody leaves it there as that moves
     if not stands and _fixed(group, near):
         return {"name": whole.name, "loose": False, "fixed": True, "most": 0.0}
     cut = manifold3d.Manifold.cube(tuple(map(float, reach[1] - reach[0]))).translate(tuple(map(float, reach[0])))

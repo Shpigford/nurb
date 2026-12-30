@@ -19,6 +19,6 @@ More parts: `chain(clue, motion, lights)` with `known("cable")`. Its small plug 
 
 In the case: 51.4 x 42 mm, the USB port on its back at the upper edge. The screen looks out of a window of 25 x 25 mm. A face or a number on it: `true_shape(CLUE, screen=[(Pos(-6, 2) * Circle(4), "#ffffff")])`.
 
-**It has no holes for screws, so a slot or a pocket with one open side lets it fall out:** `snap_frame(CLUE)`, `slide_in(CLUE)` or a cover from behind, topic `holding`.
+**It has no holes for screws, so it falls out of a slot that is open on one side:** `snap_frame(CLUE)` and others, topic `holding`.
 
-**Turn it on its head when it stands on a desk:** `at * Rot(0, 0, 180) * true_shape(CLUE)`, `top="-Z"`, and `clue_own.upside_down()` in the program. Its USB cable then leaves low at the back and not out of the top, where it would pull a small thing over. The light and nearness sensor is at the bottom then, so leave it on its feet when a hand has to come near the top. Its printed A and B are the other way round: say "left button", and never A or B.
+**On a desk it stands on its head:** `at * Rot(0, 0, 180) * true_shape(CLUE)`, `top="-Z"`, and `clue_own.upside_down()` in the program. So its cable leaves low at the back, and not out of the top, where it pulls a small thing over. Its light and nearness sensor is at the bottom then. The printed A and B change sides: say "left button".

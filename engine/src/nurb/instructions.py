@@ -1924,13 +1924,13 @@ def _twins(blocks, first, pages, twins, own, fitted):
     used = list(dict.fromkeys(name for *_, uses in pages for name in uses))
     order = [place for name in used for place, leaf in first["leaves"].items() if leaf["label"] == name]
     glues = [name for name in used if name not in {leaf["label"] for leaf in first["leaves"].values()} and not any(item["name"] == name for items in own.values() for item in items)]
-    was, out = sum(page_[1][5] if isinstance(page_[1], tuple) else 1 for page_ in pages), []
+    was, out = sum(page_[1][4] if isinstance(page_[1], tuple) else 1 for page_ in pages), []
     for ids, takes in alike.others(blocks, first, twins, order):
         holds = [item for i in ids for item in own[i]]
         whole = [[m for place in blocks[i]["leaves"] for m in fitted[place]] + _of(own[i]) for i in ids]
         text = f"Build {alike.named(blocks, ids)} the same way as {_mid(first) if re.search(r" ([A-Z]|\d+)$", first["label"]) else _the(_mid(first))}. {takes}".strip()
         labels = [leaf["label"] for i in ids for leaf in blocks[i]["leaves"].values()]
-        out.append((None, (text, None, None, None, None, was * len({blocks[i]["label"] for i in ids})), [(_scene(_laid(whole)), CORNERS[0], "")], _boxed(holds), list(dict.fromkeys([*labels, *glues, *_names(holds)]))))
+        out.append((None, (text, None, None, None, was * len({blocks[i]["label"] for i in ids})), [(_scene(_laid(whole)), CORNERS[0], "")], _boxed(holds), list(dict.fromkeys([*labels, *glues, *_names(holds)]))))
     return out
 
 

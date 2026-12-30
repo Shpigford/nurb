@@ -13,7 +13,6 @@ break off, it prints as a bridge just over the front, and the front hides it. In
 import numpy as np
 
 from . import part_face
-from .holes import HARDWARE
 
 GAP = 0.25  # mm round the board
 CLOSE = 0.3  # mm between a post of the lid and the board
@@ -339,7 +338,7 @@ def _screws(body, at, holes, spot, thick, front):
 
     from .boards import _pilot
     from .checks import inside
-    from .holes import STOCK_LENGTHS
+    from .holes import HARDWARE, STOCK_LENGTHS
 
     placed, turn = HARDWARE.get(), Rot(0, 0, 0) if front else Rot(180, 0, 0)
     for across, x, y in holes:
