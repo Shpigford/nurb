@@ -1,6 +1,7 @@
 """Leather: the flat pieces make the thing that is drawn. What is cut is folded back here by code of its own, and then the
 layers meet, the holes lie over each other and what goes in fits."""
 
+import contextlib
 import io
 import json
 import math
@@ -11,7 +12,7 @@ import zipfile
 import numpy as np
 import pytest
 
-from nurb import dxf, engine_run, instructions, laser, leather_files, making, outlines, sheets
+from nurb import db, dxf, engine_run, instructions, laser, leather_files, making, outlines, share, sheets
 from test_making import forget
 
 EXAMPLES = pathlib.Path(__file__).parents[1] / "examples/leather/parts"
@@ -338,3 +339,34 @@ def test_the_steps_go_in_the_order_leather_is_worked_in(build):
 def test_leather_has_its_own_way_and_color():
     assert making.color(making.Made("leather", "Strap", "vegetable-tanned leather")) == making.LEATHER
     assert making.color(making.Made("leather", "Strap", "black bridle leather")) == making.NAMED["black"]
+
+
+def test_a_link_to_leather_tells_an_older_nurb_to_update(tmp_path, monkeypatch):
+    """An older nurb knows none of these words, so without a number of its own the copy would fail on every build there."""
+    from nurb import vocabulary
+
+    assert share.LEATHER_WORDS == {name for name in vars(vocabulary) if name.startswith("leather")}
+    fob, plain = (EXAMPLES / "key_fob.py").read_text(encoding="utf-8"), "from nurb import *\n@part\ndef slab(leather=2.0):\n    return Box(9, 9, leather)\n"
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    with contextlib.closing(db.connect()) as conn:
+
+        def shared(name, source):
+            project = db.create_project(conn, name)
+            part = db.create_part(conn, project, name, source)
+            run, told = engine_run.run_build(conn, part)
+            assert told["error"] is None, told["error"]
+            run = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run,)).fetchone()
+            return json.loads(json.dumps(share.bundle(conn, db.parts_of(conn, project)[0], run, {})))
+
+        sent = shared("key_fob", fob)
+        assert sent["format"] == 5 and shared("slab", plain)["format"] == 1
+        project, name = share.land(conn, sent)
+        assert name == "key_fob" and db.parts_of(conn, project)[0]["source"] == sent["source"]
+        monkeypatch.setattr(share, "LEATHER", 99)
+        with pytest.raises(share.ShareError, match="Update nurb"):
+            share.land(conn, sent)
+
+
+def test_a_word_of_ones_own_is_not_nurbs():
+    own = "from nurb import *\ndef leather(x):\n    return x\n@part\ndef slab():\n    return leather(Box(9, 9, 2))\n"
+    assert not share._has_leather(own) and share._has_leather(own.replace("def leather", "def suede"))
