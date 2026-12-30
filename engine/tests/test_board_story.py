@@ -146,7 +146,7 @@ def plant(monkeypatch):
     for name, has in {
         "time": dict(sleep=sleep, monotonic=lambda: at.now),
         "analogio": dict(AnalogIn=Analog), "digitalio": dict(DigitalInOut=Pin, Pull=types.SimpleNamespace(UP=1)), "pwmio": dict(PWMOut=Pwm),
-        "board": dict(BUTTON_A="A", BUTTON_B="B", P1="soil", P2="pump", DISPLAY=types.SimpleNamespace(root_group=None)),
+        "board": dict(BUTTON_A="A", BUTTON_B="B", P1="soil", P2="pump", DISPLAY=types.SimpleNamespace(root_group=None, rotation=90)),
         "displayio": dict(Group=Shape, Palette=lambda n: [0] * n, TileGrid=Shape), "vectorio": dict(Circle=Shape, Rectangle=Shape), "terminalio": dict(FONT=font),
         "watchdog": dict(WatchDogMode=types.SimpleNamespace(RAISE=1), WatchDogTimeout=type("WatchDogTimeout", (Exception,), {})),
         "microcontroller": dict(nvm=nvm, watchdog=types.SimpleNamespace(feed=lambda: None), reset=reset),
