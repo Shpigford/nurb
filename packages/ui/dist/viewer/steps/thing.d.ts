@@ -56,6 +56,8 @@ export declare class Thing {
     /** All that has to be made before a step can be shown, or the finished thing without one. A wire's number comes after those of all pieces. */
     needs(step?: Step): number[];
     private made;
+    /** The room that all of a step takes: what stands there, and the ways of what comes. */
+    whereabouts(step: Step): Look["box"];
     private around;
     timeline(step: Step, film: boolean): Timeline;
     /** From now on the film shows only the main things. */

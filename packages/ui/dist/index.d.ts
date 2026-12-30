@@ -29,6 +29,7 @@ export { ViewerIsland } from './viewer/ViewerIsland';
 export { StepStage, type Shown, type StageState } from './viewer/steps/stage';
 export { Thing } from './viewer/steps/thing';
 export { handOn } from './viewer/steps/hand';
+export { canMakeVideo, makeVideo, videoOf, type VideoShape, type VideoSize, type VideoWish } from './viewer/video/video';
 export type { Told } from './viewer/steps/way';
 export type { Flow } from './viewer/flow';
 export type { Dot, Screen } from './viewer/screen';
