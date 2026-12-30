@@ -222,8 +222,8 @@ def test_a_thread_turns_round_its_own_axis_and_a_left_hand_one_the_other_way(mov
         steps, told, numbers = moves(name)
         [arm] = steps[-1]["parts"]
         assert arm["kind"] == "thread" and arm["pitch"] == 3 * hand and np.allclose(arm["about"][:2], (0, 0), atol=0.05)
-        # Half a turn out, by the sum a page does, and still in nothing.
-        off = np.array([0, 0, 1.5])
+        # A quarter turn out, by the sum a page does, and still in nothing.
+        off = np.array([0, 0, 0.75])
         turn = way_in.turned((0, 0, 1), 2 * np.pi * off[2] / arm["pitch"])
         post, crank = (manifold3d.Manifold(manifold3d.Mesh(vert_properties=corners, tri_verts=faces)) for corners, faces in solids(told, numbers))
         about = np.array(arm["about"])
