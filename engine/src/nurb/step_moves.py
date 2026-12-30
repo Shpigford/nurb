@@ -1008,6 +1008,8 @@ class _Pool:
         size = max(float(corners.max()), 1e-6)
         wide = len(corners) > 65535
         row = {"corners": [self._put(np.round(corners / size * 65535).astype("<u2").tobytes()), len(corners)], "size": round(size, 4)}
+        # The same shape has the same name in every answer, so a page makes it only once.
+        row["name"] = hashlib.blake2b(corners.tobytes() + faces.tobytes(), digest_size=8).hexdigest()
         row["triangles"] = [self._put(faces.astype("<u4" if wide else "<u2").tobytes()), len(faces)]
         return {**row, **({"wide": True} if wide else {})}
 

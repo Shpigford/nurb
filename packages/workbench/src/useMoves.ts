@@ -68,7 +68,7 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
       if (!live) return
       had = told.n
       next.current?.dispose()
-      next.current = new Thing(told, numbers, order.split(" "))
+      next.current = new Thing(told, numbers, order.split(" "), now.current)
       // At once for the first one and for a step that waits for its way. A step that is being played isn't torn away.
       if (!now.current || (!knows(now.current, here.current) && knows(next.current, here.current))) take()
       if (told.more) again()
