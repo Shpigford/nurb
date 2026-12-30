@@ -63,8 +63,10 @@ export function useModelPicker(agent: string | null, path: string, sessionId: st
     try {
       const updated = await invoke<ConfigRow[]>("set_chat_config", { agent, sessionId, category, value });
       if (ask === selection.current) setRows(updated);
+      return true;
     } catch {
       if (ask === selection.current) void load();
+      return false;
     }
   };
 

@@ -704,6 +704,22 @@ async fn signing_in_answers_the_message_already_said() {
 }
 
 #[tokio::test]
+async fn another_model_answers_the_message_the_first_one_refused() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    fake.next().await.done.send(Err("model_refused: 5.5".into())).unwrap();
+    idle(&project).await;
+    assert!(turns.provider_change("codex", false).is_ok());
+    // The refused model is not asked to sum the conversation up for the next one.
+    assert!(project.live().status.session.is_none());
+    project.signed_in();
+    assert_eq!(fake.next().await.text, "a hook");
+    assert_eq!(fake.rows(), [pair("user", "a hook")]);
+    assert_eq!(fake.started.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn a_refused_file_goes_back_with_its_message() {
     let (fake, turns) = bench();
     *fake.bad_file.lock().unwrap() = Some("huge.png is too large to attach (over 10MB)".into());

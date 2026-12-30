@@ -803,7 +803,19 @@ impl Project {
                     live.status.trouble = trouble.or(live.status.trouble.take());
                 }
                 End::Failed(trouble) => {
-                    let retry = trouble.as_ref().is_some_and(|said| said.contains("auth_required"));
+                    let refused = trouble.as_ref().is_some_and(|said| said.contains(crate::acp::MODEL_REFUSED));
+                    live.extras.refused = refused;
+                    if refused {
+                        // Codex has the old model sum up the conversation before another one goes on with it, and
+                        // that is turned down as well. So the next model starts a session of its own.
+                        live.epoch += 1;
+                        live.resume = None;
+                        if let Some(session) = live.status.session.take() {
+                            self.host.close(&session);
+                        }
+                        self.host.select(&self.id, message.chat_id.as_deref().unwrap_or(PROJECT_CHAT), None);
+                    }
+                    let retry = refused || trouble.as_ref().is_some_and(|said| said.contains("auth_required"));
                     live.status.retry = retry;
                     if !retry {
                         live.switched_from = None;
@@ -969,7 +981,13 @@ impl Project {
             }
         }
         if stored {
-            let pinned = self.live().extras.model.clone();
+            let mut live = self.live();
+            // The account turned the pinned model down, and the person chose this one for the same message.
+            if std::mem::take(&mut live.extras.refused) && live.extras.model.is_some() {
+                live.extras.model = self.host.model(&agent, &session);
+            }
+            let pinned = live.extras.model.clone();
+            drop(live);
             if pinned.is_some() && self.host.model(&agent, &session) != pinned {
                 return End::Failed(Some("Your model changed during sign-in. Send the message again to use this model.".into()));
             }
@@ -1593,7 +1611,8 @@ impl Turns {
             if live.status.queue.iter().any(pinned) || live.status.current.as_ref().is_some_and(pinned) {
                 return Err("Wait for the agent to finish your message, then try again.".into());
             }
-            if !refreshing_key && live.status.retry && live.last.as_ref().is_some_and(pinned) {
+            // After a refusal, another model is what gets the message answered.
+            if !refreshing_key && live.status.retry && !live.extras.refused && live.last.as_ref().is_some_and(pinned) {
                 return Err("Sign in to the same model to retry your message, or start a new conversation before switching.".into());
             }
         }

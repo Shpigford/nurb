@@ -67,6 +67,7 @@ import {
   activity,
   claudeNote,
   describe,
+  modelRefused,
   mentionedParts,
   pruneLanded,
   type Item,
@@ -610,11 +611,12 @@ function Chat({
   // own sign-in happens in a terminal, so its words are a note.
   const trouble = status?.trouble ?? null;
   const signInNeeded = Boolean(trouble?.includes("auth_required") || trouble?.includes("claude_missing"));
-  const troubleNote = !trouble || signInNeeded ? null : (isClaude && claudeNote(trouble)) || trouble;
+  const refusedModel = trouble ? modelRefused(trouble) : null;
+  const troubleNote = !trouble || signInNeeded || refusedModel !== null ? null : (isClaude && claudeNote(trouble)) || trouble;
   // The library's turn on this part broke off, and this is where the person is looking.
   const libraryTrouble = libraryTurn?.status.phase === "idle" ? libraryTurn.status.trouble : null;
   useEffect(() => {
-    if (libraryTrouble) setNote(claudeNote(libraryTrouble) || libraryTrouble);
+    if (libraryTrouble) setNote(modelRefused(libraryTrouble) !== null ? "ChatGPT can’t use the chosen model with your account. Choose another one above the chat." : claudeNote(libraryTrouble) || libraryTrouble);
   }, [libraryTrouble]);
   const opening = useRef<string | null>(null);
   const draftKey = chatId ?? `standalone-${projectId}`;
@@ -1279,6 +1281,12 @@ function Chat({
     }
   };
 
+  // The refused message is in the transcript already, so choosing a model also asks it again.
+  const useModel = async (value: string) => {
+    if (await activePicker.pick("model", value)) await invoke("turn_signed_in", { projectId }).catch((e) => setNote(String(e)));
+    else setNote("The model couldn’t be changed. Try again.");
+  };
+
   // The permission event carries no tool kind, so only pattern matches
   // translate; anything else reads as "use: <title>". The Rust fallback title
   // is already a full sentence.
@@ -1869,6 +1877,29 @@ function Chat({
           </p>
         ) : null}
         {[troubleNote, note].map((text) => text && <p key={text} className="text-chat text-muted select-text">{text}</p>)}
+        {refusedModel !== null && (
+          <div className="flex flex-col items-start gap-2 rounded-[6px] border border-panel-edge p-3">
+            <p className="text-chat text-muted">
+              {label} can’t use {refusedModel ? `the model ${refusedModel}` : "this model"} with your account. Choose another one, and your message is sent again.
+            </p>
+            <Menu
+              above
+              align="left"
+              label="Choose another model"
+              triggerClassName="text-caption h-[26px] gap-1.5 border border-line pr-1.5 pl-2 font-medium text-ink hover:border-panel-edge"
+              trigger={() => (
+                <>
+                  Choose another model
+                  <Icon name="chevron-down" className="shrink-0 text-muted" />
+                </>
+              )}
+              menuClassName="w-[240px] max-h-[min(480px,70vh)] normal-case"
+              items={(modelRow?.options ?? [])
+                .filter((option) => option.value !== modelRow?.value)
+                .map((option) => ({ label: option.name, title: option.description, onSelect: () => void useModel(option.value) }))}
+            />
+          </div>
+        )}
         {signInNeeded && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] border border-panel-edge p-3">
             <p className="text-chat text-muted">
