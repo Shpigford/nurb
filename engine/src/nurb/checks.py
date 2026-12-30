@@ -18,6 +18,7 @@ from math import asin, atan2, cos, degrees, pi, sin, sqrt
 
 
 from . import making, progress
+from .platform_support import patiently
 
 FAIL = "fail"  # this will not print, or will not work
 WARN = "warn"  # this needs attention, most often support
@@ -2288,7 +2289,7 @@ def write_top_line(target, key, line):
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as sink:
             sink.write(text)
-        os.replace(scratch, target)
+        patiently(lambda: os.replace(scratch, target))
     except BaseException:
         pathlib.Path(scratch).unlink(missing_ok=True)
         raise

@@ -19,7 +19,8 @@ SLIDES = 0.12  # mm that a piece may be pressed into what it slides along: a ten
 CUTS = 0.2  # mm for a screw or a pin: it cuts its own way, and the corners of a round thing drawn with few of them don't line up
 FINE = 0.1  # mm between two looks while it touches something
 NONE = np.eye(3)
-MANY = 30_000  # triangles. A lumpy piece with more, like a sculpted plant, takes one look minutes, and Python stands still meanwhile
+PLENTY = 3000  # triangles from which on `swept` takes longer than a look at outlines
+MANY = 30_000  # triangles. A lumpy piece with more, like a sculpted plant, takes one look minutes, and Python stands still meanwhile. It gets only `plain`
 BALL = [np.array(way) / np.linalg.norm(way) for way in sorted(itertools.product((-1, 0, 1), repeat=3), key=lambda way: np.abs(way).sum()) if any(way)]
 STOP = contextvars.ContextVar("nurb_way_in_stop", default=None)  # raises once nobody waits for the answer any more
 
@@ -291,6 +292,8 @@ class Room:
         def clear(far):
             """How deep it gets on the whole way there, exactly."""
             self._spend(8)
+            if piece.num_tri() > PLENTY and any(self._outlined(piece, a.off, move * (far / long), many) for many in (1, 24)):
+                return 0.0
             solid = swept(piece, move * (far / long))
             if solid is None:
                 return None
@@ -335,6 +338,36 @@ class Room:
                 return None
             low, high, worst = (middle, high, deep) if deep <= self.most else (low, middle, worst)
         return low / long, worst
+
+    def _outlined(self, piece, off, move, many):
+        """Is it clear on a straight move for sure? Held against what stands there is the outline of each of so many slices of it,
+        drawn out over the whole move, which is more than the piece itself passes through. A printed thread has thousands of faces that
+        `swept` draws out one by one, and few outlines."""
+        import manifold3d
+
+        long = float(np.linalg.norm(move))
+        frame = np.array(_frame(move / long))  # its rows: two axes across, and the way
+        turn = np.column_stack([frame, np.zeros(3)])
+        there = piece.transform(turn)
+        low, high = there.bounding_box()[2], there.bounding_box()[5]
+        cuts, prisms = np.linspace(low, high, many + 1), []
+        for bottom, top in zip(cuts, cuts[1:]):
+            slice_ = there if many == 1 else there.trim_by_plane((0, 0, 1), float(bottom)).trim_by_plane((0, 0, -1), -float(top))
+            outline = slice_.project()
+            if not outline.is_empty():
+                prisms.append(manifold3d.Manifold.extrude(outline, float(top - bottom) + long).translate((0, 0, float(bottom))))
+        if not prisms:
+            return False
+        solid = manifold3d.Manifold.batch_boolean(prisms, manifold3d.OpType.Add).transform(np.column_stack([frame.T, off]))
+        ends = np.reshape(solid.bounding_box(), (2, 3))
+        shared = solid ^ self.near(*ends)
+        return shared.is_empty() or shared.volume() < 1e-4
+
+    def round(self, at):
+        """From now on it turns about this point, and not about its middle."""
+        corners = self.corners + self.middle
+        self.middle = np.asarray(at, dtype=float)
+        self.corners, self.reach, self.facing = corners - self.middle, float(np.linalg.norm(corners - self.middle, axis=1).max()), {}
 
     def _look(self, pose):
         self._spend(1)
@@ -411,6 +444,13 @@ class Room:
         return None, None
 
 
+def _frame(way):
+    """Two axes across a way, and the way, right-handed."""
+    across = np.cross(way, np.eye(3)[int(np.argmin(np.abs(way)))])
+    across = across / np.linalg.norm(across)
+    return across, np.cross(way, across), way
+
+
 def _all(points, springs, share):
     points = np.asarray(points, dtype=float)
     for spring in springs:
@@ -463,6 +503,16 @@ def find(room, ways, looks=6000):
         room.until = None
 
 
+def plain(room, ways, more):
+    """The straight way out of a piece with too many triangles for anything but its outlines, from `more` mm beyond the end, or None."""
+    for many in (1, 24):
+        for way in ways:
+            far = way * (_far(room, HOME, way) + more)
+            if room._outlined(room.piece, np.zeros(3), far, many):
+                return Way([HOME, Pose(NONE, far)], 0.0, "straight")
+    return None
+
+
 def _far(room, pose, way):
     """How far this way until it is clear of everything."""
     low, high = room.box(pose)
@@ -504,7 +554,7 @@ def quarter(room, way):
 
 
 def helix(room, way, pitch, looks=6000):
-    """Out of a thread: turned as far as its pitch asks while it moves, until it comes off straight. (how far it is turned out, the deepest it was in something), or None."""
+    """Out of a thread: turned as far as its pitch asks while it moves, until it comes off straight. (how far it is turned out, the deepest it was in something), or None. A left-hand thread has a pitch below zero."""
     room.until = room.looks + looks
     try:
         off, worst = 0.0, 0.0
@@ -514,7 +564,7 @@ def helix(room, way, pitch, looks=6000):
             worst = max(worst, deep)
             if deep > room.most:
                 return None
-            if off and round(off / FINE) % 10 == 0 and room._look(Pose(pose.turn, pose.off + way * pitch / 2)) <= room.most and (found := _leaves(room, pose, [way])):
+            if off and round(off / FINE) % 10 == 0 and room._look(Pose(pose.turn, pose.off + way * abs(pitch) / 2)) <= room.most and (found := _leaves(room, pose, [way])):
                 return off, max(worst, found[1])
             off += FINE
     except TimeoutError:

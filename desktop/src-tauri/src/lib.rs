@@ -57,7 +57,7 @@ use std::path::PathBuf;
 use supervisor::{ServeInfo, Supervisor};
 use tauri::{AppHandle, Manager, RunEvent, State};
 
-pub use process::managed_child;
+pub use process::{clean_environment, managed_child};
 
 /// Whether this is the Intel build on a Mac with an Apple chip, which macOS translates as it runs.
 pub(crate) fn translated() -> bool {

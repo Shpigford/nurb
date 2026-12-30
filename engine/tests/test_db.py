@@ -887,3 +887,46 @@ def test_builds_from_the_old_kernel_are_dropped_so_the_library_rebuilds(tmp_path
         assert conn.execute("SELECT COUNT(*) FROM part_revisions").fetchone()[0] == 1
     finally:
         conn.close()
+
+
+def test_a_project_is_written_out_anew_without_taking_its_folders_away(tmp_path):
+    """Windows deletes no folder that anything has open. So the ones that are needed again stay, and nothing else does."""
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        project = db.create_project(conn, "p")
+        part = db.create_part(conn, project, "shelf", "one")
+        db.add_project_file(conn, project, "art/logos/a.svg", b"<svg/>")
+        root = materialize.materialize(conn, project, into=tmp_path / "scratch")
+        folders = [root / "parts", root / "art", root / "art" / "logos"]
+        (root / "parts" / "gone.py").write_text("old")
+        (root / "parts" / "__pycache__").mkdir()
+        (root / "parts" / "__pycache__" / "shelf.pyc").write_text("old")
+        (root / "art" / "old").mkdir()
+        (root / "art" / "old" / "b.svg").write_text("old")
+        (root / "left.toml").write_text("old")
+        before = [f.stat().st_ino for f in folders]
+        db.add_revision(conn, part, "two")
+        materialize.materialize(conn, project, into=root)
+        assert [f.stat().st_ino for f in folders] == before
+        assert {f.relative_to(root).as_posix() for f in root.rglob("*")} == {"parts", "parts/shelf.py", "art", "art/logos", "art/logos/a.svg", "measurements.toml"}
+        assert (root / "parts" / "shelf.py").read_text() == "two"
+    finally:
+        conn.close()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="an ordinary account makes no links there")
+def test_a_link_in_place_of_a_folder_is_taken_away_and_never_followed(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        project = db.create_project(conn, "p")
+        db.create_part(conn, project, "shelf", "one")
+        theirs = tmp_path / "theirs"
+        theirs.mkdir()
+        (theirs / "mine.py").write_text("keep")
+        root = tmp_path / "scratch"
+        root.mkdir()
+        (root / "parts").symlink_to(theirs)
+        materialize.materialize(conn, project, into=root)
+        assert not (root / "parts").is_symlink() and [f.name for f in theirs.iterdir()] == ["mine.py"]
+    finally:
+        conn.close()

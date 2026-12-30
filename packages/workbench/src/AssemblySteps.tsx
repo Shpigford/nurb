@@ -10,38 +10,51 @@ import { MotorButton, SilentButton, useMotor } from "./TryMotor"
 import WiringPicture, { sized } from "./WiringPicture"
 import { heldAt, TURN, useServo } from "./useServo"
 import { askAbout, stepsOf, useWay } from "./useWay"
-import { MOVES_OPEN, useMoves, type Playing } from "./useMoves"
+import { MOVES_OPEN, useMoves, type FilmOffer, type Playing } from "./useMoves"
 import { useWireCheck } from "./useWireCheck"
 
 /** Pixels, in steps, so a window that moves a bit doesn't ask for its pictures again. */
 const ROOM_STEP = 256
 const PAUSE = 150
+/** How long a sharper picture takes to come over the soft one, in ms. */
+const FADES = 200
 
 /** One picture, which says that it is being drawn until it is. A page of twenty parts takes a few seconds. A sharper one of the same takes its place once it is here. */
 function Picture({ src, alt, failed, onError }: { src: string; alt: string; failed: boolean; onError: () => void }) {
-  const [drawn, setDrawn] = useState<string | null>(null)
-  const image = useRef<HTMLImageElement>(null)
+  const box = useRef<HTMLDivElement>(null)
   // Somebody who goes through the steps quickly wants the one they stop at, and not the queue before it.
   useEffect(() => {
-    const it = image.current
+    const images = [...box.current!.querySelectorAll("img")]
     // React runs this twice in development, and the first run's end called the picture off.
-    if (it && !it.getAttribute("src")) it.src = src
-    return () => void (it && !it.complete && (it.src = ""))
+    for (const it of images) if (!it.getAttribute("src")) it.src = src
+    return () => images.forEach((it) => !it.complete && (it.src = ""))
   }, [])
-  const what = src.replace(/&room=.*/, "")
-  const here = drawn === what
+  // The sharp one of the same picture fades over the one that is here, which stays until then. Added up, the two are never paler or darker than one of them.
+  const what = (one: string) => one.replace(/&room=.*/, "")
+  const [layers, setLayers] = useState([src])
+  const [top, setTop] = useState<string | null>(null)
+  if (layers.at(-1) !== src) setLayers(what(layers[0]) === what(src) ? [...layers.filter((one) => one !== src), src] : [src])
+  const here = top !== null && layers.includes(top)
+  useEffect(() => {
+    if (layers.length < 2 || top !== layers.at(-1)) return
+    const timer = setTimeout(() => setLayers([top]), FADES + 50)
+    return () => clearTimeout(timer)
+  }, [top, layers])
   return (
-    <>
+    <div ref={box} className="absolute inset-0 isolate">
       {here || failed ? null : <span role="status" aria-label="Drawing the picture" className="absolute inset-0 m-auto size-4 rounded-full border-[1.5px] border-accent/25 border-t-accent motion-safe:animate-spin" />}
-      <img
-        ref={image}
-        src={src}
-        alt={alt}
-        onLoad={() => setDrawn(what)}
-        onError={onError}
-        className={clsx("absolute inset-0 size-full object-contain", !here && "opacity-0")}
-      />
-    </>
+      {layers.map((one, n) => (
+        <img
+          key={one}
+          src={one}
+          alt={n === layers.length - 1 ? alt : ""}
+          onLoad={() => setTop((was) => (was && layers.indexOf(was) > n ? was : one))}
+          onError={onError}
+          style={layers.length > 1 ? { transition: `opacity ${FADES}ms linear` } : undefined}
+          className={clsx("absolute inset-0 size-full object-contain mix-blend-plus-lighter", top !== one && "opacity-0")}
+        />
+      ))}
+    </div>
   )
 }
 
@@ -132,10 +145,12 @@ function FilmBar({ playing: { state, press, film, turnBack } }: { playing: Playi
 }
 
 /** The steps for putting a part together, one at a time over the stage: the PDF's own pages. */
-export default function AssemblySteps({ steps, plan = null, onWatching, at, projectId, onStep, onRetry, onFault, onAsk, own, paint, after, end, className }: {
+export default function AssemblySteps({ steps, plan = null, onFilm, onWatching, at, projectId, onStep, onRetry, onFault, onAsk, own, paint, after, end, className }: {
   steps: ShownStep[]
   /** Where the moves of these steps are asked for. */
   plan?: AssemblyPlan | null
+  /** The film to offer beside the steps, or null while there is none. */
+  onFilm?: (film: FilmOffer | null) => void
   /** While the film plays: the names of what goes on in the step it shows. Null once it is closed. */
   onWatching?: (uses: string[] | null) => void
   at: number
@@ -185,6 +200,8 @@ export default function AssemblySteps({ steps, plan = null, onWatching, at, proj
   // Less motion keeps the pictures.
   const playing = useMoves({ plan, steps, at: Math.min(at, steps.length - 1), plain: plainly(step), on: MOVES_OPEN && !useReducedMotion(), onStep })
   const { film, covers } = playing
+  useEffect(() => onFilm?.(film.offer), [film.offer])
+  useEffect(() => () => onFilm?.(null), [])
   useEffect(() => onWatching?.(film.on ? (film.step?.uses ?? []) : null), [film.on, film.step])
   const watched = useRef(false)
   useLayoutEffect(() => {
@@ -478,14 +495,12 @@ export default function AssemblySteps({ steps, plan = null, onWatching, at, proj
         ) : (
           <Button size="md" className="min-w-20 @max-[480px]:min-w-0" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
         ))}
-        {(at === 0 || closing) && film.there ? (
-          <Button size="md" className="min-w-40 @max-[480px]:min-w-0" disabled={film.waits} onClick={film.watch}>{film.waits ? "Getting it ready…" : "Watch it go together"}</Button>
-        ) : covers && !closing ? (
+        {covers && !closing ? (
           // One button, which says what it does next. Somebody who asks a third time didn't catch it, so then it goes slower.
           <Button size="md" className="min-w-28 @max-[480px]:min-w-0" onClick={playing.press}>{playing.state.playing ? (playing.state.paused ? "Go on" : "Pause") : playing.state.seen > 1 ? "Play slower" : "Play again"}</Button>
         ) : null}
         </div>
-        <span className={clsx("text-label font-normal whitespace-nowrap text-muted tabular-nums", (covers || film.there) && "@max-[480px]:invisible @max-[480px]:w-0")}>{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
+        <span className={clsx("text-label font-normal whitespace-nowrap text-muted tabular-nums", covers && "@max-[480px]:invisible @max-[480px]:w-0")}>{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
         <div className="flex justify-end">
         {covers && playing.state.turned ? <TurnBack onClick={playing.turnBack} /> : null}
         {mine?.button ? mine.button : trying && motor ? (

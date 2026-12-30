@@ -25,6 +25,7 @@ import urllib.request
 import zipfile
 
 from .board_finding import Trouble
+from .platform_support import patiently
 
 TOOLS = {
     # Puts software on an ESP32. MIT or Apache 2.0. For Linux the ones that need nothing of the system's.
@@ -102,7 +103,7 @@ def _put(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
     part.write_bytes(data)
-    os.replace(part, path)
+    patiently(lambda: os.replace(part, path))
 
 
 def _here():

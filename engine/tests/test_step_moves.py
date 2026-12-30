@@ -96,6 +96,28 @@ def thing():
 }
 
 
+# A crank on a threaded post. The left one is its picture in a mirror.
+CRANK = """
+@assembly
+def thing():
+    return [use("post"), Pos(0, 0, 6) * use("arm")]
+"""
+POST = """
+@part
+def post():
+    rod, _ = thread(20, 12, 3.0, 0.4)
+    return Pos(0, 0, 3) * Box(40, 40, 6) + Pos(0, 0, 6) * %s
+"""
+ARM = """
+@part
+def arm():
+    _, inside = thread(20, 10, 3.0, 0.4)
+    return Pos(30, 0, 5) * Box(90, 30, 10) - %s
+"""
+DESIGNS |= {"crank": CRANK, "left": CRANK}
+PARTS = {"crank": {"post": POST % "rod", "arm": ARM % "inside"}, "left": {"post": POST % "mirror(rod, about=Plane.YZ)", "arm": ARM % "mirror(inside, about=Plane.YZ)"}}
+
+
 @pytest.fixture(scope="module")
 def moves(tmp_path_factory):
     kept = {}
@@ -106,6 +128,8 @@ def moves(tmp_path_factory):
             (root / "parts").mkdir()
             for file in (ENGINE / "examples" / "snaps" / "parts").glob("buckle*.py") if name == "snap" else ():
                 shutil.copy(file, root / "parts")
+            for part, source in PARTS.get(name, {}).items():
+                (root / "parts" / f"{part}.py").write_text("from nurb import *\n" + source)
             (root / "parts" / "thing.py").write_text("from nurb import *\n" + DESIGNS[name])
             shape, *_ = builder.build(root / "parts" / "thing.py")
             plan = instructions.assembly_plan(builder.to_glb(shape), "Thing", str.capitalize)
@@ -186,8 +210,36 @@ def test_each_piece_gets_there_through_nothing(moves, name, kinds):
 
 def test_what_cannot_get_there_does_not_move(moves):
     steps, told, _ = moves("shut")
-    # The film of all steps has it there afterwards, or a piece would be missing in it.
-    assert steps[-1] == {"still": "blocked", "there": told["end"]}
+    # It still gets its moment: it appears in its place, seen from a side of its own.
+    [part] = steps[-1]["parts"]
+    assert steps[-1]["still"] == "blocked" and part["kind"] == "there" and part["way"] == [{"off": [0, 0, 0]}] and steps[-1]["looks"]
+    assert sorted(steps[-1]["before"] + part["objects"]) == sorted(told["end"])
+
+
+def test_a_thread_turns_round_its_own_axis_and_a_left_hand_one_the_other_way(moves):
+    """A crank has its thread at one end, and was turned round its middle."""
+    for name, hand in (("crank", 1), ("left", -1)):
+        steps, told, numbers = moves(name)
+        [arm] = steps[-1]["parts"]
+        assert arm["kind"] == "thread" and arm["pitch"] == 3 * hand and np.allclose(arm["about"][:2], (0, 0), atol=0.05)
+        # A quarter turn out, by the sum a page does, and still in nothing.
+        off = np.array([0, 0, 0.75])
+        turn = way_in.turned((0, 0, 1), 2 * np.pi * off[2] / arm["pitch"])
+        post, crank = (manifold3d.Manifold(manifold3d.Mesh(vert_properties=corners, tri_verts=faces)) for corners, faces in solids(told, numbers))
+        about = np.array(arm["about"])
+        assert (crank.transform(np.column_stack([turn, about + off - turn @ about])) ^ post).volume() < 1 < (crank.transform(np.column_stack([turn.T, about + off - turn.T @ about])) ^ post).volume()
+
+
+def test_the_film_is_there_at_once_and_gets_better():
+    """Nobody waits for the piece that takes longest."""
+    box = lambda x: trimesh.creation.box((10, 10, 10), transform=trimesh.transformations.translation_matrix((x, 0, 5)))  # noqa: E731
+    a, b = ("a", box(0)), ("b", box(20))
+    steps = [{"puts": step_moves.Puts([], {0: [a]}, {0: np.array([0, 0, 1.0])}, first=True)}, {"puts": step_moves.Puts([a], {1: [b]}, {1: np.array([0, 0, 1.0])}, hold={0: [a]})}, {"whole": step_moves.Puts([a, b])}]
+    heard = []
+    told, _ = step_moves.told(steps, ["1", "2", "done"], so_far=heard.append)
+    first = heard[0][0]["steps"]
+    assert [step["still"] for step in first.values()] == ["looking"] * 2 and all(part["kind"] == "there" for step in first.values() for part in step["parts"])
+    assert [step["parts"][0]["kind"] for step in told["steps"].values()] == ["set", "set"] and not any("still" in step for step in told["steps"].values())
 
 
 @pytest.mark.parametrize("name", ["film", "roof"])
@@ -329,7 +381,10 @@ def test_a_process_of_its_own_finds_the_same_and_ends_when_nobody_wants_it():
     with pytest.raises(step_moves.Outdated):
         step_moves.beside(plan, ids, nobody)
     # Wires and what is only shown are known by ids, which are others in another process.
-    assert step_moves.beside(plan, ids, lambda *far: heard.append(far)) == step_moves.told(plan, ids) and heard
+    some = []
+    assert step_moves.beside(plan, ids, lambda *far: heard.append(far), so_far=some.append) == step_moves.told(plan, ids) and heard
+    # The film is there before it is known how the wires lie, which can take half a minute.
+    assert "wires" not in some[0][0] and "wires" in some[1][0] and some[0][0]["steps"].keys() == some[1][0]["steps"].keys()
 
 
 def test_what_was_worked_out_is_kept_and_a_damaged_file_is_not_believed(tmp_path, monkeypatch):

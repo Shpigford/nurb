@@ -30,6 +30,14 @@ fn helper_executable() -> std::path::PathBuf {
     exe
 }
 
+/// Takes out of nurb's own environment what would break the programs it starts, so that every one
+/// of them, started in whatever way, inherits it clean. Call before any thread starts.
+pub fn clean_environment() {
+    // Some programs set this for the whole computer, to a file only they may open. Python then fails at
+    // every secure connection, and with it the engine (#1444). It holds the keys of those connections.
+    std::env::remove_var("SSLKEYLOGFILE");
+}
+
 pub fn command(program: impl AsRef<OsStr>) -> Command {
     #[cfg(windows)]
     {

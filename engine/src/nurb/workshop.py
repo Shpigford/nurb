@@ -8,6 +8,7 @@ import tempfile
 import uuid
 
 from . import checks, inventory, machines
+from .platform_support import patiently
 
 
 def _config():
@@ -182,7 +183,7 @@ def _toml_value(value):
 def _write_toml_tables(target, tables):
     """Atomically write `{table_key: {field: value}}` as TOML tables, or remove if empty."""
     if not tables:
-        target.unlink(missing_ok=True)
+        patiently(lambda: target.unlink(missing_ok=True))
         return target
     target.parent.mkdir(parents=True, exist_ok=True)
     chunks = []
@@ -200,7 +201,7 @@ def _write_toml_tables(target, tables):
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as sink:
             sink.write(text)
-        os.replace(scratch, target)
+        patiently(lambda: os.replace(scratch, target))
     except BaseException:
         pathlib.Path(scratch).unlink(missing_ok=True)
         raise
