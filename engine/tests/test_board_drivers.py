@@ -77,7 +77,7 @@ def test_the_check_looks_into_a_driver():
     assert rules("import adafruit_bme280, neopixel\n") == []
     assert rules("import adafruit_bme999\n")[0][0] == "not_on_board"
     assert "acts_as_keyboard" in [rule for rule, _ in rules("from adafruit_hid.keyboard import Keyboard\n")]
-    assert "no_wifi" in [rule for rule, _ in rules("import adafruit_portalbase\n")], "it goes online by itself"
+    assert "own_network" in [rule for rule, _ in rules("import adafruit_portalbase\n")], "it goes online by itself"
     (rule, plain), = rules("import adafruit_ili9341\n", next(kind for kind, known in BOARDS.items() if "displayio" not in known["modules"] and "busdisplay" not in known["modules"]))
     assert rule == "not_on_board" and "needs" in plain
 
