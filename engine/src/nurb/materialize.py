@@ -13,7 +13,7 @@ import re
 import shutil
 
 from . import db
-from .platform_support import PRIVATE, check_case_collisions, portable_component, relative_file, temporary_folder
+from .platform_support import PRIVATE, check_case_collisions, patiently, portable_component, relative_file, temporary_folder
 
 
 def toml_string(value):
@@ -98,13 +98,35 @@ def trial_folder(project_id):
     return temporary_folder(trials)
 
 
+def _clear(folder, stay):
+    """Empty a folder, but for the folders in `stay`, which are only emptied themselves. Windows deletes no folder that
+    anything has open, and to look into one or change who may read it is enough for that."""
+    for child in list(folder.iterdir()):
+        if not child.is_dir() or child.is_symlink() or child.is_junction():
+            child.unlink()
+        elif child in stay:
+            _clear(child, stay)
+        else:
+            shutil.rmtree(child)
+
+
 def materialize(conn, project_id, into=None, revision_id=None):
     """The project written out as the folder the engine builds from. `revision_id`
     pins one part to that revision, rather than whatever is current by the time
     this runs, so a build records the source it actually built.
 
     The project's programs are left out: a build has no use for them, and somebody's code for a
-    board stays out of reach of the one place that runs code."""
+    board stays out of reach of the one place that runs code.
+
+    Written from the start again while Windows says that another program has something of it open, and `HeldOpen`
+    when that doesn't end."""
+    return patiently(lambda: _write_out(conn, project_id, into, revision_id), HELD_SECONDS)
+
+
+HELD_SECONDS = 5
+
+
+def _write_out(conn, project_id, into, revision_id):
     private = into is None and not os.environ.get("NURB_HOME")
     directory_mode = PRIVATE if private else 0o777
     if into:
@@ -115,15 +137,12 @@ def materialize(conn, project_id, into=None, revision_id=None):
         if private:
             scratch.chmod(0o700)
         root = scratch / project_id
+    parts = root / "parts"
     if root.is_symlink():
         raise ValueError(f"materialization directory is a symlink: {root}")
     if root.exists():
-        for child in root.iterdir():
-            if child.is_dir() and not child.is_symlink():
-                shutil.rmtree(child)
-            else:
-                child.unlink()
-    parts = root / "parts"
+        files = conn.execute("SELECT path FROM project_files WHERE project_id = ?", (project_id,))
+        _clear(root, {parts, *(folder for row in files for folder in (root / row["path"]).parents)})
     parts.mkdir(parents=True, exist_ok=True, mode=directory_mode)
     if private:
         root.chmod(0o700)
