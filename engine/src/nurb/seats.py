@@ -182,7 +182,7 @@ def snap_frame(kind, cable=True):
         gets its power another way.
     The cable leaves on the side of the board's port. When that is the top, turn the board round, `at * Rot(0, 0, 180)`, and
     turn the picture in its program."""
-    from build123d import Part, Pos
+    from build123d import Box, Part, Pos
 
     b = _Board(kind, "snap_frame()")
     under = b.thick + LOOSE  # where the frame ends over the board
@@ -196,7 +196,9 @@ def snap_frame(kind, cable=True):
     ledges = Part()
     for x, y in _spots(b.w, b.h, [_wider(box, 0.5) for box in taken]):
         ledges += b.block((x - half, x + half, y - half, y + half), -BEHIND - 1, 0)
-    # The frame's skirt goes down round them, and its corners are as round as the board's.
+    # The frame's skirt goes down round them. In 1.53.1 they had square corners and its own were round, so it never went all
+    # the way in. Now each leaves room for the other: a frame printed anew goes into a body from then.
+    plate -= Pos(0, 0, (under - BEHIND) / 2) * Box(b.w + 2 * GAP, b.h + 2 * GAP, under + BEHIND)
     pocket -= ledges & _flat(b.w + 2 * (GAP - LOOSE), b.h + 2 * (GAP - LOOSE), max(b.corner - LOOSE, 0.1), -BEHIND - 1, 0)
     way = Part()
     for port in b.ports if cable else ():
