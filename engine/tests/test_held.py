@@ -157,6 +157,17 @@ def test_both_sides_of_a_holder_print_and_keep_a_clue_in(tmp_path, way):
     assert [f["rule"] for f in found["open"]["findings"]] == ["held"]
 
 
+@pytest.mark.parametrize("way", BOTH)
+def test_the_two_sides_of_a_holder_never_share_any_plastic(way):
+    """A frame's skirt once ran into the posts that carry the board, so it never went all the way in."""
+    body, closes, place = BOTH[way]
+    space = {}
+    exec("from nurb import *\nfrom nurb.electronics import *\nK = known('clue')\n" + f"def body():\n    {body}\n\ndef closes():\n    return {place}({closes.removeprefix('return ')})\n", space)
+    turn = {"cover": "Rot(180, 0, 0)", "slide": "Rot(-90, 0, 0)"}.get(way, "Pos(0, 0, 0)")
+    both = eval(f"({turn} * body()) & closes()", space)
+    assert (getattr(both, "volume", 0) or 0) < 0.02
+
+
 def test_no_holder_hides_the_lid_and_the_switch_of_the_batteries():
     from nurb.electronics import known, snap_frame
 

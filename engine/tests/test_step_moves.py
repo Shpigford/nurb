@@ -285,6 +285,9 @@ def test_the_first_robot():
     # nurb's own wires don't move along yet, so none is shown.
     assert not any(o["color"] in ("#e0382b", "#f4f5f7") and o.get("limp") for o in told["objects"] if "color" in o)
     assert by["Put the left wheel on the left motor from the side"]["parts"][0]["way"][0]["off"][0] > 10
+    # What is taken with its underside up is laid down from above all the same, and not up through the table.
+    deck, plate = by["Take the motor deck, the side for the wake pin towards you"], by["Take the battery plate, the side for the batteries towards you"]
+    assert deck["looks"][0]["over"] and deck["parts"][0]["way"][0]["off"][2] < 0 and not plate["looks"][0]["over"] and plate["parts"][0]["way"][0]["off"][2] > 0
     assert by["Fasten the front foot to the box"]["looks"][0]["over"] and not by["Put the left motor into the motor deck"]["looks"][-1]["over"]
     # The cells lie in a holder that is drawn as one block, and nobody can say how they get into that.
     assert {text: step["still"] for text, step in by.items() if "still" in step and step["still"] != "nothing"} == {"Put the batteries on the battery plate": "drawn"}

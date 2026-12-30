@@ -115,6 +115,9 @@ def told(steps, ids, say=lambda done, total: None):
             continue
         before, looks, parts = pool.clean(puts.before), [], []
         for g, group in enumerate(groups):
+            for part in group:
+                if part["_first"] and over[n, g]:  # it is laid down from above as well, with that side down
+                    part["way"][0]["off"] = _short(-np.array(part["way"][0]["off"]), 3)
             last = eyes.best(group, before, over[n, g], last)
             hides = pool.objects(eyes.hiding(group, before, last))
             looks.append({**({"pale": hides} if hides else {}), "toward": _short(last * (OVER if over[n, g] else 1), 3), "over": over[n, g], "box": _short(_box(group), 1)})
