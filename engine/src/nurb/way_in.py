@@ -20,7 +20,7 @@ CUTS = 0.2  # mm for a screw or a pin: it cuts its own way, and the corners of a
 FINE = 0.1  # mm between two looks while it touches something
 NONE = np.eye(3)
 PLENTY = 3000  # triangles from which on `swept` takes longer than a look at outlines
-MANY = 30_000  # triangles. A lumpy piece with more, like a sculpted plant, takes one look minutes, and Python stands still meanwhile
+MANY = 30_000  # triangles. A lumpy piece with more, like a sculpted plant, takes one look minutes, and Python stands still meanwhile. It gets only `plain`
 BALL = [np.array(way) / np.linalg.norm(way) for way in sorted(itertools.product((-1, 0, 1), repeat=3), key=lambda way: np.abs(way).sum()) if any(way)]
 STOP = contextvars.ContextVar("nurb_way_in_stop", default=None)  # raises once nobody waits for the answer any more
 
@@ -501,6 +501,16 @@ def find(room, ways, looks=6000):
         return None
     finally:
         room.until = None
+
+
+def plain(room, ways, more):
+    """The straight way out of a piece with too many triangles for anything but its outlines, from `more` mm beyond the end, or None."""
+    for many in (1, 24):
+        for way in ways:
+            far = way * (_far(room, HOME, way) + more)
+            if room._outlined(room.piece, np.zeros(3), far, many):
+                return Way([HOME, Pose(NONE, far)], 0.0, "straight")
+    return None
 
 
 def _far(room, pose, way):

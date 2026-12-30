@@ -108,7 +108,7 @@ def told(steps, ids, say=lambda done, total: None, so_far=None):
     eyes, solids, now, lighter = _Eyes(final), _Solids(), [0, 1], _Lighter(final)
     way_in.STOP.set(lambda: say(*now))  # one step can take ten seconds, and by then nobody may want it
     moving = [(i, step["puts"]) for i, step in zip(ids, steps) if "puts" in step]
-    hanging = _hanging([puts for _, puts in moving], end)
+    hanging = [set()] * len(moving)
     limp = {i for _, puts in moving for i in _limp(puts)}
     found = ["looking"] * len(moving)
 
@@ -116,7 +116,11 @@ def told(steps, ids, say=lambda done, total: None, so_far=None):
         return _put(moving, [groups if groups == "nothing" else "loose" if hang else groups for hang, groups in zip(hanging, found)], hanging, final, end, _Pool(without, limp, lighter), eyes, solids)
 
     if so_far:
+        # Somebody may wait for this one, so it leaves out what takes long in a design of forty pieces.
+        eyes.few = True
         so_far(put())
+        eyes.few = False
+    hanging = _hanging([puts for _, puts in moving], end)
     told, new = time.monotonic(), False
     for n, (_, puts) in enumerate(moving):
         now[:] = n, len(moving)
@@ -274,7 +278,7 @@ def eyes(steps, ids):
 def beside(steps, ids, say, waits=lambda: False, so_far=None):
     """`told`, made by a process that goes before nobody else on this computer. The solids are worked out on several cores at
     once, and Python stands still meanwhile, which the engine must never do. It has two cores, and four as
-    long as somebody `waits`: half a minute more bothers nobody, and a loud fan does. It ends with the answer, or when `say` raises."""
+    long as somebody `waits`: half a minute more bothers nobody, and a loud fan does. Only the first answer, which takes a moment, comes before that. It ends with the answer, or when `say` raises."""
     slim = [_wireless(step) for step in steps]
     everyone = [puts for step in slim for puts in step.values()]
     # What is a wire, or only shown, is told by the ids of its meshes, and those are others over there.
@@ -286,9 +290,8 @@ def beside(steps, ids, say, waits=lambda: False, so_far=None):
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
     )
     try:
-        crew.lower(one)
         drawers.send(one.stdin, (slim, ids, meshes))
-        many = 2
+        many, low = 2, False
         while True:
             what, said = drawers.read(one.stdout)
             if what == "found":
@@ -296,6 +299,9 @@ def beside(steps, ids, say, waits=lambda: False, so_far=None):
             if what == "failed":
                 raise RuntimeError(said)
             if what == "so far":
+                if not low:
+                    crew.lower(one)  # from here on nobody waits for it
+                    low = True
                 if so_far:
                     so_far(said)
                 continue
@@ -568,8 +574,6 @@ def _goes_in(puts, some, bodies, stands, eyes, solids):
     piece = solids.of(whole)
     if piece is None:
         return "open"
-    if piece.num_tri() > way_in.MANY:
-        return "big"
     own = np.asarray(puts.ways[some[0]], dtype=float)
     ways = _sides(own, leaves, whole, stands)
     springs = [bend for leaf in leaves for bend in leaf.get("bends") or () if bend["kind"] != "ring"]
@@ -590,6 +594,9 @@ def _goes_in(puts, some, bodies, stands, eyes, solids):
     room = way_in.Room(piece, solids.all(rigid), springs, others)
     if room.bites(BITES):
         return "drawn"
+    if piece.num_tri() > way_in.MANY:
+        found = way_in.plain(room, ways, 0.2 * eyes.size)
+        return (None, [(found.poses[1], 0.0), (found.poses[0], 0.0)], room, 0.0, {}) if found else "big"
     if pitch := _pitch(puts, some, stands):
         # Round the thread and not round the middle of a crank that has it at one end, and for a left-hand thread the other way.
         for at, pitch in itertools.product(_axes(whole, [m for i, its in stands.items() for m in its if _pitch(puts, some, {i: its})]), (pitch, -pitch)):  # noqa: B020, PLW2901
@@ -809,6 +816,7 @@ class _Eyes:
         self.low, self.high = _span(final)
         self.size = float(np.linalg.norm(self.high - self.low))
         self.middle, self.kept, self.along = (self.low + self.high) / 2, {}, {}
+        self.few = False  # only the sides at the usual height
 
     def depth(self, mesh, side):
         """How near this comes to the eye in each pixel, or -inf, only where it is, and where that is."""
@@ -866,7 +874,7 @@ class _Eyes:
         meshes, places = [m for part in group for m in part["_meshes"]], _places(group)
         path = np.mean([np.array(part["way"][0]["off"]) for part in group], axis=0)
         flip = OVER if over else np.ones(3)
-        sizes = [int(np.isfinite(self.all(meshes, side * flip)).sum()) for side in SIDES]
+        sizes = [int(np.isfinite(self.all(meshes, side * flip)).sum()) for side in (SIDES[:4] if self.few else SIDES)]
         home, was = SIDES[0], None if last is None else last * flip
         toward = path * flip / max(float(np.linalg.norm(path)), 1e-6)
 
@@ -877,7 +885,7 @@ class _Eyes:
             return (-3.0 * (named is not None and float(real @ named) < 0.1) + 1.2 * min(0.6, *(self.seen(its, before, real, off) for its, off in places)) / 0.6 + 0.8 * self.seen(meshes, before, real, path / 2) + 0.9 * sizes[n] / max(*sizes, 1)
                     + 0.5 * np.sqrt(max(0.0, 1 - float(toward @ side) ** 2)) + 0.35 * (float(toward @ side) > -0.05) - 0.45 * turn - 0.3 * float(np.arccos(np.clip(side @ home, -1, 1))))
 
-        return SIDES[max(range(len(SIDES)), key=good)] * flip
+        return SIDES[max(range(len(sizes)), key=good)] * flip
 
 
 def _places(group):
