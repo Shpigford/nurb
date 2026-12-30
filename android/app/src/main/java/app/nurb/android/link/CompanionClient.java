@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit;
  * replayed automatically after an interrupted connection.
  */
 public final class CompanionClient implements AutoCloseable {
-    public enum State { UNPAIRED, CONNECTING, AWAY, READY, REFUSED, DISCONNECTED }
+    public enum State { UNPAIRED, CONNECTING, AWAY, OUTDATED, READY, REFUSED, DISCONNECTED }
     public interface Listener {
         void onStatus(State state, String message);
         void onReady(JSONObject hello);
@@ -256,7 +256,7 @@ public final class CompanionClient implements AutoCloseable {
             if (!acceptHello(answer)) {
                 IOException error = new IOException("Update nurb on this phone to connect to this computer.");
                 if (pairResult != null) pairFailed(pairResult, error);
-                else { stopConnection(error.getMessage()); status(State.AWAY, error.getMessage()); }
+                else { stopConnection(error.getMessage()); status(State.OUTDATED, error.getMessage()); }
                 return;
             }
             retry = 0;

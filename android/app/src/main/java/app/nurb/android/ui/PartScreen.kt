@@ -306,8 +306,7 @@ private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
             }
         }
     }
-    if (model.canBuild(part) && !model.busy) MainButton(if (model.bench.job(part.id)?.place?.begun == true) "Go on building" else "Start building",
-        Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), fill = palette.ink, label = palette.sheet) { model.bench.open(part) }
+    model.assembling(part, busy = model.unsettled)?.let { way -> AssembleButton(way, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) { model.bench.open(way.whole) } }
     HorizontalDivider(color = palette.line)
 }
 
@@ -352,7 +351,7 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
                 if (now.optBoolean("retry")) SmallButton("Try again", enabled = model.supports("chat.retry")) { model.command("chat.retry", json("chat" to id)) }
             }
         }) }
-        if (model.busy) add("busy" to { Working(now?.stringOrNull("doing")); AlertsOffer(model, Modifier.padding(top = 14.dp)) })
+        if (model.busy) add("busy" to { Column { Working(now?.stringOrNull("doing")); AlertsOffer(model, Modifier.padding(top = 14.dp)) } })
         now?.optJSONArray("questions")?.objects()?.forEach { question -> add("q" + question.optInt("id") to { Question(model, id, question) }) }
         model.history.optJSONArray("asks")?.objects()?.filter { it.optBoolean("open") }?.forEach { ask -> add("ask" + ask.optString("id") to { SizeCard(model, ask) }) }
         // Keep delivery status next to the composer even when questions fill the sheet.
