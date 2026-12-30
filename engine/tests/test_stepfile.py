@@ -83,6 +83,14 @@ def test_later_work_is_on_the_exact_shape(tmp_path):
     assert broken.is_valid and 0 < bracket().volume - broken.volume < 20
 
 
+@pytest.mark.parametrize("line", ["from build123d import *", "from build123d import import_step"])
+def test_the_file_is_found_when_build123d_is_imported_last(tmp_path, line):
+    root = project(tmp_path, bracket())
+    path = root / "parts/thing.py"
+    path.write_text(f"from nurb import *\n{line}\n\n@part\ndef thing():\n    return import_step('meshes/thing.step')\n", encoding="utf-8")
+    same(bracket(), builder.build(path, {})[0])
+
+
 def test_an_absolute_path_and_the_old_way_to_write_it_still_work(tmp_path):
     root = project(tmp_path, bracket())
     same(bracket(), build(root, f"import_step({str(root / 'meshes/thing.step')!r}).solids()[0]"))

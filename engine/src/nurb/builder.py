@@ -86,6 +86,14 @@ def load(path):
         sys.path.remove(str(root))
         sys.modules.pop(modname, None)
 
+    import build123d
+
+    from . import stepfile
+
+    # `from build123d import *` below nurb's own brings back build123d's, which never looks in the project.
+    if vars(mod).get("import_step") is build123d.import_step:
+        mod.import_step = stepfile.import_step
+
     for value in vars(mod).values():
         if callable(value) and hasattr(value, "_nurb"):
             return value
