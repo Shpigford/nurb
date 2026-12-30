@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 import { framed } from "./frame"
-import { head, pictureOf, setsOf } from "./mp4"
+import { colored, head, pictureOf, setsOf } from "./mp4"
 import { LONGEST, OPENS, CLOSES, pace, wordOf } from "./pace"
 
 const sum = (all: number[]) => all.reduce((a, b) => a + b, 0)
@@ -51,9 +51,28 @@ it("keeps only the picture of what an encoder sends, and nothing in the head say
   expect(key).toBe(true)
   const [sps, pps] = setsOf(Uint8Array.from([1, 100, 0, 31, 255, 225, 0, 5, 0x27, 100, 0, 31, 9, 1, 0, 2, 0x28, 238, 253, 248, 248, 0]))
   expect([[...sps], [...pps]]).toEqual([[0x27, 100, 0, 31, 9], [0x28, 238]])
-  const start = head(720, 720, sps, pps, [100, 50], [1])
-  expect(start).toEqual(head(720, 720, sps, pps, [100, 50], [1]))
+  const start = head(720, 720, sps, pps, [100, 50], [1], { curve: 13, matrix: 1 })
+  expect(start).toEqual(head(720, 720, sps, pps, [100, 50], [1], { curve: 13, matrix: 1 }))
   // The one chunk begins right after it.
   expect(new DataView(start.buffer).getUint32(start.length - 12)).toBe(start.length)
   expect(new DataView(start.buffer).getUint32(start.length - 8)).toBe(158)
+})
+
+// What the encoders of a Mac, of Windows and of Linux (OpenH264 and x264) wrote. The engine's tests read the same results.
+it("says the colors in the parameters too, whatever the encoder said of them", () => {
+  const hex = (one: Uint8Array) => [...one].map((n) => n.toString(16).padStart(2, "0")).join("")
+  const bytes = (one: string) => Uint8Array.from(one.match(/../g)!, (n) => parseInt(n, 16))
+  const cases: [string, string, number][] = [
+    ["2764001fac56240b416e40", "2764001fac56240b416e9a80868081", 1],
+    ["67640c1fac18d01682dd3506060607844235", "67640c1fac18d01682dd35010d0607844235", 6],
+    ["67640c28ac191a80b416e807844235", "67640c28ac191a80b416e9a80868083c2211a8", 1],
+    ["6764001facb405a0b7602d40404050000003001000000303c8f1832a", "6764001facb405a0b7602d40434050000003001000000303c8f1832a", 1],
+  ]
+  for (const [was, now, matrix] of cases) {
+    const said = colored(bytes(was), 13)
+    expect([hex(said.sps), said.matrix]).toEqual([now, matrix])
+    // Said once, it stays.
+    expect(hex(colored(said.sps, 13).sps)).toBe(now)
+  }
+  expect(colored(bytes(cases[0][0]), 1, 6).matrix).toBe(6)
 })
