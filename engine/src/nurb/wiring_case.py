@@ -367,6 +367,7 @@ class _Case:
             steps.append({"ids": [], "ways": {}, "page": {"text": "Lay the wires as in the picture.", "more": "Whatever is too long goes in a loop beside the boards. No wire may lie on the rim.",
                           "pictures": [(instructions._scene([*seen, *(it.tube for it in lies)]), tuple(way + lean), "")]}, "out": any(it.leaves for it in lies)})
         steps += self.open_try({i for step in steps for i in step["ids"]}, way)
+        self.table.lid = self.name(shuts[0]) if shuts else None
         for n, i in enumerate(shuts):
             if self.power and self.power["inside"] == i:
                 steps.append({"ids": [], "ways": {}, "tilt": False, "said": f"Push the USB cable through {self.name(i)} and plug it into {self.power['board']}.", "more": "Its other end stays unplugged for now.",

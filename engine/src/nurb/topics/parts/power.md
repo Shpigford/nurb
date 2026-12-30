@@ -12,4 +12,9 @@ covers: a charger, or batteries where no cable goes
 
 **Say how long they last, before anybody orders.** A Pico draws roughly 25 mA and a CLUE with its screen on roughly 50, all the time. That is four days on a set of AA for a Pico and two for a CLUE, not months. So for something that has to run for weeks, look for a way to a socket: a flat cable under a door, a sensor outside and the board inside.
 
-Sizes: `batteries` 48.3 x 77.6 x 18 mm, $2.95 (Adafruit 4779). `batteries_with_wires` 63 x 77 x 20 mm, $3.95 (Adafruit 771). Both need their switch within reach and a way to open them.
+Sizes: `batteries` 48.3 x 77.6 x 18 mm, $2.95 (Adafruit 4779). `batteries_with_wires` 63 x 77 x 20 mm, $3.95 (Adafruit 771). Both need their switch within reach and a way to open them:
+
+- `batteries`: its switch is **in the narrow side where its wire comes out**, left of the wire, so the case has an opening there. Its lid is the side with the names, and slides off away from the wire.
+- `batteries_with_wires`: a rubber button on the side with the name, near the wires. Four small screws open it.
+
+Draw the holder with `true_shape()` and nothing else. nurb lists the AA batteries and the USB cable for the code by itself, draws the wire, and has the steps for putting the batteries in and changing them. **That USB cable is a tool: never draw it into a gadget on batteries.**

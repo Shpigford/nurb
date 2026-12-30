@@ -478,6 +478,15 @@ def _battery_box(c, dark):
         c.line([("m", (61, y)), ("c", (70, y, 68, y + 9, 78, y + 9))], color, 1.7)
 
 
+def _cell(c, dark):
+    """One AA battery, lying."""
+    c.fill(box(56, 6.4, 2.6, 6.2, 0.8), METAL)
+    c.fill(box(1, 1, 55, 17, 2.4), "#3a9a4a")
+    c.fill(box(45, 1, 11, 17, 2.4), "#c9a45c")
+    c.fill(box(1.6, 3, 53.6, 3, 1.4), "#ffffff", 0.22)
+    c.text(38, 13.4, "+", 11, "#ffffff")
+
+
 def _power_bank(c, dark):
     c.fill(box(1, 1, 64, 34, 6), "#dfe4ea")
     c.line(box(1, 1, 64, 34, 6), "#a4adb6", 0.6)
@@ -798,7 +807,7 @@ BY_NAME = [
     *((rf"\bhook-?up wire\b.*\b{color}\b", ((3, 2, 65, 31), lambda c, dark, color=color: _hookup(c, dark, color))) for color in ("red", "black", "yellow", "green", "blue", "white", "orange", "purple", "brown", "gray")), (r"\bhook-?up wire", DRAWINGS["wires"]),
     (r"\bscrewdriver", ((0, 3, 62, 14), _screwdriver)), (r"\bhex key", ((0, 0, 60, 26), _hex_key)), (r"\bdrill bit", ((0, 3, 65, 10), _drill_bit)), (r"\bwrench", ((0, 0, 60, 19), _wrench)), (r"\bjumper", DRAWINGS["jumper_wires"]), (r"\bcharger|power supply|adapter", DRAWINGS["charger"]), (r"\bscrews?\b", DRAWINGS["screws"]), (r"\bservo arm", ((0.5, 1.5, 47, 38.5), _servo_arms)),
     (r"\busb\b.*\bcable", DRAWINGS["usb_cable"]),
-    (r"^(?!.*(socket|pin\b|pins\b(?! at))).*\b(qwiic|stemma)\b.*\bcable|^(?!.*\b(sockets?|pins|usb)\b).*\bsmall\b.*\bcables?\b", DRAWINGS["plug_to_plug"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"\bcoin (battery|cell)|\bcr\W?1220", ((0.5, 0.5, 29, 29), _coin)), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),
+    (r"^(?!.*(socket|pin\b|pins\b(?! at))).*\b(qwiic|stemma)\b.*\bcable|^(?!.*\b(sockets?|pins|usb)\b).*\bsmall\b.*\bcables?\b", DRAWINGS["plug_to_plug"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"^(?!.*(holder|box|case|pack)).*\bAAA?\b.*\bbatter(y|ies)\b", ((0.5, 0.5, 58.6, 18), _cell)), (r"\bcoin (battery|cell)|\bcr\W?1220", ((0.5, 0.5, 29, 29), _coin)), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),
     (r"\btape\b", DRAWINGS["tape"]),
 ]
 

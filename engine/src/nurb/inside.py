@@ -1010,6 +1010,11 @@ def _wired(record):
     for n, join in enumerate(record["joins"], 1):
         if join["kind"] == "plug" and "cable" in join:
             out += [({"kind": "plug", "cable": join["cable"], "color": wire.colors[0], "pairs": [[list(wire.tail), list(wire.head)]]}, [wire.tail, wire.head]) for wire in map_.wires.get(n, ())]
+        if join["kind"] == "plug" and "cable" not in join:  # what hangs on the plug of a battery holder
+            for pair in join["pairs"]:
+                if tail := next((end for end in pair if "piece" in record["devices"][end[0]] and record["devices"][end[0]].get("cells")), None):
+                    head = next(end for end in pair if end is not tail)
+                    out.append(({"kind": "plug", "color": part_face.color_in(tail[1]) or "gray", "pairs": [[list(tail), list(head)]]}, [tuple(tail), tuple(head)]))
         if join["kind"] == "wire" and n in map_.wires:
             wire = map_.wires[n][0]
             join = {**join, "n": n} if circuit.cut_from_roll(record, join) else join  # so `lengths` finds it again

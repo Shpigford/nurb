@@ -13,7 +13,7 @@ import json
 import math
 import re
 
-from . import board_book, cords, footprints, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
+from . import batteries, board_book, cords, footprints, going_online, moving, own_words, part_face, programs, quotes, robot_stand, sketches
 from .board_book import CODE
 
 FAIL, WARN = "fail", "warn"
@@ -159,6 +159,7 @@ def clean(record):
             **({"arm": arm(it["arm"])} if "arm" in it and "front" in it and "piece" in it else {}),
             **({"comes_with": [[text(what, 60), number(many, 999)] for what, many in map(pair, it["comes_with"])]} if isinstance(it.get("comes_with"), list) and len(it["comes_with"]) <= 20 else {}),
             **({"own": number(it["own"], 1e6)} if "own" in it else {}),
+            **({"cells": [text(it["cells"][0], 60), int(number(it["cells"][1], 16)), text(it["cells"][2])]} if isinstance(it.get("cells"), (list, tuple)) and len(it["cells"]) == 3 else {}),
             **({"pumps": number(it["pumps"], 1000)} if "pumps" in it else {}),
             **({"cut": text(it["cut"], 60)} if "cut" in it else {}),
             **({"feels": ["water", number(it["feels"][1], 65535), number(it["feels"][2], 65535)]} if "feels" in it and need(isinstance(it["feels"], (list, tuple)) and len(it["feels"]) == 3) is None else {}),
@@ -232,7 +233,7 @@ def clean(record):
         own = {"own_board": {"module": own["module"], "size": [number(v, 1000) for v in own["size"]], "rows": rows, "wires": wires}}
     looks = record.get("looks", {})
     need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
-    looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
+    looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True, **({"cable": text(looks["cable"], 60)} if looks.get("cable") else {})}} if looks else {}
     return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"asks": asks} if asks else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {}), **({"cords": cables} if cables else {}), **(own or {}), **({"stand": robot_stand.clean(record["stand"], need, number)} if "stand" in record else {})}
 
 
@@ -709,7 +710,7 @@ def supplies(record):
         long.setdefault(record["joins"][ns[0] - 1]["color"], []).append(TAIL)
     out = {f"{HOOKUP}, {color}" + ("" if None in mm else f", {math.ceil(sum(mm) / 50) * 5} cm"): 1 for color, mm in long.items()}
     own = footprints.bought(own_board.pins(record)) if "own_board" in record else {}
-    return {**out, **own, **resistors(record), **({SOLDER: 1} if joins or own else {}), **({SHRINK: 1} if shared(record) or any(spliced(record, join) for join in joins) else {})}
+    return {**out, **own, **resistors(record), **batteries.bought(record), **({SOLDER: 1} if joins or own else {}), **({SHRINK: 1} if shared(record) or any(spliced(record, join) for join in joins) else {})}
 
 
 def rows_to_buy(record):
@@ -1122,7 +1123,7 @@ def unfinished(record):
             'Nothing shows where it stands, so the person sees boxes in the air, and Assemble can\'t say where anything goes. '
             + ('Add *potted_plant(...) and *glass_of_water(...): read_guide(topic="electronics-plant").' if wet else 'Draw what it stands on, hangs from or watches in a few plain shapes: obstacle(add_color(desk, "#c9b79c"), "Your desk").')
         )
-    out += cords.missing(record)
+    out += cords.missing(record) + batteries.drawn_cable(record)
     if looks["plain"]:
         out.append("The printed pieces have no color. Choose one or two that suit the thing, and add_color() them in their own files.")
     if lost := [called for called, kind in record["devices"].items() if "piece" in kind and "face" in kind and "front" not in kind and not kind.get("motor")]:

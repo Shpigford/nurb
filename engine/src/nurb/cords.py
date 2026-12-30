@@ -8,6 +8,7 @@ a cable reads it there: the pictures and steps, and whoever works out whether th
     power         the device at its other end, a charger
     kind          the plug: "usb-micro", "usb-c", "usb-b" or "barrel"
     r, bend       half its thickness, and the smallest radius its middle ever has
+    weight        grams for each meter of it
     points        the middle of the cable in mm of the design, from the mouth of the port to where the drawing ends, STEP apart or less
     long          how long that way is
     stiff         how much of that, from the port on, is the plug and can't bend
@@ -22,11 +23,13 @@ import numpy as np
 
 from . import part_face
 
-# The part of a plug that stands out of its port: how wide, how thick and how long its handle is, and the soft end of it. USB as in
-# `inside.PLUG`, 10.8 x 6.4 mm. The others are common ones, and nurb plans with them.
-PLUGS = {"usb-micro": (10.8, 6.4, 17.0, 8.0), "usb-c": (12.4, 6.6, 20.0, 8.0), "usb-b": (12.0, 11.0, 28.0, 8.0), "barrel": (10.0, 10.0, 22.0, 8.0)}
+# Every size here has its source in docs/makers/CABLES.md, and where makers differ it is the larger one.
+# The part of a plug that stands out of its port: how wide, how thick and how long its handle is, and the soft end of it.
+PLUGS = {"usb-micro": (10.8, 6.4, 17.6, 8.0), "usb-c": (12.35, 6.5, 27.0, 8.0), "usb-b": (12.0, 11.0, 28.0, 8.0), "barrel": (9.1, 9.1, 16.0, 10.0)}
+TIP = {"usb-micro": 5.0, "usb-c": 6.65, "usb-b": 8.0, "barrel": 12.0}  # and of its metal, which goes in
 THICK = {"usb-micro": 1.8, "usb-c": 2.0, "usb-b": 2.2, "barrel": 1.8}  # half of it
-BEND, SOFT = 15.0, 32.0  # mm: the smallest bend nurb plans with, and the one it lies in where there is room
+WEIGHT = {"usb-micro": 30.0, "usb-c": 34.0, "usb-b": 37.0, "barrel": 30.0}  # grams a meter, between the two that a maker has weighed
+BEND, SOFT = 22.0, 36.0  # mm: six times as wide as it is thick, the least a maker allows, and ten times, as others say, where there is room
 STEP = 2.0
 NAMES = ("The USB cable", "The power cable")  # what a picture calls it
 LIES = 60.0  # mm of it on the ground: enough to see where it goes, and the thing stays what counts
@@ -104,10 +107,8 @@ def rounded(way, stiff):
         wide = min(SOFT, room / cut) if cut > 1e-6 else SOFT
         if wide < BEND - 0.05:
             spot = ", ".join(f"{v:.0f}" for v in corner)
-            raise ValueError(
-                f"power_cable(): the cable can't bend that tightly at ({spot}). It needs a radius of {BEND:g} mm, and there is only room for {max(0, wide):.0f}. "
-                f"Leave at least {BEND * cut:.0f} mm of straight way on both sides of that corner, with a place of via= moved or left out"
-            )
+            what = f"To turn back down it needs {2 * BEND:g} mm to the side: name a place at least that far from the plug" if turn > 1.7 else f"Leave at least {BEND * cut:.0f} mm of straight way on both sides of that corner, with a place of via= moved or left out"
+            raise ValueError(f"power_cable(): the cable can't bend that tightly at ({spot}). It needs a radius of {BEND:g} mm, and there is only room for {max(0, wide):.0f}. {what}")
         a, b = corner - before * wide * cut, corner + after * wide * cut
         center = corner + _unit(after - before) * wide / math.cos(turn / 2)
         middle = center + _unit(corner - center) * wide
@@ -149,7 +150,8 @@ def drawn(pieces, out, looks, kind, r):
     body += face * Location((0, 0, handle + soft / 2)) * Cone(min(wide, thick) * 0.42, r * 1.25, soft)
     edges = [Line(tuple(p[1]), tuple(p[2])) if p[0] == "line" else ThreePointArc(tuple(p[1]), tuple(p[2]), tuple(p[3])) for p in pieces]
     body += sweep(Plane(tuple(start), z_dir=tuple(out)) * RegularPolygon(r, SIDES), path=Wire(edges))
-    tip = face * Location((0, 0, -2.5)) * Cylinder(1.3, 5) if kind == "barrel" else face * Location((0, 0, -5)) * extrude(RectangleRounded(wide * 0.63, 1.8, 0.6), 5)
+    long = TIP[kind]
+    tip = face * Location((0, 0, -long / 2)) * Cylinder(2.75, long) if kind == "barrel" else face * Location((0, 0, -long)) * extrude(RectangleRounded(8.25, 2.4, 1.1) if kind == "usb-c" else RectangleRounded(wide * 0.63, 1.8, 0.6), long)
     return add_color(add_color(body, COLOR), METAL, tip)
 
 
@@ -158,11 +160,11 @@ def clean(row, need, devices):
     finite = lambda v, most=1e5: type(v) in (int, float) and math.isfinite(v) and abs(v) <= most  # noqa: E731
     spot = lambda at: isinstance(at, (list, tuple)) and len(at) == 3 and all(map(finite, at))  # noqa: E731
     need(isinstance(row, dict) and row.get("from") in devices and row.get("power") in devices and row.get("pin") in devices[row["from"]]["pins"] and row.get("kind") in PLUGS)
-    need(all(finite(row.get(k)) for k in ("r", "bend", "long", "stiff", "floor")) and 0 < row["r"] < 20)
+    need(all(finite(row.get(k)) for k in ("r", "bend", "weight", "long", "stiff", "floor")) and 0 < row["r"] < 20 and 0 <= row["weight"] < 1000)
     need(isinstance(row.get("points"), list) and 1 < len(row["points"]) <= MOST_POINTS and all(map(spot, row["points"])))
     need(isinstance(row.get("held"), list) and len(row["held"]) <= 50 and all(map(spot, row["held"])))
     need(row.get("lies") is None or type(row["lies"]) is int and 0 <= row["lies"] < len(row["points"]))
-    return {**{k: row[k] for k in ("from", "pin", "power", "kind", "r", "bend", "long", "stiff", "floor", "lies")}, "points": [list(at) for at in row["points"]], "held": [list(at) for at in row["held"]]}
+    return {**{k: row[k] for k in ("from", "pin", "power", "kind", "r", "bend", "weight", "long", "stiff", "floor", "lies")}, "points": [list(at) for at in row["points"]], "held": [list(at) for at in row["held"]]}
 
 
 def turned(row, location):
