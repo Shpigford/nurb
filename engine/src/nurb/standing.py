@@ -312,7 +312,8 @@ def _tips(pieces, low, high, moving=None):
 
 
 def leaves(shape, group):
-    """Where the cables that feed this design leave it: [point]. Along the cable it draws, or else straight out of the board's port."""
+    """Where the cables that feed this design leave it: [point]. Along the cable it draws, or else straight out of the board's port, when
+    that way is open."""
     from . import builder, cords
 
     record = getattr(getattr(shape, "_nurb_scene", None), "circuit", None)
@@ -331,8 +332,17 @@ def leaves(shape, group):
                 out.append(points[_gripped(points, first, row["r"], group)])
         elif (found := cords.port(solids.get(kind["piece"]), kind, pin)) and inside(found[0]):
             at, way, _ = found
-            out.append(at + way * np.where(way > 0, high - at, at - low)[np.abs(way) > 0.5].min())
+            far = np.where(way > 0, high - at, at - low)[np.abs(way) > 0.5].min()
+            if _open(at, way, far, group):  # else it turns somewhere inside, and nobody said where it comes out
+                out.append(at + way * far)
     return out
+
+
+def _open(at, way, far, group):
+    import manifold3d
+
+    steps = [manifold3d.Manifold.cube((1.0,) * 3, True).translate(tuple(map(float, at + way * mm))) for mm in np.arange(2.0, far, 1.5)]
+    return not steps or not any((manifold3d.Manifold.compose(steps) ^ p.solid).volume() > 0 for p in group)
 
 
 def _gripped(points, first, r, group):
