@@ -4,7 +4,7 @@ What every task needs is in the `CLAUDE.md` one folder up. This is about every s
 
 ## The part is the unit, the project is a folder
 
-Most people make one part at a time. So creation, chat, the workspace header and the library all speak in parts: "New part" opens the workspace in one click, a part on its own owns its conversation, and nothing may say "project" where the person is looking at a part.
+Most people make one part at a time. So creation, chat, the workspace header and the library all speak in parts: "New part" opens the workspace in one click, a file dropped on the library or attached in its chat starts a new part whose chat keeps it, a part on its own owns its conversation, and nothing may say "project" where the person is looking at a part.
 
 A project is a folder. Someone who knows several parts are coming can make one empty from the library and fill it, or add a part to one later. Either way the folder carries no code: a system, like a storage set whose bins and rails must agree, is still extracted from parts that already exist (see "Systems are extracted, never scaffolded"), never set up ahead of them.
 

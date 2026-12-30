@@ -14,6 +14,7 @@ import { cue, duration, ease, LiveActivity, UpdateCard, useLiveActivity, type Me
 import {
   configure,
   createProject,
+  deleteProject,
   fetchProjects,
   importFolder,
   listParts,
@@ -43,7 +44,7 @@ import Chat, { AGENT_LABEL } from "./Chat";
 import { spokenName } from "@nurb/workbench/cards";
 import { aloneIn, besideProject } from "@nurb/workbench/partTree";
 import { chatBeside, turnChat } from "@nurb/workbench/projectChat";
-import { settledIn, useTurn, workingIn, type TurnActivity } from "./turns";
+import { settledIn, useTurn, workingIn, type TurnActivity, type TurnMessage } from "./turns";
 import EngineStarting from "./EngineStarting";
 import { engineFailure, type EngineFailure } from "./engineFailure";
 import { setTextSize, stepTextSize } from "./textSize";
@@ -914,6 +915,24 @@ function App() {
     }
   }, [loadProjects, openPart]);
 
+  // Files dropped on the library go to a new part, in the chat that keeps them.
+  const startWith = useCallback(
+    async (message: TurnMessage) => {
+      const { id } = await createProject(undefined, false);
+      try {
+        await invoke("turn_send", { projectId: id, message });
+      } catch (e) {
+        await deleteProject(id).catch(() => {});
+        throw e;
+      }
+      await loadProjects();
+      setPartChatHidden(false);
+      setShowArchived(false);
+      openPart(id, null);
+    },
+    [loadProjects, openPart],
+  );
+
   // The library's agent started a part. It opens at once, unless the person has gone to
   // another part meanwhile: then its tab only joins the others.
   const screenRef = useRef(screen);
@@ -1610,10 +1629,12 @@ function App() {
           tickedRef={tickedRef}
           marks={marks}
           onFind={person ? goFind : undefined}
-          chat={(onClose, ideas, onSend, seed, onSeed) => served && (
+          chat={(onClose, ideas, onSend, seed, onSeed, onFiles) => served && (
             <LibraryChat
               ideas={ideas}
               onSend={onSend}
+              onFiles={onFiles}
+              onStart={startWith}
               seed={seed}
               onSeed={onSeed}
               hidden={screen !== "library"}
