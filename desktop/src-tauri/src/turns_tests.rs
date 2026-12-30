@@ -145,6 +145,10 @@ impl Host for FakeHost {
                 fake.ended.lock().unwrap().push((path, body));
                 return Err("an older engine has no such route".into());
             }
+            if path.ends_with("/part-links") {
+                fake.posts.lock().unwrap().push((path, body));
+                return Err("no part called hook in this project".into());
+            }
             let wait = if body["role"] == "assistant" { *fake.slow_prose.lock().unwrap() } else { None };
             if let Some(wait) = wait {
                 tokio::time::sleep(wait).await;
@@ -537,7 +541,9 @@ async fn prose_is_split_where_the_agent_turns_to_a_tool() {
     assert_eq!(fake.rows(), [pair("user", "one"), pair("assistant", "Planning."), pair("assistant", "Built.")]);
     let posts = fake.posts.lock().unwrap();
     let links: Vec<_> = posts.iter().filter(|(path, _)| path.ends_with("part-links")).collect();
-    // Once per part and turn, filed under the message that asked for it.
+    // Once per part and turn, filed under the message that asked for it. The engine refuses it, because the part has
+    // another name by now, and the chat says nothing of that.
+    assert!(!project.live().entries.iter().any(|entry| matches!(entry.event, ChatEvent::Note { .. })));
     assert_eq!(links.len(), 1);
     assert_eq!(links[0].1["part_name"], "hook");
     assert_eq!(links[0].1["turn_id"], posts[0].1["id"]);

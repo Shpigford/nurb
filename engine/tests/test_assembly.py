@@ -577,3 +577,13 @@ def slide(at=0.0, gap={gap}):
         said = {p["name"]: p.get("pose", False) for p in serve._part_entry(conn, project_id, row)["params"]}
         assert said == {"at": name == "slide", "gap": False}
     conn.close()
+
+
+def test_the_oldest_assembly_keeps_the_parts_a_newer_one_places_too():
+    """Their conversation is filed with them, and somebody may be in it."""
+    from nurb import shared
+
+    row = lambda name, source, at: {"name": name, "source": source, "kind": "part", "archived": 0, "created_at": at}
+    whole = "@assembly\ndef {}():\n    return [use('leg')]\n"
+    rows = [row("a_new_stand", whole.format("a_new_stand"), "3"), row("leg", "", "1"), row("stand", whole.format("stand"), "2")]
+    assert shared.owners_of(rows) == {"leg": "stand"}

@@ -201,8 +201,9 @@ pub(crate) type Watcher = Box<dyn Fn(Update) + Send + Sync>;
 
 enum Job {
     Post { path: String, body: Value },
-    /// The agent stopped working, so what it sketched is no longer about to be.
-    Ended(Value),
+    /// Bookkeeping that nobody in the chat asked for, so a refusal isn't said there: a turn that ended, or the link to a
+    /// part that has another name by now. An engine on another computer may be older and not know the route.
+    Quiet { path: String, body: Value },
     Flush(oneshot::Sender<()>),
 }
 
@@ -599,7 +600,7 @@ impl Project {
                     }
                 }
                 let body = json!({ "part_name": part.part_name, "turn_id": live.turn_id });
-                let _ = self.jobs.send(Job::Post { path: self.path("part-links"), body });
+                let _ = self.jobs.send(Job::Quiet { path: self.path("part-links"), body });
             }
         }
         let driver = live.status.agent.as_deref() == Some("claude");
@@ -788,7 +789,7 @@ impl Project {
             // One that never reached the agent leaves what the library's is drawing alone.
             if matches!(end, End::Done | End::Failed(_)) && live.turn_id.as_ref() == Some(&message.id) {
                 let said = json!({ "turn": message.id, "chat_id": live.status.chat_id, "completed": completed });
-                let _ = self.jobs.send(Job::Ended(said));
+                let _ = self.jobs.send(Job::Quiet { path: self.path("turn-ended"), body: said });
             }
             let clear = completed || matches!(end, End::Repeated);
             let failed = !clear && !live.stopped;
@@ -1536,9 +1537,8 @@ async fn write_down(project: Weak<Project>, mut waiting: mpsc::UnboundedReceiver
                     project.live().log(ChatEvent::Note { text: error }, None);
                 }
             }
-            // An engine on another computer may be older and have no sketches to end.
-            Job::Ended(body) => {
-                let _ = project.host.post(project.path("turn-ended"), body).await;
+            Job::Quiet { path, body } => {
+                let _ = project.host.post(path, body).await;
             }
             Job::Flush(done) => {
                 let _ = done.send(());

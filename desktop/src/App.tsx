@@ -42,7 +42,7 @@ import { SPEAKER } from "@nurb/workbench/notes";
 import Chat, { AGENT_LABEL } from "./Chat";
 import { spokenName } from "@nurb/workbench/cards";
 import { aloneIn, besideProject } from "@nurb/workbench/partTree";
-import { projectChat, turnChat } from "@nurb/workbench/projectChat";
+import { chatBeside, turnChat } from "@nurb/workbench/projectChat";
 import { settledIn, useTurn, workingIn, type TurnActivity } from "./turns";
 import EngineStarting from "./EngineStarting";
 import { engineFailure, type EngineFailure } from "./engineFailure";
@@ -55,6 +55,7 @@ import ProjectPanel from "./ProjectPanel";
 import { chooseExportFolder } from "./exportFolder";
 import { openInSlicer, saveToDownloads, showFolder, writeDownload } from "./downloads";
 import { isDraft, moveTargets } from "./parts";
+import { moveDraft } from "./chatDraft";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
 import { isStarterLink, starterNamed } from "./starterLink";
@@ -234,8 +235,11 @@ function App() {
   const [partChat, setPartChat] = useState<{ project: string; id: string } | null>(null);
   const draftId = partChat?.project === projectId ? partChat.id : null;
   const startingPart = draftId !== null && partName === null;
+  // The conversation somebody is in, by its id. Only they leave it: every way they go to a part clears it.
+  const [talk, setTalk] = useState<string | null>(null);
   // Anywhere else in the project leaves the new part unstarted.
   const showPart = useCallback((name: string | null) => {
+    setTalk(null);
     setPartChat(null);
     setPartName(name);
   }, []);
@@ -521,6 +525,7 @@ function App() {
   }, [screen, projectId, partName, tabFor, projects, allParts]);
 
   const openPart = useCallback((id: string, name: string | null) => {
+    setTalk(null);
     setLibraryError(null);
     setTabs((open) => openTab(open, tabFor(id, name)));
     setPartChat(null);
@@ -586,8 +591,13 @@ function App() {
     if (!project || project.id !== projectId) return null;
     if (!project.folder) return { id: null, messages: project.messages };
     if (startingPart) return { id: draftId, messages: NO_MESSAGES };
-    return projectChat(project.id, project.parts, project.messages, partName, draftId);
-  }, [project, projectId, startingPart, draftId, partName]);
+    return chatBeside(project, talk, partName, draftId);
+  }, [project, projectId, startingPart, draftId, partName, talk]);
+  const talkIs = conversation?.id && project?.parts.some((p) => p.id === conversation.id) ? conversation.id : null;
+  if (partName && conversation?.id && talkIs !== talk) {
+    if (talk && !project?.parts.some((p) => p.id === talk)) moveDraft(talk, conversation.id);
+    setTalk(talkIs);
+  }
   const chatParts = useMemo(
     () =>
       (project?.parts ?? []).map((p) => ({
@@ -932,18 +942,17 @@ function App() {
     [loadProjects, openPart],
   );
 
-  // The agent's first write names a draft. Nothing in the shell asked for that
-  // rename, so the conversation and the selection follow it here. A rename the
-  // person makes keeps the draft without source and is handled where it is made.
+  // An agent names a draft with its first write, and can give any part another name later. Nothing in the shell asked
+  // for that, so the selection and the tabs follow it here.
   const partRenamedRef = useRef(partRenamed);
   partRenamedRef.current = partRenamed;
-  const draftNames = useRef(new Map<string, string>());
+  const partNames = useRef(new Map<string, string>());
   useEffect(() => {
-    const before = draftNames.current;
-    draftNames.current = new Map(allParts.filter(isDraft).map((part) => [part.id, part.name]));
+    const before = partNames.current;
+    partNames.current = new Map(allParts.map((part) => [part.id, part.name]));
     for (const part of allParts) {
       const was = before.get(part.id);
-      if (was && was !== part.name && !isDraft(part)) partRenamedRef.current(part.project_id, was, part.name);
+      if (was && was !== part.name) partRenamedRef.current(part.project_id, was, part.name);
     }
   }, [allParts]);
 
@@ -1228,6 +1237,7 @@ function App() {
     setTabs(next);
     const tab = next.active === null ? null : next.open[next.active];
     if (!tab) return setScreen("library");
+    setTalk(null);
     setPartChat(null);
     setProjectId(tab.projectId);
     setPartName(tab.part);
