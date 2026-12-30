@@ -15,6 +15,7 @@ import re
 import tempfile
 
 from . import checks
+from .platform_support import patiently
 
 # What the card in the chat offers, in its order, and the facts worth keeping about each.
 # `blade` is the width of the cut, `takes` what the biggest piece is called for that tool. A laser's cut
@@ -76,7 +77,7 @@ def _write(have):
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as sink:
             json.dump(have, sink, ensure_ascii=False, indent=1)
-        os.replace(scratch, target)
+        patiently(lambda: os.replace(scratch, target))
     except BaseException:
         os.unlink(scratch)
         raise

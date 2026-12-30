@@ -24,7 +24,7 @@ import tempfile
 import time
 import zlib
 
-from .platform_support import take_lock
+from .platform_support import patiently, take_lock
 
 MAGIC = b"ZCRO"
 VERSION = 2
@@ -242,7 +242,7 @@ def _activate(tree, building=None):
         if not tree.is_dir(follow_symlinks=False):
             if building is None:
                 return False
-            building.rename(tree)
+            patiently(lambda: building.rename(tree))  # a virus scanner looks at so many new files for a moment
         now = time.time()
         os.utime(tree, (now, now))
         retired = list(_prune(tree, now))

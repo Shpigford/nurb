@@ -1224,7 +1224,9 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
             if sliced is not None and sliced < pieces:
                 raise Unavailable("the slicer left out a piece, most likely one too big for the plate")
         predicted = _predicted(out_dir)  # read while both files are still together
-        gcode.rename(target)
+        from .platform_support import patiently
+
+        patiently(lambda: gcode.rename(target))
     finally:
         # In `finally` because the refusal path is the one that leaves debris, and a
         # hidden directory nobody looks in is one that never gets cleaned up by hand.
@@ -1546,7 +1548,9 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
                 archive.writestr(BAMBU_PAUSES, bambu_pauses(pauses, {**_flatten(process), **(settings or {})}))
                 for name, content in prusa_pause_files(pauses):
                     archive.writestr(name, content)
-        os.replace(written, target)
+        from .platform_support import patiently
+
+        patiently(lambda: os.replace(written, target))
     except subprocess.TimeoutExpired:
         raise Unavailable(f"the slicer took longer than {timeout:g} seconds") from None
     finally:
@@ -1671,7 +1675,9 @@ def _rewrite(project, change):
     with zipfile.ZipFile(project) as source, zipfile.ZipFile(rewritten, "w", zipfile.ZIP_DEFLATED) as copy:
         for entry in source.infolist():
             copy.writestr(entry, change(entry.filename, source.read(entry)))
-    os.replace(rewritten, project)
+    from .platform_support import patiently
+
+    patiently(lambda: os.replace(rewritten, project))
 
 
 def _change(project, settings):
