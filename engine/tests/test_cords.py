@@ -73,7 +73,7 @@ def test_it_is_shown_and_neither_printed_nor_bought_a_second_time():
     assert len(glb) < 250_000
     from nurb.electronics import unseen
 
-    assert [name for name in unseen(shape) if "cable" in name.lower()] == [CHARGER.name]
+    assert [name for name in unseen(shape) if "cable" in name.lower()] == ["Micro USB cable that also carries data"]
 
 
 def test_a_design_without_its_cable_is_not_finished():
