@@ -31,6 +31,24 @@ export function projectChat<T extends { part?: string | null; project_chat?: boo
 }
 
 /**
+ * The conversation beside the stage. It stays the one somebody is in (`talk`, its id) until they go to another part
+ * themselves, whatever the agent's work does to the part on the stage: a new name, a new assembly, or gone. So there
+ * is always one. When its part is gone, that is the one its last message is in now, or else the project's own.
+ */
+export function chatBeside<T extends { part?: string | null; project_chat?: boolean }>(
+  project: { id: string; parts: Member[]; messages: T[] },
+  talk: string | null,
+  selected: string | null,
+  draftId: string | null = null,
+) {
+  const { id, parts, messages } = project
+  const there = (name: string | null | undefined) => parts.some((part) => part.name === name)
+  const left = talk && !there(selected) ? [...messages].reverse().find((message) => there(message.part))?.part : null
+  const about = selected && (parts.find((part) => part.id === talk)?.name ?? left ?? selected)
+  return projectChat(id, parts, messages, about, draftId) ?? projectChat(id, parts, messages, null)!
+}
+
+/**
  * The conversation a turn is in now. A turn keeps the id it started under, while the agent's own work moves the
  * conversation: a second part makes a project of a part on its own, and an assembly takes in the parts it places.
  * What the person said is filed under the part it is about, and that follows every one of those changes.

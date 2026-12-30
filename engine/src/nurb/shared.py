@@ -349,6 +349,13 @@ def owners(part_sources):
     return top
 
 
+def owners_of(rows):
+    """`owners` of a project's rows. The oldest assembly keeps the parts it places when a newer one places them too,
+    because the conversation about them is filed with them and may not move while somebody is in it."""
+    rows = sorted((r for r in rows if r["kind"] == "part" and not r["archived"]), key=lambda r: r["created_at"])
+    return owners({r["name"]: r["source"] for r in rows})
+
+
 def repeats(part_sources, limit=5):
     """What sibling parts say twice, from their sources: [{parts, statements, sites}],
     longest first, where sites are (part, first line, last line) and `source` is the
