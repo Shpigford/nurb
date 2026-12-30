@@ -30,12 +30,19 @@ def test_each_body_goes_on_the_same_insides(look):
 def test_its_steps_start_with_the_wires_and_end_on_the_floor():
     found, record = built("Cat")
     hardware = found["stats"].get("hardware") or []
-    said = [step["text"] for step in instructions.assembly_plan(found["glb_bytes"], "Robot", lambda name: name.replace("_", " "), hardware=hardware, wired=wiring_steps.of(record))]
+    steps = instructions.assembly_plan(found["glb_bytes"], "Robot", lambda name: name.replace("_", " "), hardware=hardware, wired=wiring_steps.of(record))
+    said = [step["text"] for step in steps]
     at = [next(n for n, text in enumerate(said) if text.startswith(words)) for words in (
         "Red left motor wire: into M3A.", "Put the left motor into the motor deck.", "Put the robot board into the robot base.", "Close it with the motor deck.", "Lay the face holder over the shaft of the servo.", "Put the left wheel on the left motor from the side.", "Put the distance sensor in the face holder.")]
     assert at == sorted(at) and not any("robot insides" in text for text in said), said
-    # Both motors sit on top of the deck, and the battery box on its plate: looked at from below they would hide behind it.
-    assert "Take the motor deck, the side for the left motor towards you." in said and "Take the battery plate, the side for the batteries towards you." in said
+    # The pin goes into the deck from below, and only then is it turned over for the motors on its top. From below they would hide behind it.
+    more = {step["text"]: step.get("more") or "" for step in steps}
+    assert "Take the motor deck, the side for the wake pin towards you." in said and more["Put the left motor into the motor deck. Fasten it with tape."].startswith("Turn the motor deck over first.")
+    # The tape goes over the motor's end when that is in its place, so it isn't in the hand with it.
+    blue = lambda meshes: any("3f6fb0" in name.lower() for name, _ in meshes)  # noqa: E731
+    where, placed = [shot for shot, *_ in next(step for step in steps if step["text"].startswith("Put the left motor into"))["pictures"][:2]]
+    assert not blue(where.lifted) and not blue(where.there) and blue(placed.there)
+    assert "Turn" not in more["Put the right motor into the motor deck. Fasten it with tape."] and "Take the battery plate, the side for the batteries towards you." in said
     plan = instructions.assembly_plan(found["glb_bytes"], "Robot", lambda name: name.replace("_", " "), hardware=hardware, wired=wiring_steps.of(record))
     looks = {step["text"].split(".")[0]: step["pictures"][0][0].eye.way.round().tolist() for step in plan if step["text"].startswith(("Put the left motor", "Put the batteries"))}
     assert looks == {"Put the left motor into the motor deck": [0, 0, 1], "Put the batteries on the battery plate": [0, 0, 1]}
