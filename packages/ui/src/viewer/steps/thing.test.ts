@@ -44,3 +44,21 @@ it("has exactly those wires there that nothing hits, for as long as anything mov
   expect(there()).toEqual([0, 0, 1])
   thing.dispose()
 })
+
+// Orange says "this moves now" in the app. In a video that somebody posts it's a wrong color.
+it("wears the design's own colors all the time in a video, and only when somebody chose them", async () => {
+  const colors = async (color: string | undefined, own: boolean) => {
+    const thing = new Thing({ ...told, objects: told.objects.map((one) => ({ ...one, color })) }, numbers, ["a", "b"])
+    if (own) thing.wearOwn()
+    const [a, b] = thing.steps
+    await thing.prepare([...thing.needs(a), ...thing.needs(b)])
+    const { phases } = thing.timeline(b, true)
+    const [{ start, end }] = phases[0].items
+    thing.pose(b, (start + end) / 2, true, 0, { all: new Set(thing.after(a)), fresh: new Set([0]), wires: [] })
+    return (thing as unknown as { pieces: { drawn: { mesh: { material: { color: { getHexString: () => string } } } } }[] }).pieces.map(({ drawn }) => drawn.mesh.material.color.getHexString())
+  }
+  expect(await colors("#7ac52c", true)).toEqual(["7ac52c", "7ac52c"])
+  expect((await colors("#7ac52c", false))[1]).toBe("ff5230")
+  // nurb's automatic slate.
+  expect(await colors("#6f7b8b", true)).toEqual(await colors("#6f7b8b", false))
+})

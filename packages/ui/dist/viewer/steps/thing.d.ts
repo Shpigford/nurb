@@ -44,6 +44,8 @@ export declare class Thing {
     private glue;
     private lines;
     private gone;
+    /** Every piece wears its own color all the time, see `wearOwn`. */
+    private real;
     /** Its film would be too fast to follow with a visit to every screw. */
     short: boolean;
     constructor(told: Told, numbers: ArrayBuffer, order: string[]);
@@ -60,6 +62,9 @@ export declare class Thing {
     whereabouts(step: Step): Look["box"];
     private around;
     timeline(step: Step, film: boolean): Timeline;
+    /** For a video that somebody posts: orange for what moves is a help in the app, and there it's only a wrong color. So each piece has its own from the
+     * start, when the design has any. One in nurb's automatic colors stays as it is. Before anything is made. */
+    wearOwn(): void;
     /** From now on the film shows only the main things. */
     shorten(): void;
     /** How it stands on the table in a phase: turned over or not, and its lowest point then. */
