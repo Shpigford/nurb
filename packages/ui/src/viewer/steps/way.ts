@@ -260,7 +260,8 @@ type Visit = { look: Look; items: { part: Part; way: Way; box: Look["box"]; /** 
 /** More alike ones than this go in while the eye stands still, wherever each is seen best. */
 const MANY = 4
 
-const DRIVEN = ["screw", "heat"]
+/** What is turned or pressed into a piece that sits already. */
+export const DRIVEN = ["screw", "heat"]
 
 /** The groups of a step as the eye goes to them. The engine gives each piece a look of its own, and for sixty alike ones it would never
  * stand still. In a `short` film of something big the eye sees the screws of a step on one side, and those on its other sides go in meanwhile.

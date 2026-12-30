@@ -16,7 +16,7 @@ import numpy as np
 SIZE, VOLUME = 0.5, 0.03  # mm, and the share of its volume, by which a piece may differ: its name is engraved in it
 PIECES, NAMES, SAID = 16, 12, 8  # in one step: pieces, different ones, and how many of those its words list
 SMALL = 0.35  # of what it goes on: a key cap on its plate, and not a shelf on its side
-PLAIN = {"ids", "ways", "tilt", "stack"}
+PLAIN = {"ids", "ways", "tilt", "how", "stack"}
 
 
 # ---- what is alike ----
