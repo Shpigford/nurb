@@ -157,6 +157,14 @@ def test_both_sides_of_a_holder_print_and_keep_a_clue_in(tmp_path, way):
     assert [f["rule"] for f in found["open"]["findings"]] == ["held"]
 
 
+def test_no_holder_hides_the_lid_and_the_switch_of_the_batteries():
+    from nurb.electronics import known, snap_frame
+
+    with pytest.raises(ValueError, match="snap_cover"):
+        snap_frame(known("batteries"))
+    assert len(snap_frame(known("pico_on_batteries"))) == 3, "that one is a Pico"
+
+
 def test_what_springs_in_a_holder_stays_within_what_pla_takes_often():
     from nurb import seats, snaps
 
