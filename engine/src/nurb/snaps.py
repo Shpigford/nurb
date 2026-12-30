@@ -11,7 +11,8 @@ the checks can judge it against the material the project actually prints in.
 import contextvars
 import math
 
-from build123d import Align, Axis, Circle, Location, Plane, Polygon, Rectangle, Vector, extrude, revolve
+import numpy as np
+from build123d import Align, Axis, Circle, Location, Plane, Polygon, Pos, Rectangle, Vector, extrude, revolve
 
 from .registry import reject
 
@@ -215,6 +216,25 @@ def placed_snaps(shape):
     part prints in, or move the finished part as a whole."""
     held = getattr(shape, "_nurb_snaps", None) or []
     return [(spec, shape.location * at) for spec, at in held]
+
+
+def bends(leaf):
+    """What gives way when this is snapped on or into: {"kind": "arm" | "bow" | "ring", "at", "along", "out", "long", "thick",
+    "wide", "deep"}, in mm and where the part stands. An arm is fixed at `at`, a bow at both ends with `at` its middle, and each
+    gives way against `out`. Round the bead of a ring it is the other piece that widens."""
+    from .seats import springs
+
+    out = springs(leaf)
+    for spec, at in placed_snaps(leaf):
+        point = lambda *p: np.array(tuple((at * Pos(*p)).position))  # noqa: B023, E731
+        zero = point(0, 0, 0)
+        x, y, z = (point(*axis) - zero for axis in np.eye(3))
+        if spec["kind"] == "ring":
+            out.append({"kind": "ring", "at": point(0, 0, spec["mark"][2]), "along": z, "out": x, "long": spec["diameter"], "thick": 0.0, "wide": 0.0, "deep": spec["depth"]})
+        elif "mark" in spec and "length" in spec:
+            wide = 2 * spec["mark"][2]
+            out.append({"kind": "arm", "at": zero + z * wide / 2 + y * spec["thickness"], "along": x, "out": y, "long": spec["length"], "thick": spec["thickness"], "wide": wide, "deep": spec["depth"]})
+    return [{k: [round(float(n), 4) for n in v] if isinstance(v, np.ndarray) else v if isinstance(v, str) else round(float(v), 3) for k, v in one.items()} for one in out]
 
 
 def rows(shape, material):

@@ -10,9 +10,14 @@ strip along the edge, fixed at both ends, that gives way sideways as its bump pa
 break off, it prints as a bridge just over the front, and the front hides it. In the stopper it is an arm on each side.
 """
 
+import contextvars
+
 import numpy as np
 
 from . import part_face
+
+# The flat tops of the hooks that a part file has drawn from here, as (kind, long side): what `springs` finds them by again.
+HOOKS = contextvars.ContextVar("nurb_seat_hooks", default=None)
 
 GAP = 0.25  # mm round the board
 CLOSE = 0.3  # mm between a post of the lid and the board
@@ -101,6 +106,34 @@ class _Board:
         return out
 
 
+def _drew(kind, long):
+    hooks = HOOKS.get()
+    if hooks is not None:
+        hooks.add((kind, round(long, 3)))
+
+
+def springs(leaf):
+    """What gives way when this snaps in, as `snaps.bends` tells it, found by the flat tops of its hooks: 1 mm across, and as
+    long as they were drawn. Looked for on the finished part, because a file turns a frame before it hands it over."""
+    from build123d import GeomType
+
+    out, hooks = [], getattr(leaf, "_nurb_seat_hooks", None) or ()
+    for face in leaf.faces().filter_by(GeomType.PLANE) if hooks else ():
+        for kind, long in hooks:
+            if abs(face.area - long) > 0.02 or len(edges := sorted(face.edges(), key=lambda e: e.length)) != 4 or abs(edges[0].length - 1) > 0.01:
+                continue
+            at, normal = np.array(tuple(face.center())), np.array(tuple(face.normal_at()))
+            side = np.array(tuple(edges[-1] % 0.5))
+            across = np.cross(side, normal)  # the 1 mm
+            if kind == "bow":
+                out.append({"kind": "bow", "at": at - normal * HOOK, "along": side, "out": normal, "long": BOW_LONG, "thick": BOW, "wide": BOW_HIGH + 2, "deep": HOOK})
+            else:
+                # Its root is where the rest of the stopper is.
+                along = across * (np.sign(across @ (at - np.array(tuple(leaf.center())))) or 1.0)
+                out.append({"kind": "arm", "at": at - normal * HOOK - along * (ARM_LONG - 0.5), "along": along, "out": normal, "long": ARM_LONG, "thick": ARM, "wide": long, "deep": HOOK})
+    return out
+
+
 def _flat(w, h, r, low, high):
     from build123d import Pos, RectangleRounded, extrude
 
@@ -130,6 +163,7 @@ def _snapped(w, h, r, busy=(), lift=-1):
         bump = [(-0.2, middle + 2.0), (HOOK, middle + 1.25), (HOOK, middle + 0.25), (-0.2, middle + 0.25 - LEAD)]
         plate += at * (Plane.XZ * extrude(Polygon(*bump, align=None), 4, both=True))
         room += at * Pos(LOOSE / 2 + 0.3, 0, middle) * Box(LOOSE + 0.6, 9, 4.6)
+    _drew("bow", 8.0)
     if lift:  # a fingernail or a coin goes in here
         room += Pos(0, lift * (out_h / 2 + 0.6), -PLATE / 2 - 0.4) * Box(16, 2.4, PLATE + 0.8) if side == "x" else Pos(lift * (out_w / 2 + 0.6), 0, -PLATE / 2 - 0.4) * Box(2.4, 16, PLATE + 0.8)
     return room, plate
@@ -332,6 +366,7 @@ def slide_in(kind, way="down", length=20.0, through=12.0):
     top = tall / 2
     slot = profile(-top - GAP, top + length + 1, 0)
     long, tip, free = ARM_LONG, top + 1.5, inner / 2 - SLACK
+    _drew("arm", front + BEHIND - 2 * SLACK)
     stopper = profile(top + 0.3, top + length, SLACK)
     low, high = -BEHIND + SLACK, front - SLACK
     for side in (1, -1):
