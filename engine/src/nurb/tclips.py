@@ -4,8 +4,10 @@ The clip goes through the seat and the board's slot with its bar upright, turns 
 then lies across the slot behind the board and clamps the part to it. The lattice, the face and the record
 of what went where are pegboards.py's own, so a seat sits on a slot's middle like everything else there.
 
-The sizes are those of the SKÅDIS T-clip system by Line Arc Line (CC BY), so its clips fit these seats
-and these clips fit its seats. Both shapes are drawn here from those numbers: see topics/pegboards.md.
+Seat and clip are the SKÅDIS T-Clip System by Line Arc Line (CC BY 4.0,
+printables.com/model/256896-skadis-t-clip-system), drawn anew from the surfaces of its STEP files, so its clips
+fit these seats and these clips fit its seats. Never round these numbers. docs/makers/PEGBOARDS.md has them with
+their sources, and says why there is no mini clip.
 
 Everything is drawn in the seat's frame, pegboards.py's: z = 0 is the part's back, +z goes into the board,
 y is up the wall. The front of a seat is at z = -DEEP.
@@ -14,32 +16,38 @@ y is up the wall. The front of a seat is at z = -DEEP.
 import math
 
 import numpy as np
-from build123d import Align, Box, Cone, Cylinder, Location, Plane, Polygon, Pos, Rot, SlotCenterToCenter, extrude
+from build123d import Align, Axis, Box, Circle, Cone, Cylinder, GeomType, Location, Plane, Polygon, Polyline, Pos, Rot, SlotCenterToCenter, ThreePointArc, chamfer, extrude, fillet, make_face, revolve
 
 from .pegboards import SKADIS, SKADIS_THICKNESS, SLOT_LENGTH, _chosen, _face, _fits, _join, _lattice, _mm, _recorded, _rows, _shift, _spec, placed
 from .registry import reject
 
 SLOT_WIDTH = 5.0
-# The seat: a 45 degree cone in the front, a floor the clip pulls against, and a slot through that floor.
+# The seat: a cone in the front, a floor the clip pulls against, and a slot through that floor.
 DEEP = 5.4
 FLOOR = 2.4
-CONE = (21.7 / 2, 16.0 / 2)  # its radius at the front, and at the floor
 HOLE = (5.2, 15.2)
+# Both cones open 40 degrees from the axis, and each comes to its point behind the back. The clip's is 0.065 smaller all round.
+SLOPE = math.tan(math.radians(40))
+SEAT_POINT = 7.332
+CLIP_POINT = 7.254
+ROUND = 1.0  # of every edge in the seat, and at both ends of the clip's cone and neck
 # The nearest two slots are 28.28 apart, on the diagonal, so what turns on one keeps inside half of that.
 APART = math.hypot(20, 20)
 KEEP = APART / 2
 # The flat a seat takes on the back. A little over KEEP, so two pads side by side join and leave no slit.
 FLAT = 14.5
-RIM = 1.2
+RIM = 12.05  # the radius of a pad's front, where the seat's round edge ends at 11.15
 # A back may be this thick: the front of a deeper seat is sunk, and the handle still reaches out of it.
 THICKEST = 9.0
 # How far in front of the back stays free: a clip goes straight in, and is 19 long.
 FRONT = 27.0
 # The clip, all of it THICK so it prints flat.
 THICK = 4.8
-HANDLE = (27.6, 3.2)
+HANDLE = (-8.9, -5.401)  # front and underside. Its ends are arcs of the KEEP circle
+LUG = 2.5  # how far the neck's two corners reach out of its round, to stop it after a quarter turn
 BAR = (14.8, 3.5)
 TIP = 1.5
+RAMP = (0.846, 2.0, 31)  # under each arm of the bar, on the side that leads: where it begins, the round into it, its angle
 TIGHT = 0.1  # shorter than what it holds, so it clamps
 
 
@@ -50,18 +58,26 @@ def _slot(wide, long, low, high):
 
 def _pad():
     """What a thin back gets in front of it: 45 degrees all round, so it prints standing too."""
-    top = CONE[0] + RIM
-    straight = DEEP - (FLAT - top)
+    straight = DEEP - (FLAT - RIM)
     low = (Align.CENTER, Align.CENTER, Align.MIN)
-    return Rot(180, 0, 0) * (Cylinder(FLAT, straight, align=low) + Pos(0, 0, straight) * Cone(FLAT, top, DEEP - straight, align=low))
+    return Rot(180, 0, 0) * (Cylinder(FLAT, straight, align=low) + Pos(0, 0, straight) * Cone(FLAT, RIM, DEEP - straight, align=low))
+
+
+def _cone(point, front, before, corners):
+    """A cone from z = front down to the seat's floor, with `before` as its outline in front of that. The first of
+    `corners` of those it has at its front and at its floor are rounded."""
+    ends = [((point - front) * SLOPE, front), ((point + FLOOR) * SLOPE, -FLOOR)]
+    outline = Polygon((0, before[0][1] if before else front), *before, *ends, (0, -FLOOR), align=None)
+    rounded = [v for v in outline.vertices() if any(math.dist((v.X, v.Y), ends[n]) < 1e-6 for n in corners)]
+    return revolve(Plane.XZ * fillet(rounded, ROUND), Axis.Z, 360)
 
 
 def _hole():
     """What is cut for one seat: the slot, the cone, and whatever a thicker back has in front of them."""
-    low = (Align.CENTER, Align.CENTER, Align.MIN)
-    cone = Pos(0, 0, -DEEP) * Cone(CONE[0], CONE[1], DEEP - FLOOR, align=low)
-    front = Pos(0, 0, -THICKEST - 0.1) * Cylinder(FLAT, THICKEST + 0.1 - DEEP, align=low)
-    return _slot(*HOLE, -FLOOR - 0.5, 0.5) + cone + front
+    cone = _cone(SEAT_POINT, -DEEP, [(FLAT, -THICKEST - 0.1), (FLAT, -DEEP)], (0, 1))
+    hole = cone + _slot(*HOLE, -FLOOR, 0.5)
+    rim = [e for e in hole.edges() if abs(e.center().Z + FLOOR) < 1e-6 and e.bounding_box().max.Y < HOLE[1] / 2 + 0.01 and e.bounding_box().size.Y > 1]
+    return fillet(rim, ROUND)
 
 
 # From the seat's frame to the bed: on its side, so its layers run along the neck.
@@ -71,34 +87,40 @@ _LAID = Pos(0, 0, THICK / 2) * Rot(90, 0, 0)
 def _clip(kind, thickness):
     """One clip on the bed. `_LAID.inverse()` puts it in its seat with its handle and its bar along x: turned,
     the way it holds."""
-    t = THICK / 2
+    t, under = THICK / 2, thickness - TIGHT
+    turned = Rot(0, 0, 180)
+    handle, front = kind == "standard", HANDLE[1] if kind == "standard" else -DEEP
+    cone = _cone(CLIP_POINT, front, [(11.2, front - 0.5), (11.2, front)] if handle else [], (0, 1) if handle else (1,))
+    corner = Polygon((0, 0), (0, -t), (LUG, -t), (LUG, 0), (0.96 * t, 0.28 * t), align=None)
+    neck = extrude(Plane.XY.offset(-FLOOR) * (Circle(t) + corner + turned * corner), FLOOR + under + 1)
+    # The round neck only just touches the clip's flat sides, where no edge can be rounded. So all of it is drawn wider
+    # than it is, the neck rounded into its two ends, and then the sides are cut.
+    wide = Pos(0, 0, under + BAR[1] / 2) * Box(BAR[0] + 2, 12, BAR[1])
+    begin, bend, angle = RAMP
+    start, middle, end = ((begin + bend * math.sin(a), under + bend - bend * math.cos(a)) for a in np.radians((0, angle / 2, angle)))
+    far = (7, end[1] + (7 - end[0]) * math.tan(math.radians(angle)))
+    below = extrude(Plane.YZ * make_face(ThreePointArc(start, middle, end) + Polyline(end, far, (7, under - 1), (begin, under - 1), start)), BAR[0], both=True)
+    ramp = below & (Pos(10, 0, under) * Box(20, 40, 20) + Pos(0, t + 5, under) * Box(40, 10, 20))
+    body = (cone + neck + wide).clean() - (ramp + turned * ramp - neck)
+    near = lambda e, low, high: all(low - 1e-6 <= v.Z <= high + 1e-6 and math.hypot(v.X, v.Y) < 3.5 for v in e.vertices())  # noqa: E731
+    body = fillet([e for e in body.edges() if near(e, -FLOOR, -FLOOR) or near(e, under, under + 0.7)], ROUND)
+    outline = Plane.XY.offset(under) * SlotCenterToCenter(BAR[0] - THICK, THICK)
+    bar = extrude(outline, BAR[1] + TIP)
+    bar = chamfer(bar.faces().sort_by(Axis.Z)[-1].edges(), TIP)
+    sides = Pos(0, 0, (under - 20) / 2) * Box(40, THICK, under + 20)
+    # Laid down before the last cut, whose result has no move of its own left for the record to follow.
+    clip = (_LAID * (body + Pos(0, 0, TIP) * wide)) & (_LAID * (sides + bar))
+    return (clip + _LAID * _handle() if handle else clip).clean()
 
-    def inside(radius):
-        # How long it may be in the round seat, with 0.2 of room at its corners.
-        return math.sqrt((radius - 0.2) ** 2 - t**2)
 
-    bar = thickness - TIGHT
-    end = bar + BAR[1] + TIP
-    half = [(inside(CONE[0]), -DEEP), (inside(CONE[1]), -FLOOR), (t, -FLOOR), (t, bar), (BAR[0] / 2, bar), (BAR[0] / 2, bar + BAR[1]), (BAR[0] / 2 - TIP, end)]
-    if kind == "standard":
-        under, top = -DEEP - 0.3, -DEEP - 0.3 - HANDLE[1]
-        grip = HANDLE[0] / 2
-        half = [(grip - 1, top), (grip, top + 1), (grip, under), (half[0][0], under), *half]
-    outline = Polygon(*half, *[(-x, z) for x, z in reversed(half)], align=None)
-    clip = extrude(Plane.XZ * outline, t, both=True)
-
-    def corner(x, y, cut, low, high):
-        """Takes the edge along z at (x, y) off, `cut` along each side."""
-        sx, sy = math.copysign(1, x), math.copysign(1, y)
-        edge = Polygon((x + sx, y + sy), (x - sx * cut, y + sy), (x - sx * cut, y), (x, y - sy * cut), (x + sx, y - sy * cut), align=None)
-        return Pos(0, 0, low) * extrude(edge, high - low, dir=(0, 0, 1))
-
-    # Two opposite corners of the neck turn past the slot's sides. The other two stop it a quarter turn on.
-    cuts = [corner(s * t, s * t, 1.9, -FLOOR, bar) for s in (1, -1)]
-    # The slot's ends are round, and the bar's are flat.
-    cuts += [corner(sx * BAR[0] / 2, sy * t, 2.0, bar, end + 1) for sx in (1, -1) for sy in (1, -1)]
-    # Laid down before the cut, whose result has no move of its own left for the record to follow.
-    return (_LAID * clip).cut(*[_LAID * cut for cut in cuts]).clean()
+def _handle():
+    top, under = HANDLE
+    # A round's seam lies where it begins, and one across the handle's end spoils the chamfer there.
+    grip = Pos(0, 0, (top + under) / 2) * (Rot(0, 0, 90) * Cylinder(KEEP, under - top) & Box(2 * KEEP, THICK, under - top))
+    ends = lambda z: [e for e in grip.edges() if abs(e.center().Z - z) < 1e-6 and e.geom_type != GeomType.LINE]  # noqa: E731
+    grip = fillet(ends(top), 1.5)
+    grip = chamfer([e for e in grip.edges() if abs(abs(e.center().Y) - THICK / 2) < 1e-6 and abs(e.center().Z - under) > 1e-6], 0.5)
+    return chamfer(ends(under), 0.5)
 
 
 def skadis_clip(kind="standard", board_thickness=SKADIS_THICKNESS):
@@ -106,7 +128,7 @@ def skadis_clip(kind="standard", board_thickness=SKADIS_THICKNESS):
 
     `kind` is "standard", with a handle to turn it by, or "flush", which ends level with the
     seat and is turned with pliers. `board_thickness` is the person's board, best read with
-    `measured()`: about 5.2mm painted and 4.8 raw. It sets how tight the clip holds.
+    `measured()`: 5.25mm painted and 4.82 raw. It sets how tight the clip holds.
     """
     if kind not in ("standard", "flush"):
         raise ValueError(f'kind is "standard" or "flush", not {kind!r}')
@@ -121,7 +143,7 @@ def skadis_clip(kind="standard", board_thickness=SKADIS_THICKNESS):
 def _taken(shape, plane, low, high, since):
     """A test of a place on the face: does the part stand in front of a seat there, deeper than `since`?
 
-    What stands there is cut out as a slab and drawn from the front as a picture, two pixels to a mm."""
+    What stands there is cut out as a slab and drawn from the front as a picture, four pixels to a mm."""
     from PIL import Image, ImageDraw
 
     from .meshpart import Mesh
@@ -134,14 +156,14 @@ def _taken(shape, plane, low, high, since):
         return lambda u, v: False
     origin, across, up = (np.array(tuple(one)) for one in (plane.origin, plane.x_dir, plane.y_dir))
     corners = np.asarray(there.trimesh.triangles) - origin
-    seen = (np.stack([corners @ across, corners @ up], axis=-1) - low + APART) * 2
-    picture = Image.new("1", tuple(int(n) + 2 for n in (high - low + 2 * APART) * 2))
+    seen = (np.stack([corners @ across, corners @ up], axis=-1) - low + APART) * 4
+    picture = Image.new("1", tuple(int(n) + 2 for n in (high - low + 2 * APART) * 4))
     draw = ImageDraw.Draw(picture)
     for triangle in seen:
         draw.polygon([tuple(corner) for corner in triangle], fill=1, outline=1)
     vs, us = np.nonzero(np.array(picture))
-    spots = np.stack([us, vs], axis=-1) / 2 - APART + low
-    return lambda u, v: bool((np.hypot(*(spots - (u, v)).T) < KEEP - 0.5).any())
+    spots = np.stack([us, vs], axis=-1) / 4 - APART + low
+    return lambda u, v: bool((np.hypot(*(spots - (u, v)).T) < KEEP).any())
 
 
 def _pair(fitting):
