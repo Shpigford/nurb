@@ -496,6 +496,9 @@ def _start(command, exe, out_dir, timeout):
     command line or not, and nobody sees that question: the slicer then waits for good. It takes
     no argument against it, and the switch is in the person's own settings, which are not nurb's to change.
     """
+    from . import only_a_test
+
+    only_a_test.slicer(command)
     began = time.monotonic()
     for _ in range(2):  # one that was only slow gets a second try before anybody hears of it
         over, stuck = threading.Event(), []

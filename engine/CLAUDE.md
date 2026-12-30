@@ -158,6 +158,7 @@ engine/src/nurb/toolpaths.py     a small picture of what a nozzle will really dr
 engine/src/nurb/nest.py          as many copies of one part as a bed holds: the outline, the bed's usable area, the search and its plates; and different flat pieces on as few sheets as it finds
 engine/src/nurb/tower.py         how big the tower gets that a slicer purges the last color into, off its own presets, so its place is off the bed before anything is laid out
 engine/src/nurb/nest_search.py   the nesting solver in a process of its own, because nothing else can stop it
+engine/src/nurb/only_a_test.py   what a test may never touch, refused by nurb itself however the test was started: somebody's own settings folder, a printer on the network, an installed slicer
 engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpacked into scratch as the JSON tree slicing reads
 engine/src/nurb/project_files.py every file of a design from one build, each saying what it is for and what it assumes, and what has none with its reason; Make, Assemble and Export save theirs through the same functions
 engine/src/nurb/project_pages.py the shopping list and the whole wiring as pages to print, and as plain data for a page on a screen
