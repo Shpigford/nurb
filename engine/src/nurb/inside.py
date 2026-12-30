@@ -1001,10 +1001,11 @@ def _room_for(room, free, over, front, ways):
 
     high = TURN * 1.5 + THICK
     shut = (~(free & (room.room >= THICK))).astype(np.float32)
-    # It lies flat, also a smaller one, before a large one stands on its edge.
-    for r, sides in [(r, (2,)) for r in COILS] + [(r, (0, 1)) for r in COILS[:-1]]:
+    hard = (room.room < THICK).astype(np.float32)
+    # It lies flat, and never stands on its edge: nothing holds it up like that.
+    for r in COILS:
         best = None
-        for along, axis in ((k, np.eye(3)[k]) for k in sides):
+        for along, axis in ((2, UP),):
             reach = int(math.ceil((r + 1) / room.cell))
             off = np.stack(np.meshgrid(*[np.arange(-reach, reach + 1)] * 3, indexing="ij"), axis=-1) * room.cell
             up = np.abs(off @ axis)
@@ -1012,10 +1013,14 @@ def _room_for(room, free, over, front, ways):
             ring = (up <= high) & (wide <= r + THICK) & (wide >= r - STRAND * (len(ways) - 1) - THICK)
             ring = ring[::-1, ::-1, ::-1].astype(np.float32)
             fits = fftconvolve(shut, ring, mode="same") < 0.5
-            # It lies on something, and doesn't stand in the air: a little lower there is no room for it.
-            drop = max(1, round(2 / room.cell))
-            fits[..., drop:] &= ~fits[..., :-drop]
-            fits = np.argwhere(fits)
+            # And it lies on something: a little lower, a good part of it all round would be in there.
+            drop = max(1, round(1.5 / room.cell))
+            under = np.ones(fits.shape, dtype=bool)
+            for side in (off[..., 0] > 0, off[..., 0] < 0, off[..., 1] > 0, off[..., 1] < 0):
+                bottom = (ring > 0) & side[::-1, ::-1, ::-1] & (np.abs(off[..., 2]) <= high)
+                on = np.roll(fftconvolve(hard, bottom.astype(np.float32), mode="same"), drop, axis=2)
+                under &= on > 0.08 * bottom.sum()
+            fits = np.argwhere(fits & under)
             fits = fits[((fits >= reach) & (fits < np.array(room.shape) - reach)).all(axis=1)]
             if not len(fits):
                 continue

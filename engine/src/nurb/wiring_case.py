@@ -559,7 +559,7 @@ class _Case:
             return "Loop the spare cable beside the board." if any("arm" in self.table.record["devices"][d] for d in ends) else ""
         cm = max(5, round(spare / 50) * 5)
         much = f"About {cm} cm ({round(cm / 2.54)} inches) of cable is left over"
-        return f"{much}: lay it in a loop, as in the picture." if wires[0].loop and not closing else f"{much}. Loop it beside the board."
+        return f"{much}: lay it flat in a loop where there is room." if wires[0].loop and not closing else f"{much}. Loop it beside the board."
 
     def opens(self, hold, axis, line, through, middle):
         """(the piece that holds the boards, what closes it, the way they come off) along one axis, or None when nothing closes it there."""

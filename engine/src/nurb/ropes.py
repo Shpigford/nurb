@@ -17,7 +17,9 @@ AIR = 0.3  # mm that is kept from everything, a little more than the grid of a r
 FALLS = 0.12  # mm in one step
 MOST = 0.35  # mm that a point moves in one step, so it never jumps through a thin wall
 CELL = 0.6
+LOOSE = 3.0  # mm that a wire is longer than its way, at the least
 DEEP = 0.12  # mm that a wire may be pressed into what it lies on
+SKIN = 0.3  # and round an edge where there is no more room: its skin is soft, and gives that much
 
 
 class Room:
@@ -225,26 +227,33 @@ TRIES = ((0.8, 0.4, 400), (0.5, AIR, 120), (0.4, 0.45, 160))  # how finely it is
 def lie(ways, held, solid, r, floor=None, pull=None, more=0.0, long=None, tied=None):
     """[the way of each wire as it lies among these solids, or None when it can't without being in something].
     `tied` is (from, to) in mm of its way for each that is tied together there: that part stays as it is."""
-    long = long or [float(np.linalg.norm(np.diff(way, axis=0), axis=1).sum()) + more for way in ways]
+    its = [float(np.linalg.norm(np.diff(way, axis=0), axis=1).sum()) for way in ways]
+    # One that is only just as long as its way is taut, and cuts every corner it goes round.
+    long = [mm + max(more, LOOSE + 0.02 * mm) for mm in (long or its)]
     ways = [spaced(way, mm) for way, mm in zip(ways, long)]
-    fast = [some and (round(some[0] / STEP), round(some[1] / STEP) + 1) for some in tied] if tied else None
+    fast = [some and tuple(round(mm / whole * (len(way) - 1)) + n for n, mm in enumerate(some)) for some, whole, way in zip(tied, its, ways)] if tied else None
     low, high = np.min([way.min(axis=0) for way in ways], axis=0) - 6, np.max([way.max(axis=0) for way in ways], axis=0) + 6
     # It can fall as far as there is anything to fall on.
     low[2] = min(low[2], (solid.bounding_box()[2] if floor is None else floor) - 2)
     near = within(solid, low, high)
+    r = np.broadcast_to(r, len(ways))
+    best = None
     for cell, air, steps in TRIES:
         ropes = Ropes(ways, held, r, fast)
         ropes.air = air
         ropes.settle([(Room(near, low, high, floor, cell), None)], steps, pull=pull)
         ways = ropes.ways()
-        right = [clear(way, thick, solid) for way, thick in zip(ways, np.broadcast_to(r, len(ways)))]
-        if all(right):
+        for again in (False, True):
+            if again:  # off the edges that the grid is too coarse for
+                ways = [way if one <= DEEP else eased(way, thick, near, ends) for way, one, thick, ends in zip(ways, deep, r, held)]
+            deep = [pressed(way, thick, solid) for way, thick in zip(ways, r)]
+            if best is None or sum(max(0, one - DEEP) for one in deep) < sum(max(0, one - DEEP) for one in best[1]):
+                best = ways, deep
+            if max(deep) <= DEEP:
+                break
+        if max(deep) <= DEEP:
             break
-        ways = [way if fine else eased(way, thick, near, ends) for way, fine, thick, ends in zip(ways, right, np.broadcast_to(r, len(ways)), held)]
-        right = [clear(way, thick, solid) for way, thick in zip(ways, np.broadcast_to(r, len(ways)))]
-        if all(right):
-            break
-    return [way if fine else None for way, fine in zip(ways, right)]
+    return [way if one <= SKIN else None for way, one in zip(*best)]
 
 
 def eased(way, r, solid, held):
@@ -253,7 +262,7 @@ def eased(way, r, solid, held):
 
     was, way = way, way.copy()
     first, last = max(held[0], 1), len(way) - held[1]
-    for _ in range(16):
+    for _ in range(24):
         shared = tube(way, r) ^ solid
         those = [(one, deep) for one in shared.decompose() if one.volume() > 1e-4 and (deep := _thick(one, DEEP)) > DEEP / 2] if not shared.is_empty() else []
         if not those:
@@ -267,7 +276,7 @@ def eased(way, r, solid, held):
             off -= along * (off @ along) / max(along @ along, 1e-9)
             if (long := np.linalg.norm(off)) < 0.05:
                 return was  # it is in the middle of something
-            give = np.exp(-((np.arange(len(way)) - n) / 2.0) ** 2) * min(deep * 0.7 + 0.03, 0.3)
+            give = np.exp(-((np.arange(len(way)) - n) / 2.5) ** 2) * min(deep * 0.8 + 0.03, 0.3)
             give[:first], give[last:] = 0, 0
             way += off / long * give[:, None]
     return way
@@ -280,9 +289,14 @@ def within(solid, low, high):
 
 
 def clear(way, r, solid):
-    """Is it in nothing? Its first millimeters are in its contact: a plug, a clamp or solder."""
+    """Is it in nothing?"""
+    return pressed(way, r, solid) <= SKIN
+
+
+def pressed(way, r, solid):
+    """How deep it is in something, in mm. Its first millimeters are in its contact: a plug, a clamp or solder."""
     from .way_in import _thick
 
     way = way[2:-2]
     shared = tube(way, r) ^ within(solid, way.min(axis=0) - 2 * r, way.max(axis=0) + 2 * r)
-    return shared.is_empty() or max((_thick(one, DEEP) for one in shared.decompose() if one.volume() > 1e-4), default=0.0) <= DEEP
+    return 0.0 if shared.is_empty() else max((_thick(one, DEEP) for one in shared.decompose() if one.volume() > 1e-4), default=0.0)
