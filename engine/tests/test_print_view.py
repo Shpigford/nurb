@@ -240,6 +240,22 @@ def test_the_steps_on_the_page_are_the_steps_in_the_pdf(conn, client, monkeypatc
     assert client.post(f"/api/parts/{parts['lid']}/steps", json={}).status_code == 409
 
 
+def test_a_phone_keeps_the_steps_of_the_shape_it_shows(conn, client):
+    """A check that fails and a change that doesn't build are no reason to take the steps from somebody at the bench."""
+    parts = make(conn, lid=LID, body=BODY, box=BOX)
+    url = f"/api/parts/{parts['box']}/steps/phone"
+    before = client.post(url, json={"values": {}}).json()
+    assert before["steps"]
+    run = db.latest_run(conn, parts["box"])
+    conn.execute("UPDATE build_runs SET findings = ? WHERE id = ?", (json.dumps([{"rule": "held", "severity": "fail", "message": "The lid could fall off."}]), run["id"]))
+    assert client.post(url, json={"values": {}}).json()["steps"] == before["steps"]
+    db.add_revision(conn, parts["box"], BOX.replace('use("body")', 'use("nothing")'))
+    assert client.post(url, json={"values": {}}).json()["steps"] == before["steps"]  # not built yet
+    engine_run.run_build(conn, parts["box"])
+    assert db.latest_run(conn, parts["box"])["status"] != "ok"
+    assert client.post(url, json={"values": {}}).json()["steps"] == before["steps"]
+
+
 def test_steps_asked_for_many_times_are_worked_out_once(conn, client, monkeypatch):
     """A page asks again on every change it hears of, and what it asked before goes on."""
     import concurrent.futures
@@ -475,3 +491,24 @@ def test_a_color_on_bodies_that_print_in_place_reaches_the_files_for_any_printer
     assert [plate["colors"] for plate in made["plates"]] == [["#2f6b4f"]]
     (solid,) = made["solids"]
     assert [node.split("-")[1] for node in trimesh.load(io.BytesIO(solid["glb"]), file_type="glb").geometry] == ["2f6b4f"]
+
+
+TURNED = 'Rot(90, 0, 0) * add_color(add_color(Box(20, 20, 10), "#10396b"), "#fff0ce", Box(6, 6, 10))'
+
+
+@pytest.mark.parametrize(("piece", "whole"), [
+    (TURNED, None),
+    (TURNED, 'use("half"), Pos(40, 0, 0) * Rot(0, 0, 180) * use("half")'),
+    (TURNED.replace("Box(20, 20, 10)", "Mesh(Box(20, 20, 10))"), None),
+    ('add_color(Rot(90, 0, 0) * add_color(Box(20, 20, 10), "#10396b"), "#fff0ce", Box(6, 10, 6))', None),
+])
+def test_a_part_that_turns_itself_last_prints_in_its_colors(conn, piece, whole):
+    sources = {"half": f"from nurb import *\n\n\n@part\ndef half():\n    return {piece}\n"}
+    if whole:
+        sources["both"] = f"from nurb import *\n\n\n@assembly\ndef both():\n    return {whole}\n"
+    parts = make(conn, **sources)
+    made = engine_run.print_geometry(engine_run.part_identity(conn, parts["both" if whole else "half"]), want="files")
+    # The file for the printer, and the picture beside it.
+    assert {color for plate in made["plates"] for color in plate["colors"]} == {"#10396b", "#fff0ce"}
+    (solid,) = made["solids"]
+    assert {node.split("-")[1] for node in trimesh.load(io.BytesIO(solid["glb"]), file_type="glb").geometry} == {"10396b", "fff0ce"}

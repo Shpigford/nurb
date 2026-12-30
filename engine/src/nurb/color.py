@@ -87,6 +87,7 @@ def add_color(part, color, region=None, clear=False):
             "a color region has to be a solid, and this one is flat, a face or sketch with no "
             "thickness. Extrude it into a solid first, like extrude(face, 1)"
         )
+    follow(part)
     before = coloring(part)
     base = before.base if before else part
     base_color = before.base_color if before else None
@@ -166,6 +167,7 @@ def carry(before, after, cut=None):
     colors as they were, while engraved and flush letters cut into whatever body they
     land on.
     """
+    follow(before)
     found = coloring(before)
     if found is None:
         return
@@ -235,6 +237,16 @@ def settled(shape):
     return moved(original, shape.location * at.inverse())
 
 
+def follow(shape):
+    """Let a shape's colors and text follow a move its own source made after setting them, like `return Rot(90, 0, 0) * part`.
+    Whoever prints, lays out or writes a part asks for them where it stands now."""
+    placed = settled(shape)
+    if placed is not shape:
+        for attr in ("_nurb_color", "_nurb_text"):
+            if (record := getattr(placed, attr, None)) is not None and getattr(shape, attr).location != shape.location:
+                setattr(shape, attr, dataclasses.replace(record, **_pin(shape)))
+
+
 def placed_bodies(shape):
     """`bodies`, for a part an assembly moved after its colors and text were set."""
     placed = settled(shape)
@@ -254,15 +266,20 @@ def moved(shape, location):
     if pieces_of(shape) is not None:
         return set_moved(shape, location)
     out = text_moved(shape, location)
+    carry_along(shape, out, location)
+    return out
+
+
+def carry_along(shape, out, location):
+    """Give `out`, which is `location * shape`, the colors of `shape` where they stand then."""
     found = coloring(shape)
-    if found is not None:
+    if found is not None and coloring(out) is None:
         out._nurb_color = dataclasses.replace(
             found,
             base=location * found.base if found.base is not None else None,
             regions=[(c, location * r) for c, r in found.regions],
             **_pin(out),
         )
-    return out
 
 
 # How far apart two colors are, in OKLab, before they need a filament each. Rack-style

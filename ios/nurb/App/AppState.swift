@@ -451,6 +451,12 @@ final class AppState {
     /// The computer has the steps of its parts for this phone.
     var builds: Bool { ops.contains("steps.get") }
 
+    /// The way to a part's steps. A piece without steps of its own leads to those of what it belongs to.
+    func assembling(_ part: Part, busy: Bool = false) -> Assembling? {
+        guard let whole = part.assembles == true ? part : library?.whole(of: part) else { return nil }
+        return Assembling(whole, piece: whole.id != part.id, job: bench.job(whole.id), reach: reach, builds: builds, computer: computer?.name ?? "your computer", busy: busy)
+    }
+
     private func meetBench(fresh: Bool = false) {
         guard builds, reach == .connected else { return }
         bench.met(connection, library, fresh: fresh)
