@@ -103,6 +103,7 @@ engine/src/nurb/stepfile.py      import_step(), a STEP file as its exact solids 
 engine/src/nurb/meshpart.py      load_mesh() and Mesh, a part that stays triangles and is cut and joined with mesh booleans
 engine/src/nurb/attached_pdf.py  a PDF from the chat: its words, and pictures of the pages with drawings. A plain dimensioned drawing stays with the reader in callouts.py; a datasheet goes to the agent, with the sizes that reader found in it
 engine/src/nurb/scan.py          a mesh file measured, and described as words plus a picture for a chat attachment
+engine/src/nurb/step_parts.py    a STEP file with several bodies as a part for each and an assembly that places them, made by the tool import_step_file: which bodies are exact copies, what each is called, and how many are too many
 engine/src/nurb/attached.py      STEP models and SVG artwork a person brought in, read by a build worker of their own that ends after the file. The serve never opens one with the CAD kernel itself
 engine/src/nurb/threemf.py       the 3MF reader, standard library only, Bambu multi-file layout included
 engine/src/nurb/measurements.py  measured(), and the refusal to guess
