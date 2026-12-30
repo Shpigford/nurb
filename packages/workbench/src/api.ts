@@ -1822,8 +1822,8 @@ export interface ChannelRow {
 export interface PegboardRow {
   /** "SKÅDIS", "openGrid" or "Multiboard". */
   board: string
-  /** SKÅDIS hooks stand out of the face; Multiconnect slots are cut into it. */
-  kind: "hook" | "slot"
+  /** SKÅDIS hooks stand out of the face; the seats for its T-clips and Multiconnect slots are cut into it. */
+  kind: "hook" | "seat" | "slot"
   /** Across and up the board between holes, mm. */
   pitch: [number, number]
   /** Which way the face points, in the part's axes ("-Y", "up", "sloped"). */

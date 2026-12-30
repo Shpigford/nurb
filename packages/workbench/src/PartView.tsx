@@ -154,7 +154,7 @@ import type { MakeProps } from "./MakeParts"
 
 // The boards "Hang on a board" offers, and what the chat is asked once the face is picked.
 const BOARDS = {
-  skadis: { label: "IKEA SKÅDIS pegboard", ask: "Hang this on an IKEA SKÅDIS pegboard, with the hooks on this face." },
+  skadis: { label: "IKEA SKÅDIS pegboard", ask: "Hang this on an IKEA SKÅDIS pegboard by this face, with hooks or T-clips, whichever suits it better." },
   opengrid: { label: "openGrid wall", ask: "Hang this on an openGrid wall, with Multiconnect slots on this face." },
   multiboard: { label: "Multiboard wall", ask: "Hang this on a Multiboard wall, with Multiconnect slots on this face." },
 } as const

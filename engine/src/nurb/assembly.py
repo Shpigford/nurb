@@ -497,6 +497,16 @@ def use(name, **overrides):
     return shape
 
 
+def again(solid):
+    """One more print of a part that use() placed, for a helper that needs several of one."""
+    rec = _recorder("again()")
+    start = len(rec.instances)
+    rec.instances.extend([rec.instances[n] for n in solid._nurb_instances])
+    more = copy.copy(solid)
+    more._nurb_instances = range(start, len(rec.instances))
+    return more
+
+
 def hinge(solid, axis, through, at=0.0, name=None, step=3.0):
     """Declare that this solid rotates about `axis`, and pose it at `at` degrees.
 

@@ -858,6 +858,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
 
     from .color import is_clear, placed_bodies
     from .snaps import placed_snaps
+    from .tclips import way_out
 
     # A placed part keeps its colors and text, as nodes of its own piece.
     nodes, looks = {}, {}
@@ -884,6 +885,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             made = made_like(leaf, bodies)
             stood = [[round(v, 5) for v in (leaf.location * Pos(*axis)).position - leaf.location.position] for axis in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
             clear = is_clear(leaf)
+            whole.update(way_out(leaf))
             for color, body in bodies:
                 key = f"{node_name(color, i)}@{piece}@{i}"
                 if clear:
