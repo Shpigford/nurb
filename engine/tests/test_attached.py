@@ -6,7 +6,7 @@ import urllib.error
 import pytest
 from build123d import Box, Compound, Pos, Unit, export_step
 
-from nurb import attached, objects, print_compare, recovery, sandbox
+from nurb import attached, objects, print_compare, recovery, sandbox, stepfile
 from test_serve import free_port, get, post, serving
 
 
@@ -61,6 +61,21 @@ def test_a_step_is_read_by_itself(home, monkeypatch):
     whole.write_text((home / "both.step").read_text().replace("'piece_", f"'{home.as_posix()}/piece_"))
     with pytest.raises(ValueError, match="could"):
         attached.describe(whole)
+
+
+def test_the_bodies_are_counted_away_from_the_engine(home, monkeypatch):
+    def here(path):
+        raise AssertionError("read in the engine's own process")
+
+    monkeypatch.setattr(stepfile, "read", here)
+    pieces = [Box(10, 20, 30), Pos(50, 0, 0) * Box(7, 7, 7)]
+    pieces[0].label, pieces[1].label = "one", "two"
+    path = home / "both.step"
+    export_step(Compound(label="both", children=pieces), path)
+    said, _ = attached.describe(path, "meshes/both.step")
+    assert "It holds 2 separate bodies" in said and "2. two: 7 x 7 x 7 mm" in said
+    assert objects.summary("both", objects.read(path)[1])["exact"]
+    assert "reason" in recovery.from_bytes(path.read_bytes(), ".step", None)
 
 
 def test_every_other_reader_of_a_damaged_step_refuses_it_too(home):
