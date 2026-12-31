@@ -21,6 +21,24 @@ LOGO_SVG = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60">
 </svg>"""
 
 
+@pytest.mark.parametrize("path", [
+    '<circle cx="50" cy="50" r="3" stroke-width="10"/>',  # a line wider than its ring
+    '<path d="M10 10 H60 V10.3 H10 Z" stroke-width="1"/>',
+    '<path d="M10 10 L50 10 L30 10 L30 60" stroke-width="1"/>',  # back over itself
+    '<path d="M10 10 L50 10 L50 50 L10 50 L10 10.4" stroke-width="1"/>',  # its ends all but meet
+    '<path d="M10 50 C 90 0 10 0 90 50" stroke-width="1"/>',
+])
+def test_a_stroke_the_kernel_cannot_offset_is_drawn(path):
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="#000">{path}</svg>'
+    drawing = drawings.drawing_of(svg.encode(), "svg")
+    assert drawings._sketch(drawing, 50).area > 0
+
+
+def test_an_outline_that_shrank_to_nothing_does_not_spoil_the_shape_beside_it():
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M10 10 L50 10 L10 10 Z M20 20 h30 v30 h-30 z"/></svg>'
+    assert drawings._sketch(drawings.drawing_of(svg, "svg"), 30).area == pytest.approx(900)
+
+
 def ring_png(invert=False, line=0):
     """A ring with a dot in its middle and a square beside it, as a picture."""
     ink, paper = ("white", "black") if invert else ("black", "white")

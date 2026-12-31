@@ -115,7 +115,7 @@ Each program under `code/` is, letter for letter, the program of that name in th
 
 ### The video
 
-nurb can draw a thing going together, piece by piece, and makes a video of it on the person's computer. On the project's page it stands in the place of the picture. A page without one shows the picture as before, so it may always be missing: older projects, a design of one piece, or a computer that can't make one.
+nurb can draw a thing going together, piece by piece, and makes a video of it on the person's computer. On the project's page it plays over the model, once and without a loop, when somebody asks for it. A page without one has no button for it, so it may always be missing: older projects, a design of one piece, or a computer that can't make one.
 
 **What it is:** H.264, 720 × 720 pixels, 30 pictures a second, 90 to 900 pictures (3 to 30 seconds), at most 5 MB (5,242,880 bytes), no sound. nurb aims at 2 to 4 MB, because with less the flat ground shows blocks and gets a tint that the page around it doesn't have. Both videos of a project have the same number of pictures.
 

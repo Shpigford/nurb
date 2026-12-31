@@ -10144,9 +10144,9 @@ function Td(e, t, n, i) {
 const C3 = 5592405, N3 = 0.75;
 function P3(e, t) {
   for (const n of kr(e)) {
-    const i = !!t && n.userData.piece.part === t;
-    n.material.emissive.setHex(i ? C3 : 0);
-    for (const r of n.children) r instanceof Mt && r.material.color.copy(no(Na(n), i ? N3 : void 0));
+    const i = !!t && n.userData.piece.part === t, r = n.userData.closed?.material;
+    for (const s of [].concat(n.material, r ?? [])) s.emissive.setHex(i ? C3 : 0);
+    for (const s of n.children) s instanceof Mt && s.material.color.copy(no(Na(n), i ? N3 : void 0));
   }
 }
 const Mr = (e) => e.children.filter((t) => t.isMesh && !bt(t.name) && t.name !== "target");
