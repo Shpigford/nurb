@@ -9,7 +9,7 @@ import pytest
 import trimesh
 from PIL import Image
 
-from nurb import db, engine_run, in_use, raster, share
+from nurb import db, engine_run, in_use, project_files, raster, share
 
 WALL = 'IN_USE = {"up": "+Y", "on": "wall"}\n'
 HOOK = """from nurb import *
@@ -167,3 +167,30 @@ def test_the_steps_end_with_what_it_is_for(conn):
     assert high[2] - low[2] == pytest.approx(80 * 1.3 + 0.24 * 40, abs=12), "its plate stands"
     # The end is the page's own picture: the long tool is cut off.
     assert steps[-1]["pictures"][0][0].used["cut"] and instructions.picture(steps[-1], 0, 300, 240, False)[:, 0, 3].max() < 60
+
+
+STAND = '''from nurb import *
+
+{line}
+@assembly
+def stand():
+    foot = made(Pos(0, 0, 9) * Box(200, 160, 18), "sheet", "Foot", material="plywood")
+    post = made(Pos(0, 0, 118) * Box(18, 60, 200), "sheet", "Post", material="plywood")
+    glued(foot, post, glue="wood glue")
+    return [foot, post, obstacle(Pos(0, 0, 239) * Box(150, 60, 42){name})]
+'''
+
+
+@pytest.mark.parametrize("name, says", [(', "Your headphones"', "Put your headphones in their place."), ("", "Put what it holds in its place.")])
+def test_a_design_of_wood_ends_with_it_too(conn, name, says):
+    def steps(line):
+        project = db.create_project(conn, "Stand")
+        part = db.create_part(conn, project, "stand", STAND.format(line=line, name=name))
+        engine_run.run_build(conn, part)
+        found = db.latest_ok_run(conn, part)
+        return project_files.together(conn, conn.execute("SELECT * FROM parts WHERE id = ?", (part,)).fetchone(), found).steps()
+
+    said = [step["text"] for step in steps('IN_USE = {"on": "desk"}\n')]
+    assert said[-2:] == [says, "Compare yours with this picture."] and not any("eadphones" in text for text in said[:-2]), said
+    # Without the line it is only there to look at, as it always was.
+    assert not any("Put " in step["text"] for step in steps("")), "nobody said how it is used"
