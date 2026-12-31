@@ -164,13 +164,13 @@ def _inner():
     """What a star import from nurb or build123d brings that is not for a design: nurb's own modules, and what writes files.
     `own_board` is a module's name too, and in a design always the word of `nurb.electronics`: a star import brings no module."""
     brought = {*_modules("nurb"), *importlib.import_module("nurb").__all__, *importlib.import_module("build123d").__all__}
-    return {one for one in brought if not one.startswith("_")} - _vocabulary("nurb") - _vocabulary("build123d") - _vocabulary("nurb.electronics")
+    return {one for one in brought if not one.startswith("_")} - _vocabulary("nurb") - _vocabulary("build123d") - _vocabulary("nurb.electronics") - _vocabulary("nurb.systems")
 
 
 @functools.cache
 def _names(module):
     """What a design may take from a module, None when it may not import it at all."""
-    if module in ("nurb", "build123d", "nurb.electronics", "nurb.sdf"):
+    if module in ("nurb", "build123d", "nurb.electronics", "nurb.systems", "nurb.sdf"):
         return _vocabulary(module)
     if module in SHELVES:
         return _vocabulary("build123d")
@@ -365,7 +365,7 @@ class _Look(ast.NodeVisitor):
             for one in node.names:
                 self.ordinary(name, one.name)
         elif star:
-            if name not in ("nurb", "build123d", "nurb.electronics", "math"):
+            if name not in ("nurb", "build123d", "nurb.electronics", "nurb.systems", "math"):
                 self.say(f"It takes everything from {name}.")
             if name == "nurb":
                 self.known("sdf", "nurb.sdf")

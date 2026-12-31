@@ -520,7 +520,7 @@ def _design(data):
     shared = _json(data, "design", "design.json")
     if not isinstance(shared, dict) or isinstance(shared.get("format"), bool):
         raise Refused("design", "design.json")
-    if type(shared.get("format")) in (int, float) and shared["format"] > share.LEATHER:
+    if type(shared.get("format")) in (int, float) and shared["format"] > share.NEWEST:
         raise Refused("newer", "design.json")
     try:
         json.dumps(shared, ensure_ascii=False).encode()  # half an emoji could not be saved
@@ -557,7 +557,7 @@ def _without_meshes(shared):
     rows = []
     for one in shared.get("files") or ():
         if "file" in one:
-            fine = shared["format"] in (share.LARGE, share.LEATHER) and "content" not in one and isinstance(one["file"], str) and re.fullmatch(FILES["mesh"][0], one["file"])
+            fine = shared["format"] in share.WITH_MESHES and "content" not in one and isinstance(one["file"], str) and re.fullmatch(FILES["mesh"][0], one["file"])
             if not fine or type(one.get("bytes")) is not int or one["bytes"] < 1 or one["file"].split(".")[1] != one["path"].rsplit(".", 1)[-1].lower():
                 raise ValueError("a mesh")
             one = {"path": one["path"], "content": b"", "executable": one.get("executable", False)}
