@@ -6,7 +6,7 @@ import pytest
 from test_joining import ben  # noqa: F401  (a fixture)
 from test_others import site  # noqa: F401  (a fixture)
 from test_plate import conn  # noqa: F401  (a fixture)
-from test_system_desk import COBBLE, cobble, library  # noqa: F401  (fixtures)
+from test_system_desk import COBBLE, cobble, library, worker  # noqa: F401  (fixtures)
 from test_system_open import cobble as public  # noqa: F401  (a fixture)
 from test_system_open import take
 

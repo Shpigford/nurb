@@ -7,7 +7,7 @@ import pytest
 from test_others import site  # noqa: F401  (a fixture)
 from test_plate import conn  # noqa: F401  (a fixture)
 from test_publish_desk import HOST
-from test_system_desk import Desk, cobble, library  # noqa: F401  (fixtures)
+from test_system_desk import Desk, cobble, library, worker  # noqa: F401  (fixtures)
 
 from nurb import db, engine_run, joining, others, private_line, publish_desk, published, system_desk, system_joined, system_open, systems
 
