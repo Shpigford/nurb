@@ -73,3 +73,22 @@ it("leaves out the loose bits of a line, and keeps a long one and a small hole",
   expect(kept).toHaveLength(6 * 4)
   expect(Math.max(...kept.filter((_, i) => i > 5 && i % 3 === 0))).toBe(32)
 })
+
+// Piece by piece the case went first, and somebody looked into the finished thing for a moment.
+it("lets the finished thing go as a whole before the first piece comes", async () => {
+  const thing = new Thing(told, numbers, ["a", "b"])
+  await thing.prepare(thing.needs())
+  const [a] = thing.steps
+  const all = { all: new Set(thing.end), fresh: new Set<number>(), wires: [], own: true }
+  const there = () => (thing as unknown as { pieces: { drawn: { mesh: { visible: boolean; material: { opacity: number } } } }[] }).pieces.map(({ drawn: { mesh } }) => (mesh.visible ? mesh.material.opacity : 0))
+  const [{ shown, end }] = thing.timeline(a, true).phases[0].items
+  for (const share of [0, 0.3, 0.6]) {
+    thing.pose(a, shown * share, true, 0, all)
+    expect(there()).toEqual([1, 1])
+  }
+  expect(thing.faint).toBeLessThan(0.6)
+  thing.pose(a, end, true, 0, all)
+  expect(there()).toEqual([1, 0])
+  expect(thing.faint).toBe(1)
+  thing.dispose()
+})
