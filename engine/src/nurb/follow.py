@@ -75,6 +75,10 @@ def undo(conn, project_id, message_id):
     """Put the measurement back, and with it every part. Refused once it changed again."""
     row = conn.execute("SELECT payload FROM messages WHERE id = ? AND project_id = ?", (message_id, project_id)).fetchone()
     said = json.loads(row["payload"] or "{}") if row else {}
+    if said.get("type") == "system_made":
+        from . import from_parts
+
+        return from_parts.undo(conn, project_id, message_id, said)
     if said.get("shared_revisions"):
         from . import family
 
