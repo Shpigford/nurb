@@ -108,6 +108,7 @@ def serving(home, port=None, command=SERVE):
             env=env,
             stdout=sink,
             stderr=sink,
+            start_new_session=os.name != "nt",  # a group of its own, as the app gives it
         )
     url = f"http://127.0.0.1:{port}" if port else None
     try:
@@ -524,6 +525,31 @@ def test_sigterm_removes_the_state_file(home):
         while state_of(home) is not None and time.monotonic() < deadline:
             time.sleep(0.1)
         assert state_of(home) is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the app's job ends every process at once there")
+def test_closing_nurb_during_a_build_is_no_crash_and_leaves_the_design_unbuilt(home):
+    """The app ends the serve's whole process group. The build that ran is for the next start, not a failed design."""
+    from nurb import db, reports
+
+    conn = db.connect()
+    project = db.create_project(conn, "p")
+    for name in ("one", "two"):
+        db.create_part(conn, project, name, f"import time\nfrom nurb import *\n\n\n@part\ndef {name}():\n    print('at work', flush=True)\n    time.sleep(60)\n    return Box(1, 1, 1)\n")
+    log = home / "test-serve.log"
+    with serving(home):
+        pid, deadline = state_of(home)["pid"], time.monotonic() + 60
+        while "at work" not in log.read_text(encoding="utf-8"):
+            assert time.monotonic() < deadline, log.read_text(encoding="utf-8")
+            time.sleep(0.1)
+        os.killpg(pid, signal.SIGTERM)
+        while "  stopped" not in log.read_text(encoding="utf-8"):
+            assert time.monotonic() < deadline, log.read_text(encoding="utf-8")
+            time.sleep(0.1)
+    said = log.read_text(encoding="utf-8")
+    assert reports.MARK not in said and said.count("at work") == 1, said
+    assert conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0] == 0
+    conn.close()
 
 
 def test_published_url_ignores_a_dead_predecessor(home, monkeypatch):
