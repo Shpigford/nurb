@@ -37,6 +37,8 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
   const next = useRef<Thing | null>(null)
   const here = useRef(at)
   here.current = at
+  /** The film is on, or about to be, and nothing takes its thing away. */
+  const hold = useRef(false)
   const take = () => {
     if (!next.current) return now.current
     now.current = next.current
@@ -70,7 +72,7 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
       next.current?.dispose()
       next.current = new Thing(told, numbers, order.split(" "), now.current)
       // At once for the first one and for a step that waits for its way. A step that is being played isn't torn away.
-      if (!now.current || (!knows(now.current, here.current) && knows(next.current, here.current))) take()
+      if (!now.current || (!hold.current && !knows(now.current, here.current) && knows(next.current, here.current))) take()
       if (told.more) again()
       else setLooking(false)
     }
@@ -85,9 +87,10 @@ function useThing(plan: Pick<AssemblyPlan, "moves" | "shapes" | "moving"> | null
     }
   }, [moving, order, on])
   useEffect(() => () => thing?.dispose(), [thing])
-  // Somebody went on to a step that only the newer answer knows.
-  useLayoutEffect(() => void (!knows(now.current, at) && knows(next.current, at) && take()), [at])
-  return { thing, looking, none, take }
+  // Somebody went on to a step that only the newer answer knows, or came back to it from the film.
+  const better = () => void (!hold.current && !knows(now.current, here.current) && knows(next.current, here.current) && take())
+  useLayoutEffect(better, [at])
+  return { thing, looking, none, take, hold, better }
 }
 
 /** Has the engine work out how the pieces of an open design go together before somebody asks for it, once nothing has changed for a while. */
@@ -151,7 +154,7 @@ const OFF: StageState = { mode: "off", playing: false, paused: false, seen: 0, t
 
 /** Plays the steps on the page. A step without moves keeps its picture, and so does every one until its pieces are here. `plain` is a step that shows nothing but pictures. */
 export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: AssemblyPlan | null; steps: ShownStep[]; at: number; plain: boolean; on: boolean; onStep: (at: number) => void }): Playing {
-  const { thing, looking, none, take } = useThing(plan, steps, steps[at]?.id, on)
+  const { thing, looking, none, take, hold, better } = useThing(plan, steps, steps[at]?.id, on)
   const host = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement | null>(null)
   const stage = useRef<StepStage | null>(null)
@@ -221,6 +224,11 @@ export function useMoves({ plan, steps, at, plain, on, onStep }: { plan: Assembl
     else return it.state.mode === "off" ? setCovers(false) : it.leave(plain ? picture(step) : null, () => setCovers(false))
     setCovers(true)
   }, [thing, step?.id, at, plain, filming, lost, fitted])
+
+  useLayoutEffect(() => {
+    hold.current = filming
+    better()
+  }, [filming])
 
   const film = stage.current?.film ?? null
   const beat = filming && thing ? thing.film[state.beat] : undefined
