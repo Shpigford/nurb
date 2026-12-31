@@ -144,7 +144,8 @@ export function couldPublish(parts: LibraryPart[]): LibraryPart[] {
     .slice(0, 4)
   return picked.map((part) => {
     if (madeOn(part)) return part
-    const main = mainThings(parts.filter((one) => one.project_id === part.project_id), part.project_name)[0]
+    // The one built last goes first, so it stays where nothing says which part is the main one.
+    const main = mainThings([part, ...parts.filter((one) => one !== part && one.project_id === part.project_id)], part.project_name)[0]
     return newest.includes(main) ? main : part
   })
 }

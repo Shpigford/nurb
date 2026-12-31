@@ -54,7 +54,8 @@ function topLevel<T extends Design>(parts: T[]) {
  * What a project makes, the main thing first: its picture shows these and nothing else, and it opens on the first.
  * An assembly goes before loose parts, and the ones with the most pieces before a small one. Between those the public
  * one goes first, then the one with the project's name. Another one stands beside it only when it is something else,
- * and not an earlier version made of the same pieces. Without an assembly it is one part, unless several are public.
+ * and not an earlier version made of the same pieces. Without an assembly it is the public ones, or the one
+ * with the project's name. When nothing says which part is the main one, they share the picture in the order they came.
  */
 export function mainThings<T extends Design>(parts: T[], project: string): T[] {
   const { tops, pieces } = topLevel(parts)
@@ -65,12 +66,12 @@ export function mainThings<T extends Design>(parts: T[], project: string): T[] {
   const name = new Map(large.map((part) => [part, namesake(part, project)]))
   const sorted = (seen.length ? seen : large).sort((a, b) =>
     name.get(b)! - name.get(a)! || many(b) - many(a) || roomOf(b) - roomOf(a) || (b.created_at ?? "").localeCompare(a.created_at ?? ""))
-  const room = most || seen.length ? MOST : 1
+  if (!most && !seen.length) return name.get(sorted[0]) ? sorted.slice(0, 1) : tops.slice(0, MOST)
   const shown: T[] = []
   const used = new Set<string>()
   for (const part of sorted) {
     const own = [...pieces.get(part)!]
-    if (shown.length === room || own.filter((piece) => used.has(piece)).length * 2 > own.length) continue
+    if (shown.length === MOST || own.filter((piece) => used.has(piece)).length * 2 > own.length) continue
     shown.push(part)
     own.forEach((piece) => used.add(piece))
   }
@@ -96,15 +97,17 @@ export const chosen = (project: Shown, part: string): Choice => ({
 /**
  * The part to show: the main thing, which the project's picture shows too, unless somebody chose another part since their
  * last message or while the whole thing was there already. Only an assembly takes somebody away from a part, or from the
- * one they were at last. `open` is what is shown now, and null is the overview, which only `arriving` leaves.
+ * one they were at last, and loose parts without a main one leave them on the overview. `open` is what is shown now, and
+ * null is the overview, which only `arriving` leaves.
  */
 export function toShow(project: Shown, open: string | null, choice: Choice | undefined, arriving: boolean): string | null {
   const { parts } = project
   const now = parts.find((part) => part.name === open)
   if (!project.folder || (!now && !arriving)) return open
-  const main = mainThings(parts, project.name)[0]
+  const things = mainThings(parts, project.name)
+  const main = things[0]
   const whole = Boolean(main?.uses?.length)
-  if (!main || !shaped(main) || (!whole && !arriving)) return open
+  if (!main || !shaped(main) || (!whole && (!arriving || (things.length > 1 && !main.published)))) return open
   const own = parts.find((part) => part.id === choice?.part)
   const stands = own && choice && (!whole || choice.said === lastSaid(project) || choice.knew.includes(main.id))
   if (stands && (arriving ? !own.archived : own === now)) return own.name

@@ -36,6 +36,9 @@ test("a project opens on the whole thing, or on the part somebody was on", () =>
   assert.equal(toShow(loose, null, undefined, true), "crank");
   assert.equal(toShow({ ...loose, messages: said("1", "2") }, null, chosen(loose, "id-frame"), true), "frame");
   assert.equal(toShow(loose, "frame", undefined, false), "frame");
+  // Nothing says which one is the main part, so it stays on the overview, also for somebody who was on a part.
+  assert.equal(toShow(before, null, chosen(before, "id-frame"), true), null);
+  assert.equal(toShow({ ...before, parts: [frame] }, null, undefined, true), "frame");
   assert.equal(toShow({ ...before, parts: [{ ...frame, build: null }] }, null, undefined, true), null);
 });
 
@@ -61,15 +64,18 @@ test("shows one version of a thing, and two different things", () => {
   assert.equal(shown("Six", ...["a", "b", "c", "d", "e", "f"].map((name) => thing(name, [`${name}_foot`]))).length, 4);
 });
 
-test("without an assembly takes the public ones, the project's name, or the largest", () => {
-  assert.deepEqual(shown("Lid plug", thing("ring", [], large), thing("plug")), ["plug"]);
+test("without an assembly takes the public ones or the project's name, and shows up to four when neither says", () => {
+  for (const name of ["plug", "lid_plug", "lid_plug_v2"]) assert.deepEqual(shown("Lid plug", thing("ring", [], large), thing(name)), [name]);
+  assert.deepEqual(shown("Lid plug", thing("ring", [], large), thing("part_2", [], { title: "Lid plug v2" })), ["part_2"]);
+  assert.deepEqual(shown("Retro TV phone stand", thing("round_tray", [], large), thing("phone_stand")), ["phone_stand"]);
   assert.deepEqual(shown("Retro TV phone stand", thing("retro_tv_tray", [], large), thing("retro_tv_phone_stand")), ["retro_tv_phone_stand"]);
-  assert.deepEqual(shown("Lamp", thing("lamp_clip"), thing("shade", [], large)), ["shade"]);
+  assert.deepEqual(shown("Lamp", thing("lamp_clip"), thing("shade", [], large), thing("lamp_clip_fit_test")), ["lamp_clip", "shade"]);
   assert.deepEqual(shown("Hooks", thing("a", [], { published: true }), thing("b", [], { published: true }), thing("hooks")), ["a", "b"]);
+  assert.deepEqual(shown("Six", ...["a", "b", "c", "d", "e", "f"].map((name) => thing(name))), ["a", "b", "c", "d"]);
 });
 
 test("shows what has a picture while the assembly has none", () => {
-  assert.deepEqual(shown("Box", thing("lid"), thing("base", [], large), thing("box", ["lid", "base"], bare)), ["base"]);
+  assert.deepEqual(shown("Box", thing("lid"), thing("base", [], large), thing("box", ["lid", "base"], bare)), ["lid", "base"]);
   assert.deepEqual(shown("Box", thing("lid", [], bare), thing("box", ["lid"], bare)), ["box"]);
   assert.deepEqual(shown("Box", thing("away", [], { ...large, archived: true }), thing("lid_fit_test", [], large), thing("lid")), ["lid"]);
   assert.deepEqual(shown("Box"), []);
