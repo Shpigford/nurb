@@ -135,7 +135,7 @@ function Rest({ projectId, system, parts, rest, printer, onPlate, onAddPrinter, 
     <section aria-label="What to print" className="flex flex-col gap-2 px-4 py-[13px]">
       <h2 className={heading}>{none ? "Print all of it" : "Print the rest"}</h2>
       <p className={clsx(soft, "min-h-[18px] text-pretty")}>{rest ? restSaid(rest, parts, system) : null}</p>
-      {broken.length ? <p className={clsx(soft, "flex items-start gap-1.5")}><Icon name="warning" className="mt-[3px] shrink-0 text-warn" /><span>{broken.length === 1 ? <>{spokenName(broken[0])} needs a fix first. <button type="button" className={link} onClick={() => onOpen(broken[0])}>Open part</button></> : `${broken.length} of them need a fix first`}</span></p> : null}
+      {broken.length ? <p className={clsx(soft, "flex items-start gap-1.5")}><Icon name="warning" className="mt-[3px] shrink-0 text-warn" /><span>{broken.length === 1 ? <>{spokenName(broken[0])} needs a fix first. <button type="button" className={link} onClick={() => onOpen(broken[0])}>Open part</button></> : `${broken.length === Object.keys(rest ?? {}).length ? "All " : ""}${broken.length}${broken.length === Object.keys(rest ?? {}).length ? "" : " of them"} need a fix first`}</span></p> : null}
       {printer || !onAddPrinter ? onPlate ? <Button variant="accent" disabled={busy || !rest} onClick={print}>Print plate</Button> : null : <Button onClick={onAddPrinter}>Add a printer</Button>}
       {failure ? <p role="alert" className="text-[13px] leading-[18px] text-fail">{failure}</p> : null}
     </section>
