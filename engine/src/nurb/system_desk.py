@@ -272,6 +272,14 @@ def _design(gathered):
     return design
 
 
+def first_said(row, size):
+    """What the page calls something that somebody needs first, and says of it."""
+    if _is_test(row["name"]):
+        return {"name": "The test print", "say": "Print it first, and keep the number that holds without force."}
+    wide = " × ".join(f"{round(n):g}" for n in (size or ())[:2])
+    return {"name": project_files.titled(row), "say": f"Each one is {wide} mm." if wide else None}
+
+
 def core(conn, project_id, system, first, along):
     """The system itself, ready to be packed, and what its list says of it. `first` are the Parts somebody needs first, or, in a system
     without any, one of its parts, and `along` are the ids of the other parts that go too: what their code shares comes along here, so
@@ -306,9 +314,8 @@ def core(conn, project_id, system, first, along):
             entries.append(({**entry, "path": path, "label": title}, data))
             printed = printed or (path if kind in ("3mf", "stl") else None)
         entries.append(({"path": f"steps/{slug}.png", "kind": "step"}, _little(had.glb)))
-        wide = " × ".join(f"{round(n):g}" for n in (had.size or ())[:2])
         rows.append({
-            "name": "The test print" if test else title, "say": "Print it first, and keep the number that holds without force." if test else f"Each one is {wide} mm." if wide else None,
+            **first_said(one.row, had.size),
             "file": printed, "picture": slug, **({"test": True} if test else {}),
         })
         pieces += [piece for piece in had.pieces if piece not in pieces]
@@ -352,8 +359,8 @@ def _versions(conn, project_id, system):
 def stamp(conn, project_id, ids, words):
     """What stands for exactly this on the screen: these parts as they are made ready, and these words."""
     held = _ready.get(project_id, {})
-    if missing := [id for id in ids if id not in held or not packing.unchanged(conn, held[id])]:
-        raise Refused("Something changed since you opened this. Open it again." if missing else "")
+    if [id for id in ids if id not in held or not packing.unchanged(conn, held[id])]:
+        raise Refused("Something changed since you opened this. Open it again.")
     lists = [[id, *(published.fingerprint(data) for _, data in held[id].entries)] for id in ids]
     return hashlib.sha256(json.dumps([lists, {key: value for key, value in words.items() if key not in ("left", "out", "back")}], sort_keys=True).encode()).hexdigest()
 

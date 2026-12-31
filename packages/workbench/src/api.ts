@@ -413,8 +413,6 @@ export interface Project {
   created_at: string
   /** What its sizes read in, by the person's own words: inches, or left out for mm. */
   unit?: "in"
-  /** While nurb knows systems: see `systems.py`. Left out otherwise. */
-  systems?: boolean
   /** False for the invisible container that holds one part and nothing else. */
   folder: boolean
   /** True while someone else's code waits for the person to say it may run: a shared

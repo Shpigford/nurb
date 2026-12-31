@@ -52,7 +52,7 @@ class Accounts(Site):
         email = self.tokens.get(token)
         match method, path:
             case "GET", "/hello":
-                return 200, {"open": True, "publish": self.open, "min_app": "1.0.0", "say": None}
+                return 200, {"open": True, "publish": self.open, "min_app": "1.0.0", "say": None, "systems": True}
             case "GET", "/projects":
                 return 200, self.newest(query.get("next"))
             case "POST", "/sign-in/code":

@@ -1,0 +1,98 @@
+"""Somebody's published system in this library: all of its parts, or only what a part of one's own for it stands on.
+
+Its own project has everything its parts share, so each part adds only itself, with the credit to its own page. In both cases the project
+remembers whose system it is (`system_desk.link`), so a part made there can go on that system's page with one press."""
+
+import urllib.parse
+
+from . import db, others, pages, plain, private_line, published, share, system_desk, systems
+
+MAKE, ALL = "make", "all"
+MOST = 500
+
+
+def _fetched(host, id, version, here):
+    """(what the site tells of it, its list, its design with everything in it), each file held against the list."""
+    said, listed = others._project(host, id, version)
+    files = {}
+    for one in listed["files"]:
+        if one["kind"] in ("design", "mesh"):
+            files[one["path"]] = data = others._file(host, said, one, lambda bytes: here.update(got=here["got"] + bytes))
+            published.look(one["kind"], one["path"], data)
+    design = published.whole(files)
+    if (design.get("fixed") is True) != (listed["kind"] == "fixed"):
+        raise published.Refused("design", "kind")
+    return said, listed, design
+
+
+def _origin(host, said, listed):
+    by = said.get("by") if isinstance(said.get("by"), dict) else {}
+    return {"host": urllib.parse.urlsplit(host).netloc.lower(), "id": said["id"], "version": said["version"], "title": listed["title"], "name": by.get("shown") or by.get("name"), "license": listed["license"]}
+
+
+def _join(whole, design, listed):
+    """One more part in a system's design. What the system has already counts, because it is what all its parts share. The names of
+    what it brought."""
+    known = {whole["name"], *(one["name"] for one in whole["parts"])}
+    if design["name"] in known:
+        return []
+    own = [{key: design.get(key) for key in ("name", "source", "card_md")} | {"title": listed["title"]}, *(one for one in design.get("parts") or () if one["name"] not in known)]
+    whole["parts"] += own
+    for key, by in (("modules", "name"), ("files", "path"), ("measurements", "name"), ("programs", "name")):
+        there = {str(one[by]).casefold() for one in whole.get(key) or ()}
+        if more := [one for one in design.get(key) or () if str(one[by]).casefold() not in there]:
+            whole[key] = [*(whole.get(key) or ()), *more]
+    whole["format"] = max(whole["format"], design["format"])
+    return [one["name"] for one in own]
+
+
+def parts_at(host, id):
+    """The parts that stand on a system's page: [{"id", "title", "version", "say"}]."""
+    rows = others._ask(host, f"/systems/{others._id(id)}").get("parts")
+    return [one for one in rows or () if isinstance(one, dict) and isinstance(one.get("id"), str) and type(one.get("version")) is int][:MOST]
+
+
+def take(library, about, coming):
+    """A copy of a system in the library. `how` is "all", or "make" for only what a part of one's own needs. A part that can't be had
+    just now is left out and named, because the others are good without it."""
+    host, id, how = about["host"], others._id(about.get("id")), about.get("how")
+    if not systems.OPEN or how not in (MAKE, ALL):
+        raise private_line.No("This nurb can’t open systems yet.", "newer")
+    coming[id] = here = {"got": 0, "all": 0, "parts": 0, "of": 0}
+    try:
+        core, listed = others._project(host, id, about.get("version") if type(about.get("version")) is int else None)
+        if "system" not in listed:
+            raise private_line.No(others.GONE, "gone")
+        rows = parts_at(host, id) if how == ALL else []
+        here["of"] = len(rows)
+        said, listed, whole = _fetched(host, id, core["version"], here)
+        if whole.get("fixed"):
+            raise private_line.No("Whoever made this system shares only its shapes, so nothing can be made for it in nurb.", "refused")
+        origins, left = {}, []
+        for row in rows:
+            try:
+                its, about_it, design = _fetched(host, others._id(row["id"]), row["version"], here)
+                origins |= dict.fromkeys(_join(whole, design, about_it), _origin(host, its, about_it))
+            except (private_line.No, published.Refused) as why:
+                if getattr(why, "code", None) == "offline":
+                    raise
+                left.append(others._text(row.get("title")) or "A part")
+            here["parts"] += 1
+        theirs = _origin(host, said, listed)
+        # The words in the title are somebody else's, and a name for a project of one's own is made of them.
+        called = listed["title"] if how == ALL else f"My {listed['title']} parts"
+        at_once = plain.one_click(whole)
+        with library() as conn, db.transaction(conn):
+            project_id, name = share.land(conn, whole, theirs, origins)
+            db.promote_to_folder(conn, project_id, called[: db.NAME_LIMIT])
+            system_desk.link(conn, project_id, host, id, "other", title=listed["title"], name=theirs["name"], version=said["version"], license=listed["license"], files={one["name"]: one["source"] for one in whole["modules"]})
+            if at_once:
+                db.open_behind_walls(conn, project_id)
+                pages.allow_project(conn, project_id)
+    except published.Refused as why:
+        raise private_line.No(others.NEWER if why.code in others.LARGER else others.BROKEN, why.code) from None
+    except share.ShareError as why:
+        raise private_line.No(str(why), "refused") from None
+    finally:
+        coming.pop(id, None)
+    return {"project_id": project_id, "part": name, "left": left, "title": listed["title"]}
