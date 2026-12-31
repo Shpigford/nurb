@@ -64,6 +64,8 @@ import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
 import LookedUp from "./LookedUp"
 import PickJoint from "./PickJoint"
+import { ASK } from "./SystemMade"
+import SystemOffer from "./SystemOffer"
 import FirstSet from "./FirstSet"
 import WhichFits from "./WhichFits"
 import ThingsNeeded from "./ThingsNeeded"
@@ -472,6 +474,13 @@ export default function PartView({
         onPointAt(text)
       }
     : undefined
+  const asking = useRef(ask)
+  asking.current = ask
+  useEffect(() => {
+    const heard = (event: Event) => asking.current?.((event as CustomEvent<string>).detail)
+    window.addEventListener(ASK, heard)
+    return () => window.removeEventListener(ASK, heard)
+  }, [])
   useEffect(() => {
     if (projectId && !overview) saveHidden(CONVERSATION_HIDDEN_KEY, chatHidden)
   }, [chatHidden, projectId, overview])
@@ -747,6 +756,7 @@ export default function PartView({
   const askFit = !viewing && !!fitKey && fitClosed !== fitKey && part.which_fits!.fits.some((one) => one.export_id || project?.asks_fit?.part === part.name)
   // Only what is drawn, once nobody works on it any more.
   const joints = !viewing && (part?.joints?.picked || part?.joints?.ways.some((way) => way.picture || designer !== null)) ? part.joints : undefined
+  const systemOffer = viewing ? undefined : part?.system_offer
   const doing = glbUrl
     ? undefined
     : !noDesign || project?.spec
@@ -2264,7 +2274,7 @@ export default function PartView({
               }} />
             ) : home && (project.system
               ? <SystemOverview key={project.id} project={project.name} system={project.system} unit={project.unit} {...home} />
-              : <FolderOverview key={project.id} folder={project.name} onAsk={ask} {...home} />)}
+              : <FolderOverview key={project.id} folder={project.name} canBeSystem={!!project.systems} onAsk={ask} {...home} />)}
           </StageColumn>
         )
       ) : onAssemble ? (
@@ -2418,6 +2428,8 @@ export default function PartView({
         >
         {askFit ? (
           <WhichFits part={part!} projectId={projectId!} system={project?.name ?? ""} onDone={() => setFitClosed(fitKey!)} />
+        ) : systemOffer ? (
+          <SystemOffer offer={systemOffer} />
         ) : joints ? (
           <PickJoint projectId={projectId!} choice={joints} working={designer !== null} onSay={onSay} />
         ) : needed ? (

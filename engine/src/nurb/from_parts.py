@@ -139,6 +139,8 @@ def may(conn, project_id):
 
 def offer(conn, project_id, shared_, places, record):
     """Show the offer, or Refused with why it isn't one. `record` keeps the line in the chat."""
+    from . import raster
+
     quiet = " Don't mention it to the person."
     if _asked(conn, project_id) is not None:
         raise Refused("nurb asked that here already, and asks only once in a project." + quiet)
@@ -160,7 +162,9 @@ def offer(conn, project_id, shared_, places, record):
         glbs[name] = bytes(run["glb"])
     with engine_run.store_released():
         pieces = _marked([(one["part"], glbs[one["part"]], one["low"], one["high"]) for one in places], quiet)
-        pictures = {theme: base64.b64encode(_picture(pieces, theme == "dark")).decode("ascii") for theme in ("light", "dark")}
+        meshes = _meshes(pieces)
+        side = _side(meshes)
+        pictures = {theme: base64.b64encode(raster.encode_png(_frame(meshes, side, WIDE * 2, TALL * 2, theme == "dark"))).decode("ascii") for theme in ("light", "dark")}
     if _asked(conn, project_id) is not None:
         raise Refused("nurb asked that here already." + quiet)
     record({"shared": shared_, "for": [parts[name]["id"] for name in names], "pictures": pictures})
@@ -229,17 +233,47 @@ def _solid(glb):
     return refit._solid(glb, goes_on)
 
 
-def _picture(pieces, dark):
+def _meshes(pieces):
     import trimesh
 
-    from . import goes_on, raster
+    from . import goes_on
 
     meshes = []
     for n, (solid, tone) in enumerate(pieces):
         if not solid.is_empty():
             points, faces = goes_on._plain(solid)
             meshes.append((f"color-{tone[1:]}-{n}", trimesh.Trimesh(points, faces, process=False)))
-    return raster.encode_png(raster.frame(raster.Shot(meshes), raster.VIEW, WIDE * 2, TALL * 2, shadow=None, page=raster.PAGE[dark], sharp=2))
+    return meshes
+
+
+def _frame(meshes, side, wide, tall, dark=False, sharp=2):
+    from . import raster
+
+    return raster.frame(raster.Shot(meshes), side, wide, tall, shadow=None, page=raster.PAGE[dark], sharp=sharp)
+
+
+def _side(meshes):
+    """The side to look from: the usual one, unless the marked place is much better to see from another. From below only when nothing
+    of it shows from above."""
+    import numpy as np
+
+    from . import raster
+
+    x, y, z = raster.VIEW
+    mark, best = np.array([int(MARK[n:n + 2], 16) for n in (1, 3, 5)], float), None
+    seen = {}
+    for up in (z, -z):
+        for view in ((x, y, up), (-x, y, up), (-x, -y, up), (x, -y, up)):
+            pixels = _frame(meshes, view, 430, 260, sharp=1).reshape(-1, 4)
+            color = pixels[pixels[:, 3] > 200][:, :3].astype(float)
+            # A face in shade is the same color, only darker.
+            along = color @ mark / (np.linalg.norm(color, axis=1) * np.linalg.norm(mark) + 1e-9)
+            seen[view] = int((along > 0.985).sum())
+        best = max(seen, key=seen.get)
+        if seen[best] > 150:
+            break
+    usual = (x, y, z)
+    return usual if seen[usual] > 0.5 * seen[best] else best
 
 
 # ---------------------------------------------------------------- what parts have in common

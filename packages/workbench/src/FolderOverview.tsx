@@ -51,6 +51,7 @@ export default function FolderOverview({
   onNewPart,
   onMovePart,
   onAsk,
+  canBeSystem = false,
   onRenamed,
   saved,
   onManageHardware,
@@ -78,6 +79,8 @@ export default function FolderOverview({
   onNewPart?: () => void
   onMovePart?: (part: Part) => void
   onAsk?: (text: string) => void
+  /** Systems are open, so these parts can become one. */
+  canBeSystem?: boolean
   onRenamed?: (was: string, name: string) => void
   /** The hardware saved in Settings, so the list marks what the person has none of. */
   saved?: HardwareItem[] | null
@@ -195,6 +198,7 @@ export default function FolderOverview({
               }))}
             />
           ) : null}
+          {canBeSystem && onAsk && top.length > 1 ? <Button onClick={() => onAsk("Make a system out of these parts.")}>Make a system</Button> : null}
           {onSettings ? <Button onClick={onSettings}>Project settings</Button> : null}
           {onNewPart ? (
             <Button variant="accent" icon="plus" onClick={onNewPart}>

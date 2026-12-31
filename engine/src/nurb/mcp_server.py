@@ -4595,7 +4595,7 @@ def make_server(conn, base_url, lock=None, lent=None):
     return Server(
         "nurb",
         version=__version__,
-        instructions=f"{INSTRUCTIONS.format(base_url=base_url)} {guide.ELECTRONICS_FIRST}{system_start.FIRST if systems.OPEN else ''}",
+        instructions=system_start.instructions(f"{INSTRUCTIONS.format(base_url=base_url)} {guide.ELECTRONICS_FIRST}"),
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
         on_list_resources=on_list_resources,

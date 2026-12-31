@@ -78,6 +78,13 @@ FIRST = (
     " A system of their own, several things that go together in a way that is new, like tiles that lock, boxes that stack, a grid for a drawer or a rail with holders, "
     "starts another way too, whatever else you were told about a first sketch: one short sentence and offer_joints, with no sketch, no guide and no question before it."
 )
+SIZE = "with their word as the name. "
+ANOTHER = "But another box, bin, hook or holder like one that is there, only lower or wider and for other things, like \"another box like that for paper clips\", is a new part and no saved size: more may follow, and they can fit together. "
+
+
+def instructions(text):
+    """What an agent reads at connect, with systems in it while they are open."""
+    return text.replace(SIZE, SIZE + ANOTHER) + FIRST if systems.OPEN else text
 
 
 def offer_joints(conn, args, base_url):
