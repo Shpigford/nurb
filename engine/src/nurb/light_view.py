@@ -1,5 +1,5 @@
-"""The 3D view of a published project, small enough for a phone. A mesh of a million triangles takes 35 MB there, and nobody
-sees more than a fraction of them: its points are merged on a grid until all of it fits."""
+"""The 3D view of a published project: what its page draws and nothing else, small enough for a phone. A mesh of a million
+triangles takes 35 MB there, and nobody sees more than a fraction of them: its points are merged on a grid until all of it fits."""
 
 import json
 import struct
@@ -10,14 +10,38 @@ KINDS = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<
 WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 
+def drawn(glb):
+    """The same GLB with only what the page of a project draws: what is only shown has a color of its own there, and a wall
+    or a desk is never on it. The same rule as `share.cutout`, and as view/model.js of the site."""
+    from .instructions import PLACES
+
+    told, data = _open(glb)
+    out = set()
+    for n, mesh in enumerate(told["meshes"]):
+        said = mesh.get("extras") or {}
+        if mesh["name"].split("@")[0] == "context" and (not said.get("look") or any(PLACES.search(row.get("name") or "") for row in said.get("placed") or ())):
+            out.add(n)
+    if not out:
+        return glb
+    gone = {n for n, node in enumerate(told["nodes"]) if node.get("mesh") in out}
+    nodes, meshes = ({n: at for at, n in enumerate(n for n in range(len(told[kind])) if n not in left)} for kind, left in (("nodes", gone), ("meshes", out)))
+    told["meshes"] = [told["meshes"][n] for n in meshes]
+    told["nodes"] = [told["nodes"][n] for n in nodes]
+    for node in told["nodes"]:
+        if "mesh" in node:
+            node["mesh"] = meshes[node["mesh"]]
+    for one, key in [*((node, "children") for node in told["nodes"] if "children" in node), *((scene, "nodes") for scene in told["scenes"])]:
+        one[key] = [nodes[n] for n in one[key] if n in nodes]
+    return _written(told, data)
+
+
 def lighter(glb, most):
     """The same GLB with at most about `most` bytes, or as it is when it is no larger."""
     if len(glb) <= most:
         return glb
-    long = struct.unpack("<I", glb[12:16])[0]
-    told, data = json.loads(glb[20 : 20 + long]), glb[28 + long :]
+    told, data = _open(glb)
     for cells in (2048, 1024, 512, 256, 128, 64):
-        out = _on_a_grid(told, data, cells)
+        out = _written(told, data, cells)
         if len(out) <= most:
             break
     return out
@@ -30,7 +54,13 @@ def _read(told, data, n):
     return np.ndarray((one["count"], wide), kind, data, at, (step, kind.itemsize)).copy()
 
 
-def _on_a_grid(told, data, cells):
+def _open(glb):
+    long = struct.unpack("<I", glb[12:16])[0]
+    return json.loads(glb[20 : 20 + long]), glb[28 + long :]
+
+
+def _written(told, data, cells=None):
+    """The GLB anew, with the numbers its meshes still use. With `cells`, points are merged on a grid of so many."""
     told, views, accessors, body, kept = json.loads(json.dumps(told)), [], [], bytearray(), {}
 
     def put(rows, was, bounds=False):
@@ -48,7 +78,7 @@ def _on_a_grid(told, data, cells):
         for one in mesh["primitives"]:
             first = keep = None
             old = lambda n: told["accessors"][n]  # noqa: E731
-            if one.get("mode", 4) == 4 and "indices" in one:
+            if cells and one.get("mode", 4) == 4 and "indices" in one:
                 points = _read(told, data, one["attributes"]["POSITION"])
                 low, size = points.min(0), float(np.ptp(points, axis=0).max()) or 1.0
                 _, first, inverse = np.unique(np.floor((points - low) / size * cells).astype(np.int32), axis=0, return_index=True, return_inverse=True)
