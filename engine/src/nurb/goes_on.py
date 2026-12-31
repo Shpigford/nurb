@@ -67,9 +67,8 @@ def _module(root, file):
         return held
     from . import builder
 
-    if held is not None and builder.of_a_project(held):
-        del sys.modules[file]  # another project's file of that name
-
+    if held is not None:
+        builder.forget()  # another project's, or this one's from an earlier copy, with all that it imported itself
     builder._roots.add(root.resolve())  # so the next design doesn't get this one's shared file
     sys.path.insert(0, str(root))
     try:
@@ -291,7 +290,7 @@ def _row(one):
     flat = one.flat()
     apart = min((float(np.linalg.norm(b - a)) for n, a in enumerate(flat) for b in flat[n + 1 :]), default=None)
     return {
-        "fit": one.fit["name"], "side": one.side, "added": one.added, "version": one.fit["version"], "mark": one.pair["mark"], "count": len(one.places),
+        "fit": one.fit["name"], "says": one.fit["says"], "side": one.side, "added": one.added, "version": one.fit["version"], "mark": one.pair["mark"], "count": len(one.places),
         "places": [[round(float(v), 3) for v in place.ravel()] for place in one.places], **({"apart": round(apart, 3)} if apart else {}),
     }
 
@@ -630,3 +629,36 @@ def _covers(outline, one):
                 f"It bumps into its neighbor: it is {_mm(over)} mm too wide to have something right beside it.", round(over, 3), one.places[0][:, 3]))
         out.append(full if near else max(1, math.ceil((wide - OFF) / cell)))
     return out, found
+
+
+# ------------------------------ a fit by itself
+
+
+def together(root):
+    """{fit: [what is wrong]} for the two shapes of each fit, without any part. In the build worker."""
+    from . import builder, systems
+
+    builder.forget()  # a build does that when it loads its part, and here there is none
+    with builder.recording(pathlib.Path(root) / "parts" / "none.py"):
+        try:
+            _, sources, numbers = systems._here(pathlib.Path(root))
+            system = systems.read(sources, numbers)
+            return {"fits": {name: _by_itself(fit, pair(fit, pathlib.Path(root).resolve(), sources, numbers)) for name, fit in (system or {"fits": {}})["fits"].items()}}
+        except Unreadable as why:
+            return {"unreadable": str(why)}
+        except Exception as exc:  # the project's own functions, which can fail in any way
+            return {"unreadable": f"drawing the shapes of SYSTEM failed: {type(exc).__name__}: {exc}"}
+
+
+def _by_itself(fit, drawn):
+    if drawn["around"] is None:
+        return []  # nothing here gives it, and each part that takes it is held against the other side
+    one = _Side(fit, "gives", np.eye(3), drawn)
+    one.places = [np.eye(3, 4)]
+    gives = _solid(*drawn["gives"])
+    found = [finding.message for finding in _goes_on(gives, one)]
+    if fit["turns"] > 1 and not found:
+        turned = gives.rotate((0, 0, 360 / fit["turns"]))
+        if _most(turned ^ _solid(*drawn["around"])) > TOUCH:
+            found.append(f"{fit['name']}: \"turns\" says {fit['turns']}, and turned by {360 / fit['turns']:g} degrees it doesn't go in")
+    return found
