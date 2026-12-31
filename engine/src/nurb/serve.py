@@ -1063,6 +1063,8 @@ def _page_stats(conn, part, stats):
     first = rows and needed.last_shown(conn, part["project_id"])
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {}),
             **({"making": {**stats["making"], "rows": needed.theirs(first, rows) if first else rows, **({"check": check} if check else {})}} if check or tools or first else {}),
+            # Sewn or folded by hand: it has steps and no film (`instructions.assembly_plan`, `whole`).
+            **({"no_film": True} if making.by_hand(stats) else {}),
             # Whether there is something to see in its case.
             **({"inside": True} if wired and any("front" in d for d in stats["_circuit"]["devices"].values()) else {})}
 
@@ -3823,7 +3825,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         url, names = f"/api/parts/{request.path_params['part_id']}/steps/{run_id}", places.ids(steps)
         place, unit = await query(lambda conn: (places.carried(conn, request.path_params["part_id"], steps), units.project(conn, _part_row(conn, request.path_params["part_id"])["project_id"])))
         steps = inches.told(steps, unit, titles=True)
-        return JSONResponse({"title": title, "place": place, "needs": steps[0]["needs"], "moves": f"{url}/moves", "shapes": f"{url}/shapes", "moving": hashlib.sha256(step_moving[run_id]["key"].encode()).hexdigest()[:16], **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
+        return JSONResponse({"title": title, "place": place, "needs": steps[0]["needs"], **({"moves": f"{url}/moves", "shapes": f"{url}/shapes"} if "whole" in steps[-1] else {}), "moving": hashlib.sha256(step_moving[run_id]["key"].encode()).hexdigest()[:16], **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
             {
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
@@ -6753,12 +6755,19 @@ def run(port=None):
         app_line = private_line.Line(PRIVATE, now=PRIVATE_NOW)
         on_hand.ask = app_line.parts
         app_line.listen(line, lambda: _end_with(app_pid))
+    by_hand = False
     try:
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
+        class Server(uvicorn.Server):
+            def handle_exit(self, sig, frame):
+                engine_run.CLOSING.set()
+                stop.set()  # no further build of nurb's own
+                super().handle_exit(sig, frame)
+
+        server = Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit
         server.run()
     except KeyboardInterrupt:
-        pass
+        by_hand = True
     finally:
         # A stale file after a crash is fine; leaving one behind on a clean exit is
         # a client waiting 20 seconds on a port nobody is listening to.
@@ -6767,7 +6776,8 @@ def run(port=None):
         wake.set()
         conn.close()
         os.close(fd)
-        print("  stopped", flush=True)
+        # Whoever pressed Ctrl+C reads this. Each change is in the database before it is on the page.
+        print("  stopped. Your parts are saved, and the same command opens them again." if by_hand else "  stopped", flush=True)
 
 
 def _end_with(app_pid):
@@ -6791,7 +6801,7 @@ def main(port=None):
     try:
         run(port)
     except AlreadyServing as running:
-        print(f"  {running.url}", flush=True)
+        print(f"  nurb is already running: {running.url}", flush=True)
 
 
 if __name__ == "__main__":

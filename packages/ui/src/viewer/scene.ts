@@ -636,7 +636,9 @@ const LIT_EDGE = 0.75
 export function lightPiece(group: Object3D, part: string | null): void {
   for (const mesh of pieceMeshes(group)) {
     const on = !!part && mesh.userData.piece.part === part
-    ;(mesh.material as MeshStandardMaterial).emissive.setHex(on ? LIT : 0)
+    // With the case open a mesh can have a material for each of its pieces, and its own one waits to come back (see openCase).
+    const own = mesh.userData.closed?.material as MeshStandardMaterial | undefined
+    for (const material of ([] as MeshStandardMaterial[]).concat(mesh.material as MeshStandardMaterial, own ?? [])) material.emissive.setHex(on ? LIT : 0)
     for (const edge of mesh.children) if (edge instanceof LineSegments2) edge.material.color.copy(edgeOf(bodyColor(mesh), on ? LIT_EDGE : undefined))
   }
 }

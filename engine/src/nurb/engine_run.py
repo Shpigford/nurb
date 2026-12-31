@@ -20,6 +20,7 @@ import pathlib
 import re
 import secrets
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -1966,6 +1967,10 @@ def ready_walls():
         print(f"walls: the person's own fonts stay out: {exc}", file=sys.stderr, flush=True)
 
 
+# The serve is on its way out. The app ends the whole process group at once, workers too, and that is no crash.
+CLOSING = threading.Event()
+
+
 class _EngineWorker:
     """One process that builds one project. Another project gets another, because the walls go
     up once and a part can leave anything behind in memory."""
@@ -2129,6 +2134,9 @@ class _EngineWorker:
             if self.ending:  # told to stop while it started
                 self._stop()
                 return _empty_result(UNWANTED)
+            if CLOSING.is_set():
+                self._stop()
+                return {**_empty_result(UNWANTED), "unwanted": True}
             if request.get("op") == "piece":
                 crew.lower(self.process)
             else:
@@ -2195,14 +2203,18 @@ class _EngineWorker:
             self._stop()
             return _empty_result(failures.HELD)
         except (BrokenPipeError, EOFError, OSError):
-            process, dump = self.process, ""
+            process, dump, exitcode = self.process, "", None
             if process is not None:
                 process.join(1)
                 dump = self._faults()
+                # Before `_stop`, which ends one that still runs, and would make that its reason.
+                exitcode = process.exitcode
             self._stop()
-            # Read after the join in `_stop`: a worker that just died may not have an exit code yet.
-            exitcode = process.exitcode if process is not None else None
-            if not self.ending:
+            # Somebody ended it. The word that the serve goes too can come a moment later, because both got the signal at once.
+            told = exitcode == -signal.SIGTERM
+            if CLOSING.wait(1 if told else 0):
+                return {**_empty_result(UNWANTED), "unwanted": True}
+            if not self.ending and not told:
                 reports.worker_crashed(dump, exitcode, _room(root).parent)
             return _empty_result(f"the CAD engine stopped during the build (exit code {exitcode})")
         finally:
@@ -2707,11 +2719,13 @@ def rebuild_fastened(conn):
 
 def rebuild_refused(conn):
     """Queue every part 1.43.0 could not build on a Mac with a connected printer: it asked for
-    the printer's login, which the build worker may not read. Nothing was wrong with them."""
+    the printer's login, which the build worker may not read. And every one that was being built when
+    nurb was closed, which counted as failed up to 1.55.0. Nothing was wrong with them."""
     rows = conn.execute(
         "SELECT p.id, p.project_id FROM parts p JOIN build_runs b ON b.id ="
         " (SELECT id FROM build_runs WHERE revision_id = p.current_revision_id ORDER BY started_at DESC LIMIT 1)"
-        " WHERE p.archived = 0 AND b.status = 'error' AND instr(b.error, 'PermissionError') AND instr(b.error, ?)",
+        " WHERE p.archived = 0 AND b.status = 'error'"
+        " AND (instr(b.error, 'PermissionError') AND instr(b.error, ?) OR instr(b.error, '(exit code -15)'))",
         (checks.LOGINS,),
     ).fetchall()
     for row in rows:
