@@ -1639,7 +1639,14 @@ def _fits_in_process(scratch_root):
     return goes_on.together(scratch_root)
 
 
-OPS = {"fits": _fits_in_process, "project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process, "attached": _attached_in_process}
+def _refit_in_process(**request):
+    """Prints that somebody has, held against the fit as it is now. See `refit`."""
+    from . import refit
+
+    return refit.in_process(**request)
+
+
+OPS = {"fits": _fits_in_process, "refit": _refit_in_process, "project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process, "attached": _attached_in_process}
 
 
 # In the worker, the way to hand over a shape whose checks have not run yet.

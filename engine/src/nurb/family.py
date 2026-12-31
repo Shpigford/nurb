@@ -200,10 +200,10 @@ def _settle(conn, part_id, token, part=None, said=None):
             db.changed("part", part_id, part["project_id"])
 
 
-def check(conn, project, files, users, deadline, known=False, attempt=None):
+def check(conn, project, files, users, deadline, known=False, attempt=None, sizes=None):
     """Return a check to run inside the write transaction, the results that are ready, and
     the parts that ran out of time. Running out of time is no answer, so it never refuses. With
-    `known`, neither does what already failed before the change."""
+    `known`, neither does what already failed before the change. `sizes` are measurements that change with it."""
     def snapshot():
         if engine_run.needs_approval(conn, project):
             raise engine_run.ask_first()
@@ -219,6 +219,9 @@ def check(conn, project, files, users, deadline, known=False, attempt=None):
                 db._check_name(name, kind)
                 target = root if kind == "module" else root / "parts"
                 (target / f"{name}.py").write_text(source, encoding="utf-8")
+            if sizes:
+                rows = [dict(row) | ({"value": sizes[row["name"]]["value"]} if row["name"] in sizes else {}) for row in db.measurements_of(conn, project)]
+                (root / "measurements.toml").write_text(materialize.measurements_toml(rows), encoding="utf-8")
             # A piece before what places it, so the one it does not work for is named.
             for part in sorted(users, key=lambda p: bool(shared.placed(p["source"]))):
                 built, done = _trial(root, part, before[1][part["id"]], deadline, now, attempt)
@@ -234,10 +237,12 @@ def check(conn, project, files, users, deadline, known=False, attempt=None):
     return validate, defaults, late
 
 
-def save(conn, project, sources, note, deadline, *, expected=None, undo=False, edits=None, typed=False, attempt=None):
+def save(conn, project, sources, note, deadline, *, expected=None, undo=False, edits=None, typed=False, attempt=None, sizes=None, told=None, silent=False):
     """Check every part a change of shared files reaches, then save all of it or nothing. `typed` is a size typed on
-    a part's page, where a refusal is said beside it, and an old failure is no reason for one."""
-    from .mcp_server import importers
+    a part's page, where a refusal is said beside it, and an old failure is no reason for one. `sizes` are measurements that change as part of it, {name: {"value", "how"}}, and `told` is what the
+    line in the chat has to say (`follow.py`)."""
+    from . import refit
+    from .mcp_server import _measurement_uses, importers
 
     if deadline is None:
         deadline = time.monotonic() + engine_run.BUILD_TIMEOUT_SECONDS
@@ -246,18 +251,25 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
              if name not in rows or rows[name]["source"] != text}
     if expected is not None and expected != version(conn, project):
         raise trials.Refused(MOVED)
-    if not files:
+    if not files and not sizes:
         return []
     users = {}
+    if sizes:
+        parts = list(db.parts_of(conn, project))
+        uses = _measurement_uses(parts, db.project_files_of(conn, project))
+        users = {part["id"]: part for part in parts if part["kind"] == "part" and not part["archived"] and set(sizes) & set(uses[part["id"]])}
+    held = refit.before(conn, project) if told is None and not undo else {}
     for _, name in files:
         key = rows[name]["id"] if name in rows else None
         for part in importers(conn, project, key, new_module=None if key else name):
             users[part["id"]] = part
     try:
-        validate, defaults, late = check(conn, project, files, list(users.values()), deadline, typed, attempt)
+        validate, defaults, late = check(conn, project, files, list(users.values()), deadline, typed, attempt, sizes)
         with db.transaction(conn):
             validate()
-            revisions = {}
+            revisions, was = {}, {row["name"]: dict(row) for row in db.measurements_of(conn, project) if row["name"] in (sizes or ())}
+            for name, size in (sizes or {}).items():
+                db.set_measurement(conn, project, name, size["value"], size["how"], was[name]["unit"], size.get("provisional", False), fit_family=was[name]["fit_family"], fit_axis=was[name]["fit_axis"])
             # An undo brings back what may have come from another computer.
             with contextlib.nullcontext() if undo else consent.from_here(conn, project):
                 for (_, name), source in files.items():
@@ -273,14 +285,21 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
                 tracked = [r for r in db.labels_of(conn, key) if r["role"]]
                 engine_run.record_build(conn, part, defaults[key], db.now(), None, tracked, plan,
                                         requirements.input_digest(conn, part))
-            if revisions:
+            if told is not None:
+                since = {row["name"]: row["value_changed_at"] for row in db.measurements_of(conn, project) if row["name"] in was}
+                chat = db.active_chat(conn, project)
+                db.add_message(conn, project, "assistant", None, {
+                    "type": "followed", "scoped": True, "revisions": revisions, "since": since, "checked_parts": len(users) - len(late),
+                    "was": {name: {key: row[key] for key in ("value", "how", "provisional")} for name, row in was.items()}, **told,
+                }, part=chat["part"] if chat else None)
+            elif revisions and not silent:
                 summary = note or "Updated the shared design."
                 count = len(users) - len(late)
                 checked = f"Checked {count} part{'s' if count != 1 else ''}."
                 if late:
                     checked += f" Still checking {len(late)}."
                 db.add_message(conn, project, "assistant", f"{summary} {checked}" if edits is not None else None,
-                               dict(scoped=True, shared_revisions={} if undo else revisions, checked_parts=count, shared_changes=edits or []))
+                               dict(scoped=True, shared_revisions={} if undo else revisions, checked_parts=count, shared_changes=edits or [], **({"before": held} if held else {})))
             trials.unfinished(conn, late, presets=True)
     except trials.Refused as exc:
         if db.get_project(conn, project) and not typed:

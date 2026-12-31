@@ -14,7 +14,7 @@ FAILED = """(b.status = 'error' OR EXISTS (SELECT 1 FROM json_each(b.findings) f
 
 def changed(conn, project_id, before):
     """Queue every part that reads this measurement and say so in the chat. `before` is its row as it was."""
-    from . import mcp_server
+    from . import mcp_server, refit, system_tools
 
     now = _row(conn, project_id, before["name"])
     rows = list(db.parts_of(conn, project_id))
@@ -27,6 +27,9 @@ def changed(conn, project_id, before):
         old = [row["part"] for row in _runs(conn, ids) if row["failed"]]
         payload = {"type": KIND, "name": now["name"], "was": {key: before[key] for key in ("value", "unit", "how", "provisional", "fit_family", "fit_axis", "fit_origin")},
                    "value": now["value"], "unit": now["unit"], "since": now["value_changed_at"], "parts": [one for one in ids if one in built], "failed": old}
+        system = system_tools.of(conn, project_id)
+        if system and now["name"] in system["measured"]:
+            payload["before"] = refit.before(conn, project_id)
         chat = db.active_chat(conn, project_id)
         db.add_message(conn, project_id, "assistant", None, {"scoped": True, **payload}, part=chat["part"] if chat else None)
     engine_run.want_rebuild(ids, project_id)
@@ -36,6 +39,9 @@ def told(conn, row, payload):
     """The line as it stands now, for the page."""
     from . import family, project_files
 
+    if "changes" in payload:  # `refit.change`: measurements and the shared file as one
+        return {"type": KIND, "id": row["id"], "project_id": row["project_id"], "changes": payload["changes"], "count": payload["checked_parts"], "done": payload["checked_parts"],
+                "seconds": 0, "problems": [], "undone": bool(payload.get("undone")), "undo": not payload.get("undone") and _stands(conn, row["project_id"], payload)}
     if "shared_revisions" in payload:  # `family.save` built and checked all of them before it saved
         last = family.last_change(conn, row["project_id"])
         return {"type": KIND, "id": row["id"], "project_id": row["project_id"], "count": payload["checked_parts"], "done": payload["checked_parts"],
@@ -67,6 +73,8 @@ def undo(conn, project_id, message_id):
         return
     if said.get("type") != KIND:
         raise LookupError("That change is no longer here.")
+    if "changes" in said:
+        return _undo_change(conn, project_id, message_id, said)
     now, was = _row(conn, project_id, said["name"]), said["was"]
     if now is None or now["value_changed_at"] != said["since"] or said.get("undone"):
         raise ValueError("The measurement changed again since, so nurb can't take this one back.")
@@ -75,6 +83,26 @@ def undo(conn, project_id, message_id):
         conn.execute("UPDATE measurements SET fit_origin = ? WHERE project_id = ? AND name = ?", (was["fit_origin"], project_id, said["name"]))
         conn.execute("UPDATE messages SET payload = json_set(payload, '$.undone', 1) WHERE id = ?", (message_id,))
     engine_run.want_rebuild(said["parts"], project_id)
+
+
+def _stands(conn, project_id, said):
+    """Whether nothing of a change was changed again since."""
+    files = {row["id"]: row["current_revision_id"] for row in db.parts_of(conn, project_id) if row["kind"] == "module" and row["name"] in said["revisions"]}
+    return sorted(files.values()) == sorted(said["revisions"].values()) and all((now := _row(conn, project_id, name)) is not None and now["value_changed_at"] == at for name, at in said["since"].items())
+
+
+def _undo_change(conn, project_id, message_id, said):
+    """Measurements, shared file and builds go back together, checked like any other change."""
+    from . import family
+
+    if said.get("undone") or not _stands(conn, project_id, said):
+        raise ValueError("The fit changed again since, so nurb can't take this one back.")
+    files = {row["name"]: row["id"] for row in db.parts_of(conn, project_id) if row["kind"] == "module"}
+    sources = {name: db.get_revision(conn, files[name], db.get_revision(conn, files[name], revision)["parent_id"])["source"] for name, revision in said["revisions"].items()}
+    family.save(conn, project_id, sources, "Undid the change of the fit.", None, undo=True, sizes=said["was"], silent=True)
+    with db.transaction(conn):
+        conn.execute("UPDATE messages SET payload = json_set(payload, '$.undone', 1) WHERE id = ?", (message_id,))
+    db.changed("project", project_id, project_id)
 
 
 def _row(conn, project_id, name):
