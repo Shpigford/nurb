@@ -366,6 +366,26 @@ def test_a_mirrored_key_has_another_mark():
     assert mark(text) != mark(text.replace(keyed(""), keyed("-")))
 
 
+@pytest.mark.parametrize("copied", [False, True])
+def test_a_corrected_shared_file_counts_in_the_same_process(tmp_path, monkeypatch, copied):
+    """The build worker stays, and what it once read of a project may not outlive a change, in the same folder or in a new copy."""
+    monkeypatch.setattr("sys.dont_write_bytecode", True)  # as in the worker
+    shared = "from sizes import LIFT\n" + (HERE / "drawer" / "system.py").read_text(encoding="utf-8")
+
+    def together(name, here, there):
+        folder = tmp_path / (name if copied else "same")
+        folder.mkdir(exist_ok=True)
+        (folder / "sizes.py").write_text(f"LIFT = {there}\n", encoding="utf-8")
+        (folder / "system.py").write_text(shared.replace("def stud():\n    return ", f"def stud():\n    return Pos(0, 0, {here} + LIFT) * "), encoding="utf-8")
+        return goes_on.together(folder)["fits"]["stud"]
+
+    assert together("one", 0, 0) == []
+    assert "doesn't go on" in together("two", 2, 0)[0]
+    assert together("three", 0, 0) == []
+    # `_pairs` knows a fit by the project's files, so a change of the one that SYSTEM's file imports counts as well.
+    assert "doesn't go on" in together("four", 0, 2)[0]
+
+
 def test_nurb_asks_what_a_part_goes_into():
     shape = built("panel", "bracket")
     for spec in shape._nurb_fits:
@@ -479,3 +499,23 @@ def test_open_the_findings_come_with_the_others():
     shape = built("panel", "holder", count=3, spacing=25.16)
     assert "fit_blocked" in [one.rule for one in checks.run(shape)]
     assert checks.run(shape, only={"solids"}) == []
+
+
+def test_what_the_other_side_notes_is_not_the_parts(tmp_path):
+    """Drawn in the middle of a part's first build, a socket would leave that part with regions no print rule looks at."""
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "system.py").write_text(
+        "from build123d import Box, Pos\nfrom nurb import gridfinity_baseplate, gridfinity_bin\n"
+        "SYSTEM = {'nurb': 1, 'whole': 'drawer', 'base': None, 'fits': {'grid': {'says': 'Drops in.', 'gives': 'foot', 'takes': 'socket',"
+        " 'around': 'square', 'comes': 'gives', 'steps': {'x': 42, 'y': 42}}}}\n"
+        "def foot(): return gridfinity_bin(1, 1, 2, lip=False, hollow=False)\n"
+        "def square(): return Pos(0, 0, 2.5) * Box(42, 42, 5)\n"
+        "def socket(): return square() - gridfinity_baseplate(1, 1)\n"
+    )
+    part = tmp_path / "parts" / "block.py"
+    part.write_text(
+        "from nurb import *\nfrom nurb.systems import fit_at\n\n@part\ndef block():\n"
+        "    return fit_at(gridfinity_bin(1, 1, 3, lip=False), 'grid', 'gives', (0, 0, 0))\n"
+    )
+    first, again = (builder.build(part)[0]._nurb_grid for _ in range(2))
+    assert first == again and len(first) == 1
