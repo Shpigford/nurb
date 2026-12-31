@@ -13,7 +13,7 @@ import { duration } from "../motion/tokens"
 
 const gl = vi.hoisted(() => ({
   instances: [] as { setSize: (w: number, h: number, u?: boolean) => void }[],
-  lost: false,
+  lost: false, dying: false,
   reinits: 0,
   rooms: 0,
 }))
@@ -43,7 +43,8 @@ vi.mock(import("three"), async (importOriginal) => {
       gl.instances.push(this)
     }
     getContext() {
-      return { isContextLost: () => gl.lost }
+      // WebKit finds out that its graphics process is gone from the first call that waits for it.
+      return { isContextLost: () => gl.lost, getShaderPrecisionFormat: () => (gl.lost ? null : { precision: (gl.lost = gl.dying) ? 0 : 23 }) }
     }
     // Mirrors r185: the third argument decides whether the CSS size is written back.
     setSize(w: number, h: number, updateStyle = true) {
@@ -242,8 +243,11 @@ it("skips a context restore that arrives after the context was lost again", asyn
   const canvas = view.container.querySelector("canvas")!
   gl.lost = true
   expect(() => canvas.dispatchEvent(new Event("webglcontextrestored"))).not.toThrow()
-  expect(gl.reinits).toBe(0)
   gl.lost = false
+  gl.dying = true
+  expect(() => canvas.dispatchEvent(new Event("webglcontextrestored"))).not.toThrow()
+  expect(gl.reinits).toBe(0)
+  gl.lost = gl.dying = false
   canvas.dispatchEvent(new Event("webglcontextrestored"))
   expect(gl.reinits).toBe(1)
 })
