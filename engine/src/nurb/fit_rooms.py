@@ -127,6 +127,16 @@ def bent(root, fit):
     return {**fit, "bends": fit["bends"] + more} if more > 0 else fit
 
 
+def loose(shape):
+    """A test print may have the piece to try with lying loose beside it. Anywhere else two pieces are one that came apart."""
+    from .inplace import print_in_place
+
+    if shape is None or not TRIED.get() or any(hasattr(shape, name) for name in ("_nurb_in_place", "_nurb_pieces", "_nurb_scene")) or not hasattr(shape, "solids"):
+        return shape
+    solids = shape.solids()
+    return print_in_place(*solids) if len(solids) > 1 else shape
+
+
 def keep(shape):
     """Put what this build read and tried on its shape."""
     from .meshpart import ROOT

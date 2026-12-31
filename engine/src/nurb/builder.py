@@ -520,7 +520,7 @@ def _build(path, overrides, draft):
     from .inplace import JOINTS
 
     token = text.DRAWN.set([])
-    from . import reading, sdf
+    from . import fit_rooms, reading, sdf
 
     writing = reading.WRITTEN.set([])
     drafting = DRAFT.set(draft)
@@ -531,6 +531,7 @@ def _build(path, overrides, draft):
             shape = shape.mesh()
         making.settled(shape)
         follow(shape)
+        shape = fit_rooms.loose(shape)
         # Letters put on pieces that were joined afterwards are still letters: found
         # again here, they keep their color and stay out of the geometry rules.
         if shape is not None and text.lettering(shape) is None and not hasattr(shape, "_nurb_pieces") and not hasattr(shape, "_nurb_scene"):
