@@ -111,7 +111,7 @@ def ben(cobble):  # noqa: F811
 
 def add(desk, name="pen_cup"):
     part = desk.ids()[name]
-    return desk.now("system-add", project=desk.project, part=part, build=db.latest_ok_run(desk.conn, part)["id"], shown="Ann Lee")
+    return desk.now("system-add", project=desk.project, part=part, build=db.latest_ok_run(desk.conn, part)["id"], shown="Ann Lee", who="account of ann")
 
 
 def page_first(desk, name="tray"):
@@ -205,7 +205,7 @@ def test_a_press_counts_only_for_what_was_on_the_screen(ben):
     db.add_revision(ben.conn, part, beside("MORE = 1.0")(db_source(ben, part)))
     _, told = engine_run.run_build(ben.conn, part)
     assert told["error"] is None, told["error"]
-    assert ben.now("system-add", project=ben.project, part=part, build=seen, shown="Ann Lee")["code"] == "changed"
+    assert ben.now("system-add", project=ben.project, part=part, build=seen, shown="Ann Lee", who="account of ann")["code"] == "changed"
     db.add_revision(ben.conn, part, beside("MORE = 2.0")(db_source(ben, part)).replace("MORE = 1.0\n", "", 1))  # written and not built yet
     assert add(ben)["code"] == "changed"
 
@@ -279,6 +279,20 @@ def test_a_number_their_system_goes_by_is_part_of_how_it_holds(ben):
     assert not here()
     page_first(ben)
     assert add(ben)["code"] == "refused"
+
+
+def test_whoever_signs_in_next_sends_nothing_of_the_yes_before(ben):
+    page_first(ben)
+    before, part = len(ben.site.projects), ben.ids()["pen_cup"]
+    ben.site.person("kim", "another")
+    press = lambda: ben.now("system-add", project=ben.project, part=part, build=db.latest_ok_run(ben.conn, part)["id"], shown="Ann Lee", who="account of ann")  # noqa: E731
+    ben.site.sessions["laptop"] = "kim"
+    assert press()["code"] == "changed"
+    ben.site.sessions["laptop"] = "ann"
+    assert press()["said"]["left"] == 1
+    ben.site.sessions["laptop"] = "kim"  # after the press and before it is sent
+    ben.go()
+    assert len(ben.site.projects) == before and not any(one["by"] == "kim" for one in ben.site.projects.values())
 
 
 def test_what_stands_beside_their_file_stays():

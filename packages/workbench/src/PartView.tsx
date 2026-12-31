@@ -153,7 +153,7 @@ import AssembleView from "./AssembleView"
 import { drinking, screenOf, useBoard } from "./board"
 import type { WifiDoor } from "./wifi"
 import BoardCard, { isAlive } from "./BoardCard"
-import FitsRow, { fitsRow } from "./FitsRow"
+import FitsRow, { fitsRow, onBase } from "./FitsRow"
 import MessagesRow from "./MessagesRow"
 import MakeView from "./Making"
 import OrderView, { orderRows, useOrder } from "./Order"
@@ -2842,7 +2842,7 @@ export default function PartView({
                 />
               )}
               {part?.fixed_copy && !viewing ? <p className="border-b border-line px-3.5 py-2 text-xs leading-4 text-muted">This is a fixed-size copy.</p> : null}
-              {project?.systems && !viewing && !rebuilding ? <FitsRow project={project.system?.theirs?.title ?? project.name} says={fitsRow(shownBuild?.stats?.fits, findings, unit)} /> : null}
+              {project?.systems && !viewing && !rebuilding ? <FitsRow project={project.system?.theirs?.title ?? (onBase(shownBuild?.stats?.fits) ? project.system?.base?.name : null) ?? project.name} says={fitsRow(shownBuild?.stats?.fits, findings, unit)} /> : null}
               <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine key={part?.id} fresh={currentBuild && !part?.archived} sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               <MessagesRow circuit={circuit} onCode={desk && desk.board.state !== "no_board" && canAssemble ? showCode : undefined} className="border-t border-line-soft px-3.5 py-2.5" />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}

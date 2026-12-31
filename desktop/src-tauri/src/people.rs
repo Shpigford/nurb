@@ -896,8 +896,9 @@ pub async fn people_add(app: AppHandle, door: State<'_, Door>, project: String, 
     let Some(kept) = people.kept().map_err(other)?.filter(|one| one.name.is_some()) else {
         return Err(json!({ "code": "show_page", "says": "Look at its page once. You create your profile on the way." }));
     };
+    let who = who_is(&kept.email); // the yes is this one's, also when somebody else signs in before it is sent
     let shown = if kept.shown.is_empty() { kept.name.unwrap_or_default() } else { kept.shown };
-    let about = json!({ "project": project, "part": part, "build": build, "host": people.host, "shown": shown });
+    let about = json!({ "project": project, "part": part, "build": build, "host": people.host, "shown": shown, "who": who });
     tauri::async_runtime::spawn_blocking(move || tell_apart(line(&app, &people).map_err(other)?.answer(json!({ "what": "now", "kind": ADD, "about": about }), SENDING)).map(|said| said["said"].clone()))
         .await
         .map_err(|_| other("That didn’t work. Try again.".into()))?

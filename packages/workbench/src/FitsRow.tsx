@@ -16,6 +16,9 @@ export function fitsRow(fits: FitRow[] | undefined, findings: { rule?: string }[
   return `Goes on in ${NUMBERS[count] ?? `${count} places`}${count > 1 && first.apart ? `, ${sizeIn(first.apart, unit).replace(" ", "\u00a0")} apart` : ""}.`
 }
 
+/** What the row counts are places on the system that this one stands on, whose fits have its name in front. */
+export const onBase = (fits: FitRow[] | undefined) => !!fits?.find((row) => row.added)?.fit.includes(".")
+
 /** The row over a part's size, by the name of the system it belongs to. */
 export default function FitsRow({ project, says }: { project: string; says: string | null }) {
   if (!says) return null

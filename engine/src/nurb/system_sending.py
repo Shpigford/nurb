@@ -428,8 +428,10 @@ def answers(library):
             if one is None or one.why or not one.fits:
                 raise private_line.No(one.why if one and one.why else "It doesn’t go on yet.", "fit")
             _as_it_is(link, system)
+            # The yes is of whoever pressed, and another one can have signed in since.
+            if (who := _who()) != about["who"]:
+                raise private_line.No("Somebody else is signed in now. Look at it, and press again.", "changed")
             _one_press(conn, link, project_id, [part_id], about["shown"])
-            who = _who()
             if (sent := of(project_id)).get("rows") and sent["who"] == who and any(row["state"] == "next" for row in sent["rows"]):
                 raise private_line.No("The last time isn’t finished yet. Wait for it, or stop it first.", "waiting")
             public = _public(conn, host, project_id, [part_id])
