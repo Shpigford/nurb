@@ -345,7 +345,10 @@ class _Case:
             more = {"more": f"The wires go over to {self.name(last)}, so keep the two close together."} if last and half == hold else {}
             steps += self.lying(half, halves[half], side[half], f"Take {self.name(half)}, {f'the side for {self.name(halves[half][0])}' if half in shuts and side[half] is way else 'its open side' if half == hold else 'its inner side'} towards you.", steps, units, shown=half in shuts and side[half] is way, **more)
             if half != hold:
-                brings[half] = last = half
+                brings[half] = half
+                # A key or a window has no wires, so nothing goes over to a half that holds only those.
+                if any(j == self.boards or self.device(j) for i in halves[half] for j in (i, *units.get(i, ((), None))[0])):
+                    last = half
         boards = next(step for step in steps if self.boards in step["ids"])
         boards["looks"] = hang if through not in shuts else {}
         if self.boards in halves[hold]:
