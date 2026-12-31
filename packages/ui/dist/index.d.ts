@@ -68,7 +68,7 @@ export { default as EmptyProject } from './EmptyProject';
 export { default as NothingMatches } from './NothingMatches';
 export { relativeTime, formatBbox, inches, initials, sizeIn } from './format';
 export { default as Stage, StageColumn, StageEmpty } from './layout/Stage';
-export { default as HardwareList, owned, plainRow, totalHardware } from './layout/HardwareList';
+export { default as HardwareList, owned, PlainCount, plainRow, totalHardware } from './layout/HardwareList';
 export type { HardwareListProps } from './layout/HardwareList';
 export type { StageProps } from './layout/Stage';
 export { default as FloatingHeader, HeaderCell, HeaderDivider, HeaderIcons, HeaderStack } from './layout/FloatingHeader';

@@ -190,10 +190,21 @@ impl Once {
                 if let Some(code) = os_code(said) {
                     scope.set_tag("os_error", code);
                 }
+                if let Some(module) = missing_module(said) {
+                    scope.set_tag("module", module);
+                }
             },
             || sentry::capture_message(&title, sentry::Level::Error),
         );
     }
+}
+
+/// Which of the engine's Python modules wasn't there: a package's own name, like "nurb.serve".
+fn missing_module(said: &str) -> Option<&str> {
+    let (_, rest) = said.split_once("No module named ")?;
+    let rest = rest.trim_start_matches(['\'', '"']);
+    let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.')).unwrap_or(rest.len());
+    Some(rest[..end].trim_end_matches('.')).filter(|name| !name.is_empty())
 }
 
 /// The part of a setup error that nurb wrote, which ends at the first colon. What follows
@@ -367,6 +378,15 @@ mod tests {
         let tags = &events[0].tags;
         assert_eq!((tags["engine_file"].as_str(), tags["os_error"].as_str(), tags["during"].as_str()), ("missing", "2", "start"));
         assert!(!serde_json::to_string(&events[0]).unwrap().contains("Ada"));
+    }
+
+    #[test]
+    fn a_missing_module_is_named() {
+        let once = super::Once { file: false.into(), setup: false.into() };
+        let events = sentry::test::with_captured_events(|| once.report(Some(FileFault::Missing), "start", "/Users/ada/env/bin/python3: No module named nurb.serve"));
+        assert_eq!(events[0].tags["module"], "nurb.serve");
+        assert_eq!(super::missing_module("ModuleNotFoundError: No module named 'uvicorn'").unwrap(), "uvicorn");
+        assert_eq!(super::missing_module("gone (os error 2)"), None);
     }
 
     #[test]
