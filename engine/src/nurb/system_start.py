@@ -33,7 +33,7 @@ TOOLS = [
                     "type": "object", "additionalProperties": False, "required": ["name", "says"], "dependentRequired": {"source": ["pieces"], "pieces": ["source"]},
                     "properties": {
                         "name": {"type": "string", "minLength": 1, "maxLength": 24, "description": "Two or three plain words: Puzzle edge, Loose key."},
-                        "says": {"type": "string", "minLength": 1, "maxLength": 110, "description": "One or two short sentences on what it is good at and what it isn't, for somebody who has never designed anything: Drops in from above and can't slide apart. The easiest to rearrange."},
+                        "says": {"type": "string", "minLength": 1, "maxLength": 200, "description": "One or two short sentences, about 90 characters together, on what it is good at and what it isn't, for somebody who has never designed anything: Drops in from above and can't slide apart. The easiest to rearrange."},
                         "source": {"type": "string", "minLength": 1, "maxLength": 50000, "description": "The whole shared file as it will be kept when they pick this one: sizes, SYSTEM and the functions it names."},
                         "pieces": {"type": "string", "minLength": 1, "maxLength": 50000, "description": "Python that is only for the picture: from system import *, and a function pieces() that returns 2 to 8 small pieces, each where it is when they are together."},
                     },
