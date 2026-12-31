@@ -247,10 +247,10 @@ export default function PrintView({
   const supports = drooping
     ? { text: "An underside may droop. Supports could lock the moving pieces.", needs: true, byHand: false }
     : supportNote(pieces, inFile, named)
-  // What would fuse or start in the air, now that the pieces print together, and letters this nozzle can't draw.
+  // A piece that is shown and not on the plate, what would fuse or start in the air, now that the pieces print together, and letters this nozzle can't draw.
   const sharp = new Set(finer?.on ? finer.pieces.map((i) => pieces[i]?.name) : [])
   const drawn = (said: string) => (pieces.length === 1 || !part.uses?.length ? sharp.size > 0 : sharp.has(said.split(": ")[0]))
-  const trouble = (part.build?.findings ?? []).filter((f) => (f.rule === "text" && !drawn(f.message)) || (bed?.in_place && (f.rule === "in_place" || f.rule === "floating"))).map((f) => f.message)
+  const trouble = (part.build?.findings ?? []).filter((f) => f.rule === "not_printed" || (f.rule === "text" && !drawn(f.message)) || (bed?.in_place && (f.rule === "in_place" || f.rule === "floating"))).map((f) => f.message)
   const tooBig = pieces.some((p) => p.too_big)
   const laid = pieces.some(turned)
 

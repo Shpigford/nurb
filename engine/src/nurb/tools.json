@@ -2651,7 +2651,7 @@
  {
   "name": "read_plate",
   "title": "Read the print plate",
-  "description": "Read a project's print plates grouped by printer, including counts, variants, each bed size, and any pieces past the edge. For an oversized row, fits names the printers with room. The person sets the plate up in the app too, so read it before changing it. small_letters names the pieces a finer nozzle prints sharper and whether they have their own plate: read_guide(topic=\"faceplates\") says when to bring that up. A part bigger than the bed, or one that does not build, is named with the reason. Laying out builds each part the first time, so on a large project the layout can still be working when this answers; read it again shortly.",
+  "description": "Read a project's print plates grouped by printer, including counts, variants, each bed size, and any pieces past the edge. made_of names the pieces of an assembly, or of a part cut for the bed, that lie on each plate. For an oversized row, fits names the printers with room. The person sets the plate up in the app too, so read it before changing it. small_letters names the pieces a finer nozzle prints sharper and whether they have their own plate: read_guide(topic=\"faceplates\") says when to bring that up. A part bigger than the bed, or one that does not build, is named with the reason. Laying out builds each part the first time, so on a large project the layout can still be working when this answers; read it again shortly.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

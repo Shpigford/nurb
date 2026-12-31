@@ -49,7 +49,7 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 
-from . import making, progress, robot_stand
+from . import changed, making, progress, robot_stand
 from .inplace import MOVING
 from .platform_support import portable_component
 from .registry import PartDef, declared, param_docs, parameter_controls
@@ -120,6 +120,7 @@ class Scene:
     tabs: bool = False  # and that where they touch in small spots, those break off
     whole: object = field(default=None, repr=False)  # the PrintInstance it prints as in place: see `inplace.settle`
     settled: str = ""  # the settings `whole` was worked out with
+    cut: dict = field(default_factory=dict, repr=False)  # id(a part's solid) -> its pieces for the bed: see `pieces.apply`
     circuit: dict | None = None  # its electronics as a plain record, when it has any: see electronics.py
     stand: object = field(default=None, repr=False)  # what it stands on for its first try, when it drives: see robot_stand.py
 
@@ -141,6 +142,9 @@ class PrintInstance:
     # export can lay the set out on a plate without building every part again.
     solid: object = field(default=None, compare=False, repr=False)
     ctx: object = field(default=None, compare=False, repr=False)  # an assembly printed in place says its own side
+    changed: int = 0  # a number of its own when the assembly changed it after use(): see changed.py
+    piece: str = ""  # which piece of its part it is, when that comes in several
+    cut: bool = False  # and that it was cut for the bed, so it lies as it was cut
 
 
 @dataclass
@@ -677,6 +681,7 @@ def assembly(fn):
         for s in solids:
             if id(s) not in rec.obstacles:
                 making.settled(s)
+        changed.claim(rec, solids)
         if any(making.of(s) for s in solids):
             from . import wood
 

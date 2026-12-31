@@ -405,7 +405,7 @@ def _target(root, name, values, at, normal, piece):
         raise No("nurb can't tell which part you clicked.")
     solid = leaves[close[0][1]][2]
     for made in scene.instances:
-        if pathlib.Path(made.path).stem == piece and made.solid.wrapped.IsPartner(solid.wrapped):
+        if not made.changed and pathlib.Path(made.path).stem == piece and made.solid.wrapped.IsPartner(solid.wrapped):
             back = made.solid.location * solid.location.inverse()
             p = back * Location(Vector(*at))
             q = back * Location(Vector(*at) + Vector(*normal))
