@@ -165,6 +165,12 @@ def test_the_steps_end_with_what_it_is_for(conn):
     assert beside.count("thing") == 1 and beside.count("place") == 1 and "parts" in film["steps"][str(len(steps) - 2)]
     low, high = film["box"]
     assert high[2] - low[2] == pytest.approx(80 * 1.3 + 0.24 * 40, abs=12), "its plate stands"
+    # While the long tool goes on, all of the hook is in the picture too, and only part of the tool.
+    [look] = film["steps"][str(len(steps) - 2)]["looks"]
+    plate = [[round(end, 1) for end in ends] for ends in zip(*(mesh.bounds[:, 2] for _, mesh in steps[-2]["puts"].before if "beside" not in mesh.metadata))]
+    first, last = look["box"]
+    assert first[2] <= min(plate[0]) + 0.1 and last[2] >= max(plate[1]) - 0.1 and last[0] - first[0] < 300
+    assert step_moves.ROOM == in_use.ROOM
     # The end is the page's own picture: the long tool is cut off.
     assert steps[-1]["pictures"][0][0].used["cut"] and instructions.picture(steps[-1], 0, 300, 240, False)[:, 0, 3].max() < 60
 
@@ -194,3 +200,17 @@ def test_a_design_of_wood_ends_with_it_too(conn, name, says):
     assert said[-2:] == [says, "Compare yours with this picture."] and not any("eadphones" in text for text in said[:-2]), said
     # Without the line it is only there to look at, as it always was.
     assert not any("Put " in step["text"] for step in steps("")), "nobody said how it is used"
+
+
+def test_a_scan_that_hides_the_thing_is_drawn_see_through():
+    """A mug in its holder covers most of it, and its picture has both."""
+    holder, mug = trimesh.creation.box((60, 60, 20)), trimesh.creation.icosphere(subdivisions=3, radius=45)
+    glb = trimesh.Scene()
+    glb.add_geometry(holder, node_name="part", geom_name="part")
+    mug.metadata["placed"] = [{"kind": "shown", "name": "mug", "scan": True, "faces": len(mug.faces)}]
+    glb.add_geometry(mug, node_name="context", geom_name="context")
+    glb = glb.export(file_type="glb")
+    shown = in_use.scene(glb, "")
+    look = next(mesh for mesh in meshes(shown).values() if mesh.metadata.get("sculpted"))
+    assert look.metadata["look"]["clear"]
+    assert np.asarray(Image.open(io.BytesIO(raster.render(shown, 320, 240, "iso"))))[..., 3].any()
