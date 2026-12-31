@@ -1802,6 +1802,11 @@ def publication_of(conn, part_id, host):
     return row["project"] if row else None
 
 
+def published_parts(conn):
+    """The ids of the designs that have a page on nurb.app, as far as this library knows without asking there."""
+    return {row["part_id"] for row in conn.execute("SELECT part_id FROM publications")}
+
+
 def set_publication(conn, part_id, host, project):
     if publication_of(conn, part_id, host) == project:
         return

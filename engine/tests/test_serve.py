@@ -767,6 +767,11 @@ def test_a_failed_build_keeps_the_last_good_picture(home):
     with db.transaction(conn):
         conn.execute("UPDATE build_runs SET stats = ?", (json.dumps({"making": making}),))
     assert serve._all_parts(conn, cards=True)[0]["build"]["stats"]["making"] == making
+
+    # A design with a page on nurb.app says so, for the picture its project has and for what the project opens on.
+    assert "published" not in card
+    db.set_publication(conn, card["id"], "nurb.app", "abc")
+    assert serve._all_parts(conn, cards=True)[0]["published"] and serve._project(conn, card["project_id"])["parts"][0]["published"]
     conn.close()
 
     build = next(p for p in detail["parts"] if p["name"] == "cube")["build"]

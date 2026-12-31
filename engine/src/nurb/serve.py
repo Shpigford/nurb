@@ -1458,6 +1458,7 @@ def _all_parts(conn, *, cards=False):
     """Every part in the store, which is what the library's one grid draws."""
     entry = _card_entry if cards else _part_entry
     opened, made = {row["part_id"] for row in conn.execute("SELECT part_id FROM origins")}, finished.every()
+    public = db.published_parts(conn)
     out = []
     for row in conn.execute("SELECT * FROM projects WHERE id != ? ORDER BY created_at", (db.LIBRARY_CHAT,)).fetchall():
         rows = db.parts_of(conn, row["id"])
@@ -1472,6 +1473,7 @@ def _all_parts(conn, *, cards=False):
                     "project_name": row["name"],
                     "folder": bool(row["folder"]),
                     **({"opened": True} if part["id"] in opened else {}),
+                    **({"published": True} if part["id"] in public else {}),
                     **({"finished": made[part["id"]]} if part["id"] in made else {}),
                 }
             )
@@ -1497,6 +1499,7 @@ def _project(conn, project_id, part=None):
     measurements = db.measurements_of(conn, project_id)
     changed = {m["name"]: m["value_changed_at"] or "" for m in measurements}
     plans = spec.by_part(conn, project_id)
+    public = db.published_parts(conn)
     parts = []
     for entry in rows:
         if entry["kind"] != "part":
@@ -1511,6 +1514,7 @@ def _project(conn, project_id, part=None):
             build["stale"] = True
         parts.append({
             **part_data,
+            **({"published": True} if entry["id"] in public else {}),
             "set_by_plan": spec.locked(plans.get(entry["name"])),
             # The measurements it reads, so the page can tell a fit nobody has printed yet.
             "measures": sorted(reads[entry["id"]]),

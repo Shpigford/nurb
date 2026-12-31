@@ -55,14 +55,14 @@ test("what they built themselves says whose it is, and what others can see of it
 })
 
 test("only a finished design of their own is offered for the page, the last built first", () => {
-  const part = (id: string, day: string, more: object = {}) => ({ id, name: id, project_id: `p-${id}`, build: { status: "ok", started_at: day, finished_at: day }, ...more }) as unknown as LibraryPart
-  const parts = [part("old", "2026-10-01"), part("theirs", "2026-12-20", { opened: true }), part("piece", "2026-12-20", { assembly: "x" }), part("away", "2026-12-20", { archived: true }), part("draft", "2026-12-20", { source: null }), part("broken", "2026-12-20", { build: { status: "ok", passed: false, started_at: "2026-12-20", finished_at: "2026-12-20" } }), part("new", "2026-12-01"), part("beside", "2026-11-30", { project_id: "p-new" }), part("b", "2026-11-01"), part("c", "2026-10-20")]
+  const part = (id: string, day: string, more: object = {}) => ({ id, name: id, project_id: `p-${id}`, project_name: "new", build: { status: "ok", started_at: day, finished_at: day }, ...more }) as unknown as LibraryPart
+  const parts = [part("old", "2026-10-01"), part("theirs", "2026-12-20", { opened: true }), part("piece", "2026-12-20", { assembly: "x" }), part("away", "2026-12-20", { archived: true }), part("draft", "2026-12-20", { source: null }), part("broken", "2026-12-20", { build: { status: "ok", passed: false, started_at: "2026-12-20", finished_at: "2026-12-20" } }), part("new", "2026-12-01"), part("beside", "2026-12-02", { project_id: "p-new" }), part("b", "2026-11-01"), part("c", "2026-10-20")]
   assertSame(couldPublish(parts).map(({ id }) => id), ["new", "b", "c", "old"])
 })
 
 test("what they made for real comes first, and says so", () => {
   const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString()
-  const part = (id: string, more: object) => ({ id, name: id, project_id: id, build: { status: "ok", started_at: day(1), finished_at: day(1) }, ...more }) as unknown as LibraryPart
+  const part = (id: string, more: object) => ({ id, name: id, project_id: id, project_name: id, build: { status: "ok", started_at: day(1), finished_at: day(1) }, ...more }) as unknown as LibraryPart
   const bench = part("bench", { finished: { steps: { count: 4, on: day(9) } } })
   const bowl = part("bowl", { finished: { printed: day(2) } })
   assertSame(couldPublish([part("a", {}), bench, bowl]).map(({ id }) => id), ["bowl", "bench", "a"])
