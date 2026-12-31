@@ -1,5 +1,6 @@
 import { owned, totalHardware, type HardwareItem } from "@nurb/ui"
 import { makingOf, type Part } from "./api"
+import { spokenName } from "./cards"
 
 /** One thing to buy for a whole project. */
 export interface ToBuy {
@@ -53,6 +54,16 @@ export function shopping(designs: Part[], saved: HardwareItem[] | null, many = 1
   for (const item of totalHardware(designs.map((design) => design.build?.stats?.hardware))) add(item.name, item.count * many, { have: !!saved && owned(item, saved), note: item.note, item })
   // What is still to buy comes first, and glue, which has no number, after what does.
   return [...rows.values()].sort((a, b) => Number(a.have) - Number(b.have) || Number(!a.count) - Number(!b.count))
+}
+
+/** The same where nobody makes all of them: each thing with what it is for. */
+export function shoppingApart(designs: Part[], saved: HardwareItem[] | null): ToBuy[] {
+  const parts = new Map<string, string[]>()
+  for (const design of designs) for (const row of shopping([design], saved)) parts.set(same(row.name), [...(parts.get(same(row.name)) ?? []), spokenName(design)])
+  return shopping(designs, saved).map((row) => {
+    const names = parts.get(same(row.name))!
+    return { ...row, note: `For ${names.length > 2 ? `${names.length} parts` : names.join(" and ")}` }
+  })
 }
 
 /** The list as somebody pastes it. */

@@ -215,6 +215,25 @@ def test_a_new_version_of_a_fit_takes_everything_with_it(desk, monkeypatch):
     assert now["fits"] == ["foot"] and now["whole"] and set(now["changed"]) == {desk.ids()["pen_cup"], desk.ids()["tray"]}
 
 
+def test_a_shared_file_changes_only_the_parts_that_come_out_another_way(desk):
+    desk.press(desk.ask_for("pen_cup", "tray"))
+    desk.through()
+    shared = next(row for row in db.parts_of(desk.conn, desk.project) if row["name"] == "system")
+    ids = desk.ids()
+
+    def says(source):
+        db.add_revision(desk.conn, shared["id"], source)
+        for name in ("pen_cup", "tray"):
+            assert engine_run.run_build(desk.conn, ids[name])[1]["error"] is None
+        return set(desk.state()["changed"])
+
+    assert says(shared["source"] + "\nLABEL = 3\n") == set()
+    # And one's own code is one, also when it comes out the same.
+    cup = desk.conn.execute("SELECT r.source FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?", (ids["pen_cup"],)).fetchone()["source"]
+    db.add_revision(desk.conn, ids["pen_cup"], cup + "\n# mine\n")
+    assert says(shared["source"] + "\nLABEL = 4\n") == {ids["pen_cup"]}
+
+
 def test_taking_all_of_it_down(desk):
     desk.press(desk.ask_for("pen_cup"))
     desk.through()

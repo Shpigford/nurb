@@ -102,9 +102,9 @@ def snapshot(conn, part, overrides):
     return plan
 
 
-def input_digest(conn, part):
+def own_digest(conn, part):
+    """Of the code and the card of a part and of every part in it, without what the project shares. More can be added to it."""
     project = part["project_id"]
-    # Include shared inputs even when they change without a new part revision.
     digest = hashlib.sha256()
     parts = {r["name"]: r for r in db.parts_of(conn, project) if r["kind"] == "part"}
     pending, seen = [part["name"]], set()
@@ -117,6 +117,13 @@ def input_digest(conn, part):
         digest.update(json.dumps([sibling["current_revision_id"], sibling["card_md"]]).encode())
         pending.extend(shared.placed(sibling["source"]))
         pending.extend(shared.cut(sibling["source"]))
+    return digest
+
+
+def input_digest(conn, part):
+    project = part["project_id"]
+    digest = own_digest(conn, part)
+    # Include shared inputs even when they change without a new part revision.
     for query in (
         "SELECT printer_toml FROM projects WHERE id=?",
         "SELECT name, current_revision_id FROM parts WHERE project_id=? AND kind NOT IN ('part', 'code') ORDER BY name",
