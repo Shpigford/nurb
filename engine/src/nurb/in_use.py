@@ -2,7 +2,8 @@
 
 A part is drawn on the side it prints on, so its file says which way is up in use, `IN_USE = {"up": "+Y", "on": "wall"}`. It is a
 plain constant, so a nurb from before builds the same design and shows it as it always did. Prints, checks and sizes to make
-never read it.
+never read it. Without that line, or when it doesn't say which side is against the wall, the shape does (`back.py`): nobody wants
+a picture of the slots a holder hangs by.
 
 What the design only shows is gray and never leads: the picture keeps to the made thing, the rest is cut off at its edge, and
 what covers the made thing is see-through. A stand-in with a color of its own belongs to the thing, as it always did. Everything
@@ -18,6 +19,7 @@ import struct
 import numpy as np
 
 from . import facing
+from .back import SIDES, back_of, way as _way
 
 WAYS = {f"{sign}{axis}": np.eye(3)[n] * (1 if sign == "+" else -1) for n, axis in enumerate("XYZ") for sign in "+-"}
 PLACES = ("wall", "desk")
@@ -31,8 +33,8 @@ FLAT = 0.25  # a wall or a desk is thin: at most this share of its next side
 
 
 def said(source, strict=False):
-    """{"up": a direction, "on": "wall", "desk" or None} from the design's own line, or None without one. One that can't be read
-    counts as none, or is refused in words for the agent who writes it."""
+    """{"up": a direction, "on": "wall", "desk" or None} from the design's own line, with "back" when it says that too, or None
+    without one. One that can't be read counts as none, or is refused in words for the agent who writes it."""
     if "IN_USE" not in (source or ""):
         return None
     try:
@@ -43,14 +45,14 @@ def said(source, strict=False):
         if isinstance(node, ast.Assign) and any(isinstance(one, ast.Name) and one.id == "IN_USE" for one in node.targets):
             try:
                 line = ast.literal_eval(node.value)
-                up, on = line.get("up", "+Z"), line.get("on")
-                if set(line) <= {"up", "on"} and up in WAYS and on in (None, *PLACES):
-                    return {"up": up, "on": on}
+                up, on, back = line.get("up", "+Z"), line.get("on"), line.get("back")
+                if set(line) <= {"up", "on", "back"} and up in WAYS and on in (None, *PLACES) and (back is None or back in WAYS and back[1] != up[1]):
+                    return {"up": up, "on": on, **({"back": back} if back else {})}
             except (ValueError, AttributeError, TypeError):
                 pass
             if not strict:
                 return None
-            raise ValueError('IN_USE is a plain line like IN_USE = {"up": "+Y", "on": "wall"}: "up" is the direction of the design that points up in use, one of +X, -X, +Y, -Y, +Z and -Z, and "on" is "wall", "desk" or left out')
+            raise ValueError('IN_USE is a plain line like IN_USE = {"up": "+Y", "on": "wall"}: "up" is the direction of the design that points up in use, one of +X, -X, +Y, -Y, +Z and -Z, "on" is "wall", "desk" or left out, and "back" is only for a design whose picture shows its back: the direction that points at the wall')
     return None
 
 
@@ -71,9 +73,14 @@ def told(glb):
     """What `scene` wrote into a GLB, or what `framed` said of a picture's meshes, or None."""
     if (said := getattr(glb, "used", None)) is not None:
         return said
-    if not isinstance(glb, (bytes, bytearray)) or glb[:4] != b"glTF" or b'"in_use"' not in glb[20 : 20 + (long := struct.unpack("<I", glb[12:16])[0])]:
+    if not isinstance(glb, (bytes, bytearray)) or glb[:4] != b"glTF" or b'"in_use"' not in (head := _head(glb)):
         return None
-    return (json.loads(glb[20 : 20 + long]).get("asset") or {}).get("extras", {}).get("in_use")
+    return (json.loads(head).get("asset") or {}).get("extras", {}).get("in_use")
+
+
+def _head(glb):
+    """The JSON in front of a GLB."""
+    return glb[20 : 20 + struct.unpack("<I", glb[12:16])[0]]
 
 
 def _pieces(mesh):
@@ -150,14 +157,13 @@ def _window(own, beside, eye):
 class Use:
     """How one build is used. `turn` is a rotation or None. `solids` are the gray stand-ins, [(row, points, faces)]."""
 
-    def __init__(self, turned, own, colored, solids, patch):
-        self.turn, self.patch = turned, patch
+    def __init__(self, turned, own, colored, solids, patch, back=None):
+        self.turn, self.patch, self.back = turned, patch, back
         self.solids = solids
         middle = own.reshape(-1, 3)
         eye = EYE
-        if patch is not None:  # a wall is seen from its front
-            face = np.cross(*(patch[0][patch[1][0][1:]] - patch[0][patch[1][0][0]]))
-            eye = next((way for way in facing.sides(EYE) if way @ face > 0), EYE)
+        if back is not None:  # a wall and what hangs on it are seen from the front
+            eye = next(way for way in facing.sides(EYE) if way @ _way(back) < 0)
         others = [points[faces] for _, points, faces in solids]
         self.clear = bool(others) and facing.shown(own, np.concatenate(others), eye) < COVERED
         if len(colored) and patch is None:
@@ -185,7 +191,7 @@ def _triangles(loaded, node):
 def of(glb, source, public=False):
     """`Use` of a finished build, or None for one that nurb shows as it is drawn. `public` leaves scans out."""
     line = said(source)
-    if not glb or line is None and b"context" not in glb[20 : 20 + struct.unpack("<I", glb[12:16])[0]]:
+    if not glb:
         return None
     return _worked_out(bytes(glb), json.dumps(line), public)
 
@@ -194,10 +200,11 @@ def of(glb, source, public=False):
 def _worked_out(glb, line, public):
     line, loaded = json.loads(line), _open(glb)
     turned = turn(line["up"]) if line else np.eye(3)
-    own, metal, colored, solids, places = [], [], [], [], []
+    own, metal, colored, solids, places, screws = [], [], [], [], [], []
     for node in loaded.graph.nodes_geometry:
         mesh = _triangles(loaded, node)
         paint = loaded.graph[node][1].split("@")[0]
+        screws += [turned @ row["way"] for row in mesh.metadata.get("placed") or () if row.get("kind") == "wall_screw"]
         if paint != "context":
             (metal if paint.startswith("hardware-") else own).append(mesh.triangles @ turned.T)
             continue
@@ -217,12 +224,20 @@ def _worked_out(glb, line, public):
             side = side or place
         elif place is None and not (public and row.get("scan")):
             colored.append(points[faces]) if look else solids.append((row, points, faces))
+    back = side if side and side[0] != 2 else None
+    if line and "back" in line:
+        back = next(one for one in SIDES if np.allclose(turned @ WAYS[line["back"]], _way(one)))
+    elif back is None and line and line["on"] == "wall" and line["up"][1] != "Z":
+        back = (1, 1)  # the side it prints on
+    elif back is None:
+        back = back_of(own, screws) or ((1, 1) if line and line["on"] == "wall" else None)
     if line and line["on"]:
-        side = (1, 1) if line["on"] == "wall" else (2, -1)
-    if side is None and not solids and np.array_equal(turned, np.eye(3)):
+        side = back if line["on"] == "wall" else (2, -1)
+    # The usual side already looks at most fronts.
+    if (back is None or EYE @ _way(back) < 0) and side is None and not solids and np.array_equal(turned, np.eye(3)):
         return None
     colored = np.concatenate(colored) if colored else np.empty((0, 3, 3))
-    return Use(None if np.array_equal(turned, np.eye(3)) else turned, own, colored, solids, _patch(corners, *side) if side else None)
+    return Use(None if np.array_equal(turned, np.eye(3)) else turned, own, colored, solids, _patch(corners, *side) if side else None, back)
 
 
 def scene(glb, source, public=False):
@@ -232,6 +247,8 @@ def scene(glb, source, public=False):
     use = of(glb, source, public)
     if use is None:
         return glb
+    if use.turn is None and use.patch is None and b'"context' not in _head(glb):  # only seen from another side
+        return _signed(glb, use.told())
     loaded, out = _open(glb), trimesh.Scene()
 
     def add(name, mesh):
@@ -306,7 +323,7 @@ def for_app(glb, source):
     if use is None:
         return glb
     turned = np.eye(3) if use.turn is None else use.turn
-    said = {"turn": turned.round(6).ravel().tolist(), "clear": use.clear}
+    said = {"turn": turned.round(6).ravel().tolist(), "clear": use.clear, "from": use.eye.tolist()}
     if use.patch is not None:
         said["patch"] = {"points": (use.patch[0] @ turned).round(3).tolist(), "faces": use.patch[1].tolist(), "on": "desk" if np.ptp(use.patch[0][:, 2]) < 1e-6 else "wall", "color": PATCH, "share": PATCH_SHARE}
     return _signed(glb, said, "stands")
