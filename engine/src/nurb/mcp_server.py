@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, in_use, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_tools, systems, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, follow, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_tools, systems, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -2543,6 +2543,7 @@ def record_measurement(conn, args, base_url):
         if family not in ("press", "snug", "moving", "free") or axis not in ("x", "y", "z", "xy"):
             raise Refused("For a clearance, give both fit_family (press, snug, moving or free) and fit_axis (x, y, z or xy).")
     pid = project["id"]
+    before = conn.execute("SELECT * FROM measurements WHERE project_id = ? AND name = ?", (pid, name)).fetchone()
     with db.transaction(conn):
         offer = args.get("printed_before")
         if offer is not None:
@@ -2583,9 +2584,11 @@ def record_measurement(conn, args, base_url):
         {
             "measurement": name,
             "previous_value_mm": payload.get("previous_value_mm"),
-            "stale_parts": payload["stale_parts"],
         },
     )
+    if payload["stale_parts"]:
+        follow.changed(conn, pid, before)
+        payload["note"] = "nurb rebuilds and checks stale_parts by itself now, and the chat says so. Build one only to see it."
     return _ok(payload)
 
 

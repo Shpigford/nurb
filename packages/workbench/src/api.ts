@@ -2632,6 +2632,8 @@ export const updateBoard = (projectId: string) => post<{ copy: string | null }>(
 export const stillBusy = (failure: unknown) => failure instanceof ApiError && failure.why === "busy_here"
 export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
 /** Takes back one change to a program, when it is the last one. */
+/** Takes back a changed measurement or shared file, for every part that followed it. */
+export const undoFollowed = (projectId: string, messageId: string) => post<unknown>(projectUrl(projectId, `followed/${encodeURIComponent(messageId)}/undo`), {})
 export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })
 /** The tests are over, so the board's own program runs again. */
 /** Turns a servo to the angle the design says and holds it there. `wires` are the ones to look at when it doesn’t move. */
