@@ -10,7 +10,8 @@ else
 fi
 git fetch -q --depth=1 origin "$SINCE"
 export NURB_TEST_ONLY="$RUNNER_TEMP/only.json"
-tests=$(python3 .github/scripts/quick_tests.py "$SINCE" "$NURB_TEST_ONLY" <<<"$files")
+# Python orders a set differently in each process. All machines have to pick the same tests, or one of them runs nowhere.
+tests=$(PYTHONHASHSEED=0 python3 .github/scripts/quick_tests.py "$SINCE" "$NURB_TEST_ONLY" <<<"$files")
 machines=$(python3 .github/scripts/quick_tests.py --machines "$NURB_TEST_ONLY")
 if [ "$1" = pick ]; then
   python3 -c "print('others=' + str(list(range(1, $machines))))" | tee -a "$GITHUB_OUTPUT"

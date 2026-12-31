@@ -103,6 +103,7 @@ def test_only_a_change_that_touches_very_much_takes_more_machines(tmp_path):
     only.write_text(json.dumps([slow, slow]), "utf-8")
     said = subprocess.run([sys.executable, ".github/scripts/quick_tests.py", "--machines", str(only)], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     assert said.strip() == "6"
+    assert "PYTHONHASHSEED=0 python3 .github/scripts/quick_tests.py" in (ROOT / ".github/scripts/quick.sh").read_text("utf-8"), "without it the machines pick different tests"
 
 
 def test_every_test_runs_on_one_machine():

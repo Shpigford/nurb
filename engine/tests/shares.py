@@ -80,7 +80,7 @@ def machines(only, known, most=6):
             return max(sum(takes(one) for one in inside[file] if "::" in one), written * UNKNOWN if file.rsplit("/", 1)[-1] not in times["files"] else 0)
         return times["tests"].get(test.removeprefix("engine/tests/"), times["files"].get(file.rsplit("/", 1)[-1], UNKNOWN))
 
-    return max(1, min(most, math.ceil(sum(map(takes, only)) / QUICK)))
+    return max(1, min(most, math.ceil(sum(map(takes, dict.fromkeys(only))) / QUICK)))
 
 
 def mine(items, shard):
