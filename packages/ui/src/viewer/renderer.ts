@@ -18,9 +18,12 @@ export function takeRenderer(smooth = true): WebGLRenderer {
   const canvas = document.createElement("canvas")
   // Listened on before three's own handler is added, so this runs first. WebKit can deliver a
   // restore after the context was lost again, and three's handler then reads a null precision
-  // and throws (NURB-DESKTOP-9). Skip that restore; the next one rebuilds.
+  // and throws (NURB-DESKTOP-9). Skip that restore; the next one rebuilds. WebKit learns of a loss
+  // only from a call that has to wait for the graphics process, so one comes before the question.
   canvas.addEventListener("webglcontextrestored", (event) => {
-    if (renderer.getContext().isContextLost()) event.stopImmediatePropagation()
+    const gl = renderer.getContext()
+    const answer = gl.getShaderPrecisionFormat(gl.VERTEX_SHADER, gl.HIGH_FLOAT)
+    if (!answer || gl.isContextLost()) event.stopImmediatePropagation()
   })
   // stencil: the section cap is a stencil pass and the buffer is off by default since
   // r163. Without it the cap silently never draws.
