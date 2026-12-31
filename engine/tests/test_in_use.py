@@ -165,6 +165,12 @@ def test_the_steps_end_with_what_it_is_for(conn):
     assert beside.count("thing") == 1 and beside.count("place") == 1 and "parts" in film["steps"][str(len(steps) - 2)]
     low, high = film["box"]
     assert high[2] - low[2] == pytest.approx(80 * 1.3 + 0.24 * 40, abs=12), "its plate stands"
+    # While the long tool goes on, all of the hook is in the picture too, and only part of the tool.
+    [look] = film["steps"][str(len(steps) - 2)]["looks"]
+    plate = [[round(end, 1) for end in ends] for ends in zip(*(mesh.bounds[:, 2] for _, mesh in steps[-2]["puts"].before if "beside" not in mesh.metadata))]
+    first, last = look["box"]
+    assert first[2] <= min(plate[0]) + 0.1 and last[2] >= max(plate[1]) - 0.1 and last[0] - first[0] < 300
+    assert step_moves.ROOM == in_use.ROOM
     # The end is the page's own picture: the long tool is cut off.
     assert steps[-1]["pictures"][0][0].used["cut"] and instructions.picture(steps[-1], 0, 300, 240, False)[:, 0, 3].max() < 60
 
