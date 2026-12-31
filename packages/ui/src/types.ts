@@ -183,8 +183,8 @@ export interface BuildStats {
   meshes?: MadeFrom[]
 }
 
-/** An attached file: its path, and for one with small faults also what nurb fixed in its own copy. */
-export type MadeFrom = string | { path: string; mended: string }
+/** An attached file: its path, and for one with small faults also what nurb fixed in its own copy. With `solid` it became a solid, which has edges and faces again. */
+export type MadeFrom = string | { path: string; mended: string; solid?: true }
 
 export interface BuildEvent {
   id: string
