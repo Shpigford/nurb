@@ -67,15 +67,19 @@ def needs(system, parts):
 
 
 def _carrier(system, parts, fit):
-    """The smallest part that has the other side of this fit and goes on the base itself by the one it follows."""
+    """The smallest part that has the other side of this fit and goes on the base itself by the one it follows. On a bought base it can also
+    be one that says nothing about the way it goes on, like a bracket that is tilted into its slot: what others go on and what goes on
+    nothing itself is between them and the base."""
     above = system["fits"].get(fit, {}).get("follows")
-    if not above:
+    if not above and (system["base"] or {}).get("how") != "bought":
         return None
     has = [
         part for part in parts
-        if any(row["fit"] == above and row["added"] for row in part["fits"]) and any(row["fit"] == fit and not row["added"] for row in part["fits"])
+        if any(row["fit"] == fit and not row["added"] for row in part["fits"])
+        and (any(row["fit"] == above and row["added"] for row in part["fits"]) if above else not any(row["added"] for row in part["fits"]))
     ]
-    return min(has, key=lambda part: (float(np.prod(np.ptp(_points(part), axis=0))), part["name"]), default=None)
+    # Whoever only counts has no shapes, and goes by the numbers of the build.
+    return min(has, key=lambda part: (float(np.prod(np.ptp(_points(part), axis=0) if "meshes" in part else part.get("bbox") or 0)), part["name"]), default=None)
 
 
 def base_part(system, parts):
@@ -214,7 +218,7 @@ def arrange(system, parts, shapes=None):
         on_base = {row["fit"] for row in base["fits"] if not row["added"]} - {row["fit"] for row in base["fits"] if row["added"]}
     else:
         on_base = set(roots)
-    between = {name: _carrier(system, parts, name) for name, fit in fits.items() if fit["follows"]}
+    between = {name: _carrier(system, parts, name) for name in fits}
 
     def root(name):
         while fits[name]["follows"]:
@@ -239,6 +243,8 @@ def arrange(system, parts, shapes=None):
         for part in parts:
             if id(part) in holders and (own := next((row for row in part["fits"] if row["added"] and root(row["fit"]) in on_base), None)):
                 first.setdefault(root(own["fit"]), []).append((part, own))
+            elif id(part) in holders:
+                whole.left.append(part["name"])
 
     if first:
         # One kind of place carries the picture, and parts that only go into another one stand below it.

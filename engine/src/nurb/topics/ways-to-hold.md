@@ -1,5 +1,5 @@
 functions:
-covers: ready-made ways for the pieces of a system to hold each other, each complete and tried: a puzzle edge, a loose key, feet on pegs, a foot that clicks, a rail with clips, a slide with a stop, magnets
+covers: ready-made ways for the pieces of a system to hold each other, each complete and tried: a puzzle edge, a loose key, feet on pegs, a foot that clicks, a rail with clips, a slide with a stop, magnets at the side and under a bin
 
 ## Ways to hold
 
@@ -342,4 +342,65 @@ def bin_():
 
 def pieces():
     return [bin_(), Pos(STEP, 0, 0) * bin_(), Pos(STEP, STEP / 2, HIGH / 2) * fit_at(magnet(), "magnet", "gives", (0, 0, 0))]
+```
+
+### Drops into a plate and is pulled down by magnets (`magnet_foot`)
+
+One magnet is glued into each foot and one into the plate under it, both flat with their face. The foot keeps the bin in its place, and the magnets only pull. Say to glue all of them the same way round: test each against the last one first.
+
+```python
+from build123d import *
+from nurb.systems import disc, fit_at, room
+
+STEP = 30.0  # from one square of the plate to the next
+DEEP = 1.6  # how far a foot goes in
+MAGNET = 8.1  # an 8 mm magnet with room to glue it in
+THICK = 3.1  # one magnet, 3 mm
+
+SYSTEM = {
+    "nurb": 1, "whole": "drawer", "first": ["fit_test", "plate", "bin"], "base": {"name": "Plate", "how": "printed", "part": "plate"},
+    "fits": {"foot": {
+        "says": "Drops into its square, and magnets keep it there.", "gives": "foot", "takes": "foot_hole", "around": "square", "comes": "gives",
+        "steps": {"x": "STEP", "y": "STEP"}, "turns": 4, "goes_in": "-z", "stays": "magnet", "room": {"start": 0.2, "by": 0.05, "of": "gap"},
+    }},
+}
+
+def tapered(wide):
+    return Rot(180, 0, 0) * extrude(Rectangle(wide, wide), DEEP, taper=45)  # so a foot prints without support
+
+def magnet_pair():
+    return Pos(0, 0, -DEEP) * Rot(0, 90, 0) * disc(MAGNET, 2 * THICK)  # two holes, one up into the foot and one down into the plate
+
+def foot():
+    return tapered(STEP - 2) - magnet_pair()
+
+def foot_hole(gap=None):
+    wide = STEP - 2 + 2 * (room("foot") if gap is None else gap)
+    return tapered(wide) + Pos(0, 0, 0.5) * Box(wide, wide, 1) + magnet_pair()  # and open above the plate
+
+def square():
+    return Pos(0, 0, -3.5) * Box(STEP, STEP, 7)
+```
+
+```python
+from system import *
+
+def base_plate(across=3, along=2):
+    body = Pos(STEP * across / 2, STEP * along / 2, -3.5) * Box(STEP * across, STEP * along, 7)
+    for x in range(across):
+        for y in range(along):
+            body -= Pos(STEP * (x + 0.5), STEP * (y + 0.5), 0) * foot_hole()
+    return fit_at(body, "foot", "takes", (STEP / 2, STEP / 2, 0), count=(across, along))
+
+def bin_(across=1, along=1, high=24):
+    wide, long = STEP * across - 0.4, STEP * along - 0.4
+    body = Pos(STEP * across / 2, STEP * along / 2, high / 2) * (Box(wide, long, high) - Pos(0, 0, 4) * Box(wide - 3, long - 3, high))
+    for x in range(across):
+        for y in range(along):
+            at = Pos(STEP * (x + 0.5), STEP * (y + 0.5), 0)
+            body = body + at * foot() - at * magnet_pair()
+    return fit_at(body, "foot", "gives", (STEP / 2, STEP / 2, 0), count=(across, along))
+
+def pieces():
+    return [base_plate(), bin_(1, 2, 26), Pos(STEP, 0, 0) * bin_(2, 1, 18)]
 ```

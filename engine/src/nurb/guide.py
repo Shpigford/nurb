@@ -138,7 +138,7 @@ def _heads():
 
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
-        if path.stem in ("systems", "own-system", "ways-to-hold") and not systems.OPEN:
+        if path.stem in ("systems", "own-system", "ways-to-hold", "from-parts") and not systems.OPEN:
             continue
         if path.stem == "electronics-online" and not going_online.OPEN:
             continue  # what nurb refuses isn't taught

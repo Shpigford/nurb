@@ -217,6 +217,8 @@ export interface Part {
   looked_up?: WhatIsKnown
   /** The ways the pieces of a new system could hold each other, until one is picked. Older engines send none. */
   joints?: JointChoice
+  /** nurb asks once whether these parts should become a system, until somebody answers. Older engines send none. */
+  system_offer?: SystemOffer
   /** A thing they have and want their own system around, until there is a shape. */
   base?: BaseThing
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
@@ -243,6 +245,12 @@ export interface Part {
   which_fits?: { fits: FitAsked[] }
   /** A stepped fit test's printed values: the person picks the one that fit. */
   fit_steps?: { name: string; values: number[] } | null
+}
+
+/** The picture has the place that is the same in all of the parts marked. */
+export interface SystemOffer {
+  picture: string
+  shared: string
 }
 
 /** One thing to do next. `say` is a request for the chat; without it the page does the step. */

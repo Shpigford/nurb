@@ -5,6 +5,7 @@ import SavedSizeCard from "./SavedSizeCard"
 import CodeChange from "./CodeChange"
 import FoundCard, { askedFound, SettledFound, settledFound } from "./FoundCard"
 import Followed from "./Followed"
+import SystemMade from "./SystemMade"
 import SizesCard, { sizesLast } from "./SizesCard"
 import ToolsCard, { askedTools, SettledTools, settledTools } from "./ToolsCard"
 import { ChangeLine, changeLines, newestOf } from "./SavedChange"
@@ -31,6 +32,8 @@ function Payload({ message }: { message: Message }) {
       return <MeasurementCard measurement={payload.measurement} />
     case "followed":
       return <Followed message={message} />
+    case "system_made":
+      return <SystemMade message={message} />
     case "code_change":
       return <CodeChange message={message} />
     case "designs":
@@ -63,7 +66,7 @@ function Note({ content, open, onFound }: { content: string; open: boolean; onFo
   )
 }
 
-const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || payload?.type === "followed" || settledTools(payload) || settledFound(payload)
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || payload?.type === "followed" || payload?.type === "system_made" || settledTools(payload) || settledFound(payload)
 
 export default function Transcript({ messages, onStage }: { messages: Message[]; /** The size that the stage asks for, so the chat doesn't ask it too. */ onStage?: string }) {
   const scroller = useRef<HTMLDivElement>(null)

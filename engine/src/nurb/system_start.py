@@ -79,6 +79,13 @@ FIRST = (
     "starts another way too, whatever else you were told about a first sketch: one short sentence and offer_joints, with no sketch, no guide and no question before it. "
     "When they have the thing already that it goes on or into, a panel, a rail, a table, a crate or a drawer that they name, show or link, that call is show_base with ready in place of offer_joints, also before you search or open their link."
 )
+SIZE = "with their word as the name. "
+ANOTHER = "But another box, bin, hook or holder like one that is there, only lower or wider and for other things, like \"another box like that for paper clips\", is a new part and no saved size: more may follow, and they can fit together. "
+
+
+def instructions(text):
+    """What an agent reads at connect, with systems in it while they are open."""
+    return text.replace(SIZE, SIZE + ANOTHER) + FIRST if systems.OPEN else text
 
 
 def offer_joints(conn, args, base_url):

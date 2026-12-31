@@ -145,7 +145,7 @@ async def test_a_call_waiting_for_the_build_lock_uses_its_arrival_deadline(
 def test_every_tool_in_the_file_has_a_handler_or_a_phase():
     # The file is the runtime source, so the served list cannot drift from it; what
     # can drift is the dispatcher. Every name must be implemented or scheduled.
-    names = {tool.name for tool in [*mcp_server.TOOLS, mcp_server.on_hand.TOOL, mcp_server.system_tools.TOOL, mcp_server.around.TOOL, *mcp_server.system_start.TOOLS, mcp_server.refit.TOOL, mcp_server.wholes.TOOL]}  # these are served only while they have something to do
+    names = {tool.name for tool in [*mcp_server.TOOLS, mcp_server.on_hand.TOOL, mcp_server.system_tools.TOOL, mcp_server.around.TOOL, *mcp_server.system_start.TOOLS, *mcp_server.from_parts.TOOLS, mcp_server.refit.TOOL, mcp_server.wholes.TOOL]}  # these are served only while they have something to do
     assert names == set(mcp_server.HANDLERS) | set(mcp_server.LATER)
     assert not set(mcp_server.HANDLERS) & set(mcp_server.LATER)
 

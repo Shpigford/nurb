@@ -45,7 +45,6 @@ _sending = threading.Lock()  # the yes waits here for what is on its way, so no 
 # --- what would go along ------------------------------------------------------
 
 
-@fit_rooms.as_designed
 def ready(conn, part, run, scan=None):
     """What of this build would go along. Made once for a build, and only for the design looked at last. `scan` is "in" or "out",
     as the person has it on the screen."""
@@ -58,6 +57,10 @@ def ready(conn, part, run, scan=None):
             run, broke = engine_run.as_now(conn, part["id"], run)
             if run is None:
                 raise project_files.Refused(failures.said(broke))
+            # The page goes on showing the build with the person's own fit, and another one goes out.
+            run = fit_rooms.run_for_others(conn, part, json.loads(run["overrides"]), run)
+            if run["glb"] is None:
+                raise project_files.Refused(failures.said(run["error"]))
         held = _held.get(part["id"])
         same = held and held.run == run["id"] and packing.unchanged(conn, held.gathered)
         if not same or held.gathered.scan and held.gathered.scan["in"] != (scan == "in"):
