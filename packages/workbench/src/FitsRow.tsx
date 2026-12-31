@@ -20,13 +20,14 @@ export function fitsRow(fits: FitRow[] | undefined, findings: { rule?: string }[
 export const onBase = (fits: FitRow[] | undefined) => !!fits?.find((row) => row.added)?.fit.includes(".")
 
 /** The row over a part's size, by the name of the system it belongs to. */
-export default function FitsRow({ project, says }: { project: string; says: string | null }) {
+export default function FitsRow({ project, says, own }: { project: string; says: string | null; /** What this part is called: a system can still have the name of its first part. */ own?: string }) {
   if (!says) return null
+  const fits = own === project ? "Fits the others" : `Fits ${project}`
   return (
-    <section aria-label={`Fits ${project}`} className="flex gap-2 border-b border-line-soft px-3.5 py-2.5">
+    <section aria-label={fits} className="flex gap-2 border-b border-line-soft px-3.5 py-2.5">
       <span className="mt-px shrink-0 text-pass"><Icon name="check" /></span>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <h2 className="truncate text-label text-ink">Fits {project}</h2>
+        <h2 className="truncate text-label text-ink">{fits}</h2>
         <p className="text-[13px] leading-[18px] text-pretty text-ink-soft">{says} nurb checked it.</p>
       </div>
     </section>

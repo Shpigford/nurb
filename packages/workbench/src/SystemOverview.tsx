@@ -224,8 +224,9 @@ export default function SystemOverview({ again, onTest, onAsk, project, projectI
     <>
       {theirs ? (
         <section className="flex flex-col items-start gap-2 border-b border-line-soft px-4 py-[13px]">
-          <h2 className={heading}>For {theirs.title}{theirs.name ? `, by ${theirs.name}` : ""}</h2>
-          {comes.length ? <p className={clsx(soft, "text-pretty")}>{upper(listed(comes.map((part) => `the ${isTest(part) ? "test print" : low(spokenName(part))}`)))} {comes.length === 1 ? "is" : "are"} in here too.</p> : null}
+          {/* All of it, or a project of one's own parts for it. */}
+          <h2 className={heading}>{theirs.title === project ? `By ${theirs.name || "somebody else"}` : `For ${theirs.title}${theirs.name ? `, by ${theirs.name}` : ""}`}</h2>
+          {comes.length && theirs.title !== project ? <p className={clsx(soft, "text-pretty")}>{upper(listed(comes.map((part) => `the ${isTest(part) ? "test print" : low(spokenName(part))}`)))} {comes.length === 1 ? "is" : "are"} in here too.</p> : null}
           {theirs.address && onLink ? <Button onClick={() => onLink(theirs.address!)}>Open its page</Button> : null}
         </section>
       ) : null}
@@ -266,6 +267,8 @@ export default function SystemOverview({ again, onTest, onAsk, project, projectI
             <p className={clsx(soft, "text-pretty")}>{fitSaid(mine).says}</p>
           </div>
           <Button onClick={() => (mine.test ? onTest?.(mine.test, mine.state === "answer") : onAsk?.("Make a test print for the fit of these parts."))}>{fitSaid(mine).does}</Button>
+          {/* Somebody can have the file from the system's page, and then nurb never saw it go out. */}
+          {mine.test && mine.state === "new" ? <button type="button" className={link} onClick={() => onTest?.(mine.test!, true)}>Printed it already? Say which one fits</button> : null}
         </section>
       ) : null}
     </>

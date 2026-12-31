@@ -5,7 +5,7 @@ import { absolute, pickJoint, type JointChoice, type JointWay } from "./api"
 /** How long until the last picture is there, as somebody would say it. */
 export function untilThere(seconds: number, many: number): string {
   const when = seconds >= 100 ? `in about ${Math.round(seconds / 60)} minutes` : seconds >= 45 ? "in about a minute" : "in a moment"
-  return many > 1 ? `All ${many === 2 ? "two" : "three"} pictures are here ${when}.` : `The last picture is here ${when}.`
+  return many > 1 ? `${many === 2 ? "The other two" : "All three"} pictures are here ${when}.` : `The last picture is here ${when}.`
 }
 
 /**

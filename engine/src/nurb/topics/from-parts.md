@@ -5,7 +5,7 @@ covers: making a system out of parts that exist: finding what they share, writin
 
 Several parts hang on, stand in or stack with something the same way, and each has that shape in its own file. As a system the shape is written once, every part added later fits, and a change reaches all of them. Nothing the person has is lost by it: `make_system` keeps every part, its history and its page, and there is one Undo.
 
-**When to offer it.** Once in a project, and only when a second part is meant to hold on the same way as the first and more could follow. A second box like the first one, a second hook for the same panel, another holder for the same rail. Not a box and its lid, a case and its stand, two halves, a spare, a second size of the same thing, or two things that happen to be 60 mm wide. Finish what they asked for first. After a no it's over, also when a third part comes.
+**When to offer it.** Once in a project, and only when a second part is meant to hold on the same way as the first and more could follow. A second box like the first one for something else, a second hook for the same panel, another holder for the same rail. Not a box and its lid, a case and its stand, two halves, a spare, the same thing for the same use in another size, or two things that happen to be 60 mm wide. Finish what they asked for first. After a no it's over, also when a third part comes.
 
 **After the yes:**
 

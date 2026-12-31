@@ -7,7 +7,7 @@ import pathlib
 import numpy as np
 import pytest
 
-from nurb import db, first_set, fit_rooms, folder, mcp_server, pick_joint, systems
+from nurb import db, first_set, fit_rooms, folder, mcp_server, pick_joint, system_start, systems
 
 EXAMPLES = pathlib.Path(__file__).parents[1] / "examples"
 
@@ -207,6 +207,8 @@ def test_only_one_that_goes_together_can_be_picked_and_then_it_is_kept(conn, qui
     asked = db.asked(conn, project)
     assert asked["part"] is None and asked["scoped"]  # what they said is in the system's own chat
     assert first_set.of(conn, project, True)["picked"]
+    # The placeholder went with it, and its name is still no name for a part.
+    assert "is a placeholder" in call(conn, "write_part_source", project, part_name="new_part_910674", source="x")[1]
 
 
 def test_with_the_switch_off_nothing_of_it_is_there(conn, monkeypatch):
@@ -342,3 +344,10 @@ def test_what_somebody_owns_stays_gray_however_small_it_is():
 
     # A thin panel that a loose pin and a holder both hold on to.
     assert pick_joint._tones([Solid(1), Solid(50), Solid(1)], [(2, 0, None), (2, 1, None), (0, 1, None)]) == [pick_joint.TONES[0], pick_joint.TONES[1], pick_joint.TONES[2]]
+
+
+def test_a_phone_reads_the_ways_in_words(conn):
+    ways = system_start.in_words({"tool": "offer_joints", "question": "How should they hold?", "ways": [{"name": "Loose key", "says": "Flat edges."}]})
+    assert "**How should they hold?**" in ways and "**Loose key:** Flat edges." in ways
+    assert "Which number" in system_start.in_words({"tool": "ask_fit", "asks": "fit_test"})
+    assert system_start.in_words({"tool": "ask_fit", "answered": True}) is None and system_start.in_words({"tool": "get_project"}) is None

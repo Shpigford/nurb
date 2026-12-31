@@ -33,12 +33,14 @@ When nurb answers `wrong`, change that one thing and send the way again. After t
 
 Write `first` in SYSTEM with those names, the test first. Don't pin a plan, don't sketch, and make no fourth part. Take what you drew in `pieces` as the start, at real sizes.
 
-**The test print** is one piece for the side that has the room in it, five times, each with a little more, and one of the other side to try them with, big enough to hold. Number the places 1 to 5 in the order of `room_steps`, and never write the sizes on it. With two fits to test the second goes on with 6 to 10.
+**The test print** is one piece for the side that has the room in it, five times, each with a little more, and one of the other side to try them with, big enough to hold. Number the places 1 to 5 in the order of `room_steps`, and never write the sizes on it. It is thrown away once it has answered, so it takes minutes and not hours: only the few millimeters that hold, on a base 2 mm thin, a frame where a foot or a rim would be a full plate, and close together. Above 25 g, leave more out. Its title is `TITLE = "Test print"`, which is what the page calls it, and you call it that too. With two fits to test the second goes on with 6 to 10.
 
 ```python
 from nurb import *
 from nurb.systems import fit_at, room_steps
 from system import HIGH, tab, tab_hole
+
+TITLE = "Test print"
 
 @part
 def fit_test():
