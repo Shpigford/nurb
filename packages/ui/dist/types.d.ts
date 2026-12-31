@@ -182,10 +182,11 @@ export interface BuildStats {
     /** The attached files a mesh part was cut from, as the project keeps them. */
     meshes?: MadeFrom[];
 }
-/** An attached file: its path, and for one with small faults also what nurb fixed in its own copy. */
+/** An attached file: its path, and for one with small faults also what nurb fixed in its own copy. With `solid` it became a solid, which has edges and faces again. */
 export type MadeFrom = string | {
     path: string;
     mended: string;
+    solid?: true;
 };
 export interface BuildEvent {
     id: string;

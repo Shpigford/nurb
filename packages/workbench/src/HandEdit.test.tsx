@@ -119,12 +119,19 @@ it("shows a new problem with Undo, and says a tight spot is tight", async () => 
 })
 
 it.each([
+  ["a mesh nurb fixed", { build: { ...bracket.build!, stats: { ...bracket.build!.stats, meshes: [{ path: "meshes/duck.stl", mended: "One pinhole closed." }] } } }],
   ["a mesh", { build: { ...bracket.build!, stats: { ...bracket.build!.stats, meshes: ["meshes/duck.stl"] } } }],
   ["a part cut for the bed", { build: { ...bracket.build!, stats: { ...bracket.build!.stats, pieces: 2 } } }],
   ["an archived part", { archived: true }],
 ])("offers nothing on %s", (_, change) => {
   show({}, project("p1", "Bracket", [{ ...bracket, ...change } as typeof bracket]))
   expect(seen.onHand).toBeUndefined()
+})
+
+it("still works on a solid made from a file that nurb fixed", () => {
+  const stats = { ...bracket.build!.stats, meshes: [{ path: "meshes/box.stl", mended: "One pinhole closed.", solid: true as const }] }
+  show({}, project("p1", "Bracket", [{ ...bracket, build: { ...bracket.build!, stats } } as typeof bracket]))
+  expect(seen.onHand).toBeDefined()
 })
 
 it("offers nothing while an agent works on the part", () => {

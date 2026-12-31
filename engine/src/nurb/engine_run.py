@@ -251,6 +251,7 @@ def _build_in_process(
 
         channels = cable_channels.rows(shape)
         compartments = getattr(shape, "_nurb_compartments", None)
+        mended = getattr(shape, "_nurb_mended", None)
         shape = pieces.apply(shape, ctx.bed)
         if log:
             shape._nurb_polish = log
@@ -275,6 +276,8 @@ def _build_in_process(
             "ms": round(ms, 1),
             "glb_hash": hashlib.blake2b(glb, digest_size=16).hexdigest(),
         }
+        if mended and "meshes" not in stats:
+            stats["meshes"] = [{"path": path, "mended": said, "solid": True} for path, said in mended.items()]
         payloads = getattr(shape, "_nurb_payloads", None)
         if payloads:
             stats["payloads"] = [name for _, name in payloads]

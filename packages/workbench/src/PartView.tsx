@@ -1451,7 +1451,7 @@ export default function PartView({
   // Edges and faces are the kernel's own, on a part that is one shape as it was built. A mesh has
   // none, a part cut for the bed is drawn in pieces, and while an agent works the part is its to change.
   const handy = currentBuild && !checking && !designer && !part?.archived && !part?.fixed_copy && !project?.needs_approval &&
-    !Array.isArray(build?.stats?.meshes) && !build?.stats?.pieces && !previewing && (tool === null || tool === "apart")
+    !build?.stats?.meshes?.some((file) => typeof file === "string" || !file.solid) && !build?.stats?.pieces && !previewing && (tool === null || tool === "apart")
   const onHand = (spot: HandSpot | null, piece: Piece | null) => {
     if (byHand.edit?.step === "saving") return
     if (byHand.edit) byHand.close()
