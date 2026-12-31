@@ -152,3 +152,22 @@ def test_sizes_off_the_grid_are_refused(call, param):
 def test_an_unknown_magnet_method_is_refused():
     with pytest.raises(ValueError, match="press"):
         gridfinity_bin(1, 1, magnets="glue")
+
+
+def test_a_foot_and_a_plate_side_by_side_are_still_the_standard(tmp_path):
+    """A test print is one square of a plate and a foot to try in it, on one bed. Each was judged without its published
+    regions, and got a warning for every slope of its own foot."""
+    (tmp_path / "parts").mkdir()
+    path = tmp_path / "parts" / "fit_test.py"
+    path.write_text(
+        "from nurb import *\n\n@part\ndef fit_test(across=84.0):\n"
+        "    return print_in_place(gridfinity_bin(1, 1, 2, lip=False), Pos(across, 0, 0) * gridfinity_baseplate(1, 1))\n"
+    )
+    assert checks.run(builder.build(path)[0]) == []
+    # What isn't the standard is still judged: here a slope on the bed that nobody published.
+    path.write_text(
+        "from nurb import *\nfrom build123d import loft\n\n@part\ndef fit_test():\n"
+        "    block = loft([Rectangle(30, 30), Pos(0, 0, 2) * Rectangle(34, 34)]) + Pos(0, 0, 6) * Box(34, 34, 8)\n"
+        "    return print_in_place(gridfinity_bin(1, 1, 2, lip=False), Pos(84, 0, 0) * block)\n"
+    )
+    assert "bed_bevel" in {one.rule for one in checks.run(builder.build(path)[0])}

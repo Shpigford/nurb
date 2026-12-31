@@ -111,7 +111,7 @@ The root checks and Mac launcher leave worker counts to the tools by default. On
 
 Scripts that build or test a lot start through `scripts/queue.sh`. If your computer has a queue for heavy jobs, `~/.local/bin/slot` or the program that `NURB_QUEUE` names, they take their turn in it. Without one, which is the normal case, they simply run. `NURB_QUEUE=` with nothing after it leaves the queue out.
 
-The server uses `.nurb-dev/home` in this checkout and chooses a free port. Override these with `NURB_HOME` and `NURB_PORT`. The Mac debug launcher uses `~/.nurb-dev` unless you set `NURB_DESKTOP_DATA`. Use scratch paths to keep test projects out of your personal library.
+The server uses `.nurb-dev/home` in this checkout and chooses a free port. Override these with `NURB_HOME` and `NURB_PORT`. The Mac debug launcher uses `~/.nurb-dev` unless you set `NURB_DESKTOP_DATA`. Both, and `npm run tauri dev`, also keep their settings there, so they don't see your printers, and the first two take a scratch home folder, so no AI is signed in. Add `--own-settings` to use your own (`npm run dev -- --own-settings`); the library stays a scratch one, except with `npm run tauri dev`.
 
 With `CONDUCTOR_PORT` set, the server defaults to that port and both launchers use separate scratch directories under `.context/tmp/dev`. Outside CI, this also defaults the local scripts to three workers and two pytest workers. Explicit settings still win. Direct workspace commands and Cargo retain their own worker defaults.
 
