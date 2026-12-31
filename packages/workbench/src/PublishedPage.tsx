@@ -3,7 +3,6 @@ import { Fragment, type CSSProperties, type ReactNode } from "react"
 import { useReducedMotion } from "motion/react"
 import { Icon, inches, Lockup, useIsDark } from "@nurb/ui"
 import { publishPhoto, publishPicture, type PagePlan, type Publishable, type PublishWords } from "./api"
-import { readAgain } from "./pageVideo"
 import type { Doing } from "./progress"
 import { fileRows, filesSaid } from "./publishing"
 import ToolPicture from "./ToolPicture"
@@ -58,7 +57,7 @@ export default function PublishedPage({ partId, wide, words, by, face, ready, pl
         Designed by <span className="font-semibold text-ink underline underline-offset-4">{by ?? "Your name"}</span>
       </p>
       {from.length ? <p className="mt-2 text-[15px] leading-[22px] text-ink-soft">Changed from {and(from)}</p> : null}
-      <div className="my-6 grid min-h-[200px] place-items-center">{video ? <video key={dark ? video.dark : video.light} src={dark ? video.dark : video.light} autoPlay={!still} muted loop playsInline onError={readAgain} className="aspect-square w-full" /> : photo ? <img src={publishPhoto(partId, photo)} alt="" className="w-full rounded-[8px]" /> : picture}</div>
+      <div className="my-6 grid min-h-[200px] place-items-center">{video ? <video key={dark ? video.dark : video.light} src={dark ? video.dark : video.light} autoPlay={!still} muted loop playsInline className="aspect-square w-full" /> : photo ? <img src={publishPhoto(partId, photo)} alt="" className="w-full rounded-[8px]" /> : picture}</div>
       {words.about?.trim() ? <p className="text-[17px] leading-[26px] break-words whitespace-pre-wrap text-ink-soft">{words.about.trim()}</p> : null}
       <div className="mt-6 grid grid-cols-2 gap-2.5">
         <span className={clsx("grid h-[52px] place-items-center rounded-[4px] bg-accent", wide ? "text-[14px]" : "text-[16px]", "font-semibold text-on-accent")}>Download the files</span>

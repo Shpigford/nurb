@@ -33,7 +33,7 @@
         "style-src": "'self' 'unsafe-inline'",
         "connect-src": "'self' ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:* https://*.ingest.us.sentry.io",
         "img-src": "'self' data: blob: http://127.0.0.1:*",
-        "media-src": "'self' blob:",
+        "media-src": "'self' blob: http://127.0.0.1:*",
         "font-src": "'self' data:",
         "worker-src": "'self' blob:"
       },
@@ -42,7 +42,7 @@
         "style-src": "'self' 'unsafe-inline'",
         "connect-src": "'self' ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:* https://*.ingest.us.sentry.io",
         "img-src": "'self' data: blob: http://127.0.0.1:*",
-        "media-src": "'self' blob:",
+        "media-src": "'self' blob: http://127.0.0.1:*",
         "font-src": "'self' data:",
         "worker-src": "'self' blob:"
       }
