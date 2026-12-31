@@ -396,12 +396,15 @@ def _mm(value):
 
 def _rows(base, now):
     """What holds on where, in numbers that nurb took from the drawing's own record."""
-    out = []
+    out, said = [], []
     for place in base["places"]:
         many, (a, b) = place["count"][0] * place["count"][1], place["steps"]
         free = any(one and not one["long"] for one in (a, b))
         out.append({"what": place["what"], "value": "Anywhere" if free else str(many) if many > 1 else "", "note": place["says"]})
         step = [one["long"] if one and count > 1 else None for one, count in zip((a, b), place["count"])]
+        if step in said:
+            continue  # the round holes between the slots are as far apart as those
+        said.append(step)
         up, tall = SIDES[base["whole"]]
         room = lambda mm, word: f"So a part can be {_mm(mm)} or {_mm(2 * mm)} mm {word}, and so on"  # noqa: E731
         if step[0] and step[1] and abs(step[0] - step[1]) < 0.01:

@@ -13,6 +13,8 @@ Never copy a hook that somebody sells. Work out from the thing what can hold on,
 
 **Which size decides?** The one the hook has to grip or pass: the thickness of the sheet at a slot, the lip of the edge, the inside width of a drawer. Mark that one with `decides_fit`. Say in one sentence why. How much room there is behind a panel matters as much: a hook that hits the wall never goes in.
 
+**Ask for two sizes, three at most.** Nobody measures a whole panel. How far apart its holes are follows from what is published and from their photo: a panel 16 in wide with 15 slots across has them every inch, because makers take round steps. Count, work it out, and put it in `BASE` as a setting like `STEP = 25.4  # from the photo and its width`, with the count that the photo shows. The drawing beside their photo then says whether it is right. Sizes that change nothing about the hook, like how long a table is, you guess the same way.
+
 ### base.py
 
 `BASE` is plain text and numbers, and nurb reads it without running it. A number can be the name of a size: `"slot_spacing"`. The thing is drawn the way it is used: on a wall `+y` is up and `+z` points at the person. In a drawer, on a desk or for a stack `+z` is up and `+y` points away from them. `z` is 0 where something sits on it: the front of a panel, the top of a table, the floor of a drawer.

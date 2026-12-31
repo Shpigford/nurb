@@ -65,6 +65,8 @@ def test_nurb_says_the_numbers_itself():
     rows = around._rows(around.read(PANEL, SIZES[PANEL]), {})
     assert [(row["what"], row["value"]) for row in rows] == [("Slots", "81"), ("Side to side and up", "40 mm"), ("Behind it", "12 mm")]
     assert around._rows(around.read(TABLE, SIZES[TABLE]), {"table_thickness": (25, "guess")})[1]["value"] == "about 25 mm"
+    twice = PANEL.replace('"places": [{', '"places": [{"what": "Round holes", "says": "A peg goes in", "takes": "slot", "first": [-140, -140, 0], "steps": {"x": "slot_spacing", "y": "slot_spacing"}, "count": [8, 8]}, {')
+    assert [row["what"] for row in around._rows(around.read(twice, SIZES[PANEL]), {})] == ["Round holes", "Side to side and up", "Slots", "Behind it"], "the same distance once"
     with pytest.raises(around.Refused, match="Ask for that size first"):
         around.read(PANEL, {})
 
