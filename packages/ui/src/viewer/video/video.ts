@@ -49,13 +49,51 @@ export interface VideoWish {
 
 const wanted = (shape: VideoShape, size: VideoSize, bitrate: number, hurry = false): VideoEncoderConfig => ({ codec: CODEC, width: (SHAPES[shape].w * size) / 540, height: (SHAPES[shape].h * size) / 540, bitrate, framerate: RATE, latencyMode: hurry ? "realtime" : "quality", avc: { format: "avc" } })
 
-/** Whether this computer's web view can make a video that every site takes. On Linux that hangs on what is installed. */
-export async function canMakeVideo(): Promise<boolean> {
+/** Longer than this for a few pictures, and nobody would wait for a whole video. */
+const TRIES = 20_000
+let able: Promise<boolean> | null = null
+/** Whether this computer's web view can make a video that every site takes. On Linux that hangs on what is installed. Found out once. */
+export const canMakeVideo = (): Promise<boolean> => (able ??= tryIt().catch(() => false))
+
+async function tryIt(): Promise<boolean> {
   if (typeof VideoEncoder === "undefined") return false
   // WebKitGTK 2.50 on Ubuntu 22.04 freezes the page for good when this is the first thing its media part is asked. Any other question starts that part properly.
   if (typeof MediaRecorder === "undefined") document.createElement("video").canPlayType("video/mp4")
   else MediaRecorder.isTypeSupported("video/mp4")
-  return VideoEncoder.isConfigSupported(wanted("upright", 1080, BITS[1080])).then(({ supported }) => !!supported, () => false)
+  const config = wanted("upright", 1080, BITS[1080])
+  if (!(await VideoEncoder.isConfigSupported(config)).supported) return false
+  // A yes there is no proof, so it makes a few real pictures as large as they come.
+  const canvas = Object.assign(document.createElement("canvas"), { width: config.width, height: config.height })
+  const pen = canvas.getContext("2d", { alpha: false })!
+  return new Promise<boolean>((done) => {
+    let [came, sets] = [0, false]
+    const encoder = new VideoEncoder({
+      output: (_, meta) => {
+        came++
+        sets ||= !!meta?.decoderConfig?.description
+      },
+      error: () => end(false),
+    })
+    const timer = setTimeout(() => end(false), TRIES)
+    const end = (can: boolean) => {
+      clearTimeout(timer)
+      if (encoder.state !== "closed") encoder.close()
+      done(can)
+    }
+    try {
+      encoder.configure(config)
+      for (let n = 0; n < 3; n++) {
+        pen.fillStyle = ["#e5f0fb", "#fe4f2d", "#141a22"][n]
+        pen.fillRect(0, 0, canvas.width, canvas.height)
+        const frame = new VideoFrame(canvas, { timestamp: timeOf(n), duration: timeOf(1) })
+        encoder.encode(frame, { keyFrame: n === 0 })
+        frame.close()
+      }
+      encoder.flush().then(() => end(sets && came === 3), () => end(false))
+    } catch {
+      end(false)
+    }
+  })
 }
 
 const timeOf = (n: number) => Math.round((n * 1e6) / RATE)

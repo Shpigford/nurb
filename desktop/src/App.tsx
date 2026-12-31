@@ -712,7 +712,11 @@ function App() {
   const [canUpdate, setCanUpdate] = useState(updates && desktopPlatform !== "linux");
   useEffect(() => {
     if (desktopPlatform !== "linux") return;
-    invoke<PlatformCapabilities>("platform_info").then((info) => setCanUpdate(info.selfUpdates)).catch(() => {});
+    invoke<PlatformCapabilities>("platform_info").then((info) => {
+      setCanUpdate(info.selfUpdates);
+      // What the workbench says where it can't save a video.
+      document.documentElement.toggleAttribute("data-videos-need-deb", info.videosNeedDeb === true);
+    }).catch(() => {});
   }, []);
 
   const findUpdate = useCallback(async () => {

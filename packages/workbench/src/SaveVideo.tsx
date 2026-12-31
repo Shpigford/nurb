@@ -25,13 +25,16 @@ export function useCantSave(): string | null {
   const [cant, setCant] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    void canMakeVideo().then((can) => live && !can && setCant(whatHelps(navigator.userAgent, "__TAURI_INTERNALS__" in window)))
+    void canMakeVideo().then((can) => live && !can && setCant(whyNoVideo()))
     return () => void (live = false)
   }, [])
   return cant
 }
-export function whatHelps(agent: string, app: boolean): string {
+/** The same for this computer. The desktop app marks the page where its AppImage is the reason. */
+export const whyNoVideo = () => whatHelps(navigator.userAgent, "__TAURI_INTERNALS__" in window, document.documentElement.hasAttribute("data-videos-need-deb"))
+export function whatHelps(agent: string, app: boolean, needsDeb = false): string {
   if (!app) return "This browser can’t save videos. Open nurb in Chrome, Edge or Safari for that."
+  if (needsDeb) return "nurb as an AppImage can’t save videos on this version of Linux. On Ubuntu and Debian, the .deb from nurb.app can."
   if (/Linux/.test(agent)) return "To save videos, install GStreamer’s H.264 plugin (on Ubuntu and Debian it’s gstreamer1.0-plugins-bad) and open nurb again."
   if (/Windows/.test(agent)) return "To save videos, update Microsoft Edge WebView2 and open nurb again."
   return "To save videos, update macOS and open nurb again."

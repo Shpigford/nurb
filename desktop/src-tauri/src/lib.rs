@@ -13,6 +13,7 @@ mod background;
 mod claude;
 mod crash;
 pub mod dialogs;
+mod downloads;
 mod dictation;
 #[cfg(windows)]
 mod credentials;
@@ -75,6 +76,13 @@ pub(crate) fn translated() -> bool {
     false
 }
 
+fn videos_need_the_deb() -> bool {
+    #[cfg(target_os = "linux")]
+    return linux::videos_need_the_deb();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
 #[tauri::command]
 fn platform_info() -> serde_json::Value {
     serde_json::json!({
@@ -84,6 +92,8 @@ fn platform_info() -> serde_json::Value {
         // On Linux only the AppImage can replace itself; a .deb is updated by
         // downloading the next one.
         "selfUpdates": !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some(),
+        // An AppImage can't use video plugins that are newer than its own web view.
+        "videosNeedDeb": videos_need_the_deb(),
         // An Intel nurb asks for the next Intel nurb by itself. On an Apple chip that would
         // go on until macOS no longer runs either, so there it asks for the other one.
         "updateTarget": translated().then_some("darwin-aarch64"),
@@ -582,7 +592,10 @@ pub fn run() {
     }
     // Before any thread starts, so no reader races the change.
     #[cfg(target_os = "linux")]
-    linux::use_system_look();
+    {
+        linux::use_system_look();
+        linux::use_system_videos();
+    }
     let builder = tauri::Builder::default();
     // Windows and Linux hand a custom URL to a new process. Forward it to the window
     // that already owns the library, including when it is hidden in the tray.
@@ -721,6 +734,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             export_settings::suggest_export_settings,
             hardware::scan_hardware,
+            downloads::downloads_folder,
             show_snap_layouts,
             dialogs::open_macos_panel,
             dictation::dictation_kind,
