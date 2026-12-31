@@ -2805,6 +2805,7 @@ def rebuild_still(conn):
 
 # The assembly somebody has open, to have its parts at hand before the first change, and what was warmed last.
 _open_part = None
+_looked_at = None  # the part somebody opened last
 _warmed = None
 _missed = None  # the last one that came to nothing: (part, the key of its build, why)
 _opened = threading.Event()
@@ -2819,8 +2820,8 @@ def _same(stored, result):
 
 
 def want_warm(part_id):
-    global _open_part
-    _open_part = part_id
+    global _open_part, _looked_at
+    _open_part = _looked_at = part_id
     _opened.set()
 
 
@@ -2970,6 +2971,9 @@ def _triangles(glb):
 def take_rebuild():
     """The next queued part id, or None."""
     with _REBUILD_LOCK:
+        if _looked_at in _REBUILD:  # what somebody sees comes first
+            _REBUILD.remove(_looked_at)
+            return _looked_at
         return _REBUILD.pop(0) if _REBUILD else None
 atexit.register(_stop_all)
 

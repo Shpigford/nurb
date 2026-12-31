@@ -9,6 +9,7 @@ import { useSizeSaid } from "./unit"
 
 const SOURCE_LABELS: Record<string, string> = {
   standard: "Published",
+  found: "Found",
   measured: "You measured",
   asked: "You told us",
   doctrine: "Rule of thumb",
