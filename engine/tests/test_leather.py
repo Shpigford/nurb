@@ -336,6 +336,47 @@ def test_the_steps_go_in_the_order_leather_is_worked_in(build):
     assert "scrap" not in " ".join(said) and all(step["pictures"] for step in steps)
 
 
+def slits(mesh):
+    """Long triangles without any width, which a picture has as a line beside the holes."""
+    sides = np.linalg.norm(mesh.triangles - np.roll(mesh.triangles, 1, axis=1), axis=2).max(axis=1)
+    return int(((mesh.area_faces < 1e-6) & (sides > 1)).sum())
+
+
+def test_what_is_done_to_a_flat_piece_shows_it_flat(build):
+    """The sheath is folded in the design, and somebody who cuts it out has it lying flat."""
+    found = build("knife_sheath")
+    kept, thick = found["stats"]["_leather"], {row["name"]: row["thick"] for row in rows(found).values()}
+
+    def pictures(**more):
+        steps = instructions.assembly_plan(found["glb_bytes"], "Sheath", lambda n: n, hides={**kept, **more})
+        return {step["text"].split()[0]: step["pictures"] for step in steps if step["heading"].isdigit()}
+
+    for start in ("Make", "Smooth"):
+        shown = pictures()[start]
+        assert [label for *_, label in shown] == ["Sheath", "Welt"]
+        for shot, _, label in shown:
+            ((_, mesh),) = shot.meshes
+            # As large as the pattern, a slab with every stitching hole through it.
+            assert mesh.extents == pytest.approx([*rows(found)[label]["size"], thick[label]], abs=0.01)
+            assert not slits(mesh)
+            assert mesh.is_volume and 1 - mesh.euler_number / 2 == len(rows(found)[label]["rounds"])
+    # A page online has one picture for each step, so both lie on it, and the holes come in the second step.
+    online = pictures(by_hand={"laser": True}, laser=False)
+    cut, holes = (online[start][0][0].meshes for start in ("Cut", "Make"))
+    assert len(cut) == len(holes) == 2 and all(mesh.euler_number == 2 for _, mesh in cut) and all(mesh.euler_number < 0 for _, mesh in holes)
+    folded = online["Fold"][0][0].meshes
+    assert not any(slits(mesh) for _, mesh in folded)
+    assert max(mesh.extents[2] for _, mesh in folded) > 2 * thick["Sheath"]
+
+
+def test_needles_are_counted_and_leather_and_thread_are_not(build):
+    found = build("knife_sheath")
+    buy = {row["name"]: row["count"] for row in found["stats"]["making"]["rows"] if row["how"] == "bought"}
+    assert buy.pop("Blunt harness needles") == 2 and set(buy.values()) == {0}
+    needs = instructions.assembly_plan(found["glb_bytes"], "Sheath", lambda n: n, hides=found["stats"]["_leather"])[0]["needs"]["things"]
+    assert {"name": "Blunt harness needles", "count": 2, "how": "bought"} in needs
+
+
 def test_leather_has_its_own_way_and_color():
     assert making.color(making.Made("leather", "Strap", "vegetable-tanned leather")) == making.LEATHER
     assert making.color(making.Made("leather", "Strap", "black bridle leather")) == making.NAMED["black"]

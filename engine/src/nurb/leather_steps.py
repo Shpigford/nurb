@@ -3,6 +3,7 @@ nobody reaches later, forming, folding, glue, sewing, hardware, and the last edg
 
 `instructions.assembly_plan` puts them in front of whatever else a design has."""
 
+import math
 import re
 
 from . import leather_known
@@ -18,9 +19,26 @@ def _mm(value):
     return f"{value:.1f}".removesuffix(".0") + " mm"
 
 
-def pages(leaves, kept, scene, view):
+def lying(row, look, holes=True):
+    """[(node name, mesh)] of a piece as it is cut, its smooth side up, in the color of `look`, a mesh of the finished one."""
+    import manifold3d
+    import trimesh
+
+    from . import outlines
+
+    shape = lambda loops: manifold3d.CrossSection(loops, manifold3d.FillRule.NonZero)  # noqa: E731
+    region = shape([outlines.corners(row["outline"], 0.02)])
+    turns = [n * math.pi / 8 for n in range(16)]
+    rounds = [[(u + r * math.cos(t + k * outlines.TWIST), v + r * math.sin(t + k * outlines.TWIST)) for t in turns] for k, (u, v, r) in enumerate(row["rounds"])] if holes else []
+    if inner := [*(outlines.corners(loop, 0.02) for loop in row["openings"]), *rounds]:
+        region -= shape(inner)
+    solid = region.extrude(row["thick"]).to_mesh()
+    return [(look[0], trimesh.Trimesh(solid.vert_properties[:, :3], solid.tri_verts, process=False))]
+
+
+def pages(leaves, kept, scene, view, laid):
     """[{text, pictures, uses, use}] for the leather in `leaves`, {place: leaf}. `kept` is the build's `_leather`,
-    `scene` makes a picture of meshes and `view` is where it is looked at from. The steps go by the tools of whoever has the
+    `scene` makes a picture of meshes, `view` is where it is looked at from and `laid` puts things side by side. The steps go by the tools of whoever has the
     design, and for a stranger (`by_hand`) by a knife, with one sentence for somebody with a laser."""
     rows = [{**row, "pieces": [p for p in row["pieces"] if p in leaves]} for row in kept["rows"]]
     rows = [row for row in rows if row["pieces"]]
@@ -32,6 +50,11 @@ def pages(leaves, kept, scene, view):
     seen = lambda places: scene([mesh for place in places if place in leaves for mesh in leaves[place]["meshes"]])  # noqa: E731
     each = lambda some: [(seen(row["pieces"][:1]), view, row["name"]) for row in some[:6]]  # noqa: E731
     out = []
+
+    def cut(some, holes=True):
+        """The pieces before anything is folded or formed. A page online has one picture for a step, so all lie on it."""
+        flats = [(lying(row, leaves[row["pieces"][0]]["meshes"][0], holes), row["name"]) for row in some[:6]]
+        return [(scene(laid([meshes for meshes, _ in flats])), view, "")] if kept.get("by_hand") else [(scene(meshes), view, name) for meshes, name in flats]
 
     def say(text, pictures, uses=(), use=None):
         # The first sentence is the step, and the rest says how.
@@ -48,9 +71,9 @@ def pages(leaves, kept, scene, view):
         words = f"Cut out {names(rows)} with the paper pattern. Print it at 100%, tape it on the smooth side and cut along the lines with a sharp knife. Go along a metal ruler where they are straight."
         if by_hand["laser"]:
             words += " With a laser, use the laser file, smooth side down" + (", and skip the next step." if flat else ".")
-        say(words, each(rows), use="Sharp knife, cutting mat, metal ruler")
+        say(words, cut(rows, holes=False), use="Sharp knife, cutting mat, metal ruler")
     elif beam:
-        say("Lay the leather in the laser with its smooth side down. The file shows every piece from the back, so the smoke lands where nobody looks. Tape over the smooth side keeps that clean too.", each(rows), use="Laser cutter, wide masking tape")
+        say("Lay the leather in the laser with its smooth side down. The file shows every piece from the back, so the smoke lands where nobody looks. Tape over the smooth side keeps that clean too.", cut(rows), use="Laser cutter, wide masking tape")
     if flat:
         wide = max(seam["hole"] for seam in seams) if seams else None
         stitch = any(kind == "stitch" for row in flat for kind in row["kinds"])
@@ -61,12 +84,13 @@ def pages(leaves, kept, scene, view):
             words += " Punch the bigger ones with a round punch: the pattern shows them at their real size."
         if formed:
             words += f" Leave {names(formed)} without holes for now."
-        say(words, each(flat), use="Awl or stitching chisels, mallet, board to hit on")
+        say(words, cut(flat), use="Awl or stitching chisels, mallet, board to hit on")
     if thin := [row for row in rows if row["skives"]]:
         parts = [f"{names([row])} to {_mm(min(s['to'] for s in row['skives']))}" for row in thin]
-        say(f"Thin {_and(parts)} between the dotted lines on the pattern. Shave the back, never the smooth side, a little at a time.", each(thin), use="Skiving knife")
+        say(f"Thin {_and(parts)} between the dotted lines on the pattern. Shave the back, never the smooth side, a little at a time.", cut(thin), use="Skiving knife")
     if len(rows) > 1:
-        say("Smooth the edges that you can’t reach once it is sewn, like the top of a pocket. Sand them, dampen them or put edge finish on, and rub them with something round and smooth.", each(rows), use="Fine sandpaper, edge slicker or smooth wooden dowel")
+        which = "no stitches run along, because they are hard to reach once it is sewn" if seams else "are hard to reach once it is together"
+        say(f"Smooth the edges that {which}. Sand them, dampen them or put edge finish on, and rub them with something round and smooth.", cut(rows), use="Fine sandpaper, edge slicker or smooth wooden dowel")
     if formed:
         rim = "Hold it down with clips or a frame round the edge"
         say(f"Form {names(formed)}. Wrap what goes in it in cling film. Hold the leather in lukewarm water until it is soft right through, lay it over with the smooth side up, and press it down round the edges with your fingers and something smooth. {rim}, and let it dry overnight, away from heat.", each(formed), use="Cling film, clips, smooth spoon")
