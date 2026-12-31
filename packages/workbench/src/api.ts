@@ -8,6 +8,40 @@ export interface ProjectSummary {
   last_built: string | null
   /** False for the invisible container that holds one part and nothing else. */
   folder: boolean
+  /** Its parts share a way to fit together. Only while the engine says that systems are open. */
+  system?: SystemSummary
+}
+
+/** What a system's card in the library says. */
+export interface SystemSummary {
+  parts: number
+  printed: number
+  /** What its picture goes by, null while nothing that fits is built. */
+  picture: string | null
+  /** What it goes on when that was bought, and else how it holds. */
+  says: string
+}
+
+/** A project whose parts share a way to fit together. */
+export interface SystemOf {
+  whole: "wall" | "drawer" | "desk" | "stack"
+  /** Names of the parts somebody needs first. */
+  first: string[]
+  base: { name: string; how: "bought" | "printed" | "system"; part?: string } | null
+  /** `steps` in mm across and away: null where it doesn't repeat and for a fit that has another one's. */
+  fits: { name: string; says: string; stays: string; steps: (number | null)[] | null }[]
+  /** Its parts by id. The test print isn't one. `needs` is what a part hangs on, by name. */
+  parts: Record<string, { printed: boolean; needs?: Record<string, number> }>
+  picture: string | null
+}
+
+/** Which part is where on the picture of a whole: `where` is a part's number from 1, 0 for none, and how many pixels in a row have it. */
+export interface WholeMap {
+  key: string
+  across: number
+  parts: string[]
+  left: string[]
+  where: number[]
 }
 
 /** What the slicer said, or why it could not say anything. Only "slice" is a number. */
@@ -411,6 +445,8 @@ export interface Project {
   /** The family's shared files (system.py and the like) and the parts that import each. */
   shared?: { name: string; used_by: string[] }[]
   messages: (Message & { project_chat?: boolean })[]
+  /** This project is one. */
+  system?: SystemOf
 }
 
 /** One part anywhere in the library, carrying the project it sits in. */
@@ -698,7 +734,7 @@ export function fetchLibraryMessages(): Promise<Message[]> {
   return get("/api/library/messages")
 }
 
-export function fetchProjects(): Promise<{ projects: ProjectSummary[] }> {
+export function fetchProjects(): Promise<{ projects: ProjectSummary[]; /** Somebody can make a system. */ systems?: boolean }> {
   return get("/api/projects")
 }
 
@@ -1709,6 +1745,16 @@ export function setPlate(
 ): Promise<PlateLayout> {
   return post(projectUrl(projectId, "plate"), change)
 }
+
+/** The picture of a whole system. `key` is what it goes by, so an address never shows an older one. */
+export const wholePicture = (projectId: string, key: string, dark = false) => absolute(projectUrl(projectId, `whole.png?v=${key}${dark ? "&theme=dark" : ""}`))
+export const fetchWholeMap = (projectId: string) => get<WholeMap>(projectUrl(projectId, "whole/where"))
+/** How many of which part are left to print, by id, with what those parts hang on. */
+export const fetchRest = (projectId: string) => get<{ parts: Record<string, number> }>(projectUrl(projectId, "whole/rest"))
+/** Puts exactly that on the print plate. */
+export const plateRest = (projectId: string) => post<{ parts: Record<string, number> }>(projectUrl(projectId, "whole/plate"), {})
+/** The person says that they have printed it, or that they haven't. */
+export const sayPrinted = (partId: string, printed: boolean) => post(partUrl(partId, "finished"), { printed })
 
 /** One plate as a 3MF, or "all" for the whole set as a project the slicer arranges,
  * with its name and the server's line about what is in it. */
