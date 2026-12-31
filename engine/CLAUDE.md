@@ -19,7 +19,9 @@ engine/src/nurb/systems.py       systems, parts that share one way to fit togeth
 engine/src/nurb/goes_on.py       whether a part of a system really goes on where it says, in every build: the other side at each place, on the way there and held, on triangles in some milliseconds. Its mark says which version of a fit something was made with
 engine/src/nurb/fit_versions.py  which version of a fit something was made with, worked out from what went out (a file to print, a link, a published project), so nothing is counted while somebody designs and nurb never rewrites their shared file
 engine/src/nurb/system_tools.py  what an agent gets for systems while they are open: check_fit, the refusal of a SYSTEM that can't be used, and the fits in get_project
-engine/src/nurb/system_start.py  the tool ask_fit, which is there only while systems are open: which place of a system's test print is right
+engine/src/nurb/system_start.py  the tools for somebody who starts a system of their own: offer_joints, name_system and ask_fit, there only while systems are open
+engine/src/nurb/pick_joint.py    ways the pieces of a new system could hold each other, invented by the agent: built, held against each other, and drawn a little apart for the page. Only one that goes together is ever shown, and nothing is saved until somebody picks
+engine/src/nurb/first_set.py     the first parts of such a system together, placed by what the parts say of their fits, until its test print is answered
 engine/src/nurb/fit_rooms.py     how much room each fit gets on somebody's own printer and in their filament, in the table `rooms` and as rooms.toml in a build; what a test print's numbers mean, held against its shape; and `as_designed`, inside which nobody's own fit exists. Whatever leaves this computer is made in there
 engine/src/nurb/springs.py       serpentine, leaf, spiral and centering springs, laid out from their travel and judged by strain
 engine/src/nurb/changed.py       a part that an assembly cut, joined or took apart after use(): which part it was, by the surfaces its faces still lie on, so it prints in its changed shape on its own side

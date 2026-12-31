@@ -2070,6 +2070,7 @@ def get_project(conn, args, base_url):
         **_reads(conn, project["id"]),
         # First, so a new part starts from the family's system instead of rediscovering it.
         "system": _system_summary(conn, project["id"], rows),
+        **system_start.told(conn, project),
         **({"fits": told} if (told := system_tools.fits(conn, project["id"])) else {}),
         "printer": _printer_summary(project["printer_toml"]),
         # Kept for the whole computer, not this project: what fasten() and the lists use.
@@ -4581,7 +4582,7 @@ def make_server(conn, base_url, lock=None, lent=None):
     return Server(
         "nurb",
         version=__version__,
-        instructions=f"{INSTRUCTIONS.format(base_url=base_url)} {guide.ELECTRONICS_FIRST}",
+        instructions=f"{INSTRUCTIONS.format(base_url=base_url)} {guide.ELECTRONICS_FIRST}{system_start.FIRST if systems.OPEN else ''}",
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
         on_list_resources=on_list_resources,
