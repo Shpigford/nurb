@@ -29,6 +29,18 @@ for (const send of document.querySelectorAll('.send')) {
   send.setAttribute('aria-live', 'polite');
 }
 
+// A browser may show a download only as a small arrow, so the page says what comes next, in place of what it said to get here.
+for (const get of document.querySelectorAll('.big-btn[href*="/latest/download/"]')) {
+  const line = get.closest('.words')?.querySelector('.price') ?? get.closest('.ask')?.querySelector('.lead');
+  if (!line) continue;
+  line.setAttribute('role', 'status');
+  get.addEventListener('click', () => {
+    // An AppImage has to be allowed to run first.
+    const open = get.classList.contains('on-linux') ? '<a class="link" href="/linux">Here’s how to open it on Linux.</a>' : 'Open the file when it’s there.';
+    line.innerHTML = `Your browser is getting nurb now. ${open} Until then, think of the first thing you’ll make.`;
+  });
+}
+
 // Each clip plays once when it comes into view and stops on its last frame, where a button
 // plays it again. With reduced motion it waits for that button from the start.
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
