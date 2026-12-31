@@ -8,6 +8,7 @@ export type Joined =
   | { is: "behind"; there: boolean }
   | { is: "sending" | "checking" | "held" }
   | { is: "refused"; why: string }
+  | { is: "same"; address: string }
   | { is: "there"; on: string | null; address: string | null }
   | { is: "changed" }
   | { is: "offer" }
@@ -22,7 +23,10 @@ export function joinedPart(at: SystemPublication | null, part: string): Joined |
   const row = at.going?.rows.find((one) => one.part === part)
   if (row?.state === "next") return { is: "sending" }
   const state = project?.waiting?.state ?? row?.state
-  if (state === "checking" || state === "held") return { is: state }
+  if (state === "checking") return { is: state }
+  const same = project?.same_as && !project.refused && !at.changed.includes(part) && !at.theirs.behind?.length ? project.same_as : null
+  if (same) return { is: "same", address: same.address }
+  if (state === "held") return { is: state }
   if (at.theirs.behind?.length) return { is: "behind", there: !!project?.latest }
   if (project && !project.latest && (project.refused || row?.state === "refused")) return { is: "refused", why: row?.why || reasonSaid(project.refused?.reason, true) }
   if (at.changed.includes(part)) return { is: "changed" }
@@ -85,6 +89,8 @@ export default function JoinedPart({ joined, title, license, by, page, busy, tro
         return said(<Icon name="eye" className="text-muted" />, "A person looks first", "You get an email.")
       case "refused":
         return said(<Icon name="warning" className="text-warn" />, `It isn’t on ${its}`, joined.why, <Button variant="ink" className="self-start" onClick={onLook}>Change it</Button>)
+      case "same":
+        return said(<Icon name="check" className="text-pass" />, `This part is already on ${its}`, "Yours has a page of its own.", <Button variant="ink" className="self-start" onClick={() => onVisit(joined.address)}>Open the part</Button>)
       case "there":
         return said(<Icon name="check" className="text-pass" />, `On ${its}`, `${joined.on ? `Since ${dayOf(joined.on)}, with` : "With"} your name.`, page ? (
           <div className="flex flex-wrap gap-2">

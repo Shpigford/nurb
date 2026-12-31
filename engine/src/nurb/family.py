@@ -292,7 +292,7 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
                     "type": "followed", "scoped": True, "revisions": revisions, "since": since, "checked_parts": len(users) - len(late),
                     "was": {name: {key: row[key] for key in ("value", "how", "provisional")} for name, row in was.items()}, **told,
                 }, part=chat["part"] if chat else None)
-            elif revisions and not silent:
+            elif revisions and not silent and (users or undo):  # nothing uses it yet, so there is nothing to tell a person
                 summary = note or "Updated the shared design."
                 count = len(users) - len(late)
                 checked = f"Checked {count} part{'s' if count != 1 else ''}."
@@ -302,9 +302,10 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
                                dict(scoped=True, shared_revisions={} if undo else revisions, checked_parts=count, shared_changes=edits or [], **({"before": held} if held else {})))
             trials.unfinished(conn, late, presets=True)
     except trials.Refused as exc:
-        if db.get_project(conn, project) and not typed:
+        # A shared file that an agent wrote and nurb refused is its own to correct, and nothing somebody has to read about.
+        if edits and db.get_project(conn, project) and not typed:
             message = str(exc)
-            if isinstance(exc, Blocked) and edits:
+            if isinstance(exc, Blocked):
                 attempted = ", ".join(f"{e['name'].replace('_', ' ').lower()} {e['value']}" for e in edits)
                 message = f"Could not save {attempted} for {exc.blocker['part']}. {exc.blocker['reason']}"
             db.add_message(conn, project, "assistant", message, {"scoped": True})

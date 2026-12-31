@@ -720,6 +720,8 @@ export default function PartView({
   const askedFit = useRef(project?.asks_fit?.id)
   const askedIn = useRef(projectId)
   const [fitClosed, setFitClosed] = useState<string | null>(null)
+  // The test print somebody says they have, also when no file of it went out from here.
+  const [fitSaid, setFitSaid] = useState<string | null>(null)
   useEffect(() => {
     const asks = project?.asks_fit
     const news = askedIn.current === projectId && asks && asks.id !== askedFit.current
@@ -804,7 +806,7 @@ export default function PartView({
   const lookedUp = bare ? part?.looked_up : undefined
   // A test print somebody saved a file of. A new test is another question.
   const fitKey = part?.which_fits && JSON.stringify([part.id, part.which_fits.fits.map((one) => one.export_id)])
-  const askFit = !viewing && !!fitKey && fitClosed !== fitKey && part.which_fits!.fits.some((one) => one.export_id || project?.asks_fit?.part === part.name)
+  const askFit = !viewing && !!fitKey && fitClosed !== fitKey && part.which_fits!.fits.some((one) => one.export_id || project?.asks_fit?.part === part.name || fitSaid === part.name)
   // Only what is drawn, once nobody works on it any more.
   const joints = !viewing && (part?.joints?.picked || part?.joints?.ways.some((way) => way.picture || designer !== null)) ? part.joints : undefined
   const systemOffer = viewing ? undefined : part?.system_offer
@@ -2340,14 +2342,19 @@ export default function PartView({
                 })}
               />
             ) : project.first_set ? (
-              <FirstSet set={project.first_set} parts={parts} onOpen={(name) => onSelectPart?.(name)} onPrint={(test) => {
+              <FirstSet set={project.first_set} parts={parts} onNewPart={home?.onNewPart} onOpen={(name) => onSelectPart?.(name)} onPrint={(test) => {
                 openPrint()
+                onSelectPart?.(test.name)
+              }} onAnswer={(test) => {
+                setFitClosed(null)
+                setOpen("design")
                 onSelectPart?.(test.name)
               }} />
             ) : home && (project.system
               ? <SystemOverview key={project.id} news={systemDesign ? publishSystem!.news(systemDesign) : null} again={misfits ? { count: misfits, onShow: () => void sayPrints({ closed: false }) } : undefined} project={project.name} system={project.system} unit={project.unit} onLink={onOpenLink} {...home} onAsk={ask}
                   onTest={onSelectPart && ((name, answer) => {
                     setFitClosed(null)
+                    setFitSaid(answer ? name : null)
                     if (answer) setOpen("design")
                     else openPrint()
                     onSelectPart(name)
@@ -2505,7 +2512,7 @@ export default function PartView({
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
         {askFit ? (
-          <WhichFits part={part!} projectId={projectId!} system={project?.name ?? ""} onDone={() => setFitClosed(fitKey!)} />
+          <WhichFits part={part!} projectId={projectId!} system={project?.name ?? ""} onDone={() => setFitClosed(fitKey!)} onHome={onSelectPart && (() => showFolderView({ kind: "overview" }))} />
         ) : systemOffer ? (
           <SystemOffer offer={systemOffer} />
         ) : joints ? (
@@ -2800,10 +2807,10 @@ export default function PartView({
             </StageNotice>
           ) : null}
         </div>
-        {drawing && !needed && !lookedUp && !joints ? (
+        {drawing && !needed && !lookedUp && !joints && !base ? (
           <p className="pointer-events-none absolute inset-x-6 bottom-8 z-10 text-center text-[14px] leading-[20px] text-balance text-on-stage-muted">
             {!sketch
-              ? "A rough sketch shows up here first. The real part can take several minutes."
+              ? "The first picture shows up here soon. The finished part can take several minutes."
               : who === null
                 ? "Rough sketch. Send a message in the chat to carry on."
                 : "Rough sketch. Sizes and details come with the real part."}
@@ -2860,7 +2867,7 @@ export default function PartView({
                 />
               )}
               {part?.fixed_copy && !viewing ? <p className="border-b border-line px-3.5 py-2 text-xs leading-4 text-muted">This is a fixed-size copy.</p> : null}
-              {project?.systems && !viewing && !rebuilding ? <FitsRow project={project.system?.theirs?.title ?? (onBase(shownBuild?.stats?.fits) ? project.system?.base?.name : null) ?? project.name} says={fitsRow(shownBuild?.stats?.fits, findings, unit)} /> : null}
+              {project?.systems && !viewing && !rebuilding ? <FitsRow project={project.system?.theirs?.title ?? (onBase(shownBuild?.stats?.fits) ? project.system?.base?.name : null) ?? project.name} says={fitsRow(shownBuild?.stats?.fits, findings, unit)} own={part && spokenName(part)} /> : null}
               <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine key={part?.id} fresh={currentBuild && !part?.archived} sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               <MessagesRow circuit={circuit} onCode={desk && desk.board.state !== "no_board" && canAssemble ? showCode : undefined} className="border-t border-line-soft px-3.5 py-2.5" />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}

@@ -6,6 +6,7 @@ import shutil
 
 import numpy as np
 import pytest
+import trimesh
 from test_print_view import client, conn  # noqa: F401
 from test_systems import EXAMPLES, HERE, NUMBERS, folder
 
@@ -48,6 +49,22 @@ def apart(whole):
     for n, (one, a) in enumerate(held):
         for other, b in held[n + 1 :]:
             assert (a[0] >= b[1]).any() or (b[0] >= a[1]).any(), (one, other)
+
+
+def test_a_pin_that_prints_beside_its_holder_stands_in_its_hole():
+    def cube(low, high):
+        return trimesh.creation.box(bounds=[low, high])
+
+    fits = {"lock": {"steps": [None, None], "follows": None}, "hook": {"steps": [{"way": (1, 0), "long": 20}, None], "follows": None}}
+    row = lambda side, *at: {"fit": "lock", "side": side, "places": [[1, 0, 0, at[0], 0, 1, 0, at[1], 0, 0, 1, at[2]]]}  # noqa: E731
+    holder = cube((0, 0, 0), (40, 30, 10))
+    said = {"name": "holder", "meshes": [("color-a", holder), ("color-b", cube((58, 8, 0), (62, 12, 6)))], "fits": [row("gives", 60, 10, 6), row("takes", 10, 10, 10)]}
+    (_, still), (_, pin) = arrange.together(said, fits)["meshes"]
+    assert np.allclose(still.bounds, holder.bounds) and np.allclose(pin.bounds, [(8, 8, 4), (12, 12, 10)])
+    # One body that holds and is held, like a tile, stays as it is, and so does a pin of a fit that repeats.
+    tile = said | {"meshes": said["meshes"][:1], "fits": [row("gives", 40, 15, 5), row("takes", 0, 15, 5)]}
+    assert arrange.together(tile, fits)["meshes"] == tile["meshes"]
+    assert arrange.together(said, {"lock": fits["hook"]}) is said
 
 
 KINDS = {
@@ -121,6 +138,25 @@ def slotless(tmp_path):
     bracket = root / "parts" / "bracket.py"
     bracket.write_text(bracket.read_text().replace('    body = fit_at(body, "slot", "gives", (0, 0, 0))\n', ""))
     return root
+
+
+def test_a_pin_that_locks_a_holder_goes_into_it_and_not_on_the_board():
+    """Two hooks go into the board, and a pin through the holder. The pin has a fit of its own that nothing follows."""
+    import trimesh
+
+    def block(size, middle):
+        return [("body", trimesh.creation.box(size, trimesh.transformations.translation_matrix(middle)))]
+
+    def row(fit, added, *places):
+        return {"fit": fit, "side": "gives" if added else "takes", "added": added, "count": len(places), "covers": [2, 1], "places": [[1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z] for x, y, z in places]}
+
+    panel, shapes = system_of("panel")
+    system = {**panel, "fits": {"slot": panel["fits"]["slot"], "lock": {**panel["fits"]["slot"], "steps": [None, None], "follows": None}}}
+    holder = {"name": "holder", "meshes": block((60, 40, 6), (0, -10, 3)), "fits": [row("slot", True, (-12.7, 0, 0), (12.7, 0, 0)), row("lock", False, (0, -20, 6))]}
+    pin = {"name": "pin", "meshes": block((10, 10, 6), (0, 0, 3)), "fits": [row("lock", True, (0, 0, 0))]}
+    whole = arrange.arrange(system, [pin, holder], shapes)
+    at = {piece.part: piece.at[:3, 3] for piece in whole.pieces if piece.role == "part"}
+    assert whole.left == [] and at["pin"] - at["holder"] == pytest.approx([0, -20, 6])
 
 
 @pytest.mark.parametrize("tilted", [False, True])

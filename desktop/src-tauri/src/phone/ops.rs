@@ -646,7 +646,8 @@ pub fn ended(read: &Value, project: &str, since: &str, on_stage: Option<&str>) -
     };
     let asks = rows.iter().any(|row| match row["payload"]["type"].as_str() {
         Some("ask") => row["payload"]["ask"]["state"] == "open",
-        Some("tools") => row["payload"]["state"] == "open",
+        Some("tools" | "found") => row["payload"]["state"] == "open",
+        Some("step") => row["payload"]["step"]["asks"].is_string(),
         _ => false,
     });
     let ready = part.map(entry).is_some_and(|part| part["state"] == "built" && part["verdict"] != "fail");

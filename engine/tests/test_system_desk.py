@@ -8,7 +8,7 @@ import people_site
 import pytest
 from test_publish_desk import HOST, App
 
-from nurb import db, engine_run, fit_rooms, fit_versions, others, packing, private_line, publish_desk, published, system_desk, system_sending, systems, variants
+from nurb import db, engine_run, fit_rooms, fit_versions, others, packing, private_line, publish_desk, published, system_desk, system_sending, systems, variants, wholes
 
 COBBLE = pathlib.Path(__file__).parents[1] / "examples" / "cobble"
 WORDS = {"title": "Cobble", "about": "Tiles for a desk.", "license": "CC-BY-4.0", "built": True}
@@ -213,6 +213,17 @@ def test_a_new_version_of_a_fit_takes_everything_with_it(desk, monkeypatch):
     monkeypatch.setattr(fit_versions, "of", lambda conn, project, fit, said, mark: 2 if fit == "foot" else of(conn, project, fit, said, mark))
     now = desk.state()
     assert now["fits"] == ["foot"] and now["whole"] and set(now["changed"]) == {desk.ids()["pen_cup"], desk.ids()["tray"]}
+
+
+def test_the_picture_keeps_every_part_when_only_what_comes_first_goes_again(desk, monkeypatch):
+    desk.press(desk.ask_for("pen_cup", "tray"))
+    desk.through()
+    drawn, public = [], wholes.public
+    monkeypatch.setattr(wholes, "public", lambda conn, project, ids, runs: drawn.append((set(ids), set(runs))) or public(conn, project, ids, runs))
+    system_desk._ready.clear()  # nurb was closed since, and only the test print and the tile are got ready again
+    desk.press(desk.ask_for())
+    ids = desk.ids()
+    assert drawn[0] == ({ids[name] for name in ("fit_test", "tile", "pen_cup", "tray")},) * 2
 
 
 def test_a_shared_file_changes_only_the_parts_that_come_out_another_way(desk):
@@ -539,4 +550,8 @@ def test_a_grid_in_a_drawer_has_squares_and_a_test_without_numbers_asks_for_none
     taken = lambda whole: system_desk.takes({"whole": whole, "fits": {"grid": {"steps": steps, "follows": None, "comes": "gives"}}}, fits)  # noqa: E731
     assert (taken("drawer"), taken("desk")) == ("2 × 1 squares", "2 × 1 holes")
     said = lambda stats: system_desk.first_said(system_desk.Part({"name": "fit_test"}, {"stats": json.dumps(stats)}), None)["say"]  # noqa: E731
-    assert "number" in said({"room_steps": {"foot": [0.1, 0.2]}}) and said({}) == "Print it first, and try whether it goes together and apart without force."
+    foot = {"fit": "foot", "first": 1, "by": 0.05, "start": 0.2, "values": [0.3, 0.35, 0.4, 0.45, 0.5]}  # their own next test: everybody else gets the first one
+    assert said({"room_steps": [foot]}) == "Print it first, and keep the number that holds without force. The files here are made for number 3. Did another one fit? Open the system in nurb and say which."
+    assert "for numbers 3 and 7." in said({"room_steps": [foot, {**foot, "fit": "edge", "first": 6, "start": 0.1}]})
+    assert said({"room_steps": [{key: foot[key] for key in foot if key != "start"}]}) == "Print it first, and keep the number that holds without force."
+    assert said({}) == "Print it first, and try whether it goes together and apart without force."
