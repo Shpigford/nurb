@@ -5,6 +5,8 @@ down (.github/scripts/test_times.py), and longest first. Nothing breaks when tha
 
 import collections
 import json
+import math
+import os
 import pathlib
 import re
 import sys
@@ -59,9 +61,31 @@ def split(items, n, times, busy=0):
     return shares
 
 
+QUICK = 700.0  # seconds of tests for one machine in a quick run, all four processes together: about five minutes
+UNKNOWN = 3.0  # a test that nobody has measured, in a file nobody has either
+
+
+def machines(only, known, most=6):
+    """How many machines the quick run takes for the tests that `picked.fit` chose: one, unless a change touches very much."""
+    times = json.loads(FILE.read_text("utf-8"))["linux"]
+    inside = collections.defaultdict(list)
+    for test in known:
+        inside[test.split("::")[0]].append(test)
+
+    def takes(test):
+        file = test.split("::")[0]
+        if "::" not in test:
+            path = FILE.parents[2] / file
+            written = len(re.findall(r"^def test_", path.read_text("utf-8"), re.M)) if path.exists() else 0
+            return max(sum(takes(one) for one in inside[file] if "::" in one), written * UNKNOWN if file.rsplit("/", 1)[-1] not in times["files"] else 0)
+        return times["tests"].get(test.removeprefix("engine/tests/"), times["files"].get(file.rsplit("/", 1)[-1], UNKNOWN))
+
+    return max(1, min(most, math.ceil(sum(map(takes, only)) / QUICK)))
+
+
 def mine(items, shard):
     i, n = map(int, shard.split("/"))
     if sys.platform == "win32":
         items = [item for item in items if of(item) not in SAME_ON_WINDOWS and (of(item) != "test_serve.py" or SERVE_ON_WINDOWS.search(item.nodeid.split("::")[1]))]
     times = json.loads(FILE.read_text("utf-8")) if FILE.exists() else {}
-    return split(items, n, times.get(sys.platform, times.get("linux", {})), PAGE if sys.platform == "linux" else 0)[i]
+    return split(items, n, times.get(sys.platform, times.get("linux", {})), PAGE if sys.platform == "linux" and not os.environ.get("NURB_TEST_ONLY") else 0)[i]

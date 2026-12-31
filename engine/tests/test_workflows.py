@@ -93,6 +93,18 @@ def test_quick_tests_also_bring_what_ran_the_change(tmp_path):
     assert {test.split("::")[0].removeprefix("engine/") for test in runs} == set(files) and len(known) > 1000
 
 
+def test_only_a_change_that_touches_very_much_takes_more_machines(tmp_path):
+    """The first one waits for none of the others, so a small change is through as soon as ever."""
+    times = json.loads(shares.FILE.read_text("utf-8"))["linux"]["tests"]
+    slow = [f"engine/tests/{name}" for name in sorted(times, key=times.get, reverse=True)]
+    assert shares.machines(["engine/tests/test_version.py"], []) == 1
+    assert 1 < shares.machines(slow[:40], slow) <= shares.machines(slow, slow) == 6
+    only = tmp_path / "only.json"
+    only.write_text(json.dumps([slow, slow]), "utf-8")
+    said = subprocess.run([sys.executable, ".github/scripts/quick_tests.py", "--machines", str(only)], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    assert said.strip() == "6"
+
+
 def test_every_test_runs_on_one_machine():
     """However many machines there are: none is left out, none runs twice, and what shares an expensive setup stays together."""
     mark = lambda name: types.SimpleNamespace(args=[name])  # noqa: E731
