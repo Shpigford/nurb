@@ -11,7 +11,7 @@ from test_found import PAGE, size
 from nurb import around, db, found, found_photo, guide, mcp_server, pages, systems
 
 TOPIC = (pathlib.Path(around.__file__).parent / "topics/around-something.md").read_text(encoding="utf-8")
-PANEL, TABLE, DRAWER = re.findall(r"```python\n(from build123d.*?)```", TOPIC, re.S)
+PANEL, TABLE, DRAWER, HOOK = re.findall(r"```python\n(from build123d.*?)```", TOPIC, re.S)
 SIZES = {
     PANEL: {"slot_spacing": 40, "room_behind": 12, "sheet_thickness": 1.2, "slot_width": 6, "slot_length": 20},
     TABLE: {"table_thickness": 25},
@@ -52,6 +52,19 @@ def test_places_that_are_not_on_the_drawing_are_found(tmp_path, change, says):
 
 def test_an_edge_has_to_be_where_the_thing_is(tmp_path):
     assert "outside the drawing" in " ".join(around.drawn(folder(tmp_path, TABLE.replace("Pos(0, 20, -THICK", "Pos(0, 10, -THICK"), table_thickness=25))["wrong"])
+
+
+def test_the_hook_of_the_guide_goes_into_the_panel_as_it_is_drawn_now(tmp_path):
+    from nurb import goes_on
+
+    for n, thick in enumerate((1.2, 2.0)):  # the second time from another copy, in the same build worker
+        root = tmp_path / str(n)
+        root.mkdir()
+        folder(root, PANEL, **{**SIZES[PANEL], "sheet_thickness": thick})
+        (root / "system.py").write_text(HOOK, encoding="utf-8")
+        _, sources, numbers = systems._here(root)
+        pair = goes_on.pair(systems.read(sources, numbers)["fits"]["hook"], root, sources, numbers)
+        assert pair["gives"][0][:, 2].min() == pytest.approx(-thick - 0.3 - 2.4)
 
 
 def test_nurb_says_the_numbers_itself():

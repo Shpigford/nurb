@@ -91,7 +91,34 @@ def drawer():
 
 ### From there to the hook
 
-In the source of every way, take the shapes of the thing from `base` and say in `SYSTEM` that it was bought or is theirs: `from base import slot` and `"base": {"name": "Slotted steel panel", "how": "bought"}`. For a slot, the hook `gives`, `slot` is what `takes`, `"comes"` is `"gives"`, and `around` names a function in the same file with a small piece of the sheet as thick as it is, solid where the slot is. For an edge, `edge` is what `gives` and the hole in the clamp `takes`. `steps` are the names that `BASE` has.
+The source of every way takes the shapes and sizes of the thing from `base`, and `SYSTEM` says that it isn't printed. What enters `gives`: a hook gives and the slot takes, the edge of a table gives and the mouth of a clamp takes. `around` is a small piece of what has the hole, solid where the hole is, at its true thickness: the sheet for a slot, the jaws for a clamp. `steps` are the names that `BASE` has. A hook for the panel above:
+
+```python
+from build123d import Box, Pos
+from base import TALL, THICK, WIDE, slot
+from nurb.systems import room
+
+SYSTEM = {
+    "nurb": 1, "whole": "wall", "first": ["fit_test"], "base": {"name": "Slotted steel panel", "how": "bought"},
+    "fits": {"hook": {
+        "says": "Goes into a slot and drops.", "gives": "hook", "takes": "slot", "around": "sheet", "comes": "gives", "steps": {"x": "slot_spacing", "y": "slot_spacing"},
+        "goes_in": [["-z", 6], ["-y", 6]], "stays": "weight", "room": {"start": 0.3, "by": 0.1, "of": "gap"},
+    }},
+}
+
+
+def sheet():
+    return Pos(0, 0, -THICK / 2) * Box(30, 40, THICK)
+
+
+def hook(gap=None):
+    """The neck stands on the lower end of the slot, and the tongue behind the sheet reaches below it."""
+    back = -THICK - (room("hook") if gap is None else gap)
+    neck = Pos(0, -TALL / 2 + 4, back / 2) * Box(WIDE - 0.6, 8, -back)
+    return neck + Pos(0, -TALL / 2 + 1, back - 1.2) * Box(WIDE - 0.6, 14, 2.4)
+```
+
+The first of its `pieces` is `fit_at(sheet() - slot(), "hook", "takes", (0, 0, 0))`, so they see it on their own thing, and the second is the hook with a small holder on it.
 
 The ways are different ideas, like a hook that goes in and drops, two halves that a screw pulls together, or a peg that turns, and each has to fit in the room behind the thing. The first piece of the picture is always a small piece of the thing itself. When only one way can work, offer that one and say why.
 
