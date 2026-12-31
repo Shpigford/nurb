@@ -6,7 +6,7 @@ export type VideoSize = 1080 | 720;
 export interface VideoWish {
     shape: VideoShape;
     title: string;
-    /** Ends with "Made with nurb". */
+    /** Ends with "Made with nurb", which is for the ones that somebody sends around. */
     made: boolean;
     size?: VideoSize;
     /** For a project's page: much smaller, and never larger than this many bytes. */

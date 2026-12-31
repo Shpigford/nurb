@@ -73,6 +73,11 @@
   #whale { position: relative; }
   .crank { position: absolute; width: 44px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: none; transform: translate(-50%, -50%); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .crank:active { cursor: grabbing; }
+  /* The shade is the lamp's switch. Its light falls behind the shade and onto what stands under it. */
+  .bulb { position: absolute; z-index: 1; left: 59.7%; top: 21%; width: 40.3%; height: 43%; padding: 0; border: 0; border-radius: 30% 30% 12% 12%; background: none; cursor: pointer; }
+  .glow { position: absolute; left: 38%; top: 57%; width: 83.7%; height: 60%; opacity: 0; pointer-events: none; transition: opacity .18s; clip-path: polygon(27% 0, 73% 0, 100% 84%, 88% 94%, 50% 100%, 12% 94%, 0 84%); background: linear-gradient(rgba(255, 210, 94, .85), rgba(255, 210, 94, .28) 70%, rgba(255, 210, 94, .12)); }
+  .bulb[aria-pressed="true"] ~ .glow { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .glow { transition: none; } }
 
   /* ---- yours to change ---- */
   .app img { display: block; width: 100%; height: auto; border-radius: 14px; }
@@ -570,6 +575,14 @@
   // Other people's projects, once the page itself is there.
   const others = () => import('/others.js').then(({ fill }) => fill(document.getElementById('others'))).catch(() => {});
   if (document.readyState === 'complete') others(); else addEventListener('load', others);
+
+  // The lamp can be switched on.
+  const lamp = document.querySelector('.all .desk .cast');
+  const bulb = Object.assign(document.createElement('button'), { type: 'button', className: 'bulb', title: 'Switch the lamp on or off' });
+  bulb.setAttribute('aria-label', 'Desk lamp');
+  bulb.setAttribute('aria-pressed', 'false');
+  bulb.addEventListener('click', () => bulb.setAttribute('aria-pressed', bulb.getAttribute('aria-pressed') === 'false'));
+  lamp.querySelector('picture').before(bulb, Object.assign(document.createElement('span'), { className: 'glow' }));
 
   // The two drawings that move wait until the page is done and they come into view. Without them,
   // with reduced motion or to save data, the pictures stay as they are and nothing is missing.

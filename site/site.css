@@ -180,6 +180,7 @@ button.btn { border: 0; cursor: pointer; }
 .site-foot nav a:hover { color: var(--ink); }
 .site-foot .left-over { display: flex; align-items: center; gap: 10px; flex: none; }
 .site-foot .left-over img { width: 40px; height: 30px; }
+.site-foot .left-over button { padding: 0; border: 0; background: none; cursor: pointer; }
 
 
 /* ---- the name of the visitor's own system ---- */
