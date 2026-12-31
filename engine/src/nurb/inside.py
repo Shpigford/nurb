@@ -6,13 +6,14 @@ design says that its plug needs 30 mm, and nurb says how many there are. What ca
 """
 
 import functools
+import hashlib
 import json
 import math
 import re
 
 import numpy as np
 
-from . import circuit, known_parts, part_face, ropes
+from . import circuit, kept_answers, known_parts, part_face, ropes
 from .canvas import Canvas, poly
 
 FAR = 1000.0
@@ -1226,7 +1227,12 @@ def _away(last, out, box, first, over):
 
 @functools.lru_cache(maxsize=8)
 def _looked(record, glb):
-    return look(json.loads(record), glb)
+    key = f"looked {kept_answers.code()} {hashlib.sha256(glb).hexdigest()} {record}"  # nearly all of nurb's electronics has a say in it
+    found = kept_answers.find_json(key)
+    if found is None:
+        found = look(json.loads(record), glb)
+        kept_answers.keep_json(key, found)
+    return found
 
 
 def kept(record, glb):

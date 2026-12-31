@@ -1,4 +1,5 @@
 import type { HardwareItem } from "../types"
+import DrawnCheck from "../motion/DrawnCheck"
 
 // The same metal the viewer draws, so a row and the piece on screen read as one thing. An
 // O-ring's black rubber would vanish on the dark theme, so its dot is drawn as a ring.
@@ -33,6 +34,8 @@ export interface HardwareListProps {
   plain?: boolean
   /** The names of what is being used right now, which stand out. */
   using?: string[]
+  /** The names of what is all in its place by now, in a plain list. */
+  done?: string[]
   /** Where the person keeps each, by its name, when that is known. */
   places?: Record<string, string>
 }
@@ -41,8 +44,14 @@ export interface HardwareListProps {
 export const plainRow = (used: boolean) =>
   used ? "mx-2.5 flex items-start gap-2 rounded-[4px] bg-raised px-1.5 py-[3px] font-semibold text-ink" : "flex items-start gap-2 px-4 py-[3px] text-ink-soft"
 
+/** How many of a thing a plain list asks for, and a check in its place once all of them are in. */
+export function PlainCount({ count, used = false, done = false }: { count: number; used?: boolean; done?: boolean }) {
+  if (done) return <span title="All used" className="flex h-[18px] shrink-0 items-center text-pass"><DrawnCheck draw /><span className="sr-only">All used</span></span>
+  return count ? <span className={`text-label shrink-0 text-ink ${used ? "font-semibold" : ""}`}>×{count}</span> : null
+}
+
 // What to buy for this part: one row per distinct piece of hardware, with how many.
-export default function HardwareList({ items, saved, onManage, plain, using, places }: HardwareListProps) {
+export default function HardwareList({ items, saved, onManage, plain, using, done, places }: HardwareListProps) {
   return (
     <div className="flex flex-col">
       <ul className="flex flex-col">
@@ -62,7 +71,7 @@ export default function HardwareList({ items, saved, onManage, plain, using, pla
                 {places?.[item.name] ? <span className="text-[12px] leading-4 font-normal text-muted">{places[item.name]}</span> : null}
                 {missing ? <span className="text-caption text-warn">Not in your hardware</span> : null}
               </span>
-              <span className={plain ? `text-label shrink-0 text-ink ${using?.includes(item.name) ? "font-semibold" : ""}` : "w-8 shrink-0 text-right font-mono text-[11px] leading-[18px] text-ink"}>×{item.count}</span>
+              {plain ? <PlainCount count={item.count} used={using?.includes(item.name)} done={done?.includes(item.name)} /> : <span className="w-8 shrink-0 text-right font-mono text-[11px] leading-[18px] text-ink">×{item.count}</span>}
             </li>
           )
         })}

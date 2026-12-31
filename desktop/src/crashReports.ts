@@ -8,9 +8,12 @@ type CrashReports = { dsn: string | null; enabled: boolean; release: string };
 
 let enabled = false;
 
-// Paths under a home folder carry the account name.
+// Paths under a home folder carry the account name, on Windows with one backslash, or two in JSON. A name can have
+// spaces there, so it goes up to the next slash, and without one up to the quote.
 export function scrub(text: string): string {
-  return text.replace(/\/Users\/[^/"'\s\\]+/g, "~");
+  return text
+    .replace(/[A-Za-z]:(?:\\+|\/)Users(?:\\+|\/)[^\\/"'\n]+/gi, "~")
+    .replace(/\/(?:Users|home)\/[^/"'\s\\]+/g, "~");
 }
 
 // Breadcrumbs and Console record clicks, console lines and request URLs, which name a
@@ -38,7 +41,8 @@ export async function startCrashReports(): Promise<void> {
     integrations: (defaults) => defaults.filter((integration) => !LEFT_OUT.has(integration.name)),
     // A request to an engine that is restarting fails like this, and the shell
     // already reports the engine dying.
-    ignoreErrors: [/Load failed/, /Failed to fetch/, /NetworkError/],
+    // The last one is a word to a window that is closing: tauri says it only once its event loop has ended.
+    ignoreErrors: [/Load failed/, /Failed to fetch/, /NetworkError/, /failed to send message to the webview/],
     beforeSend: (event) => (enabled ? JSON.parse(scrub(JSON.stringify(event))) : null),
   });
 }

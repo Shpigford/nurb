@@ -3,6 +3,7 @@
 import io
 import json
 import pathlib
+import sys
 import time
 
 import pytest
@@ -438,3 +439,49 @@ def test_opening_a_model_warms_once_and_never_waits_for_a_build(monkeypatch):
     engine_run.warm()
     engine_run.warm()
     assert started == [True]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a link needs a right there that most accounts don't have")
+def test_a_settings_folder_that_is_a_link_builds(conn, monkeypatch, tmp_path):
+    """People who keep their settings in a repository have ~/.config as a link, and no design of theirs built on a Mac."""
+    (tmp_path / "dotfiles").mkdir()
+    (tmp_path / "config").symlink_to(tmp_path / "dotfiles")
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "config" / "nurb"))
+    part = db.create_part(conn, db.create_project(conn, "p"), "cube", CUBE)
+    run_id, result = engine_run.run_build(conn, part)
+    assert run_row(conn, run_id)["status"] == "ok", result["error"]
+
+
+@pytest.fixture
+def waiting(conn, monkeypatch, tmp_path):
+    """A design whose build has to wait, and `meanwhile`, which does something to it before its turn."""
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    project_id = db.create_project(conn, "p")
+    part, built = db.create_part(conn, project_id, "cube", CUBE), engine_run._build_project
+
+    def meanwhile(act):
+        def later(*args, **kwargs):
+            monkeypatch.setattr(engine_run, "_build_project", built)
+            act()
+            return built(*args, **kwargs)
+
+        monkeypatch.setattr(engine_run, "_build_project", later)
+        return part
+
+    return meanwhile
+
+
+def test_a_design_named_while_its_build_waited_is_built(conn, waiting):
+    part = waiting(lambda: conn.execute("UPDATE parts SET name = 'brick'"))
+    run_id, _ = engine_run.run_build(conn, part)
+    assert run_row(conn, run_id)["status"] == "ok"
+
+
+def test_a_design_moved_while_its_build_waited_is_no_failed_build(conn, waiting):
+    other = db.create_project(conn, "other", folder=True)
+    part = waiting(lambda: db.move_part(conn, conn.execute("SELECT id FROM parts").fetchone()["id"], other))
+    with pytest.raises(engine_run.Unwanted, match="moved"):
+        engine_run.run_build(conn, part)
+    assert conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0] == 0
+    run_id, _ = engine_run.run_build(conn, part)
+    assert run_row(conn, run_id)["status"] == "ok"

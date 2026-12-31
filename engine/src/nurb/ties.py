@@ -11,9 +11,9 @@ so the ring that flexes around the cable is drawn in single layers and never spl
 along one.
 """
 
-from build123d import Align, Box, Cylinder, Location, Plane, Polygon, Pos, Rot, extrude
+from build123d import Align, Box, Cylinder, Plane, Polygon, Pos, Rot, extrude
 
-from .holes import FASTENERS, HARDWARE, LEAD
+from .holes import FASTENERS, HARDWARE, LEAD, _placed
 
 # Width as sold -> the strap's thickness, about, in mm.
 TIES = {2.5: 1.0, 3.6: 1.2, 4.8: 1.4, 7.6: 1.8}
@@ -77,8 +77,7 @@ def zip_tie_slot(at, depth, width=3.6, cable=None):
     hardware list. A slot needs about half the tie's width of plastic around it, or
     tightening the tie tears it out; the zip_tie_wall check says where it does not.
     """
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "zip_tie_slot()")
     width = tie_width(width)
     if depth <= 0:
         raise ValueError(f"depth is how thick the plastic is where the slot goes through, got {depth:g}")
@@ -103,8 +102,7 @@ def zip_tie_anchor(at, width=3.6):
     and on a side wall it prints when x points up, `Pos(...) * Rot(0, -90, 0)` on a face
     looking along -x. Never put one on a face that points down: it prints on air.
     """
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "zip_tie_anchor()")
     width = tie_width(width)
     _, along = _slot(width)
     tall = TIES[width] + CLEARANCE

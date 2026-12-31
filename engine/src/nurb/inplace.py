@@ -42,9 +42,11 @@ def print_in_place(*bodies, gap=MOVING, tabs=False):
 
     `tabs=True` says the small spots where they touch are there to be broken off.
     """
-    from build123d import Compound, Solid
+    from build123d import Compound, Shape, Solid
 
-    from .assembly import drawing
+    from .assembly import _flatten, drawing
+
+    bodies = _flatten(bodies)
 
     if gap < MOVING:
         raise ValueError(
@@ -53,6 +55,9 @@ def print_in_place(*bodies, gap=MOVING, tabs=False):
         )
     if (rec := drawing()) is not None:
         return rec.print_together(bodies, float(gap), bool(tabs))
+    for body in bodies:
+        if not isinstance(body, Shape):
+            raise ValueError(f"print_in_place(one, two) takes solids, and it got a {type(body).__name__}. A mesh can't print in place")
     solids = [s for b in bodies for s in ([b] if isinstance(b, Solid) else b.solids())]
     if len(solids) < 2:
         raise ValueError("print_in_place() needs two or more bodies; one body is an ordinary part")

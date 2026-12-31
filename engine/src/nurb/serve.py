@@ -1063,6 +1063,8 @@ def _page_stats(conn, part, stats):
     first = rows and needed.last_shown(conn, part["project_id"])
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {}),
             **({"making": {**stats["making"], "rows": needed.theirs(first, rows) if first else rows, **({"check": check} if check else {})}} if check or tools or first else {}),
+            # Sewn or folded by hand: it has steps and no film (`instructions.assembly_plan`, `whole`).
+            **({"no_film": True} if making.by_hand(stats) else {}),
             # Whether there is something to see in its case.
             **({"inside": True} if wired and any("front" in d for d in stats["_circuit"]["devices"].values()) else {})}
 
@@ -3672,8 +3674,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
             await query(remember)
         return name, fmt, body, note
 
-    # The last few assemblies' steps, each from one run. Memory only: made again in seconds.
+    # The assemblies' steps that were looked at last, each from one run. Memory only: made again in seconds.
     plans = {}
+
+    def steps_in(run_id):
+        """The steps of this run, which count as looked at now, or none. By when they were made, eight designs opened elsewhere took them from the page somebody was in."""
+        if run_id not in plans:
+            return []
+        plans[run_id] = plans.pop(run_id)
+        return plans[run_id][1]
+
     # A page asks again whenever anything about its part may have moved, and does not call off
     # what it asked before. Each of those once worked the same steps out for itself, twenty at a
     # time beside a big assembly, and none of them ever finished.
@@ -3716,7 +3726,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             kept = plans.get(its.run_id)
             if not kept or kept[0] != basis:
                 await make_plan(its, basis, quietly=bool(sent.get("ahead")))
-            return its, plans[its.run_id][1]
+            return its, steps_in(its.run_id)
 
     async def make_plan(its, basis, quietly=False):
         from . import instructions, raster, step_moves
@@ -3815,7 +3825,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         url, names = f"/api/parts/{request.path_params['part_id']}/steps/{run_id}", places.ids(steps)
         place, unit = await query(lambda conn: (places.carried(conn, request.path_params["part_id"], steps), units.project(conn, _part_row(conn, request.path_params["part_id"])["project_id"])))
         steps = inches.told(steps, unit, titles=True)
-        return JSONResponse({"title": title, "place": place, "needs": steps[0]["needs"], "moves": f"{url}/moves", "shapes": f"{url}/shapes", "moving": hashlib.sha256(step_moving[run_id]["key"].encode()).hexdigest()[:16], **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
+        return JSONResponse({"title": title, "place": place, "needs": steps[0]["needs"], **({"moves": f"{url}/moves", "shapes": f"{url}/shapes"} if "whole" in steps[-1] else {}), "moving": hashlib.sha256(step_moving[run_id]["key"].encode()).hexdigest()[:16], **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
             {
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
@@ -3841,11 +3851,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
         row = step_moving.get(request.path_params["run_id"])
         if row is None:
             return JSONResponse({"error": "those steps are out of date"}, status_code=404)
+        steps = steps_in(request.path_params["run_id"])
         if not row.get("over"):
             new, row["asked"] = "asked" not in row, time.monotonic()
             row["at"] = request.query_params.get("at") or row.get("at")  # the page that only looks ahead doesn't know
             if new:
-                threading.Thread(target=work_out_moves, args=(request.path_params["run_id"], row, plans[request.path_params["run_id"]][1]), name="moves", daemon=True).start()
+                threading.Thread(target=work_out_moves, args=(request.path_params["run_id"], row, steps), name="moves", daemon=True).start()
             if not row.get("told") or request.query_params.get("after") == str(row["told"]["n"]):  # the page has that one
                 return JSONResponse({"state": "working", "done": row["done"], "total": row["total"]})
         return JSONResponse({"state": "ready", **row["told"]} if row["told"] else {"state": "none"})
@@ -3861,7 +3872,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def part_step_way(request):
         """The way of a step's wire on its picture of the same size, for the page to draw it once."""
         params = request.path_params
-        steps = plans.get(params["run_id"], (None, []))[1]
+        steps = steps_in(params["run_id"])
         if params["step"] >= len(steps) or not steps[params["step"]].get("draws"):
             return JSONResponse({"error": "no wire is drawn here"}, status_code=404)
         width, height = _asked_size(request)
@@ -3871,7 +3882,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         from . import instructions, raster, seat
 
         params = request.path_params
-        steps = plans.get(params["run_id"], (None, []))[1]
+        steps = steps_in(params["run_id"])
         if params["step"] >= len(steps) or params["picture"] >= sum(len(steps[params["step"]].get(k, ())) for k in ("pictures", "hardware", "things")):
             return JSONResponse({"error": "those steps are out of date"}, status_code=404)
         step = steps[params["step"]]
@@ -6638,6 +6649,8 @@ def run(port=None):
     from starlette.middleware import Middleware
     from starlette.middleware.cors import CORSMiddleware
     from starlette.middleware.trustedhost import TrustedHostMiddleware
+    from starlette.requests import ClientDisconnect
+    from starlette.responses import Response
 
     # The app asks a serve that stopped answering for every thread's stack before it
     # replaces it, and that is the report's one record of what the serve was stuck in
@@ -6714,6 +6727,8 @@ def run(port=None):
     app = Starlette(
         routes=routes,
         lifespan=lifespan,
+        # The page or an agent took its request back before all of it was here. Nobody reads the answer, and nothing went wrong.
+        exception_handlers={ClientDisconnect: lambda request, gone: Response(status_code=400)},
         middleware=[
             Middleware(HearsOut),
             Middleware(
@@ -6740,12 +6755,19 @@ def run(port=None):
         app_line = private_line.Line(PRIVATE, now=PRIVATE_NOW)
         on_hand.ask = app_line.parts
         app_line.listen(line, lambda: _end_with(app_pid))
+    by_hand = False
     try:
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
+        class Server(uvicorn.Server):
+            def handle_exit(self, sig, frame):
+                engine_run.CLOSING.set()
+                stop.set()  # no further build of nurb's own
+                super().handle_exit(sig, frame)
+
+        server = Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit
         server.run()
     except KeyboardInterrupt:
-        pass
+        by_hand = True
     finally:
         # A stale file after a crash is fine; leaving one behind on a clean exit is
         # a client waiting 20 seconds on a port nobody is listening to.
@@ -6754,7 +6776,8 @@ def run(port=None):
         wake.set()
         conn.close()
         os.close(fd)
-        print("  stopped", flush=True)
+        # Whoever pressed Ctrl+C reads this. Each change is in the database before it is on the page.
+        print("  stopped. Your parts are saved, and the same command opens them again." if by_hand else "  stopped", flush=True)
 
 
 def _end_with(app_pid):
@@ -6778,7 +6801,7 @@ def main(port=None):
     try:
         run(port)
     except AlreadyServing as running:
-        print(f"  {running.url}", flush=True)
+        print(f"  nurb is already running: {running.url}", flush=True)
 
 
 if __name__ == "__main__":

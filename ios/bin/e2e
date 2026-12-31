@@ -13,7 +13,8 @@
 #   NURB_E2E_EXPIRY=1 ios/bin/e2e   also wait out a code, which takes five minutes
 #
 # Never touches the real library: the desktop app gets its own NURB_DESKTOP_DATA. It gets
-# its own home folder too, where Claude is ios/bin/stub-claude.
+# its own home folder too, where Claude is ios/bin/stub-claude. nurb's engines share a range of
+# ports, so before anything is asked, changed or deleted, `engine` makes sure it is this run's own.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 app="$root/desktop/src-tauri/target/debug/bundle/macos/nurb.app/Contents/MacOS/nurb"
@@ -36,6 +37,13 @@ fail() { echo "FAIL: $1" >&2; [ -z "${sim:-}" ] || xcrun simctl io "$sim" screen
 pass() { echo "ok   $1"; }
 
 [ -x "$app" ] || fail "build the desktop app first (see the top of this file)"
+
+# An engine holds its folder's lock for as long as it runs. serve.json stays behind after a crash, and
+# another engine can have its port by then.
+own="$out/data/home"
+locked=$(lsof -t -- "$own/serve.lock" 2>/dev/null | tr '\n' ' ' || true)
+[ -z "$locked" ] || fail "an engine still uses $own, so nothing was touched. If no other run is going on, stop it with: kill $locked"
+rm -f "$own/serve.json"
 
 # First the app is built, and no simulator is on for that. Then this script starts itself again for the checks. Both take turns
 # in this computer's queue if it has one (scripts/queue.sh), and that turns the simulator on and off. Otherwise this script does.
@@ -62,13 +70,17 @@ if [ -z "${NURB_E2E_ON:-}" ]; then
 fi
 sim="$NURB_E2E_ON"
 
-pids=()
-engine() { :; }
+engine_pid=
 field() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
+# Ends one of this script's own background jobs, and what that started.
+end() { local below; below=$(pgrep -P "$1" || true); kill "$1" $below 2>/dev/null || true; }
 stop() {
-  # The app takes its engine with it when it quits, and not when it is killed.
-  engine GET /health 2>/dev/null | field "d['pid']" 2>/dev/null | xargs kill 2>/dev/null || true
-  for pid in ${pids[@]+"${pids[@]}"}; do pkill -TERM -P "$pid" 2>/dev/null || true; kill "$pid" 2>/dev/null || true; done
+  local pid
+  # Only jobs that still run: the number of one that ended may be somebody else's process by now.
+  for pid in $(jobs -pr); do end "$pid"; done
+  # The app takes its engine with it when it quits, and not when it crashes. Only the engine noted
+  # when it started, and only while it holds this run's folder.
+  [ -z "$engine_pid" ] || [ -z "$(lsof -a -p "$engine_pid" -t -- "$own/serve.lock" 2>/dev/null)" ] || kill "$engine_pid" 2>/dev/null || true
   [ -z "${started:-}" ] || xcrun simctl shutdown "$sim" 2>/dev/null || true
 }
 trap 'stop' EXIT
@@ -89,7 +101,6 @@ asleep() { ! awake; }
 quiet() { [ "$(tauri turn_list | field "len(d)")" = 0 ]; }
 
 "$root/ios/bin/outside" "$outside_port" "$out/alerts.jsonl" &
-pids+=($!)
 : >"$out/alerts.jsonl"
 # A key of the kind Apple gives out, made for this run.
 [ -e "$out/apns.p8" ] || openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$out/apns.p8" 2>/dev/null
@@ -100,10 +111,9 @@ printf 'APNS_TEAM=E2E\nAPNS_SANDBOX_KEY_ID=E2E\nAPNS_SANDBOX_KEY="%s"\nAPNS_URL=
 start_relay() {
   (cd "$root/relay" && exec npx wrangler dev --port "$relay_port" --inspector-port "$((relay_port + 100))" --persist-to "$out/relay-state" --env-file "$out/relay.env" >>"$out/relay.log" 2>&1) &
   relay_pid=$!
-  pids+=("$relay_pid")
   until_ok 60 curl -s -o /dev/null "http://127.0.0.1:$relay_port/" || fail "the relay did not start; see $out/relay.log"
 }
-stop_relay() { pkill -TERM -P "$relay_pid" 2>/dev/null || true; kill "$relay_pid" 2>/dev/null || true; until_ok 20 bash -c "! curl -s -o /dev/null http://127.0.0.1:$relay_port/"; }
+stop_relay() { end "$relay_pid"; until_ok 20 bash -c "! curl -s -o /dev/null http://127.0.0.1:$relay_port/"; }
 
 # Runs JavaScript in the desktop app's window and prints what it returns.
 page() {
@@ -118,12 +128,24 @@ page() {
 }
 tauri() { local args="${2:-}"; page "window.__TAURI_INTERNALS__.invoke('$1', ${args:-null} ?? {})"; }
 
-engine() { python3 - "$out/data" "$@" <<'PY'
-import json, pathlib, sys, urllib.request
-home = next(pathlib.Path(sys.argv[1]).rglob("serve.json"))
-base = json.loads(home.read_text())["url"]
-method, path, body = sys.argv[2], sys.argv[3], (sys.argv[4] if len(sys.argv) > 4 else None)
-request = urllib.request.Request(base + path, data=body.encode() if body else None, method=method, headers={"Content-Type": "application/json"})
+# Asks this run's engine, and nobody else's. Every call checks first, so also right before each thing it deletes.
+engine() { python3 - "$own" "$desktop_pid" "$@" <<'PY'
+import json, pathlib, subprocess, sys, urllib.request
+own, app, method, path, *body = sys.argv[1:]
+def refuse(why): sys.exit(f"FAIL: {why}, so {method} {path} was not sent")
+try:
+    state = json.loads(pathlib.Path(own, "serve.json").read_text())
+    base, pid = state["url"], state["pid"]
+    answered = json.load(urllib.request.urlopen(base + "/health", timeout=60))["pid"]
+except (OSError, ValueError, KeyError) as error:
+    refuse(f"no engine answers for {own} ({error!r})")
+if answered != pid:
+    refuse(f"process {answered} answers at {base}, and serve.json names {pid}")
+if state.get("app") != int(app):
+    refuse(f"the engine at {base} was not started by this run")
+if subprocess.run(["lsof", "-a", "-p", str(pid), "-t", "--", f"{own}/serve.lock"], capture_output=True, text=True).stdout.split() != [str(pid)]:
+    refuse(f"the engine at {base} does not use {own}")
+request = urllib.request.Request(base + path, data=body[0].encode() if body else None, method=method, headers={"Content-Type": "application/json"})
 print(urllib.request.urlopen(request, timeout=600).read().decode())
 PY
 }
@@ -137,7 +159,6 @@ shot() { xcrun simctl io "$sim" screenshot "$out/$1.png" >/dev/null 2>&1; }
 say "Relay"
 start_relay
 "$root/ios/bin/tap" "$tap_port" "$relay_port" "$out/forwarded" &
-pids+=($!)
 pass "a local relay on port $relay_port"
 
 say "Desktop"
@@ -149,17 +170,27 @@ HOME="$home" UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}" npm_config_cache="$
   NURB_DESKTOP_DATA="$out/data" NURB_TEST_HOOK_PORT="$hook_port" NURB_RELAY_URL="ws://127.0.0.1:$tap_port" \
   NURB_SHARE_HOST="http://127.0.0.1:$outside_port" "$app" >>"$out/desktop.log" 2>&1 &
 desktop_pid=$!
-pids+=("$desktop_pid")
+}
+# Waits this many seconds for the app's engine, and notes its process.
+start_engine() {
+  local said
+  for _ in $(seq "$1"); do
+    if said=$(engine GET /health 2>"$out/engine.txt"); then engine_pid=$(field "d['pid']" <<<"$said"); return 0; fi
+    kill -0 "$desktop_pid" 2>/dev/null || fail "the desktop app ended; see $out/desktop.log. $(tail -1 "$out/engine.txt")"
+    sleep 1
+  done
+  fail "the engine did not start; see $out/desktop.log. $(tail -1 "$out/engine.txt")"
 }
 start_desktop
 # The first run makes its Python environment, which takes a while.
-until_ok 600 engine GET /health || fail "the engine did not start; see $out/desktop.log"
+start_engine 600
 until_ok 60 page "'up'" || fail "the window does not answer. A hidden window pauses: bring nurb to the front once"
 # Every debug app on this Mac shares one window store, so an agent picked in another run sticks.
 page "localStorage.setItem('nurb-default-agent', 'claude')" >/dev/null
 tauri set_default_agent "{agent: 'claude'}" >/dev/null
 # What an earlier run made, tags included, so the name tag below is always there.
-for id in $(engine GET /api/projects | field "' '.join(p['id'] for p in d['projects'] if p['name'] != 'notch')"); do engine DELETE "/api/projects/$id" >/dev/null; done
+earlier=$(engine GET /api/projects | field "' '.join(p['id'] for p in d['projects'] if p['name'] != 'notch')")
+for id in $earlier; do engine DELETE "/api/projects/$id" >/dev/null; done
 # The name tag is a starter part now, and the checks below still change it.
 mkdir -p "$out/tags/parts"
 cp "$root/engine/examples/tags/parts/"*.py "$root/engine/src/nurb/starter_parts/name_tag.py" "$out/tags/parts/"
@@ -210,7 +241,7 @@ leave_running() {
   say "Left running"
   echo "Simulator: $sim"
   echo "Desktop window: pid $desktop_pid, data in $out/data, test hook on port $hook_port"
-  echo "Stop it with: kill ${pids[*]}; xcrun simctl shutdown $sim"
+  echo "Stop it with: kill $(jobs -pr | tr '\n' ' ')$engine_pid; xcrun simctl shutdown $sim"
   exit 0
 }
 
@@ -661,9 +692,9 @@ say "nurb is closed with a message in line"
 launch; until_ok 30 sees "part-cable_clip"; sleep 1; tap part-cable_clip; until_ok 10 sees "Ask for a change"
 write "slow again"; until_ok 20 sees "step 2"
 write "after the restart"; until_ok 10 sees "Goes next"
-engine GET /health | field "d['pid']" | xargs kill; kill "$desktop_pid"; sleep 3
+kill "$(engine GET /health | field "d['pid']")" "$desktop_pid"; sleep 3
 start_desktop
-until_ok 120 engine GET /health || fail "the engine did not start again"
+start_engine 120
 until_ok 120 sees "Your computer no longer has it" || fail "the phone does not say what was lost"
 shot lost
 asked "after the restart" 0 || fail "a message ran by itself after a restart"

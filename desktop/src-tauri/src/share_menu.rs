@@ -1,12 +1,12 @@
 //! The Mac's own Share menu, for a video somebody just saved. Windows and Linux have none that a window can open.
 
 use std::path::PathBuf;
-use tauri::{Manager, Window};
+use tauri::Window;
 
 /// Opens the menu where the mouse is. Only for a video in Downloads, because the page names the file.
 #[tauri::command]
 pub fn share_video(window: Window, path: PathBuf) -> Result<(), String> {
-    let downloads = window.path().download_dir().map_err(|error| error.to_string())?;
+    let downloads = crate::downloads::folder(&window)?;
     let file = path.canonicalize().map_err(|_| "The video isn't there any more.".to_string())?;
     let inside = downloads.canonicalize().is_ok_and(|folder| file.starts_with(folder));
     if !inside || file.extension().is_none_or(|ending| ending != "mp4") {

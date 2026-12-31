@@ -2,7 +2,7 @@
 //! for an AppImage, and keep an AppImage's desktop settings behind the
 //! system's. Adapted from #499.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 /// Starts a slicer the engine found on an exported file. On Linux a slicer is a
@@ -82,6 +82,67 @@ pub fn use_system_look() {
     if theme.is_some_and(|theme| system_theme_fits(&std::env::var("GTK_THEME").unwrap_or_default(), &theme)) {
         std::env::remove_var("GTK_THEME");
     }
+}
+
+/// The web view makes and plays videos with GStreamer, whose plugins for that are the computer's own. The
+/// AppImage's launcher sends it to a folder of the image that isn't there, so it goes to the computer's again.
+/// GStreamer takes no plugin from a newer version than its own. On such a system everything stays as it was, and
+/// the page says that the .deb can do it. Call before any thread starts and before the web view reads any of this.
+pub fn use_system_videos() {
+    if std::env::var_os("APPIMAGE").is_none() {
+        return;
+    }
+    // Worked out from the environment as the launcher left it, so before any change to it.
+    let own = crate::process::outside_appimage();
+    if own.iter().any(|(name, own)| name == PLUGINS && own.is_some()) {
+        return; // the person chose a folder themselves
+    }
+    let Some(version) = bundled_gstreamer() else { return };
+    let Some((folder, theirs)) = system_plugins(Path::new("/usr"), std::env::consts::ARCH) else { return };
+    if theirs > version {
+        return NEWER_SYSTEM.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    std::env::set_var(PLUGINS, folder);
+    // What it finds there it writes down, by default in a file that all programs share. An older GStreamer
+    // than theirs could leave them one without plugins.
+    let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")));
+    if let Some(cache) = cache {
+        std::env::set_var("GST_REGISTRY_1_0", cache.join("dev.nurb.desktop/gstreamer.bin"));
+    }
+}
+
+const PLUGINS: &str = "GST_PLUGIN_SYSTEM_PATH_1_0";
+static NEWER_SYSTEM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this is an AppImage on a system whose video plugins are too new for it.
+pub fn videos_need_the_deb() -> bool {
+    NEWER_SYSTEM.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The 20 of 1.20.3, asked of the library that came along with the web view.
+fn bundled_gstreamer() -> Option<u32> {
+    // SAFETY: `gst_version` fills in four numbers and needs nothing set up before.
+    unsafe {
+        let known = libc::dlsym(libc::RTLD_DEFAULT, c"gst_version".as_ptr());
+        if known.is_null() {
+            return None;
+        }
+        let ask: unsafe extern "C" fn(*mut u32, *mut u32, *mut u32, *mut u32) = std::mem::transmute(known);
+        let (mut major, mut minor, mut micro, mut nano) = (0, 0, 0, 0);
+        ask(&mut major, &mut minor, &mut micro, &mut nano);
+        (major == 1).then_some(minor)
+    }
+}
+
+/// Where the computer has GStreamer's plugins, and the 24 of 1.24.2 by its library's name, libgstreamer-1.0.so.0.2402.0.
+fn system_plugins(usr: &Path, arch: &str) -> Option<(PathBuf, u32)> {
+    [format!("lib/{arch}-linux-gnu"), "lib64".into(), "lib".into()].iter().find_map(|lib| {
+        let lib = usr.join(lib);
+        let real = std::fs::canonicalize(lib.join("libgstreamer-1.0.so.0")).ok()?;
+        let number: u32 = real.file_name()?.to_str()?.strip_prefix("libgstreamer-1.0.so.0.")?.split('.').next()?.parse().ok()?;
+        let plugins = lib.join("gstreamer-1.0");
+        plugins.is_dir().then_some((plugins, number / 100))
+    })
 }
 
 /// The person's own XDG_DATA_DIRS, or where the system looks when there is none, with
@@ -171,6 +232,27 @@ mod tests {
         let first = |own| super::system_data_first("/tmp/.mount_nurbX", own);
         assert_eq!(first(Some("/usr/share/ubuntu:/usr/share")), "/usr/share/ubuntu:/usr/share:/tmp/.mount_nurbX/usr/share");
         assert_eq!(first(None), "/usr/local/share:/usr/share:/tmp/.mount_nurbX/usr/share");
+    }
+
+    #[test]
+    fn the_computers_video_plugins_are_found_with_their_version() {
+        let usr = std::env::temp_dir().join(format!("nurb-gstreamer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&usr);
+        let found = || super::system_plugins(&usr, "x86_64");
+        assert_eq!(found(), None);
+        let put = |lib: &str, number: &str| {
+            let lib = usr.join(lib);
+            std::fs::create_dir_all(lib.join("gstreamer-1.0")).unwrap();
+            let real = format!("libgstreamer-1.0.so.0.{number}");
+            std::fs::write(lib.join(&real), "").unwrap();
+            std::os::unix::fs::symlink(real, lib.join("libgstreamer-1.0.so.0")).unwrap();
+            lib.join("gstreamer-1.0")
+        };
+        let fedora = put("lib64", "2610.0");
+        assert_eq!(found(), Some((fedora, 26)));
+        let ubuntu = put("lib/x86_64-linux-gnu", "2003.0");
+        assert_eq!(found(), Some((ubuntu, 20)));
+        std::fs::remove_dir_all(&usr).unwrap();
     }
 
     #[test]

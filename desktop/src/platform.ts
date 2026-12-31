@@ -36,6 +36,8 @@ export type PlatformCapabilities = {
   agentSandbox: "seatbelt" | "none";
   workerSandbox: "seatbelt" | "none";
   selfUpdates: boolean;
+  /** This is an AppImage on a Linux whose video plugins are too new for it. */
+  videosNeedDeb?: boolean;
   /** The build to update to when it isn't this kind: the Intel nurb on a Mac with an Apple chip. */
   updateTarget?: string | null;
 };

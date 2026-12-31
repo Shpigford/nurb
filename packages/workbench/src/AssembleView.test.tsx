@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import type { ComponentProps } from "react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { AssemblyStep, Part, Place } from "./api"
-import AssembleView from "./AssembleView"
+import AssembleView, { inPlace } from "./AssembleView"
 import PartView from "./PartView"
 import { part as fixture, project } from "./fixtures"
 import { FakeSocket, installSocket } from "./socket-stub"
@@ -340,6 +340,29 @@ it("stays as it is while the same shape is built again, and says so when it is a
   await waitFor(() => expect(waits()).toBe(false))
 })
 
+// The engine had let go of the steps, and getting them again took the button away from a film that was there.
+it("keeps the button for the film while it gets lost pictures again", async () => {
+  moving = "one"
+  const engine = fetch
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.startsWith("/moves") ? new Response('{"state":"working"}') : engine(url, init)))
+  render(view())
+  const button = () => screen.getByRole("button", { name: "Watch it go together" })
+  await waitFor(() => expect(button()).toBeEnabled())
+  let answer = () => {}
+  const rest = fetch
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/steps")) await new Promise<void>((done) => (answer = done))
+    return rest(url, init)
+  })
+  const was = screen.getByAltText("Print these first.")
+  fireEvent.error(was)
+  await act(() => new Promise((done) => setTimeout(done, 20)))
+  expect(button()).toBeEnabled()
+  answer()
+  await waitFor(() => expect(was).not.toBeInTheDocument())
+  expect(button()).toBeEnabled()
+})
+
 // A design without hardware had a new empty list for it each time, and every redraw of the page flashed all pictures.
 it("asks for no picture again when the page is drawn again, or when the same shape is built again", async () => {
   const sources = vi.spyOn(HTMLImageElement.prototype, "src", "set")
@@ -360,4 +383,9 @@ it("asks for no picture again when the page is drawn again, or when the same sha
   expect([...document.querySelectorAll("figure img")]).toEqual(shown)
   expect(sources.mock.calls.length).toBe(asked)
   sources.mockRestore()
+})
+
+it("ticks off a thing once no later step takes it, and not for the page that lists everything", () => {
+  const some = [step("Parts", "Get these ready.", ["Body", "Lid", "Screw", "Foot"]), step("1", "Body first.", ["Body", "Screw"]), step("2", "Add the lid.", ["Lid", "Screw"]), step("Done", "That is all.")]
+  expect([0, 1, 2, 3].map((at) => inPlace(some, at))).toEqual([[], [], ["Body"], ["Body", "Screw", "Lid"]])
 })

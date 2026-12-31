@@ -11,6 +11,24 @@ import { NOT_LISTED, NONE, saved, type Choice, type Draft } from "@nurb/workbenc
 
 const OUT = ease.out as [number, number, number, number];
 
+/** What each tool does when it is ticked, in the way its drawing stands: a saw goes along its cut, a drill down. Once, and never on its own. */
+const along = (x: number, y: number) => ["translate(0, 0)", `translate(${x}px, ${y}px)`, `translate(${-x}px, ${-y}px)`, `translate(${x}px, ${y}px)`, "translate(0, 0)"];
+const MOVES: Record<string, string[]> = {
+  "hand-saw": along(5, 2.5),
+  "circular-saw": along(-4, 2),
+  jigsaw: along(4, 2),
+  router: along(4, -2),
+  "table-saw": along(3, -1.5),
+  "cnc-machine": along(1.5, 0.75),
+  "3d-printer": along(1.5, 0),
+  drill: ["rotate(0)", "rotate(-1.5deg)", "rotate(1.5deg)", "rotate(-1.5deg)", "rotate(1.5deg)", "rotate(0)"],
+};
+const HOP = ["translateY(0)", "translateY(-4px)", "translateY(0)"];
+function use(tile: HTMLElement, tool: string) {
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  tile.querySelector("img")?.animate?.({ transform: MOVES[tool] ?? HOP }, { duration: MOVES[tool] ? 480 : 240, easing: "ease-in-out" });
+}
+
 /** What stands on the wall: the printer first, then the engine's list. */
 export const tilesOf = (owned: Owned): CommonTool[] => [owned.printer, ...owned.common];
 
@@ -30,6 +48,7 @@ export function ToolTiles({ owned, draft, change, small = false, narrow = false 
         return (
           <label
             key={name}
+            onChange={(event) => { if (event.target instanceof HTMLInputElement && event.target.checked) use(event.currentTarget, drawingOf(name)); }}
             className={clsx(
               "relative flex flex-col justify-between border-line has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent",
               // The lines between the tiles, which the box around them completes.

@@ -78,11 +78,22 @@ def add_color(part, color, region=None, clear=False):
     Call it after the polish pass and before `add_text`: anything done to its result
     rebuilds the shape and the regions lose their color.
     """
+    from build123d import Shape
+
     from . import board_paint
     from .meshpart import Mesh
     from .text import lettering
 
     color = checked(color)
+    for what, body in (("part", part), ("region", region)):
+        if what == "region" and region is None:
+            continue
+        if not isinstance(body, (Shape, Mesh)):
+            raise ValueError(f"add_color(part, color, region): the {what} is one solid, not a {type(body).__name__}. Give each of several solids its color in a call of its own, or join them first")
+        if not isinstance(body, Mesh) and body.is_empty and (what == "region" or region is None):
+            raise ValueError(f"add_color(part, color, region): there is nothing left of the {what}. The last cut took all of it, or two solids that were to overlap don't")
+        if what == "part" and region is not None and not isinstance(body, Mesh) and not body.is_empty and body.volume <= 1e-6:
+            raise ValueError("add_color colors a region of a solid, and this part is flat. Extrude it first")
     if clear and region is not None:
         raise ValueError("clear=True is for a whole thing, not a region of one: make the see-through piece a solid of its own")
     if lettering(part) is not None:

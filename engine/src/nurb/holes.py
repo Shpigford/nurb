@@ -247,10 +247,7 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
     the whole part, in the part or in an assembly, but not one made of a piece before
     it is joined, and not a mirror(): mirror the part's source instead.
     """
-    from build123d import Location
-
-    if not isinstance(at, Location):
-        at = Pos(*at)
+    at = _placed(at, "fasten()")
     key = str(size).strip().upper()
     if key not in FASTENERS:
         raise ValueError(
@@ -322,6 +319,24 @@ def insert_stock(key, saved=True):
 
     mine = saved_insert(key) if saved else None
     return mine or {"length": INSERTS[key]["length"], "od": INSERTS[key]["od"], "hole": INSERT_HOLES[key]}
+
+
+def _placed(at, who):
+    """Where something goes in, from what a design said: a Location, or a bare point."""
+    from build123d import Location
+
+    if isinstance(at, Location):
+        return at
+    try:
+        point = [] if isinstance(at, str) else [float(v) for v in at]
+    except (TypeError, ValueError):
+        point = []
+    if len(point) not in (2, 3):
+        raise ValueError(
+            f"{who} needs where it goes first, then the rest: a point like (x, y, z), or Pos(x, y, top) * Rot(180, 0, 0) for one that goes down "
+            f"into a top face. It got {type(at).__name__} {str(at)[:60]!r} there"
+        )
+    return Pos(*point)
 
 
 def _local_up(at):

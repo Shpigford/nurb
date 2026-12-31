@@ -1,6 +1,6 @@
 import clsx from "clsx"
 import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react"
-import { HardwareList, Icon, type HardwareItem, type Params } from "@nurb/ui"
+import { DrawnCheck, HardwareList, Icon, type HardwareItem, type Params } from "@nurb/ui"
 import type { Making, Part } from "./api"
 import { MadeSections } from "./Making"
 import { isConnected, ListOffer, OnHandContext, TheirParts } from "./onHand"
@@ -331,6 +331,9 @@ export function PaperPick({ paper, onPaper }: { paper: Paper; onPaper: (paper: P
 /** Past this many things to buy, the rest wait behind a button. */
 const SHORT = 6
 
+/** Over a list with nothing left to get. It speaks of the list alone, because the wood and the filament aren't on it. */
+export const AllThere = () => <p role="status" className="flex items-center gap-2 pt-0.5 pb-1 text-[13px] leading-[18px] font-medium text-ink"><DrawnCheck draw className="shrink-0 text-pass" />You have everything on this list.</p>
+
 /** What to buy. Glue has no number, and is never what is hidden: a job without it stops halfway. */
 function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) => Promise<unknown> | void }) {
   const [copied, setCopied] = useState<"yes" | "no" | null>(null)
@@ -360,6 +363,7 @@ function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) =
           <span role="status">{copied === "yes" ? "Copied" : copied === "no" ? "Could not copy" : "Copy list"}</span>
         </button>
       </div>
+      {rows.every((one) => one.have) ? <AllThere /> : null}
       <ul>
         {seen.map((one) => (
           <li key={one.name} className="flex min-h-[26px] items-start gap-3 py-1 text-[13px] leading-[18px]">

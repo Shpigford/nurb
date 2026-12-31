@@ -1,7 +1,7 @@
 import clsx from "clsx"
 import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react"
 import { motion, useReducedMotion } from "motion/react"
-import { Button, duration, EmptyProject, HardwareList, plainRow, StageBuilding, StageColumn, StageWaiting, type HardwareItem, type Params } from "@nurb/ui"
+import { Button, duration, EmptyProject, HardwareList, PlainCount, plainRow, StageBuilding, StageColumn, StageWaiting, type HardwareItem, type Params } from "@nurb/ui"
 import { circuitOf, fetchSteps, type AssemblyPlan, type AssemblyStep, type LooseWires, type Needed, type Part } from "./api"
 import AssemblySteps from "./AssemblySteps"
 import { MOVES_OPEN, type FilmOffer } from "./useMoves"
@@ -31,7 +31,8 @@ const needsBoard = (step: ShownStep) => !!(step.code || step.try || step.feels |
 const told = ({ place: _, moves: __, shapes: ___, ...plan }: AssemblyPlan) => JSON.stringify(plan).replace(/\/steps\/[^/"]+\//g, "/steps/")
 
 /** The steps, worked out again whenever the part's build changes. The old ones stay until the new are here, and `busy` says so
- * unless they are for the very same shape: nurb builds that again by itself after an update, and nobody has to wait for it. */
+ * unless they are for the very same shape: nurb builds that again by itself after an update, and nobody has to wait for it. `renew` gets them
+ * again for pictures the engine no longer has. Nobody waits for that either, and a film stays. */
 function usePlan(part: Part, values: Params, failed: boolean) {
   const [plan, setPlan] = useState<AssemblyPlan | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -41,6 +42,7 @@ function usePlan(part: Part, values: Params, failed: boolean) {
   // The same shape keeps its address, whichever build it is from.
   const shape = part.build?.glb_url ? `${part.build.glb_url} ${at}` : null
   const shown = useRef<string | null>(null)
+  const renewed = useRef(false)
   useEffect(() => {
     if (failed) return setBusy(false)
     const controller = new AbortController()
@@ -50,7 +52,8 @@ function usePlan(part: Part, values: Params, failed: boolean) {
       .then(
         (now) => {
           if (controller.signal.aborted) return
-          const again = shown.current !== null
+          const again = shown.current !== null && !renewed.current
+          renewed.current = false
           shown.current = shape
           // The very same steps stay the ones on the page, or it would load and draw each of their pictures anew.
           setPlan((was) => (again && was?.moving && told(was) === told(now) ? was : now))
@@ -65,9 +68,13 @@ function usePlan(part: Part, values: Params, failed: boolean) {
       .finally(() => !controller.signal.aborted && setBusy(false))
     return () => controller.abort()
   }, [part.id, part.build?.id, at, failed, again])
-  return { plan, error, busy, refresh: () => {
-    shown.current = null
+  const renew = () => {
+    renewed.current = true
     setAgain((n) => n + 1)
+  }
+  return { plan, error, busy, renew, refresh: () => {
+    shown.current = null
+    renew()
   } }
 }
 
@@ -100,7 +107,14 @@ export function stepsBuilt(steps: ShownStep[], stayed: string[]): number {
   return real.filter((step) => stayed.includes(words(step))).length * 2 >= real.length ? real.length : 0
 }
 
-function Rows({ items, using, places = {} }: { items: Needed[]; using: string[]; /** Where somebody keeps each, by its name. */ places?: Record<string, string> }) {
+/** What is all in its place before this step: no step from here on takes it again. Only the numbered steps put anything in. */
+export function inPlace(steps: ShownStep[], at: number): string[] {
+  const takes = (some: ShownStep[]) => new Set(some.filter((step) => /^\d+$/.test(step.heading)).flatMap((step) => step.uses))
+  const later = takes(steps.slice(at))
+  return [...takes(steps.slice(0, at))].filter((name) => !later.has(name))
+}
+
+function Rows({ items, using, done, places = {} }: { items: Needed[]; using: string[]; done: string[]; /** Where somebody keeps each, by its name. */ places?: Record<string, string> }) {
   return (
     <ul className="flex flex-col">
       {items.map(({ name, count, letter }) => {
@@ -109,7 +123,7 @@ function Rows({ items, using, places = {} }: { items: Needed[]; using: string[];
           <li key={name} aria-current={used ? "step" : undefined} className={plainRow(used)}>
             {letter ? <span className="text-label w-4 shrink-0 font-bold text-ink">{letter}</span> : null}
             <span className="min-w-0 flex-1 text-[13px] leading-[18px]">{name}{places[name] ? <span className="block text-[12px] leading-4 font-normal text-muted">{places[name]}</span> : null}</span>
-            {count ? <span className={clsx("text-label shrink-0 text-ink", used && "font-semibold")}>×{count}</span> : null}
+            <PlainCount count={count} used={used} done={done.includes(name)} />
           </li>
         )
       })}
@@ -179,7 +193,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
   closing?: ReactNode
 }) {
   const failed = part.build?.status === "error"
-  const { plan, error, busy, refresh } = usePlan(part, values, failed)
+  const { plan, error, busy, refresh, renew } = usePlan(part, values, failed)
   // With the page that closes them.
   const circuit = circuitOf(part)
   // By what is in it: the page gets the same list as a new one whenever something in the project changes.
@@ -245,6 +259,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
     return () => off.abort()
   }, [saving, plan, steps])
   const using = (!failed && (watching ?? steps[at]?.uses)) || []
+  const done = useMemo(() => (failed || watching ? [] : inPlace(steps, at)), [steps, at, failed, watching])
   const counts = new Map<string, number>()
   for (const { part: of } of expected) if (of) counts.set(of, (counts.get(of) ?? 0) + 1)
   const pieces = plan?.needs.pieces ?? [...counts].map(([name, count]) => ({ name: named(name), count }))
@@ -308,7 +323,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
                   onSilent={onAsk && (() => onAsk("The motor still doesn’t run. I tugged its wires, and they are tight. What else can it be?"))}
                 />
               ) : (
-              <AssemblySteps steps={steps} plan={plan} onWatching={setWatching} onFilm={setFilm} at={at} end={<><TakeOff rows={takes} of={`${part.id} assemble`} />{closing}</>} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || (desk.board.state === "which" && (desk.board.step === "yes" || !(step.try || step.feels || step.watch)))) && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.feels ? { body: <DryAndWet desk={desk} value={step.feels} picture={draw(0)} onAsk={onAsk} /> } : step.code && circuit ? {
+              <AssemblySteps steps={steps} plan={plan} onWatching={setWatching} onFilm={setFilm} at={at} end={<><TakeOff rows={takes} of={`${part.id} assemble`} />{closing}</>} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={renew} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || (desk.board.state === "which" && (desk.board.step === "yes" || !(step.try || step.feels || step.watch)))) && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.feels ? { body: <DryAndWet desk={desk} value={step.feels} picture={draw(0)} onAsk={onAsk} /> } : step.code && circuit ? {
                 body: <CodeStep desk={desk} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />,
                 button: <CodeButton ref={button} desk={desk} circuit={circuit} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
@@ -337,14 +352,14 @@ export default function AssembleView({ ref, part, named, values, building, progr
           {!wiring && !fault && pieces.length ? grouped(pieces, `Pieces of ${named(part.name)}`).map(({ title, items }) => (
             <div key={title} className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>{title}</h2>
-              <Rows items={items} using={using} />
+              <Rows items={items} using={using} done={done} />
             </div>
           )) : null}
           {!wiring && !fault && (things.length || hardware.length) ? (
             <div className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>You’ll also need</h2>
-              <Rows items={things} using={using} places={places} />
-              {hardware.length ? <HardwareList plain items={hardware} places={places} using={using} saved={savedHardware} onManage={onManageHardware} /> : null}
+              <Rows items={things} using={using} done={done} places={places} />
+              {hardware.length ? <HardwareList plain items={hardware} places={places} using={using} done={done} saved={savedHardware} onManage={onManageHardware} /> : null}
             </div>
           ) : null}
         </div>

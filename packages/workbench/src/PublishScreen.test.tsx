@@ -216,3 +216,22 @@ test("a project of several pieces that an old nurb published without steps can g
   fireEvent.click(screen.getByRole("button", { name: "Public" }))
   expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull()
 })
+
+test("the video on the page plays when somebody asks for it, once, and the picture comes back", async () => {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {})
+  plan = { pictures: {}, steps: [{ title: "Legs", picture: "legs" }] }
+  video = { state: "ready", light: "blob:light", dark: "blob:dark" }
+  open(async () => {})
+  await screen.findByText(/^People can play it on the page/)
+  const page = screen.getByLabelText("The page")
+  expect(page.querySelector("video")).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Watch it go together" }))
+  expect(page.querySelector("video")!.loop).toBe(false)
+  screen.getByRole("button", { name: "Stop" })
+  fireEvent.ended(page.querySelector("video")!)
+  screen.getByRole("button", { name: "Watch it go together" })
+  await waitFor(() => expect(page.querySelector("video")).toBeNull())
+  fireEvent.click(screen.getByRole("button", { name: "Watch it go together" }))
+  fireEvent.error(page.querySelector("video")!)
+  screen.getByRole("button", { name: "It didn’t load. Try again" })
+})

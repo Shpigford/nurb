@@ -23,6 +23,8 @@ export type VideoSize = 1080 | 720
 const BITS = { 1080: 4e6, 720: 2e6 }
 /** For a page that somebody opens on a phone. With half of it a Mac's encoder saves on the ground of whole pictures, and it gets a purple edge. */
 const PAGE = 1e6
+/** Seconds that the finished thing stands at the end there, where nothing else comes. */
+const HOLDS = 2
 const CODEC = "avc1.640028"
 /** Frames the encoder may be behind. */
 const BEHIND = 4
@@ -33,7 +35,7 @@ const FONT = `Satoshi, "Instrument Sans", system-ui, sans-serif`
 export interface VideoWish {
   shape: VideoShape
   title: string
-  /** Ends with "Made with nurb". */
+  /** Ends with "Made with nurb", which is for the ones that somebody sends around. */
   made: boolean
   size?: VideoSize
   /** For a project's page: much smaller, and never larger than this many bytes. */
@@ -47,13 +49,51 @@ export interface VideoWish {
 
 const wanted = (shape: VideoShape, size: VideoSize, bitrate: number, hurry = false): VideoEncoderConfig => ({ codec: CODEC, width: (SHAPES[shape].w * size) / 540, height: (SHAPES[shape].h * size) / 540, bitrate, framerate: RATE, latencyMode: hurry ? "realtime" : "quality", avc: { format: "avc" } })
 
-/** Whether this computer's web view can make a video that every site takes. On Linux that hangs on what is installed. */
-export async function canMakeVideo(): Promise<boolean> {
+/** Longer than this for a few pictures, and nobody would wait for a whole video. */
+const TRIES = 20_000
+let able: Promise<boolean> | null = null
+/** Whether this computer's web view can make a video that every site takes. On Linux that hangs on what is installed. Found out once. */
+export const canMakeVideo = (): Promise<boolean> => (able ??= tryIt().catch(() => false))
+
+async function tryIt(): Promise<boolean> {
   if (typeof VideoEncoder === "undefined") return false
   // WebKitGTK 2.50 on Ubuntu 22.04 freezes the page for good when this is the first thing its media part is asked. Any other question starts that part properly.
   if (typeof MediaRecorder === "undefined") document.createElement("video").canPlayType("video/mp4")
   else MediaRecorder.isTypeSupported("video/mp4")
-  return VideoEncoder.isConfigSupported(wanted("upright", 1080, BITS[1080])).then(({ supported }) => !!supported, () => false)
+  const config = wanted("upright", 1080, BITS[1080])
+  if (!(await VideoEncoder.isConfigSupported(config)).supported) return false
+  // A yes there is no proof, so it makes a few real pictures as large as they come.
+  const canvas = Object.assign(document.createElement("canvas"), { width: config.width, height: config.height })
+  const pen = canvas.getContext("2d", { alpha: false })!
+  return new Promise<boolean>((done) => {
+    let [came, sets] = [0, false]
+    const encoder = new VideoEncoder({
+      output: (_, meta) => {
+        came++
+        sets ||= !!meta?.decoderConfig?.description
+      },
+      error: () => end(false),
+    })
+    const timer = setTimeout(() => end(false), TRIES)
+    const end = (can: boolean) => {
+      clearTimeout(timer)
+      if (encoder.state !== "closed") encoder.close()
+      done(can)
+    }
+    try {
+      encoder.configure(config)
+      for (let n = 0; n < 3; n++) {
+        pen.fillStyle = ["#e5f0fb", "#fe4f2d", "#141a22"][n]
+        pen.fillRect(0, 0, canvas.width, canvas.height)
+        const frame = new VideoFrame(canvas, { timestamp: timeOf(n), duration: timeOf(1) })
+        encoder.encode(frame, { keyFrame: n === 0 })
+        frame.close()
+      }
+      encoder.flush().then(() => end(sets && came === 3), () => end(false))
+    } catch {
+      end(false)
+    }
+  })
 }
 
 const timeOf = (n: number) => Math.round((n * 1e6) / RATE)
@@ -86,7 +126,7 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
     const lasts = pace(natural())
     const starts = lasts.reduce((all, one) => [...all, all[all.length - 1] + one], [OPENS])
     const end = starts[lasts.length]
-    const seconds = end + CLOSES
+    const seconds = end + (most ? HOLDS : CLOSES)
     const { marks, end: over } = it.film
     const beatAt = (t: number) => (t < OPENS ? -1 : t >= end ? lasts.length : starts.findIndex((from, n) => t >= from && t < starts[n + 1]))
     /** From a moment of the video to the same one of the film in the app. */

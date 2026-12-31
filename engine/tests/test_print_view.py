@@ -264,7 +264,7 @@ def test_the_film_is_there_even_when_nurb_fails_to_look_for_ways(conn, client, m
 
 def test_the_steps_of_a_large_design_are_measured_in_a_process_of_their_own(conn, client, monkeypatch):
     """The engine answers the chat and every page, and stood still meanwhile."""
-    from nurb import serve, step_moves
+    from nurb import between, serve, step_moves
 
     box = make(conn, lid=LID, body=BODY, box=BOX)["box"]
     steps = lambda **more: [step["text"] for step in client.post(f"/api/parts/{box}/steps", json=more).json()["steps"]]  # noqa: E731
@@ -272,7 +272,7 @@ def test_the_steps_of_a_large_design_are_measured_in_a_process_of_their_own(conn
     real, heard = step_moves.measured, []
     monkeypatch.setattr(step_moves, "measured", lambda its, tell, quietly: real(its, lambda what: heard.append(what), quietly))
     for name in ("_gap", "_met"):
-        monkeypatch.setattr(instructions, name, lambda *_: pytest.fail("measured in the engine"))
+        monkeypatch.setattr(between, name, lambda *_: pytest.fail("measured in the engine"))
     instructions._measured.clear()
     aside = steps(ahead=True)
     assert len(aside) > 2 and any(what and what["doing"] == "ordering" for what in heard)
@@ -311,10 +311,20 @@ def test_a_film_waits_for_no_other_design_and_the_open_one_goes_first(conn, clie
     assert "more" not in ready(two, more=False) and "more" not in ready(one, more=False)
 
 
+def test_eight_designs_opened_elsewhere_leave_the_steps_that_somebody_is_in(conn, client):
+    """The next picture was gone, the page got its steps anew, and the button for the film went off meanwhile."""
+    parts = make(conn, lid=LID, body=BODY, **{f"box{n}": BOX.replace("def box", f"def box{n}") for n in range(11)})
+    mine, *others = (parts[f"box{n}"] for n in range(11))
+    picture = client.post(f"/api/parts/{mine}/steps", json={}).json()["steps"][0]["pictures"][0]["url"]
+    for other in others:
+        assert client.post(f"/api/parts/{other}/steps", json={}).status_code == 200
+        assert client.get(picture).status_code == 200
+
+
 def test_steps_are_there_at_once_after_a_restart(conn, client, monkeypatch):
     """A design of forty pieces took half a minute each time nurb was opened."""
     box = make(conn, lid=LID, body=BODY, box=BOX)["box"]
-    from nurb import step_moves
+    from nurb import between, step_moves
 
     def all_moves(client, shown):
         until = time.monotonic() + 40
@@ -326,10 +336,10 @@ def test_steps_are_there_at_once_after_a_restart(conn, client, monkeypatch):
     shown = client.post(f"/api/parts/{box}/steps", json={}).json()
     before, moves = [step["text"] for step in shown["steps"]], all_moves(client, shown)
     time.sleep(0.2)  # it is kept right after it is told
-    for kept in (instructions._measured, instructions._closed):  # a restart
+    for kept in (instructions._measured, between._closed):  # a restart
         kept.clear()
-    monkeypatch.setattr(instructions, "_gap", lambda *_: pytest.fail("measured again"))
-    monkeypatch.setattr(instructions, "_met", lambda *_: pytest.fail("measured again"))
+    monkeypatch.setattr(between, "_gap", lambda *_: pytest.fail("measured again"))
+    monkeypatch.setattr(between, "_met", lambda *_: pytest.fail("measured again"))
     monkeypatch.setattr(step_moves, "beside", lambda *_: pytest.fail("looked for again"))
     monkeypatch.setattr(step_moves, "eyes", lambda *_: pytest.fail("worked out again"))
     again = started(conn)

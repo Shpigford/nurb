@@ -2,22 +2,22 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { usePageVideo } from "./pageVideo"
 
-const made: { title: string; dark: boolean }[] = []
+const made: { title: string; dark: boolean; ends: boolean }[] = []
 const kept: string[] = []
 /** How far a picture brings it, and what that takes, in ms. */
 let pace = 1
 vi.mock("@nurb/ui", () => ({
   canMakeVideo: async () => true,
-  makeVideo: async (_: unknown, __: unknown, ___: unknown, { title, dark, progress }: { title: string; dark: boolean; progress: (done: number) => void }) => {
+  makeVideo: async (_: unknown, __: unknown, ___: unknown, { title, dark, made: ends, progress }: { title: string; dark: boolean; made: boolean; progress: (done: number) => void }) => {
     for (const done of [0.01, 0.5, 1]) {
       vi.spyOn(performance, "now").mockReturnValue((performance.now() || 1) + pace)
       progress(done)
     }
-    made.push({ title, dark })
+    made.push({ title, dark, ends })
     return new Blob([title])
   },
 }))
-vi.mock("./SaveVideo", () => ({ whatHelps: () => "" }))
+vi.mock("./SaveVideo", () => ({ whyNoVideo: () => "" }))
 vi.mock("./savedVideo", () => ({ filmFor: async () => ["told", "numbers", []] }))
 vi.mock("./api", () => ({
   fetchSteps: async () => ({ moves: "/m", shapes: "/s", steps: [] }),
@@ -40,6 +40,8 @@ test("one that is still there isn't made again, and another name makes a new pai
   rerender({ title: "Shoe bench" })
   await waitFor(() => expect(kept).toEqual(["Shoe bench", "Shoe bench dark"]), { timeout: 3000 })
   await waitFor(() => expect(result.current.state).toBe("ready"))
+  // "Made with nurb" is for the ones that people send around.
+  expect(made).toEqual([{ title: "Shoe bench", dark: false, ends: false }, { title: "Shoe bench", dark: true, ends: false }])
 })
 
 test("it stops when it would take minutes, and goes on when somebody wants that", async () => {

@@ -12,6 +12,7 @@ import datetime
 import faulthandler
 import functools
 import hashlib
+import importlib
 import json
 import math
 import multiprocessing
@@ -20,6 +21,7 @@ import pathlib
 import re
 import secrets
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -112,6 +114,21 @@ def _root_for(scratch_root, database_path, project_id, revision_id=None):
     connection = db.connect(database_path)
     try:
         return pathlib.Path(materialize.materialize(connection, project_id, revision_id=revision_id))
+    finally:
+        connection.close()
+
+
+ELSEWHERE = "this design was moved or deleted while its build waited"
+
+
+def _name_now(database_path, project_id, revision_id):
+    """What the design of this revision is called now, or None when it isn't in the project any more."""
+    connection = db.connect(database_path)
+    try:
+        row = connection.execute(
+            "SELECT p.name FROM part_revisions r JOIN parts p ON p.id = r.part_id WHERE r.id = ? AND p.project_id = ?", (revision_id, project_id)
+        ).fetchone()
+        return row and row["name"]
     finally:
         connection.close()
 
@@ -1674,6 +1691,7 @@ def _worker_main(connection):
         if "call_off" in request:
             continue  # the build it was about had already finished
         ticket = request.pop("ticket", None)
+        importlib.import_module("nurb.polish").SHARP = built_parts.passing = request.pop("sharp", False)
         current[0] = request.pop("nonce", None)
         op = request.pop("op", "build")
         building = op == "build"
@@ -1966,6 +1984,10 @@ def ready_walls():
         print(f"walls: the person's own fonts stay out: {exc}", file=sys.stderr, flush=True)
 
 
+# The serve is on its way out. The app ends the whole process group at once, workers too, and that is no crash.
+CLOSING = threading.Event()
+
+
 class _EngineWorker:
     """One process that builds one project. Another project gets another, because the walls go
     up once and a part can leave anything behind in memory."""
@@ -2109,9 +2131,13 @@ class _EngineWorker:
         hushed = request.pop("quiet", False)
         if request.get("database_path") is not None:
             try:
-                request["scratch_root"] = str(
-                    _root_for(None, request.pop("database_path"), request["project_id"], revision_id)
-                )
+                database_path = request.pop("database_path")
+                request["scratch_root"] = str(_root_for(None, database_path, request["project_id"], revision_id))
+                if revision_id and request.get("part_name"):
+                    # It waited for its turn, and nurb or the person can have named the design meanwhile.
+                    request["part_name"] = _name_now(database_path, request["project_id"], revision_id)
+                    if request["part_name"] is None:
+                        return {**_empty_result(ELSEWHERE), "unwanted": True}
                 # Override only this fresh scratch copy. The worker may have read-only access.
                 config = request.pop("export_config", None)
                 if config is not None:
@@ -2123,12 +2149,17 @@ class _EngineWorker:
             except Exception as exc:  # never the design's fault, so it must not read like one
                 print(f"  could not write the project out: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
                 return _empty_result(f"{failures.OURS}\n{type(exc).__name__}: {exc}" if request.get("op", "build") == "build" else failures.FAULT)
-        root, kits = request["scratch_root"], []
+        # Its real path: the walls know no other, and inside them a link above it, like somebody's own ~/.config, can't be read.
+        root, kits = os.path.realpath(request["scratch_root"]), []
+        request["scratch_root"] = root
         try:
             self._settle(root)
             if self.ending:  # told to stop while it started
                 self._stop()
                 return _empty_result(UNWANTED)
+            if CLOSING.is_set():
+                self._stop()
+                return {**_empty_result(UNWANTED), "unwanted": True}
             if request.get("op") == "piece":
                 crew.lower(self.process)
             else:
@@ -2187,6 +2218,8 @@ class _EngineWorker:
             if result.get("unwanted") and asked:
                 return late
             answers.say_reports(result.pop("reports", []))
+            if request.get("sharp"):
+                self._stop()  # what it remembers has no edges done
             return answers.checked(result, kits)
         except answers.Garbled as exc:
             self._stop()
@@ -2195,16 +2228,25 @@ class _EngineWorker:
             self._stop()
             return _empty_result(failures.HELD)
         except (BrokenPipeError, EOFError, OSError):
-            process, dump = self.process, ""
+            process, dump, exitcode = self.process, "", None
             if process is not None:
                 process.join(1)
                 dump = self._faults()
+                # Before `_stop`, which ends one that still runs, and would make that its reason.
+                exitcode = process.exitcode
             self._stop()
-            # Read after the join in `_stop`: a worker that just died may not have an exit code yet.
-            exitcode = process.exitcode if process is not None else None
-            if not self.ending:
-                reports.worker_crashed(dump, exitcode, _room(root).parent)
-            return _empty_result(f"the CAD engine stopped during the build (exit code {exitcode})")
+            # Somebody ended it. The word that the serve goes too can come a moment later, because both got the signal at once.
+            told = exitcode == -signal.SIGTERM
+            if CLOSING.wait(1 if told else 0):
+                return {**_empty_result(UNWANTED), "unwanted": True}
+            found = reports.crash_site(dump, _room(root).parent)
+            if found["nurb"] == "nurb.polish.lands" and not request.get("sharp") and not self.ending:
+                # polish() tries edges that may not work, and leaves out those that don't. This one took the process along.
+                return self.run({**request, "sharp": True, "on_shape": on_shape, "on_progress": on_progress, "attempt": attempt, "quiet": hushed}, deadline - time.monotonic())
+            if not self.ending and not told:
+                reports.worker_crashed(found, exitcode)
+            where = f" in {found['build123d']}, on {found['part']}. The kernel can't do what that line asks, so change its size or its edges" if found["build123d"] and found["part"] else ""
+            return _empty_result(f"the CAD engine stopped during the build (exit code {exitcode}){where}")
         finally:
             self.crew.rest()
             with self.talking:
@@ -2707,11 +2749,13 @@ def rebuild_fastened(conn):
 
 def rebuild_refused(conn):
     """Queue every part 1.43.0 could not build on a Mac with a connected printer: it asked for
-    the printer's login, which the build worker may not read. Nothing was wrong with them."""
+    the printer's login, which the build worker may not read. And every one that was being built when
+    nurb was closed, which counted as failed up to 1.55.0. Nothing was wrong with them."""
     rows = conn.execute(
         "SELECT p.id, p.project_id FROM parts p JOIN build_runs b ON b.id ="
         " (SELECT id FROM build_runs WHERE revision_id = p.current_revision_id ORDER BY started_at DESC LIMIT 1)"
-        " WHERE p.archived = 0 AND b.status = 'error' AND instr(b.error, 'PermissionError') AND instr(b.error, ?)",
+        " WHERE p.archived = 0 AND b.status = 'error'"
+        " AND (instr(b.error, 'PermissionError') AND instr(b.error, ?) OR instr(b.error, '(exit code -15)'))",
         (checks.LOGINS,),
     ).fetchall()
     for row in rows:
@@ -3455,7 +3499,7 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
                 timer = threading.Timer(LINGER, drop_shape, (run_id, row["project_id"]))
                 timer.daemon = True  # it must not hold up a serve that is closing
                 timer.start()
-                raise Unwanted(UNWANTED)
+                raise Unwanted(result["error"] or UNWANTED)
             # The store was free while this built. Whatever moved in it may have reached the build.
             if _reusable(conn, row, result) and _build_key(conn, row, overrides, profile, plan, inputs) == key:
                 _name_build(conn, row, result, overrides, key)

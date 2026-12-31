@@ -214,6 +214,8 @@ export interface PublishDesign {
   unit: "in" | "mm"
   /** It is put together out of pieces, so its page can have steps and a video. */
   assembles: boolean
+  /** nurb can show how. Not for what is sewn or folded by hand. */
+  films: boolean
   /** What the engine is busy with. */
   doing: Doing | null
   sendLink?: () => void
@@ -622,7 +624,8 @@ export default function PartView({
   const [linking, setLinking] = useState(false)
   const lastPlace = useRef<HTMLDivElement>(null)
   const publishPart = part && !libraryOpen ? part.id : null
-  useEffect(() => publish?.onPart(publishPart), [publishPart])
+  // Again once there is somebody to tell: the site can answer after the design is open.
+  useEffect(() => publish?.onPart(publishPart), [publishPart, !publish])
   const { finished, say: sayMade } = useFinished(publishPart)
   // A new build is another design than the one that was sent.
   useEffect(() => { if (publishPart) publish?.look() }, [part?.build?.id, part?.revision_id])
@@ -1927,6 +1930,7 @@ export default function PartView({
         // The site says a print in mm, whoever made it.
         unit: part.unit === "in" && part.build?.stats?.making?.rows.some((row) => row.how !== "bought") ? "in" : "mm",
         assembles: canAssemble,
+        films: !build.stats?.no_film,
         doing: progress ? doingOf(progress, nameOf) : null,
         sendLink: () => setLinking(true),
         shared: !!part.share,

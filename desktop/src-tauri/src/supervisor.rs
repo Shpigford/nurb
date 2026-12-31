@@ -992,6 +992,11 @@ fn classify_exit_code(success: bool, code: Option<i32>, display: &str) -> ExitOu
     if code == Some(WINDOWS_SESSION_TERMINATED) {
         return ExitOutcome::SessionTerminated;
     }
+    // Windows has no signals. A `kill` in Git Bash ends a program with the number a shell gives for one, 128 and the
+    // signal's, and nothing in the engine ends with those.
+    if cfg!(windows) && matches!(code, Some(130 | 137 | 143)) {
+        return ExitOutcome::Clean;
+    }
     ExitOutcome::Unexpected(format!("The engine exited unexpectedly ({display})"))
 }
 
@@ -1677,6 +1682,10 @@ mod windows_termination_tests {
 
         let (_, clean) = exited_child(0);
         assert_eq!(failure(&clean), ExitOutcome::Clean);
+
+        // What `kill` in Git Bash leaves, where nothing went wrong in the engine.
+        let (_, killed) = exited_child(143);
+        assert_eq!(failure(&killed), ExitOutcome::Clean);
 
         let (_, crashed) = exited_child(3);
         assert_eq!(

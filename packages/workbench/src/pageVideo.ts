@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { canMakeVideo, makeVideo } from "@nurb/ui"
 import { fetchPublishVideo, fetchSteps, keepPublishVideo, publishVideoAt } from "./api"
 import { filmFor, type Film } from "./savedVideo"
-import { whatHelps } from "./SaveVideo"
+import { whyNoVideo } from "./SaveVideo"
 
 /** The videos for a project's page, one for a light and one for a dark one. */
 export type PageVideo =
@@ -62,7 +62,7 @@ export function usePageVideo({ partId, run, title, on, kept }: { partId: string;
         const plan = await fetchSteps(partId, {}, signal)
         if (!plan.moves || !plan.shapes) return setVideo({ state: "none" })
         setVideo({ state: "making", done: null })
-        if (!(await canMakeVideo())) return setVideo({ state: "failed", why: whatHelps(navigator.userAgent, "__TAURI_INTERNALS__" in window).replace("To save videos", "To add a video") })
+        if (!(await canMakeVideo())) return setVideo({ state: "failed", why: whyNoVideo().replace("To save videos", "To add a video") })
         const found = await filmFor(plan, plan.steps, signal)
         if (!found) return setVideo({ state: "none" })
         film.current = { run, film: found }
@@ -79,7 +79,7 @@ export function usePageVideo({ partId, run, title, on, kept }: { partId: string;
           const now = Math.floor(all * 100)
           if (now !== last) setVideo({ state: "making", done: (last = now) / 100 })
         }
-        videos.push(await makeVideo(...film.current!.film, { shape: "square", title, made: true, size: 720, most: MOST, dark, signal, progress }))
+        videos.push(await makeVideo(...film.current!.film, { shape: "square", title, made: false, size: 720, most: MOST, dark, signal, progress }))
       }
       await Promise.all(videos.map((one, n) => keepPublishVideo(partId, run, n === 1, title, one, signal)))
       signal.throwIfAborted()
