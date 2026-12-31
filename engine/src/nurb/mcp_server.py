@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, found, going_online, guide, inches, in_use, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, follow, found, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_tools, systems, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -101,7 +101,8 @@ BY_NAME = {tool.name: tool for tool in TOOLS}
 def offered():
     """The tools an agent is told of. The one for somebody's parts is there only while their list is connected."""
     tools = message_offer.with_argument(TOOLS) if going_online.OPEN else TOOLS
-    return [*tools, on_hand.TOOL] if on_hand.connected() else tools
+    more = [*([system_tools.TOOL] if systems.OPEN else []), *([on_hand.TOOL] if on_hand.connected() else [])]
+    return [*tools, *more] if more else tools
 
 
 
@@ -2067,6 +2068,7 @@ def get_project(conn, args, base_url):
         **_reads(conn, project["id"]),
         # First, so a new part starts from the family's system instead of rediscovering it.
         "system": _system_summary(conn, project["id"], rows),
+        **({"fits": told} if (told := system_tools.fits(conn, project["id"])) else {}),
         "printer": _printer_summary(project["printer_toml"]),
         # Kept for the whole computer, not this project: what fasten() and the lists use.
         **_hardware(conn),
@@ -2542,6 +2544,7 @@ def record_measurement(conn, args, base_url):
         if family not in ("press", "snug", "moving", "free") or axis not in ("x", "y", "z", "xy"):
             raise Refused("For a clearance, give both fit_family (press, snug, moving or free) and fit_axis (x, y, z or xy).")
     pid = project["id"]
+    before = conn.execute("SELECT * FROM measurements WHERE project_id = ? AND name = ?", (pid, name)).fetchone()
     with db.transaction(conn):
         offer = args.get("printed_before")
         if offer is not None:
@@ -2582,9 +2585,11 @@ def record_measurement(conn, args, base_url):
         {
             "measurement": name,
             "previous_value_mm": payload.get("previous_value_mm"),
-            "stale_parts": payload["stale_parts"],
         },
     )
+    if payload["stale_parts"]:
+        follow.changed(conn, pid, before)
+        payload["note"] = "nurb rebuilds and checks stale_parts by itself now, and the chat says so. Build one only to see it."
     return _ok(payload)
 
 
@@ -3424,16 +3429,21 @@ def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
         raise Refused(f"{name} is a part in this project; pick another name for the shared file")
     if row and row["source"] == source:
         return _ok({"changed": False, "note": "source unchanged from the current revision"})
+    try:
+        told = system_tools.before_saving(conn, project["id"], name, row["source"] if row else None, source)
+    except systems.Unreadable as exc:
+        raise Refused(f"Not saved. {exc}.") from None
     if row and (said := typed.keep_shared(conn, project["id"], name, row["source"], source)):
         raise Refused(said)
     using = family.save(conn, project["id"], {name: source}, note, deadline)
     if not using:
         _record(conn, project["id"], tool, note, f"{name}.py saved; no part imports it yet", {"shared_file": name})
-        return _ok({"changed": True, "importers": [], "note": f"no part imports {name} yet; import it from a part, then build that part"})
+        return _ok({"changed": True, "importers": [], **told, "note": f"no part imports {name} yet; import it from a part, then build that part"})
     extra = {
         "changed": True,
         "importers": [other["name"] for other in using],
         "note": "All dependent parts and saved variants checked. Showing the first part.",
+        **told,
     }
     late = [other for other in using if trials.owes(conn, other["id"])]
     if late:
@@ -3454,6 +3464,10 @@ def apply_shared_settings(conn, args, base_url, deadline=None):
         raise Refused(str(exc)) from None
     return _ok(dict(importers=[r["name"] for r in using], version=family.version(conn, project),
                     undo=family.last_change(conn, project)))
+
+
+def check_fit(conn, args, base_url):
+    return _ok(system_tools.check(conn, _project(conn, args["project_id"])["id"]))
 
 
 def write_shared_source(conn, args, base_url, deadline=None):
@@ -4284,6 +4298,7 @@ HANDLERS = {
     "write_part_source": write_part_source,
     "edit_part_source": edit_part_source,
     "write_shared_source": write_shared_source,
+    "check_fit": check_fit,
     "edit_shared_source": edit_shared_source,
     "apply_shared_settings": apply_shared_settings,
     "save_code": save_code,

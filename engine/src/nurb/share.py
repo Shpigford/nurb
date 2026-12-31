@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from . import db, fit_tests, making, programs, sandbox, share_dependencies
+from . import db, fit_tests, making, programs, sandbox, share_dependencies, systems
 from .platform_support import portable_component, relative_file
 
 # Overridable so a test, or a local copy of the site, can stand in for nurb.app.
@@ -36,6 +36,11 @@ LARGE = 4
 # One with leather, whatever else is in it. A nurb from before it has none of these words. A published one can have meshes
 # beside it too.
 LEATHER = 5
+# One that says how it goes together with others (`systems.py`), whatever else is in it. A nurb from before has no such words.
+# A published one can have meshes beside it too.
+FITTED = 6
+NEWEST = FITTED
+WITH_MESHES = (LARGE, LEATHER, FITTED)  # what can have files beside it
 LEATHER_WORDS = {"leather", *(f"leather_{one}" for one in ("back", "bend", "edge", "fold", "gusset", "length", "loop", "mold", "pocket", "rivet", "snap", "stitch"))}
 NEWER = "this link was shared from a newer nurb. Update nurb, then open it again."
 # The files a share carries, and nothing else: the site refuses any other name.
@@ -120,6 +125,11 @@ def bundle(conn, part, run, values):
         why = Incomplete(f"Cannot include {issues[0]}.")
         why.what = list(dict.fromkeys(issues))
         raise why
+    if systems.OPEN and systems.files_with({m["name"]: m["source"] for m in modules}):
+        from . import fit_versions
+
+        now = fit_versions.now(conn, part["project_id"])
+        modules = [m | {"source": fit_versions.numbered(m["source"], now)} for m in modules]
     ways = stats.get("making")
     mixed = ways or any(making.says_so(one) for one in (source, *(m["source"] for m in modules), *(p["source"] for p in parts)))
     sources = [source, *(m["source"] for m in modules), *(p["source"] for p in parts)]
@@ -127,7 +137,7 @@ def bundle(conn, part, run, values):
     # Only what this design runs on its boards. wiring.py stays: it is written again from the wires.
     carried = list(dict.fromkeys(name for one in sources for name in programs.needed(one, code)))
     return {
-        "format": LEATHER if any(_has_leather(one) for one in sources) else WIRED if carried or any(_has_electronics(one) for one in sources) else MIXED if mixed else FORMAT,
+        "format": FITTED if any(map(systems.used_in, sources)) else LEATHER if any(_has_leather(one) for one in sources) else WIRED if carried or any(_has_electronics(one) for one in sources) else MIXED if mixed else FORMAT,
         "name": part["name"],
         "title": part["title"],
         **({"making": ways} if ways else {}),
@@ -166,6 +176,11 @@ def _has_electronics(source):
         or isinstance(n, ast.Import) and any(a.name == "nurb.electronics" for a in n.names)
         for n in ast.walk(ast.parse(source))
     )
+
+
+def wired(shared):
+    """Has this design electronics? Its format says so only as long as nothing else in it asks for a newer one."""
+    return any(_has_electronics(one["source"]) for one in (shared, *(shared.get("modules") or ()), *(shared.get("parts") or ())))
 
 
 def _has_leather(source):
@@ -299,9 +314,9 @@ def peek(link, projects=False):
     many numbers come with it. Nothing is copied or built yet."""
     shared = fetch(link, projects)
     beside = any(isinstance(one, dict) and "file" in one for one in shared.get("files") or ())
-    if shared.get("format") == LARGE or shared.get("format") == LEATHER and beside:
+    if shared.get("format") == LARGE or shared.get("format") in WITH_MESHES and beside:
         raise ShareError("this project is too large to open this way. Open it in the nurb app, under Find.")
-    if shared.get("format") not in (FORMAT, MIXED, WIRED, LEATHER):
+    if shared.get("format") not in (FORMAT, MIXED, WIRED, LEATHER, FITTED):
         raise ShareError(NEWER)
     png = _request("GET", f"{HOST}/s/{share_id(link)}/part.png", raw=True)
     return {
@@ -319,7 +334,7 @@ def peek(link, projects=False):
 def checked(shared):
     """What a shared bundle holds, once everything in it is something nurb knows: (name, modules, parts, programs,
     files, measurements). A ShareError says why it can't be opened. Nothing is written and nothing in it runs."""
-    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED, LARGE, LEATHER):
+    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED, LARGE, LEATHER, FITTED):
         raise ShareError(NEWER)
     name, source = shared.get("name"), shared.get("source")
     if not isinstance(name, str) or not db.PART_NAME.match(name) or not portable_component(name) or not isinstance(source, str):

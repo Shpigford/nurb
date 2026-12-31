@@ -25,6 +25,7 @@ from . import (
     db,
     drawers,
     engine_run,
+    fit_versions,
     in_use,
     light_view,
     making,
@@ -249,7 +250,7 @@ def gather(conn, part, run, scan=None):
         raise Refused("nurb can't publish a project with a program for an Arduino yet.")
     scans = None if fixed else scan_of(conn, part["project_id"], whole)
     if scans:
-        scans |= {"needed": bool(whole.get("making") or whole.get("programs") or whole["format"] == share.WIRED), "in": scan == "in"}
+        scans |= {"needed": bool(whole.get("making") or whole.get("programs") or share.wired(whole)), "in": scan == "in"}
         if not scans["in"] and not scans["needed"]:
             whole, fixed = share.fixed_copy(row, run), WITHOUT_SCAN
     design = project_files.for_anybody(design)
@@ -661,6 +662,7 @@ def publish(conn, ask, host, part_id, project, version, mark):
     """The person's yes to the list with this mark."""
     told = _asked(ask, "POST", f"/projects/{project}/versions/{version}/publish", {"mark": mark})
     db.end_press(conn, part_id, host)
+    fit_versions.handed_out(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()[0], [part_id])
     return told
 
 

@@ -11,9 +11,23 @@ Datums. Land these three and the hanging interface is correct for free:
     first channel centered on y = 0, the rest march +y on BLOCK_WIDTH pitch
 """
 
-from build123d import Box, Part, Polygon, Pos, extrude
+from build123d import Box, Location, Part, Plane, Polygon, Pos, extrude
 
 from nurb import concave_edges, measured
+from nurb.systems import fit_at, room
+
+# How it goes together. nurb reads this and checks every part against it.
+SYSTEM = {
+    "nurb": 1, "whole": "wall", "first": ["fit_coupon"],
+    "base": {"name": "Wall Control panel", "how": "bought"},
+    "fits": {
+        "dovetail": {
+            "says": "A part slides down onto the bracket.", "gives": "bracket_plate", "takes": "channel",
+            "steps": {"x": "bracket_pitch"}, "goes_in": "-y", "stays": "weight",
+            "room": {"start": "SIDE_CLEARANCE", "by": 0.05, "of": "gap"}, "version": 1,
+        },
+    },
+}
 
 # --- measured hardware -------------------------------------------------------
 
@@ -88,6 +102,35 @@ OVERSHOOT = 1.0  # cuts run past the bottom face; coincident faces make brittle 
 EPS = 1e-4       # slack for "is this coordinate on that plane"
 
 
+# The fit's own axes on a part: out of the wall is -x here, up stays up, and across runs
+# along -y. It sits in the middle of the bracket.
+MIDDLE_Z = -TOP_MARGIN - BRACKET_HEIGHT / 2
+HANG = Location(Plane((0, 0, MIDDLE_Z), x_dir=(0, -1, 0), z_dir=(-1, 0, 0)))
+
+
+def bracket_plate():
+    """The part of a bracket that a channel slides over, as it stands on the wall."""
+    profile = Polygon(
+        (0, POCKET_NECK_WIDTH / 2),
+        (-POCKET_DEPTH, POCKET_WIDTH / 2),
+        (-POCKET_DEPTH, -POCKET_WIDTH / 2),
+        (0, -POCKET_NECK_WIDTH / 2),
+        align=None,
+    )
+    return HANG.inverse() * Pos(0, 0, -TOP_MARGIN) * extrude(profile, -BRACKET_HEIGHT)
+
+
+def channel():
+    """The hole for one bracket plate."""
+    return HANG.inverse() * channels(1, MIN_ITEM_HEIGHT)
+
+
+def hang(shape, count, step=1):
+    """The part, saying which brackets it hangs on. The run starts at its far end, because
+    the fit counts along -y."""
+    return fit_at(shape, "dovetail", "takes", Pos(0, (count - 1) * step * BLOCK_WIDTH, 0) * HANG, count=(count, 1), every=(step, 1))
+
+
 def pitch(count, step=1):
     """Y centers of the channels, which is also where anything bracket-aligned goes."""
     return [k * step * BLOCK_WIDTH for k in range(count)]
@@ -126,10 +169,10 @@ def slab(count, height, depth):
     plate = Pos(-depth / 2, span(count), -height / 2) * Box(
         depth, plate_width(count), height
     )
-    return plate - channels(count, height) - detent_dimples(count)
+    return hang(plate - channels(count, height) - detent_dimples(count), count)
 
 
-def channels(count, height, step=1, side_clearance=SIDE_CLEARANCE):
+def channels(count, height, step=1, side_clearance=None):
     """The dovetail negative. Subtract it from a slab.
 
     `height` is the slab height, so the cut can run out through the bottom face.
@@ -138,8 +181,11 @@ def channels(count, height, step=1, side_clearance=SIDE_CLEARANCE):
 
     `side_clearance` is here so a part can be built at a fit other than the shipped
     one, which is what the calibration coupon does. Widening moves both walls equally,
-    so they stay at 45 degrees whatever you pass.
+    so they stay at 45 degrees whatever you pass. Left out, it is the room that fits
+    the printer this is for.
     """
+    if side_clearance is None:
+        side_clearance = room("dovetail")
     width = POCKET_WIDTH + 2 * side_clearance
     neck = POCKET_NECK_WIDTH + 2 * side_clearance
     profile = Polygon(

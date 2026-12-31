@@ -1372,7 +1372,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if use is not None and use.patch is not None:  # the design says itself what it is on, so a large thing in it is no wall
         for block in blocks.values():
             block["said"] = True
-    eyes = _eyes(glb_bytes)
+    eyes = _eyes(glb_bytes, use)
     if wired:
         wired.corners = eyes
         blocks = _on_the_table(blocks, wired.boards)
@@ -2057,8 +2057,10 @@ def _readied(leaves, inside, puts):
     return plan
 
 
-def _eyes(glb_bytes):
+def _eyes(glb_bytes, use=None):
     """The corners, first the one that the page and the pictures of the whole design are seen from (`facing`)."""
+    if use is not None and use.back is not None:
+        return sorted(CORNERS, key=lambda c: not np.allclose(c, use.eye))
     view, _ = once("facing", lambda: facing.of(glb_bytes, CORNERS[0]), (hashlib.sha256(glb_bytes).hexdigest(), kept_answers.code()))
     return sorted(CORNERS, key=lambda c: not np.allclose(c, view)) if not np.allclose(view, CORNERS[0]) else CORNERS
 

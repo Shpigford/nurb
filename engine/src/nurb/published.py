@@ -215,6 +215,8 @@ def read(raw):
 
 
 def _read(raw, sent):
+    from . import published_system
+
     if len(raw) > LIST:
         raise Refused("big", "list")
     data = _json(raw, "json")
@@ -226,7 +228,7 @@ def _read(raw, sent):
     if number > VERSION:
         raise Refused("newer")
     take = _Fields()
-    said = take.object(data, "", ("nurb", "title", "about", "news", "license", "from", "kind", "built", "size_mm", "tools", "pieces", "buy", "files", "app"))
+    said = take.object(data, "", ("nurb", "title", "about", "news", "license", "from", "kind", "built", "size_mm", "tools", "pieces", "buy", "files", "for", "system", "app"))
     said["nurb"] = VERSION
     said["title"] = _text(said.get("title"), "title", 80, code="title")
     said["about"] = _text(said.get("about", ""), "about", 2000, code="about", lines=True, empty=True)
@@ -245,6 +247,10 @@ def _read(raw, sent):
     said["from"] = [_source(take, one, f"from[{n}]") for n, one in enumerate(take.list(said.get("from"), "from", 20))]
     if len({(one["id"], one["version"]) for one in said["from"]}) != len(said["from"]):
         raise Refused("source", "from")
+    if "for" in said:
+        said["for"] = published_system.belongs(take, said["for"])
+    if "system" in said and (its := published_system.system(take, said.pop("system"), sent)):
+        said["system"] = its
     said["tools"] = [_text(one, f"tools[{n}]", 60) for n, one in enumerate(take.list(said.get("tools"), "tools", 30))]
     said["pieces"] = [_piece(take, one, f"pieces[{n}]", sent) for n, one in enumerate(take.list(said.get("pieces"), "pieces", ROWS))]
     said["buy"] = [_bought(take, one, f"buy[{n}]") for n, one in enumerate(take.list(said.get("buy"), "buy", ROWS))]
@@ -320,7 +326,7 @@ def _entry(take, value, where, sent):
 
 def _together(said, sent):
     """What no entry can say by itself."""
-    from . import published_plan
+    from . import published_plan, published_system
 
     files = said["files"]
     if sum(one["kind"] not in ("plan", "step", "mesh") for one in files) > MOST or any(sum(one["kind"] == kind for one in files) > FILES[kind][1] for kind in ("step", "mesh", "board")):
@@ -342,7 +348,7 @@ def _together(said, sent):
         if kind not in have:
             raise Refused("missing", kind)
     names = {piece["name"] for piece in said["pieces"]}
-    if sent and "step" in have and "plan" not in have:
+    if sent and "step" in have and "plan" not in have and "system" not in said:
         raise Refused("missing", "plan")
     if sent and "film" in have:
         if "plan" not in have:
@@ -354,6 +360,7 @@ def _together(said, sent):
     for one in files:
         if not set(one.get("for", ())) <= names:
             raise Refused("piece", one["path"])
+    published_system.together(said, sent)
 
 
 # --- the files ----------------------------------------------------------------
@@ -404,7 +411,7 @@ def look(kind, path, data):
 
 def agree(said, files):
     """What only the whole says: the design is of the kind the list names, and the code is the code in the design."""
-    from . import published_plan
+    from . import published_plan, published_system
 
     if "film.mp4" in files:
         if not published_plan.read(files["plan.json"]).get("steps"):
@@ -424,7 +431,9 @@ def agree(said, files):
             ours = f"code/{starts[1]}.py" in programs
         if not ours and programs.get(one["path"]) != source:
             raise Refused("code", one["path"])
-    if "plan.json" in files:
+    if "plan.json" not in files:
+        published_system.agree(said)
+    else:
         published_plan.agree(said, published_plan.check(files["plan.json"]), {one["path"]: struct.unpack(">II", files[one["path"]][16:24]) for one in said["files"] if one["kind"] == "step"})
 
 
@@ -520,7 +529,7 @@ def _design(data):
     shared = _json(data, "design", "design.json")
     if not isinstance(shared, dict) or isinstance(shared.get("format"), bool):
         raise Refused("design", "design.json")
-    if type(shared.get("format")) in (int, float) and shared["format"] > share.LEATHER:
+    if type(shared.get("format")) in (int, float) and shared["format"] > share.NEWEST:
         raise Refused("newer", "design.json")
     try:
         json.dumps(shared, ensure_ascii=False).encode()  # half an emoji could not be saved
@@ -557,7 +566,7 @@ def _without_meshes(shared):
     rows = []
     for one in shared.get("files") or ():
         if "file" in one:
-            fine = shared["format"] in (share.LARGE, share.LEATHER) and "content" not in one and isinstance(one["file"], str) and re.fullmatch(FILES["mesh"][0], one["file"])
+            fine = shared["format"] in share.WITH_MESHES and "content" not in one and isinstance(one["file"], str) and re.fullmatch(FILES["mesh"][0], one["file"])
             if not fine or type(one.get("bytes")) is not int or one["bytes"] < 1 or one["file"].split(".")[1] != one["path"].rsplit(".", 1)[-1].lower():
                 raise ValueError("a mesh")
             one = {"path": one["path"], "content": b"", "executable": one.get("executable", False)}

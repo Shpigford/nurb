@@ -15,6 +15,10 @@ engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbe
 engine/src/nurb/polish.py        the bisecting polish pass, and chamfer with real errors
 engine/src/nurb/pegboards.py     hooks and slots for SKÅDIS, openGrid and Multiboard: the board's lattice laid over a face, and the record of what went where
 engine/src/nurb/tclips.py        T-clips for SKÅDIS on that same lattice: the seats, the clip, both on the board for an assembly, and their checks. The shapes are somebody else's, to a hundredth of a mm: docs/makers/PEGBOARDS.md
+engine/src/nurb/systems.py       systems, parts that share one way to fit together: `SYSTEM` in a shared file read without running it, the words `fit_at`, `room` and `room_steps`, which are an import of their own, and the switch OPEN, in systems.json. `NURB_SYSTEMS=1` opens it for a try
+engine/src/nurb/goes_on.py       whether a part of a system really goes on where it says, in every build: the other side at each place, on the way there and held, on triangles in some milliseconds. Its mark says which version of a fit something was made with
+engine/src/nurb/fit_versions.py  which version of a fit something was made with, worked out from what went out (a file to print, a link, a published project), so nothing is counted while somebody designs and nurb never rewrites their shared file
+engine/src/nurb/system_tools.py  what an agent gets for systems while they are open: check_fit, the refusal of a SYSTEM that can't be used, and the fits in get_project
 engine/src/nurb/springs.py       serpentine, leaf, spiral and centering springs, laid out from their travel and judged by strain
 engine/src/nurb/changed.py       a part that an assembly cut, joined or took apart after use(): which part it was, by the surfaces its faces still lie on, so it prints in its changed shape on its own side
 engine/src/nurb/making.py        made(), which marks a piece as cut from sheet, bought or ordered, and what the page and the steps are told about it
@@ -113,6 +117,7 @@ engine/src/nurb/scan.py          a mesh file measured, and described as words pl
 engine/src/nurb/step_parts.py    a STEP file with several bodies as a part for each and an assembly that places them, made by the tool import_step_file: which bodies are exact copies, what each is called, and how many are too many
 engine/src/nurb/attached.py      STEP models and SVG artwork a person brought in, read by a build worker of their own that ends after the file. The serve never opens one with the CAD kernel itself
 engine/src/nurb/threemf.py       the 3MF reader, standard library only, Bambu multi-file layout included
+engine/src/nurb/follow.py        a changed measurement: every part that reads it is built again in the background, the open one first, with one line in the chat and Undo
 engine/src/nurb/measurements.py  measured(), and the refusal to guess
 engine/src/nurb/failures.py      why a part did not build, in one sentence for the person; the traceback stays with the agent
 engine/src/nurb/reports.py       faults in nurb or the kernel during a build, handed to the desktop's crash reports; never the person's own mistakes
@@ -181,7 +186,9 @@ engine/src/nurb/finished.py      what somebody made for real, all steps done or 
 engine/src/nurb/others.py        other people's published projects: finding one by the tools and words that never leave this computer, its plan and pictures, and the copy that Open makes
 engine/src/nurb/plain.py         which code of a published design is plain, so that it can open with one click, and on which systems it does: a list of what is allowed, read off the code without running it; when something common and harmless asks, widen it here
 engine/src/nurb/published_plan.py  its plan.json, how to make the thing as words, numbers and pictures for the project page: what may be in it, and that the pictures fit
+engine/src/nurb/published_system.py  what that list says of systems: `system`, with what somebody needs first, and `for` in the list of a part
 engine/src/nurb/packing.py       a design packed as that: every file, what goes along and what stays at home, photos made small and without a place, and the way to the site and back through whoever holds the session
+engine/src/nurb/back.py          which side of a design is against the wall, off its screws, its slots or hooks, or a flat back, for `in_use`; None when nothing is sure
 engine/src/nurb/in_use.py        a design the way it is used: the line `IN_USE` in its code, which way that stands it up, its bit of wall or desk, what is gray, cut off or see-through. Every picture, the project page and the app's 3D view go by it, and no print does; view/model.js of the site draws what it writes into the GLB
 engine/src/nurb/light_view.py    the 3D view of a published project made lighter when a mesh of a million triangles would make it too large for a phone
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
@@ -213,6 +220,7 @@ engine/src/nurb/next_steps.py    what to do next with a part, picked from its bu
 engine/src/nurb/guide.py         doctrine, vocabulary and kernel notes as the one document a model reads
 engine/src/nurb/workbench/       the built workbench page, from packages/workbench
 engine/examples/notch/           the real parts, which are also the calibration set
+engine/examples/cobble/          an invented system: tiles that lock, and things that stand in them. Every fit in it is checked, and it prints without support
 engine/tests/test_notch_fit.py   the hanging interface, asserted for every configuration
 engine/tests/                    rules and examples, both cases per rule
 ```
@@ -239,9 +247,9 @@ Each chamfer changes topology, so selectors resolved against pristine geometry d
 
 More than `2 * chamfer_size` of face, or OCCT fails with `BRep_API: command not done`. This is the analogue of Fusion's `ASM_BL_NO_MATE` and it is the single most common way a part stops building. The trap: every edge chamfers fine on its own and only the batch fails, so testing them one at a time reports that nothing is wrong. Bisect the set.
 
-### Systems are extracted, never scaffolded
+### Nobody has to start with a system, and somebody may
 
-Notch did not begin as a system; `block_width = 25.4` exists because a real wall got measured after parts existed. Guessing what is shared before you know propagates the wrong abstraction. The tool is `extract`, not `new system`.
+Notch did not begin as a system; `block_width = 25.4` exists because a real wall got measured after parts existed. Guessing what is shared before you know propagates the wrong abstraction. So for parts that came first the tool is `extract`. Somebody who wants a system of their own from the start writes down only how it goes together (`SYSTEM`), and the parts say where they use it.
 
 It reports and does not rewrite, because choosing which free names become parameters and what the function is called are judgements about what the thing *is*, and noticing is the only mechanical part. Run over the finished port it found `system.slab()` in six files at once. **The test of a real extraction is what does not use it**: three parts still build their own plate, because they genuinely differ, and a helper with a flag for each of them would have been the wrong abstraction wearing the right name.
 

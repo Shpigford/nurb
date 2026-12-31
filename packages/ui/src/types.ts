@@ -304,6 +304,8 @@ export type MessagePayload =
   | { type: "measurement"; measurement: Measurement; tool?: string }
   /** A program for a board changed. `was` is what it was, in people's words, and `undo` whether it can be taken back. */
   | { type: "code_change"; project_id: string; program_id: string; revision: string; was: string; undo: boolean; tool?: string }
+  /** A measurement or a shared file changed, and every part that uses it is built again. Without a name it was a shared file. */
+  | { type: "followed"; id: string; project_id: string; name?: string; from?: number; to?: number; unit?: string; count: number; done: number; /** Of building left. */ seconds: number; problems: string[]; undone: boolean; undo: boolean; tool?: string }
   | { type: "ask"; ask: SizeAsk; tool?: string }
   | ({ type: "tools"; tool?: string } & ToolsAsk)
   | ({ type: "found"; tool?: string } & FoundAsk)
