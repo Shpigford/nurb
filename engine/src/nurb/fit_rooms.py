@@ -261,8 +261,7 @@ def add_table(conn):
             outcome TEXT NOT NULL,
             export_id TEXT,
             before TEXT,
-            created_at TEXT NOT NULL,
-            UNIQUE (project_id, fit, printer, material, nozzle)
+            created_at TEXT NOT NULL
         )
     """)
     db._stamp_table(conn, "rooms")
