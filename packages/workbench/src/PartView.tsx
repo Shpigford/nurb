@@ -245,6 +245,8 @@ export interface PublishView {
 export interface SystemDesign {
   projectId: string
   title: string
+  /** Somebody else's, that the parts here are made for, and which of these are the person's own. */
+  theirs: { title: string; name: string | null; own: string[] } | null
   /** Changes with every build in it. */
   state: string
   /** The picture of all of it. */
@@ -1980,6 +1982,7 @@ export default function PartView({
     ? {
         projectId: project.id,
         title: project.name,
+        theirs: project.system.theirs ? { ...project.system.theirs, own: activeParts.filter((one) => !one.origin && !isFitTest(one.name) && one.build?.status === "ok").map((one) => one.id) } : null,
         state: buildKey,
         whole: project.system.picture ? wholePicture(project.id, project.system.picture, dark) : null,
         thumb: (id) => { const url = parts.find((one) => one.id === id)?.build?.thumbnail_url; return url ? absolute(url) : null },
@@ -1988,6 +1991,7 @@ export default function PartView({
     : null
   const ofSystem = systemDesign && part && publishable ? publishSystem!.part(systemDesign, part.id) : null
   const publishingAll = !!publishSystem?.open && !!systemDesign
+  const systemButton = systemDesign && !project?.needs_approval && (publishingAll || (folderBoard && !plateOpen)) ? publishSystem!.button(systemDesign) : ofSystem
   const publishing = publishingAll || (!!publish?.open && !!publishable && !libraryOpen)
 
   const headerEl = (
@@ -2117,8 +2121,8 @@ export default function PartView({
             </div>
           ) : null}
           {/* The last place in the bar is for what gives the design to other people. Once that is Publish, a link is in its menu. */}
-          {systemDesign && !project?.needs_approval && (publishingAll || (folderBoard && !plateOpen) || ofSystem) ? (
-            <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", !canPrint && "border-l border-line pl-2 sm:pl-3")}><div ref={lastPlace}>{ofSystem && !publishingAll ? ofSystem : publishSystem!.button(systemDesign)}</div></div>
+          {systemButton ? (
+            <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", !canPrint && "border-l border-line pl-2 sm:pl-3")}><div ref={lastPlace}>{systemButton}</div></div>
           ) : publish && publishable ? (
             <div className={clsx("flex h-full shrink-0 items-center pr-2 sm:pr-3", !canPrint && "border-l border-line pl-2 sm:pl-3")}><div ref={lastPlace}>{publish.button(publishable)}</div></div>
           ) : null}
@@ -2749,7 +2753,7 @@ export default function PartView({
                 />
               )}
               {part?.fixed_copy && !viewing ? <p className="border-b border-line px-3.5 py-2 text-xs leading-4 text-muted">This is a fixed-size copy.</p> : null}
-              {project?.systems && !viewing && !rebuilding ? <FitsRow project={project.name} says={fitsRow(shownBuild?.stats?.fits, findings, unit)} /> : null}
+              {project?.systems && !viewing && !rebuilding ? <FitsRow project={project.system?.theirs?.title ?? project.name} says={fitsRow(shownBuild?.stats?.fits, findings, unit)} /> : null}
               <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine key={part?.id} fresh={currentBuild && !part?.archived} sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               <MessagesRow circuit={circuit} onCode={desk && desk.board.state !== "no_board" && canAssemble ? showCode : undefined} className="border-t border-line-soft px-3.5 py-2.5" />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}

@@ -927,9 +927,10 @@ function Chat({
     } else if (box) {
       // Idempotent: StrictMode double-runs mount effects, and the clearing of
       // the seed above only lands after this commit.
-      if (box.value !== seed && !box.value.endsWith(`\n${seed}`)) {
-        box.value = box.value.trim() ? `${box.value}\n${seed}` : seed;
-      }
+      // A draft that was kept has lost the space at its end.
+      const had = box.value.trim(), says = seed.trim();
+      if (had === says) box.value = seed;
+      else if (!had.endsWith(`\n${says}`)) box.value = had ? `${box.value}\n${seed}` : seed;
       grow();
       box.focus();
     }

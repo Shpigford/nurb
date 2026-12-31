@@ -3,11 +3,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import type { PublishSystemView } from "@nurb/workbench/PartView";
+import type { PublishSystemView, SystemDesign } from "@nurb/workbench/PartView";
 import PublishSystem from "@nurb/workbench/PublishSystem";
 import SystemButton from "@nurb/workbench/SystemButton";
 import SystemPart, { partSaid } from "@nurb/workbench/SystemPart";
-import { fetchSystemDraft, keepSystemWords, makeReady, onlyItsPage, packSystem, type Going, type SystemAsk, type SystemPublication } from "@nurb/workbench/systemPublishing";
+import { allNew, fetchSystemDraft, keepSystemWords, makeReady, onlyItsPage, packSystem, systemStanding, type Going, type SystemAsk, type SystemPublication } from "@nurb/workbench/systemPublishing";
 import type { Failure } from "@nurb/workbench/publishing";
 import { MyFace } from "./Face";
 import type { Person } from "./people";
@@ -19,7 +19,7 @@ const says = (e: unknown) => (e as Partial<Failure>)?.says ?? (e instanceof Erro
 /** What ended the sending for now. It is tried again by itself, and that has to be said. */
 const paused = (e: unknown) => {
   const { code } = e as Partial<Failure>;
-  return code === "signed_out" ? "You’re signed out. It goes on when you sign in again." : code === "offline" ? "No connection right now. It goes on by itself once you’re back." : `${says(e)} The rest goes on by itself.`;
+  return code === "signed_out" ? "Sign in again, and it goes on." : code === "offline" ? "You’re offline. It goes on by itself." : `${says(e)} The rest goes on by itself.`;
 };
 const NEXT_LOOK = 5_000;
 const AGAIN = 30_000;
@@ -137,6 +137,7 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
   }, [fail]);
 
   return useMemo<PublishSystemView | undefined>(() => {
+    const known = (design: SystemDesign) => publication ?? (!signedIn && design.theirs ? allNew(design.theirs) : null);
     if (!person || !(offers || shown?.project)) return undefined;
     const says = trouble && trouble.project === project ? trouble.says : null;
     return {
@@ -148,9 +149,10 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
       look,
       open: here !== null && here === project,
       leave: () => setHere(null),
-      button: (design) => (
+      // On somebody else's system there is nothing to say before one of their own parts is there.
+      button: (design) => (design.theirs && here !== design.projectId && !known(design)?.going && systemStanding(known(design)) === "none" ? null : (
         <SystemButton
-          publication={shown}
+          publication={signedIn ? shown : known(design)}
           title={design.title}
           here={here === design.projectId}
           busy={busy}
@@ -159,7 +161,7 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
           whole={design.whole}
           actions={{
             open: () => { setTrouble(null); setHere(design.projectId); },
-            addNew: () => add(design.projectId, publication?.new ?? [], publication!),
+            addNew: () => { const at = known(design)!; return add(design.projectId, at.new, at); },
             stop: async () => {
               const going = await now<Going | null>("system-stop", { project: design.projectId });
               setAt((was) => (was?.project === design.projectId ? { ...was, publication: { ...was.publication, going } } : was));
@@ -172,18 +174,18 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
             write: (about) => void openUrl(`mailto:hello@nurb.app?subject=${encodeURIComponent(about)}`).catch(() => {}),
           }}
         />
-      ),
-      part: (design, part) => (offers && publication && partSaid(publication, part) ? (
+      )),
+      part: (design, part) => { const at = known(design); return offers && at && partSaid(at, part) ? (
         <SystemPart
           key={part}
-          at={publication}
+          at={at}
           part={part}
-          title={publication.theirs?.title ?? publication.project?.list?.title ?? design.title}
+          title={at.theirs?.title ?? at.project?.list?.title ?? design.title}
           busy={busy !== null}
           trouble={says}
-          onPress={() => add(design.projectId, [part], publication)}
+          onPress={() => add(design.projectId, [part], at)}
         />
-      ) : null),
+      ) : null; },
       screen: (design) => (
         <PublishSystem
           key={design.projectId}
@@ -191,7 +193,7 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
           state={design.state}
           by={person.email !== null && person.name ? person.shown || person.name : null}
           face={person.email !== null && person.name ? <MyFace name={person.shown || person.name} className="size-8 rounded-[4px] bg-raised" /> : undefined}
-          publication={publication}
+          publication={known(design)}
           thumb={design.thumb}
           onAsk={(about: SystemAsk) => question("publish-system", { project: design.projectId, ...about })}
           onAgent={design.onAgent}
@@ -199,5 +201,5 @@ export function useSystemPublishing(person: Person | null): PublishSystemView | 
         />
       ),
     };
-  }, [person, offers, shown, publication, project, here, busy, trouble, look, add]);
+  }, [person, signedIn, offers, shown, publication, project, here, busy, trouble, look, add]);
 }
