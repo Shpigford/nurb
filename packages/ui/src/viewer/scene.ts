@@ -462,7 +462,7 @@ export interface Stands {
   patch?: { on: "wall" | "desk"; points: number[][]; faces: number[][]; color: string; share: number }
 }
 /** How much further than the made thing a picture may reach. The same number is in `engine/src/nurb/in_use.py`. */
-const ROOM = 0.56
+const ROOM = 0.8
 
 export const turnOf = ({ turn: t }: Stands) => new Quaternion().setFromRotationMatrix(new Matrix4().set(t[0], t[1], t[2], 0, t[3], t[4], t[5], 0, t[6], t[7], t[8], 0, 0, 0, 0, 1))
 

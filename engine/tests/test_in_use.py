@@ -74,7 +74,7 @@ def test_the_picture_keeps_to_the_made_thing(conn):
     huge, its = built(conn, wide=3000)
     told = in_use.told(in_use.scene(huge["glb"], its))
     a0, b0, a1, b1 = told["window"]
-    assert {0, 2} <= set(told["cut"]) and a1 - a0 < 1.6 * (x1 - x0), "a long thing is cut off on both sides"
+    assert {0, 2} <= set(told["cut"]) and a1 - a0 < 1.9 * (x1 - x0), "a long thing is cut off on both sides"
     picture = np.asarray(Image.open(io.BytesIO(share.cutout(in_use.scene(huge["glb"], its)))))
     assert picture[:, 0, 3].max() < 60 and picture[:, -1, 3].max() < 60, "and fades out there"
 

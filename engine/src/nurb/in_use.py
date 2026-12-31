@@ -25,7 +25,7 @@ EYE = np.array((0.7, -0.75, 0.6))  # raster.VIEWS["iso"]
 GRAY = "#a8b2c0"
 PATCH = "#64748b"
 PATCH_SHARE, CLEAR_SHARE = 0.2, 0.42
-ROOM = 0.56  # how much further than the made thing a picture may reach, as a share of its longer side there
+ROOM = 0.8  # how much further than the made thing a picture may reach, as a share of its longer side there
 COVERED = 0.5  # less of the made thing than this shows: what covers it is see-through
 FLAT = 0.25  # a wall or a desk is thin: at most this share of its next side
 
