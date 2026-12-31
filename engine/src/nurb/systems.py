@@ -122,7 +122,8 @@ def _read(sources, numbers):
         under = _under(_one(below[0], sources[below[0]], numbers))
         system["fits"] |= under["fits"]
         system["measured"] |= under["measured"]
-        system["base"]["invented"] = under["invented"]
+        if under["invented"]:
+            system["base"]["invented"] = under["invented"]
     return system
 
 

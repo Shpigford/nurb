@@ -201,7 +201,7 @@ def answers(library):
             return {"systems": [], "all": 0}
         found = listed(about["host"])
         wanted = others._text(about.get("words")).casefold().split()
-        fit = [one for one in found if all(word in " ".join([one["title"], one["about"], one["by"]["shown"], *(row["say"] for row in one["facts"])]).casefold() for word in wanted)]
+        fit = [one for one in found if all(word in " ".join([one["title"], one["about"], one["by"]["shown"], one["invented"] or "", *(row["say"] for row in one["facts"])]).casefold() for word in wanted)]
         return {"systems": fit[:FEW] if about.get("few") is True else fit, "all": len(found)}
 
     def asks(about):
