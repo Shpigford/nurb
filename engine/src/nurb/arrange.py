@@ -294,7 +294,14 @@ def arrange(system, parts, shapes=None):
         for name in order:
             down = _on_the_base(whole, system, fits[name], first[name], between, base, (shapes or {}).get(name), down)
     if later:
+        locks = [(part, row) for part, row in later if row["fit"] in roots - on_base and row["count"] == 1] if on_base else []
         later = _on_others(whole, later, parts, fits)
+        # A pin that locks a holder is in each of its holes: a holder with some of them empty isn't how it hangs.
+        spots = _spots(whole, parts, fits)
+        spots = [spot for spot in spots if not any(piece.part == part["name"] and np.abs(_held(piece, row) - spot[1]).max() < 0.1 for part, row in locks for piece in whole.pieces)]
+        for part, row in locks:
+            while _put(whole, part, row, spots) is not None:
+                pass
     if later and (system["base"] is None or kind == "stack"):
         _piles(whole, later, fits)
         later = []
@@ -501,6 +508,11 @@ def _on_others(whole, later, parts, fits):
         else:
             spots += _tops(part, put)
     return rest
+
+
+def _held(piece, row):
+    """Where this piece's own place for a fit has ended up."""
+    return (piece.at @ np.append(np.array(row["places"][0], dtype=float).reshape(3, 4)[:, 3], 1.0))[:3]
 
 
 def _put(whole, part, row, spots, limit=math.inf):

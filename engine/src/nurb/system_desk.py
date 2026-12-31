@@ -398,7 +398,7 @@ def core(conn, project_id, system, first, along, stays=()):
                 printed = path
         entries.append(({"path": f"steps/{slug}.png", "kind": "step"}, _little(had.glb)))
         rows.append({
-            **first_said(one, had.size), **({"say": "Take the largest one your printer can print.", "sizes": sizes} if sizes else {}),
+            **first_said(one, had.size), **({"say": "Pick the size you need.", "sizes": sizes} if sizes else {}),
             "file": printed, "picture": slug, **({"test": True} if test else {}),
         })
         pieces += [piece for piece in had.pieces if piece not in pieces]

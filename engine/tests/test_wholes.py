@@ -157,6 +157,11 @@ def test_a_pin_that_locks_a_holder_goes_into_it_and_not_on_the_board():
     whole = arrange.arrange(system, [pin, holder], shapes)
     at = {piece.part: piece.at[:3, 3] for piece in whole.pieces if piece.role == "part"}
     assert whole.left == [] and at["pin"] - at["holder"] == pytest.approx([0, -20, 6])
+    # A holder with two holes for it has a pin in both.
+    holder["fits"][1] = row("lock", False, (-20, -20, 6), (20, -20, 6))
+    whole = arrange.arrange(system, [pin, holder], shapes)
+    hung = next(piece.at[:3, 3] for piece in whole.pieces if piece.part == "holder")
+    assert whole.left == [] and sorted((piece.at[:3, 3] - hung).round(3).tolist() for piece in whole.pieces if piece.part == "pin") == [[-20, -20, 6], [20, -20, 6]]
 
 
 @pytest.mark.parametrize("tilted", [False, True])
