@@ -2787,6 +2787,8 @@ export const lookInto = (partId: string, run: string, path: string, page: number
 export const publishPhoto = (partId: string, name: string) => absolute(publishUrl(partId, `/photos/${name}.jpg`))
 export const publicPicture = (partId: string) => absolute(publishUrl(partId, "/public.png"))
 const publishVideo = (partId: string, run: string, dark: boolean) => publishUrl(partId, `/${run}/film${dark ? "-dark" : ""}.mp4`)
+/** With the name that is in it, so a new video has another address. */
+export const publishVideoAt = (partId: string, run: string, dark: boolean, title: string) => `${absolute(publishVideo(partId, run, dark))}?title=${encodeURIComponent(title)}`
 export async function keepPublishVideo(partId: string, run: string, dark: boolean, title: string, video: Blob, signal: AbortSignal): Promise<void> {
   const res = await fetch(`${base}${publishVideo(partId, run, dark)}?title=${encodeURIComponent(title)}`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: video, signal })
   if (!res.ok) throw await refusal(res, "nurb could not keep the video.")

@@ -21,6 +21,7 @@ vi.mock("./SaveVideo", () => ({ whatHelps: () => "" }))
 vi.mock("./savedVideo", () => ({ filmFor: async () => ["told", "numbers", []] }))
 vi.mock("./api", () => ({
   fetchSteps: async () => ({ moves: "/m", shapes: "/s", steps: [] }),
+  publishVideoAt: (_: string, __: string, dark: boolean, title: string) => `/film${dark ? "-dark" : ""} ${title}`,
   fetchPublishVideo: async () => new Blob(["old"]),
   keepPublishVideo: async (_: string, __: string, dark: boolean, title: string) => void kept.push(`${title}${dark ? " dark" : ""}`),
 }))
@@ -48,4 +49,10 @@ test("it stops when it would take minutes, and goes on when somebody wants that"
   expect(kept).toEqual([])
   act(() => result.current.state === "slow" && result.current.anyway())
   await waitFor(() => expect(kept).toHaveLength(2), { timeout: 3000 })
+})
+
+test("on Linux it plays from the engine's address, and a new name is a new address", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15")
+  const { result } = start("Bench", "Bench")
+  await waitFor(() => expect(result.current).toEqual({ state: "ready", light: "/film Bench", dark: "/film-dark Bench" }))
 })

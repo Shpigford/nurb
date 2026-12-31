@@ -465,8 +465,8 @@ function Video({ video, out, onOut }: { video: PageVideo; out: boolean; onOut: (
       <Label>Video</Label>
       <div className="flex items-center gap-3">
         <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[4px] bg-raised text-ink">
-          {/* The finished thing, which it begins with. */}
-          {!out && state === "ready" ? <video src={dark ? video.dark : video.light} muted playsInline preload="auto" className="size-full" /> : <Icon name={!out && state === "making" ? "loader" : "box"} className={clsx(!out && state === "making" ? "motion-safe:animate-spin" : "text-muted")} />}
+          {/* The finished thing, which it begins with. The web view of Linux gets a large one ready only by playing it, so it stops right at the start. */}
+          {!out && state === "ready" ? <video src={dark ? video.dark : video.light} muted playsInline autoPlay onPlaying={(event) => event.currentTarget.pause()} className="size-full" /> : <Icon name={!out && state === "making" ? "loader" : "box"} className={clsx(!out && state === "making" ? "motion-safe:animate-spin" : "text-muted")} />}
         </span>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-1 text-[13px] leading-5">
           <p role="status" className="text-pretty text-ink-soft tabular-nums">{note}</p>
