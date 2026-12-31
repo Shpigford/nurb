@@ -45,6 +45,8 @@ const OWN = 0.25
 const UP = new Vector3(0, 0, 1)
 /** How long pieces that nurb has no way for take to be there. */
 const APPEARS = 0.5
+/** Half of what is seen round screws at least, as a share of the whole thing. */
+const AROUND = 0.18
 
 /** One step of the thing: what stands there, what comes, and when. */
 export interface Step {
@@ -120,6 +122,8 @@ export class Thing {
   private glue = new InstancedMesh(new SphereGeometry(1, 10, 8), new MeshStandardMaterial({ color: GLUE, roughness: 0.35 }), 1600)
   private lines = new Map<string, { slow: Timeline; brisk: Timeline }>()
   private gone = false
+  /** How much of the whole picture is there, 0 to 1: the finished thing goes as one before its film begins. Piece by piece somebody would look into it. */
+  faint = 1
   /** Every piece wears its own color all the time, see `wearOwn`. */
   private real = false
   private grade: Pick<Grade, "thin" | "plain"> = { thin: false, plain: false }
@@ -192,6 +196,8 @@ export class Thing {
     const box = new Box3(vec(look.box[0]), vec(look.box[1]))
     const middle = box.getCenter(new Vector3())
     box.expandByPoint(new Vector3(...([0, 1, 2] as const).map((k) => (Math.abs(min.getComponent(k) - middle.getComponent(k)) < Math.abs(max.getComponent(k) - middle.getComponent(k)) ? min : max).getComponent(k))))
+    // And from as far that somebody sees where on the thing they are. One screw in a cart would fill the picture with a gray wall.
+    box.expandByVector(box.getSize(new Vector3()).multiplyScalar(-0.5).addScalar(this.told.whole * AROUND).max(new Vector3()))
     return { ...look, box: [box.min.toArray(), box.max.toArray()] }
   }
 
@@ -399,6 +405,16 @@ export class Thing {
    * far the step's drawn picture has gone, 0 to 1: its new pieces were on that, so they are here at once. */
   pose(step: Step, t: number, film: boolean, crossed: number, was: Before | null) {
     const { phases } = this.timeline(step, film)
+    this.faint = 1
+    if (was?.own && step.first) {
+      const comes = Math.min(...phases[0].items.map(({ shown }) => shown))
+      if (t < comes) {
+        this.finish(99)
+        this.faint = 1 - out(span(t, 0, Math.min(FADE, comes)))
+        return
+      }
+      was = null
+    }
     const before = new Set(step.before)
     const moving = new Map<number, [Item, Phase]>()
     for (const phase of phases) for (const item of phase.items) for (const i of item.part.objects) moving.set(i, [item, phase])
@@ -441,6 +457,7 @@ export class Thing {
 
   /** The finished thing, `t` seconds after it was: each piece gets its own color back, from the table up. */
   finish(t: number, was: Before | null = null) {
+    this.faint = 1
     const end = new Set(this.end)
     const tall = Math.max(this.box.max.z - this.box.min.z, 1)
     const real = (high: number) => inOut(span(t, 0.35 + high * 0.8, 0.95 + high * 0.8))

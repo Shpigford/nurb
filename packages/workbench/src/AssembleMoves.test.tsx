@@ -74,3 +74,39 @@ it("keeps its moves when the same design is built again, and gets others for ano
   await wait()
   expect(asked.filter((url) => url.startsWith("/moves"))).toEqual(["/moves?at=s1", "/moves3?at=s1"])
 })
+
+// The step that was open before got its way while the film played, and the page broke the film off to show it.
+it("never breaks a film off for a better answer", async () => {
+  vi.stubEnv("VITE_NURB_MOVES", "")
+  less = false
+  const stages: { state: { mode: string }; gone: boolean }[] = []
+  vi.doMock("@nurb/ui", async (original) => ({
+    ...(await original<object>()),
+    stageFor: async () => {
+      const stage = { state: { mode: "off", playing: false, paused: false, seen: 0, turned: false, beat: -1 }, film: { seconds: 20, marks: [1, 2], end: 9 }, gone: false, play() { this.state.mode = "step" }, watchFilm() { this.state.mode = "film" }, leave(_: unknown, done: () => void) { done() }, dispose() { this.gone = true }, turnBack() {} }
+      stages.push(stage)
+      return stage
+    },
+  }))
+  const looking = { ...told, more: true, steps: Object.fromEntries(Object.entries(told.steps).map(([id, step]) => [id, { ...step, still: "looking" }])) }
+  let answer: object = looking
+  vi.stubGlobal("fetch", async (url: string) => (url.startsWith("/moves") ? new Response(JSON.stringify(url.includes("after") && answer === looking ? { state: "working" } : answer)) : new Response(numbers)))
+  const { default: AssemblySteps } = await import("./AssemblySteps")
+  let film: { watch: () => void } | null = null
+  render(<AssemblySteps projectId="p1" steps={steps} plan={{ ...plan, needs: { pieces: [{ name: "A", count: 2 }], things: [] } } as AssemblyPlan} at={0} onStep={() => {}} onRetry={() => {}} onFilm={(now) => void (film = now)} />)
+  const wait = (ms: number) => act(() => new Promise((done) => setTimeout(done, ms)))
+  await wait(60)
+  act(() => film!.watch())
+  await wait(20)
+  expect(stages.at(-1)!.state.mode).toBe("film")
+  answer = { ...told, n: 1 }
+  await wait(900)
+  expect(stages).toHaveLength(1)
+  expect(stages[0].gone).toBe(false)
+  // Back at the step it is there, and plays.
+  await act(async () => screen.getByRole("button", { name: "Back to the steps" }).click())
+  await wait(60)
+  expect(stages).toHaveLength(2)
+  expect(stages[1].state.mode).toBe("step")
+  vi.doUnmock("@nurb/ui")
+})

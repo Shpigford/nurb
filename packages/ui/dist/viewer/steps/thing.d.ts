@@ -47,6 +47,8 @@ export declare class Thing {
     private glue;
     private lines;
     private gone;
+    /** How much of the whole picture is there, 0 to 1: the finished thing goes as one before its film begins. Piece by piece somebody would look into it. */
+    faint: number;
     /** Every piece wears its own color all the time, see `wearOwn`. */
     private real;
     private grade;

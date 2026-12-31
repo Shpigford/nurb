@@ -132,7 +132,9 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
       pen.setTransform(sharp, 0, 0, sharp, 0, 0)
       pen.fillStyle = ground
       pen.fillRect(0, 0, w, h)
+      pen.globalAlpha = it.faint
       pen.drawImage(it.canvas, 0, 0, w, h)
+      pen.globalAlpha = 1
       const n = beatAt(t)
       if (n < 0) say(title, 1 - span(t, OPENS - 0.2, OPENS))
       else if (n < lasts.length) {

@@ -496,9 +496,9 @@ class Way:
     kind: str  # "straight", "corner" or "tilt"
 
 
-def find(room, ways, looks=6000):
+def find(room, ways, looks=10_000):
     """The simplest way out, or None. `ways` are the sides to try, the ones a hand would take first. `looks` is how much work
-    it may take, where one look at two simple shapes is one: about ten seconds in all."""
+    it may take, where one look at two simple shapes is one: about fifteen seconds in all."""
     room.until = room.looks + looks
     try:
         return _straight(room, ways) or _corner(room, ways) or _tilt(room, ways)

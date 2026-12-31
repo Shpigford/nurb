@@ -232,6 +232,7 @@ export class StepStage {
     this.renderer.domElement.removeEventListener("webglcontextlost", this.onLost)
     this.thing.root.removeFromParent()
     this.studio.dispose()
+    this.renderer.domElement.style.opacity = ""
     this.renderer.setClearColor(0x000000, 1)
     leaveRenderer(this.renderer)
   }
@@ -308,6 +309,10 @@ export class StepStage {
     this.posed = false
     if (draws) this.draw()
     else this.aim()
+  }
+  /** How much of the canvas is seen, for whoever draws it elsewhere. */
+  get faint(): number {
+    return this.thing.faint
   }
   get canvas(): HTMLCanvasElement {
     return this.renderer.domElement
@@ -560,7 +565,9 @@ export class StepStage {
   }
 
   draw(from?: Eye) {
-    if (this.aim(from)) this.renderer.render(this.scene, this.lens)
+    if (!this.aim(from)) return
+    this.renderer.domElement.style.opacity = `${this.faint}`
+    this.renderer.render(this.scene, this.lens)
   }
 
   /** Puts everything in its place, the eye too. `false` where the page has no room. */
