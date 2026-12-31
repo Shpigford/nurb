@@ -366,6 +366,26 @@ def test_a_mirrored_key_has_another_mark():
     assert mark(text) != mark(text.replace(keyed(""), keyed("-")))
 
 
+@pytest.mark.parametrize("copied", [False, True])
+def test_a_corrected_shared_file_counts_in_the_same_process(tmp_path, monkeypatch, copied):
+    """The build worker stays, and what it once read of a project may not outlive a change, in the same folder or in a new copy."""
+    monkeypatch.setattr("sys.dont_write_bytecode", True)  # as in the worker
+    shared = "from sizes import LIFT\n" + (HERE / "drawer" / "system.py").read_text(encoding="utf-8")
+
+    def together(name, here, there):
+        folder = tmp_path / (name if copied else "same")
+        folder.mkdir(exist_ok=True)
+        (folder / "sizes.py").write_text(f"LIFT = {there}\n", encoding="utf-8")
+        (folder / "system.py").write_text(shared.replace("def stud():\n    return ", f"def stud():\n    return Pos(0, 0, {here} + LIFT) * "), encoding="utf-8")
+        return goes_on.together(folder)["fits"]["stud"]
+
+    assert together("one", 0, 0) == []
+    assert "doesn't go on" in together("two", 2, 0)[0]
+    assert together("three", 0, 0) == []
+    # `_pairs` knows a fit by the project's files, so a change of the one that SYSTEM's file imports counts as well.
+    assert "doesn't go on" in together("four", 0, 2)[0]
+
+
 def test_nurb_asks_what_a_part_goes_into():
     shape = built("panel", "bracket")
     for spec in shape._nurb_fits:
