@@ -7,6 +7,7 @@ import {
   publishPicture, type Exposed, type PagePlan, type Publishable, type PublishFile, type PublishWords,
 } from "./api"
 import type { Doing } from "./progress"
+import { usePageVideo, type PageVideo } from "./pageVideo"
 import PublishedPage from "./PublishedPage"
 import { askPlainer, changes, exposedSaid, fileRows, openSaid, publicSince, stillOpen, takeOut, type Failure, type Open, type Publication } from "./publishing"
 
@@ -143,6 +144,8 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
 
   // Done is all of it: the files, and the page with its pictures.
   const done = !!ready && !!plan
+  // Only a design with steps on its page can have one.
+  const video = usePageVideo({ partId, run: (plan?.steps?.length && ready?.run_id) || null, title: words?.title?.trim() ?? "", on: words?.video !== false, kept: ready?.video ?? null })
   const making = !done && !stuck
   // The engine doesn’t say everything it does, and some of it takes a while.
   const now = doing ?? { what: ready ? "Drawing the page" : "Making the files", count: null }
@@ -165,7 +168,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
     setTrouble(null)
     try {
       await flush()
-      await onAsk(await packPublication(partId, ready.run_id, before?.from))
+      await onAsk(await packPublication(partId, ready.run_id, before?.from, video.state === "making" ? "late" : video.state === "failed" ? "failed" : undefined))
     } catch (e) {
       const failure = e as Partial<Failure>
       setTrouble(typeof failure.says === "string" ? failure.says : said(e))
@@ -187,7 +190,8 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
   }, [looking, onLeave])
 
   const size = (mm: number[]) => `${formatBbox(mm, unit)} ${unit}`
-  const fields = words ? <Fields partId={partId} words={words} nc={!!ready?.sources.some((one) => one.license === "CC-BY-NC-4.0")} warned={warned} update={update} onChange={change} onLeaveIn={leaveIn} onTrouble={setTrouble} /> : null
+  const goes = plan?.steps?.length && words && (video.state !== "none" || words.video === false) ? <Video video={video} out={words.video === false} onOut={(out) => change({ video: out ? false : undefined })} /> : null
+  const fields = words ? <Fields partId={partId} video={update ? null : goes} words={words} nc={!!ready?.sources.some((one) => one.license === "CC-BY-NC-4.0")} warned={warned} update={update} onChange={change} onLeaveIn={leaveIn} onTrouble={setTrouble} /> : null
   const rows = ready ? fileRows(ready.files) : []
   const exposed = ready?.exposed.filter((one) => !left.has(one.text)) ?? []
   const since = project && publicSince(project)
@@ -204,6 +208,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3.5">
           {before && words ? <Compared partId={partId} before={before} words={words} ready={ready} picture={drawing} size={size} onNews={(news) => change({ news })}>{fields}</Compared> : fields}
+          {update ? goes : null}
         </div>
       </section>
 
@@ -213,7 +218,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
           <SegmentedControl fit label="Preview as on" value={wide ? "computer" : "phone"} onValueChange={(value) => setWide(value === "computer")} options={[{ value: "phone", label: "Phone" }, { value: "computer", label: "Computer" }]} />
         </div>
         <Preview wide={wide}>
-          <PublishedPage partId={partId} wide={wide} words={words ?? {}} by={by} face={face} ready={ready} plan={plan} doing={making ? now : null} unit={unit} picture={drawing ? <img src={drawing} alt="" className="max-h-[260px] max-w-full object-contain" /> : null} />
+          <PublishedPage partId={partId} wide={wide} words={words ?? {}} by={by} face={face} ready={ready} plan={plan} doing={making ? now : null} unit={unit} video={video.state === "ready" ? video : null} picture={drawing ? <img src={drawing} alt="" className="max-h-[260px] max-w-full object-contain" /> : null} />
         </Preview>
       </section>
 
@@ -282,6 +287,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, face
               ? "Nothing is public yet. nurb asks once more."
               : making ? `${now.what}. ${open.length ? `Meanwhile, ${openSaid(open).replace(/^./, (first) => first.toLowerCase())}` : `You can ${update ? "update" : "publish"} it as soon as it’s done.`}`
               : open.length ? openSaid(open)
+              : video.state === "making" ? `The video isn’t done yet. If you ${update ? "update" : "publish"} it now, it goes without one.`
               : offline ? `You’re offline. You can ${update ? "update" : "publish"} it once you’re back.`
               : update ? (since ? `Until then, everybody keeps seeing the one from ${since}.` : "Until then, everybody keeps seeing the old one.")
               : `nurb asks once more.${by ? "" : " You also create your profile then."}`)}
@@ -328,9 +334,11 @@ function Preview({ wide, children }: { wide: boolean; children: ReactNode }) {
   )
 }
 
-function Fields({ partId, words, nc, warned, update, onChange, onLeaveIn, onTrouble }: {
+function Fields({ partId, words, video, nc, warned, update, onChange, onLeaveIn, onTrouble }: {
   partId: string
   words: PublishWords
+  /** Whether a video goes along. In an update it stands outside, where nobody has to press Change to see it. */
+  video: ReactNode
   /** It was made from something nobody may sell, so nobody may sell this either. */
   nc: boolean
   warned: Exposed[]
@@ -360,6 +368,7 @@ function Fields({ partId, words, nc, warned, update, onChange, onLeaveIn, onTrou
         {warning("about")}
       </div>
       <Photos partId={partId} names={words.photos ?? []} onChange={(photos) => onChange({ photos })} onTrouble={onTrouble} />
+      {video}
       {update ? null : (
         <>
           <fieldset data-open="built" className="flex flex-col">
@@ -438,6 +447,31 @@ function Photos({ partId, names, onChange, onTrouble }: { partId: string; names:
       ) : null}
       {names.length ? <p className="text-[13px] leading-5 text-muted">nurb takes out where and when it was taken.</p> : null}
       <input ref={picker} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" onChange={(event) => { void add([...(event.target.files ?? [])]); event.target.value = "" }} />
+    </div>
+  )
+}
+
+/** The video at the top of the page: how far it is, or how it came out, and whether it goes along. */
+function Video({ video, out, onOut }: { video: PageVideo; out: boolean; onOut: (out: boolean) => void }) {
+  const dark = useIsDark()
+  const { state } = video
+  const note = out ? "Left out. The page shows the picture."
+    : state === "ready" ? "Plays at the top of the page. It shows how the pieces go together."
+    : state === "failed" ? `${video.why} The page shows the picture.`
+    : state === "making" && video.done !== null ? `Making it, ${Math.round(video.done * 100)}%` : "Working out how the pieces go together"
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label>Video</Label>
+      <div className="flex items-center gap-3">
+        <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[4px] bg-raised text-ink">
+          {/* The finished thing, which it begins with. */}
+          {!out && state === "ready" ? <video src={dark ? video.dark : video.light} muted playsInline preload="auto" className="size-full" /> : <Icon name={!out && state === "making" ? "loader" : "box"} className={clsx(!out && state === "making" ? "motion-safe:animate-spin" : "text-muted")} />}
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1 text-[13px] leading-5">
+          <p role="status" className="text-pretty text-ink-soft tabular-nums">{note}</p>
+          {out || state !== "failed" ? <button type="button" className={link} onClick={() => onOut(!out)}>{out ? "Add the video" : "Leave it out"}</button> : null}
+        </div>
+      </div>
     </div>
   )
 }

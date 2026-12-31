@@ -30,6 +30,7 @@ export interface Stood {
 export declare class Thing {
     readonly told: Told;
     private numbers;
+    readonly dark: () => boolean;
     root: Group<import('three').Object3DEventMap>;
     box: Box3;
     middle: Vector3;
@@ -50,7 +51,7 @@ export declare class Thing {
     private grade;
     /** Its film would be too fast to follow with a visit to every screw. */
     short: boolean;
-    constructor(told: Told, numbers: ArrayBuffer, order: string[]);
+    constructor(told: Told, numbers: ArrayBuffer, order: string[], /** As the page is, and a project's page has a video for each. */ dark?: () => boolean);
     get end(): number[];
     has(id: string | undefined): boolean;
     /** All that is in the picture once a step is done. */

@@ -21,12 +21,12 @@ import shutil
 import threading
 import urllib.parse
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import __version__, db, engine_run, failures, others, packing, private_line, project_files, published, requirements, typed
 from .platform_support import patiently
 
-FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list}
+FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list, "video": bool}
 
 
 @dataclass
@@ -34,6 +34,8 @@ class Held:
     run: str
     gathered: object
     packed: object = None
+    films: dict = field(default_factory=dict)  # {path: (the title in it, the video)}, which the page makes and hands over
+    without: str | None = None  # why there is none, as the page says it: a key of WITHOUT
 
 
 _held, _lock, _gathering = {}, threading.Lock(), threading.Lock()
@@ -62,7 +64,7 @@ def ready(conn, part, run):
                 held = _held[part["id"]] = Held(run["id"], gathered)
     finally:
         _gathering.release()
-    return {"run_id": held.run, **held.gathered.told()}
+    return {"run_id": held.run, "video": _filmed(held), **held.gathered.told()}
 
 
 def held(part_id, run_id):
@@ -103,6 +105,29 @@ def look(part_id, run_id, path, number):
         out = io.BytesIO()
         doc[min(max(number, 1), len(doc)) - 1].render(scale=2).to_pil().save(out, "PNG")
         return len(doc), out.getvalue()
+
+
+FILMS = ("film.mp4", "film-dark.mp4")
+
+
+def add_film(part_id, run_id, path, title, data):
+    """A video of it going together, for a light or a dark page. The web view makes it, and only what the site would take is kept."""
+    if path not in FILMS:
+        raise published.Refused("path", path)
+    if len(data) > published.FILM:
+        raise published.Refused("big", path)
+    published.look("film", path, data)
+    held(part_id, run_id).films[path] = title, data
+
+
+def film(part_id, run_id, path):
+    return held(part_id, run_id).films.get(path, (None, None))[1]
+
+
+def _filmed(one):
+    """The title that both videos have in them, or None as long as one is missing."""
+    titles = {one.films[path][0] if path in one.films else None for path in FILMS}
+    return titles.pop() if len(titles) == 1 else None
 
 
 def files(part_id, run_id):
@@ -175,8 +200,8 @@ def public_picture(part_id):
         return None
 
 
-def pack(conn, part_id, run_id, keeps=()):
-    """`keeps` are the projects the public version names, which an update has to go on naming. The list with the words as they are kept now: its fingerprint, which the yes will be to."""
+def pack(conn, part_id, run_id, keeps=(), without=None):
+    """`without` is why no video goes along, when somebody would expect one. `keeps` are the projects the public version names, which an update has to go on naming. The list with the words as they are kept now: its fingerprint, which the yes will be to."""
     one, words = held(part_id, run_id), draft(part_id)
     if not packing.unchanged(conn, one.gathered):
         raise project_files.Refused("The design changed since you opened this. Open it again.")
@@ -187,13 +212,23 @@ def pack(conn, part_id, run_id, keeps=()):
         page(part_id, run_id)
     sources = {(source["id"], source["version"]): source for source in one.gathered.sources}
     sources |= {(kept["id"], kept["version"]): kept for kept in keeps if kept["id"] not in {id for id, _ in sources}}
-    one.packed = packing.pack(one.gathered, words, photos=photos, sources=list(sources.values()), app=__version__)
+    # A video says the name of the project, so one with another name in it stays here.
+    films = {path: one.films[path][1] for path in FILMS} if words.get("video") is not False and _filmed(one) == (words.get("title") or "").strip() else {}
+    one.without = None if films or words.get("video") is False else without
+    one.packed = packing.pack(one.gathered, words, photos=photos, films=films, sources=list(sources.values()), app=__version__)
     return one.packed.mark
 
 
 # --- the way to the site ------------------------------------------------------
 
 
+# Why the page gets no video, in the question before the yes.
+WITHOUT = {
+    "late": [["The video isn’t done yet, so it doesn’t go along.", True], [" The page shows the picture.", False]],
+    "failed": [["nurb couldn’t make the video, so it doesn’t go along.", True], [" The page shows the picture.", False]],
+    "kind": [["The video doesn’t go along.", True], [" The site can’t take it yet. The page shows the picture.", False]],
+    "refused": [["nurb.app didn’t take the video.", True], [" You can go on without it, and the page shows the picture.", False]],
+}
 MADE = 200  # that somebody built, at most on their page
 OFFLINE = "nurb can’t reach nurb.app. Check your internet connection and try again."
 UNKNOWN = "No answer came back, so nurb doesn’t know yet whether it arrived. The button at the top says it as soon as nurb can ask."
@@ -241,14 +276,22 @@ def questions(library):
             waiting, after = told.get("waiting"), told["latest"]
             if waiting and waiting["state"] == "draft" and waiting["mark"] != one.packed.mark:
                 packing.call_off(conn, private_line.ask, host, part_id, told["id"], waiting["version"])  # nobody said yes to that one
-            try:
-                version = packing.offer(conn, private_line.ask, host, part_id, one.packed, told["id"], after)
-            except packing.No as why:
-                # A site that doesn't know a circuit board's files yet refuses the whole list. The rest can go.
-                if why.code != "kind" or not (rest := packing.without_board(one.packed)):
-                    raise
-                one.packed = rest
-                version = packing.offer(conn, private_line.ask, host, part_id, one.packed, told["id"], after)
+            # A site that doesn't know a video or a circuit board's files yet refuses the whole list. The rest can go.
+            whole = one.packed
+            for kinds in ((), ("film",), ("board",), ("film", "board")):
+                if not (rest := packing.without(whole, *kinds) if kinds else whole):
+                    continue
+                try:
+                    version = packing.offer(conn, private_line.ask, host, part_id, rest, told["id"], after)
+                except packing.No as why:
+                    if why.code != "kind":
+                        raise
+                    no = why
+                else:
+                    one.packed = rest
+                    break
+            else:
+                raise no
             mark = one.packed.mark
             if version["state"] != "draft":
                 raise private_line.No("This is being checked already.", "checking")
@@ -267,7 +310,9 @@ def questions(library):
                 [["You can take it down any time.", True], [" Copies people already have stay with them.", False]],
             ]
         )
-        if one.packed.seen:
+        if why := ("refused" if one.packed.refused else "kind") if "film" in one.packed.dropped else one.without:
+            lines.append(WITHOUT[why])
+        if "board" in one.packed.dropped:
             lines.append([["The circuit board’s files don’t go along.", True], [" The site can’t take them yet. People get them by opening your project in nurb.", False]])
         if version["ignored"]:
             lines.append([["Not everything will show.", True], [" The page doesn’t know some things from this nurb yet.", False]])
@@ -277,7 +322,7 @@ def questions(library):
             "about": _card(said["title"], _plain(told.get("address")) or about["page"], one.packed.files["picture.png"]), "after": None, "before": lines,
             "buttons": [{"act": "leave", "label": "Not now", "look": "plain"}, {"act": "yes", "label": "Update it" if after else "Publish it", "busy": "Updating…" if after else "Publishing…", "look": "accent", "empty": True}],
         }
-        return shows, {"project": told["id"], "version": version["version"], "mark": mark, "ignored": version["ignored"], "part": part_id, "host": host, "after": after}
+        return shows, {"project": told["id"], "version": version["version"], "mark": mark, "ignored": version["ignored"], "part": part_id, "host": host, "after": after, "about": about}
 
     def files(that, stop):
         one = _held.get(that["part"])
@@ -287,9 +332,25 @@ def questions(library):
             if not stop.is_set():
                 packing.send(private_line.ask, one.packed, that["project"], that["version"], stop)
 
+    def behind(that, stop):
+        try:
+            files(that, stop)
+        except private_line.No as why:
+            if why.code != "film":  # said with the yes, which sends the rest too
+                raise
+
     def published_(that, act, words, stop, thing):
         part_id, host = that["part"], that["host"]
-        files(that, stop)  # what is still missing, also after an error behind the question
+        try:
+            files(that, stop)  # what is still missing, also after an error behind the question
+        except private_line.No as why:
+            one = _held.get(part_id)
+            if why.code != "film" or not (rest := packing.without(one.packed, "film", refused=True)):
+                raise
+            one.packed = rest
+            shows, exactly = publish(that["about"])
+            that.update(exactly)  # the next yes is to the list without it
+            return shows
         if stop.is_set():
             return
         with library() as conn, _said(UNKNOWN):
@@ -329,7 +390,7 @@ def questions(library):
             packing.take_down(conn, private_line.ask, that["host"], that["part"], that["project"])
         _write(that["part"], "sent.json", {"host": that["host"], "down": True})
 
-    return {"publish": (publish, published_, files), "take-down": (down, taken_down)}
+    return {"publish": (publish, published_, behind), "take-down": (down, taken_down)}
 
 
 def _plain(address):

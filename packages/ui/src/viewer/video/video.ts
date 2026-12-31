@@ -37,6 +37,8 @@ export interface VideoWish {
   size?: VideoSize
   /** For a project's page: much smaller, and never larger than this many bytes. */
   most?: number
+  /** For a dark page. Without it, as this page is. */
+  dark?: boolean
   signal?: AbortSignal
   /** From 0 to 1. */
   progress?: (done: number) => void
@@ -66,10 +68,11 @@ const turn = () => new Promise<void>((done) => {
 })
 
 /** The film of a thing for one shape: how long it is, and a way to draw any moment of it. Light or dark as the page is. */
-export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[], { shape, title, made, size = 1080, most, signal, progress }: VideoWish) {
+export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[], { shape, title, made, size = 1080, most, dark, signal, progress }: VideoWish) {
   const sharp = size / 540
+  const night = dark ?? isDark()
   const { w, h, room, words, letters, mark } = SHAPES[shape]
-  const thing = new Thing(told, numbers, order)
+  const thing = new Thing(told, numbers, order, () => night)
   thing.wearOwn()
   const host = document.createElement("div")
   host.style.cssText = `position:fixed;left:-9999px;top:0;width:${w}px;height:${h}px`
@@ -104,9 +107,10 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
     }
     const says = thing.film.map(wordOf)
     const ink = getComputedStyle(document.documentElement)
-    const color = (name: string, light: string, dark: string) => ink.getPropertyValue(`--color-${name}`).trim() || (isDark() ? dark : light)
+    // The page's own colors, unless the video is for another page.
+    const color = (name: string, light: string, dark: string) => (night !== isDark() ? "" : ink.getPropertyValue(`--color-${name}`).trim()) || (night ? dark : light)
     // On a project's page it stands on the page's own ground, which PROTOCOL.md names.
-    const [ground, black, soft] = [most ? (isDark() ? "#141a22" : "#e5f0fb") : color("stage", "#e5f0fb", "#0e1218"), color("ink", "#121821", "#edf1f6"), color("on-stage-muted", "#556174", "#8f9bad")]
+    const [ground, black, soft] = [most ? (night ? "#141a22" : "#e5f0fb") : color("stage", "#e5f0fb", "#0e1218"), color("ink", "#121821", "#edf1f6"), color("on-stage-muted", "#556174", "#8f9bad")]
     const logo = new Image()
     logo.src = `data:image/svg+xml,${encodeURIComponent(lockup.replace('fill="#121821"', `fill="${black}"`))}`
     await Promise.all([logo.decode(), document.fonts.load(`700 30px Satoshi`), document.fonts.load(`500 15px "Instrument Sans"`)])
