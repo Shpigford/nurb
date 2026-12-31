@@ -630,3 +630,35 @@ def _covers(outline, one):
                 f"It bumps into its neighbor: it is {_mm(over)} mm too wide to have something right beside it.", round(over, 3), one.places[0][:, 3]))
         out.append(full if near else max(1, math.ceil((wide - OFF) / cell)))
     return out, found
+
+
+# ------------------------------ a fit by itself
+
+
+def together(root):
+    """{fit: [what is wrong]} for the two shapes of each fit, without any part. In the build worker."""
+    from . import builder, systems
+
+    with builder.recording(pathlib.Path(root) / "parts" / "none.py"):
+        try:
+            _, sources, numbers = systems._here(pathlib.Path(root))
+            system = systems.read(sources, numbers)
+            return {"fits": {name: _by_itself(fit, pair(fit, pathlib.Path(root).resolve(), sources, numbers)) for name, fit in (system or {"fits": {}})["fits"].items()}}
+        except Unreadable as why:
+            return {"unreadable": str(why)}
+        except Exception as exc:  # the project's own functions, which can fail in any way
+            return {"unreadable": f"drawing the shapes of SYSTEM failed: {type(exc).__name__}: {exc}"}
+
+
+def _by_itself(fit, drawn):
+    if drawn["around"] is None:
+        return []  # nothing here gives it, and each part that takes it is held against the other side
+    one = _Side(fit, "gives", np.eye(3), drawn)
+    one.places = [np.eye(3, 4)]
+    gives = _solid(*drawn["gives"])
+    found = [finding.message for finding in _goes_on(gives, one)]
+    if fit["turns"] > 1 and not found:
+        turned = gives.rotate((0, 0, 360 / fit["turns"]))
+        if _most(turned ^ _solid(*drawn["around"])) > TOUCH:
+            found.append(f"{fit['name']}: \"turns\" says {fit['turns']}, and turned by {360 / fit['turns']:g} degrees it doesn't go in")
+    return found
