@@ -458,6 +458,8 @@ export interface Stands {
   turn: number[]
   /** What it holds covers it, so that is see-through. */
   clear: boolean
+  /** The side its pictures are taken from: a wall mount is seen from the front. */
+  from?: number[]
   /** A bit of wall behind it, or of a desk under it. */
   patch?: { on: "wall" | "desk"; points: number[][]; faces: number[][]; color: string; share: number }
 }
@@ -465,6 +467,10 @@ export interface Stands {
 const ROOM = 0.8
 
 export const turnOf = ({ turn: t }: Stands) => new Quaternion().setFromRotationMatrix(new Matrix4().set(t[0], t[1], t[2], 0, t[3], t[4], t[5], 0, t[6], t[7], t[8], 0, 0, 0, 0, 1))
+
+/** The side a view looks from, when that is the usual one, gone round to the side the engine takes its pictures from. */
+export const lookingFrom = (usual: Vector3, stands: Stands | null) =>
+  stands?.from ? new Vector3(usual.x * Math.sign(stands.from[0] * ISO.x), usual.y * Math.sign(stands.from[1] * ISO.y), usual.z) : usual
 
 /** Draws the group the way it is used: its wall or desk, and what covers it see-through. */
 export function standUp(group: Group, { clear, patch }: Stands): void {
