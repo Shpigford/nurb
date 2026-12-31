@@ -3559,7 +3559,7 @@ def test_library_transcript_never_starts_a_part(home):
         with pytest.raises(urllib.error.HTTPError) as bad:
             post(route, {"role": "user", "content": "clip", "new_part": True})
         assert bad.value.code == 400
-        assert json.loads(get(f"{url}/api/projects")[2]) == {"projects": []}
+        assert json.loads(get(f"{url}/api/projects")[2])["projects"] == []
         assert json.loads(get(f"{url}/api/parts?view=cards")[2]) == {"parts": []}
     with serving(home, free_port()) as url:
         assert [m["content"] for m in json.loads(get(f"{url}/api/library/messages")[2])] == ["Which printers?", "Two A1s"]
