@@ -6751,6 +6751,7 @@ def run(port=None):
         app_line = private_line.Line(PRIVATE, now=PRIVATE_NOW)
         on_hand.ask = app_line.parts
         app_line.listen(line, lambda: _end_with(app_pid))
+    by_hand = False
     try:
         class Server(uvicorn.Server):
             def handle_exit(self, sig, frame):
@@ -6762,7 +6763,7 @@ def run(port=None):
         app.state.quitting = lambda: server.should_exit
         server.run()
     except KeyboardInterrupt:
-        pass
+        by_hand = True
     finally:
         # A stale file after a crash is fine; leaving one behind on a clean exit is
         # a client waiting 20 seconds on a port nobody is listening to.
@@ -6771,7 +6772,8 @@ def run(port=None):
         wake.set()
         conn.close()
         os.close(fd)
-        print("  stopped", flush=True)
+        # Whoever pressed Ctrl+C reads this. Each change is in the database before it is on the page.
+        print("  stopped. Your parts are saved, and the same command opens them again." if by_hand else "  stopped", flush=True)
 
 
 def _end_with(app_pid):
@@ -6795,7 +6797,7 @@ def main(port=None):
     try:
         run(port)
     except AlreadyServing as running:
-        print(f"  {running.url}", flush=True)
+        print(f"  nurb is already running: {running.url}", flush=True)
 
 
 if __name__ == "__main__":
