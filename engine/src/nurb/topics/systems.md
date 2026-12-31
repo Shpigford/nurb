@@ -1,0 +1,63 @@
+functions:
+rules: fit_blocked, fit_off_step, fit_loose, fit_height, fit_crowds, fit_unclear
+covers: parts that all fit together or onto one thing: hooks on a panel, tiles that lock, boxes that stack, clips on a rail, a grid in a drawer. How the fit is written once, and how each part says where it uses it
+
+## Systems
+
+Use this when somebody wants several parts that go together the same way, invented or around something they own. Say "system" to them, or its name. Never say interface, joint, lattice, pitch, clearance or tolerance: say "how they hold together", "every 20 mm", "your fit". One part that goes into one thing is no system.
+
+**Write the fit once, in the shared file `system.py`.** It has two functions that draw the two shapes, and the constant `SYSTEM` that says how they go together. nurb reads `SYSTEM` without running it, so it is plain text and numbers, nothing worked out.
+
+```python
+from build123d import *
+from nurb.systems import fit_at, room
+
+STEP = 20.0  # from one small hole to the next
+HIGH = 8.0  # how thick a tile is
+
+SYSTEM = {
+    "nurb": 1, "whole": "desk", "first": ["fit_test", "tile", "pen_cup"],
+    "base": {"name": "Tiles", "how": "printed", "part": "tile"},
+    "fits": {
+        "foot": {
+            "says": "Stands in the small square holes.",
+            "gives": "peg", "takes": "peg_hole", "around": "top", "comes": "gives",
+            "steps": {"x": "STEP", "y": "STEP"}, "turns": 4, "goes_in": "-z", "stays": "weight",
+            "room": {"start": 0.2, "by": 0.05, "of": "gap"},
+        },
+    },
+}
+
+def peg():
+    wide = 9 - 2 * room("foot")
+    return Pos(0, 0, -2.5) * Box(wide, wide, 5)
+
+def peg_hole():
+    return Pos(0, 0, -2) * Box(9, 9, 6)
+
+def top():
+    return Pos(0, 0, -HIGH / 2) * Box(STEP, STEP, HIGH)
+```
+
+**The frame.** Both shapes stand where they are when everything is in place, in the fit's own axes: +z from the base to the thing that is added, +y up on a wall and away from the person on a desk, +x across. The origin is one place.
+
+**The fields of SYSTEM.** `whole`: "wall", "drawer", "desk" or "stack". `base`: `None`, or its `name` and `how` ("bought", or "printed" with the `part` that is the base), and `size` as `[across, up]` when known. `first`: the parts to print first, in order.
+
+**The fields of a fit.** Every number can be the name of a measurement or of an UPPER_CASE setting of the same file, so a size stands in one place.
+
+- `gives` draws what goes in: a tab, a hook, a foot, a rail. `takes` draws the hole for it, with the room already in it. `around` draws a piece of the part the hole is in, solid, as thick as it really is; it is needed as soon as one of your parts is the side that gives.
+- `comes`: which side is on the thing that is added, "takes" (a holder slides over a bracket; the default) or "gives" (a hook goes into a slot, a cup stands in a tile).
+- `steps`: `{"x": 20, "y": 20}`, `{"x": 0}` for anywhere along a rail, two slanted ones as `[[80, 0], [40, 69.282]]`, `{}` for one place only. For half steps write the half one. Or `follows` with the name of another fit, for a holder on a bracket that itself hangs in slots.
+- `everywhere`: `True` when the base has one at every step, like studs on a plate. A part then needs a hole for every one under it.
+- `turns`: how many ways round it goes in, 1, 2, 4 or 6. `goes_in`: "-z", "-y", "+y", "-x", "+x", or up to three moves with their length, `[["-z", 12], ["-y", 9]]` for in and then down.
+- `stays`: "weight", "friction", "snap", "screw" or "magnet". A snap also needs `bends`, how many mm something can give way.
+- `room`: `start`, the steps `by`, and `of`, "gap" when more is looser or "catch" when more holds harder. Call `room("foot")` in the function of the side that is printed, and only on one side, else it counts twice. `play`: what a bought thing gives by itself. `up`: the step in height for things that stack.
+- `version` belongs to nurb. Never write or change it.
+
+**Then each part says where it uses the fit.** Cut or join the shape with the shared functions, never draw it again, and note it: `body = fit_at(body, "foot", "gives", (10, 10, 0), count=(2, 2))`. The place is a `Location` or a point in the part's own axes, turned like the fit: for a part that hangs on a wall and is modeled lying down, a `Location(Plane(origin, x_dir=..., z_dir=...))`. `count` goes along x and y, and `every=(4, 1)` leaves places out. A part with both sides, like a tile, calls it once for each side and each turn. `overhangs=True` is for a part that reaches over the edge of its base on purpose. `room_steps("foot")` gives the five values for a test print.
+
+**nurb checks each build** and the finding says what is in the way, where, and by how much. Fix the part or the shared shape, and never drop the `fit_at` to get rid of a finding. `check_fit` holds the two shapes against each other before any part is there. A finding about the model says nothing about strength, feel or wear: say that the test print settles those. A tile edge that clicks in sideways can't close a gap between three neighbors, and nurb doesn't check that, so say it when you offer one.
+
+A flat bottom on pegs hangs in the air while it prints. Let the part widen from each peg at 45 degrees until they meet.
+
+Change a fit in the shared file and all parts follow. A part of the project that has nothing to do with the system needs no `fit_at`.

@@ -122,19 +122,22 @@ def _split_sections(text):
 
 
 def _now(text):
-    """A page as nurb is today. A line that begins with [open] counts once boards may go online, and one with [closed] until then."""
-    from . import going_online
+    """A page as nurb is today. A line that begins with [open] counts once boards may go online, and one with [closed] until then.
+    [systems] and [no systems] are the same for `systems.OPEN`."""
+    from . import going_online, systems
 
-    mine, other = ("[open]", "[closed]") if going_online.OPEN else ("[closed]", "[open]")
-    return "".join(line.removeprefix(mine) for line in text.splitlines(keepends=True) if not line.startswith(other))
+    mine, other = zip(("[open]", "[closed]") if going_online.OPEN else ("[closed]", "[open]"), ("[systems]", "[no systems]") if systems.OPEN else ("[no systems]", "[systems]"))
+    return "".join(line.removeprefix(mine[0]).removeprefix(mine[1]) for line in text.splitlines(keepends=True) if not line.startswith(other))
 
 
 def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
-    from . import board_arduino, going_online, own_board
+    from . import board_arduino, going_online, own_board, systems
 
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
+        if path.stem == "systems" and not systems.OPEN:
+            continue
         if path.stem == "electronics-online" and not going_online.OPEN:
             continue  # what nurb refuses isn't taught
         if path.stem == "electronics-arduino" and not board_arduino.OPEN or path.stem == "own-board" and not own_board.OPEN:

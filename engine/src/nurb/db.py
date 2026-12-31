@@ -338,6 +338,8 @@ MIGRATIONS = [
         PRIMARY KEY (project_id, what, name)
     );
     """,
+    # What each version of a fit was that went out: see fit_versions.py.
+    lambda conn: _add_fit_versions(conn),
 ]
 
 
@@ -368,6 +370,7 @@ SYNCED = {
     "origins": ("part_id", ("parts", "part_id")),
     "publications": ("id", ("parts", "part_id")),
     "own_boards": ("id", ("parts", "part_id")),
+    "fit_versions": ("id", ("projects", "project_id")),
 }
 
 # One format for every stamp, so comparing two of them as strings compares the times.
@@ -563,6 +566,21 @@ def _add_own_boards(conn):
         )
     """)
     _stamp_table(conn, "own_boards")
+
+
+def _add_fit_versions(conn):
+    # The id is the project, the fit and the number, so two computers that write the same one have one row.
+    conn.execute("""
+        CREATE TABLE fit_versions (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            fit TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            mark TEXT NOT NULL,
+            gone_at TEXT NOT NULL
+        )
+    """)
+    _stamp_table(conn, "fit_versions")
 
 
 def _add_archived(conn):
