@@ -3,6 +3,7 @@ import Icon from "./Icon"
 import IsoBox from "./IsoBox"
 import Menu, { useContextMenu, type MenuItem } from "./Menu"
 import BlurUpImage from "./motion/BlurUpImage"
+import DrawnCheck from "./motion/DrawnCheck"
 import { formatBbox, relativeTime, rev } from "./format"
 import { useIsDark } from "./theme"
 
@@ -89,6 +90,11 @@ export default function PartCard({
   const building = part.status === "building"
   const draft = part.status === "draft"
   const pulse = usePulse(building, part.buildingSince)
+  // Only a check that came while the card was on screen is news.
+  const [wasNew, setWasNew] = useState(part.status !== "built")
+  useEffect(() => {
+    if (part.status !== "built") setWasNew(true)
+  }, [part.status])
   const context = useContextMenu()
   // The picture carries its own floor shadow, drawn for the card's ground.
   const dark = useIsDark()
@@ -154,7 +160,7 @@ export default function PartCard({
           ) : part.status === "fix" ? (
             <span className="text-fail" role="img" aria-label={part.mixed ? "Needs a fix before you make it" : "Needs a fix before printing"}><Icon name="warning" /></span>
           ) : part.status === "built" ? (
-            <span className="text-pass"><Icon name="check" /></span>
+            <span className="text-pass"><DrawnCheck draw={wasNew} /></span>
           ) : null}
         </div>
         {/* The name is the title above, so this line is the size alone. A space keeps the height when there is none. */}
