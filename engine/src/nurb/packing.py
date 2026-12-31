@@ -284,7 +284,18 @@ def sources_of(conn, part, shared):
         if origin["version"] is None or origin["license"] not in published.LICENSES:
             raise Refused(f"“{origin['title'] or part['name']}” came from a link, and a link doesn't say that you may publish it. Ask whoever sent it to publish it first, and open that.")
         out[origin["host"], origin["id"], origin["version"]] = dict(origin)
-    return list(out.values())
+    theirs = _systems_in(conn, part, shared)
+    return [*(one for one in out.values() if one["id"] not in theirs), *theirs.values()]
+
+
+def _systems_in(conn, part, shared):
+    """{id: the credit} of somebody else's systems whose shared files are in this design: the one it is for, or the one its own stands on."""
+    from . import system_desk
+    from .shared import imported
+
+    uses = {one["name"] for one in shared.get("modules") or ()} | set(imported(part["source"] or ""))
+    links = conn.execute("SELECT * FROM system_links WHERE project_id = ? AND made IN ('other', 'base')", (part["project_id"],)).fetchall()
+    return {link["system"]: system_desk.source_of(link) for link in links if uses & set(json.loads(link["files"] or "{}"))}
 
 
 SCAN_FIRST = "This design needs your scan. Say first whether it may go along."

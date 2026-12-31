@@ -3,6 +3,7 @@
 Its own project has everything its parts share, so each part adds only itself, with the credit to its own page. In both cases the project
 remembers whose system it is (`system_desk.link`), so a part made there can go on that system's page with one press."""
 
+import json
 import urllib.parse
 
 from . import db, others, pages, plain, private_line, published, share, system_desk, system_on, systems
@@ -45,6 +46,18 @@ def _join(whole, design, listed):
             whole[key] = [*(whole.get(key) or ()), *more]
     whole["format"] = max(whole["format"], design["format"])
     return [one["name"] for one in own]
+
+
+def numbers(design):
+    """{measurement: value} of those that say how this system holds, because its SYSTEM names them."""
+    every = {row["name"]: float(row["value"]) for row in design.get("measurements") or ()}
+    system = systems.find({one["name"]: one["source"] for one in design["modules"]}, every)
+    return {name: every[name] for name in system["measured"]} if system else {}
+
+
+def kept_numbers(design):
+    """The same as a link remembers it, beside the shared files."""
+    return {system_desk.NUMBERS: json.dumps(found, sort_keys=True)} if (found := numbers(design)) else {}
 
 
 def parts_at(host, id):
@@ -106,12 +119,14 @@ def take(library, about, coming):
         # The words in the title are somebody else's, and a name for a project of one's own is made of them.
         called = {ALL: listed["title"], MAKE: f"My {listed['title']} parts", BASE: f"My system on {listed['title']}"}[how]
         at_once = plain.one_click(whole)
+        if how == BASE and any(one["name"].startswith("base_") for one in whole["modules"]):
+            raise private_line.No(f"{listed['title']} stands on another system itself, and nurb can’t put a third one on top.", "refused")
         if how == BASE:
             whole = system_on.under(whole, listed["title"])
         with library() as conn, db.transaction(conn):
             project_id, name = share.land(conn, whole, theirs, origins)
             db.promote_to_folder(conn, project_id, called[: db.NAME_LIMIT])
-            system_desk.link(conn, project_id, host, id, "base" if how == BASE else "other", title=listed["title"], name=theirs["name"], version=said["version"], license=listed["license"], address=said.get("address") if isinstance(said.get("address"), str) and said["address"].startswith("https://") else None, files={one["name"]: one["source"] for one in whole["modules"]})
+            system_desk.link(conn, project_id, host, id, "base" if how == BASE else "other", title=listed["title"], name=theirs["name"], version=said["version"], license=listed["license"], address=said.get("address") if isinstance(said.get("address"), str) and said["address"].startswith("https://") else None, files={one["name"]: one["source"] for one in whole["modules"]} | kept_numbers(whole))
             if at_once:
                 db.open_behind_walls(conn, project_id)
                 pages.allow_project(conn, project_id)

@@ -110,7 +110,8 @@ def ben(cobble):  # noqa: F811
 
 
 def add(desk, name="pen_cup"):
-    return desk.now("system-add", project=desk.project, part=desk.ids()[name], shown="Ann Lee")
+    part = desk.ids()[name]
+    return desk.now("system-add", project=desk.project, part=part, build=db.latest_ok_run(desk.conn, part)["id"], shown="Ann Lee")
 
 
 def page_first(desk, name="tray"):
@@ -152,11 +153,18 @@ def test_the_site_can_ask_for_the_page_and_nothing_is_lost(ben, monkeypatch):
     assert told["page"] == [ben.ids()["pen_cup"]] and not told["left"] and not any(version["state"] == "checking" for one in ben.site.projects.values() for version in one["versions"].values() if version["read"].said["title"] == "Pen cup")
 
 
+def beside(line):
+    """The pen cup with one more line above it."""
+    return lambda source: source.replace("@part\ndef pen_cup(", f"{line}\n\n\n@part\ndef pen_cup(", 1)
+
+
 @pytest.mark.parametrize("change, why", [
-    (lambda source: source.replace("def pen_cup(", "WHOSE = \"Anna's desk\"\n\n\n@part\ndef pen_cup(", 1).replace("@part\nWHOSE", "WHOSE"), "name"),
-    (lambda source: source.replace("def pen_cup(", "WHERE = \"12 Elm Street\"\n\n\n@part\ndef pen_cup(", 1).replace("@part\nWHERE", "WHERE"), "address"),
-    (lambda source: source.replace("def pen_cup(", "WHO = \"ann@example.com\"\n\n\n@part\ndef pen_cup(", 1).replace("@part\nWHO", "WHO"), "exposed"),
-    (lambda source: source.replace("def pen_cup(", "SAYS = \"the two brushes that grandpa left me\"\n\n\n@part\ndef pen_cup(", 1).replace("@part\nSAYS", "SAYS"), "chat"),
+    (beside('WHOSE = "Anna\'s desk"'), "name"),
+    (beside('WHERE = "12 Elm Street"'), "address"),
+    (beside('WHO = "ann@example.com"'), "exposed"),
+    (beside('SAYS = "the two brushes that grandpa left me"'), "chat"),
+    (lambda source: "# Copyright Tom Okonkwo, MIT license\n\n" + source, "name"),  # a comment that packing leaves in
+    (beside("ANNA_WIDTH = 3.0"), "name"),
 ])
 def test_what_is_private_shows_the_page(ben, change, why):
     part = ben.ids()["pen_cup"]
@@ -168,6 +176,38 @@ def test_what_is_private_shows_the_page(ben, change, why):
     page_first(ben)
     answer = add(ben)
     assert (answer["code"], answer["no"]) == ("show_page", system_joined.WHY[why])
+
+
+def test_what_stands_in_their_file_is_looked_at_too(ben):
+    page_first(ben)
+    module = next(row for row in db.parts_of(ben.conn, ben.project) if row["name"] == "system")
+    db.add_revision(ben.conn, module["id"], module["source"] + '\n\nWHOSE = "for Anna"\n')
+    _, told = engine_run.run_build(ben.conn, ben.ids()["pen_cup"])
+    assert told["error"] is None, told["error"]
+    assert add(ben)["no"] == system_joined.WHY["name"]
+
+
+@pytest.mark.parametrize("text, why", [
+    ("For Anna", "name"), ("ANNA", "name"), ("my son Tom", "name"), ("Müller’s cup", "name"), ("anna cup", "name"), ("The cup of Okonkwo", "name"),
+    ("12 elm street", "address"), ("221B Baker Street", "address"), ("Hoofdstraat 12", "address"), ("Musterstraße 4", "address"),
+    ("Pen cup", None), ("Pen cup, wide", None), ("AA bin, lying", None), ("USB hub holder", None), ("Watch and charger dock", None), ("Tray for 12 pens", None), ("A stand 40 mm wide", None),
+])
+def test_a_title_with_a_name_or_a_place_in_it(ben, text, why):
+    part = ben.ids()["pen_cup"]
+    system_desk.ready(ben.conn, ben.project, part)
+    assert system_joined.stands_out(ben.conn, system_desk._ready[ben.project][part], system_desk.other(ben.conn, ben.project), "Ann Lee", {"title": text}) == why
+
+
+def test_a_press_counts_only_for_what_was_on_the_screen(ben):
+    page_first(ben)
+    part = ben.ids()["pen_cup"]
+    seen = db.latest_ok_run(ben.conn, part)["id"]
+    db.add_revision(ben.conn, part, beside("MORE = 1.0")(db_source(ben, part)))
+    _, told = engine_run.run_build(ben.conn, part)
+    assert told["error"] is None, told["error"]
+    assert ben.now("system-add", project=ben.project, part=part, build=seen, shown="Ann Lee")["code"] == "changed"
+    db.add_revision(ben.conn, part, beside("MORE = 2.0")(db_source(ben, part)).replace("MORE = 1.0\n", "", 1))  # written and not built yet
+    assert add(ben)["code"] == "changed"
 
 
 def db_source(desk, id):
@@ -231,6 +271,7 @@ def test_what_stands_beside_their_file_stays():
     old, new = "A = 1\n\n\ndef peg():\n    return A\n", "A = 2\n\n\ndef peg():\n    return A\n"
     assert system_joined.merged(old, new, old + "\n\ndef hook():\n    return peg()\n") == new.rstrip() + "\n\n\ndef hook():\n    return peg()\n"
     assert system_joined.merged(old, new, old) == new
+    assert "@cache\ndef hook():" in system_joined.merged(old, new, old + "\n\n@cache\ndef hook():\n    return peg()\n")
 
 
 def test_the_owner_hears_how_many_are_new_and_can_hide_one(ben):

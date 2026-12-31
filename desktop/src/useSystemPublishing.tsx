@@ -184,13 +184,13 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
   }, [fail]);
 
   /** The button beside a finished part for somebody else's system. That press is the yes, unless the engine says that its page comes first. */
-  const put = useCallback(async (project: string, part: string) => {
+  const put = useCallback(async (project: string, part: string, build: string) => {
     setTrouble(null);
     setBusy("Getting it ready…");
     try {
       await makeReady(project, part);
       await remake(project, [part], (doing) => setBusy(`${doing}…`));
-      const going = await invoke<Going>("people_add", { project, part });
+      const going = await invoke<Going>("people_add", { project, part, build });
       setAt((was) => (was?.project === project ? { project, publication: { ...was.publication, going } } : was));
       waits.current.add(project);
       void drive();
@@ -256,7 +256,7 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
           }}
         />
       )),
-      beside: (design, part) => {
+      beside: (design, part, build) => {
         const at = known(design);
         const joined = offers && design.theirs?.own.includes(part) ? joinedPart(at, part) : null;
         if (!joined || !design.theirs) return null;
@@ -272,7 +272,7 @@ export function useSystemPublishing(person: Person | null, /** Opens the page of
               page={design.theirs.address}
               busy={busy}
               trouble={says}
-              onAdd={() => void put(design.projectId, part)}
+              onAdd={() => void put(design.projectId, part, build)}
               onLook={() => page.current(part)}
               onVisit={(address) => void openUrl(address).catch(() => {})}
               onCopy={writeText}

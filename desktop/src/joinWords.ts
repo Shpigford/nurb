@@ -23,3 +23,11 @@ export function wishOf(encoded: string | undefined): string | undefined {
     return undefined;
   }
 }
+
+/** A chat by its project and its id. A part on its own and the library have one without an id. */
+export const chatOf = (project: string, chat: string | null | undefined) => `${project}/${chat ?? ""}`;
+
+/** Two messages of one chat that go as one, in the order they were written. */
+export function together<T extends { text: string; files: string[] }>(first: T, then: T): T {
+  return { ...first, text: [first.text, then.text].filter(Boolean).join("\n"), files: [...new Set([...first.files, ...then.files])] };
+}

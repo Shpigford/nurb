@@ -16,6 +16,7 @@ import {
   configure,
   createProject,
   deleteProject,
+  fetchProject,
   fetchProjects,
   importFolder,
   listParts,
@@ -57,7 +58,7 @@ import ProjectPanel from "./ProjectPanel";
 import { chooseExportFolder } from "./exportFolder";
 import { openInSlicer, saveToDownloads, showFolder, writeDownload } from "./downloads";
 import { isDraft, moveTargets } from "./parts";
-import { moveDraft } from "./chatDraft";
+import { moveDraft, stashDraft, unstashDraft } from "./chatDraft";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
 import { isStarterLink, starterNamed } from "./starterLink";
@@ -956,6 +957,11 @@ function App() {
       setPartChatHidden(false);
       setShowArchived(false);
       if (!empty) return;
+      // Asked again right before, because an agent, a phone or a file can have come in meanwhile.
+      const now = await fetchProject(begun).catch(() => null);
+      const waits = unstashDraft(`standalone-${begun}`);
+      if (waits.text.trim() || waits.files.length) return stashDraft(`standalone-${begun}`, waits);
+      if (!now || now.folder || now.messages.length || now.parts.some((part) => !isDraft(part)) || begun in busyRef.current) return;
       await deleteProject(begun).catch(() => {});
       await loadProjects();
     },
@@ -968,7 +974,6 @@ function App() {
       const { id, title, by, tools, picture, photo } = await lookAtOther(part.id);
       goFindRef.current({ id, title, by, tools, made_with: "", picture, photo });
     },
-    onBack: (id, text) => (id === LIBRARY ? void askNewRef.current(text) : setComposerSeed({ projectId: id, text })),
   });
 
   // Files dropped on the library go to a new part, in the chat that keeps them.
@@ -1608,7 +1613,7 @@ function App() {
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           publish={publish}
           publishSystem={publishSystem}
-          instead={joining.stage(projectId, partName) ?? (begins && !project?.folder && !joining.view(projectId!) ? <SystemsThere key={projectId} onMake={async (system) => {
+          instead={joining.stage(projectId, conversation?.id, partName) ?? (begins && !project?.folder && !joining.view(projectId, conversation?.id) ? <SystemsThere key={projectId} onMake={async (system) => {
             const begun = projectId!;
             const { project_id } = await takeOther(system.id, 0, "make");
             await joined(project_id, begun);
@@ -1662,12 +1667,13 @@ function App() {
                 onOpenPart={showPart}
                 newPart={startingPart}
                 begins={begins}
-                held={joining.view(projectId)}
+                held={joining.view(projectId, conversation.id)}
+                back={joining.back(projectId, conversation.id)}
+                onBack={() => joining.onBack(projectId, conversation.id)}
                 // Only what can be a new part is asked about, and never while somebody talks about one that is there.
-                onHold={joins && (startingPart || !partName || !project?.folder) ? async (message) => {
-                  if (!begins) return joining.hold(projectId, partName, message);
-                  await answered(projectId, { begins: true }).catch(() => {});
-                  return false;
+                onHold={joins ? async (message) => {
+                  if (begins && !project?.folder) await answered(projectId, { begins: true }).catch(() => {});
+                  return joining.hold(projectId, partName, message, !begins && (startingPart || !partName || !project?.folder));
                 } : undefined}
                 fromLibrary={fromLibrary}
                 choosing={Boolean(project?.parts.find((p) => p.name === stagePart)?.joints?.ways.length)}
@@ -1688,12 +1694,14 @@ function App() {
             onNewPart={() => void newPart()}
             onTaken={async (projectId, part, seed) => {
               await loadProjects();
-              if (seed !== undefined) {
+              if (seed === "") {
+                // Nothing to finish: a system of their own begins there, like a new part, so its first choices have a stage.
+                setSystemStart(projectId);
+                await newPart(projectId);
+              } else if (seed) {
                 openPart(projectId, null);
                 setPartChatHidden(false);
-                // Nothing to finish: a system of their own begins there.
-                if (seed) setComposerSeed({ projectId, text: seed });
-                else setSystemStart(projectId);
+                setComposerSeed({ projectId, text: seed });
               } else openProject(projectId, part);
             }}
             onTools={() => setSettingsSection("tools")}
@@ -1751,8 +1759,10 @@ function App() {
               onPrinters={() => setSettingsSection("tools")}
               onSignIn={signInAgent}
               onLibraryPart={(id) => void libraryStarted(id)}
-              held={joining.view(LIBRARY)}
+              held={joining.view(LIBRARY, null)}
               onHold={joins ? (message) => joining.hold(LIBRARY, null, message) : undefined}
+              back={joining.back(LIBRARY, null)}
+              onBack={() => joining.onBack(LIBRARY, null)}
             />
           )}
           projects={projects}

@@ -890,14 +890,14 @@ const ADD: &str = "system-add";
 /// The button beside a finished part, which puts it on the page of somebody else's system. That press is the yes, so it has a command of its
 /// own: the engine refuses it wherever the whole page has to be seen first, and says so with the code "show_page".
 #[tauri::command]
-pub async fn people_add(app: AppHandle, door: State<'_, Door>, project: String, part: String) -> Result<Value, Value> {
+pub async fn people_add(app: AppHandle, door: State<'_, Door>, project: String, part: String, build: String) -> Result<Value, Value> {
     let other = |why: String| json!({ "code": "other", "says": why });
     let people = door.open().map_err(other)?;
     let Some(kept) = people.kept().map_err(other)?.filter(|one| one.name.is_some()) else {
         return Err(json!({ "code": "show_page", "says": "Look at its page once. You create your profile on the way." }));
     };
     let shown = if kept.shown.is_empty() { kept.name.unwrap_or_default() } else { kept.shown };
-    let about = json!({ "project": project, "part": part, "host": people.host, "shown": shown });
+    let about = json!({ "project": project, "part": part, "build": build, "host": people.host, "shown": shown });
     tauri::async_runtime::spawn_blocking(move || tell_apart(line(&app, &people).map_err(other)?.answer(json!({ "what": "now", "kind": ADD, "about": about }), SENDING)).map(|said| said["said"].clone()))
         .await
         .map_err(|_| other("That didn’t work. Try again.".into()))?

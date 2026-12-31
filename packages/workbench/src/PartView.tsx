@@ -274,7 +274,7 @@ export interface PublishSystemView {
   /** In place of the part's own button while it can go on the system's page, else null. */
   part: (design: SystemDesign, part: string) => ReactNode
   /** Under a part of one's own for somebody else's system: the way onto its page, or how it stands there. */
-  beside: (design: SystemDesign, part: string) => { shows: ReactNode; /** It isn't there yet, so the header has no button of its own for it. */ alone: boolean } | null
+  beside: (design: SystemDesign, part: string, /** The build on the screen. */ build: string) => { shows: ReactNode; /** It isn't there yet, so the header has no button of its own for it. */ alone: boolean } | null
   /** On the overview: what is new on the page of one's own system, or in somebody else's. */
   news: (design: SystemDesign) => ReactNode
   screen: (design: SystemDesign) => ReactNode
@@ -2049,7 +2049,7 @@ export default function PartView({
       }
     : null
   const ofSystem = systemDesign && part && publishable ? publishSystem!.part(systemDesign, part.id) : null
-  const joined = systemDesign?.theirs && part && publishable && !viewing ? publishSystem!.beside(systemDesign, part.id) : null
+  const joined = systemDesign?.theirs && part && publishable && !viewing && runId ? publishSystem!.beside(systemDesign, part.id, runId) : null
   const publishingAll = !!publishSystem?.open && !!systemDesign
   const systemButton = systemDesign && !project?.needs_approval && (publishingAll || (folderBoard && !plateOpen)) ? publishSystem!.button(systemDesign) : ofSystem
   const publishing = publishingAll || (!!publish?.open && !!publishable && !libraryOpen)

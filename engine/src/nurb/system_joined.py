@@ -5,12 +5,16 @@ that: the first time, the terms, a photo. What is private only this computer can
 Where it isn't sure, somebody looks at the page first, because that costs one press more and a mistake can't be taken back."""
 
 import ast
+import base64
+import contextlib
 import getpass
+import io
 import json
 import pathlib
 import re
+import tokenize
 
-from . import db, engine_run, others, pages, plain, private_line, system_desk, system_open, systems
+from . import db, engine_run, others, packing, pages, plain, private_line, published, system_desk, system_open, systems
 
 # Why the page comes first, as it is said on it.
 WHY = {
@@ -27,16 +31,34 @@ WHY = {
     "terms": "Others may do something else with it than with the rest of the system.",
 }
 STREET = re.compile(
-    r"\b\d{1,5}[a-z]?,?\s+(?:[A-Z][\w'’.-]*\s+){1,4}(?i:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd|court|ct|way|place|terrace)\b"
-    r"|\b[A-ZÄÖÜ][\wäöüß-]*(?:straße|strasse|str\.|weg|gasse|platz|allee)\s*\d{1,4}\b|\b(?:rue|avenue|via|calle|rua)\s+[A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+)*,?\s+\d{1,4}\b|\b\d{1,4},?\s+rue\s+\w+"
+    r"\b\d{1,5}\s?[A-Za-z]?,?\s+(?:[\w'’.-]+\s+){1,4}?(?:(?i:street|road|avenue|boulevard|blvd|rd|ave|terrace)|St|Dr|Drive|Lane|Ln|Court|Ct|Way|Place|Pl|Close|Square)\b"
+    r"|\b[^\W\d_]{3,}(?i:straße|strasse|straat|gasse|gatan|gade|laan|plein|allee|platz|veien|vägen)\s*\d{1,4}\b|\b(?i:rue|avenue|via|calle|rua|ulica)\s+[^\W\d_][\w'’-]+(?:\s+[\w'’-]+){0,3}?,?\s+\d{1,4}\b|\b\d{1,4},?\s+(?i:rue)\s+\w+"
 )
-WHOSE = re.compile(r"\b([A-Z][a-z]{1,20})[’'](?:s\b|(?=\s|$))|\b(?:for|by|from|to)\s+(?:Mr\.?|Mrs\.?|Ms\.?|Dr\.?\s+)?([A-Z][a-z]{2,20})\b")
+WORD = re.compile(r"[^\W\d_]+(?:[’'][sS]?(?![^\W\d_]))?")
 QUOTED = 5  # words in a row that are also in somebody's own message
+# Words with a capital that name nobody. Whatever is missing here costs a look at the page and nothing else.
+THINGS = set("""aa aaa abs bin box bracket cable card case charger clip cm coaster cup cutter desk dock drawer drill fit fits foot frame grid hdmi hex hold holder holds hook in it its key keys
+    kit led lid light mm mount nut nuts nurb of on organizer pad panel part peg pen pens petg phone pin pins pla plate rack rail rest round screw screws sd shelf small stand stands station stick sticks strip
+    tall test the tile tiles tool tools tpu tray tube usb wall wide""".split())
+# A first name at the beginning of a title looks like any other word, so the common ones are here. Names that are words too, like Rose, are left out.
+FIRST_NAMES = set("""aaron abdul abigail adam ahmed aiko aisha alan albert alejandro alex alexander alexandra alfred ali alice alina alison amanda amelia amir amy ana anders andrea andreas andrew andy angela anita anja ann anna anne annette annie anthony
+    antonio ariana arthur ashley astrid audrey barbara beatrice ben benjamin bernd bernard beth bettina betty bill billy birgit bjorn björn bob bobby brandon brenda brian bruno camille carla carlos carol caroline catherine cathy charles charlie charlotte
+    chloe chris christian christina christine christoph christopher claire clara claudia clemens connor craig cynthia dan daniel daniela danny dave david deborah debra denise dennis diana diane diego dieter dirk dominik donald donna doris dorothy
+    edward eileen elena elias elisabeth elizabeth ella ellen emil emilia emily emma eric erik erika ernst ethan eva evelyn fatima felix fernando finn florian francesca francesco francisco frank franz fred frederik fritz gabriel gabriela
+    gary george georg gerd gerhard gertrud giovanni giulia gloria greg gregory günter guenter gustav hanna hannah hannes hans harald harry heather heidi heike heinrich heinz helen helena helga henrik henry hiroshi hugo ian ibrahim ines ingrid irene isaac
+    isabel isabella ivan jack jacob jakob james jamie jan jane janet jasmin jason javier jean jeff jeffrey jennifer jenny jens jeremy jerry jesse jessica jesus jim jimmy joan joanna joe joel johan johanna johannes john johnny jonas jonathan jordan jorge jose
+    josé josef joseph josh joshua juan judith judy julia julian julie jürgen juergen justin karen karin karl karsten katharina katherine kathleen kathrin katie katja keith kelly ken kenneth kenji kerstin kevin kim klaus kristina kurt kyle lars laura lauren
+    lea lena leo leon leonie lieselotte linda lisa logan louis louise luca lucas lucia lucy luis luisa lukas luke madison manfred manuel manuela marcel marco marcus margaret maria marie mariam marion mario marlene marta martha martin martina mary
+    mathias matt matteo matthew matthias max maximilian maya megan mehmet melanie melissa mia michael michaela michelle miguel mike mila mohamed mohammed monica monika muhammad nadia nadine nancy natalie nathan nicholas nick nicolas nicole nikolaus nils nina
+    noah nora olaf oliver olivia omar oscar oskar otto pamela patricia patrick paul paula pedro peggy peter petra philip philipp pierre rachel rafael rainer ralf ralph raymond rebecca renate ricardo richard rita robert roberto robin roger roland ronald rosa
+    russell ruth ryan sabine sabrina sally sam samantha samuel sandra sara sarah scott sean sebastian sergio sharon silke silvia simon simone sofia sonja sophia sophie stefan stefanie stephanie stephen steve steven stuart susan susanne svetlana sven sylvia
+    tamara tanja tara tatjana teresa theo theresa thomas thorsten tim timothy tina tobias tom tommy tony torsten tyler ulrich ulrike ursula uta uwe valentina vanessa vera veronica veronika victor victoria viktor vincent virginia walter wanda wendy werner
+    wilhelm william willy wolfgang yannick yuki yusuf yvonne zachary zoe""".split())
 
 
 def stands_out(conn, had, link, shown, words=None):
     """What in this part, or in the words that go with it, somebody should see on its page first: a key of WHY, or None. `shown` is the
-    name that will stand under it."""
+    name that will stand under it. It goes by what is really sent: the design as it was packed, with every file and every comment left in it."""
     words, left = words or {}, set((words or {}).get("left", ()))
     if had.fixed:
         return "shape"
@@ -46,57 +68,80 @@ def stands_out(conn, had, link, shown, words=None):
         return "photo"
     if any(one["license"] != link["license"] for one in had.sources) or words.get("license") not in (None, link["license"]):
         return "terms"
-    typed = [words.get(key) or "" for key in ("title", "about", "news")]
-    if [one for one in had.exposed if one["text"] not in left] or any(system_desk.packing.exposed(text, "title") for text in typed):
-        return "exposed"
     came = json.loads(link["files"] or "{}")
     design = system_desk._design(had)
     if any(not one["path"].endswith(".py") for one in design.get("files") or ()) or design.get("programs"):
         return "file"
-    own = [design, *(one for one in design.get("parts") or ()), *(one for one in design.get("modules") or () if one["name"] not in came)]
-    said, letters = [], False
-    for one in own:
-        strings, lettered = _texts(one["source"])
-        said += [one.get("title") or "", one["name"].replace("_", " "), *strings]
+    helpers = [base64.b64decode(one["content"]).decode() for one in design.get("files") or ()]
+    sources = [one["source"] for one in (design, *(design.get("parts") or ()))] + helpers + [_added(came.get(one["name"]), one["source"]) for one in design.get("modules") or ()]
+    typed = [words.get(key) or "" for key in ("title", "about", "news")]
+    if any(one["text"] not in left for one in (*had.exposed, *(one for text in typed for one in packing.exposed(text, "title")), *(one for text in sources for one in packing.exposed(text, "design", prose=False)))):
+        return "exposed"
+    titles, said, letters = [design.get("title") or "", *(one.get("title") or "" for one in design.get("parts") or ()), *typed], [], False
+    for source in sources:
+        strings, names, lettered = _texts(source)
+        said += strings
+        titles += names
         letters = letters or lettered
-    said += [design.get("title") or "", *typed, *(row["name"].replace("_", " ") for row in design.get("measurements") or ())]
-    text = "\n".join(filter(None, said))
-    if STREET.search(text):
+    titles += [row["name"].replace("_", " ") for row in design.get("measurements") or ()]
+    titles += [str(one["name"]) for one in (*had.pieces, *had.buy)]
+    if any(STREET.search(text) for text in (*titles, *said)):
         return "address"
-    if _names(text, link, shown):
+    if any(_named(text, link, shown) for text in (*titles, *said)):
         return "name"
     if letters:
         return "letters"
-    if _from_chat(conn, had.key.part["project_id"], said):
+    if _from_chat(conn, had.key.part["project_id"], [*titles, *said]):
         return "chat"
     return None
 
 
+def _added(came, source):
+    """What of a shared file didn't come from their system, with every comment that they didn't write."""
+    if came is None:
+        return source
+    notes = set(_comments(came))
+    with contextlib.suppress(published.Refused):
+        came = published.quiet(came)  # as it is sent
+    known = {ast.dump(node) for node in ast.parse(came).body}
+    return "\n\n".join([*(one for one in _comments(source) if one not in notes), *(_segment(source, node) for node in ast.parse(source).body if ast.dump(node) not in known)])
+
+
+def _comments(source):
+    return [one.string for one in tokenize.generate_tokens(io.StringIO(source).readline) if one.type == tokenize.COMMENT]
+
+
 def _texts(source):
-    """(every text in this code that goes along, whether some of it ends up as letters on the part)."""
-    found, letters = [], False
+    """(its texts and comments, its names in words, whether something in it ends up as letters on the part)."""
+    texts, names, letters = _comments(source), set(), False
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            found.append(node.value)
-        elif isinstance(node, ast.Call):
-            called = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
-            letters = letters or called in ("add_text", "Text", "add_artwork", "artwork")
-        elif isinstance(node, ast.arg) or isinstance(node, ast.FunctionDef):
-            found.append((node.arg if isinstance(node, ast.arg) else node.name).replace("_", " "))
-    return found, letters
+            texts.append(node.value)
+            continue
+        found = [getattr(node, key, None) for key in ("id", "attr", "arg", "name", "asname")]
+        names |= {one for one in found if isinstance(one, str)}
+    letters = any(re.search(r"text|artwork|font|letter", one, re.IGNORECASE) for one in names)
+    return texts, [re.sub(r"(?<=[a-z])(?=[A-Z])|_+", " ", one).strip() for one in sorted(names)], letters
 
 
-def _names(text, link, shown):
-    """Is somebody named here? Whoever is signed in, whoever uses this computer, or anybody as "Anna's" or "for Tom"."""
-    theirs = {word.casefold() for word in re.findall(r"\w+", f"{link['title']} {link['name'] or ''}")}
+def _named(text, link, shown):
+    """Could this name somebody? Whoever is signed in or uses this computer, a common first name, or any word with a capital in the middle of
+    a sentence that isn't known to be a thing."""
+    theirs = {word.casefold() for word in re.findall(r"[^\W\d_]+", f"{link['title']} {link['name'] or ''}")}
     own = {word.casefold() for word in (*re.findall(r"[^\W\d_]{3,}", shown or ""), *re.findall(r"[^\W\d_]{4,}", _account()))} - theirs
-    if own & {word.casefold() for word in re.findall(r"[^\W\d_]{3,}", text)}:
-        return True
-    return any((m[1] or m[2]).casefold() not in theirs | THINGS for m in WHOSE.finditer(text))
-
-
-# Words that begin like a name behind "for" in a title.
-THINGS = set("it he she that let there here what who usb aa aaa sd hdmi the a an all any two three four five six my your small large tall wide pens keys phone phones tools printing desk wall drawer".split())
+    for m in WORD.finditer(text):
+        bare = re.split("[’']", m[0])[0]
+        word = bare.casefold()
+        if word in theirs:
+            continue
+        if word in own or word in FIRST_NAMES:
+            return True
+        if not bare[:1].isupper() or len(bare) < 2 or word in THINGS or bare.isupper() and len(bare) < 4:
+            continue
+        starts = not re.search(r"[^\s\"'“‘(\[#*-]", re.split(r"[.!?:\n;]", text[: m.start()])[-1])
+        if not starts or m[0] != bare:
+            return True
+    return False
 
 
 def _account():
@@ -104,11 +149,11 @@ def _account():
         said = f"{getpass.getuser()} {pathlib.Path.home().name}"
     except (OSError, KeyError, ImportError):
         said = pathlib.Path.home().name
-    return " ".join(word for word in said.split() if word.casefold() not in ("admin", "administrator", "home", "root", "user", "users"))
+    return " ".join(word for word in said.split() if word.casefold() not in ("admin", "administrator", "home", "nurb", "root", "runner", "user", "users"))
 
 
 def _from_chat(conn, project_id, said):
-    """Does a longer text of the part stand in what somebody wrote, or in what nurb answered?"""
+    """Does a longer text of the part stand in what somebody wrote?"""
     runs = lambda text: {tuple(words[n : n + QUOTED]) for words in [re.findall(r"\w+", text.casefold())] for n in range(len(words) - QUOTED + 1)}  # noqa: E731
     own = set().union(*map(runs, said)) if said else set()
     return bool(own) and any(own & runs(row["content"] or "") for row in conn.execute("SELECT content FROM messages WHERE project_id = ? AND role = 'user'", (project_id,)))
@@ -126,8 +171,14 @@ def behind(system, listed):
 def merged(old, new, here):
     """Their new shared file with whatever stands beside the old one here."""
     known = {ast.dump(node) for node in ast.parse(old).body}
-    added = [ast.get_source_segment(here, node) for node in ast.parse(here).body if ast.dump(node) not in known and not _is_words(node)]
+    added = [_segment(here, node) for node in ast.parse(here).body if ast.dump(node) not in known and not _is_words(node)]
     return new if not added else new.rstrip() + "\n\n\n" + "\n\n\n".join(added) + "\n"
+
+
+def _segment(source, node):
+    """A piece of code as it stands there, with what decorates it."""
+    first = min([node.lineno, *(one.lineno for one in getattr(node, "decorator_list", ()))])
+    return "\n".join(source.split("\n")[first - 1 : node.end_lineno])
 
 
 def _is_words(node):
@@ -152,7 +203,7 @@ def renew(library, about):
     new = {one["name"]: one["source"] for one in design["modules"]}
     with library() as conn:
         came, now = json.loads(link["files"] or "{}"), system_desk._shared(conn, project_id)
-        if not system_desk.still_theirs(came, now):
+        if not system_desk.as_it_came(conn, link):
             raise private_line.No(f"You changed how things hold here, so nurb can’t bring in the new {link['title']} by itself. Start again with “Make a part” on its page.", "refused")
         rows = {row["name"]: row for row in db.parts_of(conn, project_id)}
         its = {one["name"]: one["source"] for one in (design, *design["parts"])}
@@ -167,9 +218,13 @@ def renew(library, about):
                 # The base and the test print are theirs as long as nobody touched them.
                 if name in rows and rows[name]["source"] != source and _untouched(conn, rows[name]["id"]):
                     db.add_revision(conn, rows[name]["id"], source, note=f"{link['title']} as it is now")
+            own = {row["name"] for row in db.measurements_of(conn, project_id)}
+            theirs = system_open.numbers(design)
             for row in design.get("measurements") or ():
+                if row["name"] in own and row["name"] not in theirs:
+                    continue  # one that a part here is measured by, and not how things hold
                 db.set_measurement(conn, project_id, row["name"], float(row["value"]), row.get("how") or "", unit=str(row.get("unit") or "mm"))
-            system_desk.link(conn, project_id, host, link["system"], "other", title=listed["title"], name=link["name"], version=said["version"], license=listed["license"], address=link["address"], files=new)
+            system_desk.link(conn, project_id, host, link["system"], "other", title=listed["title"], name=link["name"], version=said["version"], license=listed["license"], address=link["address"], files=new | system_open.kept_numbers(design))
             if at_once:
                 db.open_behind_walls(conn, project_id)
                 pages.allow_project(conn, project_id)

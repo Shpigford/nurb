@@ -22,6 +22,7 @@ STOPS = ("offline", "paused", "stopped", "signed_out", "too_many", "no_name")
 GONE = "It isn’t in this project any more."
 AT_SITE = ("checking", "held", "public", "refused")
 PAGE, PRESS = "page", "one-press"  # how somebody said yes to a part for another person's system
+MOVED = "It has changed since you pressed that. Look at it, and press again."
 UNKNOWN = "No answer came back, so nurb doesn’t know yet whether that worked. Try again."
 
 
@@ -243,7 +244,7 @@ def questions(library):
             stamp = system_desk.stamp(conn, project_id, [*wanted, *([one.row["id"] for one in system_desk.parts_of(conn, project_id, system)[1]] if whole else [])], words)
             if stamp != about["stamp"]:
                 raise private_line.No("Something has changed since you saw this. Close this and look again.", "stale")
-            if theirs and not system_desk.still_theirs(json.loads(link["files"] or "{}"), system_desk._shared(conn, project_id)):
+            if theirs and not system_desk.as_it_came(conn, link):
                 raise private_line.No(f"How things hold here isn’t the same any more as in {link['title']}, so these parts can’t go on its page.", "refused")
             if theirs:
                 _as_it_is(link, system)
@@ -416,8 +417,12 @@ def answers(library):
             link = system_desk.other(conn, project_id)
             if link is None or link["host"] != host:
                 raise private_line.No("This isn’t for somebody else’s system any more.", "gone")
-            if not system_desk.still_theirs(json.loads(link["files"] or "{}"), system_desk._shared(conn, project_id)):
+            if not system_desk.as_it_came(conn, link):
                 raise private_line.No(f"How things hold here isn’t the same any more as in {link['title']}, so this can’t go on its page.", "refused")
+            # The yes is to what was on the screen, and an agent can be at work on it.
+            now = lambda: conn.execute("SELECT current_revision_id FROM parts WHERE id = ?", (part_id,)).fetchone()  # noqa: E731
+            if (run := db.latest_ok_run(conn, part_id)) is None or run["id"] != about.get("build") or now()[0] != run["revision_id"]:
+                raise private_line.No(MOVED, "changed")
             system_desk.ready(conn, project_id, part_id)
             one = next((one for one in system_desk.parts_of(conn, project_id, system, "other")[0] if one.row["id"] == part_id), None)
             if one is None or one.why or not one.fits:
@@ -435,6 +440,8 @@ def answers(library):
             if json.loads(rows[0].packed.raw)["license"] != link["license"]:
                 raise private_line.No(system_joined.WHY["terms"], "show_page")
             design = fit_rooms.as_designed(requirements.input_digest)(conn, one.row)
+            if now()[0] != run["revision_id"] or not packing.unchanged(conn, system_desk._ready[project_id][part_id]):
+                raise private_line.No(MOVED, "changed")
         with _going:
             _begin(project_id, {"host": host, "system": link["system"], "who": who, "yes": PRESS, "designs": {part_id: design}}, rows, {id: told["latest"] for id, told in public.items()})
         system_desk.stays(project_id, [part_id], False)

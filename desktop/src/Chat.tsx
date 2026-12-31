@@ -534,6 +534,8 @@ function Chat({
   begins = false,
   held = null,
   onHold,
+  back = null,
+  onBack,
   onClose,
 }: {
   projectId: string;
@@ -605,7 +607,10 @@ function Chat({
   /** A message that waits for an answer first. */
   held?: HeldView | null;
   /** Asks before a message goes to the agent. True when it waits for that. */
-  onHold?: (message: TurnMessage) => Promise<boolean>;
+  onHold?: (message: TurnMessage) => Promise<TurnMessage | null>;
+  /** A message that comes back into the box, with its files. */
+  back?: TurnMessage | null;
+  onBack?: () => void;
   // The library's column can be put away; a part's conversation is always there.
   onClose?: () => void;
 }) {
@@ -915,6 +920,14 @@ function Chat({
     else stashDraft(draftKey, foldDrafts([draft, unstashDraft(draftKey)]));
   };
 
+  const holds = useRef(onHold);
+  holds.current = onHold;
+  useEffect(() => {
+    if (!back) return;
+    takeBack([back]);
+    onBack?.();
+  }, [back]);
+
   // A stopped or failed turn is the person's move: what it left unsent comes back
   // to the composer, in order, ahead of anything typed since.
   const unsent = Boolean(own?.status.paused) && own?.status.phase === "idle" && !hidden;
@@ -1057,12 +1070,14 @@ function Chat({
       if (!text && taken.length === 0) return;
       const starts = Boolean(newPart) && !opening.current;
       if (starts) opening.current = message.id;
-      const outgoing = { ...message, files: taken, chatId, newPart: starts };
+      let outgoing: TurnMessage = { ...message, files: taken, chatId, newPart: starts };
       try {
-        if (held) return held.onElse(outgoing);
-        if (onHold && !busy && !(onStart && taken.length > 0)) {
+        // One that was typed while another still waited goes by how it stands now.
+        if (holds.current && !busy && !(onStart && taken.length > 0)) {
           setLeaving(outgoing);
-          if (await onHold(outgoing)) return;
+          const next = await holds.current(outgoing);
+          if (!next) return;
+          setLeaving((outgoing = next));
         }
         if (onStart && taken.length > 0) await onStart(outgoing);
         else await invoke("turn_send", { projectId, message: outgoing });
@@ -1733,7 +1748,7 @@ function Chat({
                   ? ""
                   : busy
                     ? `${SPEAKER} is working. Anything you send now goes next.`
-                    : choosing || held
+                    : choosing || held?.card
                       ? "Or say what you have in mind"
                     : begins && !said
                       ? "Boxes that stack, for my workshop"
@@ -1911,7 +1926,7 @@ function Chat({
             {current.files.length > 0 && <Attached names={current.files.map(basename)} />}
           </Turn>
         )}
-        {held ? <div className="flex flex-col"><Name />{held.card}</div> : null}
+        {held?.card ? <div className="flex flex-col"><Name />{held.card}</div> : null}
         {(restoring || (phase === "starting" && !status?.scanning)) && (
           <p className="text-caption text-muted">
             {restoring ? "Restoring conversation…" : `Starting ${named}…`}

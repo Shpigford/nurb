@@ -25,6 +25,7 @@ from . import __version__, db, engine_run, failures, fit_rooms, fit_tests, fit_v
 from .project_files import Refused
 
 TEST = "fit_test"
+NUMBERS = "measurements.toml"  # in what a link remembers of somebody's shared files, their numbers
 SMALL = 480, 360  # pixels, for a picture of what somebody needs first
 _ready, _lock, _gathering = {}, threading.Lock(), threading.Lock()  # {project: {part: Gathered}}, for the project looked at last
 _asked = {}  # {project: (stamp, system, [Row])}: what the open question is about
@@ -96,7 +97,7 @@ def whose(conn, project_id):
 
 def source_of(link):
     """The credit that every part for somebody else's system owes: their code is in it."""
-    return {key: link[key] for key in ("host", "version", "title", "name", "license")} | {"id": link["system"]}
+    return {key: link[key] for key in ("version", "title", "name", "license")} | {"id": link["system"], "host": netloc(link["host"])}
 
 
 def fingerprint(project_id):
@@ -112,6 +113,14 @@ def _of(conn, project_id):
     sources = {row["name"]: row["source"] or "" for row in db.parts_of(conn, project_id) if row["kind"] == "module"}
     found = systems.find(sources, {row["name"]: float(row["value"]) for row in db.measurements_of(conn, project_id)}) if systems.OPEN else None
     return None if found and found.get("below") else found  # only begun, on somebody else's, and nothing in it is their own yet
+
+
+def as_it_came(conn, link):
+    """Does everything in the project that says how somebody else's system holds stand as it came: its files, and the measurements they go by?"""
+    files = json.loads(link["files"] or "{}")
+    numbers = json.loads(files.pop(NUMBERS, "{}"))
+    here = {row["name"]: float(row["value"]) for row in db.measurements_of(conn, link["project_id"])}
+    return still_theirs(files, _shared(conn, link["project_id"])) and all(here.get(name) == value for name, value in numbers.items())
 
 
 def still_theirs(files, now):

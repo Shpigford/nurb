@@ -350,7 +350,18 @@ def _named(system, name, asks):
     `foot` for what is `cobble.foot` here."""
     fits = system["fits"]
     below = next((one for one in fits if one.endswith(f".{name}")), None)
-    return below if below and (name not in fits or asks.startswith("base_")) else name
+    return below if below and (name not in fits or pathlib.Path(asks).stem.startswith("base_") or _came(asks, system)) else name
+
+
+def _came(asks, system):
+    """A part that came with the system underneath: it takes that system's file and not the one of the system here."""
+    from .shared import imported
+
+    try:
+        uses = imported(pathlib.Path(asks).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return any(one.startswith("base_") for one in uses) and system.get("file") not in uses
 
 
 def known(name, folder, asks=""):
@@ -434,8 +445,8 @@ def fit_at(shape, fit, side, at, count=(1, 1), every=(1, 1), overhangs=False):
 
 
 def _caller_file(depth):
-    """The name of the file that called us."""
-    return pathlib.Path(sys._getframe(depth).f_globals.get("__file__") or "").stem
+    """The file that called us."""
+    return sys._getframe(depth).f_globals.get("__file__") or ""
 
 
 def _noted(shape, fit, side, at, count, every, overhangs, folder, asks):

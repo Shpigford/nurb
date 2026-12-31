@@ -9,7 +9,7 @@ import { LIBRARY, useTurn } from "./turns";
 
 export { LIBRARY };
 
-type Props = Pick<ComponentProps<typeof Chat>, "hidden" | "defaultAgent" | "agents" | "onAgent" | "onSignIn" | "onPrinters" | "onClose" | "ideas" | "onSend" | "onFiles" | "onStart" | "seed" | "onSeed" | "held" | "onHold"> & {
+type Props = Pick<ComponentProps<typeof Chat>, "hidden" | "defaultAgent" | "agents" | "onAgent" | "onSignIn" | "onPrinters" | "onClose" | "ideas" | "onSend" | "onFiles" | "onStart" | "seed" | "onSeed" | "held" | "onHold" | "back" | "onBack"> & {
   /** The agent here started a part, and is about to make it. */
   onLibraryPart: (projectId: string) => void;
 };
