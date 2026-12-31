@@ -85,25 +85,25 @@
   <article class="release" id="v1.56.0">
     <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.56.0</span><time datetime="2026-12-31">December 31, 2026</time></div>
     <ul>
-      <li><b class="tag">fixed</b><span><b>Closing nurb while it builds does no harm.</b> Before, the design you were making counted as failed after the next start. Now nurb builds it when you open the app again, also if an older version left it that way.</span></li>
-      <li><b class="tag">improved</b><span><b>Steps open sooner after an update.</b> nurb keeps what it worked out about how a design goes together, so it doesn’t start over each time.</span></li>
-      <li><b class="tag">improved</b><span><b>“Watch it go together” stays where it is.</b> In a large design, the button could go away for a few seconds. What you fold by hand, like card stars and paper lanterns, has steps and pictures but no film.</span></li>
+      <li><b class="tag new">new</b><span><b>Shaper Origin has its own tile</b> in your tools. If you had saved it as a CNC machine, it moves there by itself and keeps its bit.</span></li>
+      <li><b class="tag new">new</b><span><b>Small joys.</b> Point at a part in the library and nurb says what it’s about as big as, like a bank card. In Assemble, a check marks what you’ve used up. A shopping list says when you have everything, and your tools make a little move when you tick them.</span></li>
       <li><b class="tag">improved</b><span><b>Assembly films give you time to follow.</b> In a big design some steps were on for half a second. Now each one stays long enough to see it and read its name, and a film takes up to a minute and a half. The same goes for the videos you save and publish.</span></li>
-      <li><b class="tag">fixed</b><span><b>Every printed part of an assembly is on the plate.</b> A part that the assembly cuts, joins or rounds now prints in its changed shape, and one that’s too big for the bed prints in its pieces. If something can’t be printed from there, Print names it.</span></li>
-      <li><b class="tag">improved</b><span><b>Add a video to projects you’ve already published.</b> The menu of a public project now offers it for every design that goes together, also when an older nurb published it. If its page has no building steps yet, you add both at once: “Add steps and a video”.</span></li>
       <li><b class="tag">improved</b><span><b>People see your model first.</b> On a project’s page, a button plays the video over the 3D model, once. The video ends with the finished thing, blends in with the page, and no longer cuts a piece off. The preview before you publish shows the same, and counts all your files.</span></li>
-      <li><b class="tag">fixed</b><span><b>nurb says right away what’s public.</b> After the start, a public project could say “Publish…” until you left the window and came back.</span></li>
+      <li><b class="tag">improved</b><span><b>Add a video to projects you’ve already published.</b> The menu of a public project now offers it for every design that goes together, also when an older nurb published it. If its page has no building steps yet, you add both at once: “Add steps and a video”.</span></li>
+      <li><b class="tag">improved</b><span><b>Steps open sooner after an update.</b> nurb keeps what it worked out about how a design goes together, so it doesn’t start over each time.</span></li>
       <li><b class="tag">improved</b><span><b>Saving a video on Linux</b> works with the .deb, tried on Ubuntu 22.04 and 24.04, and now also in the AppImage on Ubuntu 22.04. On a newer Linux, the AppImage tells you to take the .deb.</span></li>
+      <li><b class="tag">improved</b><span><b>“Watch it go together” stays where it is.</b> In a large design, the button could go away for a few seconds. What you fold by hand, like card stars and paper lanterns, has steps and pictures but no film.</span></li>
+      <li><b class="tag">improved</b><span><b>Setup goes on by itself</b> when your internet drops and comes back, and tells you when your disk is full. On Windows, an update waits longer for a file that another program still has open.</span></li>
+      <li><b class="tag">improved</b><span><b>Leather lies flat in the printed steps</b> where you see the size to cut it to.</span></li>
+      <li><b class="tag">fixed</b><span><b>Every printed part of an assembly is on the plate.</b> A part that the assembly cuts, joins or rounds now prints in its changed shape, and one that’s too big for the bed prints in its pieces. If something can’t be printed from there, Print names it.</span></li>
+      <li><b class="tag">fixed</b><span><b>Films that never came now do.</b> In some designs, like nurb’s bird feeder, nurb worked on the film for more than an hour. Now it’s there after about a minute.</span></li>
+      <li><b class="tag">fixed</b><span><b>Closing nurb while it builds does no harm.</b> Before, the design you were making counted as failed after the next start. Now nurb builds it when you open the app again, also if an older version left it that way.</span></li>
       <li><b class="tag">fixed</b><span><b>More designs come out.</b> nurb no longer gives up on a design because one rounded or beveled edge doesn’t work, reads SVG drawings it used to turn down, and builds when your settings folder is a link.</span></li>
       <li><b class="tag">fixed</b><span><b>Print times work with OrcaSlicer on Linux</b> when a design sets its own walls, infill or brim. Before, slicing broke off.</span></li>
-      <li><b class="tag new">new</b><span><b>Shaper Origin has its own tile</b> in your tools. If you had saved it as a CNC machine, it moves there by itself and keeps its bit.</span></li>
-      <li><b class="tag">improved</b><span><b>Setup goes on by itself</b> when your internet drops and comes back, and tells you when your disk is full. On Windows, an update waits longer for a file that another program still has open.</span></li>
-      <li><b class="tag new">new</b><span><b>Small joys.</b> Point at a part in the library and nurb says what it’s about as big as, like a bank card. In Assemble, a check marks what you’ve used up. A shopping list says when you have everything, and your tools make a little move when you tick them.</span></li>
-      <li><b class="tag">fixed</b><span><b>Short names show in the tabs.</b> A part called Lid, Tag or Clip had only its picture there.</span></li>
-      <li><b class="tag">fixed</b><span><b>Films that never came now do.</b> In some designs, like nurb’s bird feeder, nurb worked on the film for more than an hour. Now it’s there after about a minute.</span></li>
-      <li><b class="tag">fixed</b><span><b>The steps only talk about wires where there are some.</b> For a lid with nothing but a key in it, they said that wires go over to it.</span></li>
+      <li><b class="tag">fixed</b><span><b>nurb says right away what’s public.</b> After the start, a public project could say “Publish…” until you left the window and came back.</span></li>
       <li><b class="tag">fixed</b><span><b>Nothing keeps running after you close nurb.</b> A long calculation could go on by itself for up to an hour.</span></li>
-      <li><b class="tag">improved</b><span><b>Leather lies flat in the printed steps</b> where you see the size to cut it to.</span></li>
+      <li><b class="tag">fixed</b><span><b>Short names show in the tabs.</b> A part called Lid, Tag or Clip had only its picture there.</span></li>
+      <li><b class="tag">fixed</b><span><b>The steps only talk about wires where there are some.</b> For a lid with nothing but a key in it, they said that wires go over to it.</span></li>
     </ul>
   </article>
 
@@ -117,8 +117,8 @@
       <li><b class="tag">improved</b><span><b>An update is offered on every screen,</b> also when nurb can’t start. “Update” is in the sidebar.</span></li>
       <li><b class="tag">improved</b><span><b>When the first setup stops, nurb says so in one sentence</b> and gives you one button. It also no longer stops because of a setting that points to certificates that are gone.</span></li>
       <li><b class="tag">improved</b><span><b>Large STEP files become parts.</b> Each body gets a part of its own, up to 100 different ones, and equal ones are one part used several times. Change one table leg, and all four change.</span></li>
-      <li><b class="tag">fixed</b><span><b>An assembly takes its parts along</b> when you move it to another project.</span></li>
       <li><b class="tag">improved</b><span><b>Glued pieces that run into each other</b> are now reported.</span></li>
+      <li><b class="tag">fixed</b><span><b>An assembly takes its parts along</b> when you move it to another project.</span></li>
       <li><b class="tag">fixed</b><span><b>The USB plug of a Pico with pins</b> is drawn on the side where it really is. When a cable has too little room to bend, nurb says so and still builds your design.</span></li>
     </ul>
   </article>
@@ -137,18 +137,18 @@
     <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.54.0</span><time datetime="2026-12-30">December 30, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Watch it go together.</b> In Assemble, every piece now moves into its place: screws turn in, snaps give way, and wires lie where they really go. Press “Watch it go together” to see all of it as one film. Where nurb isn’t sure how a piece gets in, the step keeps its picture. On your computer for now, not on the phone.</span></li>
-      <li><b class="tag">fixed</b><span><b>ChatGPT works, whatever an old setting says.</b> If Codex on your computer was set to a model that your ChatGPT account doesn’t have, every message was turned down. Now nurb uses one that your account has. If you were stuck, update nurb and write again. And when an AI turns a model down, you can pick another one right there in the chat, with Claude too.</span></li>
       <li><b class="tag new">new</b><span><b>Drop a STEP file on the library.</b> Send it off, without a word if you like, and nurb makes the exact part from it, in the file’s own colors. Several pieces in one file become a part each, and the whole thing.</span></li>
       <li><b class="tag">improved</b><span><b>Steps in the order you’d really build it.</b> Nothing goes on before there’s something to hold it, and screws come right after the pieces they hold, also in older designs.</span></li>
       <li><b class="tag">improved</b><span><b>Calmer colors.</b> When you haven’t picked any, the biggest piece is slate, other big ones are light gray, and small ones are orange. A screw you buy no longer changes the colors of everything else.</span></li>
       <li><b class="tag">improved</b><span><b>You see the whole thing sooner.</b> When nurb makes something from several pieces, the view goes to the whole thing as soon as it has a shape. Projects open on it too.</span></li>
-      <li><b class="tag">fixed</b><span><b>The chat stays open.</b> It could disappear, with no button to bring it back, when nurb gave the thing you were making a new name. And a new version of the whole thing no longer opens beside an empty chat.</span></li>
       <li><b class="tag">improved</b><span><b>Sharp pictures in Assemble,</b> also in a large window. Wheels, motors and sensors come from the side where they really go in, and you see the step with the USB cable from above. nurb also tells you when that cable would run into the table.</span></li>
-      <li><b class="tag">fixed</b><span><b>Snap-in frames now go all the way in.</b> With six boards, a frame from 1.53 stops about 4 mm too early and doesn’t snap in: the CLUE, the Bonsai Buckaroo, the small screen, the soil sensor, the Pico expander and the robot board. Print just the small frame again, the body stays.</span></li>
       <li><b class="tag">improved</b><span><b>T-clips for IKEA SKÅDIS, now exactly like the original.</b> They’re the same parts as in the system by Line Arc Line (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>). Clips you printed with 1.53 still fit. A holder you printed with 1.53 needs a clip that’s 0.55 mm longer: ask nurb for “a clip for my old holder”.</span></li>
       <li><b class="tag">improved</b><span><b>Wires like yours.</b> In the steps, each wire starts at the real contact of its part, lies on what’s below it, and is about as long and thick as the one you hold.</span></li>
-      <li><b class="tag">fixed</b><span><b>Print files keep their colors.</b> A piece that was turned at the end of its design came out in one color.</span></li>
       <li><b class="tag">improved</b><span>nurb’s robot has a better design: the servo’s arm now really holds the face.</span></li>
+      <li><b class="tag">fixed</b><span><b>ChatGPT works, whatever an old setting says.</b> If Codex on your computer was set to a model that your ChatGPT account doesn’t have, every message was turned down. Now nurb uses one that your account has. If you were stuck, update nurb and write again. And when an AI turns a model down, you can pick another one right there in the chat, with Claude too.</span></li>
+      <li><b class="tag">fixed</b><span><b>The chat stays open.</b> It could disappear, with no button to bring it back, when nurb gave the thing you were making a new name. And a new version of the whole thing no longer opens beside an empty chat.</span></li>
+      <li><b class="tag">fixed</b><span><b>Snap-in frames now go all the way in.</b> With six boards, a frame from 1.53 stops about 4 mm too early and doesn’t snap in: the CLUE, the Bonsai Buckaroo, the small screen, the soil sensor, the Pico expander and the robot board. Print just the small frame again, the body stays.</span></li>
+      <li><b class="tag">fixed</b><span><b>Print files keep their colors.</b> A piece that was turned at the end of its design came out in one color.</span></li>
     </ul>
   </article>
   <article class="release" id="v1.53.1">
@@ -1122,8 +1122,8 @@
   <article class="release" id="v0.22.2">
     <div class="meta"><span class="app">Mac</span><span class="ver">v0.22.2</span><time datetime="2026-08-19">August 19, 2026</time></div>
     <ul>
-      <li><b class="tag">fixed</b><span>When setup fails the first time you open the app, the screen now names the piece that failed and shows what it said, instead of one generic message for every failure. Setup also waits longer for a newly installed tool to start, which was one cause of those failures.</span></li>
       <li><b class="tag new">new</b><span><b>Report a broken setup.</b> A report this button sits next to try again on that screen. It opens a bug report already filled in with the error and your Mac's details, so you do not have to describe what went wrong.</span></li>
+      <li><b class="tag">fixed</b><span>When setup fails the first time you open the app, the screen now names the piece that failed and shows what it said, instead of one generic message for every failure. Setup also waits longer for a newly installed tool to start, which was one cause of those failures.</span></li>
     </ul>
   </article>
 
@@ -1174,8 +1174,8 @@
     <div class="meta"><span class="app">Mac</span><span class="ver">v0.19.1</span><time datetime="2026-08-14">August 14, 2026</time></div>
     <ul>
       <li><b class="tag">improved</b><span><b>Faster motion checks.</b> A part that swings all the way round took about fourteen seconds to check, and nothing else in the project would rebuild while it ran. The check now skips the parts that are nowhere near the one that moves, and a save or a slider drag interrupts it instead of queueing behind it.</span></li>
-      <li><b class="tag">fixed</b><span>Saving several parts at once left all but the last one without check results.</span></li>
       <li><b class="tag">improved</b><span>Your AI understands tapered shapes better. A shape that steps through three or more outlines used to bow inward between them, so a wall you asked to be 15mm across came out 12.5mm. Your AI now keeps those walls straight, and knows which tapered rims will refuse a rounded edge.</span></li>
+      <li><b class="tag">fixed</b><span>Saving several parts at once left all but the last one without check results.</span></li>
     </ul>
   </article>
 
@@ -1332,8 +1332,8 @@
   <article class="release" id="v0.7.0">
     <div class="meta"><span class="app">Mac</span><span class="ver">v0.7.0</span><time datetime="2026-07-29">July 29, 2026</time></div>
     <ul>
-      <li><b class="tag">fixed</b><span>When your browser can't do 3D, the viewer says so and explains what to try, instead of showing a blank page.</span></li>
       <li><b class="tag">improved</b><span>nurb notices when your installed skill is older than the tool and says how to bring it current.</span></li>
+      <li><b class="tag">fixed</b><span>When your browser can't do 3D, the viewer says so and explains what to try, instead of showing a blank page.</span></li>
     </ul>
   </article>
 
@@ -1396,8 +1396,8 @@
     <div class="meta"><span class="app">Mac</span><span class="ver">v0.1.1</span><time datetime="2026-07-27">July 27, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span>An installable skill that teaches any AI assistant to design printable parts with nurb.</span></li>
-      <li><b class="tag">improved</b><span>Your AI asks for real measurements before it models a fit, instead of guessing.</span></li>
       <li><b class="tag new">new</b><span>The viewer shows its version and quietly mentions when a newer one exists.</span></li>
+      <li><b class="tag">improved</b><span>Your AI asks for real measurements before it models a fit, instead of guessing.</span></li>
     </ul>
   </article>
 

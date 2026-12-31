@@ -41,6 +41,13 @@ def test_every_page_is_on_the_sitemap():
     assert listed == {"" if page == "index" else page for page in PAGES if page != "404"} | {"projects"}
 
 
+def test_the_changelog_goes_from_new_to_improved_to_fixed():
+    html = (SITE / "changelog.html").read_text(encoding="utf-8")
+    for version, entry in re.findall(r'<article class="release" id="([^"]+)">(.*?)</article>', html, flags=re.S):
+        tags = re.findall(r'<li><b class="tag[^"]*">(\w+)</b>', entry)
+        assert len(tags) == entry.count("<li>") and tags == sorted(tags, key=["new", "improved", "fixed"].index), f"{version}: new first, then improved, then fixed"
+
+
 def test_every_local_file_and_anchor_a_page_names_is_there():
     # "Get the plans" goes to /plans/hall-bench, and _redirects says which project that is.
     sent_on = {line.split()[0] for line in (SITE / "_redirects").read_text(encoding="utf-8").splitlines() if line.startswith("/plans/")}
