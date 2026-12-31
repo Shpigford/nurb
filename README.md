@@ -35,6 +35,15 @@ Each one started with a sentence like these.
   </tr>
 </table>
 
+## Your own system
+
+Ask for tiles for your desk, or holders for your pegboard. nurb shows you a few ways the parts can hold together, and you pick one. Every part you ask for after that is made to fit the others, and nurb checks that it does. Share your system on nurb.app, and other people can add parts to it. [See how it works](https://nurb.app/#systems).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/system-desk-dark.webp">
+  <img src=".github/readme/system-desk.webp" width="550" alt="Gray tiles that lock into each other, with a pen cup, a note tray, a phone stand, a cable holder and a headphone stand on them">
+</picture>
+
 ## Electronics
 
 nurb designs small gadgets too. It lists the parts to buy, designs the case for your 3D printer, shows you where every wire goes and writes the code. You solder the wires, and nurb shows you each joint. If you’d rather not, ask for a breadboard. [See how it works](https://nurb.app/electronics).
