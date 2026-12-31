@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, around, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop, wholes
+from . import __version__, around, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, from_parts, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop, wholes
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -60,7 +60,7 @@ SOURCE_PAGE_CHARS = 100000
 # The engine gets the time actually left after materialization, not a fresh 240 seconds.
 TOOL_TIMEOUT_SECONDS = 240
 TOOL_SAFETY_SECONDS = 15
-BUILD_TOOLS = {"apply_shared_settings", "change_fit", "compare_designs", "write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision", "read_plate", "set_plate", "export_document", "reduce_filament"}
+BUILD_TOOLS = {"make_system", "apply_shared_settings", "change_fit", "compare_designs", "write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision", "read_plate", "set_plate", "export_document", "reduce_filament"}
 
 DEFAULT_FINDINGS = 5
 MAX_FINDINGS = 20
@@ -101,7 +101,7 @@ BY_NAME = {tool.name: tool for tool in TOOLS}
 def offered():
     """The tools an agent is told of. The one for somebody's parts is there only while their list is connected."""
     tools = message_offer.with_argument(TOOLS) if going_online.OPEN else TOOLS
-    more = [*([refit.TOOL, system_tools.TOOL, around.TOOL, *system_start.TOOLS, wholes.TOOL] if systems.OPEN else []), *([on_hand.TOOL] if on_hand.connected() else [])]
+    more = [*([refit.TOOL, system_tools.TOOL, around.TOOL, *system_start.TOOLS, *from_parts.TOOLS, wholes.TOOL] if systems.OPEN else []), *([on_hand.TOOL] if on_hand.connected() else [])]
     return [*tools, *more] if more else tools
 
 
@@ -1118,7 +1118,10 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
         payload["questions_closed_note"] = "The person wrote something after you asked for these, so their cards are gone. Ask again for one you still need."
     if tool in {"write_part_source", "edit_part_source"} and payload.get("status") == "ok":
         _pocket_questions(conn, project_id, part_row, payload)
-    repeats = part_repeats(conn, project_id, part_row["name"])
+    if writing and payload.get("status") == "ok" and (could := from_parts.note(conn, project_id, part_row["name"])):
+        payload["system_note"] = could
+    # Two notes about the same thing would have the agent ask twice.
+    repeats = [] if "system_note" in payload else part_repeats(conn, project_id, part_row["name"])
     if repeats:
         payload["repeats"] = repeats
         payload["repeats_note"] = (
@@ -2071,6 +2074,7 @@ def get_project(conn, args, base_url):
         # First, so a new part starts from the family's system instead of rediscovering it.
         "system": _system_summary(conn, project["id"], rows),
         **system_start.told(conn, project),
+        **({} if part_name else from_parts.told(conn, project["id"])),
         **({"fits": told} if (told := system_tools.fits(conn, project["id"])) else {}),
         "printer": _printer_summary(project["printer_toml"]),
         # Kept for the whole computer, not this project: what fasten() and the lists use.
@@ -4376,6 +4380,7 @@ HANDLERS = {
     "ask_tools": ask_tools,
     "save_tools": save_tools,
     **system_start.HANDLERS,
+    **from_parts.HANDLERS,
 }
 
 
@@ -4591,7 +4596,7 @@ def make_server(conn, base_url, lock=None, lent=None):
     return Server(
         "nurb",
         version=__version__,
-        instructions=f"{INSTRUCTIONS.format(base_url=base_url)} {guide.ELECTRONICS_FIRST}{system_start.FIRST if systems.OPEN else ''}",
+        instructions=system_start.instructions(f"{INSTRUCTIONS.format(base_url=base_url)} {guide.ELECTRONICS_FIRST}"),
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
         on_list_resources=on_list_resources,

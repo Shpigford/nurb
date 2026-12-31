@@ -380,6 +380,21 @@ export type MessagePayload = {
     prints?: boolean;
     tool?: string;
 } | {
+    type: "system_made";
+    id: string;
+    project_id: string;
+    count: number; /** Parts that came with it, like a bracket or a test print. */
+    new?: string[]; /** How many got a new shape, after a yes. */
+    changed: number; /** The ones that stayed as they are. */
+    left: {
+        id: string;
+        name: string;
+        says: string;
+    }[];
+    undone: boolean;
+    undo: boolean;
+    tool?: string;
+} | {
     type: "ask";
     ask: SizeAsk;
     tool?: string;

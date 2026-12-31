@@ -61,6 +61,7 @@ import ToolsSetupHost from "./ToolsSetupHost";
 import { addFirstPrinter, restoreToMessage } from "@nurb/workbench/api";
 import CodeChange from "@nurb/workbench/CodeChange";
 import Followed from "@nurb/workbench/Followed";
+import SystemMade from "@nurb/workbench/SystemMade";
 import SavedSizeCard from "@nurb/workbench/SavedSizeCard";
 import FoundCard, { askedFound, SettledFound, settledFound } from "@nurb/workbench/FoundCard";
 import type { AnswerSize } from "@nurb/workbench/HoldsWhere";
@@ -453,7 +454,7 @@ function Said({ text }: { text: string }) {
   );
 }
 
-const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || payload?.type === "followed" || (payload?.type === "found" ? settledFound(payload) : isListed(payload)) || settledTools(payload);
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || payload?.type === "followed" || payload?.type === "system_made" || (payload?.type === "found" ? settledFound(payload) : isListed(payload)) || settledTools(payload);
 
 function Stored({ projectId, message, silent, note, tight, named, n, since, goBack, onChoose, onSetup }: { projectId: string; message: Message; /** Only its card: the words are folded away, or on the page already. */ silent: boolean; note: boolean; tight: boolean; named: boolean; n?: number; since?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void; onSetup: () => void }) {
   const payload = message.payload;
@@ -479,6 +480,7 @@ function Stored({ projectId, message, silent, note, tight, named, n, since, goBa
         <SpecCard spec={payload.spec} model={payload.model} effort={payload.effort} />
       )}
       {payload?.type === "followed" && <Followed message={message} />}
+      {payload?.type === "system_made" && <SystemMade message={message} />}
       {payload?.type === "code_change" && <CodeChange message={message} />}
       {payload?.type === "measurement" && <MeasurementCard measurement={payload.measurement} />}
       {payload?.type === "designs" && <DesignsCard designs={payload.designs} onChoose={onChoose} />}
