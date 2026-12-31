@@ -214,6 +214,6 @@ async fn the_engine_reads_what_a_page_shows_and_never_reaches_the_account() {
     }
     let (people, _, _) = site(vec![(200, json!({ "email": "maya@example.com", "name": "maya", "about": "Benches.", "picture": null, "email_change": null, "follows": ["theo"] }))]);
     signed_in(&people, Some("maya"));
-    assert_eq!(people.relay(&json!({ "method": "GET", "path": "/me" })).await, Some((200, json!({ "about": "Benches.", "picture": null, "picture_waiting": null, "words_waiting": null, "follows": ["theo"], "who": who_is("maya@example.com") }))));
+    assert_eq!(people.relay(&json!({ "method": "GET", "path": "/me" })).await, Some((200, json!({ "about": "Benches.", "picture": null, "picture_waiting": null, "words_waiting": null, "follows": ["theo"], "one_press": null, "who": who_is("maya@example.com") }))));
     assert_ne!(who_is("maya@example.com"), who_is("theo@example.com"));
 }
