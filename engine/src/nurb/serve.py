@@ -3672,8 +3672,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
             await query(remember)
         return name, fmt, body, note
 
-    # The last few assemblies' steps, each from one run. Memory only: made again in seconds.
+    # The assemblies' steps that were looked at last, each from one run. Memory only: made again in seconds.
     plans = {}
+
+    def steps_in(run_id):
+        """The steps of this run, which count as looked at now, or none. By when they were made, eight designs opened elsewhere took them from the page somebody was in."""
+        if run_id not in plans:
+            return []
+        plans[run_id] = plans.pop(run_id)
+        return plans[run_id][1]
+
     # A page asks again whenever anything about its part may have moved, and does not call off
     # what it asked before. Each of those once worked the same steps out for itself, twenty at a
     # time beside a big assembly, and none of them ever finished.
@@ -3716,7 +3724,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             kept = plans.get(its.run_id)
             if not kept or kept[0] != basis:
                 await make_plan(its, basis, quietly=bool(sent.get("ahead")))
-            return its, plans[its.run_id][1]
+            return its, steps_in(its.run_id)
 
     async def make_plan(its, basis, quietly=False):
         from . import instructions, raster, step_moves
@@ -3841,11 +3849,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
         row = step_moving.get(request.path_params["run_id"])
         if row is None:
             return JSONResponse({"error": "those steps are out of date"}, status_code=404)
+        steps = steps_in(request.path_params["run_id"])
         if not row.get("over"):
             new, row["asked"] = "asked" not in row, time.monotonic()
             row["at"] = request.query_params.get("at") or row.get("at")  # the page that only looks ahead doesn't know
             if new:
-                threading.Thread(target=work_out_moves, args=(request.path_params["run_id"], row, plans[request.path_params["run_id"]][1]), name="moves", daemon=True).start()
+                threading.Thread(target=work_out_moves, args=(request.path_params["run_id"], row, steps), name="moves", daemon=True).start()
             if not row.get("told") or request.query_params.get("after") == str(row["told"]["n"]):  # the page has that one
                 return JSONResponse({"state": "working", "done": row["done"], "total": row["total"]})
         return JSONResponse({"state": "ready", **row["told"]} if row["told"] else {"state": "none"})
@@ -3861,7 +3870,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def part_step_way(request):
         """The way of a step's wire on its picture of the same size, for the page to draw it once."""
         params = request.path_params
-        steps = plans.get(params["run_id"], (None, []))[1]
+        steps = steps_in(params["run_id"])
         if params["step"] >= len(steps) or not steps[params["step"]].get("draws"):
             return JSONResponse({"error": "no wire is drawn here"}, status_code=404)
         width, height = _asked_size(request)
@@ -3871,7 +3880,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         from . import instructions, raster, seat
 
         params = request.path_params
-        steps = plans.get(params["run_id"], (None, []))[1]
+        steps = steps_in(params["run_id"])
         if params["step"] >= len(steps) or params["picture"] >= sum(len(steps[params["step"]].get(k, ())) for k in ("pictures", "hardware", "things")):
             return JSONResponse({"error": "those steps are out of date"}, status_code=404)
         step = steps[params["step"]]

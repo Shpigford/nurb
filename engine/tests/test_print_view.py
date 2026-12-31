@@ -311,6 +311,16 @@ def test_a_film_waits_for_no_other_design_and_the_open_one_goes_first(conn, clie
     assert "more" not in ready(two, more=False) and "more" not in ready(one, more=False)
 
 
+def test_eight_designs_opened_elsewhere_leave_the_steps_that_somebody_is_in(conn, client):
+    """The next picture was gone, the page got its steps anew, and the button for the film went off meanwhile."""
+    parts = make(conn, lid=LID, body=BODY, **{f"box{n}": BOX.replace("def box", f"def box{n}") for n in range(11)})
+    mine, *others = (parts[f"box{n}"] for n in range(11))
+    picture = client.post(f"/api/parts/{mine}/steps", json={}).json()["steps"][0]["pictures"][0]["url"]
+    for other in others:
+        assert client.post(f"/api/parts/{other}/steps", json={}).status_code == 200
+        assert client.get(picture).status_code == 200
+
+
 def test_steps_are_there_at_once_after_a_restart(conn, client, monkeypatch):
     """A design of forty pieces took half a minute each time nurb was opened."""
     box = make(conn, lid=LID, body=BODY, box=BOX)["box"]
