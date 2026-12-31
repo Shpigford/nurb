@@ -288,6 +288,49 @@ def eyes(steps, ids):
 # ---- in a process of its own ----
 
 
+def _child(work):
+    """One that runs this function of this module, isolated, so nothing in the person's environment is imported."""
+    return subprocess.Popen(
+        [sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, sys.argv[1]); from nurb import step_moves; step_moves.{work}()", str(pathlib.Path(__file__).parents[1])],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    )
+
+
+def measured(its, tell, quietly):
+    """The facts for the steps of a large design (`project_files.Together`), by such a process: working them out here would hold up the chat and
+    every page for as long. `tell` hears how far it is, and `quietly` is for steps that nobody waits for yet. Empty when that process fails."""
+    one = _child("measure")
+    try:
+        if quietly:
+            crew.lower(one)
+        drawers.send(one.stdin, its)
+        while True:
+            what, said = drawers.read(one.stdout)
+            if what == "found":
+                return said
+            tell(said)
+    except (OSError, EOFError):
+        return {}
+    finally:
+        one.kill()
+        one.wait()
+        one.stdin.close()
+        one.stdout.close()
+
+
+def measure():
+    """What that process does."""
+    out = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)  # whatever a library prints
+    from . import engine_run, instructions
+
+    its = drawers.read(sys.stdin.buffer)
+    engine_run._telling = lambda _: lambda what: drawers.send(out, ("far", what))
+    instructions.recall({})
+    its.steps()
+    drawers.send(out, ("found", instructions.remembered()))
+
+
 def beside(steps, ids, say, waits=lambda: False, so_far=None, open_at=lambda: None):
     """`told`, made by a process that goes before nobody else on this computer. The solids are worked out on several cores at
     once, and Python stands still meanwhile, which the engine must never do. It has two cores, and four as
@@ -310,11 +353,7 @@ def _process(slim, ids, say, waits, so_far, first=False, open_at=lambda: None):
     # What is a wire, or only shown, is told by the ids of its meshes, and those are others over there.
     marked = {i for puts in everyone for i in (*puts.wires, *puts.shown)}
     meshes = {id(mesh): mesh for puts in everyone for some in (puts.before, *puts.pieces.values(), *puts.hold.values()) for _, mesh in some if id(mesh) in marked}
-    # Isolated, so nothing in the person's environment is imported.
-    one = subprocess.Popen(
-        [sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from nurb import step_moves; step_moves.work()", str(pathlib.Path(__file__).parents[1])],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-    )
+    one = _child("work")
     try:
         drawers.send(one.stdin, (slim, ids, meshes, first))
         many, low = (2, -1), False

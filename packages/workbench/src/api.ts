@@ -1521,8 +1521,9 @@ export function fetchLooseWires(partId: string, wires: number[], closed: boolean
   return post(partUrl(partId, "wiring"), { wires, closed }, signal)
 }
 
-export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {
-  return post(partUrl(partId, "steps"), { values }, signal)
+/** `ahead`: nobody waits for them yet, so everything else on the computer goes first. */
+export function fetchSteps(partId: string, values: Params, signal?: AbortSignal, ahead = false): Promise<AssemblyPlan> {
+  return post(partUrl(partId, "steps"), { values, ...(ahead ? { ahead } : {}) }, signal)
 }
 
 /** How the pieces move. The first to ask starts nurb working it out, and "none" says that nothing moves. */

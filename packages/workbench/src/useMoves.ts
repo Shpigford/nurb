@@ -98,7 +98,7 @@ export function useMovesAhead(partId: string | null, buildId: string | null, val
     if (!on || !partId || !buildId) return
     const calledOff = new AbortController()
     let timer = setTimeout(async () => {
-      const plan = await fetchSteps(partId, values, calledOff.signal).catch(() => null)
+      const plan = await fetchSteps(partId, values, calledOff.signal, true).catch(() => null)
       if (!plan || calledOff.signal.aborted) return
       const { moves } = plan
       // The engine draws a picture when it is first asked for, so the page they will open on has its one by then.

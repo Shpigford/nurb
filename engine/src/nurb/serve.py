@@ -656,6 +656,9 @@ def _asked_size(request):
     return [2 * min(max(int(v), 240), 2400) for v in asked] if all(v.isascii() and v.isdecimal() and len(v) < 6 for v in asked) else (1432, 1300)
 
 
+LARGE_DESIGN = 12  # pieces, from which on somebody would notice that the engine does nothing else while it works out the steps
+
+
 def _sharp(request, width, height):
     """How many times more pixels each way than `width` by `height` a picture needs for the room it has on somebody's screen,
     in half steps, so that windows of nearly one size share a picture. A page that doesn't say gets the plain size."""
@@ -3712,15 +3715,20 @@ def _routes(conn, lock, server, token, pid, lent=None):
         async with one_plan:
             kept = plans.get(its.run_id)
             if not kept or kept[0] != basis:
-                await make_plan(its, basis)
+                await make_plan(its, basis, quietly=bool(sent.get("ahead")))
             return its, plans[its.run_id][1]
 
-    async def make_plan(its, basis):
+    async def make_plan(its, basis, quietly=False):
         from . import instructions, raster, step_moves
 
         def make():
             key = hashlib.sha256(its.glb).hexdigest()
-            instructions.recall(known := step_moves.facts(key))
+            known = step_moves.facts(key)
+            if not known and its.glb.count(b'"mesh"') > LARGE_DESIGN and not instructions.outdated(its.glb):
+                known = step_moves.measured(its, engine_run._telling(its.waiting), quietly)
+                if known:
+                    step_moves.keep_facts(key, known)
+            instructions.recall(known)
             try:
                 return its.steps()
             finally:
@@ -3764,7 +3772,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if told:
                 # The first of several is for somebody who waits for the film, which goes on from no picture.
                 if not (more and not row["shapes"]):
-                    eyes.update(eyes or step_moves.eyes(steps, ids))
+                    eyes.update(eyes or told.get("eyes") or step_moves.eyes(steps, ids))
                 told = {**told, "eyes": eyes, "n": len(row["shapes"]), **({"more": True} if more else {})}
             row["shapes"].append(shapes)
             row.update(told=told, over=not more)
@@ -3779,8 +3787,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     wanted.remove(row)
                     say(0, 0)
                     found = step_moves.beside(steps, ids, say, lambda: time.monotonic() - row["asked"] < 5, lambda some: answer(some, more=True), lambda: ids.index(row["at"]) if row.get("at") in ids else None)
-                step_moves.keep(row["key"], found)
-            answer(found)
+                answer(found)
+                step_moves.keep(row["key"], ({**found[0], "eyes": eyes}, found[1]) if found[0] else found)
+            else:
+                answer(found)
         except step_moves.Outdated:
             pass
         except TimeoutError:
