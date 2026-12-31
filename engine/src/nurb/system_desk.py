@@ -556,6 +556,20 @@ def sent_digest(conn, project_id, system):
     return hashlib.sha256(json.dumps([sorted(_shared(conn, project_id).items()), [requirements.input_digest(conn, one.row) for one in first]]).encode()).hexdigest()
 
 
+def public_first(conn, host, told):
+    """{part: how it is on the site} for what comes first in each public system of theirs. It has no page of its own there, so it is as
+    public as its system. `told` is what the site says of their projects, by id."""
+    out = {}
+    for link in conn.execute("SELECT * FROM system_links WHERE host = ? AND made = 'own'", (host,)).fetchall():
+        one, system = told.get(link["system"]), _of(conn, link["project_id"])
+        if one is None or system is None or not one.get("shown"):
+            continue
+        sent = publish_desk._read(link["project_id"], "sent.json")
+        changed = sent.get("project") == one["id"] and sent.get("version") == one["latest"] and sent.get("design") != sent_digest(conn, link["project_id"], system)
+        out |= {part.row["id"]: {"project": one, "changed": changed} for part in parts_of(conn, link["project_id"], system)[1]}
+    return out
+
+
 def netloc(host):
     return urllib.parse.urlsplit(host).netloc.lower()
 
