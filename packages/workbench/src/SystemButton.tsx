@@ -75,7 +75,8 @@ export default function SystemButton({ publication, title, here, busy: preparing
   }
   const press = () => (at === "new" ? run(actions.addNew) : at === "changed" || plain ? actions.open() : setOpen(!open))
   const { project = null, theirs = null, parts = {}, going = null } = publication ?? {}
-  const count = Object.keys(parts).length
+  const count = Object.values(parts).filter((one) => one.shown).length
+  const later = Object.values(parts).filter((one) => !one.shown && one.waiting).length
   const since = project && publicSince(project)
   const reason = project?.waiting?.reason ?? project?.refused?.reason ?? project?.reason
   const leave = (work: () => void) => () => { setOpen(false); work() }
@@ -96,7 +97,7 @@ export default function SystemButton({ publication, title, here, busy: preparing
             <>
               <div className="flex flex-col gap-1">
                 <h2 className="text-[15px] leading-[22px] font-semibold text-ink">{at === "down" ? "You took it down" : at === "removed" ? "nurb took it down" : at === "hidden" ? "Nobody can see it right now" : at === "held" ? "Waiting for a look" : at === "checking" ? "Being checked" : at === "refused" ? "It wasn’t published" : theirs ? `On ${theirs.title}${theirs.title.endsWith("s") ? "’" : "’s"} page` : since ? `Public since ${since}` : count ? "Public" : "Not public yet"}</h2>
-                <p className="text-[14px] leading-5 text-pretty text-ink-soft">{at === "down" ? "The page is gone. People may still have copies. On this computer nothing has changed." : ["removed", "hidden", "held", "refused"].includes(at) ? reasonSaid(reason, at !== "held") || "A person looks at it. You get an email." : at === "checking" ? "A program looks at it first. That usually takes less than a minute." : theirs ? (count ? `${count === 1 ? "One part" : `${count} parts`} of yours, with your name.` : `Your parts can stand on ${theirs.name ? `${theirs.name}’s` : "its"} page, with your name.`) : `${withParts(project?.list?.title ?? title, count)}. Everybody can see ${count ? "them" : "it"}.`}</p>
+                <p className="text-[14px] leading-5 text-pretty text-ink-soft">{at === "down" ? "The page is gone. People may still have copies. On this computer nothing has changed." : ["removed", "hidden", "held", "refused"].includes(at) ? reasonSaid(reason, at !== "held") || "A person looks at it. You get an email." : at === "checking" ? "A program looks at it first. That usually takes less than a minute." : theirs ? (count ? `${count === 1 ? "One part" : `${count} parts`} of yours, with your name.` : `Your parts can stand on ${theirs.name ? `${theirs.name}’s` : "its"} page, with your name.`) : `${withParts(project?.list?.title ?? title, count)}. Everybody can see ${count ? "them" : "it"}.`}{later ? ` ${later === 1 ? "One more waits" : `${later} more wait`} for a look.` : ""}</p>
               </div>
               {project?.address && project.shown ? <p className="truncate rounded-[3px] border border-line bg-raised px-2.5 py-1.5 text-[14px] leading-5 text-ink select-all">{site(project.address)}</p> : null}
               {project?.address && project.shown ? (

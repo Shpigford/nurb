@@ -268,7 +268,6 @@ def chosen(part, words):
 # --- packing ------------------------------------------------------------------
 
 
-@fit_rooms.as_designed
 def ready(conn, project_id, part_id):
     """One part made ready, which takes seconds: what of it would go along. Kept while the project is on the screen."""
     while not _gathering.acquire(blocking=False):  # a second page asking waits, and not with the library
@@ -292,6 +291,10 @@ def ready(conn, project_id, part_id):
                 run, broke = engine_run.as_now(conn, part_id, run)
                 if run is None:
                     raise Refused(failures.said(broke))
+                # The page goes on showing the build with the person's own fit, and another one goes out.
+                run = fit_rooms.run_for_others(conn, part, json.loads(run["overrides"]), run)
+                if run["glb"] is None:
+                    raise Refused(failures.said(run["error"]))
             had = packing.gather(conn, part, run, "out")
             if had.scan and had.kind == "whole":
                 raise Refused("It can’t go along without the scan it was made from. You can publish it by itself.")

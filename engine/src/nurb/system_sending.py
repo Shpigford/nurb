@@ -467,6 +467,8 @@ def answers(library):
             if own and link is not None:
                 with contextlib.suppress(packing.No):
                     told = packing._asked(private_line.ask, "GET", f"/projects/{link['system']}")
+                if told and not told["yours"]:
+                    told = None  # somebody else who uses this computer published it
                 if told and told["state"] in ("down", "removed", "new") and not told.get("waiting"):
                     told = None if told["state"] != "removed" else told
             its = {part: known[there] for part, there in ours.items() if there in known and known[there]["state"] not in ("down", "removed")}
