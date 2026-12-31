@@ -5,7 +5,7 @@ import { StepStage, type Room } from "../steps/stage"
 import { turn } from "../turn"
 import { Thing } from "../steps/thing"
 import { inOut, span, type Told } from "../steps/way"
-import { framed } from "./frame"
+import { framed, inside } from "./frame"
 import { colored, head, pictureOf, RATE, setsOf } from "./mp4"
 import { CLOSES, LONGEST, OPENS, pace, wordOf } from "./pace"
 
@@ -21,8 +21,8 @@ const SHAPES: Record<VideoShape, { w: number; h: number; room: Room; words: [num
 export type VideoSize = 1080 | 720
 /** Bits a second. An encoder takes them as a hint. */
 const BITS = { 1080: 4e6, 720: 2e6 }
-/** For a page that somebody opens on a phone. */
-const PAGE = 5e5
+/** For a page that somebody opens on a phone. With half of it a Mac's encoder saves on the ground of whole pictures, and it gets a purple edge. */
+const PAGE = 1e6
 const CODEC = "avc1.640028"
 /** Frames the encoder may be behind. */
 const BEHIND = 4
@@ -105,9 +105,9 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
     const logo = new Image()
     logo.src = `data:image/svg+xml,${encodeURIComponent(lockup.replace('fill="#121821"', `fill="${black}"`))}`
     await Promise.all([logo.decode(), document.fonts.load(`700 30px Satoshi`), document.fonts.load(`500 15px "Instrument Sans"`)])
-    const at = await framed(seconds, room, (t, inside) => {
+    const at = await framed(seconds, room, (t, into) => {
       progress?.((t / seconds) * FRAMING)
-      it.still(inFilm(t), inside, false)
+      it.still(inFilm(t), into, false)
       return it.reach()
     }, async () => {
       await turn()
@@ -127,7 +127,8 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
       pen.globalAlpha = 1
     }
     const draw = (t: number, ends = made) => {
-      it.still(inFilm(t), at(t))
+      it.still(inFilm(t), at(t), false)
+      it.still(inFilm(t), inside(room, at(t), it.reach()))
       if (lost) throw new Error("the graphics chip was taken away")
       pen.setTransform(sharp, 0, 0, sharp, 0, 0)
       pen.fillStyle = ground

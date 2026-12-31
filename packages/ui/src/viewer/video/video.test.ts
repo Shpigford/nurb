@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { framed } from "./frame"
+import { framed, inside } from "./frame"
 import { colored, head, pictureOf, setsOf } from "./mp4"
 import { LONGEST, OPENS, CLOSES, pace, wordOf } from "./pace"
 
@@ -75,4 +75,15 @@ it("says the colors in the parameters too, whatever the encoder said of them", (
     expect(hex(colored(said.sps, 13).sps)).toBe(now)
   }
   expect(colored(bytes(cases[0][0]), 1, 6).matrix).toBe(6)
+})
+
+it("goes back for one picture where something sticks out, and only there", () => {
+  const room = { left: 0, top: 72, width: 540, height: 408 }
+  expect(inside(room, room, { left: 100, top: 100, width: 300, height: 300 })).toBe(room)
+  // It reaches over the top, twice as far as it may.
+  const now = { left: 200, top: 276 - 408, width: 100, height: 408 }
+  const into = inside(room, room, now)
+  expect(into.height).toBeCloseTo(204)
+  expect(into.top + into.height / 2).toBeCloseTo(276)
+  expect(inside(room, room, { left: Infinity, top: Infinity, width: -Infinity, height: -Infinity })).toBe(room)
 })
