@@ -113,6 +113,7 @@ def test_one_call_draws_a_thing_without_a_maker_and_asks_for_two_sizes(conn, pro
 def test_a_round_hole_is_one_size_and_the_ready_hook_fits_what_they_measured(conn, project):  # noqa: F811
     call(conn, project, "show_base", ready=BOARD, ask=["slot_width", "slot_length", "slot_spacing"])
     assert [ask["name"] for _, ask, _ in mcp_server._asks(conn, project)] == ["slot_width", "slot_spacing"]
+    assert around.of(conn, db.draft_of(conn, project))["need"]["what"] == "How wide one hole is"
     for (ask_id, _, _), mm in zip(mcp_server._asks(conn, project), ("6.2", "25")):
         mcp_server.answer_ask(conn, project, ask_id, ask_id, mm)
     ways = [{"name": "Drops in", "says": "Quick.", "tried": "slot_hook"}, {"name": "Turns", "says": "Holds."}]

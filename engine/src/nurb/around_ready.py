@@ -6,6 +6,12 @@ The hooks of the guide (topics/around-something.md) take their sizes and shapes 
 
 import math
 
+# What a question is called where the name of the size isn't what somebody would say.
+LABELS = {
+    "slot_width": "How wide one hole is", "slot_length": "How tall one hole is", "slot_spacing": "From hole to hole", "slot_spacing_up": "From hole to hole, upward",
+    "sheet_thickness": "How thick the panel is", "room_behind": "Room behind it", "room_below": "Room underneath",
+}
+
 # The hook of the guide that is tried on each, for `offer_joints`.
 WAYS = {"panel": "slot_hook", "bar": "bar_hook", "rod": "rod_hook", "edge": "edge_clamp", "crate": "rim_saddle", "drawer": "peg_grid"}
 

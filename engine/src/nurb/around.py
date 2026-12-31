@@ -26,6 +26,7 @@ FILE = "base"
 FIELDS = {"name", "link", "whole", "draws", "places", "facts"}
 PLACE = {"what", "says", "takes", "gives", "first", "steps", "count"}
 MOST_PLACES = 2500
+MANY = 150
 LOOKED_AT = 400  # places held against the drawing, evenly over all of them
 TOUCH = 0.5  # mm³ in the way that count as touching and no more
 BESIDE = 1.0  # mm a hole is moved to see whether there is something round it
@@ -288,6 +289,9 @@ def _marks(thing, place, shape):
     where, across = every(place), place["count"][0]
     middle = (place["count"][1] // 2) * across + max(0, across // 2 - 1)
     some = dict.fromkeys(n for n in (middle, middle + 1 if across > 1 else middle, middle - across) if 0 <= n < len(where))
+    if len(where) > MANY:  # three small holes of hundreds are too few to see
+        rows, columns = (range(n // 2 - max(1, n // 8), n // 2 + max(1, n // 8)) for n in (place["count"][1], across))
+        some = [row * across + column for row in rows for column in columns]
     low, high = (one[2] for one in goes_on._bounds(thing))
     out = []
     for n in some:
@@ -302,7 +306,7 @@ def _marks(thing, place, shape):
             one = one ^ manifold3d.Manifold.cube((b[0] - a[0] + 2, b[1] - a[1] + 2, max(top - floor, 0.3))).translate((a[0] - 1, a[1] - 1, floor))
         if not one.is_empty():
             out.append(one)
-    return out
+    return [goes_on._add(out)] if len(out) > 3 else out
 
 
 def _all_along(thing, place, one, way):
@@ -459,6 +463,8 @@ def show(conn, args, base_url):
     for name in ask:
         _, measure, why = around_ready.KINDS[ready["kind"]][1][name]
         server.ask_measurement(conn, {"project_id": pid, "name": name, "measure": measure, "why": why, "unit": "mm", "guess_mm": now[name][0]}, base_url)
+        if label := around_ready.LABELS.get(name):
+            server._settle_ask(conn, next(ask_id for ask_id, asked, _ in reversed(server._asks(conn, pid)) if asked["name"] == name), label=label)
     sketch.drop(part["id"])
     db.changed("sketch", part["id"], pid)
     unsure = [name for name in base["used"] if now.get(name, (0, "known"))[1] != "known"]
