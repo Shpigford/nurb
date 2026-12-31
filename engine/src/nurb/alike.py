@@ -24,14 +24,9 @@ PLAIN = {"ids", "ways", "tilt", "how", "stack"}
 
 def _volume(meshes):
     """What it takes up, and the middle of that."""
-    from . import instructions
+    from . import between, instructions
 
-    def measured():
-        each = [(abs(float(mesh.volume)), mesh.center_mass) for _, mesh in meshes]
-        whole = sum(volume for volume, _ in each)
-        return (whole, sum(volume * np.array(middle) for volume, middle in each) / whole) if whole > 1e-6 else (0.0, np.mean(instructions._span(meshes), axis=0))
-
-    return instructions.once("volume", measured, meshes)
+    return instructions.once("volume", lambda: between._volume(meshes), meshes)
 
 
 def _made_of(leaf):

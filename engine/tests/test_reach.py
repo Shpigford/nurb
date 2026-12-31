@@ -14,7 +14,7 @@ import once
 import pytest
 import trimesh
 
-from nurb import circuit, db, engine_run, instructions, mcp_server, progress, reach, wiring_steps
+from nurb import between, circuit, db, engine_run, instructions, mcp_server, progress, reach, wiring_steps
 
 ENGINE = pathlib.Path(__file__).parents[1]
 FOUND = {"rule": "screw_shut", "severity": "warn", "where": [], "plain": "No screwdriver gets to the screw at the lid: the box is in the way when it goes in."}
@@ -172,9 +172,9 @@ def cube(at):
 
 
 def test_only_a_piece_that_changed_is_measured_again(monkeypatch):
-    measured, gap = [], instructions._gap
+    measured, gap = [], between._gap
     monkeypatch.setattr(instructions, "_measured", {})
-    monkeypatch.setattr(instructions, "_gap", lambda one, other: measured.append(1) or gap(one, other))
+    monkeypatch.setattr(between, "_gap", lambda one, other: measured.append(1) or gap(one, other))
     near = lambda x: instructions._gap_between(cube((0, 0, 0)), cube((x, 0, 0)))  # noqa: E731
     first = near(10.5)
     assert abs(first - 0.5) < 1e-3 and near(10.5) == first and len(measured) == 1

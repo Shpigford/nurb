@@ -16,7 +16,8 @@ import re
 
 import numpy as np
 
-from . import alike, facing, first_steps, leather_known, making, ordered, progress, raster, seat, step_moves, step_tools, tints, way_in
+from . import alike, between, facing, first_steps, kept_answers, leather_known, making, ordered, progress, raster, seat, step_moves, step_tools, tints, way_in
+from .between import TOUCH, _span
 from .document import page
 from .lettered import letter
 
@@ -78,15 +79,12 @@ TAPE = re.compile(r"\b(tape|velcro|(mounting|adhesive|sticky) (strip|pad|square)
 # like a circuit board shut in a box, holds nothing together: it is a piece with a step of its own.
 SITS = re.compile(r"\b(caster|castor|wheel|hinge|slide|bearing|magnet|foot|feet|insert|handle|knob|latch|spring)s?\b")
 HINGE = re.compile(r"\bhinges?\b", re.I)
-# Closer than this, in mm, two pieces touch: a drawn screw has its clearance hole around it. A bought
-# thing that touches nothing goes with the nearest piece this side of NEAR.
-TOUCH = 1.0
+# A bought thing that touches nothing goes with the nearest piece this side of this, in mm.
 NEAR = 5.0
 # What the first page says to do with each kind of piece, in order. None is a print.
 WAYS = {"sheet": "Cut", "cnc": "CNC", "laser": "Laser", "cutter": "Cutter", "leather": "Leather", None: "Print", "ordered": "Order", "bought": "Buy"}
 # The pages only the PDF has.
 PAPER = tuple(WAYS.values())
-GRID = 400  # pixels across the assembly, for seeing what is in the way
 
 
 def _rows(glb_bytes):
@@ -476,12 +474,6 @@ def _moved(meshes, by):
     return out
 
 
-def _span(meshes):
-    # A wire that still has to be laid is in the middle of everything, and laying it takes seconds.
-    bounds = np.array([mesh.bounds for _, mesh in meshes if not mesh.metadata.get("lies")] or [mesh.bounds for _, mesh in meshes])
-    return bounds[:, 0].min(axis=0), bounds[:, 1].max(axis=0)
-
-
 def _size(meshes):
     low, high = _span(meshes)
     return float(np.linalg.norm(high - low))
@@ -598,72 +590,17 @@ def _on_the_table(blocks, boards):
 # ---- what comes off, and which way ----
 
 
-def _extent(there):
-    """(first row, last row + 1, first column, last column + 1) of what is true."""
-    rows, cols = np.flatnonzero(there.any(axis=1)), np.flatnonzero(there.any(axis=0))
-    return (rows[0], rows[-1] + 1, cols[0], cols[-1] + 1) if len(rows) else (0, 0, 0, 0)
-
-
-def _seen_along(meshes, axis, side, over, middle, scale):
-    """(lowest, highest) in each pixel along an axis, with where that is, how much, and its two ends: what `_catch` compares."""
-    meshes = [m for _, m in meshes]
-    verts = np.concatenate([m.vertices for m in meshes]) - middle
-    faces = np.concatenate([m.faces + at for m, at in zip(meshes, np.cumsum([0] + [len(m.vertices) for m in meshes]))])
-    pts = np.stack([verts @ side, verts @ over], axis=1) * scale + GRID / 2
-    depth, every = verts @ axis, np.ones(len(faces), dtype=bool)
-    top = raster._rasterize(pts, depth, faces, every, GRID, GRID)[0]
-    bottom = -raster._rasterize(pts, -depth, faces, every, GRID, GRID)[0]
-    there = np.isfinite(top)
-    a, b, c, d = where = _extent(there)
-    cut = slice(max(a - 1, 0), b + 1), slice(max(c - 1, 0), d + 1)  # only where it is: hundreds of pieces have to fit in memory
-    return bottom[cut].copy(), top[cut].copy(), where, max(int(there.sum()), 1), bottom.min(), top.max()
-
-
-def _catch(p, q):
-    """How much of the smaller outline catches when p moves along the axis both were seen along."""
-    (bottom, _, (a, b, c, d), mine, lowest, _), (_, top, (e, f, g, h), its, _, highest) = p, q
-    # Only where both of them are, with a pixel of room for the test below.
-    rows, cols = slice(max(a, e, 1) - 1, min(b, f) + 1), slice(max(c, g, 1) - 1, min(d, h) + 1)
-    if max(a, e) >= min(b, f) or max(c, g) >= min(d, h) or lowest >= highest - 0.3:
-        return 0.0
-    cut = lambda grid, r, c: grid[rows.start - max(r - 1, 0) : rows.stop - max(r - 1, 0), cols.start - max(c - 1, 0) : cols.stop - max(c - 1, 0)]  # noqa: E731
-    hit = cut(bottom, a, c) < cut(top, e, g) - 0.3
-    core = hit[1:-1, 1:-1] & hit[:-2, 1:-1] & hit[2:, 1:-1] & hit[1:-1, :-2] & hit[1:-1, 2:]
-    smaller = min(mine, its)
-    return float(hit.sum()) / smaller if core.sum() > 0.003 * smaller else 0.0
-
-
 def _in_the_way(blocks, axes):
     """{(p, q): how much of the smaller one's outline catches} for each way out, +axis then
     -axis: along each, p meets q where, in one pixel, p starts below where q ends. A press
     fit and the facets of a curve only graze, a line of pixels with no middle to it, and
     that is nothing; a rod's wall is a small share of a long rod, and it does stop it."""
     ids = list(blocks)
-    met = once("way", lambda: _met(blocks, axes), *(b["meshes"] for b in blocks.values()), tuple(float(n) for axis in axes for n in axis))
+    met = once("way", lambda: between._met(blocks, axes), *(b["meshes"] for b in blocks.values()), tuple(float(n) for axis in axes for n in axis))
     out = [{(p, q): 0.0 for p in ids for q in ids if p != q} for _ in range(2 * len(axes))]
     for d, p, q, share in met:
         out[int(d)][ids[int(p)], ids[int(q)]] = share
     return out
-
-
-def _met(blocks, axes):
-    """`_in_the_way` as rows of numbers: which way, p, q and how much. What isn't there is zero."""
-    ids = list(blocks)
-    low, high = _span([m for b in blocks.values() for m in b["meshes"]])
-    scale = GRID / max(float(np.linalg.norm(high - low)), 1e-6)
-    middle = (low + high) / 2
-    out = []
-    for n, axis in enumerate(axes):
-        side = np.cross(axis, (1, 0, 0) if abs(axis[0]) < 0.9 else (0, 1, 0))
-        side = side / np.linalg.norm(side)
-        over = np.cross(axis, side)
-        seen = {}
-        for k, i in enumerate(ids, 1):
-            progress.say("ordering", None, n * len(ids) + k, len(axes) * len(ids))
-            seen[i] = _seen_along(blocks[i]["meshes"], axis, side, over, middle, scale)
-        up = [(p, q, share) for p, one in enumerate(ids) for q, other in enumerate(ids) if p != q and (share := _catch(seen[one], seen[other]))]
-        out += [(2 * n, p, q, share) for p, q, share in up] + [(2 * n + 1, q, p, share) for p, q, share in up]
-    return np.array(out, dtype=float).reshape(-1, 4)
 
 
 def _snaps_into(a, b):
@@ -945,12 +882,13 @@ def _begins(steps, blocks, touch, way_to, screws):
 
 _measured, MEASURED = {}, 20_000  # what two pieces are to each other, for as long as neither changes
 _recalled, _asked = {}, None  # what is on disk of that for the design whose steps are made now, and what was asked for since, by `_name`
-_closed = {}  # pieces as solids, for `_gap`
 
 
 def once(name, what, *sides):
     """`what()`, kept under this name, for these sets of meshes, each measured once: a change to one piece of a design leaves the others as they
-    were. A key is every point and face of theirs, so whatever moved is another one. `sides` can hold plain values too."""
+    were. A key is every point and face of theirs, so whatever moved is another one. `sides` can hold plain values too.
+
+    The serve keeps these answers over an update (`step_moves.facts`), so `what` is in `between`, or says in `sides` which code it is."""
     key = name, *(side if isinstance(side, tuple) else tuple((hash(m.vertices), hash(m.faces)) for _, m in side) for side in sides)
     found = _measured.get(key)
     if found is None:
@@ -993,27 +931,7 @@ def _plain(value, back=False):
 
 def _gap_between(one, other):
     """How far apart two sets of meshes are, or 0 when nobody can say. Never more than it takes to not touch."""
-    return once("gap", lambda: _gap(one, other), one, other)
-
-
-def _gap(one, other):
-    import manifold3d
-    import trimesh
-
-    (alow, ahigh), (blow, bhigh) = _span(one), _span(other)
-    if (alow > bhigh + TOUCH * 2).any() or (blow > ahigh + TOUCH * 2).any():
-        return TOUCH * 2
-    made = []
-    for meshes in (one, other):
-        key = tuple((hash(m.vertices), hash(m.faces)) for _, m in meshes)
-        if key not in _closed:  # each piece is held against many others
-            whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in meshes])
-            whole.merge_vertices(digits_vertex=3)
-            if len(_closed) > 1000:
-                _closed.clear()
-            _closed[key] = manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(whole.vertices, dtype=np.float32), tri_verts=np.asarray(whole.faces, dtype=np.uint32)))
-        made.append(_closed[key])
-    return 0.0 if made[0].is_empty() or made[1].is_empty() else made[0].min_gap(made[1], TOUCH * 2)
+    return once("gap", lambda: between._gap(one, other), one, other)
 
 
 def _place(blocks, driven=()):
@@ -1111,41 +1029,14 @@ def _through(item, meshes, end=False):
     return False
 
 
-DRIVER = 1.5, 100.0  # mm, half as thick as a small screwdriver, and how long it is with the hand that holds it
 
 
 def _shut_off(item, meshes, whole=False):
     """Does any of these meshes stand between a screwdriver and this screw's head? A loose wire doesn't: it is bent aside.
     With `whole`, does any lie over a bit of the head, so that the screw itself can't get in any more?"""
     hard = [(name, mesh) for name, mesh in meshes if not mesh.metadata.get("wire")]
-    where = tuple(float(n) for n in (*item["way"], *item["mouth"]))
-    return once("shut", lambda: _stands_before(item, hard, whole), hard, _of([item]) if whole else (), where)
-
-
-def _stands_before(item, meshes, whole):
-    out, (thin, long) = -item["way"], DRIVER
-    if whole:
-        off = np.concatenate([mesh.vertices for _, mesh in _of([item])]) - item["mouth"]
-        thin = float(np.linalg.norm(off - np.outer(off @ out, out), axis=1).max())
-    side = np.cross(out, (0, 0, 1) if abs(out[2]) < 0.9 else (1, 0, 0))
-    side = side / np.linalg.norm(side)
-    over, turns = np.cross(out, side), np.arange(8) * np.pi / 4
-    # Lines along the screwdriver, seen from its end: a triangle is in the way when one of them goes through it.
-    lines = np.vstack([[0, 0], thin * np.stack([np.cos(turns), np.sin(turns)], axis=1)])
-    for _, mesh in meshes:
-        tri = np.asarray(mesh.triangles) - item["mouth"]
-        flat, far = np.stack([tri @ side, tri @ over], axis=2), tri @ out
-        near = (far.max(axis=1) > 0.5) & (far.min(axis=1) < long) & (flat.min(axis=1) < thin).all(axis=1) & (flat.max(axis=1) > -thin).all(axis=1)
-        for (a, b, c), depth in zip(flat[near], far[near]):
-            (bx, by), (cx, cy), (x, y) = b - a, c - a, (lines - a).T
-            whole = bx * cy - by * cx
-            if abs(whole) < 1e-9:
-                continue
-            v, w = (x * cy - y * cx) / whole, (y * bx - x * by) / whole
-            at = depth[0] + v * (depth[1] - depth[0]) + w * (depth[2] - depth[0])
-            if ((v >= 0) & (w >= 0) & (v + w <= 1) & (at > 0.5) & (at < long)).any():
-                return True
-    return False
+    head, where = _of([item]) if whole else (), tuple(float(n) for n in (*item["way"], *item["mouth"]))
+    return once("shut", lambda: between._stands_before(item["way"], item["mouth"], hard, head), hard, head, where)
 
 
 def _behind(blocks, joins, hung):
@@ -2102,7 +1993,7 @@ def _readied(leaves, inside, puts):
 
 def _eyes(glb_bytes):
     """The corners, first the one that the page and the pictures of the whole design are seen from (`facing`)."""
-    view, _ = once("facing", lambda: facing.of(glb_bytes, CORNERS[0]), (hashlib.sha256(glb_bytes).hexdigest(),))
+    view, _ = once("facing", lambda: facing.of(glb_bytes, CORNERS[0]), (hashlib.sha256(glb_bytes).hexdigest(), kept_answers.code()))
     return sorted(CORNERS, key=lambda c: not np.allclose(c, view)) if not np.allclose(view, CORNERS[0]) else CORNERS
 
 
@@ -2288,7 +2179,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None, eyes=CORN
                 [m for m in before if id(m[1]) not in gone], {i: [m for m in meshes if id(m[1]) not in gone] for i, meshes in moved.items()}, ways, mine, first,
                 hold={i: blocks[i]["meshes"] for i in there if i not in ids},
                 names={i: blocks[i]["label"] for i in moved if i in blocks}, turned={i for i in ids if "turns" in blocks[i]}, glued=bool(glues) and not first,
-                leaves={i: [leaf for j in ([i] if "brings" not in step or i != step["brings"][0] else [j for j in there if any(m[1] is one for m in added for _, one in blocks[j]["meshes"])]) for leaf in blocks[j]["leaves"].values()] for i in {*there, *ids, *moved} if i in blocks},
+                leaves={i: [leaf for j in ([i] if "brings" not in step or i != step["brings"][0] else [j for j in there if any(m[1] is one for m in added for _, one in blocks[j]["meshes"])]) for leaf in blocks[j]["leaves"].values()] for i in blocks if i in {*there, *ids, *moved}},
                 placed=list(placed), wires=set(wires), after=standing,
             )))
             placed += mine

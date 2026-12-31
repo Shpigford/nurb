@@ -8,7 +8,6 @@ A step nurb isn't sure of says so with `still`, and the page keeps its picture: 
 never drawn going through another one.
 """
 
-import contextlib
 import dataclasses
 import hashlib
 import itertools
@@ -22,14 +21,13 @@ import sys
 import threading
 import time
 import traceback
-import zipfile
 
 import numpy as np
 
-from . import crew, db, drawers, raster, way_in
+from . import between, crew, drawers, kept_answers, raster, way_in
+from .zbuffer import _rasterize
 
 LOOK = 150  # pixels across the whole thing, for what can be seen from where
-ROOM = 200_000_000  # bytes on disk in all
 MOST = 400_000  # triangles that a page draws sixty times a second. A thing with more is drawn with fewer (`_Lighter`)
 OFTEN = 2.5  # s between two answers while nurb still looks for ways in
 BITES = 1.0  # mm two pieces can be drawn into each other for a press fit. A cell in a holder that is drawn as a block is in deeper
@@ -339,7 +337,14 @@ def beside(steps, ids, say, waits=lambda: False, so_far=None, open_at=lambda: No
     """`told`, made by a process that goes before nobody else on this computer. The solids are worked out on several cores at
     once, and Python stands still meanwhile, which the engine must never do. It has two cores, and four as
     long as somebody `waits`: half a minute more bothers nobody, and a loud fan does. Only the first answer, which takes a moment, comes before that. It ends with the answer, or when `say` raises."""
-    return _process([_wireless(step) for step in steps], ids, say, waits, so_far, open_at=open_at)
+    slim = [_wireless(step) for step in steps]
+    name = same(slim, ids)
+    if name and (found := _read(name)):
+        return found
+    found = _process(slim, ids, say, waits, so_far, open_at=open_at)
+    if name:
+        _keep(name, found)
+    return found
 
 
 def first(steps, ids):
@@ -431,57 +436,83 @@ def work():
 # ---- kept on disk ----
 
 
-def _file(key):
-    from .engine_run import _engine  # another nurb can see another way
+MADE_BY = "step_moves", "way_in", "ropes", "between", "zbuffer"  # what the ways are worked out with
 
-    return db.home() / "moves" / (hashlib.blake2b(f"{_engine()} {key}".encode(), digest_size=16).hexdigest() + ".zip")
+
+def _engine_key(key):
+    return f"moves {kept_answers.code()} {key}"
+
+
+def same(steps, ids):
+    """A name for all that the ways into these steps are worked out from, which an update of nurb most often leaves as it was. None when something in them has none.
+    The words, the pictures and the names of pieces that nobody moves by are not in it."""
+    from .instructions import FASTENS, TAPE
+
+    known, many = {}, []
+
+    def mesh(one):
+        if id(one) not in known:
+            known[id(one)] = len(known)
+            many.append([np.asarray(one.vertices), np.asarray(one.faces), bool(one.metadata.get("sculpted"))])  # all that is asked of one here
+        return ["mesh", known[id(one)]]
+
+    def plain(one):
+        if hasattr(one, "faces"):
+            return mesh(one)
+        if isinstance(one, Puts):
+            marked = {id(m): m for some in (one.before, *one.pieces.values(), *one.hold.values()) for _, m in some}
+            said = {field.name: getattr(one, field.name) for field in dataclasses.fields(one)}
+            said["wires"] = sorted(mesh(marked[i])[1] for i in one.wires if i in marked)
+            said["shown"] = sorted((mesh(marked[i])[1], name) for i, name in one.shown.items() if i in marked)
+            return plain(said)
+        if isinstance(one, dict):
+            return [[plain(k), plain(v)] for k, v in one.items()]
+        if isinstance(one, (set, frozenset)):
+            return sorted((plain(each) for each in one), key=repr)
+        if isinstance(one, (list, tuple)):
+            # What a node is painted goes by its name.
+            return [*map(plain, one), *([raster._paint_of(one[0])] if len(one) == 2 and isinstance(one[0], str) and hasattr(one[1], "faces") else [])]
+        return one
+
+    try:
+        return f"ways {kept_answers.code(*MADE_BY)} {kept_answers.named(plain(steps), many, list(ids), TAPE.pattern, FASTENS.pattern)}"
+    except kept_answers.Unknown:
+        return None
 
 
 def find(key):
     """What `told` made for these steps before, or None."""
-    file = _file(key)
+    return _read(_engine_key(key))
+
+
+def _read(key):
+    found = kept_answers.find(key)
     try:
-        with zipfile.ZipFile(file) as kept:
-            found = json.loads(kept.read("moves.json")), kept.read("shapes")
-        os.utime(file)  # the last one looked at is the last one dropped
-    except Exception:  # not there, or damaged in one of the many ways a file can be: then it is made anew
+        return json.loads(found["moves.json"]), found["shapes"]
+    except (TypeError, KeyError, ValueError):
         return None
-    return found
-
-
-def facts(key):
-    """What the steps of this design had to measure when they were made before, or nothing."""
-    try:
-        file = _file(f"facts {key}")
-        with zipfile.ZipFile(file) as kept:
-            found = json.loads(kept.read("facts.json"))
-        os.utime(file)
-        return found if isinstance(found, dict) else {}
-    except Exception:  # not there or damaged: then all of it is measured anew
-        return {}
-
-
-def keep_facts(key, found):
-    _write(_file(f"facts {key}"), {"facts.json": json.dumps(found)})
 
 
 def keep(key, found):
-    _write(_file(key), {"moves.json": json.dumps(found[0]), "shapes": found[1]})
+    _keep(_engine_key(key), found)
 
 
-def _write(file, parts):
-    with contextlib.suppress(OSError):  # a full disk costs the next visit a few seconds and nothing else
-        file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        part = file.with_suffix(f".{os.getpid()}.part")
-        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as kept:
-            for name, data in parts.items():
-                kept.writestr(name, data)
-        part.replace(file)
-        left = ROOM
-        for old in sorted(file.parent.iterdir(), key=lambda f: -f.stat().st_mtime):
-            left -= old.stat().st_size
-            if left < 0 and old != file:
-                old.unlink()
+def _keep(key, found):
+    kept_answers.keep(key, {"moves.json": json.dumps(found[0]), "shapes": found[1]})
+
+
+def _facts(key):
+    return f"facts {kept_answers.code('between', 'zbuffer')} {key}"
+
+
+def facts(key):
+    """What the steps of this design had to measure when they were made before, or nothing. An update of nurb leaves it standing."""
+    found = kept_answers.find_json(_facts(key))
+    return found if isinstance(found, dict) else {}
+
+
+def keep_facts(key, found):
+    kept_answers.keep_json(_facts(key), found)
 
 
 # ---- what holds ----
@@ -506,7 +537,7 @@ def _hanging(steps, end):
             return set()
         spans = {ids: _span(meshes) for ids, meshes in there.items()}
         floor = min(low[2] for low, _ in spans.values())
-        held, new = set(), {ids for ids, (low, _) in spans.items() if low[2] < floor + instructions.TOUCH}
+        held, new = set(), {ids for ids, (low, _) in spans.items() if low[2] < floor + between.TOUCH}
         new |= {ids for ids in spans if ids not in new and any(_beside(spans[ids], _span([m])) and instructions._gap_between(there[ids], [m]) < PLAY for m in others)}
         while new:
             held |= new
@@ -923,16 +954,14 @@ class _Eyes:
 
     def depth(self, mesh, side):
         """How near this comes to the eye in each pixel, or -inf, only where it is, and where that is."""
-        from . import instructions
-
         key = id(mesh), tuple(side.round(4))
         if key not in self.kept:
             right = np.cross((0, 0, 1), side)
             right = right / np.linalg.norm(right)
             at = np.asarray(mesh.vertices) - self.middle
             pts = np.stack([at @ right, at @ np.cross(side, right)], axis=1) * (LOOK * 0.62 / self.size) + LOOK / 2
-            whole = raster._rasterize(pts, at @ side, np.asarray(mesh.faces), np.ones(len(mesh.faces), dtype=bool), LOOK, LOOK)[0]
-            a, b, c, d = instructions._extent(np.isfinite(whole))
+            whole = _rasterize(pts, at @ side, np.asarray(mesh.faces), np.ones(len(mesh.faces), dtype=bool), LOOK, LOOK)[0]
+            a, b, c, d = between._extent(np.isfinite(whole))
             self.kept[key] = whole[a:b, c:d].astype(np.float32), (slice(a, b), slice(c, d))
         return self.kept[key]
 
