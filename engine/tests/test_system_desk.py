@@ -473,3 +473,22 @@ def test_a_part_that_never_had_a_video_gets_none_in_a_system(desk, filmed):
     desk.press(desk.ask_for("tray"))
     desk.through()
     assert not any(films(desk, id)[0] for id in desk.site.projects) and desk.now("system-videos", project=desk.project, parts=[desk.ids()["tray"]])["said"] == []
+
+
+def test_a_version_that_becomes_public_while_the_site_lists_them_is_public(desk, monkeypatch):
+    """The site reads its projects and what waits one after the other. Between the two a version is in neither."""
+    desk.press(desk.ask_for("pen_cup"))
+    done, _ = desk.through()
+    assert {row["state"] for row in done["rows"]} == {"public"}
+    going, real = system_sending.of(desk.project), packing._asked
+    for row in going["rows"]:
+        row["state"] = "checking"
+
+    def between(ask, method, path, *rest):
+        told = real(ask, method, path, *rest)
+        return {"projects": [{**one, "latest": 0, "waiting": None} for one in told["projects"]]} if path == "/me/projects" else told
+
+    monkeypatch.setattr(packing, "_asked", between)
+    with publish_desk._said():
+        system_sending._look(desk.conn, going)
+    assert [row["state"] for row in going["rows"]] == ["public", "public"]
