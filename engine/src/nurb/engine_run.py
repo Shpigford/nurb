@@ -2128,7 +2128,9 @@ class _EngineWorker:
             except Exception as exc:  # never the design's fault, so it must not read like one
                 print(f"  could not write the project out: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
                 return _empty_result(f"{failures.OURS}\n{type(exc).__name__}: {exc}" if request.get("op", "build") == "build" else failures.FAULT)
-        root, kits = request["scratch_root"], []
+        # Its real path: the walls know no other, and inside them a link above it, like somebody's own ~/.config, can't be read.
+        root, kits = os.path.realpath(request["scratch_root"]), []
+        request["scratch_root"] = root
         try:
             self._settle(root)
             if self.ending:  # told to stop while it started
