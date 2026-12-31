@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, in_use, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_tools, systems, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, going_online, guide, inches, in_use, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_tools, systems, trials, typed, units, variants, weeks, workshop, wholes
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -101,7 +101,7 @@ BY_NAME = {tool.name: tool for tool in TOOLS}
 def offered():
     """The tools an agent is told of. The one for somebody's parts is there only while their list is connected."""
     tools = message_offer.with_argument(TOOLS) if going_online.OPEN else TOOLS
-    more = [*([system_tools.TOOL] if systems.OPEN else []), *([on_hand.TOOL] if on_hand.connected() else [])]
+    more = [*([system_tools.TOOL, wholes.TOOL] if systems.OPEN else []), *([on_hand.TOOL] if on_hand.connected() else [])]
     return [*tools, *more] if more else tools
 
 
@@ -4268,7 +4268,15 @@ def restore_to_message(conn, args, base_url):
     return _ok({**result, "message": {"role": said["role"], "text": (said["content"] or "")[:200]}})
 
 
+def mark_printed(conn, args, base_url):
+    try:
+        return _ok(wholes.mark(conn, args))
+    except ValueError as why:
+        raise Refused(str(why)) from None
+
+
 HANDLERS = {
+    "mark_printed": mark_printed,
     "list_projects": list_projects,
     "read_plate": read_plate,
     "set_plate": set_plate,

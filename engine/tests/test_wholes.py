@@ -1,0 +1,186 @@
+"""The picture of a whole system: everything in it goes where it fits and nothing into anything else, on all five kinds, and what is left
+to print comes with what it hangs on."""
+
+import json
+
+import numpy as np
+import pytest
+from test_print_view import client, conn  # noqa: F401
+from test_systems import EXAMPLES, HERE, NUMBERS, folder
+
+from nurb import arrange, builder, db, engine_run, finished, goes_on, in_use, mcp_server, share, systems, wholes
+from nurb import folder as importing
+
+
+@pytest.fixture(autouse=True)
+def opened(monkeypatch):
+    monkeypatch.setattr(systems, "OPEN", True)
+    monkeypatch.setenv("NURB_SYSTEMS", "1")  # for the build worker
+
+
+def system_of(kind):
+    root, sources, numbers = systems._here(folder(kind))
+    found = systems.read(sources, {**NUMBERS, **numbers})
+    return found, {name: goes_on.pair(fit, root, sources, numbers) for name, fit in found["fits"].items()}
+
+
+def part(kind, name, called=None, **sizes):
+    shape = builder.build(folder(kind) / "parts" / f"{name}.py", overrides=sizes)[0]
+    found, rows = goes_on.check(shape, systems.placed(shape))
+    assert not [one.rule for one in found if one.severity == "fail"], (name, sizes)
+    return wholes.with_meshes({"name": called or name, "glb": builder.to_glb(shape), "fits": rows})
+
+
+def boxes(whole, role="part"):
+    """{name: the box of that part in the frame of the fits}, a hair smaller, because things may stand side by side."""
+    return [(piece.part, np.array([corners.min(0) + 0.3, corners.max(0) - 0.3])) for piece in whole.pieces if piece.role == role for corners in [arrange._corners(piece)]]
+
+
+def apart(whole):
+    held = boxes(whole)
+    for n, (one, a) in enumerate(held):
+        for other, b in held[n + 1 :]:
+            assert (a[0] >= b[1]).any() or (b[0] >= a[1]).any(), (one, other)
+
+
+KINDS = {
+    "desk": ("cobble", lambda n: [part("cobble", "tile"), *(part("cobble", "tray", f"tray{k}", across=2 + k % 3, along=1 + k % 3, height=20.0 + 10 * (k % 2)) for k in range(n))]),
+    "drawer": ("drawer", lambda n: [part("drawer", "base_plate"), *(part("drawer", "bin", f"bin{k}", across=2 + k % 4, along=2 + k % 3) for k in range(n))]),
+    "wall": ("panel", lambda n: [part("panel", "bracket"), *(part("panel", "holder", f"holder{k}", count=1 + k % 4) for k in range(n))]),
+    "rail": ("rail", lambda n: [part("rail", "clip", f"clip{k}", width=14.0 + 9 * (k % 4)) for k in range(n)]),
+}
+
+
+@pytest.mark.parametrize("n", [2, 40])
+@pytest.mark.parametrize("kind", KINDS)
+def test_everything_has_a_place_on_its_steps_and_nothing_is_in_anything_else(kind, n):
+    name, make = KINDS[kind]
+    system, shapes = system_of(name)
+    parts = make(n)
+    whole = arrange.arrange(system, parts, shapes)
+    assert whole.left == [] and len(boxes(whole)) == n
+    apart(whole)
+    # The first place of each is on a step of its fit, whichever row it is in.
+    fits = {one["name"]: next(row for row in one["fits"] if row["added"]) for one in parts if any(row["added"] for row in one["fits"])}
+    spots = []
+    for piece in whole.pieces:
+        if piece.role == "part":
+            row = fits[piece.part]
+            spots.append((piece.at @ np.append(np.array(row["places"][0]).reshape(3, 4)[:, 3], 1.0))[:3])
+    steps = system["fits"][fits[boxes(whole)[0][0]]["fit"]]["steps"]
+    for axis, step in enumerate(steps):
+        if step and step["long"]:
+            away = (np.array(spots)[:, axis] - spots[0][axis]) / step["long"]
+            assert np.abs(away - away.round()).max() < 1e-3
+    assert np.ptp(np.array(spots)[:, 2]) < 1e-3
+    if kind in ("desk", "drawer"):  # and all of it is over the printed base
+        base = np.array([box for _, box in boxes(whole, "base")])
+        held = np.array([box for _, box in boxes(whole)])
+        assert (held[:, 0, :2].min(0) >= base[:, 0, :2].min(0) - 0.7).all() and (held[:, 1, :2].max(0) <= base[:, 1, :2].max(0) + 0.7).all()
+
+
+@pytest.mark.parametrize("n", [2, 40])
+def test_boxes_stand_in_each_other_in_piles(n):
+    system, _ = system_of("boxes")
+    whole = arrange.arrange(system, [part("boxes", "box", f"box{k}", units=1 + k % 3) for k in range(n)])
+    held = [box for _, box in boxes(whole)]
+    assert len(held) == n and min(box[0][2] for box in held) == pytest.approx(0.3)
+    piles = {tuple(box[0][:2].round(1)) for box in held}
+    assert len(piles) == 1 if n == 2 else 1 < len(piles) < n / 2
+    # The foot of each reaches 4 mm into the one below, and no more.
+    for pile in piles:
+        ends = sorted((box[0][2], box[1][2]) for box in held if tuple(box[0][:2].round(1)) == pile)
+        assert all(low - high == pytest.approx(-4 + 0.6, abs=0.01) for (_, high), (low, _) in zip(ends, ends[1:]))
+
+
+def test_each_holder_has_its_brackets_behind_it():
+    system, shapes = system_of("panel")
+    parts = [part("panel", "bracket"), part("panel", "holder", "two", count=2), part("panel", "holder", "far", count=2, every=3)]
+    whole = arrange.arrange(system, parts, shapes)
+    assert whole.holders == {"bracket": 4} and arrange.needs(system, parts) == {"two": {"bracket": 2}, "far": {"bracket": 2}}
+    assert [piece.role for piece in whole.pieces].count("holder") == 4 and any(piece.role == "hole" for piece in whole.pieces)
+    # Alone it is shown itself.
+    alone = arrange.arrange(system, parts[:1], shapes)
+    assert [piece.part for piece in alone.pieces if piece.role == "part"] == ["bracket"]
+
+
+def test_a_part_without_a_fit_is_left_out_and_named():
+    system, _ = system_of("cobble")
+    loose = {**part("cobble", "tray", "loose"), "fits": []}
+    assert arrange.arrange(system, [part("cobble", "tile"), part("cobble", "tray"), loose]).left == ["loose"]
+
+
+@pytest.fixture
+def cobble(conn):  # noqa: F811
+    project, _ = importing.import_folder(conn, EXAMPLES / "cobble")
+    db.approve_project(conn, project)
+    for row in db.parts_of(conn, project):
+        if row["kind"] == "part":
+            assert engine_run.run_build(conn, row["id"])[1]["error"] is None
+    return project, {row["name"]: row["id"] for row in db.parts_of(conn, project)}
+
+
+def test_the_page_gets_the_whole_and_what_is_printed(conn, client, cobble):  # noqa: F811
+    project, ids = cobble
+    told = client.get(f"/api/projects/{project}").json()
+    assert told["systems"] and told["system"]["whole"] == "desk" and set(told["system"]["parts"]) == {ids[name] for name in ("tile", "pen_cup", "tray")}, "the test print is no part"
+    [card] = [one["system"] for one in client.get("/api/projects").json()["projects"] if one["id"] == project]
+    assert (card["parts"], card["printed"]) == (3, 0) and card["picture"] == told["system"]["picture"]
+    first = client.get(f"/api/projects/{project}/whole.png")
+    assert first.status_code == 200 and first.content[:4] == b"\x89PNG"
+    where = client.get(f"/api/projects/{project}/whole/where").json()
+    assert set(where["parts"]) == set(told["system"]["parts"]) and where["key"] == card["picture"]
+
+    client.post(f"/api/parts/{ids['tray']}/finished", json={"printed": True})
+    now = client.get(f"/api/projects/{project}").json()["system"]
+    assert now["parts"][ids["tray"]]["printed"] and now["picture"] != card["picture"]
+    # What is left goes on the plate with as many tiles as it stands on, and nothing else does.
+    on = client.post(f"/api/projects/{project}/whole/plate").json()["parts"]
+    assert set(on) == {ids["pen_cup"], ids["tile"]} and on[ids["pen_cup"]] == 1
+    saved = db.plate_of(conn, project)["parts"]
+    assert {id for id, one in saved.items() if one["on"]} == set(on) and not saved[ids["fit_test"]]["on"]
+
+
+def test_the_agent_marks_only_parts_of_the_system(conn, cobble, monkeypatch):  # noqa: F811
+    project, _ = cobble
+    ask = lambda **more: mcp_server.dispatch(conn, "mark_printed", {"project_id": project, **more}, "http://127.0.0.1:1")  # noqa: E731
+    said = json.loads(ask(parts=["tile", "tray"]).content[0].text)
+    assert said["printed"] == ["tile", "tray"] and said["left_to_print"] == {"pen_cup": 1}
+    assert ask(parts=["fit_test"]).is_error
+    assert json.loads(ask(parts=["tray"], printed=False).content[0].text)["not_printed"] == ["pen_cup", "tray"]
+    monkeypatch.setattr(systems, "OPEN", False)
+    assert ask().is_error and "mark_printed" not in {tool.name for tool in mcp_server.offered()}
+
+
+def test_what_goes_public_says_nothing_about_prints(conn, cobble):  # noqa: F811
+    project, ids = cobble
+    before, size = wholes.public(conn, project)
+    finished.said_printed(ids["tray"], True)
+    after, _ = wholes.public(conn, project)
+    assert before == after and len(size) == 3 and min(size) > 20
+    names = in_use._open(before).geometry
+    assert {name.split("@")[1] for name in names} >= {"pen_cup", "tray"} and arrange.PALE[False] not in "".join(names)
+    assert share.cutout(before)[:4] == b"\x89PNG"
+    fewer, _ = wholes.public(conn, project, [ids["tile"], ids["tray"]])
+    assert "pen_cup" not in "".join(in_use._open(fewer).geometry)
+
+
+def test_while_systems_are_closed_nothing_is_there(conn, client, cobble, monkeypatch):  # noqa: F811
+    project, _ = cobble
+    monkeypatch.setattr(systems, "OPEN", False)
+    assert not {"system", "systems"} & set(client.get(f"/api/projects/{project}").json())
+    listed = client.get("/api/projects").json()
+    assert "systems" not in listed and not any("system" in one for one in listed["projects"])
+    assert client.get(f"/api/projects/{project}/whole.png").status_code == 404 and wholes.public(conn, project) == (None, None)
+
+
+@pytest.mark.parametrize("kind, name, sees", [("rail", "clip", "base"), ("panel", "bracket", "hole")])
+def test_the_bought_thing_under_it_is_drawn_by_the_build_worker(conn, kind, name, sees):  # noqa: F811
+    """Only the project's own code knows what a rail or a slot looks like, and that runs in the worker alone."""
+    project, _ = importing.import_folder(conn, HERE / kind)
+    db.approve_project(conn, project)
+    [row] = [row for row in db.parts_of(conn, project) if row["name"] == name]
+    assert engine_run.run_build(conn, row["id"])[1]["error"] is None
+    system, parts, files = wholes._parts(conn, project)
+    whole = wholes._whole(conn, project, [part for part in parts if part["run"]], system, files)
+    assert not whole.bare and any(piece.role == sees and piece.meshes for piece in whole.pieces)

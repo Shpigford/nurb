@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, fit_versions, inches, in_use, inside, labels, laser, leather_files, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, systems, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, fit_versions, inches, in_use, inside, labels, laser, leather_files, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, systems, trials, turntable, typed, units, variants, workshop, wholes
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -1244,7 +1244,20 @@ def _projects(conn):
     ).fetchall()
     # Every active part, the ones inside assemblies included, so a project of ten assemblies
     # does not read as ten parts.
-    return [{**dict(row), "folder": bool(row["folder"])} for row in rows]
+    return [{**dict(row), "folder": bool(row["folder"]), **({"system": whole} if systems.OPEN and row["folder"] and (whole := _whole_card(conn, row["id"])) else {})} for row in rows]
+
+
+def _whole_card(conn, project_id):
+    """What the library's card says of a system, or None for a project that isn't one."""
+    if wholes.of(conn, project_id) is None:
+        return None
+    told = wholes.told(conn, project_id)
+    base = told["base"]
+    return {
+        "parts": len(told["parts"]), "printed": sum(one["printed"] for one in told["parts"].values()), "picture": told["picture"],
+        # What it goes on, when that was bought, and else how it holds.
+        "says": base["name"] if base and base["how"] != "printed" else told["fits"][0]["says"],
+    }
 
 
 def _grouping(conn, project_id, rows=None):
@@ -1556,6 +1569,7 @@ def _project(conn, project_id, part=None):
         # The hardware saved in Settings, so a part's list marks what the person lacks. With another list connected, the page asks for each thing.
         "hardware": [] if on_hand.connected() else workshop.saved_hardware(),
         **({"on_hand": {"name": on_hand.NAME, "site": on_hand.SITE, "state": on_hand.state(), "offer": on_hand.offer(conn, project_id)}} if on_hand.OPEN else {}),
+        **({"systems": True, **({"system": wholes.told(conn, project_id)} if row["folder"] and wholes.of(conn, project_id) else {})} if systems.OPEN else {}),
         # The print plate's settings, so a page showing the plate hears the agent change them.
         "plate": db.plate_of(conn, project_id),
         "spec": next(iter(plans.values()), None),
@@ -4643,6 +4657,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 db.changed("part", part["id"], part["project_id"])
             if isinstance(sent.get("file"), str):
                 finished.handed(part["id"], part["project_id"], sent["file"][:512])
+            if isinstance(sent.get("printed"), bool):
+                wholes.say_printed(part["id"], part["project_id"], sent["printed"])
             if sent.get("asked") is True:
                 finished.ask_no_more(part["id"])
             if sent.get("never") is True:
@@ -5690,6 +5706,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
     # make again and stale the moment a part rebuilds, which is when a page asks anew.
     plate_glbs = {}
     PLATE_VERSIONS = 4
+    plate_parts = {}  # {project: {(printer, plate): the parts on it}} of the newest layout
 
     async def plate_layout(project_id, machine_id=None):
         """Keep each machine's plate numbers local to that bed and version."""
@@ -5710,6 +5727,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         kept[version] = {mid: [p["glb"] for p in laid["plates"]] for mid, laid in layouts.items()}
         for old in list(kept)[:-PLATE_VERSIONS]:
             del kept[old]
+        plate_parts[project_id] = {(mid, i): {piece["name"] for piece in p["pieces"]} for mid, laid in layouts.items() for i, p in enumerate(laid["plates"])}
         drawn = plate.summary(plan, layouts)
         drawn["offers_finer"] = await query(lambda conn: plate.offers_finer(conn, project_id))
         for shown in drawn["plates"]:
@@ -5812,7 +5830,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
         headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
         if note:
             headers["X-Nurb-Print-Settings"] = " ".join(note.split())
+        if systems.OPEN:
+            await query(lambda conn: plate_handed(conn, request.path_params["project_id"], sent, filename))
         return Response(body, media_type=EXPORTS["3mf"], headers=headers)
+
+    def plate_handed(conn, project_id, sent, filename):
+        """Once this file is printed, each part of a system on it is."""
+        if wholes.of(conn, project_id) is None:
+            return
+        index, machine_id = sent.get("plate", 0), sent.get("machine_id")
+        names = set().union(*(parts for (mid, i), parts in plate_parts.get(project_id, {}).items() if index in ("all", i) and machine_id in (None, mid)))
+        if ids := [part["id"] for part in db.parts_of(conn, project_id) if part["name"] in names]:
+            finished.plate_handed(ids, project_id, filename)
 
     async def export_plate(project_id, index, machine_id=None, nozzle=None):
         """(bytes, filename, note): one plate as a 3MF, for the page and export_plate."""
@@ -6024,6 +6053,28 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def projects(request):
         return JSONResponse({"projects": await query(_projects), **({"systems": True} if systems.OPEN else {})})
 
+    def shown_whole(find):
+        """A route about a system's whole. While systems are closed there is none."""
+        async def route(request):
+            found = await query(lambda conn: find(conn, request.path_params["project_id"], request))
+            if found is None:
+                raise _Refused(404, "There is no picture of this yet.")
+            return found if isinstance(found, Response) else JSONResponse(found)
+        return route
+
+    def whole_picture(conn, project_id, request):
+        png = wholes.picture(conn, project_id, request.query_params.get("theme") == "dark")
+        # The address has what the picture goes by, so one that is there never changes.
+        return png and Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
+    async def whole_on_plate(request):
+        def work(conn):
+            if wholes.of(conn, request.path_params["project_id"]) is None:
+                raise _Refused(404, "This project is no system.")
+            return {"parts": wholes.put_on_plate(conn, request.path_params["project_id"])}
+
+        return await acted(work)
+
     async def parts(request):
         cards = request.query_params.get("view") == "cards"
         found = await query(lambda conn: _all_parts(conn, cards=cards))
@@ -6074,7 +6125,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     def print_done(status):
         with contextlib.suppress(OSError):
-            if found := finished.print_done((status["job"], status["file_name"])):
+            for found in finished.print_done((status["job"], status["file_name"])):
                 db.changed("part", *found)
 
     readers = printer_status.Readers(deliver)
@@ -6354,6 +6405,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/export/check", endpoint=answering(check_export_settings), methods=["POST"]),
         Route("/api/export-presets", endpoint=answering(export_presets)),
         Route("/api/projects/{project_id}/printer", endpoint=answering(project_printer), methods=["POST"]),
+        Route("/api/projects/{project_id}/whole.png", endpoint=answering(shown_whole(whole_picture))),
+        Route("/api/projects/{project_id}/whole/where", endpoint=answering(shown_whole(lambda conn, id, _: wholes.where(conn, id)))),
+        Route("/api/projects/{project_id}/whole/rest", endpoint=answering(shown_whole(lambda conn, id, _: {"parts": wholes.rest(conn, id)} if wholes.of(conn, id) else None))),
+        Route("/api/projects/{project_id}/whole/plate", endpoint=answering(whole_on_plate), methods=["POST"]),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate)),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate_set), methods=["POST"]),
         Route("/api/projects/{project_id}/plate/export", endpoint=answering(project_plate_export), methods=["POST"]),
