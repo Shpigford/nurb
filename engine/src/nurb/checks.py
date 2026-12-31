@@ -926,7 +926,8 @@ def solids(shape, ctx):
             "solids",
             FAIL,
             f"{len(bodies)} separate pieces, not one part: {main.volume:.0f}mm3 "
-            f"and {len(ordered) - 1} more down to {stray.volume:.0f}mm3",
+            f"and {len(ordered) - 1} more down to {stray.volume:.0f}mm3. Join them, or when they are meant to be loose, "
+            "like a test print and the piece to try in it, return print_in_place(one, other)",
             plain=f"this came out as {len(bodies)} separate pieces instead of one. "
             "Whatever should join them is touching at a point, or missing",
             value=len(bodies),
