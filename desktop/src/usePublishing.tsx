@@ -11,6 +11,7 @@ import AfterMade from "./AfterMade";
 import { MyFace } from "./Face";
 import { onPerson, readPerson, type Person } from "./people";
 import { saveToDownloads } from "./downloads";
+import { untilAnswered } from "./untilAnswered";
 
 const now = <T,>(kind: "state" | "call-off", about: object) => invoke<T>("people_now", { kind, about });
 /** The last question, in nurb's modal. It comes back once that stands there. */
@@ -45,13 +46,21 @@ export function usePublishing(): {
   const failure = failed?.part === part ? failed.failure : null;
   const signedIn = !!person?.email;
 
-  const asked = useRef(0);
+  // Ends the question before this one.
+  const asking = useRef(() => {});
   const look = useCallback(() => {
+    asking.current();
+    asking.current = () => {};
     if (!part || !signedIn) return setAt(null);
-    const mine = ++asked.current;
-    // Without an answer the button says what it said: nurb never guesses.
-    now<Publication>("state", { part }).then((publication) => mine === asked.current && setAt({ part, publication }), () => {});
+    // Without an answer the button says what it said, because nurb never guesses, and it asks again.
+    let live = true;
+    const stop = untilAnswered(() => now<Publication>("state", { part }).then((publication) => {
+      if (live) setAt({ part, publication });
+      return true;
+    }));
+    asking.current = () => { live = false; stop(); };
   }, [part, signedIn]);
+  useEffect(() => () => asking.current(), []);
 
   useEffect(() => {
     let live = true;
@@ -60,18 +69,19 @@ export function usePublishing(): {
       setPerson(next);
       latest.current();
     });
-    // No answer counts as closed, and somebody can have been offline when nurb started. So it asks again until it knows, now and then
-    // and when they come back to nurb: every nurb that is open does, also before there is a site.
+    // No answer counts as closed, and somebody can be offline when nurb starts. So it asks again until it knows, and at once
+    // when they come back to nurb: every nurb that is open does, also before there is a site.
     let answered = false;
-    const ask = () => {
-      if (!answered) readPerson().then((next) => { if (live && next) { answered = next.offers !== null; setPerson(next); } }, () => {});
-    };
-    ask();
+    const once = () => readPerson().then((next) => {
+      if (live && next) { answered = next.offers !== null; setPerson(next); }
+      return answered;
+    });
+    const stop = untilAnswered(() => (answered ? Promise.resolve(true) : once()));
+    const ask = () => { if (!answered) once().catch(() => {}); };
     window.addEventListener("focus", ask);
-    const again = setInterval(ask, 600_000);
     return () => {
       live = false;
-      clearInterval(again);
+      stop();
       window.removeEventListener("focus", ask);
       void off.then((stop) => stop());
     };
