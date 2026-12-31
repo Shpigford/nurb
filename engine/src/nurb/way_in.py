@@ -478,12 +478,27 @@ def _thick(shared, most=SLIDES):
 
 def _holds(shared, size):
     """Is there room for a ball of this size in it anywhere?"""
-    left = shared
-    for side in BALL:
+    many = shared.num_tri() > PLENTY
+    left = shared = _flat(shared) if many else shared
+    for side in sorted(BALL, key=lambda side: -abs(side[2])) if many else BALL:
         left = left ^ shared.translate(tuple(side * size / 2))
         if left.is_empty() or left.volume() < 1e-9:
             return False
     return True
+
+
+def _flat(shared):
+    """Turned so that most of it looks up or down. Two faces that lie on each other can share a film of 200,000 long, thin
+    triangles. When that is at a slant, or is pushed along itself, each of them is near thousands of others, and cutting it
+    takes hours. Lying flat and pushed up, nothing meets."""
+    mesh = shared.to_mesh64()
+    points, faces = np.array(mesh.vert_properties)[:, :3], np.array(mesh.tri_verts)
+    across = np.cross(points[faces[:, 1]] - points[faces[:, 0]], points[faces[:, 2]] - points[faces[:, 0]])
+    size = np.linalg.norm(across, axis=1)
+    looks = across[size > 0]
+    axes = np.linalg.eigh((looks / size[size > 0, None]).T @ looks)[1]
+    axes[:, 0] *= np.sign(np.linalg.det(axes))
+    return shared.transform(np.column_stack([axes.T, np.zeros(3)]))
 
 
 # ---- looking for one ----
