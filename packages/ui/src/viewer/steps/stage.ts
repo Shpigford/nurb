@@ -2,7 +2,7 @@ import { Box3, BufferGeometry, MathUtils, Mesh, Matrix4, PerspectiveCamera, Quat
 import { Studio } from "../light"
 import { leaveRenderer, takeRenderer } from "../renderer"
 import { gradeFor, GRADES, WELL, type Grade } from "./grade"
-import { pace } from "../video/pace"
+import { CLOSES, LONG, OPENS, pace } from "../video/pace"
 import type { Before, Step, Stood, Thing } from "./thing"
 import { inOut, span, vec, type Look, type PictureEye } from "./way"
 
@@ -49,11 +49,6 @@ const CROSSES = 0.3
 const LEAVES = 0.45
 const COLORS = 2.2
 const SLOW = 0.5
-const [OPENS, CLOSES, MOST, LONGEST] = [1.1, 4.2, 39, 60]
-/** What a step needs at least on average, in seconds, for somebody to follow it. */
-const EACH = 1.3
-/** So many times as fast as by hand, somebody can't follow it any more. */
-const HURRIED = 1.6
 const HOME: Look["toward"] = [0.589, -0.631, 0.505]
 const { lerp, clamp } = MathUtils
 
@@ -100,14 +95,12 @@ function between(a: Eye, b: Eye, w: number, most = 0): Eye {
   }
 }
 
-/** When each step of the film begins, and how fast it goes. A film takes no longer than somebody watches: 39 seconds, and up to a minute only where
- * there are so many steps that each would be a flash. Long steps hurry more than short ones, by the rule that a saved video has too. */
+/** When each step of the film begins, and how fast it goes. A video goes by the same. */
 export function filmOf(thing: Thing) {
   const natural = () => thing.film.map((step) => thing.timeline(step, true).seconds)
-  const room = clamp(thing.film.length * EACH, MOST - OPENS - CLOSES, LONGEST - OPENS - CLOSES)
-  if (natural().reduce((all, one) => all + one, 0) / room > HURRIED) thing.shorten()
+  if (natural().reduce((all, one) => all + one, 0) > LONG) thing.shorten()
   const lines = natural()
-  const lasts = pace(lines, room)
+  const lasts = pace(thing.film.map((step, n) => ({ seconds: lines[n], again: thing.short && thing.again(step) })))
   let at = OPENS
   const marks = lasts.map((seconds) => {
     const from = at

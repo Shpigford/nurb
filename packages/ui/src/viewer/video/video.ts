@@ -7,7 +7,7 @@ import { Thing } from "../steps/thing"
 import { inOut, span, type Told } from "../steps/way"
 import { framed, inside } from "./frame"
 import { colored, head, pictureOf, RATE, setsOf } from "./mp4"
-import { CLOSES, LONGEST, OPENS, pace, wordOf } from "./pace"
+import { OPENS, wordOf } from "./pace"
 
 export type VideoShape = "wide" | "upright" | "square"
 /** Half of the video's pixels, so lines and letters are as thick as on a sharp screen. `room` is where the thing goes: under the words, and above "Made with nurb". */
@@ -115,27 +115,15 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
     host.remove()
   }
   try {
-    const natural = () => thing.film.map((step) => thing.timeline(step, true).seconds)
-    if (natural().reduce((a, b) => a + b, 0) / (LONGEST - OPENS - CLOSES) > 1.6) thing.shorten()
     await thing.prepare([...new Set([...thing.needs(), ...thing.film.flatMap((step) => thing.needs(step))])])
     signal?.throwIfAborted()
     document.body.append(host)
     const it = (stage = new StepStage(host, () => host, thing, { state: () => {}, film: () => {}, lost: () => (lost = true) }, GRADES[0], most ? 2 : sharp))
     await turn()
     signal?.throwIfAborted()
-    const lasts = pace(natural())
-    const starts = lasts.reduce((all, one) => [...all, all[all.length - 1] + one], [OPENS])
-    const end = starts[lasts.length]
-    const seconds = end + (most ? HOLDS : CLOSES)
-    const { marks, end: over } = it.film
-    const beatAt = (t: number) => (t < OPENS ? -1 : t >= end ? lasts.length : starts.findIndex((from, n) => t >= from && t < starts[n + 1]))
-    /** From a moment of the video to the same one of the film in the app. */
-    const inFilm = (t: number) => {
-      const n = beatAt(t)
-      if (n < 0) return t
-      if (n >= lasts.length) return over + t - end
-      return marks[n] + ((t - starts[n]) / lasts[n]) * ((marks[n + 1] ?? over) - marks[n]) * 0.99999
-    }
+    const { marks: starts, end } = it.film
+    const seconds = most ? end + HOLDS : it.film.seconds
+    const beatAt = (t: number) => (t >= end ? starts.length : starts.filter((from) => t >= from).length - 1)
     const says = thing.film.map(wordOf)
     const ink = getComputedStyle(document.documentElement)
     // The page's own colors, unless the video is for another page.
@@ -147,7 +135,7 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
     await Promise.all([logo.decode(), document.fonts.load(`700 30px Satoshi`), document.fonts.load(`500 15px "Instrument Sans"`)])
     const at = await framed(seconds, room, (t, into) => {
       progress?.((t / seconds) * FRAMING)
-      it.still(inFilm(t), into, false)
+      it.still(t, into, false)
       return it.reach()
     }, async () => {
       await turn()
@@ -167,8 +155,8 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
       pen.globalAlpha = 1
     }
     const draw = (t: number, ends = made) => {
-      it.still(inFilm(t), at(t), false)
-      it.still(inFilm(t), inside(room, at(t), it.reach()))
+      it.still(t, at(t), false)
+      it.still(t, inside(room, at(t), it.reach()))
       if (lost) throw new Error("the graphics chip was taken away")
       pen.setTransform(sharp, 0, 0, sharp, 0, 0)
       pen.fillStyle = ground
@@ -178,11 +166,11 @@ export async function videoOf(told: Told, numbers: ArrayBuffer, order: string[],
       pen.globalAlpha = 1
       const n = beatAt(t)
       if (n < 0) say(title, 1 - span(t, OPENS - 0.2, OPENS))
-      else if (n < lasts.length) {
+      else if (n < starts.length) {
         const comes = says[n - 1] === says[n] ? 1 : inOut(span(t, starts[n] + 0.05, starts[n] + 0.3))
-        say(says[n], Math.min(comes, says[n + 1] === says[n] ? 1 : 1 - span(t, starts[n + 1] - 0.12, starts[n + 1])), (1 - comes) * 8)
+        say(says[n], Math.min(comes, says[n + 1] === says[n] ? 1 : 1 - span(t, (starts[n + 1] ?? end) - 0.12, starts[n + 1] ?? end)), (1 - comes) * 8)
       } else say(title, inOut(span(t, end + 0.5, end + 0.95)))
-      if (!ends || n < lasts.length) return
+      if (!ends || n < starts.length) return
       const before = "Made with"
       pen.globalAlpha = inOut(span(t, end + 1.1, end + 1.6))
       pen.font = `500 ${mark.size}px "Instrument Sans", system-ui, sans-serif`

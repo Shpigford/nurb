@@ -16,7 +16,7 @@ export type PageVideo =
   | { state: "slow"; minutes: number; anyway: () => void }
 
 /** What the rule allows for each: docs/people/PROTOCOL.md. */
-const MOST = 5 * 1024 * 1024
+const MOST = 15 * 1024 * 1024
 /** Its name is in the video, so it waits until somebody has stopped typing it. */
 const TYPED = 1200
 /** Without a graphics chip every picture holds up the page for most of a second. Longer than this many seconds, nobody wants that unasked. */

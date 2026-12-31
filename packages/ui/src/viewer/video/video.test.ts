@@ -5,13 +5,24 @@ import { LONGEST, OPENS, CLOSES, pace, wordOf } from "./pace"
 
 const sum = (all: number[]) => all.reduce((a, b) => a + b, 0)
 
-it("never takes longer than somebody watches, and hurries most through the long steps", () => {
-  expect(pace([1.15, 2.3])).toEqual([1, 2])
-  const natural = [1.8, 4.3, 11, 6.3, 8.3, 7.8, 8.6, 6.4, 2.7, 8]
-  const lasts = pace(natural)
-  expect(sum(lasts)).toBeLessThanOrEqual(LONGEST - OPENS - CLOSES)
-  expect(natural[2] / lasts[2]).toBeGreaterThan(natural[0] / lasts[0])
-  expect(sum(pace(Array.from({ length: 80 }, () => 4)))).toBeLessThanOrEqual(LONGEST - OPENS - CLOSES)
+it("takes as long as the steps need, and hurries what repeats before anything else", () => {
+  const steps = (many: number, seconds: number, again = false) => Array.from({ length: many }, () => ({ seconds, again }))
+  // A step without a hurry, however many there are of them.
+  expect(pace(steps(2, 2.3))).toEqual([2, 2])
+  expect(pace(steps(20, 4.6))[0]).toBeCloseTo(4)
+  const [first, second] = pace([...steps(1, 4.6), ...steps(1, 4.6, true)])
+  expect(second).toBeLessThan(first)
+  // Its name can be read, unless it was that short in a small design already.
+  expect(pace(steps(1, 1.9, true))[0]).toBeCloseTo(1.6)
+  expect(pace(steps(1, 1.15))[0]).toBeCloseTo(1)
+  // Near the longest there may be all go a bit brisker. Only what can't fit goes faster than anybody should have to look.
+  const room = LONGEST - OPENS - CLOSES
+  const many = pace(steps(25, 4.6))
+  expect(sum(many)).toBeCloseTo(room)
+  expect(4.6 / many[0]).toBeLessThan(1.5)
+  const huge = pace(steps(80, 4))
+  expect(sum(huge)).toBeCloseTo(room)
+  expect(4 / huge[0]).toBeGreaterThan(1.5)
 })
 
 const step = (...parts: [kind: string, name: string][]) => ({ parts: parts.map(([kind, name]) => ({ part: { kind, name } })) }) as unknown as Parameters<typeof wordOf>[0]

@@ -1,27 +1,32 @@
 import { DRIVEN } from "../steps/way"
 import type { Step } from "../steps/thing"
 
-/** The longest a video may be, and how long it shows the whole thing at its start and its end, in seconds. */
-export const [LONGEST, OPENS, CLOSES] = [30, 1.1, 4.2]
-const BRISK = 1.15
-/** A step shorter than this is only a flash. */
-const LEAST = 0.9
+/** The longest a film or a video may be, and how long it shows the whole thing at its start and its end, in seconds. PROTOCOL.md has the first one too. */
+export const [LONGEST, OPENS, CLOSES] = [90, 1.1, 4.2]
+/** Times as fast as by hand. Somebody follows every step at the first. The second is for what they saw before, and the most that any other step is hurried for the sake of the length. */
+const [EASY, BRISK] = [1.15, 1.5]
+/** So long somebody needs to see what comes and to read its name, in seconds. */
+const READ = 1.6
+/** When all steps together take longer than this by hand, the film saves time on what repeats: `Thing.shorten`. */
+export const LONG = 40
 const LETTERS = 28
 
-/** How long each step is on, out of how long it takes by hand. Long ones hurry more than short ones, because the twentieth screw tells nobody anything new. */
-export function pace(natural: number[], room = LONGEST - OPENS - CLOSES): number[] {
-  const sum = (all: number[]) => all.reduce((a, b) => a + b, 0)
-  const wanted = natural.map((one) => one / BRISK)
-  if (sum(wanted) <= room) return wanted
-  const least = Math.min(LEAST, (room / natural.length) * 0.8)
-  const at = (much: number) => wanted.map((one) => Math.min(one, Math.max(least, much * one ** 0.6)))
-  let [low, high] = [0, 100]
+const sum = (all: number[]) => all.reduce((a, b) => a + b, 0)
+
+/** How long each step is on, out of how long it takes by hand and whether it shows nothing new. The length follows from that. Only where it would be longer
+ * than somebody watches do all steps go brisker, and only a huge design, for which that isn't enough, goes faster than that. */
+export function pace(steps: { seconds: number; again?: boolean }[], room = LONGEST - OPENS - CLOSES): number[] {
+  const at = (speed: number) => steps.map(({ seconds, again }) => Math.max(seconds / (again ? BRISK : speed), Math.min(seconds / EASY, READ)))
+  if (sum(at(EASY)) <= room) return at(EASY)
+  const most = at(BRISK)
+  if (sum(most) > room) return most.map((one) => (one * room) / sum(most))
+  let [low, high] = [EASY, BRISK]
   for (let i = 0; i < 40; i++) {
     const middle = (low + high) / 2
-    if (sum(at(middle)) > room) high = middle
-    else low = middle
+    if (sum(at(middle)) > room) low = middle
+    else high = middle
   }
-  return at(low)
+  return at(high)
 }
 
 /** What a step puts in, in as few words as nurb has. Nothing for pieces that only have a letter. Screws and pads are seen anyway. */

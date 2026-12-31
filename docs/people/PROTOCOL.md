@@ -87,7 +87,7 @@ Each entry has `path`, `kind`, `bytes` and `sha256`. It can say what it is for: 
 
 **A file that was sent for an earlier version** isn't sent again, and still is looked at again under its new path and kind. When the yes comes, the site looks at the whole version together, with every file in it.
 
-**Limits:** 40 MB for a file, 20 MB for `design.json`, 1 MB for a `board` and 8 MB for it unpacked, 90 MB for a packed `mesh`, 200 MB for one unpacked and 300 MB for all of a version unpacked, 5 MB for a photo, 5 MB for each video, 1 MB for `plan.json`, 300 KB for a picture of the plan and 60 MB for all of those, 250 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
+**Limits:** 40 MB for a file, 20 MB for `design.json`, 1 MB for a `board` and 8 MB for it unpacked, 90 MB for a packed `mesh`, 200 MB for one unpacked and 300 MB for all of a version unpacked, 5 MB for a photo, 15 MB for each video, 1 MB for `plan.json`, 300 KB for a picture of the plan and 60 MB for all of those, 250 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
 
 No two entries share a path. Two entries may have the same bytes, and then they have the same kind.
 
@@ -117,7 +117,9 @@ Each program under `code/` is, letter for letter, the program of that name in th
 
 nurb can draw a thing going together, piece by piece, and makes a video of it on the person's computer. On the project's page it plays over the model, once and without a loop, when somebody asks for it. A page without one has no button for it, so it may always be missing: older projects, a design of one piece, or a computer that can't make one.
 
-**What it is:** H.264, 720 × 720 pixels, 30 pictures a second, 90 to 900 pictures (3 to 30 seconds), at most 5 MB (5,242,880 bytes), no sound. nurb aims at 2 to 4 MB, because with less the flat ground shows blocks and gets a tint that the page around it doesn't have. Both videos of a project have the same number of pictures.
+**What it is:** H.264, 720 × 720 pixels, 30 pictures a second, 90 to 2,700 pictures (3 to 90 seconds), at most 15 MB (15,728,640 bytes), no sound. nurb aims at 1 Mbit a second, which is 4 MB for half a minute and 11 MB for one and a half, because with less the flat ground shows blocks and gets a tint that the page around it doesn't have. Both videos of a project have the same number of pictures.
+
+**How long it is** follows from the steps: each takes as long as somebody needs to see what comes, where it goes and what it is called. Until nurb 1.55 it was 30 seconds and 5 MB at most, and those versions refuse a whole project with a larger video in its list. No version opens a project by its video. So the list that the site hands to apps leaves both videos out when one has more than 5 MB (5,242,880 bytes), and the page plays them all the same.
 
 **What it shows:** the finished thing for about a second, then each step, then the finished thing for about two seconds. A design with colors of its own has them from the first picture to the last, so every moment has the colors of `picture.png`. In one without, what moves is orange and the rest is gray until the end. The words in it are the project's title and the names of pieces. One from nurb 1.55.0 holds the finished thing for four seconds and ends with "Made with nurb", which stays allowed. The ground is `#E5F0FB` in `film.mp4` and `#141A22` in `film-dark.mp4`, which are the colors that the left side of the page has, and the topmost 32 rows of every picture are nothing but that ground.
 

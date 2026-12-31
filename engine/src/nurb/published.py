@@ -60,7 +60,7 @@ MESHES = {"stl", "step", "stp", "obj", "ply", "3mf", "glb"}
 # The files of a circuit board: packed, and unpacked.
 BOARD, BOARD_OPEN = MB, 8 * MB
 # The video of the steps: square, so many pixels a side, pictures a second, and the fewest and most of those.
-FILM, FILM_SIDE, FILM_RATE, FILM_LEAST, FILM_MOST = 5 * MB, 720, 30, 90, 900
+FILM, FILM_SIDE, FILM_RATE, FILM_LEAST, FILM_MOST = 15 * MB, 720, 30, 90, 2700
 # An encoder's parameters are a few numbers.
 FILM_SETS = 64
 # How the colors of a video are to be read: as the page's own. And what an encoder makes them with, BT.709 or BT.601.
