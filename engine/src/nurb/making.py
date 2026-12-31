@@ -215,8 +215,24 @@ ALONG = re.compile(r"\bcomes? with the\b", re.I)
 
 def loose(one):
     """A solid that nothing prints and nobody said how to get: drawn in the assembly itself, or
-    a part changed there after use(), which is no longer the part that prints."""
+    a part changed there after use() that changed.py can't follow."""
     return one["made"] is None and not hasattr(one["solid"], "_nurb_instances")
+
+
+def drawn(shape):
+    """The rows of `leaves` for what an assembly only draws, without made() or obstacle(): a phone, or a key somebody meant to
+    print. nurb can't tell which, so it is said wherever the prints are listed, and it is no finding."""
+    return [one for one in _every(shape) if _drawn(one)]
+
+
+def _drawn(one):
+    # What was a printed part has a finding of its own, and a posed body prints with the rest of its part.
+    return loose(one) and not hasattr(one["solid"], "_nurb_lost") and not hasattr(one["solid"], "_nurb_posed")
+
+
+def only_drawn(shape):
+    """Their names, for the agent."""
+    return list(dict.fromkeys(_spoken(one["solid"]) or "a piece without a name" for one in drawn(shape)))
 
 
 def size(solid):
@@ -545,17 +561,42 @@ def findings(shape):
     from .checks import WARN, Finding
 
     pieces = leaves(shape) or ()
-    found = [one for one in pieces if loose(one)]
+    out = _lost(shape)
+    found = [one for one in pieces if _drawn(one)]
     if not found:
-        return _unglued(shape, pieces or gluing(shape) or ())
+        return [*out, *_unglued(shape, pieces or gluing(shape) or ())]
     names = list(dict.fromkeys(_spoken(one["solid"]) or "a piece without a name" for one in found))
     said = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
-    return [Finding(
+    return [*out, Finding(
         "how_made", WARN,
-        f"nothing says how to get {said}. Mark each with made() if it is cut, bought or ordered, or give it a part file and place it with use() if it is printed. A printed part is cut in its own file: changed after use(), it is no longer the part that prints",
+        f"nothing says how to get {said}. Mark each with made() if it is cut, bought or ordered, or give it a part file and place it with use() if it is printed. If nobody has to make it, it is an obstacle()",
         plain=f"nurb doesn't know how these are made yet: {said}",
         value=float(len(found)),
     ), *_unglued(shape, pieces)]
+
+
+def _lost(shape):
+    """Printed parts that an assembly changed so much that nothing says how they lie on the bed any more: see changed.py."""
+    from .checks import WARN, Finding
+
+    lost = [solid for one in _every(shape) if hasattr(solid := one["solid"], "_nurb_lost")] if getattr(shape, "_nurb_scene", None) is not None else []
+    if not lost:
+        return []
+    names = list(dict.fromkeys(" and ".join(_plain(name) for name in solid._nurb_lost) for solid in lost))
+    said = ", ".join(names)
+    return [Finding(
+        "not_printed", WARN,
+        f"{said}: shown in the assembly and not on the print plate. After use() it was mirrored, scaled, made again or joined to something else, so nurb "
+        "can't tell how it prints. Do that in the part's own file, with a keyword such as mirrored=True that use() sets, or give what is joined a part file of its own. "
+        "If nobody has to print it, wrap it in obstacle()",
+        plain=f"{said} won't print, because the assembly changed it too much. Ask to make it a part of its own",
+        value=float(len(lost)),
+    )]
+
+
+def _plain(name):
+    name = name.replace("_", " ")
+    return name[:1].upper() + name[1:]
 
 
 def _unglued(shape, found):

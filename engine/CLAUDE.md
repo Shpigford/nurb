@@ -16,6 +16,7 @@ engine/src/nurb/polish.py        the bisecting polish pass, and chamfer with rea
 engine/src/nurb/pegboards.py     hooks and slots for SKÅDIS, openGrid and Multiboard: the board's lattice laid over a face, and the record of what went where
 engine/src/nurb/tclips.py        T-clips for SKÅDIS on that same lattice: the seats, the clip, both on the board for an assembly, and their checks. The shapes are somebody else's, to a hundredth of a mm: docs/makers/PEGBOARDS.md
 engine/src/nurb/springs.py       serpentine, leaf, spiral and centering springs, laid out from their travel and judged by strain
+engine/src/nurb/changed.py       a part that an assembly cut, joined or took apart after use(): which part it was, by the surfaces its faces still lie on, so it prints in its changed shape on its own side
 engine/src/nurb/making.py        made(), which marks a piece as cut from sheet, bought or ordered, and what the page and the steps are told about it
 engine/src/nurb/inches.py        which unit a person reads a project in, by their own words, and nurb's sentences said in inches on their way out: `written_in` is the one place that decides, and everything else in the engine stays in mm
 engine/src/nurb/panels.py        what to cut for a flat piece, read off its solid and made again from what was read, or why nurb can't say

@@ -3698,6 +3698,12 @@ def _plate_answer(conn, project_id, deadline, machine_id=None):
         if not pieces:
             continue
         entry = {"plate": len(plates) + 1, "pieces": dict(collections.Counter(piece["name"] for piece in pieces))}
+        inside = {}
+        for piece in pieces:
+            if piece.get("piece"):
+                inside.setdefault(piece["name"], collections.Counter())[piece["piece"]] += 1
+        if inside:
+            entry["made_of"] = inside
         if mid := laid["machine_id"]:
             entry.update(machine_id=mid, printer=plan.printers[mid]["name"], bed_mm=laid["bed"])
         if drawn["finer"].get(mid):

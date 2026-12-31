@@ -62,6 +62,7 @@ LABELS = {
     "pieces_overlap": "pieces collide",
     "plug_blocked": "plug blocked",
     "cable_blocked": "cable blocked",
+    "not_printed": "won't print",
     "how_made": "how it is made",
     "glue": "glue misses",
     "panel_flat": "can't be cut",
@@ -203,6 +204,7 @@ ACROSS = (
     "pieces_overlap",  # Two pieces of an assembly that stand in one place.
     "plug_blocked",  # A USB plug that can't get to its board once the case is closed: `inside.ports`.
     "cable_blocked",  # The cable of a gadget that runs through a wall of its case: `cords.blocked`.
+    "not_printed",  # A printed part that an assembly changed past recognition: `changed`.
     "how_made",  # A piece of a mixed assembly nobody will print, cut or buy.
     "glue",  # A piece somebody is told to glue on that touches nothing it is glued to.
     *WOOD,
@@ -332,7 +334,7 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
             from .reading import findings as words_turned
 
             found.extend(words_turned(scene, (ctx or Context()).accepted.get("words_turned", 0)))
-        if not only or {"how_made", "glue"} & set(only):
+        if not only or {"not_printed", "how_made", "glue"} & set(only):
             found.extend(f for f in making.findings(shape) if not only or f.rule in only)
         found.extend(_wood(shape, only))
         found.extend(_leather(shape, only))
@@ -459,9 +461,10 @@ def _wood(shape, only):
     return [f for f in (*cutter_read.findings(shape), *wood.findings(shape)) if not only or f.rule in only] if not only or set(only) & set(WOOD) else []
 
 
-# What an assembly repeats about each part it prints: whether that part needs support
-# where it lies. Each part's own build has the rest of its findings.
-PRINTS = ("overhang", "floating", "stability", "orientation")
+# What an assembly repeats about each part it prints: whether it fits the bed, because one that
+# doesn't keeps the whole set off the plate, and whether it needs support where it lies. Each part's own build has
+# the rest of its findings.
+PRINTS = ("build_volume", "overhang", "floating", "stability", "orientation")
 
 
 def jams(tracks):
@@ -517,7 +520,7 @@ def _pieces_print(scene, only):
     """
     rules = [r for r in PRINTS if not only or r in only]
     found = []
-    from .builder import lies, printing
+    from .builder import called, lies, printing
     from .inplace import JUDGED
 
     prints = [i for i, _ in printing(scene)]
@@ -532,9 +535,9 @@ def _pieces_print(scene, only):
         found.extend(f if whole is scene.whole else replace(f, where=None) for f in first.values())
     if not rules:
         return found
-    kinds = {(i.path, i.overrides): i for i in reversed(prints) if i.ctx is None}
+    kinds = {(i.path, i.overrides, i.changed, i.piece): i for i in reversed(prints) if i.ctx is None}
     for n, instance in enumerate(reversed(kinds.values()), 1):
-        name = pathlib.Path(instance.path).stem
+        name = called(instance)
         progress.say("checking", name, n, len(kinds))
         ctx = lies(instance)
         first = {}
