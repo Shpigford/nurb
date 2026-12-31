@@ -27,8 +27,8 @@ export default function PublishedSystem({ wide, words, draft, parts, by, face, p
   }
   const row = (key: string, id: string | null, name: string, say: string | null) => (
     <li key={key} className={clsx("flex gap-4 border-t border-line py-3.5", id && sizes(id).length ? "items-start" : "items-center")}>
-      <span className="grid h-[72px] w-[92px] shrink-0 place-items-center rounded-[8px] bg-raised">{id ? shot(id, "max-h-14 max-w-[72px]") : <Icon name="tag" className="text-muted" />}</span>
-      <span className="min-w-0 flex-1"><span className="block text-[17px] leading-6 font-semibold text-ink">{name}</span>{say ? <span className="block text-[15px] leading-[22px] text-pretty text-ink-soft">{id && sizes(id).length ? "Take the largest one your printer can print." : say}</span> : null}
+      <span className="grid h-[72px] w-[92px] shrink-0 place-items-center rounded-[8px] bg-raised">{id ? shot(id, "max-h-14 max-w-[72px]") : draft.buy_picture ? <img src={draft.buy_picture} alt="" draggable={false} className="max-h-14 max-w-[72px]" /> : <Icon name="tag" className="text-muted" />}</span>
+      <span className="min-w-0 flex-1"><span className="block text-[17px] leading-6 font-semibold text-ink">{name}</span>{say ? <span className="block text-[15px] leading-[22px] text-pretty text-ink-soft">{id && sizes(id).length ? "Pick the size you need." : say}</span> : null}
         {id && sizes(id).length ? <span className="mt-3 flex flex-wrap gap-2">{sizes(id).map((size) => <span key={size} className="flex min-h-10 items-center gap-2 rounded-[4px] border border-panel-edge px-3 text-[14px] font-semibold text-ink-soft"><Icon name="download" />{size}</span>)}</span> : null}
       </span>
       {id && wide && !sizes(id).length ? <span className="flex h-10 items-center gap-2 rounded-[4px] border border-panel-edge px-3 text-[14px] font-semibold text-ink-soft"><Icon name="download" />Download</span> : null}
