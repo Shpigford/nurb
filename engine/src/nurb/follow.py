@@ -36,7 +36,15 @@ def changed(conn, project_id, before):
 
 
 def told(conn, row, payload):
-    """The line as it stands now, for the page."""
+    """The line as it stands now, for the page, and whether prints somebody has are to be looked at."""
+    from . import refit, systems
+
+    said = _told(conn, row, payload)
+    last = refit._last(conn, row["project_id"]) if systems.OPEN and payload.get("before") else None
+    return said | ({"prints": True} if last is not None and last["id"] == row["id"] else {})
+
+
+def _told(conn, row, payload):
     from . import family, project_files
 
     if "changes" in payload:  # `refit.change`: measurements and the shared file as one

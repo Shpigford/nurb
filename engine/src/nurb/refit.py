@@ -147,8 +147,14 @@ def _marks(conn, parts):
     return {row["fit"]: row["mark"] for part in parts for row in fit_versions._rows(conn, part["id"])}
 
 
+def _forms(conn, parts):
+    """The same for the shapes alone. A base that gives one at every step stands under a part in more places than it names, so
+    there new steps are looked at too."""
+    return {row["fit"]: row.get("form") for part in parts for row in fit_versions._rows(conn, part["id"])}
+
+
 def _parts(conn, project_id):
-    return [row for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"] and row["name"] != "fit_test" and not row["name"].endswith("_fit_test")]
+    return [row for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"] and not row["name"].endswith(("fit_test", "fit_coupon"))]
 
 
 def of(conn, project_id):
@@ -159,7 +165,7 @@ def of(conn, project_id):
     if system is None or row is None:
         return None
     said, parts, found, open_ = json.loads(row["payload"]), _parts(conn, project_id), {}, []
-    marks = _marks(conn, parts)
+    marks, forms = _marks(conn, parts), _forms(conn, parts)
     if all(marks.get(one["fit"], one["mark"]) == one["mark"] for was in said["before"].values() for one in was["fits"]) and not _waiting(conn, row, said, parts):
         return None  # taken back, or only the room or a comment is another
     if _waiting(conn, row, said, parts):
@@ -173,14 +179,14 @@ def of(conn, project_id):
             told = finished.of(part["id"]).get("printed")
             found[part["id"]] = (UNKNOWN, "It was printed, and nurb doesn't know with which fit.") if told else (UNKNOWN, "You saved a print file of it.") if out else (NOT_YET, None)
             continue
-        found[part["id"]] = verdict = _numbers(system, marks, json.loads(last["fits"]))
+        found[part["id"]] = verdict = _numbers(system, marks, forms, json.loads(last["fits"]))
         if verdict is None:
             open_.append((part["id"], last))
     if open_:
         for part_id, answer in _shapes(conn, project_id, system, marks, open_).items():
             found[part_id] = answer
     return {
-        "id": row["id"], "closed": bool(said.get("closed")), "version": _version(conn, project_id, said, marks),
+        "id": row["id"], "closed": bool(said.get("closed")), "version": _version(conn, project_id, said, marks), **({"printed_base": True} if system["base"] and system["base"]["how"] == "printed" else {}),
         "parts": [{"id": part_id, "verdict": verdict, **({"says": says} if says else {})} for part_id, (verdict, says) in found.items()],
         "public": [part["id"] for part in parts if part["id"] in said["before"] and conn.execute("SELECT 1 FROM publications WHERE part_id = ?", (part["id"],)).fetchone() and _went_out(conn, project_id, said["before"][part["id"]]["fits"], marks)],
     }
@@ -203,7 +209,7 @@ def _version(conn, project_id, said, marks):
     return max((fit_versions.of(conn, project_id, fit, version, marks[fit]) for fit, (mark, version) in was.items() if fit in marks and marks[fit] != mark), default=None)
 
 
-def _numbers(system, marks, rows):
+def _numbers(system, marks, forms, rows):
     """The verdict on one print as far as its steps say it, or None when a shape has to be looked at."""
     if any(row["fit"] not in system["fits"] for row in rows):
         return UNKNOWN, "The fit it was printed with is gone."
@@ -212,7 +218,7 @@ def _numbers(system, marks, rows):
         fit = system["fits"][row["fit"]]
         if marks.get(row["fit"]) == row["mark"]:
             continue
-        same = False
+        same &= row.get("form") is not None and forms.get(row["fit"]) == row["form"] and not fit["everywhere"]
         if len(row["places"]) > 1:
             worst, short = miss(fit, row["places"])
             if worst > _spare(fit) + 0.005:
@@ -421,6 +427,8 @@ def tool(conn, project_id, args, deadline):
     groups = {AGAIN: "print_again", STILL: "still_fit", UNKNOWN: "not_known", NOT_YET: "no_print_known"}
     for one in told["parts"]:
         out.setdefault(groups[one["verdict"]], []).append({"part": called[one["id"]], **({"why": one["says"]} if "says" in one else {})})
+    if told.get("printed_base"):
+        out["old_together"] = "The base is printed too: what the person has goes on fitting together, only not with anything printed from now on."
     late = [part["name"] for part in using if trials.owes(conn, part["id"])]
     return out | ({"still_checking": late} if late else {}) | {
         "note": "The page shows this list with a button to print them, and the change with Undo, so say it in a sentence or two and don't repeat the list. nurb hears of a print only when a printer says so: ask about no_print_known and not_known once, never call them unprinted."}
