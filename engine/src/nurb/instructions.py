@@ -1527,7 +1527,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     needs = {"pieces": [{"name": label, "count": len(same)} for label, same in parts.items()],
              "things": [{"name": _spoken(label), "count": beside.count(label)} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
     if mixed:
-        overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed, routed, painted, title)
+        overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed, routed, painted, title, hides)
         needs["things"] = buy + [{"name": name, "count": many} for name, many in (wired.unseen() if wired else ())] + needs["things"] + [{"name": name, "count": many} for name, many, _ in (wired.brought() if wired else ())]
         first, *more = _with_hardware((plan[0][0], " ".join(["Get these ready.", *said[1:]]), overview, (), ()), hardware, items, inside, shown, bring)
         plan = [first, *pages, *more]
@@ -1726,7 +1726,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
 
 def _of_leather(leaves, hides, sewing, whole):
     """The plan for a thing that is all leather and what is bought for it."""
-    overview, pages, rows, buy = _ways(leaves)
+    overview, pages, rows, buy = _ways(leaves, hides=hides)
     more = [{**leather_known.counted(name), "how": "bought"} for name in hides["buy"]]
     plan = [{"heading": "Parts", "text": "Get these ready.", "pictures": overview}, *({"heading": heading, "text": text, "pictures": pictures, "paper": True} for heading, text, pictures, *_ in pages), *sewing,
             {"heading": "Done", "text": "Compare yours with this picture.", "pictures": [(_scene(whole), CORNERS[0], "")]}]
@@ -1984,13 +1984,18 @@ def _stock(leaf):
     return material if said else f"{material}, {leaf['thick']:g} mm thick"
 
 
-def _ways(leaves, cut=None, beam=None, blade=None, bit=None, painted=None, design=""):
+def _ways(leaves, cut=None, beam=None, blade=None, bit=None, painted=None, design="", hides=None):
     """What to get ready for a thing that is not all printed: (the pictures of the first page,
     a page for each way with every piece and its size, the rows for the pieces, and for what to buy)."""
+    from . import leather_steps
+
+    flat = {place: row for row in (hides or {}).get("rows", ()) for place in row["pieces"]}
     overview, pages, rows, buy = [], [], [], []
     for how, named, title, words in _grouped(leaves, cut, beam, blade, bit):
         place_of = {id(leaf): place for place, leaf in leaves.items()}
         ones = [same[0]["meshes"] + (painted or {}).get(place_of[id(same[0])], []) for same in named.values()]
+        if how == "leather":  # its size is that of the flat piece
+            ones = [leather_steps.lying(flat[place], same[0]["meshes"][0]) if (place := place_of[id(same[0])]) in flat else meshes for meshes, same in zip(ones, named.values())]
         # Panels where they stand say what they make. Anything else is laid out, one of each.
         scene = [m for same in named.values() for leaf in same for m in leaf["meshes"]] if how in making.CUT else _laid(ones)
         overview.append((_scene(scene), CORNERS[0], title))
