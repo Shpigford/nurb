@@ -14,7 +14,7 @@ import type { Way } from "./made"
 type View = "all" | "printed" | "not"
 
 /** The test print is made first and is no part of the thing. */
-const isTest = (part: Part) => part.name === "fit_test"
+const isTest = (part: Part) => /fit_(test|coupon)$/.test(part.name)
 
 const low = (name: string) => (/^[A-Z][a-z]/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name)
 const several = (name: string, n: number) => (n === 1 ? low(name) : /(s|x|ch|sh)$/.test(name) ? `${low(name)}es` : `${low(name)}s`)

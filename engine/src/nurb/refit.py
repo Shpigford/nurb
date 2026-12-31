@@ -20,7 +20,7 @@ import zipfile
 import mcp_types as types
 import numpy as np
 
-from . import db, engine_run, family, finished, fit_versions, publish_desk, shared, systems, trials
+from . import db, engine_run, family, finished, fit_tests, fit_versions, publish_desk, shared, systems, trials
 
 LATELY = finished.LATELY
 SECONDS = 60
@@ -154,7 +154,7 @@ def _forms(conn, parts):
 
 
 def _parts(conn, project_id):
-    return [row for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"] and not row["name"].endswith(("fit_test", "fit_coupon"))]
+    return [row for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"] and not fit_tests.tries_a_system(row["name"])]
 
 
 def of(conn, project_id):

@@ -11,8 +11,7 @@ import numpy as np
 
 from . import arrange, db, engine_run, fit_tests, plate, refit, saved_sizes, systems
 
-VERSION = 2  # of how a whole is arranged and drawn, for the pictures that are kept
-TEST = "fit_test"
+VERSION = 3  # of how a whole is arranged and drawn, for the pictures that are kept
 _shapes, _maps = {}, {}
 
 
@@ -36,7 +35,7 @@ def _parts(conn, project_id):
     system = systems.find(sources, numbers)
     out = []
     for row in rows:
-        if row["kind"] != "part" or row["archived"] or row["name"] == TEST or fit_tests.is_coupon(row):
+        if row["kind"] != "part" or row["archived"] or fit_tests.tries_a_system(row["name"]):
             continue
         run = conn.execute(
             "SELECT b.id, b.stats FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
@@ -87,7 +86,7 @@ def told(conn, project_id):
 def _bought_shapes(conn, project_id, system, files):
     """What the bought base gives and takes, which only the project's own code can draw, so the walled worker does. {} when it can't be had
     now, and None when nobody needs it."""
-    wants = [name for name, fit in system["fits"].items() if not fit["follows"] and (fit["comes"] == "gives" or any(step and step["long"] == 0 for step in fit["steps"]))]
+    wants = [name for name, fit in system["fits"].items() if not fit["follows"] and any(fit["steps"])]
     if not wants or not system["base"] or system["base"]["how"] == "printed":
         return None
     if files not in _shapes:

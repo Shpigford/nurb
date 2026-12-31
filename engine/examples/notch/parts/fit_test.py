@@ -1,4 +1,4 @@
-"""Fit coupon: the hanging interface on its own, for dialing channel clearance."""
+"""Fit test: the hanging interface on its own, for dialing channel clearance."""
 
 from nurb import *
 
@@ -13,7 +13,7 @@ from system import (
 
 
 @part
-def fit_coupon(
+def fit_test(
     side_clearance=SIDE_CLEARANCE,
     bracket_count=1,
     item_height=30.0,

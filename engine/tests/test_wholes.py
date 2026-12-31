@@ -104,6 +104,31 @@ def test_each_holder_has_its_brackets_behind_it():
     assert [piece.part for piece in alone.pieces if piece.role == "part"] == ["bracket"]
 
 
+def test_a_panel_shows_its_places_though_a_part_only_knows_the_bracket():
+    """Notch says how far apart its slots are, and nothing about up and down."""
+    system, shapes = system_of("notch")
+    whole = arrange.arrange(system, [part("notch", name) for name in ("hook_scissors", "shelf_basic", "holder_pliers")], shapes)
+    [slots] = [piece.meshes[0][1] for piece in whole.pieces if piece.role == "hole"]
+    middles = np.array([one.bounds.mean(0)[:2] for one in slots.split()])
+    assert len({y for y in middles[:, 1].round(1)}) > 1
+    hung = [(piece.at @ np.append(np.array(row["places"][0]).reshape(3, 4)[:, 3], 1.0))[:2] for piece in whole.pieces if piece.role == "part" for row in [part("notch", piece.part)["fits"][0]]]
+    assert all(np.abs(middles - at).max(1).min() < 0.1 for at in hung)
+
+
+def test_a_bought_plate_in_a_drawer_shows_its_studs():
+    system, shapes = system_of("drawer")
+    system["base"] = {"name": "Bought plate", "how": "bought"}
+    whole = arrange.arrange(system, [part("drawer", "bin", f"bin{k}") for k in range(4)], shapes)
+    sheet, studs = [piece.meshes[0][1] for piece in whole.pieces if piece.role == "base"]
+    assert len(studs.split()) > 20 and studs.bounds[1][2] > sheet.bounds[1][2]
+
+
+def test_a_test_print_is_in_no_whole_and_no_count(conn):  # noqa: F811
+    project, _ = importing.import_folder(conn, EXAMPLES / "notch")
+    names = {part["name"] for part in wholes._parts(conn, project)[1]}
+    assert len(names) == 12 and "fit_test" not in names and "hook_scissors" in names
+
+
 def test_a_part_without_a_fit_is_left_out_and_named():
     system, _ = system_of("cobble")
     loose = {**part("cobble", "tray", "loose"), "fits": []}
@@ -185,10 +210,10 @@ def test_while_systems_are_closed_nothing_is_there(conn, client, cobble, monkeyp
     assert client.get(f"/api/projects/{project}/whole.png").status_code == 404 and wholes.public(conn, project) == (None, None)
 
 
-@pytest.mark.parametrize("kind, name, sees", [("rail", "clip", "base"), ("panel", "bracket", "hole")])
+@pytest.mark.parametrize("kind, name, sees", [(HERE / "rail", "clip", "base"), (HERE / "panel", "bracket", "hole"), (EXAMPLES / "notch", "hook_scissors", "hole")])
 def test_the_bought_thing_under_it_is_drawn_by_the_build_worker(conn, kind, name, sees):  # noqa: F811
     """Only the project's own code knows what a rail or a slot looks like, and that runs in the worker alone."""
-    project, _ = importing.import_folder(conn, HERE / kind)
+    project, _ = importing.import_folder(conn, kind)
     db.approve_project(conn, project)
     [row] = [row for row in db.parts_of(conn, project) if row["name"] == name]
     assert engine_run.run_build(conn, row["id"])[1]["error"] is None

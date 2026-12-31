@@ -1,4 +1,4 @@
-# fit_coupon
+# fit_test
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
 Size: 6.50 x 25.40 x 30.00 mm, 2652.7 mm3, 1 solid, 236 faces
