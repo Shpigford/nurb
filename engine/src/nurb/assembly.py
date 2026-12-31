@@ -153,6 +153,7 @@ class _Recorder:
     hinges: dict = field(default_factory=dict)  # id(solid) -> Hinge
     drive: tuple | None = None  # (param, lo, hi, step) as drive() declared it
     obstacles: dict = field(default_factory=dict)  # id(solid) -> name
+    beside: list = field(default_factory=list)  # what show_with() put beside a piece in the assembly itself
     uses: set = field(default_factory=set)  # resolved paths use() has built
     instances: list = field(default_factory=list)  # flattened printable bill of materials
     glued: list = field(default_factory=list)  # (solids, the glue or None) as glued() was called
@@ -583,6 +584,8 @@ def obstacle(solid, name="an obstacle"):
     rec = _recorder("obstacle()")
     if not hasattr(solid, "bounding_box") or isinstance(solid, (list, tuple)):
         raise ValueError(f"obstacle({name!r}) needs one solid, not a {type(solid).__name__}. Join several with Compound(children=[...]), or call it for each")
+    if not hasattr(solid, "wrapped"):
+        raise ValueError("An assembly can't show a scan or a mesh. Draw the object there in a few plain solids, and show the scan in the part that holds it")
     if making.of(solid) is not None:
         raise ValueError(f"{making.of(solid).name!r} is marked with made(), so it is something to get. An obstacle() is already there: use only one of the two")
     rec.obstacles[id(solid)] = name
@@ -602,13 +605,15 @@ def show_with(part, *solids, insert=None, access=None, spans=None):
     For open supports, map the exact section name to a recorded size at that station.
     Insertion and pocket axes use the final part coordinates. Call it last, on
     the part you return: anything done to its result rebuilds the shape and drops it.
+    In an assembly it is an obstacle() that goes along with its piece.
     """
     solids = _flatten(solids)
     for solid in solids:
         if not hasattr(solid, "bounding_box"):
             raise ValueError(f"show_with(part, object) shows solids or a scanned object, not a {type(solid).__name__}")
-    if insert is not None or access is not None or spans is not None or hasattr(part, "_nurb_fit"):
-        if getattr(part, "_nurb_scene", None) is not None:
+    rec = drawing()
+    if rec is None and hasattr(part, "_nurb_fit") or insert is not None or access is not None or spans is not None:
+        if rec is not None or getattr(part, "_nurb_scene", None) is not None:
             raise ValueError("Check insertion and access on the individual part that holds the object.")
         if not solids or getattr(part, "_nurb_shown", None):
             raise ValueError("Pass the objects and their fit checks together in one show_with call.")
@@ -629,8 +634,32 @@ def show_with(part, *solids, insert=None, access=None, spans=None):
         if spans and len(set(spans.values())) != len(spans):
             raise ValueError("Confirm the maximum for each direction separately.")
         part._nurb_fit = (insert, access, spans or {})
+    if rec is not None:
+        solids = [obstacle(solid, getattr(solid, "label", "") or "an obstacle") for solid in solids]
+        rec.beside += solids
+        if isinstance(part, (tuple, list)):
+            return [*part, *solids]
+        part._nurb_beside = [*getattr(part, "_nurb_beside", []), *((solid, part.location) for solid in solids)]
+        return part
     part._nurb_shown = [*getattr(part, "_nurb_shown", []), *solids]
     return part
+
+
+def _returned(rec, result):
+    """The solids an assembly returned, and once each what show_with() put beside them. It goes where its piece went since. Beside a piece
+    that was cut or joined after that, which is a new shape, it stays where it was put."""
+    from .builder import _put
+
+    out, placed = _flatten(result), set()
+    for solid in list(out):
+        for thing, was in getattr(solid, "_nurb_beside", ()):
+            placed.add(id(thing))
+            if solid.location != was:
+                name, thing = rec.obstacles[id(thing)], _put(thing, solid.location * was.inverse())
+                rec.obstacles[id(thing)] = name
+            if all(one is not thing for one in out):
+                out.append(thing)
+    return out + [thing for thing in rec.beside if id(thing) not in placed and all(one is not thing for one in out)]
 
 
 def _flatten(result):
@@ -677,7 +706,7 @@ def assembly(fn):
         finally:
             _active.pop()
 
-        solids = _flatten(result)
+        solids = _returned(rec, result)
         for s in solids:
             if id(s) not in rec.obstacles:
                 making.settled(s)
@@ -717,7 +746,7 @@ def assembly(fn):
                 other = _Recorder(draft=draft)
                 _active.append(other)
                 try:
-                    return other.hinges, _flatten(fn(**{**kwargs, name: value}))
+                    return other.hinges, _returned(other, fn(**{**kwargs, name: value}))
                 finally:
                     _active.pop()
 
@@ -794,7 +823,7 @@ def _declare_drive(fn, kwargs, draft, declared_drive, count):
         rec = _Recorder(draft=draft)
         _active.append(rec)
         try:
-            out = _flatten(fn(**{**kwargs, param: value}))
+            out = _returned(rec, fn(**{**kwargs, param: value}))
         finally:
             _active.pop()
         if len(out) != count:
