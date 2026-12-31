@@ -352,6 +352,14 @@ fn shown(row: &Value, room: &mut usize) -> Option<Value> {
             out["files"] = json!([]);
             return Some(out);
         }
+        // The same for what nurb asks with pictures on the computer, like the ways a new system could hold together.
+        Some("step") if payload["step"]["asks"].is_string() => {
+            out["mine"] = json!(false);
+            out["text"] = payload["step"]["asks"].clone();
+            out["agent"] = row["agent"].as_str().map_or(Value::Null, |agent| json!(label(agent)));
+            out["files"] = json!([]);
+            return Some(out);
+        }
         Some(_) if row["content"].as_str().is_none_or(str::is_empty) => return None,
         _ => {}
     }
@@ -457,6 +465,15 @@ mod tests {
         assert_eq!(all["lost"], json!(["x"]));
         assert!(!all.to_string().contains("secret"));
         assert_eq!(history(&read, 5, &[])["rows"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn what_a_new_system_asks_with_pictures_is_a_question_in_words() {
+        let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "step", "tool": "offer_joints", "step": { "status": "done", "asks": "**How should they hold?**" } } });
+        let said = history(&json!({ "messages": [row] }), 0, &[]);
+        assert_eq!((&said["rows"][0]["text"], &said["rows"][0]["mine"]), (&json!("**How should they hold?**"), &json!(false)));
+        let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "payload": { "type": "step", "tool": "get_project", "step": { "status": "done" } } });
+        assert_eq!(history(&json!({ "messages": [row] }), 0, &[])["rows"], json!([]));
     }
 
     #[test]

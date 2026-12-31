@@ -301,6 +301,17 @@ class Site:
     def _parts(self, id):
         return [one for one in self.projects.values() if self._seen(one) and "system" not in (said := self._public_list(one)) and said.get("for", {}).get("system") == id and one["id"] not in self.off.get(id, ())]
 
+    def _same(self, project):
+        """The part of that system with the very same print files that was there first, or None."""
+        said = self._public_list(project) if project["public"] else {}
+        prints = lambda one: {file["sha256"] for file in one["files"] if file["kind"] in ("stl", "3mf")}  # noqa: E731
+        for one in self._parts(said["for"]["system"]) if "for" in said else ():
+            if one is project:
+                return None
+            if prints(said) and prints(self._public_list(one)) == prints(said):
+                return {"id": one["id"], "address": f"https://nurb.app/@{one['by']}/{one['id']}", "title": self._public_list(one)["title"], "by": {"name": one["by"], "shown": one["by"]}}
+        return None
+
     def show_system(self, who, body, id, next=None):
         """Which parts a system has right now, those of its owner and those of everybody else."""
         _, core = self.show(None, body, id)
@@ -363,6 +374,8 @@ class Site:
                 no(404, "hidden")
         out = {"id": project["id"], "state": project["state"], "by": {"name": project["by"], "shown": ""}, "latest": project["public"], "yours": mine, "shown": project["state"] == "public" and self.people[project["by"]]["state"] == "fine"}
         if mine:
+            if (same := self._same(project)) is not None:
+                out["same_as"] = same
             waiting = self._waiting(project)
             last = list(project["versions"].values())[-1:] if not waiting else []
             out |= {"waiting": self._told(project, waiting) if waiting else None, "refused": self._told(project, last[0]) if last and last[0]["state"] == "refused" else None}

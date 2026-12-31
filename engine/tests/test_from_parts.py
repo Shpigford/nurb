@@ -175,6 +175,10 @@ def test_an_undo_puts_the_test_print_away_and_stops_at_a_new_part(conn, five):
         follow.undo(conn, five, row["id"])
     db.archive_part(conn, more)
     db.delete_part(conn, more)
+    # The shared file changes for the test print, and that doesn't take the way back away.
+    system = rows(conn, five)["system"]
+    db.add_revision(conn, system["id"], system["source"] + "\n# smaller, for the test\n")
+    assert from_parts.line(conn, row, json.loads(row["payload"]))["undo"]
     follow.undo(conn, five, row["id"])
     now = rows(conn, five)
     assert now["fit_test"]["archived"] and now["fit_test"]["id"] == test and not now["cup"]["archived"] and "fit_at" not in now["cup"]["source"]

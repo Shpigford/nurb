@@ -518,6 +518,7 @@ def _step_payload(conn, row, payload):
             "started_at": row["created_at"],
             "elapsed_s": payload.get("elapsed_s") or 0,
             "output": summary,
+            **({"asks": asks} if (asks := system_start.in_words(payload)) else {}),
         },
     }
 

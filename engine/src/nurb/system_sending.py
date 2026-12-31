@@ -264,7 +264,7 @@ def questions(library):
             # The videos come from the site or the page meanwhile, and are no change of what somebody saw.
             films = sorted((part, published.fingerprint(data)) for part, title in had.items() for data in system_desk.films_of(project_id, part, title).values())
             if not held or held[:2] != ((stamp, films), id):
-                rows = system_desk.rows(conn, project_id, system, id, words, wanted, link=link, whole=whole, public=public)
+                rows = system_desk.rows(conn, project_id, system, id, words, wanted, link=link, whole=whole, public=public, stays=_up(conn, host, project_id) if whole else ())
                 held = system_desk._asked[project_id] = (stamp, films), id, rows
             rows = held[2]
             told = packing._asked(private_line.ask, "GET", f"/projects/{id}") if not theirs else {}
@@ -380,6 +380,13 @@ def _public(conn, host, project_id, ids):
     known = {one["id"]: one for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"]} if ours else {}
     there = {id: known[ours[id]] for id in ids if id in ours and ours[id] in known}
     return {id: packing._asked(private_line.ask, "GET", f"/projects/{one['id']}") for id, one in there.items() if one["latest"] and one["state"] not in ("down", "removed")}
+
+
+def _up(conn, host, project_id):
+    """The parts of this project that others can see now."""
+    ours = _ours(conn, project_id, host)
+    known = {one["id"] for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"] if one["state"] == "public"} if ours else ()
+    return {part for part, there in ours.items() if there in known}
 
 
 def _videos(conn, host, project_id, public):

@@ -324,6 +324,11 @@ def picture(conn, project_id, ids=None):
 
     held = _ready.get(project_id, {})
     runs = {id: {"glb": one.glb_own, "stats": one.key.stats} for id, one in held.items()}
+    for id in set(ids or ()) - runs.keys():  # what is public already and doesn't go again, also never at somebody's own fit
+        part, run = conn.execute("SELECT * FROM parts WHERE id = ?", (id,)).fetchone(), db.latest_ok_run(conn, id)
+        if part is not None and run is not None:
+            run = fit_rooms.run_for_others(conn, part, json.loads(run["overrides"]), run)
+            runs[id] = {"glb": run["glb"], "stats": run["stats"]}
     return wholes.public(conn, project_id, ids, runs)
 
 
@@ -345,19 +350,23 @@ def first_said(part, size):
     row, stats = part.row, json.loads(part.run["stats"] or "{}") if part.run else {}
     if _is_test(row["name"]):
         numbered = "keep the number that holds without force" if stats.get("room_steps") else "try whether it goes together and apart without force"
-        return {"name": "The test print", "say": f"Print it first, and {numbered}."}
+        # Whoever has no nurb gets files for one number of it, and has to know which.
+        made = fit_rooms.made_for(stats)
+        files = f" The files here are made for number{'s' if len(made) > 1 else ''} {' and '.join(map(str, made))}. Did another one fit? Open the system in nurb and say which." if made and len(stats["room_steps"][0]["values"]) > 1 else ""
+        said = f"Print it first, and {numbered}."
+        return {"name": "The test print", "say": f"{said}{files}" if len(f"{said}{files}") <= 200 else said}
     wide = " × ".join(f"{round(n):g}" for n in (size or ())[:2])
     return {"name": project_files.titled(row), "say": f"Each one is {wide} mm." if wide else None}
 
 
 @fit_rooms.as_designed
-def core(conn, project_id, system, first, along):
+def core(conn, project_id, system, first, along, stays=()):
     """The system itself, ready to be packed, and what its list says of it. `first` are the Parts somebody needs first, or, in a system
     without any, one of its parts, and `along` are the ids of the other parts that go too: what their code shares comes along here, so
-    whoever opens all of it has it once."""
+    whoever opens all of it has it once. `stays` are those on the page that don't go again, for the picture of all of it."""
     held = _ready[project_id]
     all_ = [held[one.row["id"]] for one in first]
-    glb, _ = picture(conn, project_id, [*(one.row["id"] for one in first), *along])
+    glb, _ = picture(conn, project_id, [*(one.row["id"] for one in first), *along, *stays])
     if glb is None:
         raise Refused("nurb can’t put this system together for its picture. Look whether its parts are built.")
     designs = [_design(one) for one in all_]
@@ -480,7 +489,7 @@ def films_of(project_id, part_id, title):
     return {path: films[path][1] for path in publish_desk.FILMS} if all(films.get(path, (None,))[0] == title for path in publish_desk.FILMS) else {}
 
 
-def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, public=None):
+def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, public=None, stays=()):
     """[Row] of everything that goes to the site, the system itself first. `id` is the system's there, and `wanted` are the parts' ids. `public`
     has what the site tells of those that are public already: they keep their words, their credits and what others may do with them."""
     parts, first = parts_of(conn, project_id, system, link["made"] if link else "own")
@@ -492,7 +501,7 @@ def rows(conn, project_id, system, id, words, wanted, *, link=None, whole=True, 
     under = system_on.below(conn, project_id)
     theirs = [source_of(one) for one in (link, under) if one is not None and one["made"] in ("other", "base")]
     if whole:
-        made, its = core(conn, project_id, system, first or along[:1], [one.row["id"] for one in along])
+        made, its = core(conn, project_id, system, first or along[:1], [one.row["id"] for one in along], [one.row["id"] for one in parts if one.row["id"] in stays and one not in along])
         if asks := wishes(words):
             its["wishes"] = asks
         stands = {"for": {"system": under["system"], "fits": _fits_below(conn, system, first, along)}} if under is not None else {}

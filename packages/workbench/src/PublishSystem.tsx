@@ -6,7 +6,7 @@ import { ApiError, type Invented } from "./api"
 import PublishedSystem from "./PublishedSystem"
 import { exposedSaid, publicSince, type Failure } from "./publishing"
 import { Built, input, Label, License, link, Photos, Preview, useOffline } from "./PublishScreen"
-import { addSystemPhoto, fetchSystemDraft, goes, keepSystemWords, makeReady, packSystem, systemPhoto, systemPicture, ticked, saidOnce, saidTwice, updateSaid, withParts, type ReadyPart, type SystemAsk, type SystemDraft, type SystemPart, type SystemPublication, type SystemWords, WISHES, type Wish } from "./systemPublishing"
+import { addSystemPhoto, fetchSystemDraft, goes, keepSystemWords, makeReady, packSystem, possessive, systemPhoto, systemPicture, ticked, saidOnce, saidTwice, updateSaid, withParts, type ReadyPart, type SystemAsk, type SystemDraft, type SystemPart, type SystemPublication, type SystemWords, WISHES, type Wish } from "./systemPublishing"
 
 const said = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
 const lower = (name: string) => name.replace(/^[A-Z](?![A-Z])/, (first) => first.toLowerCase())
@@ -298,7 +298,7 @@ export default function PublishSystem({ projectId, state, by, face, publication,
     return () => { image.onload = null }
   }, [key, state, draft === null])
 
-  const heading = theirs ? `Add to ${title}` : update ? `Update ${title}’s page` : `Publish ${title}`
+  const heading = theirs ? `Add to ${title}` : update ? `Update ${possessive(title)} page` : `Publish ${title}`
   const news = along.filter((part) => !publication?.parts[part.id]).length
   const summary = theirs || update ? updateSaid(news, along.length - news, whole) : withParts(title, along.length)
   const label = theirs || (update && !whole) ? `Publish ${updateSaid(news, along.length - news, false) || "new parts"}…` : update ? "Update the page…" : `Publish ${title === "it" ? "it" : title}…`

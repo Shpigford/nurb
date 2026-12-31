@@ -32,7 +32,8 @@ FILE = "system"
 
 RULE = (
     "Offer it only when the second part is meant to hang on, stand in, stack with or lock to things the same way as the first, and a third or fourth could join them: say to yourself which. "
-    "Never for a thing and its lid, cover, handle or stand, for the pieces of one thing, for a spare or a second size of the same thing, or because a width, a wall or a screw hole is equal. When in doubt, don't."
+    "Boxes, bins or trays with the same foot, each for something else, are the plainest case, because they could stack: a box for screws and a lower one for paper clips. "
+    "Never for a thing and its lid, cover, handle or stand, for the pieces of one thing, for a spare or for the same thing for the same use in another size, or because a width, a wall or a screw hole is equal. When in doubt, don't."
 )
 
 
@@ -629,7 +630,8 @@ def _misses(source, name, file):
 
 def _stands(conn, said):
     now = {row["id"]: row["current_revision_id"] for row in conn.execute("SELECT id, current_revision_id FROM parts WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(list(said["revisions"])),))}
-    return now == said["revisions"]
+    # The shared file that came with it goes as a whole, so it may have changed: its test print nearly always asks for that.
+    return all(now.get(key) == revision for key, revision in said["revisions"].items() if key != said["created"]) and (not said["created"] or said["created"] in now)
 
 
 def line(conn, row, payload):
@@ -707,7 +709,9 @@ def make_system(conn, args, base_url, deadline=None):
     if not saved:
         return mcp_server._ok({"saved": False, "not_the_same": left, "note": "Nothing was saved. Where a part should have stayed the same, correct it: compare what it drew itself with what it takes from the shared file. "
                                "Where its own numbers are different, send the same again with leave_different, and nurb tells the person. Give it a new shape only when they said yes to that."})
-    db_note = "" if project["folder"] else " It has no name yet: ask in one short question what to call it, and call name_system with the answer."
+    # A project that a second part made has the name of the first one, and "Fits Screw box" says nothing on the screw box.
+    named = project["folder"] and project["name"] not in {part_names.called(row) for row in _parts(conn, project["id"]).values()}
+    db_note = "" if named else " It has no name of its own yet: ask in one short question what to call it, and call name_system with the answer."
     return mcp_server._ok({
         "saved": True, "parts": moved, **({"left_as_they_were": left} if left else {}),
         "note": "The page shows this as one line with Undo" + (", and each part that doesn't fit it with a button to make it fit" if left else "") + ". So say in one sentence that these parts are a system now, without the ones that were left, and don't repeat the list. "

@@ -302,9 +302,10 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
                                dict(scoped=True, shared_revisions={} if undo else revisions, checked_parts=count, shared_changes=edits or [], **({"before": held} if held else {})))
             trials.unfinished(conn, late, presets=True)
     except trials.Refused as exc:
-        if db.get_project(conn, project) and not typed:
+        # A shared file that an agent wrote and nurb refused is its own to correct, and nothing somebody has to read about.
+        if edits and db.get_project(conn, project) and not typed:
             message = str(exc)
-            if isinstance(exc, Blocked) and edits:
+            if isinstance(exc, Blocked):
                 attempted = ", ".join(f"{e['name'].replace('_', ' ').lower()} {e['value']}" for e in edits)
                 message = f"Could not save {attempted} for {exc.blocker['part']}. {exc.blocker['reason']}"
             db.add_message(conn, project, "assistant", message, {"scoped": True})

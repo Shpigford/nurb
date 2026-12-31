@@ -105,7 +105,7 @@ def test_a_changed_shape_is_held_against_the_print(wall):
     conn, project, ids = wall
     printed(conn, project, ids, "single", "five")
     told = refit.tool(conn, project, {"settings": [{"name": "WIDE", "value": 11.0}], "printed": ["ten"]}, None)
-    assert {one["part"] for one in told["print_again"]} == {"single", "five", "ten"} and "in the way" in told["print_again"][0]["why"]
+    assert {one["part"] for one in told["print_again"]} == {"single", "five", "ten"} and told["print_again"][0]["why"] == "Too tight for the new fit"
     # A smaller peg still goes into the holes there are.
     conn.execute("DELETE FROM messages")
     refit.tool(conn, project, {"settings": [{"name": "WIDE", "value": 9.8}]}, None)
