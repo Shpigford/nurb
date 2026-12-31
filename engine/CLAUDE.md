@@ -123,6 +123,7 @@ engine/src/nurb/scan.py          a mesh file measured, and described as words pl
 engine/src/nurb/step_parts.py    a STEP file with several bodies as a part for each and an assembly that places them, made by the tool import_step_file: which bodies are exact copies, what each is called, and how many are too many
 engine/src/nurb/attached.py      STEP models and SVG artwork a person brought in, read by a build worker of their own that ends after the file. The serve never opens one with the CAD kernel itself
 engine/src/nurb/threemf.py       the 3MF reader, standard library only, Bambu multi-file layout included
+engine/src/nurb/refit.py         one change of a system's fit for all parts (the tool change_fit), and which prints still go on, from where their places were when they were printed (`printed_fits`) and the room the fit has; what nurb doesn't know is said as that
 engine/src/nurb/follow.py        a changed measurement, from the agent, a size card or "Yes, that's it": every part that reads it is built again in the background, the open one first, with one line in the chat and Undo
 engine/src/nurb/measurements.py  measured(), and the refusal to guess
 engine/src/nurb/failures.py      why a part did not build, in one sentence for the person; the traceback stays with the agent
