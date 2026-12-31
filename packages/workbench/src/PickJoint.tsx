@@ -35,6 +35,13 @@ export default function PickJoint({ projectId, choice, working, onSay }: { proje
       setPicking(null)
     }
   }
+  if (choice.picked) {
+    return (
+      <div className="absolute inset-0 flex items-center justify-center p-6">
+        <img src={absolute(dark ? `${choice.picked}&theme=dark` : choice.picked)} alt="The way they hold together" draggable={false} className="max-h-full w-[min(640px,100%)] object-contain" />
+      </div>
+    )
+  }
   const ways = working ? choice.ways : choice.ways.filter((way) => way.picture)
   const missing = ways.filter((way) => !way.picture).length
   if (!ways.length) return null

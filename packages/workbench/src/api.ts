@@ -201,6 +201,8 @@ export interface Part {
   can_compare_print?: boolean
   /** The latest print export eligible to confirm this coupon's measurements. */
   fit_export_id?: string | null
+  /** What the test print of a system asks. */
+  which_fits?: { fits: FitAsked[] }
   /** A stepped fit test's printed values: the person picks the one that fit. */
   fit_steps?: { name: string; values: number[] } | null
 }
@@ -384,6 +386,10 @@ export interface Project {
   on_hand?: OnHand
   spec: Spec | null
   measurements: ProjectMeasurement[]
+  /** The first parts of a new system, in place of the overview until its test print is answered. */
+  first_set?: FirstSet
+  /** The test print that nurb asked about last. The page goes there once. */
+  asks_fit?: { id: string; part: string }
   /** How many of each plate row go on the print plate, by row key, and whether it is split. */
   plate?: { parts: Record<string, PlateChoice>; split: boolean }
   parts: Part[]
@@ -564,6 +570,41 @@ export interface JointChoice {
   /** Until the last picture is there, about. */
   left_s: number
   ways: JointWay[]
+  /** The picture of the one that was picked, while nothing is designed yet. */
+  picked?: string
+}
+
+/** One fit that a system's test print tries. Its numbers go on from the fit before. */
+export interface FitAsked {
+  fit: string
+  says: string
+  /** "gap": a higher number is looser. "catch": it holds harder. */
+  of: "gap" | "catch"
+  first: number
+  count: number
+  chosen: number | null
+  /** The file that was printed, or null while there is none for this printer and filament. */
+  export_id: string | null
+}
+
+/** An answer to a test print, as nurb kept it. */
+export interface FitKept { id: string; fit: string; outcome: "fits" | "tight" | "loose"; parts: number }
+
+export function answerFit(partId: string, said: { fit: string; said: number | "tight" | "loose"; export_id?: string }): Promise<FitKept> {
+  return post(partUrl(partId, "fit-room"), said)
+}
+
+export function undoFit(partId: string, id: string): Promise<{ undone: boolean }> {
+  return post(partUrl(partId, "fit-room"), { undo: id })
+}
+
+/** The first parts of a new system, until its test print is answered. */
+export interface FirstSet {
+  /** All of them together, once they are built, and until then the way somebody picked. */
+  picture?: string
+  picked?: string
+  test: string | null
+  parts: { name: string; many: number; picture?: string; tries?: { of: "gap" | "catch"; values: number[] }[] }[]
 }
 
 /** Keeps the way somebody picked. Their agent hears of it with the next message. */

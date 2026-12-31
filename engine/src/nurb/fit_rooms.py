@@ -452,7 +452,8 @@ def answer(conn, part, stats, fit, said, export_id=None):
         )
     refresh(conn, part["project_id"])
     db.changed("project", part["project_id"], part["project_id"])
-    return {"id": key, "fit": one["fit"], "outcome": row["outcome"], "value_mm": round(row["value"], 3), "parts": len(following(conn, part["project_id"], one["fit"], machine))}
+    what = f"number {said} {'holds' if one['of'] == 'catch' else 'fits'}" if row["outcome"] == "fits" else f"all of them are too {said}" if one["of"] == "gap" else f"all of them {'go on too hard' if said == 'tight' else 'hold too little'}"
+    return {"id": key, "fit": one["fit"], "outcome": row["outcome"], "event": f"On the test print, {what}.", "value_mm": round(row["value"], 3), "parts": len(following(conn, part["project_id"], one["fit"], machine))}
 
 
 def following(conn, project_id, fit, machine):

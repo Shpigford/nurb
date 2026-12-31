@@ -63,6 +63,8 @@ import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
 import LookedUp from "./LookedUp"
 import PickJoint from "./PickJoint"
+import FirstSet from "./FirstSet"
+import WhichFits from "./WhichFits"
 import ThingsNeeded from "./ThingsNeeded"
 import { useInside } from "./useInside"
 import {
@@ -637,6 +639,20 @@ export default function PartView({
     if (part) onSelectPart?.(part.name)
     setOpen("print")
   }
+  // nurb asked which one fits, so its test print comes up, once.
+  const askedFit = useRef(project?.asks_fit?.id)
+  const askedIn = useRef(projectId)
+  const [fitClosed, setFitClosed] = useState<string | null>(null)
+  useEffect(() => {
+    const asks = project?.asks_fit
+    const news = askedIn.current === projectId && asks && asks.id !== askedFit.current
+    askedIn.current = projectId
+    askedFit.current = asks?.id
+    if (!news) return
+    setFitClosed(null)
+    setOpen("design")
+    onSelectPart?.(asks.part)
+  }, [projectId, project?.asks_fit?.id])
   const openAssemble = () => {
     stopShowing.current()
     setFault(null)
@@ -709,8 +725,11 @@ export default function PartView({
   const bare = !glbUrl && !sketch && !viewing && !project?.needs_approval
   const needed = bare ? part?.needed : undefined
   const lookedUp = bare ? part?.looked_up : undefined
+  // A test print somebody saved a file of. A new test is another question.
+  const fitKey = part?.which_fits && JSON.stringify([part.id, part.which_fits.fits.map((one) => one.export_id)])
+  const askFit = !viewing && !!fitKey && fitClosed !== fitKey && part.which_fits!.fits.some((one) => one.export_id || project?.asks_fit?.part === part.name)
   // Only what is drawn, once nobody works on it any more.
-  const joints = !viewing && part?.joints?.ways.some((way) => way.picture || designer !== null) ? part.joints : undefined
+  const joints = !viewing && (part?.joints?.picked || part?.joints?.ways.some((way) => way.picture || designer !== null)) ? part.joints : undefined
   const doing = glbUrl
     ? undefined
     : !noDesign || project?.spec
@@ -2168,6 +2187,12 @@ export default function PartView({
           // The panel at its edge has a shadow, which needs the room beside it.
           <StageColumn className="overflow-visible!">
             <div className="relative z-10 flex flex-col items-center px-6 *:mt-4 empty:hidden">{working}</div>
+            {project.first_set ? (
+              <FirstSet set={project.first_set} parts={parts} onOpen={(name) => onSelectPart?.(name)} onPrint={(test) => {
+                openPrint()
+                onSelectPart?.(test.name)
+              }} />
+            ) : (
             <FolderOverview
               key={project.id}
               folder={project.name}
@@ -2205,6 +2230,7 @@ export default function PartView({
               plateKey={JSON.stringify([buildKey, project.printer, project.plate ?? null])}
               onSettings={onOpenProject}
             />
+            )}
           </StageColumn>
         )
       ) : onAssemble ? (
@@ -2321,7 +2347,12 @@ export default function PartView({
             <>
               {strip}
               {working}
-              {stageError ? <StageNotice>{stageError}</StageNotice> : null}{looseAway}
+              {stageError ? <StageNotice>{stageError}</StageNotice> : null}{part.which_fits?.fits.some((one) => one.export_id && !one.chosen) ? (
+                // The file is theirs now, and the answer is what it was printed for.
+                <StageNotice plain>
+                  Printed it? <button type="button" className="text-accent-ink underline underline-offset-2" onClick={() => { setFitClosed(null); setOpen("design") }}>Say which one fits</button>
+                </StageNotice>
+              ) : null}{looseAway}
             </>
           }
           save={async (filename, blob) => {
@@ -2351,7 +2382,9 @@ export default function PartView({
           style={alive ? { "--card": "336px" } as CSSProperties : undefined}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
-        {joints ? (
+        {askFit ? (
+          <WhichFits part={part!} system={project?.name ?? ""} onDone={() => setFitClosed(fitKey!)} />
+        ) : joints ? (
           <PickJoint projectId={projectId!} choice={joints} working={designer !== null} onSay={onSay} />
         ) : needed ? (
           <ThingsNeeded needed={needed} />

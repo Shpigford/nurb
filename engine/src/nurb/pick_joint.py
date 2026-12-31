@@ -255,14 +255,14 @@ def offer(conn, project_id, part, question, ways, start):
         raise Refused("Give each way a name of its own.")
     row = _row(conn, project_id)
     held = json.loads(row["payload"]) if row else None
-    if held and not held.get("picked") and not held.get("over") and held["for_part"] != part["id"]:
+    if held and not held.get("picked") and held["for_part"] != part["id"]:
         held = None
     drawing = [one for one in ways if "source" in one]
     if not drawing:
         kept = {one["name"].casefold(): one for one in (held or {}).get("ways", ()) if one.get("pictures") and not held.get("picked")}
         payload = {"question": " ".join(question.split()), "for_part": part["id"], "began": time.time(),
                    "ways": [{**kept.get(name.casefold(), {}), "name": name, "says": " ".join(one["says"].split())} for name, one in zip(names, ways)]}
-        if held and not held.get("picked") and not held.get("over"):
+        if held and not held.get("picked"):
             _keep(conn, row, {**held, **payload, "began": held["began"]})
         else:
             start(payload)
@@ -343,6 +343,13 @@ def picked(conn, project_id):
     return json.loads(row["payload"]).get("picked") if row else None
 
 
+def last_picked(conn, project_id):
+    """The address of the picture of what they picked, or None."""
+    row = _row(conn, project_id)
+    held = json.loads(row["payload"]) if row else {}
+    return next((f"/api/joints/{row['id']}/{n}.png?at={math.floor(one['at'])}" for n, one in enumerate(held.get("ways", ())) if one["name"] == held.get("picked")), None)
+
+
 def left(ways, began, now):
     """About how many seconds until the last picture is there: what was measured, and then as fast as it has gone so far."""
     done = sum(bool(one.get("pictures")) for one in ways)
@@ -361,8 +368,10 @@ def of(conn, part):
         return None
     row = _row(conn, part["project_id"])
     held = json.loads(row["payload"]) if row else None
-    if not held or held.get("picked") or held.get("over") or held["for_part"] != part["id"]:
+    if not held or held["for_part"] != part["id"]:
         return None
+    if held.get("picked"):
+        return {"id": row["id"], "question": held["question"], "left_s": 0, "ways": [], "picked": last_picked(conn, part["project_id"])} if part["current_revision_id"] is None else None
     return {
         "id": row["id"], "question": held["question"], "left_s": left(held["ways"], held["began"], time.time()),
         "ways": [{
