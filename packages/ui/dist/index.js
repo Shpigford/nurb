@@ -9238,6 +9238,7 @@ function ec(e) {
 }
 const l7 = (e) => ec(e).replace(/^[A-Z](?=[a-z]|\s|$)(?!i-)/, (t) => t.toLowerCase()), c7 = (e) => /^[a-z][a-z0-9]*(_[a-z0-9]+)+$/.test(e) ? ec(e) : e, jk = {
   standard: "Published",
+  found: "Found",
   measured: "You measured",
   asked: "You told us",
   doctrine: "Rule of thumb"

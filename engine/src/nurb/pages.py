@@ -83,8 +83,8 @@ class _Line(http.client.HTTPSConnection):
                 pass
 
 
-def _bytes(url):
-    ends = time.monotonic() + SECONDS
+def _bytes(url, most=None, seconds=None):
+    ends = time.monotonic() + (seconds or SECONDS)
     for _ in range(MOVES + 1):
         at = urllib.parse.urlsplit(url)
         try:
@@ -111,7 +111,7 @@ def _bytes(url):
             data = bytearray()
             while piece := answer.read(65536):
                 data += piece
-                if len(data) > MOST_BYTES:
+                if len(data) > (most or MOST_BYTES):
                     raise Closed("it is too big")
                 if time.monotonic() > ends:
                     raise Closed("it takes too long")
@@ -136,23 +136,42 @@ def _online():
         return False
 
 
-def read(url):
-    """The text of this page. Raises Closed or Later."""
+def fetched(url, most=None, seconds=None):
+    """What is at this address. Raises Closed or Later."""
     try:
-        data = _bytes(url)
+        return _bytes(url, most, seconds)
     except Later:
         if _online():
             raise Closed("there is no such site") from None
         raise
+
+
+def joined(page, link):
+    """A link as it stands on that page, as a whole address, or None."""
+    try:
+        return urllib.parse.urljoin(page, link)
+    except ValueError:
+        return None
+
+
+def apart(reader, data, seconds):
+    """What this file of nurb's makes of these bytes, in a process of its own. Raises Closed."""
     try:
         if sys.platform == "win32" and sandbox.walled(wait=True):
-            code, said = appcontainer.run([appcontainer.python()[0], "-P", str(READER)], data, SECONDS)
+            code, said = appcontainer.run([appcontainer.python()[0], "-P", str(reader)], data, seconds)
         else:
-            code, said = with_engine.run(READER, data, SECONDS, alone="-P")
+            code, said = with_engine.run(reader, data, seconds, alone="-P")
     except (subprocess.TimeoutExpired, OSError):
         raise Closed("it can't be read") from None
-    text = said.decode("utf-8", "replace")
-    if code or len(text.split()) < FEWEST_WORDS:
+    if code:
+        raise Closed("it can't be read")
+    return said
+
+
+def read(url):
+    """The text of this page. Raises Closed or Later."""
+    text = apart(READER, fetched(url), SECONDS).decode("utf-8", "replace")
+    if len(text.split()) < FEWEST_WORDS:
         raise Closed("it can't be read")
     return text
 
