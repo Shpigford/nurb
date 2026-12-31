@@ -516,6 +516,13 @@ def summary(found, rows, glues=(), more=()):
     }
 
 
+def by_hand(stats):
+    """Is this a thing that is sewn out of leather, or folded out of sheets with lines to fold on? nurb doesn't know how that moves."""
+    rows = (stats.get("making") or {}).get("rows", ())
+    sewn = "_leather" in stats and not stats["making"]["printed"] and all(row["how"] in ("leather", "bought") for row in rows)
+    return sewn or any(row.get("scores") for row in stats.get("_cutter") or ())
+
+
 def named_color(material):
     """The color a material's name says, or None."""
     text = material.lower()

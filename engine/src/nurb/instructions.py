@@ -1310,7 +1310,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     {"pieces", "things"}, each [{name, count}], every one of which some `uses` can name. A
     count of 0 is "some".
 
-    A step in which something is put somewhere has `puts`, and the last one has `whole`: what `step_moves.told` works the moves out from.
+    A step in which something is put somewhere has `puts`, and the last one has `whole`: what `step_moves.told` works the moves out from. There is
+    no `whole` for what is sewn or folded by hand, because nothing in the design says how that moves, and so there is no film of it.
 
     `sawn` is what the serve knows about the sheets: `sheets.plan` when there is one, False when
     it refused, so no size to cut is shown, and None when nobody asked. `beamed` is the same for the laser,
@@ -1542,7 +1543,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             step["watch"] = {**step["watch"], "flow": flow}
         plan.append(step)
     careful = _try_it(title, every) if mixed else ""
-    if any(row for leaf in leaves.values() for row in leaf.get("glued", ()) if not row["to"]) and (folded := [m for thing in things if thing["name"].lower().startswith("folded ") for m in thing["meshes"]]):
+    if _nets(leaves) and (folded := [m for thing in things if thing["name"].lower().startswith("folded ") for m in thing["meshes"]]):
         standing = folded  # its pieces lie flat, as they are cut, and nobody ends with that
     plan.append(("Done", ("Compare your wires with this picture." if wired_only else "Compare yours with this picture.") + careful, [(wired.whole(), None, "")] if wired_only else [(_scene(standing), _corners(blocks, eyes)[0], "")], (), ()))
 
@@ -1565,7 +1566,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         if step["heading"].isdigit() and step["pictures"] and (what := moved.get(id(step["pictures"][0][0]))):
             what.shown = shown
             step["puts"] = what
-    plan[-1]["whole"] = step_moves.Puts(standing, shown=shown)
+    if not (_nets(leaves) or bladed and any(row["scores"] for row in bladed["rows"])):
+        plan[-1]["whole"] = step_moves.Puts(standing, shown=shown)
     if wired:  # each step says its tools, and the first page has every one of them
         for step in plan:
             if step["heading"].isdigit():
@@ -2232,6 +2234,12 @@ def _by_glue(rows):
         if not any(what is one for one in same):
             same.append(what)
     return out
+
+
+def _nets(leaves):
+    """Is something here folded by hand, as its glue says? Only a net is glued to itself, and nurb has it flat and never folded: so a film of the
+    thing going together would show sheets that lie on each other. The lines to fold on, which a cutting machine scores, say the same (`cutter_read.score`)."""
+    return any(not row["to"] for leaf in leaves.values() for row in leaf.get("glued", ()))
 
 
 def _glued(blocks, ids, there):
