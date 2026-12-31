@@ -148,7 +148,7 @@ def test_a_pin_that_locks_a_holder_goes_into_it_and_not_on_the_board():
         return [("body", trimesh.creation.box(size, trimesh.transformations.translation_matrix(middle)))]
 
     def row(fit, added, *places):
-        return {"fit": fit, "added": added, "count": len(places), "covers": [2, 1], "places": [[1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z] for x, y, z in places]}
+        return {"fit": fit, "side": "gives" if added else "takes", "added": added, "count": len(places), "covers": [2, 1], "places": [[1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z] for x, y, z in places]}
 
     panel, shapes = system_of("panel")
     system = {**panel, "fits": {"slot": panel["fits"]["slot"], "lock": {**panel["fits"]["slot"], "steps": [None, None], "follows": None}}}
