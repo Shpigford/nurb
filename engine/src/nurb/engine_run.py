@@ -1135,7 +1135,7 @@ def _plate_in_process(
             "pieces": {row: len(built) for row, built in shapes.items()},
             "plates": [
                 {
-                    "pieces": [{"name": k, "piece": (getattr(s, "label", "") or None) if len(shapes[k]) > 1 else None, "on": builder.on_plate(s, bed)} for k, s in placed],
+                    "pieces": [{"name": k, "on": builder.on_plate(s, bed), **({"piece": s.label} if len(shapes[k]) > 1 and getattr(s, "label", "") else {})} for k, s in placed],
                     "glb": builder.plate_glb([s for _, s in placed], bed, tolerance) if placed else None,
                     "nozzle": nozzle or (finer["now"] if finer else None),
                     "finer": nozzle is not None,
