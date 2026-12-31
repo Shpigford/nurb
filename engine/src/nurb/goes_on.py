@@ -181,6 +181,7 @@ class _Side:
         self.fit, self.side, self.turn, self.pair = fit, side, turn, pair
         self.places = []  # 3 x 4 each, in the part's own frame
         self.added = side == fit["comes"]
+        self.overhangs = False
 
     def flat(self):
         """Where the places are along the fit's own axes, seen from the first."""
@@ -196,6 +197,7 @@ def sides(records):
         if held is None:
             held = _Side(spec["fit"], spec["side"], at[:, :3], spec.get("pair"))
             out.append(held)
+        held.overhangs |= spec["overhangs"]
         for x, y in spec["places"]:
             place = _moved(at, x, y)
             if not any(np.abs(place - one).max() < SAME for one in held.places):
@@ -389,7 +391,7 @@ def _goes_on(part, one):
     else:
         other = _solid(*pair["around"])
     places = one.places
-    if one.side == "takes" and one.added and (fit["everywhere"] or any(step and step["long"] == 0 for step in fit["steps"])):
+    if one.side == "takes" and one.added and not one.overhangs and (fit["everywhere"] or any(step and step["long"] == 0 for step in fit["steps"])):
         places = _under(part, one)
     whole = _add(other.transform(place) for place in places)
     if one.side == "gives" and len(places) > 1:
@@ -515,6 +517,8 @@ def _blocked(part, one, places, other, meets):
     known = any(np.abs(worst - place).max() < SAME for place in one.places)
     what = f"the place at {_at(worst[:, 3])}" if known else f"the step at {_at(worst[:, 3])}, which the part covers and has no room for"
     hint = f" It would fit moved {_toward(better)} in the fit's axes." if better is not None else f" Draw {side} with {fit[one.side]}() and nothing else over it."
+    if not known:
+        hint = f" Cut {fit['takes']}() there too. If the part reaches over the edge of its base there on purpose, say overhangs=True in fit_at."
     return _finding(
         "fit_blocked", True,
         f"{fit['name']}: it doesn't go on. At {what}, {here.volume():.1f} mm³ of the part is where {'what goes in' if one.side == 'takes' else 'what is round the hole'} has to be, {_mm(deep)} mm deep.{hint}",
