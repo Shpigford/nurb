@@ -3,11 +3,11 @@ covers: ready-made ways for the pieces of a system to hold each other, each comp
 
 ## Ways to hold
 
-Each of these passes nurb's check as it stands. Take one, change its sizes and its pieces for this wish, or draw your own when none does the job well. They are a start and no list to choose from: never name them to the person as nurb's ways, and say what a way does for *them*. `from nurb.systems import` brings the shapes: `wedge`, `bow`, `foot`, `click_foot`, `click_rim`, `rail_head`, `rail_clip`, `slide` and `disc`. Each is drawn at the origin as it is in place, and with a gap it is the hole for itself.
+Each of these passes nurb's check as it stands. Take one, change its sizes and its pieces for this wish, or draw your own when none does the job well. They are a start and no list to choose from: never name them to the person as nurb's ways, and say what a way does for *them*. `from nurb.systems import` brings the shapes: `wedge`, `bow`, `foot`, `click_foot`, `click_rim`, `prongs`, `prong_slot`, `rail_head`, `rail_clip`, `slide` and `disc`. Each is drawn at the origin as it is in place, and with a gap it is the hole for itself.
 
-Every way is `source`, then `pieces`.
+Every way is `source`, then `pieces`. The word in brackets is what `tried` in `offer_joints` calls it.
 
-### Drops in from above and can't slide apart
+### Drops in from above and can't slide apart (`puzzle_edge`)
 
 ```python
 from build123d import *
@@ -49,7 +49,49 @@ def pieces():
 
 A real tile has the same on its other two sides, a quarter turn round: `Location((x, 0, 0), (0, 0, 90))`.
 
-### Flat edges, held by a loose key
+### Clicks in from the side (`side_click`)
+
+```python
+from build123d import *
+from nurb.systems import fit_at, prong_slot, prongs, room
+
+SIDE = 60.0
+HIGH = 8.0
+
+SYSTEM = {
+    "nurb": 1, "whole": "desk", "first": ["fit_test", "tile"], "base": {"name": "Tiles", "how": "printed", "part": "tile"},
+    "fits": {"edge": {
+        "says": "Pushes in from the side and clicks.", "gives": "arms", "takes": "slot", "around": "edge",
+        "steps": {"x": "SIDE", "y": "SIDE"}, "goes_in": "-x", "stays": "snap", "bends": 0.5, "room": {"start": 0.4, "by": 0.1, "of": "catch"},
+    }},
+}
+
+def arms(catch=None):
+    return prongs(14, 12, 2.4, 3.2, room("edge") if catch is None else catch)
+
+def slot():
+    return prong_slot(14, 12, 2.4, 3.2, 0.9)
+
+def edge():
+    return Pos(10, 0, HIGH / 2) * Box(20, SIDE, HIGH)
+```
+
+```python
+from system import *
+
+def tile():
+    body = Pos(SIDE / 2, SIDE / 2, HIGH / 2) * Box(SIDE, SIDE, HIGH)
+    body = body - Pos(0, SIDE / 2, 0) * slot() + Pos(SIDE, SIDE / 2, 0) * arms()
+    body = fit_at(body, "edge", "takes", (0, SIDE / 2, 0))
+    return fit_at(body, "edge", "gives", (SIDE, SIDE / 2, 0))
+
+def pieces():
+    return [tile(), Pos(SIDE, 0, 0) * tile()]
+```
+
+The arms lie inside the tile's thickness, so the slot is closed above and below and nothing lifts out. Tell them that a tile in the middle of others doesn't come out by itself.
+
+### Flat edges, held by a loose key (`loose_key`)
 
 ```python
 from build123d import *
@@ -88,7 +130,7 @@ def pieces():
     return [tile(), Pos(SIDE, 0, 0) * tile(), Pos(SIDE, SIDE / 2, 0) * fit_at(key(), "key", "gives", (0, 0, 0))]
 ```
 
-### Stands on a grid, and goes anywhere on it
+### Stands on a grid, and goes anywhere on it (`peg_grid`)
 
 ```python
 from build123d import *
@@ -135,7 +177,7 @@ def pieces():
     return [plate(), bin_(1, 2, 26), Pos(STEP, 0, 0) * bin_(2, 1, 18)]
 ```
 
-### Clicks into the one below and stays when it is lifted
+### Clicks into the one below and stays when it is lifted (`click_stack`)
 
 ```python
 from build123d import *
@@ -180,7 +222,7 @@ def pieces():
 
 Hollow a box only above its foot, so the foot stays whole. A real box widens at 45 degrees from the foot, or its bottom hangs in the air.
 
-### Clicks onto a rail from the front, anywhere along it
+### Clicks onto a rail from the front, anywhere along it (`rail_clip`)
 
 ```python
 from build123d import *
@@ -220,7 +262,7 @@ def pieces():
     return [rail(), hook()]
 ```
 
-### Slides down from above and rests on a stop
+### Slides down from above and rests on a stop (`slide_down`)
 
 ```python
 from build123d import *
@@ -262,7 +304,7 @@ def pieces():
     return [strip(), holder()]
 ```
 
-### Held side by side by magnets
+### Held side by side by magnets (`side_magnets`)
 
 ```python
 from build123d import *

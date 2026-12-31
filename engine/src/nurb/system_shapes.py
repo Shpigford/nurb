@@ -7,7 +7,7 @@ Each is drawn in the frame of its fit (see `systems.py`): as it is when everythi
 
 from build123d import Align, Box, Cylinder, Polygon, Pos, Rot, extrude
 
-__all__ = ["bow", "click_foot", "click_rim", "disc", "foot", "rail_clip", "rail_head", "slide", "wedge"]
+__all__ = ["bow", "click_foot", "click_rim", "disc", "foot", "prong_slot", "prongs", "rail_clip", "rail_head", "slide", "wedge"]
 
 OVER = 1.0  # mm a hole reaches past the face it opens at
 UNDER = 0.3  # mm a hole is deeper than what stands in it, so the two meet at their faces
@@ -52,6 +52,22 @@ def click_foot(wide, long, deep, catch):
 def click_rim(wide, long, deep, most, gap=0.2):
     """The hole for `click_foot`. `most` is the largest catch a test print will try, so the groove has room for each of them."""
     return foot(wide, long, deep, gap) + _ridges(wide + 2 * gap, long * 0.5 + 1, -deep / 2, most)
+
+
+def prongs(wide, reach, low, thick, catch):
+    """Two springy arms at an edge, side by side in the layers of the print, with a bump outside at each end. The edge is at x=0, they
+    reach to +x, and lie `low` over the bottom, so the slot for them is closed above and below."""
+    w = wide / 2
+    arm = _flat([(0, w - 2.2), (reach - 0.8, w - 2.2), (reach, w - 1.4), (reach, w - 0.6), (reach - 1.4, w + catch), (reach - 2.4, w + catch), (reach - 2.4 - catch, w), (0, w)], low, low + thick)
+    root = _flat([(0, -w), (2.2, -w), (2.2, w), (0, w)], low, low + thick)
+    return arm + Rot(180, 0, 0) * Pos(0, 0, -2 * low - thick) * arm + root
+
+
+def prong_slot(wide, reach, low, thick, most, gap=0.2):
+    """The hole for `prongs`, closed above and below. `most` is the largest catch a test print will try."""
+    w, r = wide / 2 + gap, reach + gap
+    outline = [(-0.01, -w), (r - 2.8 - most, -w), (r - 2.8 - most, -w - most), (r, -w - most), (r, w + most), (r - 2.8 - most, w + most), (r - 2.8 - most, w), (-0.01, w)]
+    return _flat(outline, low - gap, low + thick + gap)
 
 
 def rail_head(long, high, inset=3.0, back=6.0, front=3.0):

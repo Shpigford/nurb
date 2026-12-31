@@ -20,7 +20,7 @@ import pathlib
 import re
 
 # The shapes among them are in `system_shapes.py`, which the serve never needs and never loads.
-SHAPES = ("bow", "click_foot", "click_rim", "disc", "foot", "rail_clip", "rail_head", "slide", "wedge")
+SHAPES = ("bow", "click_foot", "click_rim", "disc", "foot", "prong_slot", "prongs", "rail_clip", "rail_head", "slide", "wedge")
 __all__ = ["fit_at", "room", "room_steps", *SHAPES]
 
 

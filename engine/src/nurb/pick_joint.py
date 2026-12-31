@@ -10,6 +10,7 @@ are kept as the chat's own line about them, so they are still there after a rest
 
 import ast
 import base64
+import functools
 import json
 import math
 import pathlib
@@ -32,6 +33,26 @@ TAKES = 85  # seconds until three are there: 67 to 96 with real agents
 
 class Refused(ValueError):
     """Why these can't be shown, in words the agent can act on."""
+
+
+@functools.cache
+def tried():
+    """{name: (source, pieces)} of the ways that the guide has whole, which nurb's tests build."""
+    text = (guide.TOPICS / "ways-to-hold.md").read_text(encoding="utf-8")
+    out = {}
+    for part in text.split("\n### ")[1:]:
+        code = [block.split("```")[0] for block in part.split("```python\n")[1:]]
+        out[re.search(r"\(`(\w+)`\)", part.split("\n")[0])[1]] = code[0], code[1]
+    return out
+
+
+def _sized(source, sizes):
+    """One of those at other sizes: the numbers at the top of its file."""
+    for name, value in sizes.items():
+        source, found = re.subn(rf"(?m)^{re.escape(name)} = [0-9.]+", f"{name} = {float(value)!r}", source)
+        if not found:
+            raise Refused(f"That way has no size called {name}. It has {', '.join(re.findall(r'(?m)^([A-Z]+) = [0-9.]+', source))}.")
+    return source
 
 
 def complete(source, first=()):
@@ -116,7 +137,11 @@ def _checked(system, made, noted):
         if len(solid.decompose()) > 1:
             wrong.append(f"piece {n} is in {len(solid.decompose())} parts that don't touch")
         found, _ = goes_on.check(shape, records)
-        wrong += [f"piece {n}: {one.message}" for one in found if one.severity == checks.FAIL or one.rule == "fit_loose"]
+        sideways = any(way[1] in "xy" for side in goes_on.sides(records) for way, _ in side.fit["goes_in"][-1:]) and system["whole"] != "wall"
+        wrong += [
+            f"piece {n}: {one.message}" + (" It goes in from the side, so nothing over it holds it down: make the tab thinner than the piece and lift it off the bottom, and leave the hole closed above and below, like side_click in the guide." if sideways and "along +z" in one.message else "")
+            for one in found if one.severity == checks.FAIL or one.rule == "fit_loose"
+        ]
         pieces.append((solid, goes_on.sides(records)))
     if wrong:
         return {"wrong": wrong}
@@ -128,7 +153,7 @@ def _checked(system, made, noted):
     held = [sides for _, sides in pieces]
     joined = _joined(held)
     if joined is None:
-        wrong.append(_not_together(held))
+        wrong.insert(0, _not_together(held))
     if wrong:
         return {"wrong": wrong}
     moved = _apart([solid for solid, _ in pieces], joined)
@@ -329,6 +354,14 @@ def offer(conn, project_id, part, question, ways, start):
     if held and not held.get("picked") and held["for_part"] != part["id"]:
         held = None
     drawing = [one for one in ways if "source" in one]
+    ready = [one for one in ways if "tried" in one]
+    if len(ready) > 1:
+        raise Refused("Only one of them may be a way that nurb has tried already. Invent the others for what this person wants.")
+    if ready and (drawing or len(ways) == 1):
+        raise Refused("Send tried with the first call, the one with all the names.")
+    if ready:
+        source, pieces = tried()[ready[0]["tried"]]
+        source = _sized(source, ready[0].get("sizes") or {})
     if not drawing:
         kept = {one["name"].casefold(): one for one in (held or {}).get("ways", ()) if one.get("pictures") and not held.get("picked")}
         payload = {"question": " ".join(question.split()), "for_part": part["id"], "began": time.time(),
@@ -339,7 +372,13 @@ def offer(conn, project_id, part, question, ways, start):
             start(payload)
             db.changed("sketch", part["id"], project_id)
         again = held and not held.get("picked")
-        return {"shown": names, **({} if again else {"guide": f"{guide.page('own-system', 'ways-to-hold', 'systems')}\n\n{guide.BUILD123D_SHEET}"}), "next": "Their names are on the person's screen, and they wait for the pictures. " + ("" if again else "`guide` has all you need, so read no other page now. ") + "Draw them, one call for each, the simplest first: its name, its sentence, source and pieces. nurb shows each picture as soon as it goes together."}
+        said = {"shown": names}
+        if ready:
+            put = _put(conn, project_id, ready[0]["name"], ready[0]["says"], source, pieces)
+            said["drawn"] = ready[0]["name"] if put["shown"] else put
+        left_ = [name for name in names if name != said.get("drawn")]
+        return {**said, **({} if again else {"guide": f"{guide.page('own-system', 'ways-to-hold', 'systems')}\n\n{guide.BUILD123D_SHEET}"}),
+                "next": "The person sees the names and waits for the pictures. " + ("" if again else "`guide` has all you need, so read no other page now. ") + f"Draw {' and '.join(left_)}, one call for each, the simplest at once: its name, its sentence, source and pieces."}
     if len(drawing) != 1 or len(ways) != 1:
         raise Refused("Send one way with its source in each call, so its picture is there as soon as it is ready.")
     if not held:
@@ -355,22 +394,27 @@ def offer(conn, project_id, part, question, ways, start):
         _keep(conn, row, held)
     if at is None:
         raise Refused(f"There is no way called {name} on the screen. They are {', '.join(way['name'] for way in held['ways'])}. To put another in the place of one, send all the names and sentences again without source.")
-    source = complete(one["source"])
-    answer = _build(conn, project_id, source, one["pieces"])
-    row = conn.execute("SELECT * FROM messages WHERE id = ?", (row["id"],)).fetchone()  # the store was let go meanwhile
-    if row is None:
-        raise Refused("The chat with these ways is gone.")
-    held = json.loads(row["payload"])
+    return _put(conn, project_id, name, one["says"], complete(one["source"]), one["pieces"])
+
+
+def _put(conn, project_id, name, says, source, pieces):
+    """Build one way and show it, or say what is wrong with it."""
+    answer = _build(conn, project_id, source, pieces)
+    row = _row(conn, project_id)  # the store was let go meanwhile
+    held = json.loads(row["payload"]) if row else {}
+    at = next((n for n, way in enumerate(held.get("ways", ())) if way["name"].casefold() == name.casefold()), None)
     if answer.get("wrong"):
-        return {"shown": False, "wrong": answer["wrong"][:6], "next": "Nothing of it is on the screen but its name. Fix what is wrong and send this way again."}
+        return {"shown": False, "wrong": _told(answer["wrong"]), "next": "Nothing of it is on the screen but its name. Fix what is wrong and send this way again."}
     if held.get("picked"):
         raise Refused(f"The person has picked {held['picked']} already. Draw no more, and end your turn: their message is on its way to you.")
+    if at is None:
+        raise Refused(f"{name} isn't on the screen any more.")
     goes = answer["goes"]
     for way in held["ways"]:
         if way["name"].casefold() != name.casefold() and set((way.get("goes") or {}).get("marks", ())) & set(goes["marks"]):
             return {"shown": False, "wrong": [f"it holds with the very same shapes as {way['name']}"], "next": "Think of another way for the pieces to hold each other, and send the names again if it needs another one."}
     held["ways"][at] = {
-        "name": held["ways"][at]["name"], "says": " ".join(one["says"].split()), "source": source, "pieces": one["pieces"], "goes": goes,
+        "name": held["ways"][at]["name"], "says": " ".join(says.split()), "source": source, "pieces": pieces, "goes": goes,
         "pictures": {theme: base64.b64encode(picture(answer["pieces"], dark)).decode("ascii") for theme, dark in (("light", False), ("dark", True))},
         "at": time.time(),
     }
@@ -382,6 +426,15 @@ def offer(conn, project_id, part, question, ways, start):
         **({"note": f"It goes in and stays the same way as {' and '.join(same)}. That is fine when it is good at something else, and say what in its sentence."} if same else {}),
         "next": f"Now draw {left[0]}." if left else "All of them are on the person's screen with a button each. Ask which one they like in one short sentence, don't list them, and end your turn.",
     }
+
+
+def _told(wrong):
+    """What is wrong, once: two pieces that are alike have the same mistake."""
+    out = {}
+    for why in wrong:
+        piece, _, what = why.partition(": ") if re.match(r"piece \d+: ", why) else ("", "", why)
+        out.setdefault(re.sub(r"\(-?[\d., -]+\)", "", what), why)
+    return list(out.values())[:5]
 
 
 def _build(conn, project_id, source, pieces):
@@ -429,15 +482,10 @@ def last_picked(conn, project_id):
 
 
 def left(ways, began, now):
-    """About how many seconds until the last picture is there: what was measured, and then as fast as it has gone so far."""
-    done = sum(bool(one.get("pictures")) for one in ways)
-    if done == len(ways):
-        return 0
-    gone = now - began
-    if not done:
-        return max(30, round(TAKES * len(ways) / MOST - gone))
-    last = max(one["at"] for one in ways if one.get("pictures")) - began
-    return max(15, round(last * len(ways) / done - gone))
+    """About how many seconds until the last picture is there, by what was measured for each that isn't yet."""
+    undrawn = sum(not one.get("pictures") for one in ways)
+    since = max([began, *(one["at"] for one in ways if one.get("pictures"))])
+    return max(15, round(TAKES * undrawn / MOST - (now - since))) if undrawn else 0
 
 
 def of(conn, part):

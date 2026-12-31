@@ -265,19 +265,9 @@ def test_it_is_there_only_until_the_test_is_answered(conn, monkeypatch):
 # ---------------------------------------------------------------- the ways the guide has
 
 
-def worked():
-    """Every way on the guide's page, by its heading."""
-    text = (pathlib.Path(systems.__file__).parent / "topics" / "ways-to-hold.md").read_text()
-    out = {}
-    for part in text.split("\n### ")[1:]:
-        code = [block.split("```")[0] for block in part.split("```python\n")[1:]]
-        out[part.split("\n")[0]] = code
-    return out
-
-
-@pytest.mark.parametrize("way", worked())
+@pytest.mark.parametrize("way", pick_joint.tried())
 def test_each_way_of_the_guide_goes_together_as_it_stands(tmp_path, way):
-    source, pieces = worked()[way]
+    source, pieces = pick_joint.tried()[way]
     answer = drawn(tmp_path, source, pieces)
     assert "wrong" not in answer, answer["wrong"]
 
@@ -287,3 +277,46 @@ def test_the_shapes_of_the_guide_are_words_a_design_may_use():
 
     assert set(systems.SHAPES) == set(system_shapes.__all__) <= set(systems.__all__)
     assert set(systems.SHAPES) <= plain._vocabulary("nurb.systems")
+
+
+def test_one_tried_way_is_there_with_the_names_and_only_one(conn, quick):
+    project = started(conn)
+    two = [{**NAMES[0], "tried": "puzzle_edge"}, {**NAMES[1], "tried": "loose_key"}]
+    assert "Only one of them" in call(conn, "offer_joints", project, question="How?", ways=two)[1]
+    assert "no size called WIDE" in call(conn, "offer_joints", project, question="How?", ways=[{**two[0], "sizes": {"WIDE": 5}}, NAMES[1]])[1]
+    assert not pick_joint._row(conn, project)
+    _, said = call(conn, "offer_joints", project, question="How?", ways=[{**two[0], "sizes": {"SIDE": 90}}, NAMES[1]])
+    assert said["drawn"] == "Puzzle edge" and "Draw Loose key" in said["next"]
+    held = json.loads(pick_joint._row(conn, project)["payload"])["ways"]
+    assert "SIDE = 90.0" in held[0]["source"] and not held[1].get("pictures")
+
+
+def test_a_word_somebody_forgot_to_import_costs_no_try():
+    source = '"""Tiles."""\nSYSTEM = {}\ndef tab():\n    return wedge(1, 2, 3, room("edge"))\n'
+    assert pick_joint.complete(source).splitlines()[:3] == ['"""Tiles."""', "from build123d import *", "from nurb.systems import room, wedge"]
+    whole = "from build123d import *\nfrom nurb.systems import room\nx = room\n"
+    assert pick_joint.complete(whole) == whole
+    own = "from build123d import *\ndef foot():\n    return Box(1, 1, 1)\nx = foot()\n"
+    assert pick_joint.complete(own) == own
+
+
+def test_what_is_wrong_says_the_move_that_puts_it_right(tmp_path):
+    off = TWO.replace("Pos(SIDE, 0, 0) * tile()]", "Pos(SIDE + 3, 0, 0) * tile()]")
+    assert "Move piece 2 by 3 mm along -x" in drawn(tmp_path, TILES, off)["wrong"][0]
+
+
+def test_a_snap_is_tried_by_how_far_it_catches(tmp_path):
+    source, pieces = pick_joint.tried()["side_click"]
+    assert "how far it catches" in drawn(tmp_path, source.replace('"of": "catch"', '"of": "gap"'), pieces)["wrong"][0]
+
+
+def test_what_somebody_owns_stays_gray_however_small_it_is():
+    class Solid:
+        def __init__(self, size):
+            self.size = size
+
+        def volume(self):
+            return self.size
+
+    # A thin panel that a loose pin and a holder both hold on to.
+    assert pick_joint._tones([Solid(1), Solid(50), Solid(1)], [(2, 0, None), (2, 1, None), (0, 1, None)]) == [pick_joint.TONES[0], pick_joint.TONES[1], pick_joint.TONES[2]]
