@@ -26,6 +26,7 @@ from . import (
     drawers,
     engine_run,
     fit_rooms,
+    fit_versions,
     in_use,
     light_view,
     making,
@@ -664,6 +665,7 @@ def publish(conn, ask, host, part_id, project, version, mark):
     """The person's yes to the list with this mark."""
     told = _asked(ask, "POST", f"/projects/{project}/versions/{version}/publish", {"mark": mark})
     db.end_press(conn, part_id, host)
+    fit_versions.handed_out(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()[0], [part_id])
     return told
 
 

@@ -108,7 +108,7 @@ export interface PartBuild {
   /** The slider moves that broke it, and the values that built. Absent when a slider did not cause it. */
   undo?: { values: Params; changed: ValueChange[]; /** The size of that shape, as it is drawn. */ bbox?: [number, number, number] | null } | null
   findings: Finding[]
-  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; making?: Making; circuit?: { devices: { called: string; piece?: string; runs?: string | null }[]; joins: { pairs: string[][]; through?: string }[] }; inside?: boolean; [key: string]: unknown }
+  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; fits?: FitRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; making?: Making; circuit?: { devices: { called: string; piece?: string; runs?: string | null }[]; joins: { pairs: string[][]; through?: string }[] }; inside?: boolean; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.
@@ -364,12 +364,27 @@ export function slicerName(name: string, label?: string): string {
   return label || SLICER_LABELS[name] || name
 }
 
+/** Where a part uses a fit of its system, one side of it turned one way: `goes_on.py`. */
+export interface FitRow {
+  fit: string
+  /** What the system says of this fit, in one sentence for the person. */
+  says: string
+  side: "gives" | "takes"
+  /** Whether this side goes onto something, and isn't what others go onto. */
+  added: boolean
+  count: number
+  /** The two nearest places, in mm. */
+  apart?: number
+}
+
 export interface Project {
   id: string
   name: string
   created_at: string
   /** What its sizes read in, by the person's own words: inches, or left out for mm. */
   unit?: "in"
+  /** While nurb knows systems: see `systems.py`. Left out otherwise. */
+  systems?: boolean
   /** False for the invisible container that holds one part and nothing else. */
   folder: boolean
   /** True while someone else's code waits for the person to say it may run: a shared

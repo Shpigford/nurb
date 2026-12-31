@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, inches, in_use, inside, labels, laser, leather_files, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_start, trials, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, inches, in_use, inside, labels, laser, leather_files, learned, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_start, systems, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -1548,6 +1548,7 @@ def _project(conn, project_id, part=None):
         "id": row["id"],
         "name": row["name"],
         "folder": bool(row["folder"]),
+        **({"systems": True} if systems.OPEN else {}),
         "created_at": row["created_at"],
         # What everything about this project reads in, by the person's own words. Nothing means mm.
         **({"unit": unit} if (unit := units.project(conn, project_id)) else {}),
@@ -3691,6 +3692,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 )
             except ValueError as exc:
                 raise _Refused(409, str(exc)) from None
+            await query(lambda conn: fit_versions.handed_out(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()[0], [part_id]))
             # Gaps between pieces laid out on a bed are not part dimensions.
             if record is not None and count == 1 and len(body) <= MESH_KEEP_LIMIT:
                 await query(lambda conn: print_compare.remember(conn, part_id, record, body))
@@ -4872,6 +4874,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                         }),
                     ),
                 )
+            fit_versions.handed_out(conn, part["project_id"], [part["id"]])
             db.changed("part", part["id"], part["project_id"])
             return {"share": _share_of(conn, part["id"], db.latest_run(conn, part["id"]))}
 
@@ -5868,6 +5871,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             )
         except ValueError as exc:
             raise _Refused(409, str(exc)) from None
+        await query(lambda conn: fit_versions.handed_out(conn, project_id, [row["id"] for row in db.parts_of(conn, project_id) if row["kind"] == "part"]))
         return body, filename, note
 
     async def part_source(request):
@@ -6085,7 +6089,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return await acted(work)
 
     async def projects(request):
-        return JSONResponse({"projects": await query(_projects)})
+        return JSONResponse({"projects": await query(_projects), **({"systems": True} if systems.OPEN else {})})
 
     async def parts(request):
         cards = request.query_params.get("view") == "cards"
