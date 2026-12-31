@@ -41,6 +41,8 @@ def _post_section(front, lip_back, saddle, bed, corbel_tip):
         align=None,
     )
 
+TITLE = "Calipers holder"
+
 
 @part
 def holder_calipers(

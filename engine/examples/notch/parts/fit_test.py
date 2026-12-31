@@ -11,6 +11,8 @@ from system import (
     span,
 )
 
+TITLE = "Fit test"
+
 
 @part
 def fit_test(

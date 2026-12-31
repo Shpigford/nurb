@@ -182,6 +182,7 @@ The polish pass runs last, after structure is finished.
 7. **Color goes on with `add_color`, one region at a time.** Read `read_guide(topic="colors")` before giving a part more than one color.
 8. **Always draw what a part is for, and say how it is used.** A holder, mount, hook, stand, case or clamp says nothing without its object. Before you return, model that object in a few plain solids at its real size where it sits, so that anybody knows it at a glance, with no brand on it. Name it the way a person would, `phone.label = "Your phone"`, and return `show_with(part, phone)`. It shows gray, the person can hide it, and it is on no list and in no print. Give it no color, never fuse it to the part, and call it last, after `add_text`.
    Keep the part on the side it prints on, and say above it how it is used: `IN_USE = {"up": "+Y", "on": "wall"}`. `"up"` is the direction of your design that points up then, `"on"` is `"wall"` or `"desk"`, or left out. nurb stands it up in every picture, on a bit of wall or desk of its own, so don't draw those. A box, a toy or a sign that holds nothing gets no object.
+   **Give every new part a title,** the words somebody would say for it, as a plain line above the function: `TITLE = "Calipers holder"`. Without one they read the file name. When you change a part that has none, add it, unless the person named it themselves.
 9. **Consistency is the polish.** One chamfer size across a family is what makes it read as a designed system rather than a pile of prints.
 
 **Sliver check after every polish pass.** Faces under 1mm² are a polish bug unless
@@ -244,37 +245,17 @@ The test is whether it is the same geometry. A wider cradle on the same J is a v
 
 ## Measurements
 
-The bottleneck on a one-off is not geometry, it is dimensions. A wrong number produces a
-perfect model of the wrong object, and nothing downstream can catch it.
+A wrong number makes a perfect model of the wrong object, and nothing downstream can catch it.
 
-**Ask for a measurement. Never improvise one.** A guessed clearance that happens to
-build is worse than a failure, because it prints. Record what you are told in
-`measurements.toml` at the project root, with how it was obtained, and read it with
-`measured()`:
-
-```toml
-[shelf_depth]
-value = 340
-unit = "mm"
-how = "tape measure, freezer middle shelf, 2026-07-20"
-```
-
-```python
-from nurb import measured
-
-depth = measured("shelf_depth")
-```
-
-An unknown name raises, naming what is on file. That failure is the point: it is the
-moment to ask rather than to pick something plausible.
+**Ask for a measurement. Never improvise one.** A guessed clearance that happens to build is worse than a failure, because it prints. Record what you are told with `record_measurement`, with how it was obtained, and read it in the source: `depth = measured("shelf_depth")`. An unknown name raises, naming what is on file. That is the moment to ask rather than to pick something plausible.
 
 **Ask with `ask_measurement`, before you plan.** It puts a card on the person's screen with a number field, so they can answer at the bench with the calipers in one hand. Work out every size only they can give you, ask for all of them in one go, and end your turn there; the answers come back together as their next message. Three is usually the most a part needs, because the rest has a published size or is yours to choose. Say in `measure` where each jaw of the calipers goes, since "the width" of most things can be read two ways. Give an honest `guess_mm`: whoever does not know gets that number, recorded as provisional. A question that is not a size ("round or square?") is an ordinary sentence in the chat, and goes before the cards when the answer changes what to measure.
 
-**A published number is a measurement, not a guess.** When the part mates with a manufactured product or a published standard, a VESA mount, a gridfinity bin, a camera thread, the number already exists in a datasheet. Research it, record it like any other measurement with `how` naming the source ("VESA MIS-D 100, manufacturer product page"), and ask only for what nobody published, like the opening the finished thing has to fit. Two limits keep this honest: the user's actual object outranks the spec when the two disagree, because clones drift, and a number inferred from a product photo or a listing's marketing copy was never published at all, so it is a guess and gets marked like one.
+**A real product decides a size? Look it up, before you plan, and show it with `ask_found`.** That counts for every product they name or show in a photo: the calipers for a holder, a wall panel, a phone. A photo tells you which one it is and never a size. Read the maker's page or drawing first, then one or two shops, and give every page's number when they differ. The card asks "Is this the one?", and after a yes nurb writes the sizes down and asks for what has to be measured, so don't ask for those yourself. Mark the one size that decides the fit. Once is enough for each product, and a thing without a maker or a model, like "a drawer" or "a broom", gets no card: ask with `ask_measurement`. When you find nothing, say so in one sentence and ask. When you can't search the web, say "I can't look things up online here, so I need a few sizes from you." and ask.
+
+**Found is not measured.** A size whose `how` begins with "Found" and that is provisional comes from a page, and nobody confirmed it. Design with it, and pin it with `source` found. Their own object wins over any page, because clones drift. When a print or their calipers settle it, record it under the same name with that as `how`, like "test print". A published standard, like VESA or a camera thread, needs no card: record it with `how` naming the standard.
 
 **When the person gives a tolerance, or says a size is from a drawing or datasheet, check it on the finished shape.** Read it from the build's inspect (outside size, holes, faces) or a measured requirement, never from the source or a good mesh fit. Convert inches first. Tell them each size asked for, the size measured, and whether it passes or misses. If the tolerance is under a few tenths of a millimeter, say once that the print can miss it: printed holes come out small by as much. Otherwise skip this.
-
-**A photo is a shape, never a dimension.** It can identify the standard, that the siding is dutch lap, that the rail is 2020 extrusion, and the published profile carries the numbers from there. Pixels carry no millimetres, so a dimension read off a photo is a guess and gets marked like one.
 
 **A scan is reference geometry, not metrology.** Its error changes with scanner, surface and technique: a scanner holds a few tenths, a phone about a millimetre. Design around a scan with the clearances below, and never read a press fit or a snap off one: ask for that size with calipers.
 
@@ -282,7 +263,7 @@ moment to ask rather than to pick something plausible.
 
 **A fit against a real object is a guess until it is printed.** Even with exact calipers, a bore can print undersize. Keep the object's size intact. Record the gap separately with `provisional = true` and `how` naming its source. For table clearances give `record_measurement` both `fit_family` and `fit_axis` across the gap as printed. Keep both on edits. Omit both for explicit dimensions or uncertain fits. Matching prints can adjust a new start. Read it with `measured()`. Never solicit feedback.
 
-**Never make a fit test unless the person asks for one, and never bring one up.** When they ask, read `read_guide(topic="fit-tests")` first.
+**Never make a fit test unless the person asks for one, and never bring one up,** except for a found size that decides the fit and that they couldn't measure: then offer a small print of just that spot before the whole thing. Read `read_guide(topic="fit-tests")` first.
 
 **When there is nobody to ask**, write the guess down and mark it `provisional = true`. `how` is still required, because "eyeballed against a broom" tells how far to trust it, and every build lists the provisional values it read
 until somebody picks up a caliper.

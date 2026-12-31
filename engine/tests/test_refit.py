@@ -16,6 +16,7 @@ def notch(tmp_path, monkeypatch):
     # A build worker of its own: a spare one from another test was started while it was closed.
     monkeypatch.setattr(engine_run, "_WORKER", engine_run._EngineWorker())
     monkeypatch.setattr(engine_run, "_PARKED", type(engine_run._PARKED)())
+    monkeypatch.setattr(engine_run, "_REBUILD", [])
     with contextlib.closing(db.connect()) as conn:
         project = db.create_project(conn, "Notch", folder=True)
         for name, value, how in (("bracket_pitch", 25.16, "between two hung brackets"),):
