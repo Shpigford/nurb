@@ -312,6 +312,9 @@ def test_nobodys_own_fit_goes_along(desk, monkeypatch):
     desk.press(seen)
     desk.through()
     assert not desk.state()["changed"] and not desk.state()["whole"]
+    # Their own page still shows the part with their own fit.
+    shown = json.loads(db.latest_ok_run(conn, ids["pen_cup"])["stats"])
+    assert shown["_rooms"]["foot"] == 0.4321 and [one["fit"] for one in shown["fits"]] == ["foot"]
 
 
 def test_what_somebody_said_yes_to_never_goes_up_under_another_account(desk):
