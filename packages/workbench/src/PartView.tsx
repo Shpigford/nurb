@@ -2345,7 +2345,13 @@ export default function PartView({
                 onSelectPart?.(test.name)
               }} />
             ) : home && (project.system
-              ? <SystemOverview key={project.id} news={systemDesign ? publishSystem!.news(systemDesign) : null} again={misfits ? { count: misfits, onShow: () => void sayPrints({ closed: false }) } : undefined} project={project.name} system={project.system} unit={project.unit} onLink={onOpenLink} {...home} />
+              ? <SystemOverview key={project.id} news={systemDesign ? publishSystem!.news(systemDesign) : null} again={misfits ? { count: misfits, onShow: () => void sayPrints({ closed: false }) } : undefined} project={project.name} system={project.system} unit={project.unit} onLink={onOpenLink} {...home} onAsk={ask}
+                  onTest={onSelectPart && ((name, answer) => {
+                    setFitClosed(null)
+                    if (answer) setOpen("design")
+                    else openPrint()
+                    onSelectPart(name)
+                  })} />
               : <FolderOverview key={project.id} folder={project.name} canBeSystem={!!project.systems} onAsk={ask} {...home} />)}
           </StageColumn>
         )

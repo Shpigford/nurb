@@ -6,7 +6,7 @@ import DeletePartDialog from "./DeletePartDialog"
 import MakeProject, { brokenOf } from "./MakeProject"
 import { focus, heading, link, soft } from "./MakeParts"
 import ProjectExport, { type ExportActions } from "./ProjectExport"
-import { archivePart, deletePart, fetchRest, fetchWholeMap, plateRest, renamePart, sayPrinted, wholePicture, type Part, type SystemOf, type WholeMap } from "./api"
+import { archivePart, deletePart, fetchRest, fetchWholeMap, plateRest, renamePart, sayPrinted, wholePicture, type Part, type SystemOf, type TestedOn, type WholeMap, type YourFit } from "./api"
 import { partCard, spokenName } from "./cards"
 import type { Mark } from "./mine"
 import type { Way } from "./made"
@@ -142,10 +142,25 @@ function Rest({ projectId, system, parts, rest, printer, onPlate, onAddPrinter, 
   )
 }
 
+const testedOn = (one: TestedOn) => `${one.printer ? `on your ${one.printer} ` : ""}with ${one.material.toUpperCase()}${one.nozzle === "0.4" ? "" : ` (${one.nozzle} mm nozzle)`}`
+
+/** What is known of the fit on the person's own printer, and the one step from there. */
+export function fitSaid({ test, state, here, others }: YourFit): { says: string; does: string } {
+  const elsewhere = others.length ? `Tested ${listed(others.map(testedOn))}.` : null
+  if (!test) return { says: `${elsewhere ?? "Not tested yet."} One small print settles it for every part.`, does: "Ask for a test print" }
+  if (state === "fits") return { says: `Tested ${listed([here, ...others].map(testedOn))}.`, does: "Test another printer or material" }
+  if (state === "answer") return { says: `Once the test is printed ${testedOn(here)}, say which number fits.`, does: "Say which one fits" }
+  if (state === "again") return { says: `No number was right ${testedOn(here)}. The next test goes on from there.`, does: "Print the next test" }
+  return { says: elsewhere ? `${elsewhere} Not tested ${testedOn(here)} yet.` : `Not tested ${testedOn(here)} yet. Print the test once, and every part follows.`, does: "Print the test" }
+}
+
 /** A system's home: the picture of all of it, its parts, and what is left to print. */
-export default function SystemOverview({ again, project, projectId, system, parts, marks, news, needsApproval, walled, unit, printer, plateKey, saved, counts, exportProps, onOpen, onNewPart, onMovePart, onRenamed, onManageHardware, onPlate, onMake, onOrderBoard, onCopy, onLink, onSettings }: {
+export default function SystemOverview({ again, onTest, onAsk, project, projectId, system, parts, marks, news, needsApproval, walled, unit, printer, plateKey, saved, counts, exportProps, onOpen, onNewPart, onMovePart, onRenamed, onManageHardware, onPlate, onMake, onOrderBoard, onCopy, onLink, onSettings }: {
   /** Prints that no longer go on since the fit changed, once their list was put away. */
   again?: { count: number; onShow: () => void }
+  /** Goes to the test print: to print it, or to say which of its numbers fits. */
+  onTest?: (name: string, answer: boolean) => void
+  onAsk?: (text: string) => void
   project: string
   projectId: string
   system: SystemOf
@@ -202,7 +217,7 @@ export default function SystemOverview({ again, project, projectId, system, part
   const open = (part: Part) => onOpen(part.name)
   const base = system.base
   const step = base && base.how !== "printed" ? stepSaid(system.fits[0].steps, unit) : null
-  const { theirs } = system
+  const { theirs, your_fit: mine } = system
   const comes = active.filter((part) => part.name === system.base?.part || isTest(part))
   const lead = (
     <>
@@ -236,6 +251,15 @@ export default function SystemOverview({ again, project, projectId, system, part
           </section>
         )
       })}
+      {mine && (mine.test ? onTest : onAsk) ? (
+        <section className="flex flex-col items-start gap-2 border-t border-line-soft px-4 py-[13px]">
+          <div>
+            <h3 className={heading}>Your fit</h3>
+            <p className={clsx(soft, "text-pretty")}>{fitSaid(mine).says}</p>
+          </div>
+          <Button onClick={() => (mine.test ? onTest?.(mine.test, mine.state === "answer") : onAsk?.("Make a test print for the fit of these parts."))}>{fitSaid(mine).does}</Button>
+        </section>
+      ) : null}
     </>
   )
   return (
