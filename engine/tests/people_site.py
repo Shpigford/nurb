@@ -17,6 +17,13 @@ def no(status, code, **more):
     raise Answer(status, code=code, **more)
 
 
+def through_the_app(path, status, answer, account):
+    """What the engine hears: the app keeps the name and the address of an account to itself, `relay` in desktop/src-tauri/src/people.rs."""
+    if path != "/me" or status != 200:
+        return status, answer
+    return status, {key: answer.get(key) for key in ("about", "picture", "picture_waiting", "words_waiting", "follows")} | {"who": f"account of {account}"}
+
+
 class Site:
     def __init__(self):
         self.people, self.sessions, self.projects, self.links, self.builds, self.reports = {}, {}, {}, {}, {}, {}

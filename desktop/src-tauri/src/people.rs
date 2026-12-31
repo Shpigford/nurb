@@ -265,7 +265,10 @@ impl People {
             let _ = self.forget(&kept.session);
         }
         if path == "/me" && said.0 == 200 {
-            return Some((200, seen_of(&said.1)));
+            let mut seen = seen_of(&said.1);
+            // Whose session it is, for what goes on over a while. The address itself stays here.
+            seen["who"] = json!(who_is(&kept.email));
+            return Some((200, seen));
         }
         Some(said)
     }
@@ -587,6 +590,12 @@ async fn answered(request: reqwest::RequestBuilder) -> Option<(u16, Value)> {
 fn seen_of(me: &Value) -> Value {
     let of = |field: &str| me[field].clone();
     json!({ "about": of("about"), "picture": of("picture"), "picture_waiting": of("picture_waiting"), "words_waiting": of("words_waiting"), "follows": of("follows") })
+}
+
+/// The same for one account every time, and nothing anybody can read.
+fn who_is(email: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(format!("nurb-account-1:{}", email.to_lowercase())))
 }
 
 fn short(text: &str) -> String {

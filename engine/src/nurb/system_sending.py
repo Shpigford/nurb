@@ -8,7 +8,6 @@ again, so nothing is ever there twice.
 One that the site doesn't take is named with its reason, and the others go on. The session is the app's: without the app nothing is sent."""
 
 import contextlib
-import hashlib
 import json
 import shutil
 import sqlite3
@@ -59,10 +58,12 @@ def of(project_id):
 
 
 def _who():
-    """Whose session this is, as something that says nothing to anybody else. The yes is one person's, and another one can sign in here
+    """Whose session this is, as the app says it: one word for each account, which is neither its address nor its name. The yes is one person's, and another one can sign in here
     before all of it is sent."""
-    me = packing._asked(private_line.ask, "GET", "/me")
-    return hashlib.sha256(f"nurb-account-1:{me.get('email') or me.get('name')}".encode()).hexdigest()
+    who = packing._asked(private_line.ask, "GET", "/me").get("who")
+    if not who:
+        raise private_line.No("nurb can’t tell who is signed in. Restart nurb and try again.", "other")
+    return who
 
 
 def _packed(project_id, mark):

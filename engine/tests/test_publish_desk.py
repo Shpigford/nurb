@@ -39,6 +39,8 @@ class App:
         body = pathlib.Path(asks["file"]).read_bytes() if "file" in asks else asks.get("json", b"")
         key = f"{'&' if '?' in asks['path'] else '?'}key={asks['key']}" if asks["key"] else ""
         status, answer = (None, None) if self.offline else self.site.ask("laptop", f"{asks['method']} {asks['path']}{key}", body)
+        if not self.offline:
+            status, answer = people_site.through_the_app(asks["path"], status, answer, self.site.sessions.get("laptop"))
         # The site's answer comes in on another thread, as the app's does.
         threading.Thread(target=self.line.answer, args=(json.dumps({"what": "answer", "n": said["n"], "status": status, "answer": answer}),)).start()
 

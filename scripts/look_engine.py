@@ -19,6 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "engine/tests"))
 
 from pretend_board import BUILT_IN, Board, fill  # noqa: E402
+from people_site import through_the_app  # noqa: E402
 from pretend_parts import Pretend  # noqa: E402
 
 from nurb import board_finding, board_link, board_wire, db, on_hand, private_line, serve  # noqa: E402
@@ -127,6 +128,7 @@ class Shell:
             return self.waits.pop(back).append(said)
         asks = said["ask"]
         status, answer = self.ask(asks["method"], asks["path"], pathlib.Path(asks["file"]).read_bytes() if "file" in asks else asks.get("json"), asks.get("key"))
+        status, answer = through_the_app(asks["path"], status, answer, answer.get("email"))
         self.here.answer(json.dumps({"what": "answer", "n": said["n"], "status": status, "answer": answer}))
 
     def people_now(self, kind, about=None):
