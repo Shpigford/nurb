@@ -53,6 +53,7 @@ def top():
 - `stays`: "weight", "friction", "snap", "screw" or "magnet". A snap also needs `bends`, how many mm something can give way.
 - `room`: `start`, the steps `by`, and `of`, "gap" when more is looser or "catch" when more holds harder. Call `room("foot")` in the function of the side that is printed, and only on one side, else it counts twice. `play`: what a bought thing gives by itself. `up`: the step in height for things that stack.
 - `version` belongs to nurb. Never write or change it.
+- **A fit that turns out wrong** is changed with `change_fit`, for all parts at once: the measurement, the setting or the shape. Say first what is off, by how much it adds up over the widest part, and wait for the yes. It answers which prints have to be made again.
 
 **Then each part says where it uses the fit.** Cut or join the shape with the shared functions, never draw it again, and then note it, because `fit_at` itself draws and cuts nothing: `body = fit_at(body, "foot", "gives", (10, 10, 0), count=(2, 2))`. The place is a `Location` or a point in the part's own axes, turned like the fit: for a part that hangs on a wall and is modeled lying down, a `Location(Plane(origin, x_dir=..., z_dir=...))`. `count` goes along x and y, and `every=(4, 1)` leaves places out. A part with both sides, like a tile, calls it once for each side and each turn. `overhangs=True` is for a part that reaches over the edge of its base on purpose. `room_steps("foot")` gives the five values for a test print.
 

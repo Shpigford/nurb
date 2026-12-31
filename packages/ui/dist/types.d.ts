@@ -317,6 +317,30 @@ export type MessagePayload = {
     was: string;
     undo: boolean;
     tool?: string;
+}
+/** A measurement or a shared file changed, and every part that uses it is built again. Without a name it was a shared file. */
+ | {
+    type: "followed";
+    id: string;
+    project_id: string;
+    name?: string;
+    from?: number;
+    to?: number;
+    unit?: string;
+    count: number;
+    done: number; /** Of building left. */
+    seconds: number;
+    problems: string[];
+    undone: boolean;
+    undo: boolean; /** Several numbers that changed as one. */
+    changes?: {
+        name: string;
+        from: number;
+        to: number;
+        unit: string;
+    }[]; /** There may be prints to make again. */
+    prints?: boolean;
+    tool?: string;
 } | {
     type: "ask";
     ask: SizeAsk;

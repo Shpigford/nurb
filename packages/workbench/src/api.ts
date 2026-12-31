@@ -405,6 +405,8 @@ export interface Project {
   /** True while someone else's code waits for the person to say it may run: a shared
    * link that nobody trusted yet, or an imported folder. */
   needs_approval?: boolean
+  /** Parts can share a fit, while the engine has that open. */
+  systems?: boolean
   /** nurb keeps the code it builds away from the person's files and the internet: on a Mac. */
   walled?: boolean
   printer: Printer | null
@@ -422,8 +424,7 @@ export interface Project {
   /** The family's shared files (system.py and the like) and the parts that import each. */
   shared?: { name: string; used_by: string[] }[]
   messages: (Message & { project_chat?: boolean })[]
-  /** Systems are open in this nurb, and this project is one. */
-  systems?: boolean
+  /** This project is one. */
   system?: SystemOf
 }
 
@@ -2679,6 +2680,26 @@ export const updateBoard = (projectId: string) => post<{ copy: string | null }>(
 export const stillBusy = (failure: unknown) => failure instanceof ApiError && failure.why === "busy_here"
 export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
 /** Takes back one change to a program, when it is the last one. */
+/** What became of the prints somebody has, after the fit of their system changed. */
+export interface Refit {
+  /** The change it is about. */
+  id: string
+  closed: boolean
+  /** The parts are still being built with the new fit. */
+  waiting?: boolean
+  parts: { id: string; verdict: "again" | "still" | "unknown" | "not_yet"; says?: string }[]
+  /** What the parts go on is printed too, so old prints still fit each other. */
+  printed_base?: boolean
+  /** Parts that others can see on nurb.app with the fit from before. */
+  public: string[]
+  version: number | null
+}
+
+export const fetchRefit = (projectId: string) => get<{ refit: Refit | null }>(projectUrl(projectId, "refit"))
+/** `printed` are parts the person has, made before the change. */
+export const sayRefit = (projectId: string, said: { id: string; printed?: string[]; closed?: boolean }) => post<{ refit: Refit | null }>(projectUrl(projectId, "refit"), said)
+/** Takes back a changed measurement or shared file, for every part that followed it. */
+export const undoFollowed = (projectId: string, messageId: string) => post<unknown>(projectUrl(projectId, `followed/${encodeURIComponent(messageId)}/undo`), {})
 export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })
 /** The tests are over, so the board's own program runs again. */
 /** Turns a servo to the angle the design says and holds it there. `wires` are the ones to look at when it doesn’t move. */

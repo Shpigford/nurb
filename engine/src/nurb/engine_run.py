@@ -1655,7 +1655,14 @@ def _fits_in_process(scratch_root):
     return goes_on.together(scratch_root)
 
 
-OPS = {"fits": _fits_in_process, "project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process, "attached": _attached_in_process, "fit_shapes": _shapes_in_process}
+def _refit_in_process(**request):
+    """Prints that somebody has, held against the fit as it is now. See `refit`."""
+    from . import refit
+
+    return refit.in_process(**request)
+
+
+OPS = {"fits": _fits_in_process, "refit": _refit_in_process, "project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process, "attached": _attached_in_process, "fit_shapes": _shapes_in_process}
 
 
 # In the worker, the way to hand over a shape whose checks have not run yet.
@@ -2818,6 +2825,7 @@ def rebuild_still(conn):
 
 # The assembly somebody has open, to have its parts at hand before the first change, and what was warmed last.
 _open_part = None
+_looked_at = None  # the part somebody opened last
 _warmed = None
 _missed = None  # the last one that came to nothing: (part, the key of its build, why)
 _opened = threading.Event()
@@ -2832,8 +2840,8 @@ def _same(stored, result):
 
 
 def want_warm(part_id):
-    global _open_part
-    _open_part = part_id
+    global _open_part, _looked_at
+    _open_part = _looked_at = part_id
     _opened.set()
 
 
@@ -2983,6 +2991,9 @@ def _triangles(glb):
 def take_rebuild():
     """The next queued part id, or None."""
     with _REBUILD_LOCK:
+        if _looked_at in _REBUILD:  # what somebody sees comes first
+            _REBUILD.remove(_looked_at)
+            return _looked_at
         return _REBUILD.pop(0) if _REBUILD else None
 atexit.register(_stop_all)
 

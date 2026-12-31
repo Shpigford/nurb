@@ -340,6 +340,8 @@ MIGRATIONS = [
     """,
     # What each version of a fit was that went out: see fit_versions.py.
     lambda conn: _add_fit_versions(conn),
+    # What each finished print of a part had to go together with: see refit.py.
+    lambda conn: _add_printed_fits(conn),
 ]
 
 
@@ -371,6 +373,7 @@ SYNCED = {
     "publications": ("id", ("parts", "part_id")),
     "own_boards": ("id", ("parts", "part_id")),
     "fit_versions": ("id", ("projects", "project_id")),
+    "printed_fits": ("id", ("parts", "part_id")),
 }
 
 # One format for every stamp, so comparing two of them as strings compares the times.
@@ -581,6 +584,21 @@ def _add_fit_versions(conn):
         )
     """)
     _stamp_table(conn, "fit_versions")
+
+
+def _add_printed_fits(conn):
+    # The revision is only named: a print stays what it is when the version it came from is gone.
+    conn.execute("""
+        CREATE TABLE printed_fits (
+            id TEXT PRIMARY KEY,
+            part_id TEXT NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+            revision_id TEXT NOT NULL,
+            fits TEXT NOT NULL,
+            finished_at TEXT NOT NULL
+        )
+    """)
+    conn.execute("CREATE INDEX printed_fits_part ON printed_fits(part_id)")
+    _stamp_table(conn, "printed_fits")
 
 
 def _add_archived(conn):

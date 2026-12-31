@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, fit_versions, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, systems, trials, turntable, typed, units, variants, workshop, wholes
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, fit_versions, follow, in_use, inches, inside, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, systems, trials, turntable, typed, units, variants, workshop, wholes
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -544,6 +544,8 @@ def _message_payload(conn, row, payload):
         # Only the newest change can be taken back, because a later one builds on it.
         now = conn.execute("SELECT current_revision_id FROM parts WHERE id = ?", (payload["program_id"],)).fetchone()
         return {"type": "code_change", "project_id": row["project_id"], **{k: payload[k] for k in ("program_id", "revision", "was")}, "undo": bool(now) and now[0] == payload["revision"]}
+    if payload.get("type") == follow.KIND or payload.get("shared_revisions") and payload.get("checked_parts") and not row["content"]:
+        return follow.told(conn, row, payload)
     if payload.get("type") == "sizes":
         return {"type": "sizes", "part_id": payload["part_id"]}
     if payload.get("type") == "saved_size":
@@ -4659,8 +4661,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 db.changed("part", part["id"], part["project_id"])
             if isinstance(sent.get("file"), str):
                 finished.handed(part["id"], part["project_id"], sent["file"][:512])
+                run = db.latest_ok_run(conn, part["id"])
+                refit.handed(conn, part["project_id"], sent["file"][:512], [(part["id"], run and json.loads(run["overrides"] or "{}"))])
             if isinstance(sent.get("printed"), bool):
-                wholes.say_printed(part["id"], part["project_id"], sent["printed"])
+                try:
+                    wholes.say_printed(conn, part["id"], part["project_id"], sent["printed"])
+                except ValueError as exc:
+                    raise _Refused(409, str(exc)) from None
             if sent.get("asked") is True:
                 finished.ask_no_more(part["id"])
             if sent.get("never") is True:
@@ -5708,7 +5715,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
     # make again and stale the moment a part rebuilds, which is when a page asks anew.
     plate_glbs = {}
     PLATE_VERSIONS = 4
-    plate_parts = {}  # {project: {(printer, plate): the parts on it}} of the newest layout
 
     async def plate_layout(project_id, machine_id=None):
         """Keep each machine's plate numbers local to that bed and version."""
@@ -5729,7 +5735,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
         kept[version] = {mid: [p["glb"] for p in laid["plates"]] for mid, laid in layouts.items()}
         for old in list(kept)[:-PLATE_VERSIONS]:
             del kept[old]
-        plate_parts[project_id] = {(mid, i): {piece["name"] for piece in p["pieces"]} for mid, laid in layouts.items() for i, p in enumerate(laid["plates"])}
         drawn = plate.summary(plan, layouts)
         drawn["offers_finer"] = await query(lambda conn: plate.offers_finer(conn, project_id))
         for shown in drawn["plates"]:
@@ -5832,18 +5837,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
         if note:
             headers["X-Nurb-Print-Settings"] = " ".join(note.split())
-        if systems.OPEN:
-            await query(lambda conn: plate_handed(conn, request.path_params["project_id"], sent, filename))
         return Response(body, media_type=EXPORTS["3mf"], headers=headers)
-
-    def plate_handed(conn, project_id, sent, filename):
-        """Once this file is printed, each part of a system on it is."""
-        if wholes.of(conn, project_id) is None:
-            return
-        index, machine_id = sent.get("plate", 0), sent.get("machine_id")
-        names = set().union(*(parts for (mid, i), parts in plate_parts.get(project_id, {}).items() if index in ("all", i) and machine_id in (None, mid)))
-        if ids := [part["id"] for part in db.parts_of(conn, project_id) if part["name"] in names]:
-            finished.plate_handed(ids, project_id, filename)
 
     async def export_plate(project_id, index, machine_id=None, nozzle=None):
         """(bytes, filename, note): one plate as a 3MF, for the page and export_plate."""
@@ -5873,6 +5867,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         except ValueError as exc:
             raise _Refused(409, str(exc)) from None
         await query(lambda conn: fit_versions.handed_out(conn, project_id, [row["id"] for row in db.parts_of(conn, project_id) if row["kind"] == "part"]))
+        if systems.OPEN:
+            printed = await anyio.to_thread.run_sync(refit.on_plate, body, plan.groups[machine_id])
+            await query(lambda conn: refit.handed_by_name(conn, project_id, filename, printed))
         return body, filename, note
 
     async def part_source(request):
@@ -6127,8 +6124,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     def print_done(status):
         with contextlib.suppress(OSError):
-            for found in finished.print_done((status["job"], status["file_name"])):
+            names = status["job"], status["file_name"]
+            if found := finished.print_done(names):
                 db.changed("part", *found)
+            if systems.OPEN:
+                with contextlib.closing(db.connect()) as own:
+                    refit.ended(own, names)
 
     readers = printer_status.Readers(deliver)
 
@@ -6292,6 +6293,42 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return JSONResponse(await query(work))
 
+    async def project_refit(request):
+        """Which prints of a system still go on after its fit changed. A POST says that the person has some, or has seen it."""
+        project_id = request.path_params["project_id"]
+        sent = await body_of(request) if request.method == "POST" else {}
+
+        def work(conn):
+            if db.get_project(conn, project_id) is None:
+                raise _Refused(404, "no project")
+            message = word(sent, "id", "id must say which change") or None
+            printed = sent.get("printed", [])
+            if not isinstance(printed, list) or not {row["id"] for row in db.parts_of(conn, project_id)} >= {one for one in printed if isinstance(one, str)} or not all(isinstance(one, str) for one in printed):
+                raise _Refused(400, "printed is a list of parts of this project")
+            try:
+                refit.has_printed(conn, project_id, printed, message)
+            except ValueError as exc:
+                raise _Refused(409, str(exc)) from None
+            if isinstance(sent.get("closed"), bool) and message:
+                refit.close(conn, project_id, message, sent["closed"])
+            return {"refit": refit.of(conn, project_id)}
+
+        return await acted(work)
+
+    async def project_follow_undo(request):
+        """Take back a changed measurement or shared file, for all parts that followed it."""
+
+        def work(conn):
+            try:
+                follow.undo(conn, request.path_params["project_id"], request.path_params["message_id"])
+            except LookupError as exc:
+                raise _Refused(404, str(exc)) from None
+            except (ValueError, trials.Refused) as exc:
+                raise _Refused(409, str(exc)) from None
+            return {"ok": True}
+
+        return await acted(work)
+
     async def project_board_test(request):
         sent = await body_of(request)
         wire, moving, step, kind = sent.get("wire"), sent.get("moving"), sent.get("step", "first"), sent.get("test")
@@ -6426,6 +6463,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/saw", endpoint=answering(project_board_saw), methods=["POST"]),
         Route("/api/projects/{project_id}/board/back", endpoint=answering(project_board_back), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
+        Route("/api/projects/{project_id}/refit", endpoint=answering(project_refit), methods=["GET", "POST"]),
+        Route("/api/projects/{project_id}/followed/{message_id}/undo", endpoint=answering(project_follow_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),
         Route("/api/projects/{project_id}/board/turn", endpoint=answering(project_board_turn), methods=["POST"]),

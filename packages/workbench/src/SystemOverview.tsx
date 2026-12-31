@@ -256,7 +256,7 @@ export default function SystemOverview({ project, projectId, system, parts, mark
                     key={part.id}
                     part={partCard(part, { mark: marks?.[part.id], printed: of?.printed, folder: isTest(part) ? "Test print" : null })}
                     menu={[
-                      ...(of ? [{ label: of.printed ? "Not printed after all" : "I printed this", onSelect: () => act(sayPrinted(part.id, !of.printed)) }] : []),
+                      ...(of ? [{ label: of.printed ? "Not printed after all" : "I printed it", onSelect: () => act(sayPrinted(part.id, !of.printed)) }] : []),
                       { label: "Rename", onSelect: () => setRenaming(part.id) },
                       ...(onMovePart ? [{ label: "Move to another project", onSelect: () => onMovePart(part) }] : []),
                       { label: "Archive", onSelect: () => act(archivePart(part.id, true)) },

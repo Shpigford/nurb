@@ -8,7 +8,7 @@ import pytest
 from test_print_view import client, conn  # noqa: F401
 from test_systems import EXAMPLES, HERE, NUMBERS, folder
 
-from nurb import arrange, builder, db, engine_run, finished, goes_on, in_use, mcp_server, share, systems, wholes
+from nurb import arrange, builder, db, engine_run, goes_on, in_use, mcp_server, share, systems, wholes
 from nurb import folder as importing
 
 
@@ -155,7 +155,7 @@ def test_the_agent_marks_only_parts_of_the_system(conn, cobble, monkeypatch):  #
 def test_what_goes_public_says_nothing_about_prints(conn, cobble):  # noqa: F811
     project, ids = cobble
     before, size = wholes.public(conn, project)
-    finished.said_printed(ids["tray"], True)
+    wholes.say_printed(conn, ids["tray"], project, True)
     after, _ = wholes.public(conn, project)
     assert before == after and len(size) == 3 and min(size) > 20
     names = in_use._open(before).geometry
