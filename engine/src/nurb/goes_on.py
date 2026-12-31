@@ -500,7 +500,7 @@ def _spots(part, one, places, moves):
         seen.add(look)
         mine = other - _add(holes.translate(tuple(step)) for step in beside) if beside else other
         spot = _Spot(place, here, mine, named)
-        spot.middle = middle
+        spot.middle, spot.reach = middle, block(ends_low, ends_high)
         out.append(spot)
     return out
 
@@ -596,6 +596,7 @@ def _missing(spot, one):
     resized = lambda by: side.translate(tuple(-middle)).scale(tuple((size + by) / size)).translate(tuple(middle))  # noqa: E731
     if one.side == "gives":
         probe = resized(-min(0.2, 0.1 * size.min()))
+        probe ^= spot.reach  # a rail can be much longer than the clip on it, and no more of the part is here
         return (spot.part ^ probe).volume() < 0.9 * probe.volume()
     if spot.middle:
         return False
