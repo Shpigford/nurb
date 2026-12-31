@@ -6,7 +6,7 @@
     { "id": "real", "name": "Starting from something real", "line": "A photo, a measurement, a scan or a file you downloaded." },
     { "id": "print", "name": "Getting it printed", "line": "Parts that come off the bed working the first time." },
     { "id": "act", "name": "Electronics", "line": "Gadgets that notice something and then do something." },
-    { "id": "make", "name": "Made with your other tools", "line": "Plans and files for a saw, a laser, a Cricut or a CNC router, each checked against your design." },
+    { "id": "make", "name": "Made with your other tools", "line": "Plans and files for a saw, a laser, a Cricut or a CNC router, and patterns for leather, each checked against your design." },
     { "id": "share", "name": "Sets and sharing", "line": "Parts that belong together, and getting them to other people." }
   ],
   "featured": [
@@ -118,6 +118,7 @@
     { "section": "make", "name": "Vinyl, iron-on, card and felt", "line": "Labels, shirts, folded boxes and stencils for a Cricut or a machine like it.", "add": "pieces cut on my Cricut", "topic": "cutting-machine", "words": ["cricut", "vinyl", "iron-on", "sticker", "decal", "cardstock", "felt", "stencil"] },
     { "section": "make", "name": "CNC router pieces", "line": "Slots, tabs and pockets in thick sheet, with the inside corners cleared for your round bit.", "add": "pieces cut on my CNC router", "topic": "cnc-router", "words": ["cnc", "x-carve", "shapeoko", "router bit", "plywood"] },
     { "section": "make", "name": "Shaper Origin files", "line": "One file for each piece, saved on a USB stick.", "add": "pieces cut on my Shaper Origin", "topic": "shaper-origin", "words": ["shaper", "origin", "handheld", "router", "cnc", "plywood", "inlay", "usb"] },
+    { "section": "make", "name": "Things made of leather", "line": "Belts, wallets, sheaths and bags, with a paper pattern at real size, matching stitching holes and the steps to sew them.", "add": "something made of leather", "topic": "leather", "words": ["leather", "belt", "wallet", "sheath", "key fob", "tool roll", "stitching", "saddle stitch"] },
     { "section": "make", "name": "Metal parts you order", "line": "A DXF to upload to a cutting service, and a page at true size to check on paper first.", "add": "a metal part I can order", "words": ["metal", "sheet metal", "aluminum", "aluminium", "brass", "dxf"] },
     { "section": "make", "name": "More than one tool", "line": "Tell nurb what you own and nurb can combine it, like printed feet on a plywood stool.", "words": ["tools", "combine", "mixed", "saw", "printer", "laser"] },
 
