@@ -203,8 +203,13 @@ def cutout(glb):
     from . import in_use, raster
     from .instructions import PLACES
 
+    used = in_use.told(glb)
+
     def drawn(side):
-        shot = raster.frame(glb, "iso", side, side, ghost=False, shadow=None, scene=True if in_use.told(glb) else lambda name: not PLACES.search(name))
+        shot = raster.frame(glb, "iso", side, side, ghost=False, shadow=None, scene=True if used else lambda name: not PLACES.search(name))
+        if used:  # its picture ends where `in_use` says, also where something is cut off and fades
+            wide, tall = raster.framed_in(used, side, side)
+            return shot[max(0, int(side / 2 - tall)) : int(math.ceil(side / 2 + tall)) + 1, max(0, int(side / 2 - wide)) : int(math.ceil(side / 2 + wide)) + 1]
         rows, columns = (shot[..., 3].any(axis=axis).nonzero()[0] for axis in (1, 0))
         return shot[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
 

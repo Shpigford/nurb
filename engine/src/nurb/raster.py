@@ -161,12 +161,17 @@ def _corners(used):
 CUT_FADE = 0.13  # of the picture's side: over this much something that is cut off fades out
 
 
+def framed_in(used, width, height):
+    """Half of the picture that `in_use` worked out, across and up, in the pixels of a frame it is in the middle of."""
+    x0, y0, x1, y1 = used["window"]
+    scale = min(width * (1 - 2 * PAD) / (x1 - x0), height * (1 - 2 * PAD) / (y1 - y0))
+    return (x1 - x0) * scale / 2, (y1 - y0) * scale / 2
+
+
 def _cut_off(image, used):
     """What reaches past the picture fades out before its edge, on the sides where something does."""
     height, width = image.shape[:2]
-    x0, y0, x1, y1 = used["window"]
-    scale = min(width * (1 - 2 * PAD) / (x1 - x0), height * (1 - 2 * PAD) / (y1 - y0))
-    wide, tall = (x1 - x0) * scale / 2, (y1 - y0) * scale / 2
+    wide, tall = framed_in(used, width, height)
     x, y = np.arange(width) + 0.5 - width / 2, height / 2 - np.arange(height) - 0.5
     keep = np.ones((height, width))
     for side in used["cut"]:
