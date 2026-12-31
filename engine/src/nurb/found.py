@@ -350,7 +350,7 @@ def confirm(conn, project_id, card_id, picked=0, told=False, **answer):
 
     row = conn.execute("SELECT part, payload FROM messages WHERE id = ?", (card_id,)).fetchone()
     card = json.loads(row["payload"])
-    product, asked, stale = card["products"][picked], [], set()
+    product, asked, answers = card["products"][picked], [], []
     unit = inches.written_in(db.said_in(conn, project_id)) or "mm"
     have = {one["name"]: one for one in db.measurements_of(conn, project_id)}
     with db.transaction(conn):
@@ -361,7 +361,7 @@ def confirm(conn, project_id, card_id, picked=0, told=False, **answer):
                 continue
             measure, both = to_measure(size), values(size)
             if both:
-                stale |= set(server._keep_measurement(conn, project_id, size["name"], both[0], how(size), measure)["stale_parts"])
+                answers.append(server._keep_answer(conn, project_id, row, size["name"], both[0], how(size), measure))
                 conn.execute(
                     "INSERT OR REPLACE INTO found (id, project_id, name, measurement, state, link, says, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (db.new_id(), project_id, product["name"], size["name"], "found" if measure else "yes", size["found"][0]["link"], source(size), db.now()),
@@ -376,7 +376,7 @@ def confirm(conn, project_id, card_id, picked=0, told=False, **answer):
                 }, part=row["part"])
                 asked.append(size["name"])
         _settle(conn, card_id, state="yes", picked=picked, told=told, line=f"Yes, it's the {product['name']}." if picked else "Yes, that's it.", **answer)
-    server._rebuild_answers(conn, project_id, [{"stale": stale, "state": "found"}])
+    server._rebuild_answers(conn, project_id, answers)
     return asked
 
 
