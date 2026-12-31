@@ -364,6 +364,8 @@ def test_what_is_done_to_a_flat_piece_shows_it_flat(build):
     online = pictures(by_hand={"laser": True}, laser=False)
     cut, holes = (online[start][0][0].meshes for start in ("Cut", "Make"))
     assert len(cut) == len(holes) == 2 and all(mesh.euler_number == 2 for _, mesh in cut) and all(mesh.euler_number < 0 for _, mesh in holes)
+    # A piece that is drawn twice has no outlines.
+    assert all(len({id(mesh) for _, mesh in shot.meshes}) == len(shot.meshes) for shown in online.values() for shot, *_ in shown)
     folded = online["Fold"][0][0].meshes
     assert not any(slits(mesh) for _, mesh in folded)
     assert max(mesh.extents[2] for _, mesh in folded) > 2 * thick["Sheath"]

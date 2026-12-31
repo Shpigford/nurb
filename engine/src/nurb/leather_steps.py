@@ -47,7 +47,7 @@ def pages(leaves, kept, scene, view, laid):
     row_of = {place: row for row in rows for place in row["pieces"]}
     name = lambda place: leaves[place]["label"]  # noqa: E731
     names = lambda some: _and(list(dict.fromkeys(f"the {row['name'][0].lower() + row['name'][1:] if row['name'][1:2].islower() else row['name']}" for row in some)))  # noqa: E731
-    seen = lambda places: scene([mesh for place in places if place in leaves for mesh in leaves[place]["meshes"]])  # noqa: E731
+    seen = lambda places: scene([mesh for place in dict.fromkeys(places) if place in leaves for mesh in leaves[place]["meshes"]])  # noqa: E731
     each = lambda some: [(seen(row["pieces"][:1]), view, row["name"]) for row in some[:6]]  # noqa: E731
     out = []
 
