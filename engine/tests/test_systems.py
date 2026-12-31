@@ -558,3 +558,13 @@ def test_what_the_other_side_notes_is_not_the_parts(tmp_path):
     )
     first, again = (builder.build(part)[0]._nurb_grid for _ in range(2))
     assert first == again and len(first) == 1
+
+
+def test_whose_idea_it_was_is_kept_and_what_is_wrong_with_it_said():
+    system = (EXAMPLES / "cobble/system.py").read_text(encoding="utf-8")
+    said = lambda idea: systems.read({"system": system.replace('"nurb": 1,', f'"nurb": 1, "invented": {idea!r},', 1)}, {})["invented"]  # noqa: E731
+    idea = {"by": "Ada Hoyt", "link": "https://example.com/hexnest", "label": "The video", "license": "Hexnest has the MIT license, © 2023 Ada Hoyt"}
+    assert said(idea) == idea and said({"by": "Ada Hoyt"}) == {"by": "Ada Hoyt"} and systems.read({"system": system}, {})["invented"] is None
+    for wrong, why in (({"link": idea["link"], "label": "It"}, "by"), ({"by": "A", "link": idea["link"]}, "go together"), ({"by": "A", "link": "http://example.com", "label": "It"}, "https"), ({"by": "A" * 101}, "100"), ({"by": "A", "year": "2023"}, "year")):
+        with pytest.raises(systems.Unreadable, match=why):
+            said(wrong)

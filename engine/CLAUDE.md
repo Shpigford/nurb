@@ -208,6 +208,7 @@ engine/src/nurb/system_joined.py a part for somebody else's system: `stands_out`
 engine/src/nurb/system_on.py     a system of one's own that stands on somebody else's: their shared file as base_cobble.py, what nurb writes into `base`, and the credit
 engine/src/nurb/published_system.py  what that list says of systems: `system`, with what somebody needs first, and `for` in the list of a part
 engine/src/nurb/packing.py       a design packed as that: every file, what goes along and what stays at home, photos made small and without a place, and the way to the site and back through whoever holds the session
+engine/src/nurb/print_sizes.py   the saved sizes of a part of a system as print files of their own, each built and judged like the part, ten at most
 engine/src/nurb/back.py          which side of a design is against the wall, off its screws, its slots or hooks, or a flat back, for `in_use`; None when nothing is sure
 engine/src/nurb/part_names.py    what a part is called where a person reads it: the title they typed, or the line `TITLE` in its design, or its file name in plain words and never in another order
 engine/src/nurb/in_use.py        a design the way it is used: the line `IN_USE` in its code, which way that stands it up, its bit of wall or desk, what is gray, cut off or see-through. Every picture, the project page and the app's 3D view go by it, and no print does; view/model.js of the site draws what it writes into the GLB

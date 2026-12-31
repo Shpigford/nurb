@@ -19,7 +19,7 @@ import re
 import threading
 import uuid
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import (
     db,
@@ -32,6 +32,7 @@ from . import (
     making,
     og,
     plain,
+    print_sizes,
     private_line,
     programs,
     progress,
@@ -41,6 +42,7 @@ from . import (
     published_plan,
     share,
     sketches,
+    systems,
 )
 from .project_files import Refused
 
@@ -170,6 +172,7 @@ class Gathered:
     page: object = field(default=None, repr=False)  # the plan and its pictures, or why there is none: see `_side_by_side`
     plan: dict | None = field(default=None, repr=False)  # how to make it, as `plan.json` says it, once `add_plan` made it
     scan: dict | None = None  # a scan that the design is built from: see `scan_of`
+    sizes: object = field(default_factory=print_sizes.Sizes)  # which of its files are its saved sizes
 
     def asks(self):
         """Why this won't open with one click for others: [{"where", "what"}], see `plain`."""
@@ -258,8 +261,10 @@ def gather(conn, part, run, scan=None):
     design = project_files.for_anybody(design)
     glb = in_use.scene(run["glb"], row["source"], public=True)
     sources = sources_of(conn, row, whole)
+    # Only for a part of a system: people choose there without nurb, and the page has a button for each.
+    sizes = print_sizes.saved(row["card_md"], json.loads(run["params"] or "[]"), design.values) if systems.OPEN and design.stats.get("fits") else []
     with engine_run.store_released():
-        gathered = _gathered(design, whole, fixed, help_, glb, sources, in_use.size(whole.get("size_mm"), row["source"]))
+        gathered = _gathered(design, whole, fixed, help_, glb, sources, in_use.size(whole.get("size_mm"), row["source"]), sizes)
         gathered.scan = scans
     if not unchanged(conn, gathered):
         raise Refused(project_files.CHANGED)
@@ -313,7 +318,7 @@ def pack(gathered, said, *, photos=(), films=None, sources=None, app, also=None)
     if said.get("license") == published.LICENSES[0] and any(one.get("license") == published.LICENSES[1] for one in owed):
         raise Refused("You made this from a project that nobody may sell, so nobody may sell this either. Choose “Anything but selling it”.")
     entries = list(gathered.entries)
-    entries[3:3] = [({"path": "social.png", "kind": "social"}, og.card(gathered.glb, said.get("title") or "", gathered.size)), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1)), *(({"path": path, "kind": "film"}, data) for path, data in (films or {}).items())]
+    entries[3:3] = [({"path": "social.png", "kind": "social"}, og.card(gathered.glb, said.get("title") or "", gathered.size, f"Invented by {idea['by']}" if (idea := ((also or {}).get("system") or {}).get("invented")) else None)), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1)), *(({"path": path, "kind": "film"}, data) for path, data in (films or {}).items())]
     words = {key: said[key] for key in ("title", "about", "news", "license", "built") if said.get(key) not in (None, "")}
     size = {"size_mm": gathered.size} if gathered.size else {}
     raw = published.write({**words, "from": sources, "kind": gathered.kind, **size, "tools": gathered.tools, "pieces": gathered.pieces, "buy": gathered.buy, **(also or {}), "app": app}, entries)
@@ -408,7 +413,7 @@ def _with_room(plan, pictures):
 WORTH = ("code", "licenses", "board", "steps", "shopping", "cut-list", "wiring", "svg", "dxf", "true-size", "3mf", "stl")
 
 
-def _gathered(design, whole, fixed, help_, glb, sources, size):
+def _gathered(design, whole, fixed, help_, glb, sources, size, sizes=()):
     if fixed:
         whole["files"][0]["content"] = base64.b64encode(engine_run.export_geometry(design.identity, "stl", overrides=design.values or None)[0]).decode()
     notes = published.notes(whole)
@@ -416,6 +421,8 @@ def _gathered(design, whole, fixed, help_, glb, sources, size):
     data, meshes = _beside(whole)
     picture, page, (made, lost) = _side_by_side(design, glb)
     pieces, buy, tools = _lists(design, made)
+    made, its = print_sizes.added(design, made, sizes, design.stats.get("bbox") or ())
+    lost += its.missing
     names = {one["name"] for one in pieces}
     entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, light_view.lighter(light_view.drawn(glb), VIEW)), ({"path": "picture.png", "kind": "picture"}, picture.result()), *meshes]
     code = {f"code/{one['name']}.py": one["source"].encode() for one in whole.get("programs") or ()}
@@ -451,6 +458,8 @@ def _gathered(design, whole, fixed, help_, glb, sources, size):
         taken[at] = {"path": file.path, "kind": file.kind, "label": file.label, "note": file.note, **about}, data
     lost += _bare(bare, any(entry["kind"] == "3mf" for entry, _ in taken.values()))
     entries[before:before] = [taken[at] for at in sorted(taken)]
+    there = {entry["path"] for entry, _ in taken.values()}
+    gathered.sizes = replace(its, names={path: name for path, name in its.names.items() if path in there})
     return gathered
 
 

@@ -9,7 +9,7 @@ import OtherProjectPage from "./OtherProjectPage";
 import PlaceHeader from "./PlaceHeader";
 import Tile from "./Tile";
 import { asProject, partsBy, publicSystems, type PublicSystem } from "./joining";
-import { findOthers, otherPicture, whyNot, type OtherProject } from "./others";
+import { findOthers, otherPicture, whose, whyNot, type OtherProject } from "./others";
 
 const MINE = "nurb.find.my-tools";
 const PAUSE_MS = 250;
@@ -164,7 +164,7 @@ export default function Find({ hidden, me, follows, joins, look, onLooked, tabs,
             <ul className="grid grid-cols-3 gap-6">
               {row.systems.map((one) => (
                 <li key={one.id} className="flex min-w-0">
-                  <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={false} lines={[partsBy(one), one.new ? `${one.new.toLocaleString("en-US")} new this week` : `By ${one.by.shown}`]} onOpen={() => setOpen(asProject(one))} />
+                  <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={false} lines={[partsBy(one), one.new && !one.invented ? `${one.new.toLocaleString("en-US")} new this week` : whose(one)]} onOpen={() => setOpen(asProject(one))} />
                 </li>
               ))}
             </ul>
@@ -174,7 +174,7 @@ export default function Find({ hidden, me, follows, joins, look, onLooked, tabs,
           <ul className="mt-6 grid grid-cols-3 gap-6">
             {own(all).map((one) => (
               <li key={one.id} className="flex min-w-0">
-                <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, `By ${one.by.shown}`]} onOpen={() => setOpen(one)} />
+                <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, whose(one)]} onOpen={() => setOpen(one)} />
               </li>
             ))}
             {onPick ? (
@@ -227,7 +227,7 @@ export default function Find({ hidden, me, follows, joins, look, onLooked, tabs,
             <ul className="grid grid-cols-3 gap-x-6 gap-y-[26px] @min-[1000px]:grid-cols-4">
               {own(found.projects).map((one) => (
                 <li key={one.id} className="flex min-w-0">
-                  <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, `By ${one.by.shown}`]} onOpen={() => setOpen(one)} />
+                  <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, whose(one)]} onOpen={() => setOpen(one)} />
                 </li>
               ))}
             </ul>

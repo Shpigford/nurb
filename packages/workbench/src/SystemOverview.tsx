@@ -230,6 +230,13 @@ export default function SystemOverview({ again, onTest, onAsk, project, projectI
         </section>
       ) : null}
       {news}
+      {system.invented ? (
+        <section className="border-b border-line-soft px-4 py-[13px]">
+          <h2 className={heading}>Invented by {system.invented.by}</h2>
+          {system.invented.license ? <p className={clsx(soft, "text-pretty")}>{system.invented.license}</p> : null}
+          {system.invented.link && onLink ? <button type="button" className={clsx(link, "text-[13px] leading-[18px]")} title={system.invented.link} onClick={() => onLink(system.invented!.link!)}>{system.invented.label}</button> : null}
+        </section>
+      ) : null}
       {again ? (
         <section className="border-b border-line-soft px-4 py-[13px]">
           <h3 className={heading}>{again.count === 1 ? "1 print no longer fits" : `${again.count} prints no longer fit`}</h3>

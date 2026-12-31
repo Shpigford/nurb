@@ -23,8 +23,11 @@ export interface SystemSummary {
 }
 
 /** A project whose parts share a way to fit together. */
+/** Who had the idea of a system, when it is a known one of somebody else's. A link has a label and never comes without one. */
+export interface Invented { by: string; link?: string; label?: string; license?: string }
 export interface SystemOf {
   whole: "wall" | "drawer" | "desk" | "stack"
+  invented?: Invented
   /** Names of the parts somebody needs first. */
   first: string[]
   base: { name: string; how: "bought" | "printed" | "system"; part?: string } | null

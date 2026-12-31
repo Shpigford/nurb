@@ -43,6 +43,7 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
   };
 
   const system = Boolean(seen?.system);
+  const idea = seen?.system?.invented;
   // nurb puts one system on another, and no third on top. A fit of the one below has its name in front.
   const holdsMore = system && !Object.keys(seen!.system!.fits).some((fit) => fit.includes("."));
   const open = async (how: "all" | "make" | "base" = "all") => {
@@ -86,7 +87,8 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
           <h1 className="line-clamp-3 shrink-0 font-display text-[36px] leading-10 font-bold tracking-[-0.03em] wrap-anywhere text-ink">{project.title}</h1>
           <div className="mt-2.5 flex shrink-0 items-center gap-2 text-[15px] leading-[22px] text-ink-soft">
             {by.name && by.name === me ? <MyFace name={by.shown} className="size-7 rounded-[4px] bg-raised" /> : <Face name={by.shown} face={by.picture} of={project.id} className="size-7 rounded-[4px] bg-raised" />}
-            <span className="min-w-0 wrap-anywhere">Designed by{" "}
+            <span className="min-w-0 wrap-anywhere">
+              {idea ? <><span className="font-semibold text-ink">Invented by {idea.by}.</span>{idea.link ? <> <button type="button" title={idea.link} className={`${link} text-left text-[15px]! leading-[22px]! text-ink!`} onClick={() => void openUrl(idea.link!).catch(() => {})}>{idea.label}</button></> : null}<br />Page started by{" "}</> : <>Designed by{" "}</>}
               {seen?.page ? (
                 <button type="button" title="Opens their page in your browser" className={`${link} text-left text-[15px]! leading-[22px]! font-semibold! text-ink!`} onClick={() => void openUrl(seen.page!).catch(() => {})}>{project.by.shown}</button>
               ) : <span className="font-semibold text-ink">{project.by.shown}</span>}

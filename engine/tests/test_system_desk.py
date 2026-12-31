@@ -8,7 +8,7 @@ import people_site
 import pytest
 from test_publish_desk import HOST, App
 
-from nurb import db, engine_run, fit_rooms, fit_versions, others, packing, private_line, publish_desk, published, system_desk, system_sending, systems
+from nurb import db, engine_run, fit_rooms, fit_versions, others, packing, private_line, publish_desk, published, system_desk, system_sending, systems, variants
 
 COBBLE = pathlib.Path(__file__).parents[1] / "examples" / "cobble"
 WORDS = {"title": "Cobble", "about": "Tiles for a desk.", "license": "CC-BY-4.0", "built": True}
@@ -232,6 +232,26 @@ def test_a_shared_file_changes_only_the_parts_that_come_out_another_way(desk):
     cup = desk.conn.execute("SELECT r.source FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?", (ids["pen_cup"],)).fetchone()["source"]
     db.add_revision(desk.conn, ids["pen_cup"], cup + "\n# mine\n")
     assert says(shared["source"] + "\nLABEL = 4\n") == {ids["pen_cup"]}
+
+
+def test_saved_sizes_go_along_and_whoever_had_the_idea_is_named(desk):
+    rows = {row["name"]: row for row in db.parts_of(desk.conn, desk.project)}
+    idea = {"by": "Ada Hoyt", "link": "https://example.com/cobble", "label": "The video"}
+    db.add_revision(desk.conn, rows["system"]["id"], rows["system"]["source"].replace('"nurb": 1,', f'"nurb": 1, "invented": {idea!r},', 1))
+    own = {one["name"]: one["default"] for one in json.loads(db.latest_ok_run(desk.conn, rows["tray"]["id"])["params"])}
+    name, value = next((name, value) for name, value in own.items() if type(value) is int)
+    card = variants.save(rows["tray"]["card_md"] or "", "Wide", own | {name: value + 1})
+    card = variants.save(variants.save(card, "Usual", own), "Huge", own | {name: value + 30})
+    db.add_revision(desk.conn, rows["tray"]["id"], rows["tray"]["source"], card)
+    for part in ("tile", "fit_test", "tray"):
+        assert engine_run.run_build(desk.conn, rows[part]["id"])[1]["error"] is None
+    made = system_desk.ready(desk.conn, desk.project, rows["tray"]["id"])
+    assert made["sizes"] == ["Wide", "Usual"] and [one["what"] for one in made["missing"]] == ["Huge"] and made["missing"][0]["why"]
+    desk.press(desk.ask_for("tray"))
+    desk.through()
+    system, tray = said_of(desk, "Cobble"), said_of(desk, "Tray")
+    assert system["system"]["invented"] == idea and all("sizes" not in one for one in system["system"]["first"])
+    assert [(one["path"], one["label"]) for one in tray["files"] if one["kind"] == "3mf"] == [("files/wide.3mf", "Tray, Wide"), ("files/usual.3mf", "Tray, Usual")]
 
 
 def test_taking_all_of_it_down(desk):

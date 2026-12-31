@@ -7,6 +7,8 @@ export type PublicSystem = {
   title: string;
   about: string;
   by: Maker;
+  /** Who had the idea, when it is somebody else's. */
+  invented: string | null;
   whole: "wall" | "drawer" | "desk" | "stack";
   license: string;
   facts: { name: string; say: string }[];
@@ -32,4 +34,4 @@ export const answered = (project: string, said: { no?: string[]; seen?: string[]
 
 export { gridWords, madeWords, many, partsBy, wishOf } from "./joinWords.ts";
 /** For Find, which shows a system like any project. */
-export const asProject = ({ id, title, by, picture }: PublicSystem): OtherProject => ({ id, title, by, tools: [], made_with: "", picture, photo: false });
+export const asProject = ({ id, title, by, invented, picture }: PublicSystem): OtherProject => ({ id, title, by, invented, tools: [], made_with: "", picture, photo: false });

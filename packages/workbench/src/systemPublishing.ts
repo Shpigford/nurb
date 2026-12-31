@@ -1,4 +1,4 @@
-import { absolute, ApiError, type Exposed, type PublishWords } from "./api"
+import { absolute, ApiError, type Invented, type Exposed, type PublishWords } from "./api"
 import type { Reason, SiteProject } from "./publishing"
 
 /** What somebody says about a system, and which of its parts stay home. */
@@ -32,6 +32,7 @@ export interface SystemDraft {
   found: Exposed[]
   whole: "wall" | "drawer" | "desk" | "stack"
   facts: { name: string; say: string }[]
+  invented?: Invented | null
   parts: SystemPart[]
   /** What somebody needs first: what everything stands on, and the test print. */
   first: (SystemPart & { test: boolean; said: { name: string; say: string | null } })[]
@@ -43,7 +44,10 @@ export interface SystemDraft {
 /** One part, once its files are made. */
 export interface ReadyPart {
   id: string
-  files: { path: string; kind: string; bytes: number }[]
+  files: { path: string; kind: string; bytes: number; /** Which of its saved sizes this prints. */ size?: string }[]
+  sizes: string[]
+  /** Sizes that stay here, and why. */
+  missing: { what: string; why: string }[]
   /** Why it goes along as a shape only. */
   fixed: string | null
   exposed: Exposed[]
@@ -182,3 +186,8 @@ export const STATES: Record<SendState, string> = { next: "Next", checking: "Bein
 /** Only new parts, and nothing about the page itself: then nobody has to see the whole screen first. */
 export const onlyNew = (at: SystemPublication) => at.new.length > 0 && !at.changed.length && !at.whole
 export type { Reason }
+
+/** The lines of their own words that say once more what stands at the top of the page: who had the idea, and where the link goes. */
+const twice = (line: string, idea: Invented) => [idea.by, idea.link?.replace(/^https:\/\/(www\.)?/, "")].some((one) => one && line.toLowerCase().includes(one.toLowerCase()))
+export const saidTwice = (about: string, idea?: Invented | null) => !!idea && about.split("\n").some((line) => twice(line, idea))
+export const saidOnce = (about: string, idea: Invented) => about.split("\n").filter((line) => !twice(line, idea)).join("\n").replace(/\n{3,}/g, "\n\n").trim()
