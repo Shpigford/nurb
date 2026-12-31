@@ -22,6 +22,8 @@ export interface SiteProject {
   waiting?: Version | null
   refused?: Version | null
   reason?: Reason
+  /** The system's page shows the very same print already, so this one isn't shown there. */
+  same_as?: { id: string; address: string; title: string; by: { name: string; shown: string } }
   /** The day it first became public. */
   on?: string | null
   list?: { /** The system whose page it stands on. */ for?: { system: string }; /** It is a system itself. */ system?: { wishes?: { name: string; say?: string }[] }; from?: { id: string; version: number }[]; title: string; about?: string | null; license: NonNullable<PublishWords["license"]>; built?: boolean | null; size_mm?: number[] | null; pieces?: { name: string; count: number }[]; files: PublishFile[] }

@@ -167,11 +167,14 @@ def of(conn, project_id):
     if system is None or row is None:
         return None
     said, parts, found, open_ = json.loads(row["payload"]), _parts(conn, project_id), {}, []
+    # Taking a change back leads to where they were, and not to the list of the change before that one.
+    later = conn.execute("SELECT 1 FROM messages WHERE project_id = ? AND sequence_number > ? AND json_extract(payload, '$.before') IS NOT NULL LIMIT 1", (project_id, row["sequence_number"])).fetchone()
+    closed = bool(said.get("closed") or later)
     marks, forms = _marks(conn, parts), _forms(conn, parts)
     if all(marks.get(one["fit"], one["mark"]) == one["mark"] for was in said["before"].values() for one in was["fits"]) and not _waiting(conn, row, said, parts):
         return None  # taken back, or only the room or a comment is another
     if _waiting(conn, row, said, parts):
-        return {"id": row["id"], "closed": bool(said.get("closed")), "waiting": True, "parts": [], "public": [], "version": None}
+        return {"id": row["id"], "closed": closed, "waiting": True, "parts": [], "public": [], "version": None}
     for part in parts:
         if part["id"] not in said["before"]:
             continue  # it is newer than the change, or has nothing to do with the fit
@@ -188,7 +191,7 @@ def of(conn, project_id):
         for part_id, answer in _shapes(conn, project_id, system, marks, open_).items():
             found[part_id] = answer
     return {
-        "id": row["id"], "closed": bool(said.get("closed")), "version": _version(conn, project_id, said, marks), **({"printed_base": True} if system["base"] and system["base"]["how"] == "printed" else {}),
+        "id": row["id"], "closed": closed, "version": _version(conn, project_id, said, marks), **({"printed_base": True} if system["base"] and system["base"]["how"] == "printed" else {}),
         "parts": [{"id": part_id, "verdict": verdict, **({"says": says} if says else {})} for part_id, (verdict, says) in found.items()],
         "public": [part["id"] for part in parts if part["id"] in said["before"] and conn.execute("SELECT 1 FROM publications WHERE part_id = ?", (part["id"],)).fetchone() and _went_out(conn, project_id, said["before"][part["id"]]["fits"], marks)],
     }
@@ -299,7 +302,8 @@ def _held(system, one, root, sources, numbers, goes_on):
             except systems.Unreadable:
                 return None
             if wrong:
-                return AGAIN, wrong[0].plain.rstrip(".")
+                # What the check of a design says is about drawing it. Here somebody holds a print that was right.
+                return AGAIN, "Too loose for the new fit" if wrong[0].rule == "fit_loose" else "Too tight for the new fit"
     return STILL, None
 
 

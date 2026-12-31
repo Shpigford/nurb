@@ -99,6 +99,43 @@ def _frame(place):
     return out
 
 
+def together(part, fits):
+    """A part of several loose pieces, like a holder with its pin beside it for the print, with each piece where it belongs: the part
+    says for a fit that is there once on which piece it is and into which place it goes."""
+    for name, fit in fits.items():
+        gives, takes = (next((row for row in part["fits"] if row["fit"] == name and row["side"] == side), None) for side in ("gives", "takes"))
+        if any(fit["steps"] or ()) or fit["follows"] or not gives or not takes:
+            continue
+        out = [[n, [mesh]] for n, mesh in part["meshes"]]
+        for own, there in zip(gives["places"], takes["places"], strict=False):
+            here, goal = (np.array(place, dtype=float).reshape(3, 4)[:, 3] for place in (own, there))
+            pieces = [(near, group, at) for group, (_, meshes) in enumerate(out) for at, near in enumerate(_pieces(meshes))]
+            loose = [one for one in pieces if _within(one[0], here) and not _within(one[0], goal)]
+            if len(loose) != 1 or len(pieces) < 2:
+                continue
+            piece, group, at = loose[0]
+            moved = piece.copy()
+            moved.apply_transform(np.linalg.inv(_frame(there)) @ _frame(own))
+            out[group][1] = [other for n, other in enumerate(_pieces(out[group][1])) if n != at] + [moved]
+        part = part | {"meshes": [(n, mesh) for n, meshes in out for mesh in meshes]}
+    return part
+
+
+def _pieces(meshes):
+    """What hangs together, also where each triangle of a build has corners of its own."""
+    out = []
+    for mesh in meshes:
+        joined = mesh.copy()
+        joined.merge_vertices(merge_tex=True, merge_norm=True)
+        out += joined.split(only_watertight=False) if len(mesh.faces) else [mesh]
+    return out
+
+
+def _within(mesh, point):
+    low, high = mesh.bounds
+    return bool((point >= low - 0.5).all() and (point <= high + 0.5).all())
+
+
 def _at(x=0.0, y=0.0, z=0.0):
     out = np.eye(4)
     out[:3, 3] = x, y, z
@@ -208,16 +245,20 @@ def _packed(items, steps, kind, gap, unit=None, least=0.0, most=math.inf):
 def arrange(system, parts, shapes=None):
     """`parts` are {"name", "meshes": [(node name, mesh)], "fits": the rows of `stats.fits`}, in the order they should be thought of.
     `shapes` has the triangles of what the base gives or takes, {fit: {"gives": (points, faces), "takes": …}}, when it is a bought one."""
-    kind = system["whole"]
+    kind, fits = system["whole"], system["fits"]
+    parts = [together(part, fits) for part in parts]
     whole, base = Whole(kind), base_part(system, parts)
-    fits = system["fits"]
     roots = {name for name, fit in fits.items() if not fit["follows"]}
     if system["base"] is None or kind == "stack":
         on_base = set()
     elif base is not None:
         on_base = {row["fit"] for row in base["fits"] if not row["added"]} - {row["fit"] for row in base["fits"] if row["added"]}
     else:
-        on_base = set(roots)
+        # What goes into a part that hangs on the base itself, like a pin that locks a holder, goes on that part and not on the base.
+        on_base = roots - {
+            row["fit"] for part in parts for row in part["fits"]
+            if not row["added"] and any(other["added"] and other["fit"] != row["fit"] for other in part["fits"])
+        }
     between = {name: _carrier(system, parts, name) for name in fits}
 
     def root(name):
@@ -486,6 +527,8 @@ def _piles(whole, some, fits):
         return not carries, -round(size[0] * size[1]), -round(size[2], 1)
 
     some = sorted(some, key=order)
+    if len(some) == 1 and any(not other["added"] and other["fit"] == some[0][1]["fit"] for other in some[0][0]["fits"]):
+        some *= 2  # one box alone doesn't show that they stack
     boxes = [_item(part, row) for part, row in some]
     tallest, total = max(item.high[2] - item.low[2] for item in boxes), sum(item.high[2] - item.low[2] for item in boxes)
     limits = [total + 1] if len(some) <= FEW else [tallest + (total - tallest) * (k / 24) ** 2 + 1 for k in range(25)]

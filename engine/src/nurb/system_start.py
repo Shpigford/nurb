@@ -145,6 +145,15 @@ def name_system(conn, args, base_url):
     return mcp_server._ok({"name": name, "next": "Now write the first small set, as read_guide(topic=\"own-system\") says."})
 
 
+def in_words(payload):
+    """What the page asks with pictures and buttons, for a phone, which has neither: as a question to answer in the chat."""
+    if payload.get("tool") == pick_joint.TOOL and payload.get("ways"):
+        return "\n\n".join([f"**{payload['question']}**", *(f"**{way['name']}:** {way['says']}" for way in payload["ways"]), "Say the name of the one you like. The pictures are in nurb on your computer."])
+    if payload.get("tool") == "ask_fit" and payload.get("asks"):
+        return "Which number on the test print fits? You can also say that all of them are too tight or too loose."
+    return None
+
+
 def ask_fit(conn, args, base_url):
     from . import mcp_server
 

@@ -13,7 +13,7 @@ const NONE = {
 const partsSaid = (many: number) => (many === 1 ? "1 part has" : `${many} parts have`)
 
 /** The question about a system's test print. One answer, and every part of the system follows it on this printer. */
-export default function WhichFits({ part, projectId, system, onDone }: { part: Part; projectId: string; system: string; /** Goes to the test print itself. */ onDone: () => void }) {
+export default function WhichFits({ part, projectId, system, onDone, onHome }: { part: Part; projectId: string; system: string; /** Goes to the test print itself. */ onDone: () => void; /** Goes to all of the system, once it is settled. */ onHome?: () => void }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [kept, setKept] = useState<FitKept | null>(null)
@@ -86,7 +86,7 @@ export default function WhichFits({ part, projectId, system, onDone }: { part: P
               {kept.outcome === "fits" ? "For this printer and filament. Older prints stay as they are." : "It goes on where this one ended. Print it and try again."}
             </p>
             <div className="mt-2.5 flex gap-2">
-              {kept.outcome === "fits" ? null : <Button size="sm" variant="ink" onClick={onDone}>Show it</Button>}
+              {kept.outcome !== "fits" ? <Button size="sm" variant="ink" onClick={onDone}>Show it</Button> : onHome ? <Button size="sm" variant="ink" onClick={onHome}>See all parts</Button> : null}
               <Button size="sm" disabled={saving} onClick={() => void send(() => undoFit(part.id, kept.id).then(() => null))}>Undo</Button>
             </div>
           </div>

@@ -22,7 +22,10 @@ it("says where a part stands, and what keeps it from the page comes first", () =
   expect(joinedPart(at({ new: [], parts: { stand: there({ latest: 0, state: "new", shown: false, waiting: { version: 1, state: "held" } }) } }), "stand")).toEqual({ is: "held" })
   expect(joinedPart(at({ new: [], going: row("refused"), parts: { stand: there({ latest: 0, state: "new", shown: false, refused: { version: 1, state: "refused" } }) } }), "stand")).toEqual({ is: "refused", why: "It shows a person." })
   expect(joinedPart(at({ new: [], parts: { stand: there() } }), "stand")).toEqual({ is: "there", on: "2026-12-31", address: "https://nurb.app/@ben/stand" })
-  expect(joinedPart(at({ new: [], changed: ["stand"], parts: { stand: there() } }), "stand")).toEqual({ is: "changed" })
+  const same_as = { id: "k", address: "https://nurb.app/@maya/stand", title: "Stand", by: { name: "maya", shown: "Maya Okafor" } }
+  expect(joinedPart(at({ new: [], parts: { stand: there({ same_as }) } }), "stand")).toEqual({ is: "same", address: same_as.address })
+  expect(joinedPart(at({ new: [], parts: { stand: there({ same_as, latest: 0, state: "new", shown: false, refused: { version: 1, state: "refused" } }) } }), "stand")).toEqual({ is: "refused", why: expect.any(String) })
+  expect(joinedPart(at({ new: [], changed: ["stand"], parts: { stand: there({ same_as }) } }), "stand")).toEqual({ is: "changed" })
   expect(joinedPart(at({ new: [], theirs: { ...theirs, behind: ["foot"] }, parts: { stand: there() } }), "stand")).toEqual({ is: "behind", there: true })
 })
 
@@ -51,4 +54,11 @@ it("has no button to add a part that doesn’t fit, and hands the problem to the
   expect(screen.queryByText(/^Add it/)).toBeNull()
   fireEvent.click(screen.getByText("Fix it"))
   expect(on.onFix).toHaveBeenCalledWith("“Stand” doesn’t go on. Please fix it.")
+})
+
+it("leads to the part that is there already when this one is the very same", () => {
+  const on = shows({ is: "same", address: "https://nurb.app/@maya/stand" })
+  expect(screen.getByText("This part is already on Cobble’s page")).toBeTruthy()
+  fireEvent.click(screen.getByText("Open the part"))
+  expect(on.onVisit).toHaveBeenCalledWith("https://nurb.app/@maya/stand")
 })

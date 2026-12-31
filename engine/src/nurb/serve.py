@@ -518,6 +518,7 @@ def _step_payload(conn, row, payload):
             "started_at": row["created_at"],
             "elapsed_s": payload.get("elapsed_s") or 0,
             "output": summary,
+            **({"asks": asks} if (asks := system_start.in_words(payload)) else {}),
         },
     }
 
@@ -1548,6 +1549,8 @@ def _project(conn, project_id, part=None):
             ) if coupon else None,
             # The same for a whole system: what its test print tries, and what was chosen on this printer.
             **({"which_fits": asked} if (asked := fit_rooms.question(conn, entry, (part_data["build"] or {}).get("stats"))) else {}),
+            # Once it went to the printer, what is next is its answer and never the same print again.
+            **({"next_steps": []} if asked and all(one["export_id"] or one["chosen"] for one in asked["fits"]) else {}),
             # A stepped fit test's printed values, which the page offers as "Which one fit?".
             "fit_steps": _fit_steps(run),
             "views": db.views_of(conn, entry["id"]),
@@ -6268,7 +6271,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
     def print_done(status):
         with contextlib.suppress(OSError):
             names = status["job"], status["file_name"]
-            if found := finished.print_done(names):
+            for found in finished.print_done(names):
                 db.changed("part", *found)
             if systems.OPEN:
                 with contextlib.closing(db.connect()) as own:

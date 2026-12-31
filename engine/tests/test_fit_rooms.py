@@ -52,7 +52,7 @@ def stored(conn, project, name, **stats):
     return part
 
 
-STEPS = [{"fit": "edge", "values": [0.1, 0.2, 0.3, 0.4, 0.5], "first": 1, "of": "gap", "by": 0.1, "says": "Drops in."}]
+STEPS = [{"fit": "edge", "values": [0.1, 0.2, 0.3, 0.4, 0.5], "first": 1, "of": "gap", "by": 0.1, "start": 0.3, "says": "Drops in."}]
 
 
 @pytest.fixture
@@ -311,3 +311,30 @@ def test_a_saved_file_remembers_what_it_tries(conn, tested):
     test, project, here = tested
     assert print_compare.snapshot(conn, test, "3mf", {})["room_steps"] == STEPS
     assert "room_steps" not in print_compare.snapshot(conn, part_of(conn, project, "tile"), "3mf", {})
+
+
+def test_a_test_print_from_before_the_printer_was_set_up_counts_for_it(conn, tested):
+    test, project, here = tested
+    here["machine"] = nowhere = ("", "pla", "0.4")
+    with db.transaction(conn):
+        conn.execute("INSERT INTO print_exports VALUES ('sent', ?, ?, '{}', ?, '')", (test["id"], test["current_revision_id"], json.dumps({"machine": nowhere, "room_steps": STEPS})))
+    here["machine"] = PLA
+    assert fit_rooms.settled(conn, project)["state"] == "answer"  # still asked once there is a printer
+    here["machine"] = nowhere
+    fit_rooms.answer(conn, test, {"room_steps": STEPS}, "edge", 4)
+    here["machine"] = PLA
+    fit_rooms.refresh(conn, project)
+    assert fit_rooms.settled(conn, project)["state"] == "fits"
+    # A second printer is another one, and is asked for itself.
+    here["machine"] = PETG
+    fit_rooms.refresh(conn, project)
+    assert fit_rooms.settled(conn, project)["state"] == "new"
+
+
+def test_the_page_hears_that_a_test_print_went_out(conn, tested, monkeypatch):
+    test, project, here = tested
+    heard = []
+    monkeypatch.setattr(db, "changed", lambda *event: heard.append(event))
+    record = print_compare.snapshot(conn, test, "3mf", {})
+    print_compare.remember(conn, test["id"], record, b"x")
+    assert ("part", test["id"], project) in heard

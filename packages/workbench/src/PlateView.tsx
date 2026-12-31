@@ -134,6 +134,11 @@ export default function PlateView({
   const opener = openerFor(single)
   const selected = at(single?.machine_id ?? "", plates)
   const hanging = hangingOff(layout)
+  // What is on the plate stands first, as it was when the list came up: nothing jumps while somebody ticks.
+  const came = useRef<{ project: string; ids: Set<string> } | null>(null)
+  if (layout && came.current?.project !== projectId) came.current = { project: projectId, ids: new Set(layout.items.filter((item) => item.on && item.count > 0).map((item) => item.part_id)) }
+  const last = (id: string) => (came.current?.ids.has(id) ? 0 : 1)
+  const listed = [...(layout?.items ?? [])].sort((a, b) => last(a.part_id) - last(b.part_id))
   const onPlate = (layout?.items ?? []).filter((item) => item.on && item.count > 0 && !item.too_big && !item.error)
   const byName = new Map(parts.map((p) => [p.name, p]))
   const costs = onPlate.map((item) => {
@@ -302,7 +307,7 @@ export default function PlateView({
       <aside aria-label="On the plate" className="panel z-10 flex w-[288px] shrink-0 flex-col overflow-hidden">
         <PanelStrip label="On the plate" inset={14} trailing={multi ? `${groups.size} ${groups.size === 1 ? "printer" : "printers"}` : bed ? `${bed[0]} × ${bed[1]} mm` : undefined} />
         <ul className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          {(layout?.items ?? []).map((item, i, items) => {
+          {listed.map((item, i, items) => {
             // A part's rows sit together, and the last of them offers the variants not on yet.
             const last = items[i + 1]?.part_id !== item.part_id
             const on = new Set(items.filter((other) => other.part_id === item.part_id).map((other) => other.variant))

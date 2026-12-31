@@ -414,7 +414,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `POST /projects` | signed in | `{"design": "…", "old_link": {"id", "token"}}`. 201 with a new `id`, or 200 with the one there is, and `old_link`, the link that belongs to it |
 | `POST /projects/{id}/versions?after=N` | owner | the body is the list itself. Needs an `Idempotency-Key`. 201 with `version`, `state`, `mark`, `news`, `missing` and `ignored` |
 | `PUT /projects/{id}/files/{sha256}` | owner | one file from `missing`, as its plain bytes |
-| `POST /projects/{id}/versions/{n}/publish` | owner | `{"mark": "…"}`. Starts the look. `yes` says how somebody said it, `"page"` or `"one-press"`, see Systems. Anything else is refused with `field` |
+| `POST /projects/{id}/versions/{n}/publish` | owner | `{"mark": "…"}`. Starts the look. `yes` says how somebody said it, `"page"` or `"one-press"`, see Systems. Anything else is refused with `field`. The answer has `same_as` when the page of the system it is `for` already shows a part with the very same print files, by anybody: `{"id": "k3F9xQ2mPa", "address": "https://…", "title": "Pen cup", "by": {"name": "ben", "shown": "Ben Carter"}}`. This one then isn't shown on that page. That's no refusal, it has a page of its own. `GET /projects/{id}` says the same to its owner, and otherwise the field is missing |
 | `DELETE /projects/{id}/versions/{n}` | owner | calls off a version that waits |
 | `GET /projects/{id}`, `GET /projects/{id}/versions/{n}` | all | the project, see below |
 | `DELETE /projects/{id}` | owner | takes it down |
