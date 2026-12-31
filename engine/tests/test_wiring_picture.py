@@ -861,6 +861,14 @@ def test_each_screw_goes_in_while_somebody_can_still_reach_it():
     assert len(steps[at + 4]["pictures"][0][0].meshes) == 1 and len(seen(steps[at + 6])) > 6
 
 
+def test_wires_go_over_to_a_lid_only_when_something_with_wires_is_in_it():
+    found = built(HERE / "wired" / "keyed", "timer")
+    steps = instructions.assembly_plan(found["glb_bytes"], "Timer", str.capitalize, hardware=[], wired=wiring_steps.of(record(HERE / "wired" / "keyed", "timer")))
+    said = {s["text"]: s.get("more") or "" for s in steps}
+    assert "Put the key on the lid." in said and "Take the tub, its open side towards you." in said, said
+    assert not any("wires go over" in more for more in said.values()), said
+
+
 def test_a_screw_that_nobody_can_reach_is_said():
     said = {s["text"]: s.get("more") or "" for s in backed(shelf=True)}
     warned = [text for text, more in said.items() if "nurb sees no straight way for a screwdriver to these screws. Ask for a change in the chat before you print." in more]
