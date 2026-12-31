@@ -76,7 +76,7 @@ TOOLS = [
             "edits": {"type": "array", "items": _EDIT, "description": "Or changes to the one that is there, in order."},
             "parts": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": False, "required": ["name"], "properties": {
                 "name": {"type": "string"}, "source": {"type": "string", "description": "The part as a whole."}, "edits": {"type": "array", "items": _EDIT, "description": "Or changes to it, in order."}}},
-                "description": "Each part that comes along, taking the shape from the shared file and saying with fit_at where."},
+                "description": "Each part that comes along, taking the shape from the shared file and saying with fit_at where. A name that isn't there yet, with its source, is a new part of the same change: the bracket they hang on, or the test print."},
             "leave_different": {"type": "boolean", "description": "true saves the parts that keep their shape and leaves the others as they are. nurb tells the person which and why. Only after a look at why they differ."},
             "new_shape": {"type": "array", "items": {"type": "string"}, "description": "Names of parts that may change their shape, because the person said yes to exactly that: a foot so that they stack, a hook moved by 0.2 mm."},
         },
@@ -418,8 +418,12 @@ def make(conn, project_id, args, deadline):
         raise engine_run.ask_first()
     rows, modules, file = _parts(conn, project_id), _files(conn, project_id), args.get("file") or FILE
     sent = {one["name"]: one for one in args["parts"]}
-    if strange := [name for name in sent if name not in rows]:
-        raise Refused(f"There is no part called {strange[0]} here.")
+    new = {name for name, one in sent.items() if name not in rows}
+    if strange := [name for name in new if not sent[name].get("source")]:
+        raise Refused(f"There is no part called {strange[0]} here. For a new one, send its source.")
+    for name in new:
+        db._check_name(name, "part")
+        rows[name] = {"id": None, "project_id": project_id, "name": name, "source": "", "card_md": None}
     before = family.version(conn, project_id)
     old = modules[file]["source"] if file in modules else None
     source = _changed(old, args, "the shared file")
@@ -452,6 +456,7 @@ def make(conn, project_id, args, deadline):
         if wrong:
             raise Refused(f"The two shapes of the fit don't go together yet: {wrong}")
         kept, owed = {name: _stored(conn, row) for name, row in rows.items() if name in sent or name in others}, []
+        kept |= {name: {"glb_bytes": None, "stats": {}, "findings": [], "error": None} for name in new}
         for name in sorted([*sent, *others], key=lambda one: one in others):
             row = rows[name]
             was = kept[name] or _built(now, row, None, deadline)
@@ -467,7 +472,7 @@ def make(conn, project_id, args, deadline):
             left.append({"part": name, **why, "was": was, "made": made})
         if left:
             _as_it_is(root, left)
-    if left and not args.get("leave_different") or not set(good) & sent.keys():
+    if left and (not args.get("leave_different") or any(one["part"] in new for one in left)) or not set(good) & sent.keys():
         return [], [_plainly(one) for one in left], False
     _save(conn, project_id, before, file, source, {name: sources[name] for name in sent if name in good}, good, left, owed, may_change)
     return [name for name in sent if name in good], [_plainly(one) for one in left], True
@@ -487,6 +492,8 @@ def _shapes_wrong(root):
 
 def _stored(conn, row):
     """The part as it was built last, when that is how it is now."""
+    if row["id"] is None:
+        return None
     run = db.latest_run(conn, row["id"])
     if run is None or run["status"] != "ok" or not run["glb"] or run["revision_id"] != row["current_revision_id"] or run["overrides"] != "{}":
         return None
@@ -505,9 +512,9 @@ def _verdict(name, was, made, may_change, says):
     if made["glb_bytes"] is None:
         return {"why": f"it doesn't build with it: {(made['error'] or '').strip().splitlines()[-1][:300]}", "broke": True}
     had = {(one["rule"], one["message"]) for one in was["findings"] if one["severity"] == "fail"}
-    if new := next((one for one in made["findings"] if one["severity"] == "fail" and (one["rule"], one["message"]) not in had and (may_change or one["rule"].startswith("fit_"))), None):
-        return {"why": new["message"]}
-    if says and not made["stats"].get("fits"):
+    if wrong := next((one for one in made["findings"] if one["severity"] == "fail" and (one["rule"], one["message"]) not in had and (may_change or one["rule"].startswith("fit_"))), None):
+        return {"why": wrong["message"]}
+    if says and not made["stats"].get("fits") and not made["stats"].get("room_steps"):
         return {"why": "it never says where it uses the fit. Call fit_at on the finished shape", "broke": True}
     if may_change or was["glb_bytes"] is None:
         return None
@@ -571,6 +578,8 @@ def _save(conn, project_id, before, file, source, sources, good, left, owed, cha
                 key = modules[file]["id"]
                 was[key] = modules[file]["current_revision_id"]
                 revisions[key] = db.add_revision(conn, key, source, note="Made the parts a system")
+            made_now = {name: db.create_part(conn, project_id, name, text, note="Made for the system") for name, text in sources.items() if name not in rows}
+            rows = _parts(conn, project_id)
             for name, text in sources.items():
                 if text != rows[name]["source"]:
                     key = rows[name]["id"]
@@ -583,8 +592,8 @@ def _save(conn, project_id, before, file, source, sources, good, left, owed, cha
         trials.unfinished(conn, owed, presets=True)
         chat = db.active_chat(conn, project_id)
         db.add_message(conn, project_id, "assistant", None, {
-            "type": KIND, "scoped": True, "revisions": revisions, "was": was, "created": created, "parts": [rows[name]["id"] for name in sources],
-            "changed": [rows[name]["id"] for name in sources if name in changed], "left": [{"id": rows[one["part"]]["id"], "says": _said(one)} for one in left],
+            "type": KIND, "scoped": True, "revisions": revisions, "was": was, "created": created, "new": list(made_now.values()), "parts": [rows[name]["id"] for name in sources],
+            "changed": [rows[name]["id"] for name in sources if name in changed and name not in made_now], "left": [{"id": rows[one["part"]]["id"], "says": _said(one)} for one in left],
         }, part=chat["part"] if chat else None)
     db.changed("project", project_id, project_id)
 
@@ -601,6 +610,13 @@ def _without(source):
     return "".join(lines)
 
 
+def _misses(source, name, file):
+    """Whether this part takes something from the shared file that the file as it was doesn't have."""
+    had = {name for node in _tree(file).body for name in ([node.name] if isinstance(node, (ast.FunctionDef, ast.ClassDef)) else [one.id for one in ast.walk(node) if isinstance(one, ast.Name) and isinstance(one.ctx, ast.Store)])}
+    taken = {one.name for node in ast.walk(_tree(source)) if isinstance(node, ast.ImportFrom) and node.module == name for one in node.names}
+    return not had or bool(taken - had)
+
+
 def _stands(conn, said):
     now = {row["id"]: row["current_revision_id"] for row in conn.execute("SELECT id, current_revision_id FROM parts WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(list(said["revisions"])),))}
     return now == said["revisions"]
@@ -610,30 +626,37 @@ def line(conn, row, payload):
     """What the page says of it."""
     there = {one["id"]: one for one in db.parts_of(conn, row["project_id"])}
     return {
-        "type": KIND, "id": row["id"], "project_id": row["project_id"], "count": len(payload["parts"]), "changed": len(payload["changed"]),
+        "type": KIND, "id": row["id"], "project_id": row["project_id"], "count": len(payload["parts"]) - len(payload.get("new", ())),
+        "new": [part_names.called(there[one]) for one in payload.get("new", ()) if one in there], "changed": len(payload["changed"]),
         "left": [{"id": one["id"], "name": part_names.called(there[one["id"]]), "says": one["says"]} for one in payload["left"] if one["id"] in there],
         "undone": bool(payload.get("undone")), "undo": not payload.get("undone") and _stands(conn, payload),
     }
 
 
 def undo(conn, project_id, message_id, said):
-    """Every part and the shared file as they were. A shared file that came with it goes again."""
+    """Every part and the shared file as they were. A shared file that came with it goes again, and parts that did are put away."""
     from .mcp_server import importers
 
     if said.get("undone") or not _stands(conn, said):
         raise ValueError("One of these changed again since, so nurb can't take this back as one. Each part has its own History.")
-    since = [one for one in importers(conn, project_id, said["created"]) if one["id"] not in said["was"]] if said["created"] else []
+    began = conn.execute("SELECT created_at FROM messages WHERE id = ?", (message_id,)).fetchone()["created_at"]
+    file = said["created"] or next((row["id"] for row in _files(conn, project_id).values() if row["id"] in said["was"]), None)
+    name = next((row["name"] for row in _files(conn, project_id).values() if row["id"] == file), None)
+    before = db.get_revision(conn, file, said["was"][file])["source"] if file in said["was"] else ""
+    # A part made since that only takes what the file had before goes on building.
+    since = [one for one in importers(conn, project_id, file) if one["created_at"] > began and one["id"] not in {*said["was"], *said.get("new", ())} and _misses(one["source"], name, before)] if file else []
+    new = [one for one in _parts(conn, project_id).values() if one["id"] in said.get("new", ())]
     if any("room_steps" not in one["source"] for one in since):
         raise ValueError("Another part uses the system by now, so nurb can't take this back as one. Each part has its own History.")
     with db.transaction(conn):
         for key, revision in said["was"].items():
             kept = db.get_revision(conn, key, revision)
             db.add_revision(conn, key, kept["source"], kept["card_md"], note="Took it out of the system again")
-        for one in since:  # its test print has nothing left to test, and is put away with its history
+        for one in [*since, *new]:  # a test print has nothing left to test, and is put away with its history
             db.archive_part(conn, one["id"])
-        if said["created"] and not since:
+        if said["created"] and not since and not new:
             db.delete_part(conn, said["created"])
-        elif said["created"]:  # the test print still reads it, so it stays as an ordinary shared file
+        elif said["created"]:  # what was put away still reads it, so it stays as an ordinary shared file
             source = next(row["source"] for row in _files(conn, project_id).values() if row["id"] == said["created"])
             db.add_revision(conn, said["created"], _without(source), note="Took the system out again")
         conn.execute("UPDATE messages SET payload = json_set(payload, '$.undone', 1) WHERE id = ?", (message_id,))

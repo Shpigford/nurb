@@ -306,7 +306,7 @@ export type MessagePayload =
   | { type: "code_change"; project_id: string; program_id: string; revision: string; was: string; undo: boolean; tool?: string }
   /** A measurement or a shared file changed, and every part that uses it is built again. Without a name it was a shared file. */
   | { type: "followed"; id: string; project_id: string; name?: string; from?: number; to?: number; unit?: string; count: number; done: number; /** Of building left. */ seconds: number; problems: string[]; undone: boolean; undo: boolean; /** Several numbers that changed as one. */ changes?: { name: string; from: number; to: number; unit: string }[]; /** There may be prints to make again. */ prints?: boolean; tool?: string }
-  | { type: "system_made"; id: string; project_id: string; count: number; /** How many got a new shape, after a yes. */ changed: number; /** The ones that stayed as they are. */ left: { id: string; name: string; says: string }[]; undone: boolean; undo: boolean; tool?: string }
+  | { type: "system_made"; id: string; project_id: string; count: number; /** Parts that came with it, like a bracket or a test print. */ new?: string[]; /** How many got a new shape, after a yes. */ changed: number; /** The ones that stayed as they are. */ left: { id: string; name: string; says: string }[]; undone: boolean; undo: boolean; tool?: string }
   | { type: "ask"; ask: SizeAsk; tool?: string }
   | ({ type: "tools"; tool?: string } & ToolsAsk)
   | ({ type: "found"; tool?: string } & FoundAsk)
