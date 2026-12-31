@@ -38,7 +38,8 @@ export async function startCrashReports(): Promise<void> {
     integrations: (defaults) => defaults.filter((integration) => !LEFT_OUT.has(integration.name)),
     // A request to an engine that is restarting fails like this, and the shell
     // already reports the engine dying.
-    ignoreErrors: [/Load failed/, /Failed to fetch/, /NetworkError/],
+    // The last one is a word to a window that is closing: tauri says it only once its event loop has ended.
+    ignoreErrors: [/Load failed/, /Failed to fetch/, /NetworkError/, /failed to send message to the webview/],
     beforeSend: (event) => (enabled ? JSON.parse(scrub(JSON.stringify(event))) : null),
   });
 }
