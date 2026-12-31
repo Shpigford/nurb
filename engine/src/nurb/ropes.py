@@ -10,6 +10,8 @@ import math
 
 import numpy as np
 
+from . import kept_answers
+
 STEP = 1.5  # mm between two points of a wire
 BEND = 3.0  # mm: the smallest radius of its middle. Four times half its thickness, as thin wire with a soft skin takes it
 SOFT = 0.25  # how much it straightens everywhere, from 0 to 1
@@ -224,17 +226,36 @@ def tube(way, r, sides=8):
 TRIES = ((0.8, 0.4, 400), (0.5, AIR, 120), (0.4, 0.45, 160))  # how finely it is laid, and the next ones only for what isn't right yet
 
 
-def lie(ways, held, solid, r, floor=None, pull=None, more=0.0, long=None, tied=None):
-    """[the way of each wire as it lies among these solids, or None when it can't without being in something].
-    `tied` is (from, to) in mm of its way for each that is tied together there: that part stays as it is."""
+def lie(ways, held, solid, r, floor=None, inside=None, more=0.0, long=None, tied=None):
+    """`laid`, kept on disk: it takes the most time of all that the steps of a thing with wires show, and it was worked out again after each start of nurb."""
+    here = within(solid, *_room(ways, more, long, solid, floor)[1:]).to_mesh()
+    key = "lies " + kept_answers.code("ropes", "way_in") + kept_answers.named(ways, held, np.asarray(here.vert_properties), np.asarray(here.tri_verts), r, floor, inside, more, long, tied)
+    found = kept_answers.find_json(key)
+    if found is None:
+        found = [None if way is None else way.tolist() for way in laid(ways, held, solid, r, floor, inside, more, long, tied)]
+        kept_answers.keep_json(key, found)
+    return [None if way is None else np.array(way, dtype=float) for way in found]
+
+
+def _room(ways, more, long, solid, floor):
+    """(the ways as long as their wires, the lowest and the highest corner of the room that they can get to)."""
     its = [float(np.linalg.norm(np.diff(way, axis=0), axis=1).sum()) for way in ways]
     # One that is only just as long as its way is taut, and cuts every corner it goes round.
-    long = [mm + max(more, LOOSE + 0.02 * mm) for mm in (long or its)]
-    ways = [spaced(way, mm) for way, mm in zip(ways, long)]
-    fast = [some and tuple(round(mm / whole * (len(way) - 1)) + n for n, mm in enumerate(some)) for some, whole, way in zip(tied, its, ways)] if tied else None
+    ways = [spaced(way, mm + max(more, LOOSE + 0.02 * mm)) for way, mm in zip(ways, long or its)]
     low, high = np.min([way.min(axis=0) for way in ways], axis=0) - 6, np.max([way.max(axis=0) for way in ways], axis=0) + 6
     # It can fall as far as there is anything to fall on.
     low[2] = min(low[2], (solid.bounding_box()[2] if floor is None else floor) - 2)
+    return ways, low, high
+
+
+def laid(ways, held, solid, r, floor=None, inside=None, more=0.0, long=None, tied=None):
+    """[the way of each wire as it lies among these solids, or None when it can't without being in something].
+    `tied` is (from, to) in mm of its way for each that is tied together there: that part stays as it is.
+    `inside` is (middle, half its size) of the box that a hand lays them in, off the rim: nothing holds them there."""
+    its = [float(np.linalg.norm(np.diff(way, axis=0), axis=1).sum()) for way in ways]
+    ways, low, high = _room(ways, more, long, solid, floor)
+    fast = [some and tuple(round(mm / whole * (len(way) - 1)) + n for n, mm in enumerate(some)) for some, whole, way in zip(tied, its, ways)] if tied else None
+    pull = inside and (lambda at: -np.sign(at - inside[0]) * np.maximum(np.abs(at - inside[0]) - inside[1], 0) * (1, 1, 0))
     near = within(solid, low, high)
     r = np.broadcast_to(r, len(ways))
     best = None
