@@ -161,6 +161,22 @@ def test_an_undo_stops_once_a_part_changed_again(conn, five):
         follow.undo(conn, five, row["id"])
 
 
+def test_an_undo_puts_the_test_print_away_and_stops_at_a_new_part(conn, five):
+    call(conn, "make_system", five, **all_five(leave_different=True))
+    row = conn.execute("SELECT * FROM messages WHERE json_extract(payload, '$.type') = 'system_made'").fetchone()
+    head = "from nurb import *\nfrom nurb.systems import fit_at, room_steps\nfrom system import slot\n\n\n@part\ndef {name}():\n    return Box(30, 30, 9) - {cut}\n"
+    test = db.create_part(conn, five, "fit_test", head.format(name="fit_test", cut="slot(room_steps('rail')[0])"))
+    more = db.create_part(conn, five, "hook", head.format(name="hook", cut="slot()").replace(", room_steps", ""))
+    with pytest.raises(ValueError, match="Another part uses the system"):
+        follow.undo(conn, five, row["id"])
+    db.archive_part(conn, more)
+    db.delete_part(conn, more)
+    follow.undo(conn, five, row["id"])
+    now = rows(conn, five)
+    assert now["fit_test"]["archived"] and now["fit_test"]["id"] == test and not now["cup"]["archived"] and "fit_at" not in now["cup"]["source"]
+    assert "def slot" in now["system"]["source"] and not from_parts.is_one(conn, five)
+
+
 def test_a_card_and_its_saved_sizes_stay(conn, five):
     from nurb import checks
 

@@ -592,6 +592,15 @@ def _save(conn, project_id, before, file, source, sources, good, left, owed, cha
 # ---------------------------------------------------------------- the line about it, and the way back
 
 
+def _without(source):
+    """A shared file without its SYSTEM."""
+    lines = source.splitlines(keepends=True)
+    for node in reversed(_tree(source).body):
+        if isinstance(node, ast.Assign) and any(isinstance(one, ast.Name) and one.id == "SYSTEM" for one in node.targets):
+            del lines[node.lineno - 1:node.end_lineno]
+    return "".join(lines)
+
+
 def _stands(conn, said):
     now = {row["id"]: row["current_revision_id"] for row in conn.execute("SELECT id, current_revision_id FROM parts WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(list(said["revisions"])),))}
     return now == said["revisions"]
@@ -613,14 +622,20 @@ def undo(conn, project_id, message_id, said):
 
     if said.get("undone") or not _stands(conn, said):
         raise ValueError("One of these changed again since, so nurb can't take this back as one. Each part has its own History.")
-    if said["created"] and [one for one in importers(conn, project_id, said["created"]) if one["id"] not in said["was"]]:
+    since = [one for one in importers(conn, project_id, said["created"]) if one["id"] not in said["was"]] if said["created"] else []
+    if any("room_steps" not in one["source"] for one in since):
         raise ValueError("Another part uses the system by now, so nurb can't take this back as one. Each part has its own History.")
     with db.transaction(conn):
         for key, revision in said["was"].items():
             kept = db.get_revision(conn, key, revision)
             db.add_revision(conn, key, kept["source"], kept["card_md"], note="Took it out of the system again")
-        if said["created"]:
+        for one in since:  # its test print has nothing left to test, and is put away with its history
+            db.archive_part(conn, one["id"])
+        if said["created"] and not since:
             db.delete_part(conn, said["created"])
+        elif said["created"]:  # the test print still reads it, so it stays as an ordinary shared file
+            source = next(row["source"] for row in _files(conn, project_id).values() if row["id"] == said["created"])
+            db.add_revision(conn, said["created"], _without(source), note="Took the system out again")
         conn.execute("UPDATE messages SET payload = json_set(payload, '$.undone', 1) WHERE id = ?", (message_id,))
     engine_run.want_rebuild([one["id"] for one in _parts(conn, project_id).values() if one["id"] in said["was"] or not said["created"]], project_id)
     db.changed("project", project_id, project_id)
