@@ -171,9 +171,9 @@ impl Once {
     fn report(&self, fault: Option<FileFault>, during: &str, said: &str) {
         let title = match fault {
             Some(fault) => fault.title().to_owned(),
-            // A dropped connection and quitting are nothing to fix here.
-            None if said.starts_with("Could not reach the internet") || said == "app is shutting down" => return,
-            None => format!("Setup did not finish: {}", setup_step(said)),
+            // A dropped connection, a full disk and quitting are nothing to fix here.
+            None if ["Could not reach the internet", "This computer is full", "app is shutting down"].iter().any(|start| said.starts_with(start)) => return,
+            None => format!("Setup did not finish: {}{}", setup_step(said), how_it_ended(said)),
         };
         let sent = if fault.is_some() { &self.file } else { &self.setup };
         if sent.swap(true, Ordering::Relaxed) {
@@ -202,6 +202,17 @@ fn setup_step(said: &str) -> &str {
     let step = said.split(':').next().unwrap_or_default().trim();
     // An error passed on with no words of ours.
     if step.is_empty() || step.contains("(os error") || step.contains(['/', '\\']) { "a file step" } else { step }
+}
+
+/// How a program that setup tried out ended, in nurb's own words for it (`probe_output`), without what the program said.
+fn how_it_ended(said: &str) -> String {
+    let rest = said.split_once(": ").map_or("", |(_, rest)| rest);
+    if let Some(status) = rest.strip_prefix("it exited with status ") {
+        let status: String = status.chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect();
+        return format!(" (status {status})");
+    }
+    let known = [("it did not finish within", " (too slow)"), ("it did not start", " (did not start)"), ("it was killed", " (killed)")];
+    known.iter().find(|(start, _)| rest.starts_with(start)).map_or(String::new(), |(_, word)| (*word).into())
 }
 
 /// What starts a line the engine writes for `engine_report`.
@@ -364,6 +375,7 @@ mod tests {
         let events = sentry::test::with_captured_events(|| {
             once.report(None, "setup", "Could not reach the internet for the CAD engine download. Check your connection");
             once.report(None, "setup", "app is shutting down");
+            once.report(None, "setup", "This computer is full, so nurb could not finish the agent install. Make some room, then Try again. (x)");
             once.report(None, "setup", r"the agent install failed: npm error C:\Users\Ada\x");
             once.report(None, "setup", "the CAD engine unpack failed: tar");
         });
@@ -371,6 +383,10 @@ mod tests {
         assert_eq!(events[0].message.as_deref(), Some("Setup did not finish: the agent install failed"));
         assert!(!serde_json::to_string(&events[0]).unwrap().contains("Ada"));
         assert_eq!(super::setup_step("Zugriff verweigert (os error 5)"), "a file step");
+        let check = "the agent install finished, but the Codex CLI check failed: ";
+        assert_eq!(super::how_it_ended(&format!("{check}it did not finish within 30s")), " (too slow)");
+        assert_eq!(super::how_it_ended(&format!("{check}it exited with status 134 saying \"/Users/ada\"")), " (status 134)");
+        assert_eq!(super::how_it_ended("the agent install failed: npm error /Users/ada"), "");
     }
 
     #[test]

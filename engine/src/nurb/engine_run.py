@@ -117,6 +117,21 @@ def _root_for(scratch_root, database_path, project_id, revision_id=None):
         connection.close()
 
 
+ELSEWHERE = "this design was moved or deleted while its build waited"
+
+
+def _name_now(database_path, project_id, revision_id):
+    """What the design of this revision is called now, or None when it isn't in the project any more."""
+    connection = db.connect(database_path)
+    try:
+        row = connection.execute(
+            "SELECT p.name FROM part_revisions r JOIN parts p ON p.id = r.part_id WHERE r.id = ? AND p.project_id = ?", (revision_id, project_id)
+        ).fetchone()
+        return row and row["name"]
+    finally:
+        connection.close()
+
+
 def _build_in_process(
     scratch_root,
     part_name,
@@ -2114,9 +2129,13 @@ class _EngineWorker:
         hushed = request.pop("quiet", False)
         if request.get("database_path") is not None:
             try:
-                request["scratch_root"] = str(
-                    _root_for(None, request.pop("database_path"), request["project_id"], revision_id)
-                )
+                database_path = request.pop("database_path")
+                request["scratch_root"] = str(_root_for(None, database_path, request["project_id"], revision_id))
+                if revision_id and request.get("part_name"):
+                    # It waited for its turn, and nurb or the person can have named the design meanwhile.
+                    request["part_name"] = _name_now(database_path, request["project_id"], revision_id)
+                    if request["part_name"] is None:
+                        return {**_empty_result(ELSEWHERE), "unwanted": True}
                 # Override only this fresh scratch copy. The worker may have read-only access.
                 config = request.pop("export_config", None)
                 if config is not None:
@@ -3471,7 +3490,7 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
                 timer = threading.Timer(LINGER, drop_shape, (run_id, row["project_id"]))
                 timer.daemon = True  # it must not hold up a serve that is closing
                 timer.start()
-                raise Unwanted(UNWANTED)
+                raise Unwanted(result["error"] or UNWANTED)
             # The store was free while this built. Whatever moved in it may have reached the build.
             if _reusable(conn, row, result) and _build_key(conn, row, overrides, profile, plan, inputs) == key:
                 _name_build(conn, row, result, overrides, key)

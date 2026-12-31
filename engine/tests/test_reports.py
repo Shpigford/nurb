@@ -4,7 +4,9 @@ import json
 import pathlib
 import sqlite3
 
-from nurb import checks, db, engine_run, failures, reports
+import pytest
+
+from nurb import builder, checks, db, engine_run, failures, reports
 
 
 def said(capfd):
@@ -224,3 +226,38 @@ def test_parts_that_failed_for_no_fault_of_theirs_are_built_again(tmp_path, monk
     engine_run.rebuild_refused(conn)
     assert engine_run._REBUILD == [ids["refused"], ids["closed"]]
     conn.close()
+
+
+@pytest.mark.parametrize("call, says", [
+    ("magnet('6x3', (0, 0, 5))", "magnet() needs where it goes first"),
+    ("fasten(Plane.XY, 'M3', depth=5)", "fasten() needs where it goes first"),
+    ("add_color(body - Box(99, 99, 99), '#ff0000')", "nothing left of the part"),
+    ("add_color(Rectangle(5, 5), '#ff0000', body)", "this part is flat"),
+    ("add_color(body, '#ff0000', body.solids())", "the region is one solid"),
+    ("add_text(body, 'hi', body.faces())", "one flat face"),
+    ("add_text(body, 'hi', Rectangle(5, 5) - Rectangle(9, 9))", "face= is empty"),
+    ("print_in_place(body, None)", "takes solids"),
+    ("measured('width', 30.0)", "takes the name and nothing else"),
+    ("sdf.noise(5, seed=1.5)", "seed is a whole number"),
+    ("show_with(body, None)", "not a NoneType"),
+])
+def test_the_wrong_thing_handed_to_a_helper_is_refused_with_a_sentence_and_is_no_fault_of_nurbs(tmp_path, capfd, call, says):
+    part = tmp_path / "parts" / "box.py"
+    part.parent.mkdir()
+    part.write_text(f"from nurb import *\nfrom nurb import sdf\n\n\n@part\ndef box():\n    body = Box(10, 10, 10)\n    {call}\n    return body\n")
+    with pytest.raises((ValueError, LookupError)) as raised:
+        builder.build(part)
+    assert says in str(raised.value)
+    reports.build_failed(raised.value, part)
+    assert said(capfd) == []
+
+
+def test_a_mistake_in_a_file_that_a_part_uses_is_not_reported(tmp_path, capfd):
+    part = tmp_path / "parts" / "whole.py"
+    part.parent.mkdir()
+    part.write_text("from nurb import *\n\n\n@assembly\ndef whole():\n    return use('leg')\n")
+    (part.parent / "leg.py").write_text("from nurb import *\n\n\n@part\ndef leg():\nreturn Box(1, 1, 1)\n")
+    with pytest.raises(IndentationError) as raised:
+        builder.build(part)
+    reports.build_failed(raised.value, part)
+    assert said(capfd) == []
