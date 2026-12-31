@@ -1,6 +1,6 @@
 import { PRINTER, toolUnits } from "@nurb/ui"
 import type { Owned, Starter } from "./api"
-import { both, shortName, tileOf } from "./toolKinds"
+import { both, ORIGIN, shortName, tileOf } from "./toolKinds"
 import { NOT_LISTED, sides, type Draft } from "./toolsDraft"
 
 /** The tools somebody has: each kind, and the name they know theirs by. */
@@ -14,12 +14,15 @@ const MACHINES = [PRINTER, "Laser cutter", "Cricut", "CNC machine"]
 export const wayOf = (tool: string) => (MACHINES.includes(tool) ? tool : WOOD)
 const TURNS = [PRINTER, "Laser cutter", WOOD, "Cricut", "CNC machine"]
 
+/** What a tile counts as for a starter: a Shaper Origin cuts what a CNC machine cuts. */
+const kindOf = (tile: string) => (tile === ORIGIN ? "CNC machine" : tile)
+
 export function haveOf(owned: Pick<Owned, "tools" | "common" | "printers" | "has_printer">): Have {
   const have: Have = {}
   if (owned.printers.length || owned.has_printer) have[PRINTER] = owned.printers.length === 1 ? owned.printers[0].name : PRINTER
   for (const tool of owned.tools) {
     const tile = tileOf(tool, owned.common)
-    if (tile) have[tile] ??= shortName(tool.name)
+    if (tile) have[kindOf(tile)] ??= shortName(tool.name)
   }
   return have
 }
@@ -35,6 +38,8 @@ export function reachOf(owned: Pick<Owned, "tools" | "common">): Reach {
     seen.add(tile)
     if (tool.reach) reach[tile] = inMm(sides(tool.reach.mm))
   }
+  // Held in the hand it has no end, whatever the CNC machine beside it has room for.
+  if (seen.has(ORIGIN)) delete reach["CNC machine"]
   return reach
 }
 
@@ -48,13 +53,14 @@ export function knownOf(owned: Owned | null): Have | null {
 export function tickedOf(draft: Draft, common: Owned["common"]): Have {
   return Object.fromEntries(draft.ticked.map((tool) => {
     const model = common.find((one) => one.name === tool)?.models?.find((one) => one.name === draft.choices[tool]?.model)
-    return [tool, model ? shortName(model.name) : tool]
+    return [kindOf(tool), model ? shortName(model.name) : tool]
   }))
 }
 
 /** The same for tools that are ticked and not saved yet, with a size they typed before the model's own. */
 export function tickedReach(draft: Draft, { common, unit }: Pick<Owned, "common" | "unit">): Reach {
   return Object.fromEntries(draft.ticked.flatMap((tool) => {
+    if (tool === "CNC machine" && draft.ticked.includes(ORIGIN)) return []
     const choice = draft.choices[tool]
     const listed = common.find((one) => one.name === tool)?.models?.find((one) => one.name === choice?.model)?.reach
     const typed = choice && (choice.typing || choice.model === NOT_LISTED)

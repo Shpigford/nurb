@@ -138,7 +138,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
     const held = all.some((plan) => plan.origin)
     const words = {
       sheet: { name: all.length > 1 ? "Cut lists" : "Cut list", file: "cut list", folder: "Cut", tool: all.find((plan) => plan.saw)?.saw ?? "table-saw" },
-      cnc: held ? { name: "Shaper Origin files", file: "Shaper Origin file", folder: "Cut", tool: "router" } : { name: "CNC files", file: "CNC file", folder: "Cut", tool: "cnc-machine" },
+      cnc: held ? { name: "Shaper Origin files", file: "Shaper Origin file", folder: "Cut", tool: "shaper-origin" } : { name: "CNC files", file: "CNC file", folder: "Cut", tool: "cnc-machine" },
       laser: { name: "Laser files", file: "laser file", folder: "Cut", tool: "laser-cutter" },
       cutter: { name: cricut ? "Cricut files" : "Cutting files", file: "cutting file", folder: "Cut", tool: "cricut" },
       leather: { name: all.length > 1 ? "Leather patterns" : "Leather pattern", file: "leather pattern", folder: "Cut", tool: "other" },

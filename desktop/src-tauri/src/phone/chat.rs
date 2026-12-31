@@ -341,7 +341,7 @@ fn shown(row: &Value, room: &mut usize) -> Option<Value> {
         Some("tools") => {
             let offered: Vec<_> = payload["offered"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             out["mine"] = json!(false);
-            let names = offered.join(", ").to_lowercase().replace("cnc", "CNC").replace("cricut", "Cricut").replace("3d", "3D");
+            let names = offered.join(", ").to_lowercase().replace("cnc", "CNC").replace("cricut", "Cricut").replace("shaper origin", "Shaper Origin").replace("3d", "3D");
             out["text"] = json!(if payload["printers"].as_array().is_some_and(|saved| !saved.is_empty()) {
                 format!("What can you use for this, besides your printer? For example: {names}. Answer in your own words, or say you only have a printer. nurb asks this once.")
             } else {
@@ -459,9 +459,9 @@ mod tests {
 
     #[test]
     fn a_question_about_tools_is_one_to_answer_in_words() {
-        let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "tools", "state": "open", "offered": ["Hand saw", "CNC machine"] } });
+        let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "tools", "state": "open", "offered": ["Hand saw", "CNC machine", "Shaper Origin"] } });
         let said = history(&json!({ "messages": [row] }), 0, &[]);
-        assert!(said["rows"][0]["text"].as_str().unwrap().starts_with("What can you use for this? For example: hand saw, CNC machine."));
+        assert!(said["rows"][0]["text"].as_str().unwrap().starts_with("What can you use for this? For example: hand saw, CNC machine, Shaper Origin."));
         assert_eq!((&said["rows"][0]["mine"], &said["rows"][0]["agent"], &said["asks"]), (&json!(false), &json!("Claude"), &json!([])));
         let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "tools", "state": "open", "offered": ["3D printer", "Hand saw"] } });
         let said = history(&json!({ "messages": [row] }), 0, &[]);
