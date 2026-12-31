@@ -16,9 +16,8 @@ PLA, PETG = ("bambu-a1", "pla", "0.4"), ("bambu-a1", "petg", "0.4")
 
 
 @pytest.fixture(autouse=True)
-def opened(monkeypatch):
-    monkeypatch.setattr(systems, "OPEN", True)
-    monkeypatch.setenv("NURB_SYSTEMS", "1")
+def opened(systems_open):
+    pass
 
 
 @pytest.fixture
