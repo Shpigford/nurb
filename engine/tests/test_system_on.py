@@ -65,8 +65,7 @@ def bit_block():
 
 
 @pytest.fixture
-def begun(worker, public, site, conn, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("NURB_SYSTEMS", "1")
+def begun(systems_open, public, site, conn, monkeypatch):  # noqa: F811
     monkeypatch.setattr(mcp_server.engine_run, "needs_approval", lambda conn, project_id: False)
     return take(site, conn, public[0], "base")["project_id"], public[0]
 
