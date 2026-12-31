@@ -901,7 +901,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         if shown or board:
             # What show_with() put beside the part is scenery, the same node an obstacle uses.
             looked = [_looked(s, len(named) + k) for k, s in enumerate(shown or [])]
-            plain = [_scenery(s, tolerance, up) for s, said in zip(shown or [], looked) if not said] + board
+            plain = [_told(_scenery(s, tolerance, up), kind="shown", name=getattr(s, "label", "") or getattr(s, "name", ""), **({"scan": True} if _read_in(s) else {})) for s, said in zip(shown or [], looked) if not said] + board
             if plain:
                 out.add_geometry(_merged(plain), node_name="context", geom_name="context")
             for node, body, look in (one for said in looked for one in said or ()):
@@ -1064,6 +1064,11 @@ def _flat(mesh):
     """What is printed on a board: its outlines are no edges of a shape, and drawn as such they would hide the letters."""
     mesh.metadata["sculpted"] = True
     return mesh
+
+
+def _read_in(item):
+    """Whether this is a scan or another mesh from a file, and nothing the design drew itself."""
+    return not hasattr(item, "wrapped")
 
 
 def _scenery(item, tolerance, up):

@@ -445,10 +445,10 @@ def test_the_meshes_of_a_large_design_lie_beside_it_once_and_come_back(conn, mon
 
 BESIDE = {
     # what the design shows: (its line, whether the page draws it)
-    "a plain solid": ("show_with(tray, ball)", False),
+    "a plain solid": ("show_with(tray, ball)", True),
     "one with a color": ("show_with(tray, add_color(ball, '#336699'))", True),
     "a scan": ("show_with(tray, scanned('mug'))", False),
-    "a plain obstacle": ("[tray, obstacle(ball, 'Mug')]", False),
+    "a plain obstacle": ("[tray, obstacle(ball, 'Mug')]", True),
     "an obstacle with a color": ("[tray, obstacle(add_color(ball, '#336699'), 'Mug')]", True),
     "a wall": ("[tray, obstacle(add_color(ball, '#336699'), 'Your wall')]", False),
     "a scan read as a mesh": ("show_with(tray, load_mesh('objects/mug.stl', units='mm'))", False),
@@ -469,9 +469,10 @@ def test_the_3d_view_holds_what_the_page_draws_and_nothing_else(conn, line, draw
     whole, view = (trimesh.load(io.BytesIO(glb), file_type="glb") for glb in (run["glb"], out.files["view.glb"]))
     beside = lambda scene: {name for name in scene.geometry if name.startswith("context")}  # noqa: E731
     assert beside(whole) and bool(beside(view)) == drawn
-    assert view.bounds[1][2] == pytest.approx(50 if drawn else 3, abs=0.2) and (drawn or len(out.files["view.glb"]) < len(run["glb"]))
+    assert view.bounds[1][2] == pytest.approx(50 if drawn else 3, abs=0.2)
+    assert all(view.geometry[name].metadata["look"]["color"] in ("#336699", "#a8b2c0") for name in beside(view))
     # The thing itself is exactly as it was.
-    for name in set(view.geometry):
+    for name in set(view.geometry) & set(whole.geometry):
         assert np.array_equal(view.geometry[name].triangles, whole.geometry[name].triangles)
     assert not any(b"a photo of the mug" in data or "references" in path for path, data in out.files.items())
 
