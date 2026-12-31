@@ -83,7 +83,7 @@ export function sortParts<T extends Sortable>(parts: T[], sort: LibrarySort): T[
   );
 }
 
-/** A card in the library's grid: a part, or a project standing for its parts. */
+/** A card in the library's grid: a part, or a project standing for its parts, the ones inside assemblies included. */
 export type LibraryCard = Sortable &
   ({ kind: "part"; part: LibraryPart } | { kind: "project"; summary: ProjectSummary; held: LibraryPart[] });
 
@@ -109,7 +109,7 @@ export function libraryCards(
   if (!projects?.length) return sortParts(cards, sort);
   const byProject = new Map<string, LibraryPart[]>();
   for (const part of allParts) {
-    if (part.archived || part.assembly || !part.folder) continue;
+    if (part.archived || !part.folder) continue;
     const group = byProject.get(part.project_id);
     if (group) group.push(part);
     else byProject.set(part.project_id, [part]);

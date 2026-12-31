@@ -2,6 +2,7 @@ import type { LibraryPart, Part } from "./api"
 import { relativeTime } from "@nurb/ui"
 import { dayOf, standing, type Publication, type SiteProject } from "./publishing"
 import { cardStatus } from "./cards"
+import { mainThings } from "./whole"
 
 /** One of the person's own projects on nurb.app. */
 export type OwnProject = Publication & {
@@ -132,11 +133,18 @@ export function pageHas({ build }: Pick<LibraryPart, "build">): string {
   return `, with ${has.length > 1 ? `${has.slice(0, -1).join(", ")} and ${has.at(-1)}` : has[0]}`
 }
 
-/** Up to four designs of their own to start with, what they made for real first, then the last built, and one from each project. One that came from somebody else isn't theirs to
- *  show, and one that needs a fix isn't ready to be. */
-export const couldPublish = (parts: LibraryPart[]): LibraryPart[] =>
-  parts
+/** Up to four designs of their own to start with, what they made for real first, then the last built. Each project has one: what they made of it, or else its main
+ *  thing. One that came from somebody else isn't theirs to show, and one that needs a fix isn't ready to be. */
+export function couldPublish(parts: LibraryPart[]): LibraryPart[] {
+  const newest = parts
     .filter((part) => !part.archived && !part.assembly && !part.opened && cardStatus(part) === "built")
     .sort((a, b) => madeOn(b).localeCompare(madeOn(a)) || (b.build!.finished_at ?? "").localeCompare(a.build!.finished_at ?? ""))
-    .filter((part, n, all) => all.findIndex((one) => one.project_id === part.project_id) === n)
+  const picked = newest
+    .filter((part, n) => newest.findIndex((one) => one.project_id === part.project_id) === n)
     .slice(0, 4)
+  return picked.map((part) => {
+    if (madeOn(part)) return part
+    const main = mainThings(parts.filter((one) => one.project_id === part.project_id), part.project_name)[0]
+    return newest.includes(main) ? main : part
+  })
+}

@@ -62,7 +62,7 @@ import {
 import { projectMark, type Mark } from "@nurb/workbench/mine";
 import type { OtherProject } from "./others";
 import { cardPicture, partCard } from "@nurb/workbench/cards";
-import { wholeFirst } from "@nurb/workbench/whole";
+import { mainThings } from "@nurb/workbench/whole";
 
 const SORTS: Record<LibrarySort, string> = { built: "Last built", name: "Name" };
 const SORT_KEY = "nurb.librarySort";
@@ -738,7 +738,7 @@ export default function Library({
                               name: item.summary.name,
                               parts: item.summary.parts,
                               builtAt: item.build?.finished_at,
-                              pictures: wholeFirst(item.held).map(cardPicture),
+                              pictures: mainThings(item.held, item.summary.name).map(cardPicture),
                               designing: designing.has(item.summary.id),
                               mark: projectMark(activeAll.filter((part) => part.project_id === item.summary.id), marks),
                             }}

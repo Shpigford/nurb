@@ -140,6 +140,8 @@ export interface Part {
   kind: string
   /** Hidden from active lists and the print plate without deleting it. */
   archived?: boolean
+  /** It has a page of its own on nurb.app. Left out while it has none. */
+  published?: boolean
   /** Null while the part is a draft: described, and not written yet. */
   revision_id: string | null
   revision: number | null
@@ -389,7 +391,7 @@ export interface Project {
 }
 
 /** One part anywhere in the library, carrying the project it sits in. */
-export interface CardPart extends Pick<Part, "id" | "name" | "title" | "assembly" | "uses" | "created_at" | "revision" | "archived" | "unit"> {
+export interface CardPart extends Pick<Part, "id" | "name" | "title" | "assembly" | "uses" | "published" | "created_at" | "revision" | "archived" | "unit"> {
   /** Only drafts need this field. Older engines send the full source. */
   source?: string | null
   build: (Pick<PartBuild, "id" | "status" | "started_at" | "finished_at" | "thumbnail_url" | "stats"> &
