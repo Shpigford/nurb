@@ -43,6 +43,8 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
   };
 
   const system = Boolean(seen?.system);
+  // nurb puts one system on another, and no third on top. A fit of the one below has its name in front.
+  const holdsMore = system && !Object.keys(seen!.system!.fits).some((fit) => fit.includes("."));
   const open = async (how: "all" | "make" | "base" = "all") => {
     if (!seen) return;
     setOpening(how);
@@ -112,7 +114,7 @@ export default function OtherProjectPage({ project, me, follows, onBack, onTaken
               <div className="flex shrink-0 flex-col gap-2">
                 <Button variant="accent" size="lg" className="h-[52px]! w-full" disabled={!seen || opening !== null} onClick={() => void open()}>{opening === "all" ? `Opening…${far}` : system ? "Open all of it" : "Open"}</Button>
                 {system ? <Button size="lg" className="h-[52px]! w-full" disabled={opening !== null} onClick={() => void open("make")}>{opening === "make" ? "One moment…" : "Make a part for it"}</Button> : null}
-                {system ? <button type="button" disabled={opening !== null} className={`${link} self-center text-[14px]! leading-5! text-ink!`} onClick={() => void open("base")}>{opening === "base" ? "One moment…" : "Start your own system on it"}</button> : null}
+                {holdsMore ? <button type="button" disabled={opening !== null} className={`${link} self-center text-[14px]! leading-5! text-ink!`} onClick={() => void open("base")}>{opening === "base" ? "One moment…" : "Start your own system on it"}</button> : null}
               </div>
             )
           )}

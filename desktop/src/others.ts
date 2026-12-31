@@ -26,7 +26,7 @@ export type OtherDetails = {
   /** Which of the tools it takes are here. */
   have: string[];
   /** Only when it is a system: its parts, each on a page of its own. */
-  system?: object;
+  system?: { fits: Record<string, number> };
   parts?: { id: string; title: string; say: string | null; /** For `otherPicture` with the system's id. */ picture: string | null }[];
 };
 /** What nurb says when it can't. */

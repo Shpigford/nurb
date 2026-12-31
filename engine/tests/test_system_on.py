@@ -10,7 +10,7 @@ from test_system_desk import COBBLE, cobble, library  # noqa: F401  (fixtures)
 from test_system_open import cobble as public  # noqa: F401  (a fixture)
 from test_system_open import take
 
-from nurb import db, engine_run, mcp_server, system_desk, system_on, system_start, systems, wholes
+from nurb import db, engine_run, mcp_server, private_line, system_desk, system_on, system_open, system_start, systems, wholes
 
 OWN = '''from build123d import *
 from nurb.systems import fit_at, room
@@ -104,6 +104,9 @@ def test_what_goes_out_names_both_and_owes_the_credit(begun, conn):  # noqa: F81
     words = {"title": "Bitstand", "license": "CC-BY-4.0", "built": True}
     whole, block = (json.loads(row.packed.raw) for row in system_desk.rows(conn, project, system, "S" * 10, words, [ids["bit_block"]]))
     assert whole["for"] == {"system": theirs, "fits": {"foot": 1}} and whole["system"]["fits"] == {"slot": 1, "cobble.edge": 1, "cobble.foot": 1}
+    # Published by itself, away from the system, it owes the same.
+    had = system_desk._ready[project][ids["holder"]]
+    assert [(one["id"], one["host"], one["license"]) for one in had.sources] == [(theirs, system_desk.netloc(system_on.below(conn, project)["host"]), "CC-BY-4.0")]
     assert whole["from"] == block["from"] == [{"id": theirs, "version": 1}] and block["for"]["system"] == "S" * 10
     # Theirs may not be sold, so neither may this.
     conn.execute("UPDATE system_links SET license = 'CC-BY-NC-4.0' WHERE project_id = ?", (project,))
@@ -116,6 +119,22 @@ def test_their_file_goes_by_another_name_everywhere():
     assert system_on._imports("import system\n\nsystem.A\n", "system", "base_x") == "import base_x as system\n\nsystem.A\n"
     assert system_on._imports("import system as s\n", "system", "base_x") == "import base_x as s\n"
     assert [system_on.short(one) for one in ("Cobble", "My Desk!", "42 grid", "Ü")] == ["cobble", "my_desk", "s42_grid", "s"]
+
+
+def test_a_third_system_on_top_is_refused_in_words(begun, public, site, conn, monkeypatch):  # noqa: F811
+    real = system_open._fetched
+    monkeypatch.setattr(system_open, "_fetched", lambda *args: (lambda said, listed, design: (said, listed, {**design, "modules": [*design["modules"], {"name": "base_oak", "source": "A = 1\n"}]}))(*real(*args)))
+    before = conn.execute("SELECT count(*) FROM projects").fetchone()[0]
+    with pytest.raises(private_line.No, match="stands on another system itself"):
+        take(site, conn, public[0], "base")
+    assert conn.execute("SELECT count(*) FROM projects").fetchone()[0] == before
+
+
+def test_a_part_that_came_with_the_base_means_its_foot(tmp_path):
+    fits = {"file": "system", "fits": {"foot": 1, "cobble.foot": 2}}
+    (tmp_path / "tile.py").write_text("from base_cobble import stand\n")
+    (tmp_path / "holder.py").write_text("from base_cobble import stand\nfrom system import wall\n")
+    assert systems._named(fits, "foot", str(tmp_path / "tile.py")) == "cobble.foot" and systems._named(fits, "foot", str(tmp_path / "holder.py")) == "foot"
 
 
 def test_one_foot_means_the_file_that_asks():

@@ -267,6 +267,20 @@ def test_a_changed_fit_is_checked_again_and_goes_back_with_its_new_number(ben, m
     assert "You changed how things hold" in ben.now("system-renew", project=ben.project, part=cup)["no"]
 
 
+def test_a_number_their_system_goes_by_is_part_of_how_it_holds(ben):
+    link = system_desk.other(ben.conn, ben.project)
+    files = json.loads(link["files"]) | {system_desk.NUMBERS: json.dumps({"hole": 9.0})}
+    ben.conn.execute("UPDATE system_links SET files = ? WHERE project_id = ?", (json.dumps(files), ben.project))
+    here = lambda: system_desk.as_it_came(ben.conn, system_desk.other(ben.conn, ben.project))  # noqa: E731
+    db.set_measurement(ben.conn, ben.project, "hole", 9.0, "")
+    db.set_measurement(ben.conn, ben.project, "brush", 7.0, "")  # one of their own
+    assert here()
+    db.set_measurement(ben.conn, ben.project, "hole", 9.4, "")
+    assert not here()
+    page_first(ben)
+    assert add(ben)["code"] == "refused"
+
+
 def test_what_stands_beside_their_file_stays():
     old, new = "A = 1\n\n\ndef peg():\n    return A\n", "A = 2\n\n\ndef peg():\n    return A\n"
     assert system_joined.merged(old, new, old + "\n\ndef hook():\n    return peg()\n") == new.rstrip() + "\n\n\ndef hook():\n    return peg()\n"
