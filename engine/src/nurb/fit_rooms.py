@@ -16,7 +16,7 @@ import json
 import pathlib
 import tomllib
 
-from . import db, systems
+from . import db, fit_tests, systems
 
 FILENAME = "rooms.toml"
 MOST_ROOM = 5.0
@@ -303,8 +303,6 @@ def run_for_others(conn, part, values, run):
 
 
 def _machine(conn, project_id, part=None):
-    from . import fit_tests
-
     project = db.get_project(conn, project_id)
     if project is None:
         return "", "pla", "0.4"
@@ -433,6 +431,39 @@ def question(conn, part, stats):
 def test_of(conn, project_id):
     """(the test print of this system, the numbers of its build), or None."""
     return next(((part, stats) for part, stats in _built(conn, project_id) if stats.get("room_steps")), None)
+
+
+def settled(conn, project_id):
+    """What the overview says of the person's own fit, or None for a system without any room, or while its test print has no build:
+    {"test": the test print's name or None, "state", "here": this printer and filament, "others": those that are settled besides}.
+    "state" is "fits", "answer" when a file of the test went out and nobody said a number, "again" when none of them was right, or "new"."""
+    if not _starts(conn, project_id):
+        return None
+    test = test_of(conn, project_id)
+    if test is None and any(fit_tests.tries_a_system(part["name"]) and not stats for part, stats in _built(conn, project_id)):
+        return None
+    here = _machine(conn, project_id, test and test[0])
+    rows = {}
+    for row in conn.execute("SELECT * FROM rooms WHERE project_id = ? ORDER BY created_at DESC", (project_id,)):
+        rows.setdefault((row["printer"], row["material"], row["nozzle"]), {})[row["fit"]] = row["outcome"]
+    tried = [(one["fit"], export_id) for one, _, export_id in _asked(conn, *test)] if test else []
+    said, fits = rows.get(here, {}), lambda outcomes: bool(tried) and all(outcomes.get(fit) == "fits" for fit, _ in tried)  # noqa: E731
+    state = "new"
+    if fits(said):
+        state = "fits"
+    elif any(export_id and said.get(fit) != "fits" for fit, export_id in tried):
+        state = "answer"
+    elif any(said.get(fit, "fits") != "fits" for fit, _ in tried):
+        state = "again"
+    return {"test": test and test[0]["name"], "state": state, "here": _called(here), "others": [_called(machine) for machine, outcomes in rows.items() if machine != here and fits(outcomes)]}
+
+
+def _called(machine):
+    """A printer as its owner calls it, and None for one that is gone or was never chosen."""
+    from . import checks, machines
+
+    printer, material, nozzle = machine
+    return {"printer": machines.read().get(printer, {}).get("name") or checks.profiles().get(printer, {}).get("label"), "material": material, "nozzle": nozzle}
 
 
 def numbered(glb):
