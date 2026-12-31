@@ -1,7 +1,7 @@
 # mount_akrobin_rail
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
-Size: 8.75 x 226.44 x 55.00 mm, 60290.6 mm3, 1 solid, 52 faces
+Size: 8.75 x 228.60 x 55.00 mm, 60934.5 mm3, 1 solid, 52 faces
 Slivers: 2 under 1.0mm2, smallest 0.866mm2, 2 accepted
 Projection: 8.8mm over a 55.0mm back, ratio 0.16 against a 2.5 limit
 Checks: clean
@@ -180,7 +180,7 @@ sliver = 2
 - **Don't perforate the web.** Five rounds of it in Fusion, v5 to v14, all removed. One
   big window per bay was lightest at 55.5 cm3 and left a 51.5mm bridge. Flat-top hex
   cells got the bridge to 8.24mm and read as pairs of holes separated by 28mm blanks.
-  Cells on the wall's own 25.16mm pitch had even rhythm and still an 8.66mm lintel.
+  Cells on the wall's own 25.4mm pitch had even rhythm and still an 8.66mm lintel.
   Pointy-top hexes stretched to 45 degrees had zero bridges and staggered 45 degree
   honeycomb tessellated properly, and both were rejected on looks. Three things are worth
   keeping from it: a *regular* pointy-top hexagon is unprintable here, because its upper
@@ -214,13 +214,15 @@ sliver = 2
   chamfer. The arithmetic favours A. What stops the bin tipping on A is its back wall
   bearing on the plate face over 55mm, about 36N of rotation-stop force for a 2kg bin at
   100mm, against B's leg jamming on the wall over about 10mm at roughly 186N, five times
-  as much, plus about 3.75mm of rock in the bin's own slot. B is 54.2 cm3 against A's
-  60.3. A hang test settles it faster than the arithmetic does. B builds today as
-  `mount_akrobin_rail(item_depth=6.0, relief_depth=0.0)`, which is 54.23 cm3 and one
+  as much, plus about 3.75mm of rock in the bin's own slot. B is 54.8 cm3 against A's
+  60.9. A hang test settles it faster than the arithmetic does. B builds today as
+  `mount_akrobin_rail(item_depth=6.0, relief_depth=0.0)`, which is 54.82 cm3 and one
   solid; if it wins, that becomes the default and this bullet becomes the changelog.
 
 ## Changelog
 
+- 2026-12-31: rebuilt at a `bracket_pitch` of 25.4mm, the spacing of the slots in the panel.
+  Sizes in the entries below are from 25.16mm.
 - 2026-07-26: ported to nurb from Fusion v17. Bounding box matches exactly at
   226.44 x 55.0 x 8.75mm and the 2-face sliver baseline reproduces on the first build.
   Volume is 60.29 cm3 against Fusion's 60.1, all of it the channel side clearance, which
@@ -243,5 +245,5 @@ sliver = 2
   and `rib_height` 15 to 25. One solid, 2 slivers, channels on exact multiples of 25.16,
   pads tracking the bracket count, no horizontal face outside the six known kinds and
   `relief_depth < leg_gap` throughout. At `bracket_step` 1 the pads overlap and the back
-  comes out solid, which is correct. At `bracket_count` 5 the rail is 428mm long and
+  comes out solid, which is correct. At `bracket_count` 5 the rail is 432mm long and
   `nurb check` fails it on build volume against a 256mm bed, which is also correct.

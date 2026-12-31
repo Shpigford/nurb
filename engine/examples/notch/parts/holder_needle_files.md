@@ -1,7 +1,7 @@
 # holder_needle_files
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
-Size: 20.50 x 50.32 x 28.00 mm, 7824.0 mm3, 1 solid, 70 faces
+Size: 20.50 x 50.80 x 28.00 mm, 7923.8 mm3, 1 solid, 70 faces
 Projection: 20.5mm over a 28.0mm back, ratio 0.73 against a 2.5 limit
 Checks: clean
 <!-- /AUTO -->
@@ -81,7 +81,7 @@ no bumps, no sprung tabs and no separate detents in the clip.
 - **The cosmetic pass is the slab's top face and nothing else**, three edges at 1mm. Two
   measured reasons, in Kernel notes below.
 - Verified: one solid at every count tried, channel floors at x = -4.2 with y centres on
-  exact 25.16 pitch and the full 21.06mm span, bounding box 20.5 x 50.32 x 28.0 to the
+  exact 25.4 pitch and the full 21.06mm span, bounding box 20.5 x 50.8 x 28.0 to the
   micron. Flexes `bracket_count` 2 to 4 to 1 to 2 and `clip_count` 4 to 6 to 2 to 4, with
   the two out-of-range combinations raising rather than building something bent.
 
@@ -164,6 +164,8 @@ sliver = 0
 
 ## Changelog
 
+- 2026-12-31: rebuilt at a `bracket_pitch` of 25.4mm, the spacing of the slots in the panel.
+  Sizes in the entries below are from 25.16mm.
 - 2026-07-26: ported to nurb. Bounding box matches the Fusion v7 exactly
   (50.32 x 28.0 x 20.5mm, ratio 0.73) and the sliver check is clean at zero.
   Four things changed in the port:
@@ -183,7 +185,7 @@ sliver = 0
   - **Two brackets is now a floor, not a warning.** Fusion built at `bracket_count` 1
     and warned that the seed cuts fell off the slab. Here it raises, because a build
     that quietly drops half its clips is worse than a build that stops: four clips at
-    14mm pitch want a 48.5mm plate and one bracket is 25.16mm. `bracket_count` 1 with
+    14mm pitch want a 48.5mm plate and one bracket is 25.4mm. `bracket_count` 1 with
     `clip_count` 2 builds fine, and the error says so.
   - **The clip band is a hard chamfer veto rather than a matter of taste**, with the
     threshold measured. See Kernel notes.

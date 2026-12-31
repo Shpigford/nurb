@@ -1,7 +1,7 @@
 # fit_coupon
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
-Size: 6.50 x 25.16 x 30.00 mm, 2609.5 mm3, 1 solid, 236 faces
+Size: 6.50 x 25.40 x 30.00 mm, 2652.7 mm3, 1 solid, 236 faces
 Checks: clean
 <!-- /AUTO -->
 
@@ -58,6 +58,8 @@ sliver = 0
 
 ## Changelog
 
+- 2026-12-31: rebuilt at a `bracket_pitch` of 25.4mm, the spacing of the slots in the panel.
+  Sizes in the entries below are from 25.16mm.
 - 2026-11-17: caption drawn with `add_text` in the bundled font, and 7.5mm instead of 6mm so its strokes clear the 1.0mm wall. The card now holds on every machine, and `min_wall` is back on.
 - 2026-07-26: **0.25 settled.** 0.20 printed too tight to seat, 0.30 slid on loosely,
   so the usable window is about 0.1mm wide and 0.25 is the middle of it. That width is

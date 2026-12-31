@@ -43,23 +43,17 @@ print rather than out of a calculation.
   overhang at all, and the blade gets pushed forward rather than back, which is what
   stands the handle up.
 - **`slab_width` is decoupled from the bracket run**, at a fixed 50.0 rather than the
-  50.32 that two brackets span. It is the only part in the library that does this, and
+  50.8 that two brackets span. It is the only part in the library that does this, and
   the reason is that the usable band has two walls, not one. It is not "wide enough to
   cover the dovetails": at 47mm the plate edge sat 0.64mm from the dovetail pocket wall,
   a sliver Josh caught in the slicer, and above about 54.5mm the plate reached into
   where the next bracket sits on the wall. 50 is the middle of that band.
-- **The edge web is 1.89mm here, not the card's 2.14mm.** Fusion measured to the
-  dovetail pocket, 20.56mm wide; nurb cuts a channel of `POCKET_WIDTH + 2 *
-  SIDE_CLEARANCE`, 21.06mm, so the same 50mm plate leaves 0.25mm less on each side. The
-  Fusion numbers reproduce exactly against the pocket width: 25 - 12.58 - 10.28 = 2.14
-  at 50mm and 0.64 at 47mm. Against the channel it is 1.89mm at 50mm and 0.39mm at 47mm.
-  1.89mm is still a wall; 0.39mm is still a sliver. The conclusion did not move, only
-  the number it is written against.
+- **The edge web is 1.77mm.** It is measured to the channel, which is `POCKET_WIDTH + 2 * SIDE_CLEARANCE`, 21.06mm: 25 - 12.7 - 10.53 = 1.77 at 50mm, which is a wall, and 0.27 at 47mm, which is a sliver.
 - **Both ends of the band are guarded, and both are physics.** The near end is the
   printable web, `MIN_WEB` 1.0mm beside the outer channel, which puts the floor at
-  48.22mm on two brackets against the Fusion card's 48. The far end is where the plate
+  48.46mm on two brackets against the Fusion card's 48. The far end is where the plate
   reaches the neighbouring bracket's pocket, `(bracket_count + 1) * BLOCK_WIDTH -
-  POCKET_WIDTH`, which is 54.92mm on two brackets against the Fusion card's ~54.5.
+  POCKET_WIDTH`, which is 55.64mm on two brackets against the Fusion card's ~54.5.
   Fusion recorded that far end as "clips the third comb lobe". The comb was scaffolding
   and does not survive the port, but the constraint it encoded was the real bracket run
   underneath it, so it does. A third guard catches a `slot_len` that outgrows its plate.
@@ -95,10 +89,10 @@ print rather than out of a calculation.
   which is exactly the load the dovetails do not resist.
 - Thin section to respect: the pocket's back wall leaves 2.3mm in front of the channel
   floors, and 1.5mm in front of the detent dimples, which is the thinnest measurement on
-  the part. `nurb check` finds the same 1.5mm at (-5.0, 25.2, -10.0). Do not shrink
+  the part. `nurb check` finds the same 1.5mm at (-5.0, 25.4, -10.0). Do not shrink
   `nest_back`; the part raises below 6.0.
 - Verified: one solid, 58 faces, channel floors at x=-4.2 with y-centres exactly 0 and
-  25.16 and every floor the full 21.06mm span. Bounding box 18.5 x 50.0 x 32.0mm, which
+  25.4 and every floor the full 21.06mm span. Bounding box 18.5 x 50.0 x 32.0mm, which
   is the Fusion card's 50.0 w x 32.0 h x 18.5 proj in nurb's X-Y-Z order, and the
   projection ratio matches at 0.58.
 - Flexed 2 -> 3 -> 1 -> 2. At 3 and at 1 the fixed 50mm plate is outside that count's
@@ -160,9 +154,9 @@ sliver = 6
   front of the dovetails. At 6.5 it leaves 2.3mm to the channel floor and 1.5mm to the
   detent dimple. If the head binds front to back, thin `front_wall` to 2.5 instead.
 - **Don't recouple `slab_width` to `bracket_count * BLOCK_WIDTH`.** Every other part in
-  the library does that and this one must not: 50.32 is inside the band, so it would
+  the library does that and this one must not: 50.8 is inside the band, so it would
   build and print, and the reason 50.0 is there would be lost the first time anyone
-  flexed it. The band is 48.22 to 54.92 on two brackets and the far end is only 2.1mm of
+  flexed it. The band is 48.46 to 55.64 on two brackets and the far end is only 2.4mm of
   overhang per side.
 - **Don't reverse or soften the ramp.** Kicking the blade backward instead of forward
   lets the handle lean out, which is the defect v11 was cut to fix, and a wedge that
@@ -176,6 +170,8 @@ sliver = 6
 
 ## Changelog
 
+- 2026-12-31: rebuilt at a `bracket_pitch` of 25.4mm, the spacing of the slots in the panel.
+  Sizes in the entries below are from 25.16mm.
 - 2026-07-26: ported to nurb. The bounding box matches Fusion v13 exactly at
   18.5 x 50.0 x 32.0mm and the projection ratio at 0.58. Nineteen timeline features
   become three cuts and a chamfer pass: `ChannelTool`, the comb, `CombWeb`, `JoinComb`

@@ -1,12 +1,12 @@
 # hook_scissors
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
-Size: 34.00 x 25.16 x 30.00 mm, 6484.3 mm3, 1 solid, 44 faces
+Size: 34.00 x 25.40 x 30.00 mm, 6527.4 mm3, 1 solid, 44 faces
 Slivers: 6 under 1.0mm2, smallest 0.866mm2, 6 accepted
 Projection: 34.0mm over a 30.0mm back, ratio 1.13 against a 2.5 limit
 Checks: clean
-Variant hook_utility: 31.00 x 25.16 x 30.00 mm, 7457.3 mm3, 1 solid, 44 faces, 6 under 1.0mm2, clean
-Variant hook_utility_long: 51.00 x 25.16 x 35.00 mm, 10823.0 mm3, 1 solid, 44 faces, 6 under 1.0mm2, clean
+Variant hook_utility: 31.00 x 25.40 x 30.00 mm, 7500.4 mm3, 1 solid, 44 faces, 6 under 1.0mm2, clean
+Variant hook_utility_long: 51.00 x 25.40 x 35.00 mm, 10873.3 mm3, 1 solid, 44 faces, 6 under 1.0mm2, clean
 <!-- /AUTO -->
 
 Ported from Fusion `Hook - Scissors - 1x` v4.
@@ -107,6 +107,8 @@ upstand_height = 20.0
 
 ## Changelog
 
+- 2026-12-31: rebuilt at a `bracket_pitch` of 25.4mm, the spacing of the slots in the panel.
+  Sizes in the entries below are from 25.16mm.
 - 2026-07-26: the rest of the hook family arrives as variants, and the structural
   chamfer moves to the weld alone. Both utility hooks want a 20mm cradle on one
   bracket, which leaves 2.58mm of slab either side, and the old three-edge structural

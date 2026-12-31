@@ -239,7 +239,7 @@ More than `2 * chamfer_size` of face, or OCCT fails with `BRep_API: command not 
 
 ### Systems are extracted, never scaffolded
 
-Notch did not begin as a system; `block_width = 25.16` exists because a real wall got measured after parts existed. Guessing what is shared before you know propagates the wrong abstraction. The tool is `extract`, not `new system`.
+Notch did not begin as a system; `block_width = 25.4` exists because a real wall got measured after parts existed. Guessing what is shared before you know propagates the wrong abstraction. The tool is `extract`, not `new system`.
 
 It reports and does not rewrite, because choosing which free names become parameters and what the function is called are judgements about what the thing *is*, and noticing is the only mechanical part. Run over the finished port it found `system.slab()` in six files at once. **The test of a real extraction is what does not use it**: three parts still build their own plate, because they genuinely differ, and a helper with a flag for each of them would have been the wrong abstraction wearing the right name.
 

@@ -1,7 +1,7 @@
 # mount_tape_measure
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
-Size: 14.00 x 50.32 x 28.00 mm, 8513.3 mm3, 1 solid, 39 faces
+Size: 14.00 x 50.80 x 28.00 mm, 8620.5 mm3, 1 solid, 39 faces
 Slivers: 2 under 1.0mm2, smallest 0.866mm2, 2 accepted
 Projection: 14.0mm over a 28.0mm back, ratio 0.50 against a 2.5 limit
 Checks: clean
@@ -29,12 +29,12 @@ the slot's depth and `2 * chamfer_size` is exactly the front rail's thickness.
   mouth open at the top and keeps the cut's end faces off the block's own, since
   coincident faces make brittle booleans.
 - **Slab and band are one block.** They are flush in y and z, so together they are a
-  plain 14 x 50.32 x 28 block and the slot is what makes them a band. Fusion needed
+  plain 14 x 50.8 x 28 block and the slot is what makes them a band. Fusion needed
   BandOuter, Band, SlotProfile and Slot as four features; here it is a box and a cut,
   and building it that way means there is no fuse of two face-touching solids to go
   wrong.
 - **The plate is the standard bracket span.** `slab_width = bracket_count *
-  BLOCK_WIDTH` is 50.32mm, just wide enough for the two mounting channels and the
+  BLOCK_WIDTH` is 50.8mm, just wide enough for the two mounting channels and the
   same dovetail margin as the rest of the family. `opening` is derived from it,
   `slab_width - 2 * band_wall` or 46.32mm, still far wider than any clip needs. Both
   are expressions in the body rather than parameters: Fusion had no way to name a
@@ -62,7 +62,7 @@ the slot's depth and `2 * chamfer_size` is exactly the front rail's thickness.
   `band_reach` sets slot depth at `band_reach - band_wall`, and `item_height` is
   28mm because that is the minimum for full bracket engagement, with the band
   following it.
-- Verified: channel floors at x=-4.2 with y-centers exactly 0 and 25.16, each floor
+- Verified: channel floors at x=-4.2 with y-centers exactly 0 and 25.4, each floor
   the full 21.06mm span. Flexes 2 -> 3 -> 1 -> 2 and up to 5 with one solid, exact
   pitch and an unchanged sliver baseline every time.
 
@@ -129,6 +129,8 @@ sliver = 2
 
 ## Changelog
 
+- 2026-12-31: rebuilt at a `bracket_pitch` of 25.4mm, the spacing of the slots in the panel.
+  Sizes in the entries below are from 25.16mm.
 - 2026-07-26: ported to nurb. Bounding box matches the Fusion v9 exactly, 50.32 x 28 x
   14mm, and the two channel floors land on exact pitch. `loop_height`, `loop_back` and
   `loop_rise` dropped as vestigial, `slab_width` and `opening` demoted from parameters
