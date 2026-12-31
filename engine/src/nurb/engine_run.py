@@ -31,7 +31,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, wood
+from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, pieces, progress, raster, registry, reports, requirements, sandbox, wood, with_engine
 from .platform_support import PRIVATE, HeldOpen, patiently, temporary_folder
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -1900,8 +1900,8 @@ class _Alone:
 
     def __init__(self, child):
         code = "import sys; from multiprocessing.connection import Connection; from nurb import engine_run; engine_run._worker_main(Connection(int(sys.argv[1])))"
-        self.ran = subprocess.Popen(
-            [sys.executable, "-P", "-c", code, str(child.fileno())], pass_fds=(child.fileno(),), stdin=subprocess.DEVNULL, cwd="/",
+        self.ran = with_engine.start(
+            code, str(child.fileno()), alone="-P", pass_fds=(child.fileno(),), stdin=subprocess.DEVNULL, cwd="/",
             env={**{k: v for k, v in os.environ.items() if ENVIRONMENT.fullmatch(k)}, **ONE_THREAD},
         )
         self.pid, self.terminate, self.kill = self.ran.pid, self.ran.terminate, self.ran.kill
@@ -2036,6 +2036,7 @@ class _EngineWorker:
         if process is None:
             process = context.Process(target=_worker_main, args=(child,), daemon=True)
             process.start()
+            with_engine.hold(process.pid)
         child.close()
         self.connection = parent
         self.process = process

@@ -157,6 +157,7 @@ engine/src/nurb/board_online.py  those screens in their turn, from the window on
 engine/src/nurb/progress.py      what the engine is busy with, piece by piece, for a page that waits
 engine/src/nurb/built_parts.py   the parts an assembly places, kept on disk as built with their triangles and findings, so a cold engine starts warm
 engine/src/nurb/crew.py          the helper processes that make an assembly's missing parts side by side, and how little of the computer they take
+engine/src/nurb/with_engine.py   how every such process of nurb's own is started, so that it ends when the engine does, also in the middle of a cut that holds Python up. `start` or `run` it there, and never with `subprocess` alone
 engine/src/nurb/drawers.py       processes that only draw, for work with a hundred pictures like what somebody publishes: the threads that make its pages hand them over, and a picture nobody finished is drawn at home
 engine/src/nurb/saved_beds.py    a part's Print view kept on disk, so a second visit is instant after a restart too
 engine/src/nurb/slicing.py       the handoff to an installed slicer, and the two numbers back
