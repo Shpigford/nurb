@@ -189,15 +189,68 @@ def test_a_part_that_only_prints_one_way_says_why(conn, client, line, why):
     assert printed(client, part)[0].extents == pytest.approx((40, 30, 40), abs=0.01)
 
 
-def test_what_a_part_is_shown_with_is_on_no_list_and_not_on_the_bed(conn, client):
+def test_what_a_part_is_shown_with_is_listed_and_left_off_the_bed(conn, client):
     held = TEE.replace("    return ", "    cells = [Pos(60, y, 25) * Cylinder(7, 50) for y in (0, 20)]\n    for cell in cells:\n        cell.label = 'AA_battery'\n    return show_with(").rstrip() + ", *cells, Pos(0, 60, 0) * Box(9, 8, 7))\n"
     part = make(conn, tee=held)["tee"]
     seen = view(client, part)
-    assert seen["beside"] == []
+    assert seen["beside"] == [{"name": "AA battery", "count": 2}, {"name": "Object 9 × 8 × 7 mm", "count": 1}]
     glb = client.get(seen["plates"][0]["glb_url"])
     scene = trimesh.load(io.BytesIO(glb.content), file_type="glb")
     assert scene.extents == pytest.approx((40, 30, 40), abs=0.01)
     assert list(scene.graph.nodes_geometry) == ["part"]
+
+
+PLATE = """from nurb import *
+
+
+@part
+def plate():
+    holes = [Pos(x, 0, 0) * Box(14, 14, 10) for x in (-20, 0, 20)]
+    return Box(80, 40, 4) - holes
+"""
+KEYS = """from nurb import *
+
+
+@assembly
+def keys():
+    switches = [obstacle(Pos(x, 0, 1.5) * (Box(13.8, 13.8, 7) + Pos(0, 0, 3) * Box(16, 16, 1)), "Key switch") for x in (-20, 0, 20)]
+    return [use("plate"), *switches, use("cover"), obstacle(Pos(0, 0, 41) * Box(60, 20, 50), "Hammer")]
+"""
+COVER = """from nurb import *
+
+
+@part
+def cover():
+    return Pos(0, 0, 10) * Box(80, 40, 10) - Pos(0, 0, 8) * Box(70, 30, 8)
+"""
+
+
+def test_what_an_earlier_step_puts_in_is_listed_and_what_the_last_one_puts_on_is_not(conn, client):
+    """Somebody has to have the switches before the cover goes on. The hammer is what the thing is for."""
+    part = make(conn, plate=PLATE, cover=COVER, keys=KEYS)["keys"]
+    said = client.post(f"/api/parts/{part}/steps", json={}).json()
+    steps = [step for step in said["steps"] if step["heading"].isdigit()]
+    assert steps[-1]["text"] == "Put the Hammer in its place." and not steps[-1]["uses"]
+    assert "Key switch" in [name for step in steps[:-1] for name in step["uses"]]
+    assert said["needs"]["things"] == [{"name": "Key switch", "count": 3}] == view(client, part)["beside"]
+    assert any("Get these before you start." in step["text"] for step in said["steps"])
+
+
+def test_the_hammer_on_a_hook_is_on_no_list(conn, client):
+    part = make(conn, hook="""from nurb import *
+
+
+@part
+def hook():
+    body = Box(60, 6, 60) + Pos(0, -20, 0) * Box(20, 40, 8)
+    body = body - magnet(Pos(0, 3, 20) * Rot(-90, 0, 0), "6x2")
+    hammer = Pos(0, -30, 10) * Box(100, 20, 12)
+    hammer.label = "Hammer"
+    return show_with(body, hammer)
+""")["hook"]
+    said = client.post(f"/api/parts/{part}/steps", json={}).json()
+    assert [step["text"] for step in said["steps"] if step["heading"].isdigit()][-1] == "Put the Hammer in its place."
+    assert said["needs"]["things"] == [] == view(client, part)["beside"]
 
 
 def test_an_assembly_splits_into_a_plate_for_each_color(conn, client):
