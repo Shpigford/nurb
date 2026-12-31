@@ -83,24 +83,28 @@ def _neighbors(stats):
     return out
 
 
-def _in_another(at, box, others):
-    """Whether a part would stand in one that is there already: most of the room of either is the other's too."""
-    def room(at, box):
-        corners = (np.array([[box[i][0], box[j][1], box[k][2], 1] for i in (0, 1) for j in (0, 1) for k in (0, 1)]) @ at.T)[:, :3]
-        return corners.min(axis=0), corners.max(axis=0)
+def _solid(mesh):
+    """The part as something that can be held against another one, or its box when its triangles don't close."""
+    import manifold3d
 
-    low, high = room(at, box)
-    for there, its in others:
-        a, b = room(there, its)
-        shared = np.prod(np.clip(np.minimum(high, b) - np.maximum(low, a), 0, None))
-        if shared > 0.5 * min(np.prod(high - low), np.prod(b - a)):
-            return True
-    return False
+    from . import goes_on
+
+    solid = goes_on._solid(mesh.vertices, mesh.faces)
+    if solid.status() == manifold3d.Error.NoError and not solid.is_empty():
+        return solid
+    low, high = mesh.bounds
+    return manifold3d.Manifold.cube(tuple(high - low)).translate(tuple(low))
 
 
-def _placed(system, stats, boxes=None):
+def _in_another(solid, at, others):
+    """Whether a part would stand in one that is there already."""
+    here = solid.transform(at[:3])
+    return any((here ^ other).volume() > 0.1 * min(here.volume(), other.volume()) for other in others)
+
+
+def _placed(system, stats, solids=None):
     """[(part, where it is)] of the picture: the base, laid out as far as one part needs, and that part on it or beside it. With
-    `boxes`, the corners of each part, nothing stands in another one."""
+    `solids`, each part as `_solid` has it, nothing stands in another one."""
     base = (system["base"] or {}).get("part")
     useful = next((name for name in [*system["first"], *stats] if name in stats and name != base), None)
     if base not in stats:
@@ -108,7 +112,7 @@ def _placed(system, stats, boxes=None):
             return []
         return [(useful, np.eye(4)), *((useful, at) for at in _neighbors(stats[useful])[:1])]
     out = [(base, np.eye(4)), *((base, at) for at in (_neighbors(stats[base])[:2] if system["whole"] == "desk" else ()))]
-    there = [(at, boxes[base]) for _, at in out] if boxes else []
+    there = [solids[base].transform(at[:3]) for _, at in out] if solids else []
     if useful is None:
         return out
     box = np.array(stats[useful].get("bbox") or (0, 0, 0), dtype=float)
@@ -122,7 +126,7 @@ def _placed(system, stats, boxes=None):
                 for place in theirs["places"][:MOST]:
                     at = copy @ _onto(place, mine["places"][0])
                     away = float(np.linalg.norm((at @ [*(box[:2] / 2), 0, 1])[:3] - middle))
-                    if (best is None or away < best[0] - 1e-6) and not (boxes and _in_another(at, boxes[useful], there)):
+                    if (best is None or away < best[0] - 1e-6) and not (solids and _in_another(solids[useful], at, there)):
                         best = away, at
     return [*out, (useful, best[1])] if best else out
 
@@ -160,7 +164,7 @@ def shot(conn, project_id, only=None):
     if only:
         set_, turn = [(only, np.eye(4))], np.eye(3)
     else:
-        set_ = _placed(system, parts, {name: np.asarray(raster._split(glb)[0].bounds) for name, glb in glbs.items()})
+        set_ = _placed(system, parts, {name: _solid(raster._split(glb)[0]) for name, glb in glbs.items()})
         first = next(iter(parts[set_[0][0]].get("fits") or ()), None)
         turn = pick_joint._upright(system["whole"], np.array(first["places"][0]).reshape(3, 4)[:, :3]) if first else np.eye(3)
     return tuple((glbs[name], tuple(at.ravel()), BASE if name in gray or (base is None and n == 0 and not only) else PART) for n, (name, at) in enumerate(set_)), tuple(turn.ravel())

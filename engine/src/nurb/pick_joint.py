@@ -28,7 +28,7 @@ FILE = "system"
 WIDE, TALL = 420, 328
 TONES = ("#d5dde7", "#4c9b8f", "#e8b64a")  # what is there, what is added, and what holds the two
 APART = 0.05  # mm between two places that are meant to be one
-TAKES = 85  # seconds until three are there: 67 to 96 with real agents
+TAKES = 70  # seconds until three are there: 21 to 96 with real agents, when one of them was tried already 21 to 57
 
 
 class Refused(ValueError):

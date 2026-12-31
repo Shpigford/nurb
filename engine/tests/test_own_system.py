@@ -240,8 +240,10 @@ def test_a_part_that_is_a_tile_itself_stands_beside_the_others():
     system = {"whole": "desk", "base": {"part": "tile"}, "first": ["tile", "cup"]}
     fits = [row("edge", "takes", 0, 20, 0), row("edge", "gives", 40, 20, 0)]
     stats = {"tile": {"bbox": [40, 40, 8], "fits": fits}, "cup": {"bbox": [40, 40, 90], "fits": fits}}
-    boxes = {"tile": np.array([[0, 0, 0], [40, 40, 8]]), "cup": np.array([[0, 0, 0], [40, 40, 90]])}
-    placed = first_set._placed(system, stats, boxes)
+    import trimesh
+
+    box = lambda *size: first_set._solid(trimesh.creation.box(bounds=[[0, 0, 0], size]))  # noqa: E731
+    placed = first_set._placed(system, stats, {"tile": box(40, 40, 8), "cup": box(40, 40, 90)})
     taken = {at[0, 3] for name, at in placed if name == "tile"}
     assert next(at[0, 3] for name, at in placed if name == "cup") not in taken
 
