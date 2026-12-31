@@ -53,3 +53,9 @@ def _close(a, b):
     if isinstance(a, dict):
         return isinstance(b, dict) and a.keys() == b.keys() and all(_close(a[k], b[k]) for k in a)
     return abs(a - b) < 0.02 if isinstance(a, (int, float)) and isinstance(b, (int, float)) else a == b
+
+
+def counted(name):
+    """{name, count} of a row to buy. Leather and thread say their amount themselves, and only needles are counted."""
+    many = re.fullmatch(r"(\d+) (.*needles)", name)
+    return {"name": many[2][:1].upper() + many[2][1:], "count": int(many[1])} if many else {"name": name, "count": 0}

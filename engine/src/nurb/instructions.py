@@ -16,7 +16,7 @@ import re
 
 import numpy as np
 
-from . import alike, facing, first_steps, making, ordered, progress, raster, seat, step_moves, step_tools, tints, way_in
+from . import alike, facing, first_steps, leather_known, making, ordered, progress, raster, seat, step_moves, step_tools, tints, way_in
 from .document import page
 from .lettered import letter
 
@@ -1438,7 +1438,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if hides:
         from . import leather_steps
 
-        sewing = leather_steps.pages(leaves, hides, _scene, CORNERS[0])
+        sewing = leather_steps.pages(leaves, hides, _scene, CORNERS[0], _laid)
         # What holds leather goes in while it is sewn, and thread is bought by its length.
         thread, fixed = {s["piece"] for s in hides["sewn"]["seams"]}, {f["piece"] for f in hides["fixings"]}
         whole = [m for leaf in leaves.values() for m in leaf["meshes"]]
@@ -1727,7 +1727,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
 def _of_leather(leaves, hides, sewing, whole):
     """The plan for a thing that is all leather and what is bought for it."""
     overview, pages, rows, buy = _ways(leaves)
-    more = [{"name": name, "count": 0, "how": "bought"} for name in hides["buy"]]
+    more = [{**leather_known.counted(name), "how": "bought"} for name in hides["buy"]]
     plan = [{"heading": "Parts", "text": "Get these ready.", "pictures": overview}, *({"heading": heading, "text": text, "pictures": pictures, "paper": True} for heading, text, pictures, *_ in pages), *sewing,
             {"heading": "Done", "text": "Compare yours with this picture.", "pictures": [(_scene(whole), CORNERS[0], "")]}]
     numbers = itertools.count(1)
