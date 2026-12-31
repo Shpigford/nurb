@@ -15,7 +15,19 @@ WORDS = {"title": "Cobble", "about": "Tiles for a desk.", "license": "CC-BY-4.0"
 
 
 @pytest.fixture(scope="module")
-def library(tmp_path_factory):
+def worker():
+    """Build workers of its own: a spare one from another test was started while systems were closed, and says nothing of a fit."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("NURB_SYSTEMS", "1")
+        patch.setattr(engine_run, "_WORKER", engine_run._EngineWorker())
+        patch.setattr(engine_run, "_PARKED", type(engine_run._PARKED)())
+        yield
+        for one in (engine_run._WORKER, *engine_run._PARKED.values()):
+            one.end()
+
+
+@pytest.fixture(scope="module")
+def library(tmp_path_factory, worker):
     """Cobble, built once for all of these tests. Each test has a copy of it."""
     home = tmp_path_factory.mktemp("cobble")
     with pytest.MonkeyPatch.context() as patch:
