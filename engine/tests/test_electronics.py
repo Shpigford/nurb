@@ -245,6 +245,24 @@ def lamp():
     assert rules(project_id) == [] and len(opened) == 1
 
 
+def test_a_page_that_comes_while_somebody_asks_for_it_is_not_opened_again(tmp_path, monkeypatch):
+    """The page was written between the look for it and the wish for it, and a maker's site was asked twice."""
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    link, opened = "https://maker.example/pump", []
+    monkeypatch.setattr(pages, "read", lambda url: opened.append(url) or "It needs 3 V. " * 20)
+    pages.allow(link)
+    real = pages._load
+
+    def slow(file, *more):
+        if file.name == "allowed.json" and pages._written(link) is None:
+            pages._write(pages._file(link), {"url": link, "state": "ok", "text": "It needs 3 V. " * 20})
+        return real(file, *more)
+
+    monkeypatch.setattr(pages, "_load", slow)
+    record = {"devices": {"pump": {"sources": [("3 V", link, "needs 3 V")]}}}
+    assert pages.looked(record, "p") == {(link, "needs 3 V"): "found"} and not pages.waiting("p") and opened == []
+
+
 def test_a_design_without_electronics_says_nothing(tmp_path):
     source = "from nurb import *\n\n@assembly\ndef pair():\n    return [Box(10, 10, 10), Pos(20, 0, 0) * Box(10, 10, 10)]\n"
     found = build(project(tmp_path, pair=source), "pair")

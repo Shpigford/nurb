@@ -11,6 +11,8 @@ import copy
 import re
 from dataclasses import dataclass
 
+from . import leather_known
+
 WAYS = ("sheet", "cnc", "laser", "cutter", "leather", "bought", "ordered")
 # The ones cut flat at home, which share one run of letters.
 CUT = ("sheet", "cnc", "laser", "cutter", "leather")
@@ -505,7 +507,7 @@ def summary(found, rows, glues=(), more=()):
     for group in glues:
         listed.setdefault(("bought", group["glue"].lower()), {"how": "bought", "name": group["glue"], "count": 0})
     for name in more:
-        listed.setdefault(("bought", name.lower()), {"how": "bought", "name": name, "count": 0})
+        listed.setdefault(("bought", name.lower()), {"how": "bought", **leather_known.counted(name)})
     way = {how: n for n, how in enumerate(ORDER)}
     return {
         "printed": sum(one["made"] is None and not loose(one) for one in found),

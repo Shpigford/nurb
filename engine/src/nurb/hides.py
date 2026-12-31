@@ -327,8 +327,8 @@ def _matrix(location):
 # ---- the picture ----
 
 
-def _ring(at, d, many=10):
-    turn = np.arange(many) * 2 * math.pi / many
+def _ring(at, d, many=10, start=0.0):
+    turn = start + np.arange(many) * 2 * math.pi / many
     return np.asarray(at) + d / 2 * np.stack([np.cos(turn), np.sin(turn)], 1)
 
 
@@ -351,9 +351,11 @@ def _skin(hide, rough=False):
     corners of its own for the faces and for the cut edge, so that an edge is drawn sharp."""
     import manifold3d
 
+    from . import outlines
+
     top, bottom, faces, known = [], [], [], {}
     for n, (look, loops) in enumerate(hide.areas):
-        region = _region(loops, () if rough else [_ring(h["at"], h["d"]) for h in hide.holes if h["area"] == n], 0.4 if rough else 0.02)
+        region = _region(loops, () if rough else [_ring(h["at"], h["d"], start=outlines.TWIST * k) for k, h in enumerate(hide.holes) if h["area"] == n], 0.4 if rough else 0.02)
         for cell in _cells(region, look.lines(3 if rough else 1)):
             rings = cell.to_polygons()
             ab = np.concatenate(rings)
