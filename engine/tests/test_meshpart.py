@@ -254,6 +254,18 @@ def hoisted(gap=1.0):
     assert shape.bounding_box().center().X == pytest.approx(4.5)
 
 
+def test_a_solid_from_a_file_says_what_was_fixed_in_it_too(conn, tmp_path):
+    project_id = json.loads(mcp_server.dispatch(conn, "create_project", {}, "http://x").content[0].text)["id"]
+    box = trimesh.creation.box([30, 20, 10])
+    box.faces[3] = box.faces[3][::-1].copy()
+    db.add_project_file(conn, project_id, "meshes/box.stl", written(tmp_path, box, "box.stl").read_bytes())
+    source = "from nurb import *\n\n\n@part\ndef block(hole=4.0):\n    return import_stl('meshes/box.stl') - Cylinder(hole / 2, 30)\n"
+    wrote = mcp_server.dispatch(conn, "write_part_source", {"project_id": project_id, "part_name": "block", "source": source}, "http://x")
+    built = json.loads(wrote.content[0].text)
+    assert built["status"] == "ok", built
+    assert built["stats"]["meshes"] == [{"path": "meshes/box.stl", "mended": "One triangle turned the right way.", "solid": True}]
+
+
 def test_an_assembly_refuses_a_mesh_part_in_words(tmp_path):
     from nurb import builder
 

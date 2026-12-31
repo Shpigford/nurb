@@ -292,8 +292,13 @@ def run_for_others(conn, part, values, run):
     key = as_designed(engine_run._key_now)(conn, engine_run._part_row(conn, part["id"]), values or None)
     if json.loads(run["stats"]).get("_build_key") == key:
         return run
+    made = conn.execute("SELECT * FROM build_runs WHERE revision_id = ? AND status = 'ok' AND json_extract(stats, '$._for_others') = ? LIMIT 1", (run["revision_id"], key)).fetchone()
+    if made is not None:
+        return made
     run_id = as_designed(engine_run.build_aside)(conn, part, values or None)
     run_id = run_id[0] if isinstance(run_id, tuple) else run_id
+    with db.transaction(conn):
+        conn.execute("UPDATE build_runs SET stats = json_set(stats, '$._for_others', ?) WHERE id = ?", (key, run_id))
     return conn.execute("SELECT * FROM build_runs WHERE id = ?", (run_id,)).fetchone()
 
 

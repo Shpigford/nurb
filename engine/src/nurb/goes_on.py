@@ -114,8 +114,15 @@ def _drawn(fit, root):
             raise Unreadable(f"{name}() in {fit['file']}.py has to return the solid for {fit['name']}, and it returned {'nothing' if shape is None else 'no solid'}")
         shapes[side] = solid, shape
     gives, takes = shapes["gives"][0], shapes["takes"][0]
+    left = {"gives": gives, "takes": takes, **({"around": shapes["around"][0] - takes} if "around" in shapes else {})}
+    plain = {side: _plain(solid) for side, solid in left.items()}
+    for side, solid in left.items():
+        # Faces that lie in one plane can leave slivers without any volume, and read again the shape is another one. Whatever is
+        # held against that says that it fits.
+        if abs(_solid(*plain[side]).volume() - solid.volume()) > 1e-3 * abs(solid.volume()) + 0.01:
+            raise Unreadable(f"nurb can't cut {fit['takes']}() out of {fit[side]}() cleanly, because faces of the two lie in one plane. Let the hole reach 1 mm past the face it opens at")
     return {
-        "gives": _plain(gives), "takes": _plain(takes), "around": _plain(shapes["around"][0] - takes) if "around" in shapes else None,
+        **plain, "around": plain.get("around"),
         **dict(zip(("mark", "form"), _mark(fit, *(shape for _, shape in shapes.values())))),
     }
 

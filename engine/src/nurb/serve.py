@@ -31,7 +31,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
+from . import __version__, around, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, first_set, fit_rooms, fit_tests, fit_versions, follow, found, found_photo, from_parts, in_use, inches, inside, joining, labels, laser, learned, leather_files, library_story, machines, making, materialize, mcp_server, message_offer, needed, nest, next_steps, og, on_hand, ordered, others, own_board, owned, pages, part_names, pdfium, pick_joint, places, plate, print_compare, private_line, project_files, publish_desk, published, refit, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sticks, sync, system_desk, system_routes, system_sending, system_start, systems, trials, turntable, typed, units, variants, workshop, wholes
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock, temporary_folder
 
 STATE = "serve.json"
@@ -547,6 +547,8 @@ def _message_payload(conn, row, payload):
         return {"type": "code_change", "project_id": row["project_id"], **{k: payload[k] for k in ("program_id", "revision", "was")}, "undo": bool(now) and now[0] == payload["revision"]}
     if payload.get("type") == follow.KIND or payload.get("shared_revisions") and payload.get("checked_parts") and not row["content"]:
         return follow.told(conn, row, payload)
+    if payload.get("type") == from_parts.KIND:
+        return from_parts.line(conn, row, payload)
     if payload.get("type") == "sizes":
         return {"type": "sizes", "part_id": payload["part_id"]}
     if payload.get("type") == "saved_size":
@@ -1393,7 +1395,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
                                          inside=bool((build or {}).get("stats", {}).get("inside")),
-                                         answers=board_offer.answers() if board_offer.waiting(conn, part) else message_offer.answers(conn, part),
+                                         answers=board_offer.answers() if board_offer.waiting(conn, part) else message_offer.answers(conn, part) or from_parts.answers(conn, part),
                                          wired=next_steps.journey((build or {}).get("stats", {}).get("circuit"), print_compare.printed(conn, part["project_id"]),
                                                                   message_offer.step((build or {}).get("stats", {}).get("circuit"), db.said_in(conn, part["project_id"]))),
                                          sizes=sum(units.is_size(p) and p.get("name") not in poses for p in params) + sum(map(units.is_size, loose)),
@@ -1413,6 +1415,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
         # What an electronics project takes, on the stage until there is a shape.
         # The ways the pieces of a new system could hold each other, until one is picked.
         **({"joints": ways} if (ways := pick_joint.of(conn, part)) else {}),
+        **({"system_offer": asked} if (asked := from_parts.of(conn, part)) else {}),
         **({} if shown is not None else {"base": base} if (base := around.of(conn, part)) else {"looked_up": found} if (found := learned.of(conn, part)) else {"needed": takes} if (takes := needed.of(conn, part)) else {}),
     }
 
@@ -6142,6 +6145,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
         one, dark = await query(read), request.query_params.get("theme") == "dark"
         return Response(await anyio.to_thread.run_sync(lambda: learned.picture(one, dark)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
+    async def system_offer_picture(request):
+        """The parts nurb offers to make a system of, with what they share marked."""
+        dark = request.query_params.get("theme") == "dark"
+        png = await query(lambda conn: from_parts.shown(conn, request.path_params["message_id"], dark))
+        if png is None:
+            raise _Refused(404, "that picture is gone")
+        return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
     async def first_set_picture(request):
         """The first parts of a new system, together."""
         only = request.query_params.get("part") or None
@@ -6547,6 +6558,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/inside/{run_id}/{called}.png", endpoint=answering(inside_picture)),
         Route("/api/projects/{project_id}/base.png", endpoint=answering(base_picture)),
         Route("/api/looked-up/{message_id}.png", endpoint=answering(looked_up_picture)),
+        Route("/api/system-offer/{message_id}.png", endpoint=answering(system_offer_picture)),
         Route("/api/first-set/{project_id}.png", endpoint=answering(first_set_picture)),
         Route("/api/joints/{message_id}/{n:int}.png", endpoint=answering(joint_picture)),
         Route("/api/projects/{project_id}/joint", endpoint=answering(joint_pick), methods=["POST"]),

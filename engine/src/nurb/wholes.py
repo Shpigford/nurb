@@ -9,9 +9,9 @@ import json
 import mcp_types as types
 import numpy as np
 
-from . import arrange, db, engine_run, fit_tests, plate, refit, saved_sizes, systems
+from . import arrange, db, engine_run, fit_tests, plate, refit, saved_sizes, shared, systems
 
-VERSION = 3  # of how a whole is arranged and drawn, for the pictures that are kept
+VERSION = 4  # of how a whole is arranged and drawn, for the pictures that are kept
 _shapes, _maps = {}, {}
 
 
@@ -42,9 +42,9 @@ def _parts(conn, project_id):
             "SELECT b.id, b.stats FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
             " WHERE r.part_id = ? AND b.status = 'ok' AND b.glb IS NOT NULL ORDER BY b.started_at DESC LIMIT 1", (row["id"],)).fetchone()
         stats = json.loads(run["stats"] or "{}") if run else {}
-        if stats.get("assembles") and not stats.get("fits"):
+        if not stats.get("fits") and (stats.get("assembles") or shared.placed(row["source"] or "")):
             continue
-        out.append({"id": row["id"], "name": row["name"], "run": run and run["id"], "fits": stats.get("fits") or []})
+        out.append({"id": row["id"], "name": row["name"], "run": run and run["id"], "fits": stats.get("fits") or [], "bbox": stats.get("bbox")})
     first = {name: n for n, name in enumerate(system["first"])}
     out.sort(key=lambda part: first.get(part["name"], len(first)))
     return system, out, hashlib.sha256(json.dumps([VERSION, sorted(sources.items()), sorted(numbers.items())]).encode()).hexdigest()

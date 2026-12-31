@@ -2,6 +2,7 @@
 to print comes with what it hangs on."""
 
 import json
+import shutil
 
 import numpy as np
 import pytest
@@ -108,6 +109,31 @@ def test_each_holder_has_its_brackets_behind_it():
     # Alone it is shown itself.
     alone = arrange.arrange(system, parts[:1], shapes)
     assert [piece.part for piece in alone.pieces if piece.role == "part"] == ["bracket"]
+
+
+def slotless(tmp_path):
+    """The same panel with a bracket that says nothing about its slot, as one does that is tilted in."""
+    root = tmp_path / "panel"
+    shutil.copytree(HERE / "panel", root, ignore=shutil.ignore_patterns("__pycache__"))
+    text = (root / "system.py").read_text()
+    start, end = text.index('        "slot": {'), text.index('        "slide": {')
+    (root / "system.py").write_text((text[:start] + text[end:]).replace('"follows": "slot"', '"steps": {"x": "slot_spacing"}'))
+    bracket = root / "parts" / "bracket.py"
+    bracket.write_text(bracket.read_text().replace('    body = fit_at(body, "slot", "gives", (0, 0, 0))\n', ""))
+    return root
+
+
+@pytest.mark.parametrize("tilted", [False, True])
+def test_a_project_with_brackets_opens_and_counts_them(conn, tmp_path, tilted):  # noqa: F811
+    project, _ = importing.import_folder(conn, slotless(tmp_path) if tilted else HERE / "panel")
+    db.create_part(conn, project, "scene", "from nurb import *\n\n\n@assembly\ndef scene():\n    return use('holder')\n")
+    ids = {row["name"]: row["id"] for row in db.parts_of(conn, project)}
+    for name in ("bracket", "holder", "scene"):
+        assert engine_run.run_build(conn, ids[name])[1]["error"] is None
+    told = wholes.told(conn, project)["parts"]
+    assert set(told) == {ids["bracket"], ids["holder"]} and told[ids["holder"]]["needs"] == {"bracket": 2}
+    assert wholes.rest(conn, project) == {ids["bracket"]: 2, ids["holder"]: 1}
+    assert wholes.picture(conn, project)
 
 
 def test_a_panel_shows_its_places_though_a_part_only_knows_the_bracket():

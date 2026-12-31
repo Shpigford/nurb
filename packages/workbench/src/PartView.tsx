@@ -66,6 +66,8 @@ import Starters from "./Starters"
 import HoldsWhere, { type AnswerSize } from "./HoldsWhere"
 import LookedUp from "./LookedUp"
 import PickJoint from "./PickJoint"
+import { ASK } from "./SystemMade"
+import SystemOffer from "./SystemOffer"
 import FirstSet from "./FirstSet"
 import WhichFits from "./WhichFits"
 import ThingsNeeded from "./ThingsNeeded"
@@ -516,6 +518,13 @@ export default function PartView({
         onPointAt(text)
       }
     : undefined
+  const asking = useRef(ask)
+  asking.current = ask
+  useEffect(() => {
+    const heard = (event: Event) => asking.current?.((event as CustomEvent<string>).detail)
+    window.addEventListener(ASK, heard)
+    return () => window.removeEventListener(ASK, heard)
+  }, [])
   useEffect(() => {
     if (projectId && !overview) saveHidden(CONVERSATION_HIDDEN_KEY, chatHidden)
   }, [chatHidden, projectId, overview])
@@ -798,6 +807,7 @@ export default function PartView({
   const askFit = !viewing && !!fitKey && fitClosed !== fitKey && part.which_fits!.fits.some((one) => one.export_id || project?.asks_fit?.part === part.name)
   // Only what is drawn, once nobody works on it any more.
   const joints = !viewing && (part?.joints?.picked || part?.joints?.ways.some((way) => way.picture || designer !== null)) ? part.joints : undefined
+  const systemOffer = viewing ? undefined : part?.system_offer
   const base = bare ? part?.base : undefined
   const doing = glbUrl
     ? undefined
@@ -1497,7 +1507,7 @@ export default function PartView({
   // Edges and faces are the kernel's own, on a part that is one shape as it was built. A mesh has
   // none, a part cut for the bed is drawn in pieces, and while an agent works the part is its to change.
   const handy = currentBuild && !checking && !designer && !part?.archived && !part?.fixed_copy && !project?.needs_approval &&
-    !Array.isArray(build?.stats?.meshes) && !build?.stats?.pieces && !previewing && (tool === null || tool === "apart")
+    !build?.stats?.meshes?.some((file) => typeof file === "string" || !file.solid) && !build?.stats?.pieces && !previewing && (tool === null || tool === "apart")
   const onHand = (spot: HandSpot | null, piece: Piece | null) => {
     if (byHand.edit?.step === "saving") return
     if (byHand.edit) byHand.close()
@@ -2336,7 +2346,7 @@ export default function PartView({
               }} />
             ) : home && (project.system
               ? <SystemOverview key={project.id} news={systemDesign ? publishSystem!.news(systemDesign) : null} again={misfits ? { count: misfits, onShow: () => void sayPrints({ closed: false }) } : undefined} project={project.name} system={project.system} unit={project.unit} onLink={onOpenLink} {...home} />
-              : <FolderOverview key={project.id} folder={project.name} onAsk={ask} {...home} />)}
+              : <FolderOverview key={project.id} folder={project.name} canBeSystem={!!project.systems} onAsk={ask} {...home} />)}
           </StageColumn>
         )
       ) : onAssemble ? (
@@ -2490,6 +2500,8 @@ export default function PartView({
         >
         {askFit ? (
           <WhichFits part={part!} projectId={projectId!} system={project?.name ?? ""} onDone={() => setFitClosed(fitKey!)} />
+        ) : systemOffer ? (
+          <SystemOffer offer={systemOffer} />
         ) : joints ? (
           <PickJoint projectId={projectId!} choice={joints} working={designer !== null} onSay={onSay} />
         ) : needed ? (
