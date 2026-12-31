@@ -236,7 +236,11 @@ def test_a_clip_that_does_not_click():
 def test_a_bin_with_no_room_for_every_stud_under_it():
     # Its one hole is right, and the base has a stud at every step.
     [one] = found("drawer", "bin", holes=1)
-    assert one.rule == "fit_blocked" and "covers" in one.message
+    assert one.rule == "fit_blocked" and "covers" in one.message and "overhangs=True" in one.message
+    # On the edge of its base it stands on what it names, and that is still checked.
+    assert rules("drawer", "bin", holes=1, overhangs=True) == []
+    over = changed(built("drawer", "bin", holes=1, overhangs=True), add=Pos(3.7, 0, 1.8) * Box(1.2, 1, 3))
+    assert [one.rule for one in judged(over)[0]] == ["fit_blocked"]
 
 
 def test_a_bin_that_is_a_little_too_wide_for_a_neighbor():

@@ -377,13 +377,14 @@ def _pair(value, name):
     return value
 
 
-def fit_at(shape, fit, side, at, count=(1, 1), every=(1, 1)):
+def fit_at(shape, fit, side, at, count=(1, 1), every=(1, 1), overhangs=False):
     """The same shape, with a note that it uses the fit there. It draws and cuts nothing.
 
     `side` is which side of the fit this part has: "gives" for the tab, "takes" for the hole. `at` is where the first place
     is in the part's own frame, with the fit's axes: a Location, or a point when they are the part's own. `count` places
     follow along the fit's steps, and `every` leaves some out: a rail on every fourth slot is `count=(3, 1), every=(4, 1)`.
-    A part with both sides calls it once for each.
+    A part with both sides calls it once for each. `overhangs` is for one that reaches over the edge of its base on purpose, like
+    a coaster on the last tile: then only the places named here count, and not every step under the part.
     """
     from build123d import Location, Plane
 
@@ -409,7 +410,7 @@ def fit_at(shape, fit, side, at, count=(1, 1), every=(1, 1)):
         tuple(sum(k * every[n] * steps[n]["long"] * steps[n]["way"][axis] for n, k in enumerate((i, j)) if k) + 0.0 for axis in (0, 1))
         for j in range(count[1]) for i in range(count[0])
     ]
-    spec = {"fit": found, "side": side, "places": places}
+    spec = {"fit": found, "side": side, "places": places, "overhangs": bool(overhangs)}
     if OPEN:
         from . import goes_on
 
