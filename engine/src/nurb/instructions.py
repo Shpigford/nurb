@@ -1564,6 +1564,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         standing = standing + behind
     if _nets(leaves) and (folded := [m for thing in things if thing["name"].lower().startswith("folded ") for m in thing["meshes"]]):
         standing = folded  # its pieces lie flat, as they are cut, and nobody ends with that
+        done = [(_scene(standing), _corners(blocks, eyes)[0], "")]
     plan.append(("Done", ("Compare your wires with this picture." if wired_only else "Compare yours with this picture.") + careful, [(wired.whole(), None, "")] if wired_only else done, (), ()))
 
     # A crowded page is one nobody can tell the parts on.
@@ -1586,7 +1587,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             what.shown = shown
             step["puts"] = what
     if not (_nets(leaves) or bladed and any(row["scores"] for row in bladed["rows"])):
-        plan[-1]["whole"] = step_moves.Puts([m for m in standing if m not in _table(behind)], shown=shown)
+        plan[-1]["whole"] = step_moves.Puts([m for m in standing if m not in table] if (table := _table(behind)) else standing, shown=shown)  # wires in it are laid once somebody looks
     if wired:  # each step says its tools, and the first page has every one of them
         for step in plan:
             if step["heading"].isdigit():
