@@ -10,6 +10,30 @@ if (location.hash && performance.getEntriesByType('navigation')[0]?.type === 'na
   addEventListener('load', () => document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' }));
 }
 
+// The screw in the footer can be tossed. It lands where it was, because there's nowhere it belongs.
+const left = document.querySelector('.left-over');
+if (left) {
+  const screw = left.querySelector('picture'), words = left.lastChild, said = words.data;
+  const toss = Object.assign(document.createElement('button'), { type: 'button', title: 'Toss the screw' });
+  toss.setAttribute('aria-label', 'Toss the leftover screw');
+  screw.querySelector('img').alt = '';
+  screw.before(toss);
+  toss.append(screw);
+  left.setAttribute('aria-live', 'polite');
+  toss.addEventListener('click', () => {
+    words.data = words.data === said ? 'Keep it. It fits something.' : said;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    screw.getAnimations().forEach((one) => one.cancel());
+    screw.animate([
+      { transform: 'none', easing: 'cubic-bezier(.2, .6, .4, 1)' },
+      { transform: 'translateY(-34px) rotate(200deg)', easing: 'cubic-bezier(.6, 0, .8, .4)' },
+      { transform: 'rotate(360deg)', easing: 'ease-out' },
+      { transform: 'translateY(-3px) rotate(360deg)', easing: 'ease-in' },
+      { transform: 'rotate(360deg)' },
+    ].map((frame, i) => ({ ...frame, offset: [0, .42, .8, .9, 1][i] })), 620);
+  });
+}
+
 for (const send of document.querySelectorAll('.send')) {
   const label = send.textContent;
   send.addEventListener('click', async (e) => {
