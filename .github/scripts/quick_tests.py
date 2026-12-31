@@ -4,10 +4,16 @@ A changed test runs. A changed module brings the tests named after it, or, when 
 A few that hold the package together always run. The whole suite is for `full-round`, which a release always has.
 
 With `<commit> <file>` it also takes those that ran what changed since that commit (engine/tests/picked.py), two minutes of them, and
-writes into the file which tests of each test file run."""
+writes into the file which tests of each test file run. `--machines <file>` says how many machines those take (engine/tests/shares.py)."""
 import json, pathlib, re, sys
 
 tests = pathlib.Path("engine/tests")
+if sys.argv[1:2] == ["--machines"]:
+    sys.path.insert(0, str(tests.resolve()))
+    import shares
+
+    print(shares.machines(*json.loads(pathlib.Path(sys.argv[2]).read_text("utf-8"))))
+    sys.exit()
 picked = {"test_api.py", "test_version.py", "test_tools.py", "test_release_script.py", "test_workflows.py"}
 files = sys.stdin.read().split()
 for name in map(pathlib.PurePosixPath, files):
