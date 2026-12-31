@@ -20,6 +20,8 @@ from system import (
 # sliver rather than a wall, which is what a 47mm plate did on the first fit print.
 MIN_WEB = 1.0
 
+TITLE = "Bambu scraper holder"
+
 
 @part
 def holder_bambu_scraper(

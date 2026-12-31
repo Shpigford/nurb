@@ -68,6 +68,8 @@ def _touching(body):
             faces.setdefault(edge, []).append(face)
     return [(edge, faces.get(edge, [])) for edge in body.edges()]
 
+TITLE = "AkroBin rail"
+
 
 @part
 def mount_akrobin_rail(

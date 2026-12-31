@@ -22,7 +22,7 @@ import threading
 import time
 import uuid
 
-from . import programs
+from . import part_names, programs
 from .platform_support import portable_component
 
 # What a part may be called. It becomes a filename and a Python module name, so the
@@ -1131,8 +1131,8 @@ def create_part(conn, project_id, name, source, card_md=None, kind="part", note=
     part_id, revision_id, stamp = new_id(), new_id(), now()
     with transaction(conn):
         conn.execute(
-            "INSERT INTO parts (id, project_id, name, kind, created_at) VALUES (?, ?, ?, ?, ?)",
-            (part_id, project_id, name, kind, stamp),
+            "INSERT INTO parts (id, project_id, name, kind, title, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (part_id, project_id, name, kind, part_names.given(source) if kind == "part" else None, stamp),
         )
         conn.execute(
             "INSERT INTO part_revisions (id, part_id, source, card_md, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -1339,13 +1339,16 @@ def add_revision(conn, part_id, source, card_md=None, note=None):
     revision_id = new_id()
     with transaction(conn):
         row = conn.execute(
-            "SELECT p.project_id, p.current_revision_id, p.name, p.kind, r.source FROM parts p"
+            "SELECT p.project_id, p.current_revision_id, p.name, p.kind, p.title, r.source FROM parts p"
             " LEFT JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?", (part_id,)
         ).fetchone()
         if row is None:
             raise ValueError(f"no part {part_id!r}")
         if row["kind"] == "part":
             _name_after_design(conn, row["project_id"], row["name"], source, row["source"])
+            was, title = part_names.given(row["source"]), part_names.given(source)
+            if title != was and row["title"] in (None, was):  # one that a person typed stays
+                conn.execute("UPDATE parts SET title = ? WHERE id = ?", (title, part_id))
         conn.execute(
             "INSERT INTO part_revisions (id, part_id, source, card_md, parent_id, note, created_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",

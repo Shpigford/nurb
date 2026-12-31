@@ -1,7 +1,7 @@
 import { partWords, type PartCardPart } from "@nurb/ui"
 import { absolute, type CardPart, type Part } from "./api"
 
-/** What a part is called wherever a person reads it: holder_calipers is Calipers holder. */
+/** What a part is called wherever a person reads it: usb_hub_mount is USB hub mount. */
 export const spokenName = (part: { name: string; title?: string | null }) => part.title ?? partWords(part.name)
 
 /** Print time as people say it: "2 h 10 min", "35 min". */
