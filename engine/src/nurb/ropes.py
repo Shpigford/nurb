@@ -229,12 +229,20 @@ TRIES = ((0.8, 0.4, 400), (0.5, AIR, 120), (0.4, 0.45, 160))  # how finely it is
 def lie(ways, held, solid, r, floor=None, inside=None, more=0.0, long=None, tied=None):
     """`laid`, kept on disk: it takes the most time of all that the steps of a thing with wires show, and it was worked out again after each start of nurb."""
     here = within(solid, *_room(ways, more, long, solid, floor)[1:]).to_mesh()
-    key = "lies " + kept_answers.code("ropes", "way_in") + kept_answers.named(ways, held, np.asarray(here.vert_properties), np.asarray(here.tri_verts), r, floor, inside, more, long, tied)
+    key = "lies " + kept_answers.code("ropes", "way_in") + kept_answers.named(ways, held, _corners(here), r, floor, inside, more, long, tied)
     found = kept_answers.find_json(key)
     if found is None:
         found = [None if way is None else way.tolist() for way in laid(ways, held, solid, r, floor, inside, more, long, tied)]
         kept_answers.keep_json(key, found)
     return [None if way is None else np.array(way, dtype=float) for way in found]
+
+
+def _corners(mesh):
+    """The triangles of this, in an order of their own: the kernel now and then lists the very same ones in another."""
+    each = np.asarray(mesh.vert_properties)[:, :3][np.asarray(mesh.tri_verts)]
+    first = np.lexsort(each.reshape(-1, 3).T[::-1]).argsort().reshape(-1, 3).argmin(axis=1)
+    each = each[np.arange(len(each))[:, None], (first[:, None] + np.arange(3)) % 3].reshape(-1, 9)
+    return each[np.lexsort(each.T[::-1])]
 
 
 def _room(ways, more, long, solid, floor):

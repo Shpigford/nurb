@@ -85,3 +85,7 @@ def test_how_a_wire_lies_is_worked_out_once_and_anew_where_something_moved(tmp_p
     assert (first == again).all() and len(laid) == 1
     lie(11)
     assert len(laid) == 2
+    # The kernel now and then lists the same triangles in another order, and the answer was worked out again for nothing.
+    solid = manifold3d.Manifold.cube((80, 80, 10), True).to_mesh()
+    turned = manifold3d.Mesh(np.asarray(solid.vert_properties), np.roll(np.asarray(solid.tri_verts)[::-1], 1, axis=1))
+    assert (ropes._corners(solid) == ropes._corners(turned)).all()
