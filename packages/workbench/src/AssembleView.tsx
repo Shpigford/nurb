@@ -1,7 +1,7 @@
 import clsx from "clsx"
 import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react"
 import { motion, useReducedMotion } from "motion/react"
-import { Button, duration, EmptyProject, HardwareList, plainRow, StageBuilding, StageColumn, StageWaiting, type HardwareItem, type Params } from "@nurb/ui"
+import { Button, duration, EmptyProject, HardwareList, PlainCount, plainRow, StageBuilding, StageColumn, StageWaiting, type HardwareItem, type Params } from "@nurb/ui"
 import { circuitOf, fetchSteps, type AssemblyPlan, type AssemblyStep, type LooseWires, type Needed, type Part } from "./api"
 import AssemblySteps from "./AssemblySteps"
 import { MOVES_OPEN, type FilmOffer } from "./useMoves"
@@ -107,7 +107,14 @@ export function stepsBuilt(steps: ShownStep[], stayed: string[]): number {
   return real.filter((step) => stayed.includes(words(step))).length * 2 >= real.length ? real.length : 0
 }
 
-function Rows({ items, using, places = {} }: { items: Needed[]; using: string[]; /** Where somebody keeps each, by its name. */ places?: Record<string, string> }) {
+/** What is all in its place before this step: no step from here on takes it again. Only the numbered steps put anything in. */
+export function inPlace(steps: ShownStep[], at: number): string[] {
+  const takes = (some: ShownStep[]) => new Set(some.filter((step) => /^\d+$/.test(step.heading)).flatMap((step) => step.uses))
+  const later = takes(steps.slice(at))
+  return [...takes(steps.slice(0, at))].filter((name) => !later.has(name))
+}
+
+function Rows({ items, using, done, places = {} }: { items: Needed[]; using: string[]; done: string[]; /** Where somebody keeps each, by its name. */ places?: Record<string, string> }) {
   return (
     <ul className="flex flex-col">
       {items.map(({ name, count, letter }) => {
@@ -116,7 +123,7 @@ function Rows({ items, using, places = {} }: { items: Needed[]; using: string[];
           <li key={name} aria-current={used ? "step" : undefined} className={plainRow(used)}>
             {letter ? <span className="text-label w-4 shrink-0 font-bold text-ink">{letter}</span> : null}
             <span className="min-w-0 flex-1 text-[13px] leading-[18px]">{name}{places[name] ? <span className="block text-[12px] leading-4 font-normal text-muted">{places[name]}</span> : null}</span>
-            {count ? <span className={clsx("text-label shrink-0 text-ink", used && "font-semibold")}>×{count}</span> : null}
+            <PlainCount count={count} used={used} done={done.includes(name)} />
           </li>
         )
       })}
@@ -252,6 +259,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
     return () => off.abort()
   }, [saving, plan, steps])
   const using = (!failed && (watching ?? steps[at]?.uses)) || []
+  const done = useMemo(() => (failed || watching ? [] : inPlace(steps, at)), [steps, at, failed, watching])
   const counts = new Map<string, number>()
   for (const { part: of } of expected) if (of) counts.set(of, (counts.get(of) ?? 0) + 1)
   const pieces = plan?.needs.pieces ?? [...counts].map(([name, count]) => ({ name: named(name), count }))
@@ -344,14 +352,14 @@ export default function AssembleView({ ref, part, named, values, building, progr
           {!wiring && !fault && pieces.length ? grouped(pieces, `Pieces of ${named(part.name)}`).map(({ title, items }) => (
             <div key={title} className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>{title}</h2>
-              <Rows items={items} using={using} />
+              <Rows items={items} using={using} done={done} />
             </div>
           )) : null}
           {!wiring && !fault && (things.length || hardware.length) ? (
             <div className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>You’ll also need</h2>
-              <Rows items={things} using={using} places={places} />
-              {hardware.length ? <HardwareList plain items={hardware} places={places} using={using} saved={savedHardware} onManage={onManageHardware} /> : null}
+              <Rows items={things} using={using} done={done} places={places} />
+              {hardware.length ? <HardwareList plain items={hardware} places={places} using={using} done={done} saved={savedHardware} onManage={onManageHardware} /> : null}
             </div>
           ) : null}
         </div>
