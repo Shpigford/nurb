@@ -66,7 +66,7 @@ A field that may be left out may also be `null`.
 | :-- | :-- | :-- |
 | `design` | `design.json` | needed |
 | `mesh` | `design/<n>.<ending>.gz` with `stl`, `step`, `stp`, `obj` or `ply`, and `design/<n>.<ending>` with `3mf` or `glb` | up to 60. The meshes of a large design, see Large designs. `<n>` is 1 to 999 |
-| `view` | `view.glb` | needed. What the 3D view shows |
+| `view` | `view.glb` | needed. What the 3D view shows and nothing else: the thing, and what is shown with it in a color of its own |
 | `picture` | `picture.png` | needed. What an older nurb shows before opening |
 | `social` | `social.png` | needed. For a link in a message |
 | `photo` | `photos/1.jpg` to `photos/8.jpg` | up to 8 |

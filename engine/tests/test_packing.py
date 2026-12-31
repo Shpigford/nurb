@@ -443,6 +443,39 @@ def test_the_meshes_of_a_large_design_lie_beside_it_once_and_come_back(conn, mon
         published.unpacked("design/1.stl.gz", out.files["design/1.stl.gz"])
 
 
+BESIDE = {
+    # what the design shows: (its line, whether the page draws it)
+    "a plain solid": ("show_with(tray, ball)", False),
+    "one with a color": ("show_with(tray, add_color(ball, '#336699'))", True),
+    "a scan": ("show_with(tray, scanned('mug'))", False),
+    "a plain obstacle": ("[tray, obstacle(ball, 'Mug')]", False),
+    "an obstacle with a color": ("[tray, obstacle(add_color(ball, '#336699'), 'Mug')]", True),
+    "a wall": ("[tray, obstacle(add_color(ball, '#336699'), 'Your wall')]", False),
+    "a scan read as a mesh": ("show_with(tray, load_mesh('objects/mug.stl', units='mm'))", False),
+}
+
+
+@pytest.mark.parametrize("line, drawn", BESIDE.values(), ids=BESIDE)
+def test_the_3d_view_holds_what_the_page_draws_and_nothing_else(conn, line, drawn):
+    import trimesh
+
+    project = db.create_project(conn, "Tray")
+    db.set_project_file(conn, project, "objects/mug.stl", trimesh.creation.icosphere(2, 10).export(file_type="stl"))
+    db.set_project_file(conn, project, "references/mug.jpg", b"\xff\xd8a photo of the mug")
+    kind = "assembly" if line.startswith("[") else "part"
+    source = f"from nurb import *\n@{kind}\ndef tray():\n    tray = Box(60, 40, 6)\n    ball = Pos(0, 0, 40) * Sphere(10)\n    return {line}\n"
+    part, run = built(conn, db.create_part(conn, project, "tray", source))
+    out, _ = packed(conn, part, run)
+    whole, view = (trimesh.load(io.BytesIO(glb), file_type="glb") for glb in (run["glb"], out.files["view.glb"]))
+    beside = lambda scene: {name for name in scene.geometry if name.startswith("context")}  # noqa: E731
+    assert beside(whole) and bool(beside(view)) == drawn
+    assert view.bounds[1][2] == pytest.approx(50 if drawn else 3, abs=0.2) and (drawn or len(out.files["view.glb"]) < len(run["glb"]))
+    # The thing itself is exactly as it was.
+    for name in set(view.geometry):
+        assert np.array_equal(view.geometry[name].triangles, whole.geometry[name].triangles)
+    assert not any(b"a photo of the mug" in data or "references" in path for path, data in out.files.items())
+
+
 def test_a_view_of_a_million_triangles_gets_lighter_and_looks_the_same():
     import trimesh
 

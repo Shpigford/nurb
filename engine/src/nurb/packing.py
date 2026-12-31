@@ -365,7 +365,7 @@ def _gathered(design, whole, fixed, help_, glb, sources):
     picture, page, (made, lost) = _side_by_side(design, glb)
     pieces, buy, tools = _lists(design, made)
     names = {one["name"] for one in pieces}
-    entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, light_view.lighter(glb, VIEW)), ({"path": "picture.png", "kind": "picture"}, picture.result()), *meshes]
+    entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, light_view.lighter(light_view.drawn(glb), VIEW)), ({"path": "picture.png", "kind": "picture"}, picture.result()), *meshes]
     code = {f"code/{one['name']}.py": one["source"].encode() for one in whole.get("programs") or ()}
     if texts := _licenses(whole.get("programs") or ()):
         entries.append(({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses", "note": "For the code in here that somebody else wrote."}, texts.encode()))
