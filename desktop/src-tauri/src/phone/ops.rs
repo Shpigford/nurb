@@ -687,7 +687,7 @@ fn entry(part: &Value) -> Value {
     let seen = run.or_else(|| part["sketch"]["id"].as_str());
     json!({
         "id": part["id"],
-        "name": part["title"].as_str().map_or_else(|| words(slug), str::to_string),
+        "name": part["title"].as_str().or(part["called"].as_str()).map_or_else(|| words(slug), str::to_string),
         "slug": slug,
         "project": { "id": project, "name": part["project_name"], "folder": part["folder"] },
         "assembly": part["assembly"],
@@ -709,8 +709,8 @@ fn entry(part: &Value) -> Value {
         // A phone shows only the colors that the names in it say, so it gets the automatic ones written in.
         "glb": blob("glb3", run),
         // Numbered as in `serve._thumbnail_url`: a phone keeps a picture by its name, so a new look needs a new one.
-        "picture": blob("picture6", seen),
-        "picture_dark": blob("picture6_dark", seen),
+        "picture": blob("picture7", seen),
+        "picture_dark": blob("picture7_dark", seen),
         "link": part["share"]["url"].as_str().map(|url| json!({ "url": url, "current": part["share"]["current"] })),
     })
 }
@@ -738,8 +738,8 @@ pub fn blob_path(blob: &str) -> Option<String> {
     }
     match kind {
         "glb3" => Some(format!("/glb/{project}/{slug}.glb?run={run}&colored=1")),
-        "picture6" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}")),
-        "picture6_dark" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}&theme=dark")),
+        "picture7" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}")),
+        "picture7_dark" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}&theme=dark")),
         // Here they are the part's id, the name of its set of steps, and the picture in it.
         "step" => Some(format!("/api/parts/{project}/steps/phone/{slug}/{run}.png")),
         "step_dark" => Some(format!("/api/parts/{project}/steps/phone/{slug}/{run}.png?theme=dark")),
@@ -903,11 +903,19 @@ mod tests {
         let said = library(&raw);
         let draft = &said["parts"][1];
         let name = draft["picture"].as_str().unwrap();
-        assert!(name.starts_with("picture6.") && name.ends_with(".sketch-5f"));
+        assert!(name.starts_with("picture7.") && name.ends_with(".sketch-5f"));
         assert!(blob_path(name).unwrap().ends_with(".png?run=sketch-5f"));
         assert!(draft["picture_dark"].is_string() && draft["glb"].is_null());
         // A change being outlined on a part is not what the part looks like.
-        assert_eq!(said["parts"][0]["picture"], "picture6.a1.rail_bracket.r9");
+        assert_eq!(said["parts"][0]["picture"], "picture7.a1.rail_bracket.r9");
+    }
+
+    #[test]
+    fn a_part_without_a_title_has_the_name_the_engine_gives_it() {
+        let mut raw = read();
+        raw["parts"][0]["title"] = Value::Null;
+        raw["parts"][0]["called"] = json!("Rail holder");
+        assert_eq!(library(&raw)["parts"][0]["name"], "Rail holder");
     }
 
     #[test]
@@ -997,7 +1005,7 @@ mod tests {
     #[test]
     fn a_blob_name_reaches_only_a_part_s_shape_and_picture() {
         assert_eq!(blob_path("glb3.a1.rail_bracket.r9").unwrap(), "/glb/a1/rail_bracket.glb?run=r9&colored=1");
-        assert_eq!(blob_path("picture6_dark.a1.lid.r9").unwrap(), "/thumbnail/a1/lid.png?run=r9&theme=dark");
+        assert_eq!(blob_path("picture7_dark.a1.lid.r9").unwrap(), "/thumbnail/a1/lid.png?run=r9&theme=dark");
         assert_eq!(blob_path("step_dark.p1.5c6d.3-0").unwrap(), "/api/parts/p1/steps/phone/5c6d/3-0.png?theme=dark");
         // A screw has a name of its own beside its picture's.
         let said = steps(json!({ "set": "5c6d", "steps": [{ "takes": [{ "name": "Screw", "count": 4, "picture": { "name": "3-0", "size": [80, 60] } }] }] }), "p1");

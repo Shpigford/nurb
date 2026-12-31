@@ -119,7 +119,7 @@ def test_notch_bins_follow_the_channel_without_touching_an_equal_number(conn, cl
     refused = client.post(url, json=dict(file="system", name="CLEARANCE", value=2))
     assert refused.status_code == 409
     assert "Raise it above" in refused.json()["error"]
-    assert refused.json()["blocker"]["part"] == "Bin small parts"
+    assert refused.json()["blocker"]["part"] == "Small parts bin"
     assert refused.json()["blocker"]["reason"].startswith("Item depth 6.0 leaves no material")
     assert "Raise it above" not in refused.json()["blocker"]["reason"]
     response = client.post(url, json=dict(file="system", name="SIDE_CLEARANCE", value=0.28))

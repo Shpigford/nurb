@@ -7,7 +7,7 @@ import pathlib
 import sqlite3
 import time
 
-from . import consent, db, engine_run, materialize, requirements, shared, trials, variants
+from . import consent, db, engine_run, materialize, part_names, requirements, shared, trials, variants
 from .failures import said as failures_said
 
 
@@ -15,7 +15,7 @@ MOVED = "The project changed. Reset the changes and check the new settings."
 
 
 def _title(part):
-    return part["title"] or part["name"].replace("_", " ").capitalize()
+    return part_names.called(part)
 
 
 class Blocked(trials.Refused):
