@@ -27,6 +27,7 @@ def pieces():
 
 - Return two or three small pieces, each where it is when they are together. nurb moves them apart for the picture, the way they go in. A loose key or a pin is a piece of its own, and its place is the same place on both others.
 - Call `fit_at` last on each piece, and after that only move or turn it. Where one piece gives, the other takes in the very same place, turned the same way.
+- What a piece gives stays whole: hollow a box out only above its foot, and cut nothing else through a tab.
 - Keep the pieces small and plain, 30 to 60 mm, and show only what matters for the choice. The fit has to be easy to see: rather 8 mm than 2.
 - Every edge that meets another needs `room("...")` on one side. Flat faces that only lie against each other may touch.
 - A snap needs `bends`, and the catch has to be in the way on the way in by no more than that. A sideways fit has `goes_in` "-x" or "-y", while +z still points away from the base.
@@ -47,6 +48,10 @@ Write `first` in SYSTEM with those names, the test first. Don't pin a plan, don'
 **The test print** is one piece for the side that has the room in it, five times, each with a little more, and one of the other side to try them with, big enough to hold. Number the places 1 to 5 in the order of `room_steps`, and never write the sizes on it. With two fits to test the second goes on with 6 to 10.
 
 ```python
+from nurb import *
+from nurb.systems import fit_at, room_steps
+from system import HIGH, tab, tab_hole
+
 @part
 def fit_test():
     body = Box(200, 24, HIGH, align=Align.MIN)
@@ -55,7 +60,8 @@ def fit_test():
         body -= at * tab_hole(gap)
         body = fit_at(body, "edge", "takes", at)
         body = add_text(body, str(n + 1), (Pos(20 + 40 * n, 16, HIGH) * Rectangle(20, 9)).face(), size=7.5)
-    return body + grip
+    grip = Box(28, 14, HIGH, align=Align.MIN) + Pos(14, 14, 0) * Rot(0, 0, 90) * tab()  # what the places are tried with, big enough to hold
+    return body + Pos(6, -40, 0) * grip + Pos(8, -14, 0) * Box(3, 16, 1.2, align=Align.MIN)  # and a thin strip that snaps off
 ```
 
 So the function that has the room in it takes it as an argument: `def tab_hole(gap=None)`, with `room("edge")` when there is none. nurb checks that each place on the test has the room its number stands for. Join the piece to try with to the row by a thin strip that snaps off.

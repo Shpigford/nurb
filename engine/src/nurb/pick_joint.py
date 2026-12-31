@@ -26,7 +26,7 @@ FILE = "system"
 WIDE, TALL = 420, 328
 TONES = ("#d5dde7", "#4c9b8f", "#e8b64a")  # what is there, what is added, and what holds the two
 APART = 0.05  # mm between two places that are meant to be one
-TAKES = 150  # seconds until three are there, as measured with real agents
+TAKES = 85  # seconds until three are there: 67 to 96 with real agents
 
 
 class Refused(ValueError):
@@ -169,19 +169,34 @@ def _apart(solids, joined):
     holds together stays side by side, and only the key is lifted out."""
     import numpy as np
 
+    from . import goes_on
+
     out, own = {0: np.zeros(3)}, {0: np.zeros(3)}
     while link := next((one for one in joined if (one[0] in out) != (one[1] in out)), None):
         gives, takes, side = link
         here, new = (gives, takes) if gives in out else (takes, gives)
         added = takes if side.fit["comes"] == "takes" else gives
-        if new != added and here != 0:
+        if new != added and here != 0 and _free(solids[here], solids[new], own[here]):
             own[new] = np.zeros(3)
             out[new] = out[here] - own[here]
             continue
-        near = [solids[n] for n in range(len(solids)) if any({n, new} == set(one[:2]) for one in joined)] if new == added else [solids[here]]
+        if new != added and here != 0:
+            # A magnet or a pin lies between them, so they part to both sides of it.
+            before, axis = out[here] - own[here], side.turn @ np.array(goes_on.WAYS[side.fit["goes_in"][-1][0]])
+            (low, high), middle = goes_on._bounds(solids[here]), lambda one: sum(goes_on._bounds(one)) / 2  # noqa: E731
+            axis = axis if (middle(solids[new]) - middle(solids[0])) @ axis > 0 else -axis
+            gap = axis * (abs((high - low) @ axis) + 0.15 * float(np.linalg.norm(np.subtract(*goes_on._bounds(solids[new])))))
+            own[new], out[here], out[new] = gap, before + gap, before + 2 * gap
+            continue
+        near = [solids[here]]
         own[new] = _back(solids[new], near, side, 1 if new == added else -1)
         out[new] = out[here] + own[new]
     return [out[n] for n in range(len(solids))]
+
+
+def _free(solid, other, move):
+    """Whether what holds two pieces comes out of both on one way, like a key lifted from above, or has the second one in its way."""
+    return all((solid.translate(tuple(float(v) for v in move * share)) ^ other).volume() < 0.5 for share in (0.15, 0.3, 0.5, 0.75, 1.0))
 
 
 def _back(solid, near, side, sign):
@@ -267,7 +282,8 @@ def offer(conn, project_id, part, question, ways, start):
         else:
             start(payload)
             db.changed("sketch", part["id"], project_id)
-        return {"shown": names, "guide": f"{guide.page('own-system', 'systems')}\n\n{guide.BUILD123D_SHEET}", "next": "Their names are on the person's screen, and they wait for the pictures. `guide` has all you need, so read no other page now. Draw them, one call for each, the simplest first: its name, its sentence, source and pieces. nurb shows each picture as soon as it goes together."}
+        again = held and not held.get("picked")
+        return {"shown": names, **({} if again else {"guide": f"{guide.page('own-system', 'systems')}\n\n{guide.BUILD123D_SHEET}"}), "next": "Their names are on the person's screen, and they wait for the pictures. " + ("" if again else "`guide` has all you need, so read no other page now. ") + "Draw them, one call for each, the simplest first: its name, its sentence, source and pieces. nurb shows each picture as soon as it goes together."}
     if len(drawing) != 1 or len(ways) != 1:
         raise Refused("Send one way with its source in each call, so its picture is there as soon as it is ready.")
     if not held:
@@ -276,6 +292,11 @@ def offer(conn, project_id, part, question, ways, start):
         raise Refused(f"The person has picked {held['picked']} already. Draw no more, and end your turn: their message is on its way to you.")
     one, name = drawing[0], names[0]
     at = next((n for n, way in enumerate(held["ways"]) if way["name"].casefold() == name.casefold()), None)
+    undrawn = [n for n, way in enumerate(held["ways"]) if not way.get("pictures")]
+    if at is None and len(undrawn) == 1:  # it thought of a better one for the last place
+        at = undrawn[0]
+        held["ways"][at] = {"name": name, "says": " ".join(one["says"].split())}
+        _keep(conn, row, held)
     if at is None:
         raise Refused(f"There is no way called {name} on the screen. They are {', '.join(way['name'] for way in held['ways'])}. To put another in the place of one, send all the names and sentences again without source.")
     answer = _build(conn, project_id, one["source"], one["pieces"])
