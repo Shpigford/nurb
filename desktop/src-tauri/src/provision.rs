@@ -20,7 +20,7 @@ use tauri::ipc::Channel;
 use tauri::Manager;
 
 use crate::agents;
-use crate::engine_files::{patiently, FileFault};
+use crate::engine_files::{clear, FileFault};
 use crate::env::{uv_sidecar, Launcher, Paths, NODE_VERSION};
 
 #[cfg(windows)]
@@ -772,7 +772,7 @@ fn provision_parts(
     stage(channel, "python");
     if for_other_mac(&paths.venv_python()) && paths.python_dir().exists() {
         // uv would find that one and could take it again.
-        patiently(|| std::fs::remove_dir_all(paths.python_dir()))
+        clear(&paths.python_dir())
             .map_err(|e| format!("could not clear the old Python: {e}"))?;
     }
     let mut install = uv(paths)?;
@@ -805,7 +805,7 @@ fn clear_env(paths: &Paths, stamp: &mut Stamp) -> Result<(), String> {
     stamp.wheel.clear();
     write_stamp(paths, stamp)?;
     if paths.venv().exists() {
-        patiently(|| std::fs::remove_dir_all(paths.venv()))
+        clear(&paths.venv())
             .map_err(|e| format!("could not clear the old environment: {e}"))?;
     }
     Ok(())
@@ -885,7 +885,7 @@ fn provision_chat(
         return Err("the chat runtime download did not match its checksum".into());
     }
     if paths.node_dir().exists() {
-        patiently(|| std::fs::remove_dir_all(paths.node_dir()))
+        clear(&paths.node_dir())
             .map_err(|e| format!("could not clear the old runtime: {e}"))?;
     }
     std::fs::create_dir_all(paths.node_dir()).map_err(|e| e.to_string())?;
@@ -900,7 +900,7 @@ fn provision_chat(
     let _ = std::fs::remove_file(&tarball);
 
     if paths.adapters().exists() {
-        patiently(|| std::fs::remove_dir_all(paths.adapters()))
+        clear(&paths.adapters())
             .map_err(|e| format!("could not clear the old agents: {e}"))?;
     }
     std::fs::create_dir_all(paths.adapters())
