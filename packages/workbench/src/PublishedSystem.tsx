@@ -49,7 +49,7 @@ export default function PublishedSystem({ wide, words, draft, parts, by, face, p
               <span className="min-w-0 wrap-anywhere"><span className="font-semibold text-ink">Invented by {idea.by}.</span>{idea.link ? <> <span className="text-ink underline underline-offset-4">{idea.label}</span></> : null}<br />{by ?? "Your name"} started this page.</span>
             ) : <>A system by <span className="font-semibold text-ink">{by ?? "Your name"}</span></>}
           </p>
-          <div className={clsx("my-5 grid place-items-center", wide ? "h-[330px]" : "h-[270px]")}>{picture ? <img src={picture} alt="" draggable={false} className="max-h-full max-w-full object-contain" /> : <Icon name="loader" className="text-muted motion-safe:animate-spin" />}</div>
+          <div className={clsx("my-5 flex items-center justify-center", wide ? "h-[330px]" : "h-[270px]")}>{picture ? <img src={picture} alt="" draggable={false} className="max-h-full max-w-full object-contain" /> : <Icon name="loader" className="text-muted motion-safe:animate-spin" />}</div>
           {words.about?.trim() ? <p className="text-[17px] leading-[26px] break-words whitespace-pre-wrap text-ink-soft">{words.about.trim()}</p> : null}
           <div className="mt-6 grid grid-cols-2 gap-2.5">
             <span className="grid h-[52px] place-items-center rounded-[4px] bg-accent text-[16px] font-semibold text-on-accent">Download all</span>

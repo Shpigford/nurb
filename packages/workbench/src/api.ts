@@ -478,6 +478,8 @@ export interface Project {
   messages: (Message & { project_chat?: boolean })[]
   /** Systems are open in this nurb. */
   systems?: boolean
+  /** The name of the system that this one of their own stands on. */
+  stands_on?: string
   /** This project is one. */
   system?: SystemOf
 }

@@ -128,6 +128,23 @@ def test_one_yes_for_all_of_it_and_nothing_before(desk):
     assert now["project"]["shown"] and set(now["parts"]) == {desk.ids()["pen_cup"], desk.ids()["tray"]} and not (now["new"] or now["changed"] or now["whole"])
 
 
+def test_what_comes_first_is_as_public_as_its_system(desk):
+    # The tile had a page of its own before, which stays there as it was.
+    tile = desk.conn.execute("SELECT * FROM parts WHERE id = ?", (desk.ids()["tile"],)).fetchone()
+    run = db.latest_ok_run(desk.conn, tile["id"])
+    publish_desk.ready(desk.conn, tile, run)
+    publish_desk.keep(tile["id"], {**WORDS, "title": "Tile"})
+    desk.press(desk.look("publish", part=tile["id"], mark=publish_desk.pack(desk.conn, tile["id"], run["id"])))
+    (address,) = desk.site.projects
+    desk.site.look(address, 1, "fine")
+    desk.press(desk.ask_for("pen_cup"))
+    assert desk.ids()["fit_test"] not in desk.now("mine")["said"]
+    desk.through()
+    mine, system = desk.now("mine")["said"], desk.state()["project"]["id"]
+    assert {name: mine[id]["project"]["id"] == system for name, id in desk.ids().items() if id in mine} == {"tile": True, "fit_test": True, "pen_cup": False}
+    assert not any(one["changed"] for one in mine.values()) and all(one["project"]["shown"] for one in mine.values())
+
+
 def test_the_design_of_the_system_opens_with_what_every_part_shares(desk):
     desk.press(desk.ask_for("pen_cup"))
     desk.through()

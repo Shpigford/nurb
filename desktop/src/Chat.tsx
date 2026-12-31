@@ -506,6 +506,7 @@ function Chat({
   subject,
   wholeProject,
   makesFor,
+  standsOn,
   messages,
   chatId,
   runner,
@@ -552,6 +553,8 @@ function Chat({
   wholeProject: boolean;
   /** Somebody else's system that the parts here are made for. */
   makesFor?: string;
+  /** The name of the system that this new one stands on. */
+  standsOn?: string;
   // Only the messages belonging to this chat.
   messages: Message[];
   chatId: string | null;
@@ -1826,12 +1829,12 @@ function Chat({
         {library && !said && !busy && <p className="text-chat text-ink-soft">{ideas?.sentence}</p>}
         {!library && !said && !busy && (
           <p className="text-chat text-muted">
-            {newPart
+            {begins
+              ? <><span className="block font-semibold text-ink">Start your own</span>Say what it’s for. {SPEAKER} works out with you how the pieces hold together{standsOn ? `, and all of it goes on ${standsOn}` : ""}.</>
+              : newPart
               ? `Describe the new part. ${SPEAKER} can use the other parts in ${subject} for reference.`
               : assembly
               ? `This chat covers ${assembly.title ?? partWords(assembly.name)} and its pieces. Open Overview for changes across ${subject}.`
-              : begins
-              ? <><span className="block font-semibold text-ink">Start your own</span>Say what it’s for. {SPEAKER} works out with you how the pieces hold together.</>
               : wholeProject && onStage
               ? `Ask ${SPEAKER} about ${parts?.find((p) => p.name === onStage)?.title ?? partWords(onStage)}. For changes across ${subject}, open Overview.`
               : makesFor
