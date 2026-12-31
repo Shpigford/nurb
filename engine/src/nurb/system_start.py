@@ -20,7 +20,7 @@ TOOLS = [
     _tool(
         "offer_joints", "Offer ways to hold together",
         "For somebody who wants a system of their own, parts that go together in a way that doesn't exist yet: tiles that lock, boxes that stack, a grid, a rail. Puts two or three ways on their screen as pictures, each with a button to pick it. "
-        "Call it first with the names and sentences of all of them and no source, before you read the guide, so they see at once what is coming. Then read_guide(topic=\"own-system\"), and send one way in each call with its source and pieces: nurb builds the pieces, checks that they go together, and shows the picture. "
+        "Call it first with the names and sentences of all of them and no source, before you read any guide, so they see at once what is coming. The answer has the guide page for it. Then send one way in each call with its source and pieces: nurb builds the pieces, checks that they go together, and shows the picture. "
         "Invent them for what this person wants: three different principles, like dropping in, a loose key, a snap or a magnet, and never three sizes of one. When they say in the chat which one they want, send picked with its name.",
         [],
         {
@@ -51,6 +51,12 @@ TOOLS = [
 AFTER = (
     "nurb has saved its source as the shared file `system`. If the system has no name yet, ask in one short question what to call it, and end your turn. "
     "With a name, call name_system, and then write the first small set, as read_guide(topic=\"own-system\") says."
+)
+
+
+FIRST = (
+    " A system of their own, several things that go together in a way that is new, like tiles that lock, boxes that stack, a grid for a drawer or a rail with holders, "
+    "starts another way too, whatever else you were told about a first sketch: one short sentence and offer_joints, with no sketch, no guide and no question before it."
 )
 
 

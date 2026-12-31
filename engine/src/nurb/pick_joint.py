@@ -15,7 +15,7 @@ import pathlib
 import re
 import time
 
-from . import db, engine_run, materialize, systems
+from . import db, engine_run, guide, materialize, systems
 from .platform_support import portable_component
 
 TOOL = "offer_joints"
@@ -267,7 +267,7 @@ def offer(conn, project_id, part, question, ways, start):
         else:
             start(payload)
             db.changed("sketch", part["id"], project_id)
-        return {"shown": names, "next": "Their names are on the person's screen. Now draw them, one call for each, the simplest first: its name, its sentence, source and pieces. nurb shows each picture as soon as it goes together."}
+        return {"shown": names, "guide": f"{guide.page('own-system', 'systems')}\n\n{guide.BUILD123D_SHEET}", "next": "Their names are on the person's screen, and they wait for the pictures. `guide` has all you need, so read no other page now. Draw them, one call for each, the simplest first: its name, its sentence, source and pieces. nurb shows each picture as soon as it goes together."}
     if len(drawing) != 1 or len(ways) != 1:
         raise Refused("Send one way with its source in each call, so its picture is there as soon as it is ready.")
     if not held:

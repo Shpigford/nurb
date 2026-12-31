@@ -338,6 +338,8 @@ MIGRATIONS = [
         PRIMARY KEY (project_id, what, name)
     );
     """,
+    # How much room each fit of a system gets on somebody's own printer.
+    lambda conn: _add_rooms(conn),
 ]
 
 
@@ -368,6 +370,7 @@ SYNCED = {
     "origins": ("part_id", ("parts", "part_id")),
     "publications": ("id", ("parts", "part_id")),
     "own_boards": ("id", ("parts", "part_id")),
+    "rooms": ("id", ("projects", "project_id")),
 }
 
 # One format for every stamp, so comparing two of them as strings compares the times.
@@ -563,6 +566,12 @@ def _add_own_boards(conn):
         )
     """)
     _stamp_table(conn, "own_boards")
+
+
+def _add_rooms(conn):
+    from . import fit_rooms
+
+    fit_rooms.add_table(conn)
 
 
 def _add_archived(conn):

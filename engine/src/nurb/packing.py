@@ -25,6 +25,7 @@ from . import (
     db,
     drawers,
     engine_run,
+    fit_rooms,
     in_use,
     light_view,
     making,
@@ -227,6 +228,7 @@ def has_scan(conn, project_id):
     return bool(_scans(kept))
 
 
+@fit_rooms.as_designed
 def gather(conn, part, run, scan=None):
     """What of this build would be published. `scan` is "in" once the person said that their scan may go along, and "out" when it may
     not: then the shape goes along without it. A design that can't go without it says so in its `scan`, and `pack` refuses it until they said yes. Called with the store's lock held, it lets go of it while it works. Refused, or
@@ -263,6 +265,7 @@ def gather(conn, part, run, scan=None):
     return gathered
 
 
+@fit_rooms.as_designed
 def unchanged(conn, gathered):
     """Is the design still the one this was made from? Asked again before the yes."""
     return project_files.unchanged(conn, gathered.key)
@@ -470,8 +473,8 @@ def _side_by_side(design, glb):
     # A design with steps has a hundred pictures, and any other a handful.
     with drawers.hired() if design.stats.get("assembles") else contextlib.nullcontext(), concurrent.futures.ThreadPoolExecutor(3) as pool:
         picture = pool.submit(drawers.call, "cutout", glb)
-        concurrent.futures.wait([pool.submit(design.steps), pool.submit(design.prints)])  # what is wrong with one is said where it's used
-        page = pool.submit(project_files.as_page, design, counted("page"))
+        concurrent.futures.wait([pool.submit(design.steps), pool.submit(fit_rooms.carried(design.prints))])  # what is wrong with one is said where it's used
+        page = pool.submit(fit_rooms.carried(project_files.as_page), design, counted("page"))
         with progress.heard(counted("files")):
             made = project_files.make(design)
     return picture, page, made

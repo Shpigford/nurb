@@ -179,6 +179,7 @@ def recording(path):
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
     from .systems import FITS
+    from . import fit_rooms
     from .measurements import STEPPED
     from .meshpart import ROOT
     from .polish import LOG
@@ -209,7 +210,8 @@ def recording(path):
     built = BUILT.set([])
     printing = PRINT.set(Print())
     try:
-        yield
+        with fit_rooms.recording(path):
+            yield
     finally:
         SNAPS.reset(snaps)
         HOOKS.reset(hooks)
@@ -250,6 +252,7 @@ def build(path, overrides=None, draft=False):
     from .hand import DONE
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
+    from . import fit_rooms
     from .systems import FITS, settled
     from .polish import LOG
     from .printsettings import PRINT
@@ -288,6 +291,7 @@ def build(path, overrides=None, draft=False):
             shape._nurb_pegboards = list(PEGBOARDS.get())
         if FITS.get() and shape is not None:
             shape._nurb_fits = settled(shape, FITS.get())
+        fit_rooms.keep(shape)
         if USED.get() and shape is not None:
             shape._nurb_grid = USED.get()
         if BUILT.get() and shape is not None:

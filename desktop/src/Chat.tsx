@@ -521,6 +521,7 @@ function Chat({
   onFiles,
   onStart,
   fromLibrary = false,
+  choosing = false,
   onClose,
 }: {
   projectId: string;
@@ -579,6 +580,8 @@ function Chat({
   onStart?: (message: TurnMessage) => Promise<void>;
   // The library's agent is making this part right now, so its turn shows here.
   fromLibrary?: boolean;
+  /** There is something to pick on the stage, and saying something else is fine too. */
+  choosing?: boolean;
   // The library's column can be put away; a part's conversation is always there.
   onClose?: () => void;
 }) {
@@ -1689,6 +1692,8 @@ function Chat({
                   ? ""
                   : busy
                     ? `${SPEAKER} is working. Anything you send now goes next.`
+                    : choosing
+                      ? "Or say what you have in mind"
                     : newPart
                       ? `Describe the new part for ${subject}…`
                       : wholeProject && onStage

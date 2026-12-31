@@ -131,7 +131,7 @@ def _now(text):
 
 def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
-    from . import board_arduino, going_online, own_board
+    from . import board_arduino, going_online, own_board, systems
 
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
@@ -139,10 +139,18 @@ def _heads():
             continue  # what nurb refuses isn't taught
         if path.stem == "electronics-arduino" and not board_arduino.OPEN or path.stem == "own-board" and not own_board.OPEN:
             continue
+        if path.stem in ("systems", "own-system") and not systems.OPEN:
+            continue
         head, _, body = _now(path.read_text(encoding="utf-8")).partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (fields, body.strip())
     return found
+
+
+def page(*slugs):
+    """The text of these topics, for a tool that hands them over with its answer."""
+    heads = _heads()
+    return "\n\n".join(heads[slug][1] for slug in slugs if slug in heads)
 
 
 def _names(field):

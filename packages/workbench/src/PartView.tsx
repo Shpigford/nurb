@@ -62,6 +62,7 @@ import { stageOnTop } from "./stageOnTop"
 import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
 import LookedUp from "./LookedUp"
+import PickJoint from "./PickJoint"
 import ThingsNeeded from "./ThingsNeeded"
 import { useInside } from "./useInside"
 import {
@@ -708,6 +709,8 @@ export default function PartView({
   const bare = !glbUrl && !sketch && !viewing && !project?.needs_approval
   const needed = bare ? part?.needed : undefined
   const lookedUp = bare ? part?.looked_up : undefined
+  // Only what is drawn, once nobody works on it any more.
+  const joints = !viewing && part?.joints?.ways.some((way) => way.picture || designer !== null) ? part.joints : undefined
   const doing = glbUrl
     ? undefined
     : !noDesign || project?.spec
@@ -2348,7 +2351,9 @@ export default function PartView({
           style={alive ? { "--card": "336px" } as CSSProperties : undefined}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
-        {needed ? (
+        {joints ? (
+          <PickJoint projectId={projectId!} choice={joints} working={designer !== null} onSay={onSay} />
+        ) : needed ? (
           <ThingsNeeded needed={needed} />
         ) : lookedUp ? (
           <LookedUp found={lookedUp} />

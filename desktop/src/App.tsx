@@ -1605,6 +1605,7 @@ function App() {
                 onOpenPart={showPart}
                 newPart={startingPart}
                 fromLibrary={fromLibrary}
+                choosing={Boolean(project?.parts.find((p) => p.name === stagePart)?.joints)}
               />
             ) : null
           }
