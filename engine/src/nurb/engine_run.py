@@ -1635,6 +1635,13 @@ def _hand_in_process(**request):
     return hand_plan.run(**request, unwanted=_unwanted)
 
 
+def _fits_in_process(scratch_root):
+    """The shapes of a system by themselves. See `goes_on`."""
+    from . import goes_on
+
+    return goes_on.together(scratch_root)
+
+
 OPS = {"fits": _fits_in_process, "project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process, "attached": _attached_in_process}
 
 
