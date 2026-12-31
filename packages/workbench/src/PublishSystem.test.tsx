@@ -131,6 +131,12 @@ test("while it goes up it says how far, why it waits, and can be ended", () => {
   expect(does.stop).toHaveBeenCalled()
 })
 
+test("what still waits is not called public", () => {
+  button(here({ project: up, parts: { Cup: up, Tray: { ...up, shown: false, latest: 0, waiting: { version: 1, state: "held" } as never } } }))
+  fireEvent.click(screen.getByRole("button", { name: "Public" }))
+  expect(screen.getByText("Cobble and 1 part. Everybody can see them. One more waits for a look.")).toBeTruthy()
+})
+
 test("a part goes to the page by itself while there is one, also one that was taken down", () => {
   const at = here({ project: up, new: ["Cup"], rest: ["Tray"], changed: ["Comb"] })
   expect(["Cup", "Tray", "Comb", "Dish"].map((one) => partSaid(at, one))).toEqual(["add", "add", "update", null])
