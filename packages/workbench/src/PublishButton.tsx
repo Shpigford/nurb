@@ -2,7 +2,7 @@ import clsx from "clsx"
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Button, Icon, useBeside, type IconName } from "@nurb/ui"
-import { lacksVideo, leftOut, publicSince, reasonSaid, standing, type Failure, type Publication } from "./publishing"
+import { leftOut, pageLacks, publicSince, reasonSaid, standing, type Failure, type Publication } from "./publishing"
 
 export interface PublishActions {
   /** Opens the publish screen. */
@@ -28,13 +28,15 @@ const quiet = "chrome rounded-[2px] text-[13px] leading-5 text-muted underline u
 
 /** The one button for everything public about a design. What it says is where the design stands, and what it opens says what
  *  comes next. Dark while there is something to do, an outline while there isn't. */
-export default function PublishButton({ publication, failure, here, says, actions }: {
+export default function PublishButton({ publication, failure, here, says, assembles, actions }: {
   publication: Publication | null
   failure: Failure | null
   /** The publish screen is open, so the button is the place the person is in. */
   here: boolean
   /** What the design is called. */
   says: string
+  /** It is put together out of pieces, as Assemble shows. */
+  assembles: boolean
   actions: PublishActions
 }) {
   const [open, setOpen] = useState(false)
@@ -90,6 +92,7 @@ export default function PublishButton({ publication, failure, here, says, action
   const reason = project?.waiting?.reason ?? project?.refused?.reason ?? project?.reason
   const part = leftOut(reason)
   const since = project && publicSince(project)
+  const lacks = at === "public" && project && assembles ? pageLacks(project) : null
   const callOff = <Button disabled={busy} onClick={() => run(actions.callOff)}>Don’t publish it</Button>
   const write = <Button onClick={leave(() => actions.write(says))}>Write to a person</Button>
   const without = (label: string, variant: "accent" | "outline") => <Button variant={variant} disabled={busy} onClick={() => run(() => actions.openWithout(part!), () => setOpen(false))}>{label}</Button>
@@ -104,7 +107,7 @@ export default function PublishButton({ publication, failure, here, says, action
       </div>
       <p className="flex flex-wrap gap-x-3 gap-y-1">
         {link}
-        {at === "public" && project && lacksVideo(project) ? <button type="button" className={quiet} onClick={leave(actions.open)}>Add a video</button> : null}
+        {lacks ? <button type="button" className={quiet} onClick={leave(actions.open)}>{lacks}</button> : null}
         {actions.saveFiles ? <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.saveFiles!, () => setOpen(false))}>Save the files</button> : null}
         <button type="button" className={quiet} disabled={busy} onClick={() => run(actions.takeDown, () => setOpen(false))}>Take it down</button>
       </p>

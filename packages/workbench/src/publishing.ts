@@ -71,8 +71,11 @@ export const publicSince = (project: SiteProject) => {
   return first ? dayOf(first.on) : null
 }
 
-/** It goes together out of pieces, and its page has no video of that: it was published before nurb made them, or before the video was done. */
-export const lacksVideo = ({ list }: SiteProject) => !!list && list.files.some((file) => file.kind === "steps") && !list.files.some((file) => file.kind === "film")
+/** What the page of a design that goes together could have by now and hasn't, or null. An older nurb made no video, and for some designs no steps either. So only the design itself knows whether it goes together, and never the files from back then. */
+export function pageLacks({ list }: SiteProject): "Add a video" | "Add steps and a video" | null {
+  if (!list || list.files.some((file) => file.kind === "film")) return null
+  return list.files.some((file) => file.kind === "steps") ? "Add a video" : "Add steps and a video"
+}
 
 const photoAt = (reason?: Reason) => /^photos\/(\d+)\.jpg$/.exec(reason?.where ?? "")?.[1]
 /** What can be left out so that the rest is fine: a photo, counted from 0, or the video. */
