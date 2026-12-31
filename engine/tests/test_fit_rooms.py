@@ -271,6 +271,21 @@ def test_a_link_has_the_shape_as_it_was_designed(conn, tested):
     assert "0.5" not in json.dumps(share.bundle(conn, {**dict(tile), "source": tile["source"]}, given, {})["measurements"])
 
 
+def test_the_page_keeps_somebodys_own_fit_after_publishing(conn, tested):
+    from nurb import publish_desk
+
+    test, project, here = tested
+    tile = part_of(conn, project, "tile")
+    fit_rooms.answer(conn, test, {"room_steps": STEPS}, "edge", 5)
+    run_id, _ = engine_run.run_build(conn, tile["id"])
+    run = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+    told = publish_desk.ready(conn, tile, run)
+    sent = json.loads(conn.execute("SELECT stats FROM build_runs WHERE id = ?", (told["run_id"],)).fetchone()["stats"])
+    assert sent["_rooms"]["edge"] == 0.3
+    assert db.latest_run(conn, tile["id"], summary=True)["id"] == run_id
+    assert publish_desk.ready(conn, tile, run)["run_id"] == told["run_id"]  # and it is made once
+
+
 def test_a_saved_file_remembers_what_it_tries(conn, tested):
     test, project, here = tested
     assert print_compare.snapshot(conn, test, "3mf", {})["room_steps"] == STEPS
