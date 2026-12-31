@@ -2,8 +2,8 @@
 table, a crate. It is what a system of their own is built around.
 
 The agent writes it as the shared file base.py, with a plain constant BASE that says what is where, and functions that draw the
-thing and one place. nurb never runs BASE, and says the numbers itself: how many places, how far apart. It holds each place
-against the drawing, so a hole that isn't there and an edge that is somewhere else are found before anybody chooses a hook.
+thing and one place. nurb never runs BASE, and says the numbers itself: how many places, how far apart. It cuts the holes
+where BASE has them and looks whether there is something round each, and whether an edge is really an edge of the thing.
 
 The drawing is made from the sizes as they are now: measured, else found on a page, else the guess a card asks about. So a size
 somebody types is seen at once. The hooks take their hole or edge from the same file (`from base import slot`), so what is on
@@ -42,8 +42,8 @@ TOOL = types.Tool.model_validate({
     "title": "Show where things can hold on",
     "description": (
         "Draw a thing the person has, like a panel, a rail, a drawer, the edge of a table or a crate, and show on the stage where "
-        "things can hold on it. Call it when they want a system of their own around it: right after ask_found, in the same turn, or "
-        "once they gave the sizes. Read read_guide(topic=\"around-something\") first. Again with the whole file when something about "
+        "things can hold on it. Whenever somebody wants a system of their own, or several things of their own, for something they already have, this comes before "
+        "offer_joints and in place of sketch_part: in the same turn as ask_found or ask_measurement. Read read_guide(topic=\"around-something\") first. Again with the whole file when something about "
         "the thing changes, and not for a new size: nurb draws it anew by itself."
     ),
     "inputSchema": {
@@ -221,10 +221,14 @@ def drawn(scratch_root):
                     raise Refused(f"{name}() in base.py has to return a solid")
                 return made
 
-            thing = whole = solid(base["draws"])
-            wrong, marks = [], []
-            for place in base["places"]:
-                shape = solid(place["shape"])
+            thing = solid(base["draws"])
+            shapes = [solid(place["shape"]) for place in base["places"]]
+            # nurb cuts every hole itself: hundreds take the kernel a minute, and like this none is where BASE doesn't say.
+            for place, shape in zip(base["places"], shapes):
+                if place["side"] == "takes":
+                    thing = thing - goes_on._add(shape.translate(at) for at in every(place))
+            whole, wrong, marks = thing, [], []
+            for place, shape in zip(base["places"], shapes):
                 wrong += _held(whole, place, shape)
                 some = _marks(whole, place, shape)
                 marks += some
@@ -238,19 +242,16 @@ def drawn(scratch_root):
 
 
 def _held(thing, place, shape):
-    """Whether the drawing has these places where BASE says they are."""
+    """Whether there is something to hold on to where BASE says so."""
     from . import goes_on
 
     where = every(place)
     for at in where[:: math.ceil(len(where) / LOOKED_AT)]:
         here = shape.translate(at)
-        both = here ^ thing
         if place["side"] == "takes":
-            if goes_on._most(both) > TOUCH:
-                return [f"{place['what']}: at {goes_on._at(at)} the hole is filled by {both.volume():.1f} mm³ of the drawing, so {place['shape']}() and {'the steps' if at != where[0] else 'first'} don't agree with it"]
             if not any((here.translate(off) ^ thing).volume() > 0 for off in ((BESIDE, 0, 0), (-BESIDE, 0, 0), (0, BESIDE, 0), (0, -BESIDE, 0))):
-                return [f"{place['what']}: at {goes_on._at(at)} there is nothing of the drawing round the hole, so nothing can hold on there"]
-        elif (out := shape.volume() - both.volume()) > max(TOUCH, OUTSIDE * shape.volume()):
+                return [f"{place['what']}: at {goes_on._at(at)} there is nothing of the thing round the hole, so nothing can hold on there"]
+        elif (out := shape.volume() - (here ^ thing).volume()) > max(TOUCH, OUTSIDE * shape.volume()):
             return [f"{place['what']}: at {goes_on._at(at)} {out:.1f} mm³ of {place['shape']}() are outside the drawing. It draws a piece of the thing itself, exactly where it is"]
     return []
 
@@ -323,7 +324,7 @@ def _build(conn, project_id, source, now):
         with engine_run._worker_for({"op": "base", "scratch_root": str(root), "quiet": True}) as run:
             answer = run(SECONDS)
     if "wrong" not in answer:
-        return key, {"wrong": ["it took too long to draw. Draw it with less on it, and cut all holes at once"] if answer.get("timed_out") else [answer.get("error") or "nurb couldn't draw it"]}
+        return key, {"wrong": ["it took too long to draw. Draw it with less on it, and leave the holes to nurb"] if answer.get("timed_out") else [answer.get("error") or "nurb couldn't draw it"]}
     with _guard:
         _built[key] = answer
         while len(_built) > 16:

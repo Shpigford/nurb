@@ -21,12 +21,12 @@ Never copy a hook that somebody sells. Work out from the thing what can hold on,
 - `places`: one to three kinds. `what` and `says` are for the person. `takes` names a function that draws the hole, `gives` one that draws a piece of the edge or rail that something holds on to. Both are drawn at the origin, and `first` says where the first one is. `steps` and `count` say how it goes on. `"steps": {"x": 0}` is anywhere along it, without a count. A place that is there once has neither.
 - `facts`: up to three more sizes that matter for a hook.
 
-nurb counts the places, says the distances and holds every place against the drawing. Cut all holes at once, never in a loop.
+nurb cuts every hole that `takes` itself, counts the places and says the distances. So draw the thing without them, and compare the picture with their photo. A second kind of hole, like the round ones between the slots, is a second place.
 
 A panel with slots:
 
 ```python
-from build123d import Box, Locations, Pos
+from build123d import Box, Pos
 from nurb import measured
 
 BASE = {
@@ -42,7 +42,7 @@ def slot():
 
 
 def panel():
-    return Pos(0, 0, -THICK / 2) * Box(400, 400, THICK) - [Pos(-160 + 40 * i, -160 + 40 * j, 0) * slot() for i in range(9) for j in range(9)]
+    return Pos(0, 0, -THICK / 2) * Box(400, 400, THICK)
 ```
 
 The edge of a table. A clamp goes on anywhere along it, so it gives. A rail and the rim of a crate are the same:
@@ -86,7 +86,7 @@ def inside():
 
 
 def drawer():
-    return Pos(0, 0, HIGH / 2 - 6) * Box(WIDE + 24, DEEP + 24, HIGH + 12) - inside()
+    return Pos(0, 0, HIGH / 2 - 6) * Box(WIDE + 24, DEEP + 24, HIGH + 12)
 ```
 
 ### From there to the hook

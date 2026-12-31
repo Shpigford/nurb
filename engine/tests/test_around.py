@@ -40,14 +40,8 @@ def test_a_panel_an_edge_and_a_drawer(tmp_path, source, marks):
     assert around._png(made, around.read(source, SIZES[source])["whole"], False)[:4] == b"\x89PNG"
 
 
-@pytest.mark.parametrize("change, says", [
-    (("slot_spacing", 41), "filled"),  # the drawing has them every 40 mm
-    (('"first": [-160, -160, 0]', '"first": [-160, -160, 30]'), "nothing of the drawing"),
-])
-def test_places_that_are_not_on_the_drawing_are_found(tmp_path, change, says):
-    more = {change[0]: change[1]} if isinstance(change[1], int) else {}
-    source = PANEL if more else PANEL.replace(*change)
-    assert says in " ".join(around.drawn(folder(tmp_path, source, **{**SIZES[PANEL], **more}))["wrong"])
+def test_places_that_are_not_on_the_thing_are_found(tmp_path):
+    assert "nothing of the thing" in " ".join(around.drawn(folder(tmp_path, PANEL, slot_spacing=60))["wrong"]), "the last ones are past its edge"
 
 
 def test_an_edge_has_to_be_where_the_thing_is(tmp_path):
