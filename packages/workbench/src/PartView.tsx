@@ -128,6 +128,8 @@ import { sideCalled, sizeHandles, type Axis } from "./sizeHandles"
 import { changedParams, shows, sizeChange } from "./sizeChange"
 import { aloneIn, besideProject } from "./partTree"
 import FolderOverview from "./FolderOverview"
+import Refit from "./Refit"
+import { PRINTS, plateOnly, useRefit } from "./usePrints"
 import NameField from "./NameField"
 import { fileStem } from "./projectFiles"
 import ProjectStrip, { type FolderView, type StripActions } from "./ProjectStrip"
@@ -564,6 +566,18 @@ export default function PartView({
     setPlateOpen(view.kind === "plate")
     onSelectPart?.(view.kind === "part" ? view.name : null)
   }
+  // Which prints still go on after the fit changed. The line in the chat leads here from any part.
+  const { refit, say: sayPrints } = useRefit(project)
+  const toPrints = useRef(() => {})
+  toPrints.current = () => {
+    showFolderView({ kind: "overview" })
+    void sayPrints({ closed: false }).catch(() => {})
+  }
+  useEffect(() => {
+    const go = () => toPrints.current()
+    window.addEventListener(PRINTS, go)
+    return () => window.removeEventListener(PRINTS, go)
+  }, [])
   // Anything a plate was laid out from changes with any active part's latest run or archive state.
   const buildKey = activeParts.map((p) => `${p.id}:${p.build?.finished_at ?? ""}:${p.revision ?? ""}`).join("|")
   // What the plate last came to, for the strip: a count of plates, or that it does not
@@ -2195,7 +2209,18 @@ export default function PartView({
           // The panel at its edge has a shadow, which needs the room beside it.
           <StageColumn className="overflow-visible!">
             <div className="relative z-10 flex flex-col items-center px-6 *:mt-4 empty:hidden">{working}</div>
-            {project.first_set ? (
+            {refit && !refit.closed ? (
+              <Refit
+                refit={refit}
+                parts={activeParts}
+                onSay={sayPrints}
+                onOpen={(name) => onSelectPart?.(name)}
+                onPrint={onSelectPart && (async (ids) => {
+                  await plateOnly(project.id, activeParts, project.plate, ids)
+                  showFolderView({ kind: "plate" })
+                })}
+              />
+            ) : project.first_set ? (
               <FirstSet set={project.first_set} parts={parts} onOpen={(name) => onSelectPart?.(name)} onPrint={(test) => {
                 openPrint()
                 onSelectPart?.(test.name)

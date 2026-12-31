@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop
+from . import __version__, board_offer, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_rooms, fit_tests, follow, found, going_online, guide, in_use, inches, inside, known_parts, labels, learned, library_story, machines, message_offer, moving, needed, objects, on_hand, own_pieces, owned, pages, part_face, plate, programs, raster, reach, reduce, refit, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, system_start, system_tools, systems, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -60,7 +60,7 @@ SOURCE_PAGE_CHARS = 100000
 # The engine gets the time actually left after materialization, not a fresh 240 seconds.
 TOOL_TIMEOUT_SECONDS = 240
 TOOL_SAFETY_SECONDS = 15
-BUILD_TOOLS = {"apply_shared_settings", "compare_designs", "write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision", "read_plate", "set_plate", "export_document", "reduce_filament"}
+BUILD_TOOLS = {"apply_shared_settings", "change_fit", "compare_designs", "write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision", "read_plate", "set_plate", "export_document", "reduce_filament"}
 
 DEFAULT_FINDINGS = 5
 MAX_FINDINGS = 20
@@ -101,7 +101,7 @@ BY_NAME = {tool.name: tool for tool in TOOLS}
 def offered():
     """The tools an agent is told of. The one for somebody's parts is there only while their list is connected."""
     tools = message_offer.with_argument(TOOLS) if going_online.OPEN else TOOLS
-    more = [*([system_tools.TOOL, *system_start.TOOLS] if systems.OPEN else []), *([on_hand.TOOL] if on_hand.connected() else [])]
+    more = [*([refit.TOOL, system_tools.TOOL, *system_start.TOOLS] if systems.OPEN else []), *([on_hand.TOOL] if on_hand.connected() else [])]
     return [*tools, *more] if more else tools
 
 
@@ -3479,6 +3479,14 @@ def apply_shared_settings(conn, args, base_url, deadline=None):
                     undo=family.last_change(conn, project)))
 
 
+def change_fit(conn, args, base_url, deadline=None):
+    project = _project(conn, args["project_id"])["id"]
+    try:
+        return _ok(refit.tool(conn, project, args, deadline or time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS))
+    except ValueError as exc:
+        raise Refused(f"Not saved. {str(exc).rstrip('.')}.") from None
+
+
 def check_fit(conn, args, base_url):
     return _ok(system_tools.check(conn, _project(conn, args["project_id"])["id"]))
 
@@ -4311,6 +4319,7 @@ HANDLERS = {
     "write_part_source": write_part_source,
     "edit_part_source": edit_part_source,
     "write_shared_source": write_shared_source,
+    "change_fit": change_fit,
     "check_fit": check_fit,
     "edit_shared_source": edit_shared_source,
     "apply_shared_settings": apply_shared_settings,
