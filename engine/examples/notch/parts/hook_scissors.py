@@ -12,6 +12,8 @@ from system import (
     span,
 )
 
+TITLE = "Scissors hook"
+
 
 @part
 def hook_scissors(

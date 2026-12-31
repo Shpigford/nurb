@@ -1308,12 +1308,12 @@ def _rough_grams(solid, material, nozzle):
     return filled / 1000 * DENSITY.get(material or "pla", 1.24)
 
 
-def _beside(shape, source):
+def _beside(shape):
     """What else it takes, as [{name, count}]: what the part is made for and shown with, such
     as the batteries in a case, and what joins its pieces. A count of 0 is "some".
-    Not a wall or a desk, which is where it goes, and not what the last step puts on the finished thing, like
-    the hammer on its hook. Something nobody named says its size."""
-    from .instructions import PLACES, goes_on_last
+    Not a wall or a desk, which is where it goes. Something nobody named says its size.
+    Also [(what the design calls it, its name here)] of what is only shown, for `without_last`."""
+    from .instructions import PLACES
     from .objects import Scan
 
     scene = getattr(shape, "_nurb_scene", None)
@@ -1332,15 +1332,11 @@ def _beside(shape, source):
     # With made() in a design, that is how it says what to get, and what it only shows is already there.
     drawn = [one["solid"] for one in making.drawn(shape)] if scene and not ways else []
     shown = scene.obstacles if scene else getattr(shape, "_nurb_shown", None)
-    # The steps of a design with wires put on nothing at the end.
-    last = goes_on_last(builder.to_glb(shape), source) if shown and not ways and not (scene and scene.circuit is not None) else []
+    named = []
     for item in [] if ways else [*(shown or []), *drawn]:
         called = (item.name if isinstance(item, Scan) else getattr(item, "label", "")) or ""
         name = " ".join(called.replace("_", " ").split())
         if PLACES.search(name.lower()):
-            continue
-        if called in last:
-            last.remove(called)
             continue
         if name in ("", "an obstacle"):
             # Two alike can measure a hair apart, and are still one kind of thing.
@@ -1348,10 +1344,23 @@ def _beside(shape, source):
             name = unnamed.setdefault(round(item.volume), "Object " + " × ".join(f"{v:.0f}" for v in size) + " mm")
         name = name[:1].upper() + name[1:]
         out[name] = out.get(name, 0) + 1
+        named.append((called, name))
     # What the steps for joining the pieces reach for, however much of it there is.
     joints = {solid._nurb_split["joint"] for solid in (i.solid for i in scene.instances) if id(solid) in scene.cut} if scene else {getattr(shape, "_nurb_joint", None)} - {None}
     out.update({"1.75 mm filament": 0} if "pins" in joints else {}, **({"Glue": 0} if joints else {}))
-    return [{"name": name, "count": count} for name, count in out.items()]
+    return [{"name": name, "count": count} for name, count in out.items()], named
+
+
+def without_last(beside, shown, last):
+    """That list without what the last step puts on the finished thing, like the hammer on its hook: `last` is from `instructions.goes_on_last`."""
+    left, last = {row["name"]: row["count"] for row in beside}, list(last)
+    for called, name in shown:
+        if called in last:
+            last.remove(called)
+            left[name] -= 1
+            if not left[name]:
+                del left[name]
+    return [{"name": name, "count": count} for name, count in left.items()]
 
 
 def _print_in_process(
@@ -1424,7 +1433,7 @@ def _print_in_process(
         _prints.clear()
         # Only said where the person can pick: whether the pieces print together, as assembled.
         choice = {"in_place": scene.whole is not None} if inplace.can_choose(shape) else {}
-        _prints[key] = (rows, replace(ctx, up=orient.Z_UP), _beside(shape, (root / "parts" / f"{part_name}.py").read_text(encoding="utf-8")), choice, materials)
+        _prints[key] = (rows, replace(ctx, up=orient.Z_UP), _beside(shape), choice, materials)
     rows, ctx, beside, choice, materials = _prints[key]
     solids = [solid for solid, _ in rows]
     found = [[c for c, _ in bodies(s) or [(None, s)]] for s in solids]
@@ -1455,7 +1464,8 @@ def _print_in_process(
             # The slicer that writes print settings into the file, and arranges what is in it.
             "arranger": kit["label"] if kit else None,
             "pieces": [row for _, row in rows],
-            "beside": beside,
+            "beside": beside[0],
+            "shown": beside[1],
             **choice,
             # The pieces a finer nozzle prints sharper, and whether they have plates of their own for it.
             "finer": {"nozzle": finer["size"], "now": finer["now"], "on": finer["on"], "pieces": better} if better else None,

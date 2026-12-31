@@ -25,6 +25,8 @@ MIN_WEB = 2.0
 # doctrine's minimum and the polish on the slab's own corner has nowhere to land.
 MIN_END_WALL = 3.0
 
+TITLE = "Pliers holder"
+
 
 @part
 def holder_pliers(

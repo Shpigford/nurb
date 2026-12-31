@@ -7,6 +7,7 @@ Every route rejects non-loopback Host headers so DNS rebinding cannot expose loc
 
 import asyncio
 import base64
+import concurrent.futures
 import hashlib
 import contextlib
 import datetime
@@ -3332,10 +3333,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if run["glb"] is None:
                 raise _Refused(409, failures.said(run["error"]))
             finer = plate.finer_of(conn, part["project_id"])
-            return engine_run.part_identity(conn, part_id), now, finer, json.dumps([part_id, by_color, finer, fill_key(conn, part, now, None)])
+            # The steps of a design with wires put on nothing at the end, and with made() what is only shown is on no list anyway.
+            stats = json.loads(run["stats"] or "{}")
+            drawn = None if stats.get("_circuit") or stats.get("making") else (run["glb"], _run_source(conn, part["project_id"], part["name"], run["id"]))
+            return engine_run.part_identity(conn, part_id), now, finer, json.dumps([part_id, by_color, finer, fill_key(conn, part, now, None)]), drawn
 
         try:
-            identity, now, finer, key = await query(prepare)
+            identity, now, finer, key, drawn = await query(prepare)
             # Asked twice at once, for the plates and for their price, it is still one layout.
             async with one_bed:
                 bed = next((b for b in beds.values() if b.key == key), None)
@@ -3343,7 +3347,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     def work():
                         made = saved_beds.find(key)
                         if made is None:
-                            made = engine_run.print_geometry(identity, overrides=now or None, by_color=by_color, finer=finer)
+                            from . import instructions
+
+                            # The order of assembly takes a big one many seconds, so it is worked out from the build on the page while the worker lays the plates.
+                            with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                                last = drawn and pool.submit(instructions.goes_on_last, *drawn)
+                                made = engine_run.print_geometry(identity, overrides=now or None, by_color=by_color, finer=finer)
+                                made["beside"] = engine_run.without_last(made["beside"], made.pop("shown"), last.result() if last else [])
                             saved_beds.keep(key, made)
                         return made
 
