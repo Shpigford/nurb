@@ -96,3 +96,13 @@ it("says what to install where it can't work", () => {
   expect(whatHelps("Windows NT 10.0", true)).toMatch(/WebView2/)
   expect(whatHelps("X11; Linux x86_64", false)).toMatch(/browser/)
 })
+
+it("doesn't blame the computer when only keeping the file fails", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  render(<Sidebar />)
+  // The desktop's own words come as a plain text, not as an Error.
+  act(() => saveVideo(ask, async () => film, async () => { throw "no such folder" }))
+  await waitFor(() => expect(wishes).toHaveLength(1))
+  await act(async () => wishes[0].done(new Blob(["x"])))
+  await screen.findByText("The video is made, but nurb couldn’t save it to your Downloads folder.")
+})
