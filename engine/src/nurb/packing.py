@@ -244,14 +244,14 @@ def gather(conn, part, run, scan=None):
             raise Refused(str(refused)) from None
     except (ValueError, SyntaxError) as why:
         raise Refused(str(why)) from None
+    # What a published project holds is agreed with the site, and an Arduino's program isn't in there yet.
+    if any(sketches.is_one(one["source"]) for one in whole.get("programs") or ()):
+        raise Refused("nurb can't publish a project with a program for an Arduino yet.")
     scans = None if fixed else scan_of(conn, part["project_id"], whole)
     if scans:
         scans |= {"needed": bool(whole.get("making") or whole.get("programs") or whole["format"] == share.WIRED), "in": scan == "in"}
         if not scans["in"] and not scans["needed"]:
             whole, fixed = share.fixed_copy(row, run), WITHOUT_SCAN
-    # What a published project holds is agreed with the site, and an Arduino's program isn't in there yet.
-    if any(sketches.is_one(one["source"]) for one in whole.get("programs") or ()):
-        raise Refused("nurb can't publish a project with a program for an Arduino yet.")
     design = project_files.for_anybody(design)
     glb = in_use.scene(run["glb"], row["source"], public=True)
     sources = sources_of(conn, row, whole)
