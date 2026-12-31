@@ -20,9 +20,7 @@ CRATE = {"kind": "crate", "name": "Wooden crate", "sizes": {"rim_thickness": 12}
 
 
 @pytest.fixture(autouse=True)
-def open_systems(monkeypatch):
-    monkeypatch.setattr(systems, "OPEN", True)
-    monkeypatch.setenv("NURB_SYSTEMS", "1")
+def open_systems(systems_open, monkeypatch):
     monkeypatch.setattr(found_photo, "fetch", lambda *_: None)
     monkeypatch.setattr(pages, "look", lambda rows, _: dict.fromkeys(rows, "found"))
 
