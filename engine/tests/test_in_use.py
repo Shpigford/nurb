@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import re
 
 import numpy as np
 import pytest
@@ -123,6 +124,7 @@ def test_the_steps_end_with_what_it_is_for(conn):
     # One print on a screw has a film, which ends with it, on the wall and upright.
     film, _ = step_moves.first(steps, [str(n) for n in range(len(steps))])
     beside = [film["objects"][n].get("beside") for n in film["end"]]
+    assert all(re.fullmatch("#[0-9a-f]{6}", one["color"]) for one in film["objects"] if "color" in one)
     assert beside.count("thing") == 1 and beside.count("place") == 1 and "parts" in film["steps"][str(len(steps) - 2)]
     low, high = film["box"]
     assert high[2] - low[2] == pytest.approx(80 * 1.3 + 0.24 * 40, abs=12), "its plate stands"

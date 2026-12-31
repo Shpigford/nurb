@@ -1555,7 +1555,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     careful = _try_it(title, every) if mixed else ""
     done = [(_scene(standing), _corners(blocks, eyes)[0], "")]
     patch = in_use.patch_of(use)
-    behind = [("context", patch)] if patch is not None else []
+    behind = [(f"color-{in_use.PATCH[1:]}-0", patch)] if patch is not None else []
     if rests and not _nets(leaves):
         page, done, standing = _goes_on(rests, standing, behind, use, eyes, leaves, puts)
         plan.append(page)
