@@ -33,7 +33,7 @@ import { sketchBox, sketchGroup, sketchLabels, tintSketch, type Sketch } from ".
 import { changeGroup, changedBox, type SizeChange } from "./sizeChange"
 import type { Finding, SharpEdge, HoleControl } from "../types"
 import { duration, ease } from "../motion/tokens"
-import { words } from "../format"
+import { partWords } from "../partNames"
 import {
   HIGHLIGHT_OPACITY,
   buildPartGroup,
@@ -2556,7 +2556,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const tag = tagRef.current
     const rect = containerRef.current?.getBoundingClientRect()
     if (tag && rect && part && at) {
-      tag.textContent = words(part) + note
+      tag.textContent = partWords(part) + note
       // Near the right or bottom edge it stops short of it, so the name is never cut off.
       const x = Math.min(at.clientX - rect.left + 14, rect.width - tag.offsetWidth - 8)
       const y = Math.min(at.clientY - rect.top + 14, rect.height - tag.offsetHeight - 8)

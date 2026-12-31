@@ -2,7 +2,7 @@
 // project's own transcript has it. Pure functions so the mapping is testable
 // without a renderer.
 
-import type { StepStatus, ToolStep } from "@nurb/ui";
+import { partWords, type StepStatus, type ToolStep } from "@nurb/ui";
 
 export type PlanEntry = { content: string; status: string };
 export type PermissionOption = { optionId: string; name: string; kind: string };
@@ -342,7 +342,7 @@ export function mentionedParts(
   if (!of) {
     const patterns = parts.map((p) => ({
       name: p.name,
-      said: [p.name, p.name.replace(/_+/g, " "), p.title ?? ""]
+      said: [p.name, p.name.replace(/_+/g, " "), partWords(p.name), p.title ?? ""]
         .filter((said) => said.trim().length > 0)
         .map((said) => new RegExp(`(^|[^\\w])${escape(said)}(?![\\w])`, "i")),
     }));
